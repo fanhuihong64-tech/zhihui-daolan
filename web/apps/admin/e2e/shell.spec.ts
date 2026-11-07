@@ -105,7 +105,7 @@ test.describe('后台外壳 @shell', () => {
         return
       }
       const target = items.filter({ hasNotText: '去项目页' }).first()
-      const name = (await target.innerText()).trim()
+      const name = (await target.textContent())?.trim() ?? ''
       await target.click()
       await expect(menu).toBeHidden()
       await expect(page.getByTestId('zj-project-switcher')).toContainText(name)
