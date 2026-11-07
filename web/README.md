@@ -100,8 +100,9 @@ pnpm test:e2e --grep @visual   # 视觉回归：375 / 820 / 1440 × 浅 / 深，
   - `tokens` 墨白设计 token 唯一源（三层：原始值 → 语义 → 组件）→ CSS 变量（浅/深/跟随系统/减弱动效）、Tailwind 4 @theme、TS、JSON、Kotlin
   - `fonts` Geist / Geist Mono + 思源黑体常用汉字子集（woff2 与 @font-face，子集化脚本需 Python + fonttools）
   - `motion` 动效预设（Motion 14 的 transition / variants，含减弱动效降级）
-  - `ui` 墨白组件库（23 个组件）：Radix Primitives 只取行为，外观全自研，只用 token 类名
-  - icons、i18n、renderer 按计划陆续加入
+  - `ui` 墨白组件库：Radix Primitives 只取行为，外观全自研，只用 token 类名
+  - `icons` 品牌标「径印」：几何唯一来源、Logo 组件，生成 SVG / favicon / PWA / 安卓图标（PNG 用 `scripts/export-png.sh` 手动导出）
+  - i18n、renderer 按计划陆续加入
 - `infra/` 部署：`docker/postgres`（PG18 + PostGIS + pgvector 镜像）、`compose/dev.yml`（本地依赖）；私有化 compose 与安装/备份/升级/回滚脚本于 D9 加入
 - `tools/codegen` 契约 → OpenAPI / JSON Schema（Go / Kotlin 于 M1 接入）
 - `tools/dataset-import` 数据集导入：读数据集目录，幂等导入到指定租户，资源写入对象存储

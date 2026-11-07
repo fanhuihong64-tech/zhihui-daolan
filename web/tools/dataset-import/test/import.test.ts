@@ -31,7 +31,7 @@ function sampleDataset(): DatasetInput {
       code: 'SAMPLE',
       name: '样例景区',
       kind: 'scenic',
-      address: '湖南省常德市',
+      address: '示例地址',
       languages: ['zh', 'en'],
       center: { lng: 112.53, lat: 27.9 },
     },

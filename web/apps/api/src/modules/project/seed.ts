@@ -5,7 +5,7 @@ import { DEMO_TENANT } from '@zhijing/db'
 /** 演示租户 ID（与数据库种子数据同一个，见 @zhijing/db 的 DEMO_TENANT）。 */
 export const DEMO_TENANT_ID: string = DEMO_TENANT.id
 
-const NAMES = ['常德市博物馆', '柳叶湖旅游度假区', '湘雅常德医院', '常德高铁站', '桃花源景区']
+const NAMES = ['示例展馆', '示例度假区', '示例医院', '示例交通枢纽', '示例园区']
 
 /** 内存版占位项目（仅单元测试使用）：按创建时间递增，每个间隔一小时。 */
 export function seedProjects(

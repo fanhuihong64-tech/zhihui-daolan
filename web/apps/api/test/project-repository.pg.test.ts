@@ -92,7 +92,7 @@ describe.skipIf(!hasTestDatabase())(
     it('create：项目与 project.project.created 事件同事务写入，事件符合契约', async () => {
       const result = await repository.create({
         tenantId: DEMO_TENANT.id,
-        name: '常德规划馆',
+        name: '示例规划馆',
         code: 'CD-PLAN',
         traceId: 'trace-create-1',
       })
@@ -119,7 +119,7 @@ describe.skipIf(!hasTestDatabase())(
       }
       expect(eventSchemas['project.project.created'].parse(event).payload).toEqual({
         projectId: result.value.id,
-        name: '常德规划馆',
+        name: '示例规划馆',
       })
     })
 

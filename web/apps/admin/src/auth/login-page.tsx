@@ -1,7 +1,8 @@
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { AUTH_POLICY, checkPasswordStrength, type Session } from '@zhijing/contract'
+import { Logo } from '@zhijing/icons'
 import { toUserFacingError } from '@zhijing/sdk'
-import { Button, cx, Field, focusRing, Input } from '@zhijing/ui'
+import { Button, cx, Field, Input, textLink as uiTextLink } from '@zhijing/ui'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { api, queryClient } from '../api/client.ts'
 import { sessionKey } from './session.tsx'
@@ -28,14 +29,8 @@ function describe(error: unknown): string {
 function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-surface-page">
-      <header className="flex h-(--zj-layout-topbar) shrink-0 items-center gap-2 px-6 desktop:px-8">
-        <span
-          aria-hidden
-          className="inline-flex size-6 items-center justify-center rounded-tag bg-surface-inverse text-caption font-medium text-text-inverse"
-        >
-          径
-        </span>
-        <span className="text-body-large font-medium text-text-primary">知径</span>
+      <header className="flex shrink-0 items-center px-6 pt-6 desktop:px-8 desktop:pt-8">
+        <Logo variant="lockup" title="知径 Zhijing" className="h-12 w-auto" />
       </header>
       <main className="flex flex-1 justify-center px-6 pt-12 pb-16 tablet:pt-24">
         <div className="flex w-full max-w-(--zj-layout-dialog) flex-col gap-8">{children}</div>
@@ -65,10 +60,8 @@ function Heading({ title, description }: { title: string; description: string })
   )
 }
 
-const textLink = cx(
-  focusRing,
-  'rounded-tag text-small text-text-secondary underline-offset-4 hover:text-text-primary hover:underline',
-)
+/** 文字链接：石青（组件层 link.*），正文里的跳转 */
+const textLink = cx(uiTextLink, 'text-small')
 
 function Login({ next }: { next: string | undefined }) {
   const client = useQueryClient()

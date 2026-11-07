@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 web/packages/icons/scripts/gen.ts 生成（在 web/ 下运行 pnpm gen），勿手改 -->
+<resources>
+    <!-- 印面朱砂：图标背景 -->
+    <color name="ic_launcher_background">#FFB4412A</color>
+    <!-- 终端深色底（黛蓝）：启动页 -->
+    <color name="zj_brand_night">#FF141B24</color>
+    <color name="zj_brand_night_raised">#FF1A2330</color>
+</resources>

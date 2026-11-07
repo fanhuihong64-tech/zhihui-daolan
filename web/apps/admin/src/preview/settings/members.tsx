@@ -300,7 +300,8 @@ function Members() {
       title="成员"
       description={
         <>
-          {session.tenant.name} · 共 <span className="tabular-nums">{items.length}</span> 人
+          {session.tenant.name} · 共 <span className="font-mono tabular-nums">{items.length}</span>{' '}
+          人
         </>
       }
       actions={

@@ -28,11 +28,11 @@ function Stat({
   return (
     <div className="flex min-w-0 flex-col gap-2 p-4 tablet:p-6">
       <p className="text-small text-text-secondary">{label}</p>
-      <p className="flex items-baseline gap-1 font-sans tabular-nums">
+      <p className="flex items-baseline gap-1 font-mono tabular-nums">
         <span className="text-headline text-text-primary tablet:text-display">{value}</span>
         {unit && <span className="text-body text-text-muted tablet:text-title">{unit}</span>}
       </p>
-      <p className="truncate text-small text-text-muted">{note}</p>
+      <p className="text-small text-text-muted tablet:truncate">{note}</p>
     </div>
   )
 }
@@ -78,7 +78,7 @@ function TextLink({ to, children }: { to: '/'; children: ReactNode }) {
       to={to}
       className={cx(
         focusRing,
-        'inline-flex items-center gap-1 rounded-tag text-small whitespace-nowrap text-text-secondary transition-colors hover:text-text-primary',
+        'inline-flex items-center gap-1 rounded-tag text-small whitespace-nowrap text-(--zj-link-fg) transition-colors hover:text-(--zj-link-hover-fg)',
       )}
     >
       {children}
@@ -127,7 +127,7 @@ function SpacePreview({
             cx={p.pixel.x}
             cy={p.pixel.y}
             r={r}
-            className="fill-text-primary stroke-surface-card"
+            className="fill-(--zj-map-marker-default-fill) stroke-(--zj-map-marker-default-ring)"
             strokeWidth={r / 2}
           />
         ))}
@@ -139,7 +139,7 @@ function SpacePreview({
               y={d.position.pixel.y - r * 1.5}
               width={r * 3}
               height={r * 3}
-              className="fill-surface-card stroke-text-primary"
+              className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
               strokeWidth={r * 0.8}
             />
           ) : null,
@@ -257,7 +257,7 @@ function TodoList({ todos }: { todos: readonly Todo[] }) {
           <span className={cx('flex size-4 shrink-0 self-start pt-1', t.tone)}>{t.icon}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="truncate text-body text-text-primary">{t.title}</p>
-            <p className="truncate text-small text-text-muted">{t.meta}</p>
+            <p className="text-small text-text-muted tablet:truncate">{t.meta}</p>
           </div>
           <Link to={t.to} className={buttonClass('secondary', 'sm')}>
             {t.action}
@@ -294,10 +294,16 @@ function Dashboard() {
       <main className="mx-auto flex max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-headline text-text-primary">工作台</h1>
-          <p className="truncate text-small text-text-muted">
+          <p className="text-small text-text-muted tablet:truncate">
             {current.project?.name ?? '—'}
-            {detail.data?.address ? ` · ${detail.data.address}` : ''} · {formatToday()}
-            {updatedAt > 0 && ` · ${formatClock(updatedAt)} 更新`}
+            {detail.data?.address ? ` · ${detail.data.address}` : ''} ·{' '}
+            <span className="font-mono">{formatToday()}</span>
+            {updatedAt > 0 && (
+              <>
+                {' · '}
+                <span className="font-mono tabular-nums">{formatClock(updatedAt)}</span> 更新
+              </>
+            )}
           </p>
         </div>
 
@@ -349,7 +355,14 @@ function Dashboard() {
             <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-5">
               <Card
                 title={space ? space.name.zh : '空间'}
-                meta={space ? `点位 ${space.poiCount} · 道路 ${space.routeCount}` : undefined}
+                meta={
+                  space ? (
+                    <>
+                      点位 <span className="font-mono tabular-nums">{space.poiCount}</span> · 道路{' '}
+                      <span className="font-mono tabular-nums">{space.routeCount}</span>
+                    </>
+                  ) : undefined
+                }
                 className="desktop:col-span-3"
                 action={<TextLink to={toSpace}>空间与点位</TextLink>}
               >
@@ -367,7 +380,11 @@ function Dashboard() {
               </Card>
               <Card
                 title="需要处理"
-                meta={devices.data && pois.data ? todos.length : undefined}
+                meta={
+                  devices.data && pois.data ? (
+                    <span className="font-mono tabular-nums">{todos.length}</span>
+                  ) : undefined
+                }
                 className="desktop:col-span-2"
               >
                 {devices.data && pois.data ? <TodoList todos={todos} /> : <RowsSkeleton />}

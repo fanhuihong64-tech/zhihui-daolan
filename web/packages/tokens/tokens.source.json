@@ -9,10 +9,12 @@
         "75": "#F0F0EE",
         "100": "#EDEDEC",
         "200": "#DCDCD9",
+        "300": "#BDBDBA",
         "400": "#A1A1A0",
         "500": "#8B8B85",
         "600": "#6D6D68",
         "700": "#52524F",
+        "750": "#3F3F3C",
         "800": "#242422",
         "850": "#1B1B1A",
         "900": "#171715",
@@ -21,23 +23,80 @@
         "1000": "#000000"
       },
       "cinnabar": {
+        "300": "#E58A6E",
         "400": "#DB6848",
+        "450": "#E96849",
         "500": "#C0462C",
+        "550": "#BD4C31",
         "600": "#B4412A",
         "700": "#9E3822"
       },
-      "green": {
-        "400": "#4CC38A",
-        "700": "#157D47"
+      "azurite": {
+        "200": "#8DB3E0",
+        "300": "#82AADB",
+        "400": "#6FA1D4",
+        "500": "#3A6EA3",
+        "550": "#326699",
+        "600": "#2B5F92",
+        "700": "#24537F"
       },
-      "amber": {
-        "400": "#E0A23B",
-        "700": "#9D5E00"
+      "sky": {
+        "200": "#A7D1EA",
+        "300": "#9CCBEA",
+        "400": "#8BBFDE",
+        "500": "#4E93C2",
+        "700": "#2B6A93"
       },
-      "crimson": {
-        "400": "#E85A6D",
-        "700": "#C62F48",
-        "800": "#AD2840"
+      "dai": {
+        "100": "#E3E8EE",
+        "200": "#D6E8FF",
+        "300": "#A9B6C6",
+        "700": "#33445A",
+        "800": "#243142",
+        "850": "#27303B",
+        "900": "#1A2330",
+        "950": "#141B24"
+      },
+      "gamboge": {
+        "300": "#E9BC64",
+        "400": "#E6B24F",
+        "450": "#FBB633",
+        "500": "#E2A43A",
+        "550": "#F2AF30",
+        "700": "#8A5E00",
+        "800": "#7A5300"
+      },
+      "ochre": {
+        "300": "#D3A27D",
+        "400": "#CF9A72",
+        "600": "#9C6440",
+        "650": "#955C32",
+        "700": "#8A5634",
+        "750": "#7E4F30",
+        "900": "#5E3312"
+      },
+      "malachite": {
+        "300": "#6AD4A9",
+        "350": "#6CC89A",
+        "400": "#5DBE8E",
+        "600": "#038C65",
+        "700": "#2C7653",
+        "800": "#23664A"
+      },
+      "rouge": {
+        "300": "#EE8197",
+        "350": "#E383A2",
+        "400": "#EE6E8A",
+        "550": "#D06188",
+        "650": "#BE2D4E",
+        "700": "#BA2A52",
+        "750": "#A3274A",
+        "800": "#9E2246"
+      },
+      "paper": {
+        "raised": "#EFEAE0",
+        "page": "#F6F3EC",
+        "card": "#FFFEFB"
       }
     },
     "space": {
@@ -214,18 +273,91 @@
           "fill": "{primitive.color.cinnabar.600}",
           "fillHover": "{primitive.color.cinnabar.700}",
           "onFill": "{primitive.color.gray.0}",
-          "subtle": "{primitive.color.cinnabar.600 / 0.08}"
+          "subtle": "{primitive.color.cinnabar.600 / 0.08}",
+          "secondary": "{primitive.color.azurite.600}",
+          "secondaryHover": "{primitive.color.azurite.700}",
+          "secondarySubtle": "{primitive.color.azurite.600 / 0.08}"
         },
         "status": {
-          "success": "{primitive.color.green.700}",
-          "successSubtle": "{primitive.color.green.700 / 0.08}",
-          "warning": "{primitive.color.amber.700}",
-          "warningSubtle": "{primitive.color.amber.700 / 0.08}",
-          "danger": "{primitive.color.crimson.700}",
-          "dangerSubtle": "{primitive.color.crimson.700 / 0.08}",
-          "dangerFill": "{primitive.color.crimson.700}",
-          "dangerFillHover": "{primitive.color.crimson.800}",
+          "success": "{primitive.color.malachite.700}",
+          "successSubtle": "{primitive.color.malachite.700 / 0.08}",
+          "warning": "{primitive.color.gamboge.700}",
+          "warningSubtle": "{primitive.color.gamboge.700 / 0.08}",
+          "danger": "{primitive.color.rouge.700}",
+          "dangerSubtle": "{primitive.color.rouge.700 / 0.08}",
+          "info": "{primitive.color.azurite.600}",
+          "infoSubtle": "{primitive.color.azurite.600 / 0.08}",
+          "dangerFill": "{primitive.color.rouge.700}",
+          "dangerFillHover": "{primitive.color.rouge.800}",
           "onDangerFill": "{primitive.color.gray.0}"
+        },
+        "map": {
+          "poi": "{primitive.color.gray.900}",
+          "poiRing": "{primitive.color.gray.0}",
+          "selected": "{primitive.color.azurite.600}",
+          "youAreHere": "{primitive.color.cinnabar.600}",
+          "device": "{primitive.color.gray.900}",
+          "route": "{primitive.color.azurite.600}",
+          "highlight": "{primitive.color.gamboge.500 / 0.32}"
+        },
+        "dataviz": {
+          "1": "{primitive.color.azurite.550}",
+          "2": "{primitive.color.gamboge.550}",
+          "3": "{primitive.color.cinnabar.550}",
+          "4": "{primitive.color.malachite.600}",
+          "5": "{primitive.color.sky.400}",
+          "6": "{primitive.color.ochre.900}",
+          "7": "{primitive.color.rouge.550}",
+          "8": "{primitive.color.dai.850}"
+        },
+        "tag": {
+          "cinnabar": {
+            "dot": "{primitive.color.cinnabar.600}",
+            "text": "{primitive.color.cinnabar.700}",
+            "bg": "{primitive.color.cinnabar.600 / 0.1}"
+          },
+          "ochre": {
+            "dot": "{primitive.color.ochre.600}",
+            "text": "{primitive.color.ochre.750}",
+            "bg": "{primitive.color.ochre.600 / 0.1}"
+          },
+          "gamboge": {
+            "dot": "{primitive.color.gamboge.500}",
+            "text": "{primitive.color.gamboge.800}",
+            "bg": "{primitive.color.gamboge.500 / 0.1}"
+          },
+          "malachite": {
+            "dot": "{primitive.color.malachite.700}",
+            "text": "{primitive.color.malachite.800}",
+            "bg": "{primitive.color.malachite.700 / 0.1}"
+          },
+          "azurite": {
+            "dot": "{primitive.color.azurite.600}",
+            "text": "{primitive.color.azurite.700}",
+            "bg": "{primitive.color.azurite.600 / 0.1}"
+          },
+          "sky": {
+            "dot": "{primitive.color.sky.500}",
+            "text": "{primitive.color.sky.700}",
+            "bg": "{primitive.color.sky.500 / 0.1}"
+          },
+          "rouge": {
+            "dot": "{primitive.color.rouge.650}",
+            "text": "{primitive.color.rouge.750}",
+            "bg": "{primitive.color.rouge.650 / 0.1}"
+          },
+          "ink": {
+            "dot": "{primitive.color.gray.700}",
+            "text": "{primitive.color.gray.750}",
+            "bg": "{primitive.color.gray.700 / 0.1}"
+          }
+        },
+        "brand": {
+          "seal": "{primitive.color.cinnabar.600}",
+          "onSeal": "{primitive.color.gray.0}",
+          "night": "{primitive.color.dai.950}",
+          "nightRaised": "{primitive.color.dai.900}",
+          "paper": "{primitive.color.paper.page}"
         },
         "focus": {
           "ring": "{primitive.color.gray.900}"
@@ -257,18 +389,91 @@
           "fill": "{primitive.color.cinnabar.500}",
           "fillHover": "{primitive.color.cinnabar.600}",
           "onFill": "{primitive.color.gray.0}",
-          "subtle": "{primitive.color.cinnabar.400 / 0.08}"
+          "subtle": "{primitive.color.cinnabar.400 / 0.08}",
+          "secondary": "{primitive.color.azurite.300}",
+          "secondaryHover": "{primitive.color.azurite.200}",
+          "secondarySubtle": "{primitive.color.azurite.300 / 0.08}"
         },
         "status": {
-          "success": "{primitive.color.green.400}",
-          "successSubtle": "{primitive.color.green.400 / 0.08}",
-          "warning": "{primitive.color.amber.400}",
-          "warningSubtle": "{primitive.color.amber.400 / 0.08}",
-          "danger": "{primitive.color.crimson.400}",
-          "dangerSubtle": "{primitive.color.crimson.400 / 0.08}",
-          "dangerFill": "{primitive.color.crimson.700}",
-          "dangerFillHover": "{primitive.color.crimson.800}",
+          "success": "{primitive.color.malachite.400}",
+          "successSubtle": "{primitive.color.malachite.400 / 0.08}",
+          "warning": "{primitive.color.gamboge.400}",
+          "warningSubtle": "{primitive.color.gamboge.400 / 0.08}",
+          "danger": "{primitive.color.rouge.400}",
+          "dangerSubtle": "{primitive.color.rouge.400 / 0.08}",
+          "info": "{primitive.color.azurite.300}",
+          "infoSubtle": "{primitive.color.azurite.300 / 0.08}",
+          "dangerFill": "{primitive.color.rouge.700}",
+          "dangerFillHover": "{primitive.color.rouge.800}",
           "onDangerFill": "{primitive.color.gray.0}"
+        },
+        "map": {
+          "poi": "{primitive.color.gray.100}",
+          "poiRing": "{primitive.color.gray.850}",
+          "selected": "{primitive.color.azurite.300}",
+          "youAreHere": "{primitive.color.cinnabar.400}",
+          "device": "{primitive.color.gray.100}",
+          "route": "{primitive.color.azurite.300}",
+          "highlight": "{primitive.color.gamboge.400 / 0.32}"
+        },
+        "dataviz": {
+          "1": "{primitive.color.azurite.400}",
+          "2": "{primitive.color.gamboge.450}",
+          "3": "{primitive.color.cinnabar.450}",
+          "4": "{primitive.color.malachite.300}",
+          "5": "{primitive.color.sky.200}",
+          "6": "{primitive.color.ochre.650}",
+          "7": "{primitive.color.rouge.350}",
+          "8": "{primitive.color.dai.200}"
+        },
+        "tag": {
+          "cinnabar": {
+            "dot": "{primitive.color.cinnabar.600}",
+            "text": "{primitive.color.cinnabar.300}",
+            "bg": "{primitive.color.cinnabar.600 / 0.16}"
+          },
+          "ochre": {
+            "dot": "{primitive.color.ochre.600}",
+            "text": "{primitive.color.ochre.300}",
+            "bg": "{primitive.color.ochre.600 / 0.16}"
+          },
+          "gamboge": {
+            "dot": "{primitive.color.gamboge.500}",
+            "text": "{primitive.color.gamboge.300}",
+            "bg": "{primitive.color.gamboge.500 / 0.16}"
+          },
+          "malachite": {
+            "dot": "{primitive.color.malachite.700}",
+            "text": "{primitive.color.malachite.350}",
+            "bg": "{primitive.color.malachite.700 / 0.16}"
+          },
+          "azurite": {
+            "dot": "{primitive.color.azurite.600}",
+            "text": "{primitive.color.azurite.200}",
+            "bg": "{primitive.color.azurite.600 / 0.16}"
+          },
+          "sky": {
+            "dot": "{primitive.color.sky.500}",
+            "text": "{primitive.color.sky.300}",
+            "bg": "{primitive.color.sky.500 / 0.16}"
+          },
+          "rouge": {
+            "dot": "{primitive.color.rouge.650}",
+            "text": "{primitive.color.rouge.300}",
+            "bg": "{primitive.color.rouge.650 / 0.16}"
+          },
+          "ink": {
+            "dot": "{primitive.color.gray.700}",
+            "text": "{primitive.color.gray.300}",
+            "bg": "{primitive.color.gray.700 / 0.16}"
+          }
+        },
+        "brand": {
+          "seal": "{primitive.color.cinnabar.600}",
+          "onSeal": "{primitive.color.gray.0}",
+          "night": "{primitive.color.dai.950}",
+          "nightRaised": "{primitive.color.dai.900}",
+          "paper": "{primitive.color.paper.page}"
         },
         "focus": {
           "ring": "{primitive.color.gray.100}"
@@ -433,6 +638,108 @@
       "border": "{semantic.color.line.hairline}",
       "shadow": "{semantic.shadow.lg}",
       "radius": "{semantic.radius.panel}"
+    },
+    "badge": {
+      "success": {
+        "fg": "{semantic.color.status.success}",
+        "bg": "{semantic.color.status.successSubtle}"
+      },
+      "warning": {
+        "fg": "{semantic.color.status.warning}",
+        "bg": "{semantic.color.status.warningSubtle}"
+      },
+      "danger": {
+        "fg": "{semantic.color.status.danger}",
+        "bg": "{semantic.color.status.dangerSubtle}"
+      },
+      "info": {
+        "fg": "{semantic.color.status.info}",
+        "bg": "{semantic.color.status.infoSubtle}"
+      },
+      "neutral": {
+        "fg": "{semantic.color.text.secondary}",
+        "bg": "{semantic.color.surface.raised}"
+      }
+    },
+    "link": {
+      "fg": "{semantic.color.accent.secondary}",
+      "hoverFg": "{semantic.color.accent.secondaryHover}"
+    },
+    "chart": {
+      "series": {
+        "1": "{semantic.color.dataviz.1}",
+        "2": "{semantic.color.dataviz.2}",
+        "3": "{semantic.color.dataviz.3}",
+        "4": "{semantic.color.dataviz.4}",
+        "5": "{semantic.color.dataviz.5}",
+        "6": "{semantic.color.dataviz.6}",
+        "7": "{semantic.color.dataviz.7}",
+        "8": "{semantic.color.dataviz.8}"
+      }
+    },
+    "mapMarker": {
+      "default": {
+        "fill": "{semantic.color.map.poi}",
+        "ring": "{semantic.color.map.poiRing}"
+      },
+      "selected": {
+        "fill": "{semantic.color.map.selected}",
+        "ring": "{semantic.color.map.poiRing}",
+        "halo": "{semantic.color.map.highlight}"
+      },
+      "youAreHere": {
+        "fill": "{semantic.color.map.youAreHere}",
+        "ring": "{semantic.color.map.poiRing}"
+      },
+      "device": {
+        "fill": "{semantic.color.map.device}",
+        "ring": "{semantic.color.map.poiRing}"
+      },
+      "route": {
+        "stroke": "{semantic.color.map.route}"
+      }
+    },
+    "tagChip": {
+      "cinnabar": {
+        "dot": "{semantic.color.tag.cinnabar.dot}",
+        "fg": "{semantic.color.tag.cinnabar.text}",
+        "bg": "{semantic.color.tag.cinnabar.bg}"
+      },
+      "ochre": {
+        "dot": "{semantic.color.tag.ochre.dot}",
+        "fg": "{semantic.color.tag.ochre.text}",
+        "bg": "{semantic.color.tag.ochre.bg}"
+      },
+      "gamboge": {
+        "dot": "{semantic.color.tag.gamboge.dot}",
+        "fg": "{semantic.color.tag.gamboge.text}",
+        "bg": "{semantic.color.tag.gamboge.bg}"
+      },
+      "malachite": {
+        "dot": "{semantic.color.tag.malachite.dot}",
+        "fg": "{semantic.color.tag.malachite.text}",
+        "bg": "{semantic.color.tag.malachite.bg}"
+      },
+      "azurite": {
+        "dot": "{semantic.color.tag.azurite.dot}",
+        "fg": "{semantic.color.tag.azurite.text}",
+        "bg": "{semantic.color.tag.azurite.bg}"
+      },
+      "sky": {
+        "dot": "{semantic.color.tag.sky.dot}",
+        "fg": "{semantic.color.tag.sky.text}",
+        "bg": "{semantic.color.tag.sky.bg}"
+      },
+      "rouge": {
+        "dot": "{semantic.color.tag.rouge.dot}",
+        "fg": "{semantic.color.tag.rouge.text}",
+        "bg": "{semantic.color.tag.rouge.bg}"
+      },
+      "ink": {
+        "dot": "{semantic.color.tag.ink.dot}",
+        "fg": "{semantic.color.tag.ink.text}",
+        "bg": "{semantic.color.tag.ink.bg}"
+      }
     }
   }
 }

@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { LogoMark } from '@zhijing/icons'
 import {
   buttonClass,
   type Command,
@@ -12,6 +13,7 @@ import {
 import { ArrowLeft, Cpu, FolderKanban, MapPin, Monitor, Moon, Plus, Send, Sun } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { updateSettings, useSettings } from '../settings.ts'
+import { Brand } from './brand.tsx'
 import { Components } from './components.tsx'
 import { devices } from './data.ts'
 import { Foundations } from './foundations.tsx'
@@ -19,6 +21,7 @@ import { Segmented } from './segmented.tsx'
 import { ShellDemo } from './shell-demo.tsx'
 
 const TOC = [
+  ['brand', '品牌'],
   ['color', '色板'],
   ['type', '字号'],
   ['space', '间距与圆角'],
@@ -47,24 +50,24 @@ export function DesignPage() {
       {
         id: 'p-hsr',
         group: '项目',
-        label: '常德高铁站',
+        label: '示例交通枢纽',
         icon: <FolderKanban {...icon} aria-hidden />,
         meta: '48 台设备',
         onSelect: () => {},
       },
       {
-        id: 'p-lyh',
+        id: 'p-scenic',
         group: '项目',
-        label: '柳叶湖景区',
+        label: '示例景区',
         icon: <FolderKanban {...icon} aria-hidden />,
-        keywords: ['lyh'],
+        keywords: ['sljq'],
         meta: '36 台设备',
         onSelect: () => {},
       },
       {
         id: 'p-museum',
         group: '项目',
-        label: '常德市博物馆',
+        label: '示例展馆',
         icon: <FolderKanban {...icon} aria-hidden />,
         meta: '22 台设备',
         onSelect: () => {},
@@ -129,7 +132,8 @@ export function DesignPage() {
           >
             <ArrowLeft {...icon} aria-hidden />
           </Link>
-          <p className="min-w-0 truncate text-body-large font-medium text-text-primary">
+          <p className="flex min-w-0 items-center gap-2 truncate text-body-large font-medium text-text-primary">
+            <LogoMark title={null} className="size-6 shrink-0" />
             知径<span className="text-text-muted"> · 设计系统</span>
           </p>
           <div className="ml-auto flex items-center gap-2">
@@ -178,9 +182,11 @@ export function DesignPage() {
           <div className="flex flex-col gap-2">
             <h1 className="text-display font-regular text-text-primary">墨白设计系统</h1>
             <p className="max-w-(--zj-layout-dialog-wide) text-balance text-body-large text-text-secondary">
-              后台、平板与手机共用的一套 token 与组件。以字体与留白建立层级，颜色几乎全是灰阶。
+              后台、平板与手机共用的一套 token
+              与组件。以字体与留白建立层级，框架是墨白灰阶，颜色留给内容。
             </p>
           </div>
+          <Brand />
           <Foundations />
           <Components onOpenPalette={() => setPalette(true)} />
           <ShellDemo />

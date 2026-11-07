@@ -8,7 +8,7 @@ import { renderUi } from './render.tsx'
 const options = [
   { value: 'b2e', label: 'B2-东出口', keywords: ['ZJ-0412'] },
   { value: 'b2w', label: 'B2-西出口' },
-  { value: 'gate', label: '柳叶湖东门' },
+  { value: 'gate', label: '示例东门' },
 ]
 
 function Harness() {

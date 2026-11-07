@@ -31,7 +31,7 @@ export async function ensureDemoTenant(client: pg.ClientBase): Promise<void> {
   }
 }
 
-const NAMES = ['常德市博物馆', '柳叶湖旅游度假区', '湘雅常德医院', '常德高铁站', '桃花源景区']
+const NAMES = ['示例展馆', '示例度假区', '示例医院', '示例交通枢纽', '示例园区']
 const SEED_START = Date.UTC(2026, 0, 1)
 
 /** 确定性的 UUIDv7：时间戳 + 序号，重复执行种子得到同样的 ID（ON CONFLICT 幂等）。 */

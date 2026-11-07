@@ -40,6 +40,17 @@ function arbitraryValues(line: string): { index: number; text: string }[] {
   return out
 }
 
+/** token 间距阶梯（primitive.space 的 key）：清空默认主题后只有这些数字类会生成 */
+const SPACE_KEYS = new Set(['0', '1', '2', '3', '4', '6', '8', '12', '16', '24'])
+const SPACING_UTIL =
+  /(?<![\w-])-?(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|w|h|size|min-w|min-h|max-w|max-h|top|right|bottom|left|inset|inset-x|inset-y|translate-x|translate-y|scroll-mt|basis)-(\d+(?:\.\d+)?)(?![\w./-])/g
+
+function offScaleSpacing(line: string): { index: number; text: string }[] {
+  return [...line.matchAll(SPACING_UTIL)]
+    .filter((m) => !SPACE_KEYS.has(m[1] ?? ''))
+    .map((m) => ({ index: m.index ?? 0, text: m[0] }))
+}
+
 const PALETTE =
   'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose'
 
@@ -48,6 +59,12 @@ export const RULES: Rule[] = [
     id: 'arbitrary-value',
     message: '禁止 Tailwind 任意值：改用 token 类名，或 w-(--zj-layout-*) 这样的变量写法',
     find: arbitraryValues,
+  },
+  {
+    id: 'off-scale-spacing',
+    message:
+      '间距/尺寸数字不在 token 阶梯（0 1 2 3 4 6 8 12 16 24）上：Tailwind 不会生成这个类，样式静默失效',
+    find: offScaleSpacing,
   },
   {
     id: 'raw-color',
@@ -98,6 +115,15 @@ export const RULES: Rule[] = [
     find: all(
       /\bbg-(?:linear|radial|conic|gradient)-[\w-]+|\b(?:linear|radial|conic)-gradient\(|\bdrop-shadow-[\w-]+|\btext-shadow\b|\bbg-clip-text\b/g,
     ),
+  },
+  {
+    id: 'numeric-mono',
+    message:
+      '时间、计数、版本这类数字用 font-mono tabular-nums（Geist Mono）；只写 tabular-nums 会落在 Geist 上',
+    find: (line: string) =>
+      /\btabular-nums\b/.test(line) && !/\bfont-mono\b/.test(line)
+        ? all(/\btabular-nums\b/g)(line)
+        : [],
   },
   {
     id: 'emoji',

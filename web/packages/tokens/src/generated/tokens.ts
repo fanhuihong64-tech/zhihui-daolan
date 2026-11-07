@@ -32,17 +32,90 @@ export const color = {
       fillHover: '#9E3822',
       onFill: '#FFFFFF',
       subtle: 'rgb(180 65 42 / 0.08)',
+      secondary: '#2B5F92',
+      secondaryHover: '#24537F',
+      secondarySubtle: 'rgb(43 95 146 / 0.08)',
     },
     status: {
-      success: '#157D47',
-      successSubtle: 'rgb(21 125 71 / 0.08)',
-      warning: '#9D5E00',
-      warningSubtle: 'rgb(157 94 0 / 0.08)',
-      danger: '#C62F48',
-      dangerSubtle: 'rgb(198 47 72 / 0.08)',
-      dangerFill: '#C62F48',
-      dangerFillHover: '#AD2840',
+      success: '#2C7653',
+      successSubtle: 'rgb(44 118 83 / 0.08)',
+      warning: '#8A5E00',
+      warningSubtle: 'rgb(138 94 0 / 0.08)',
+      danger: '#BA2A52',
+      dangerSubtle: 'rgb(186 42 82 / 0.08)',
+      info: '#2B5F92',
+      infoSubtle: 'rgb(43 95 146 / 0.08)',
+      dangerFill: '#BA2A52',
+      dangerFillHover: '#9E2246',
       onDangerFill: '#FFFFFF',
+    },
+    map: {
+      poi: '#171715',
+      poiRing: '#FFFFFF',
+      selected: '#2B5F92',
+      youAreHere: '#B4412A',
+      device: '#171715',
+      route: '#2B5F92',
+      highlight: 'rgb(226 164 58 / 0.32)',
+    },
+    dataviz: {
+      '1': '#326699',
+      '2': '#F2AF30',
+      '3': '#BD4C31',
+      '4': '#038C65',
+      '5': '#8BBFDE',
+      '6': '#5E3312',
+      '7': '#D06188',
+      '8': '#27303B',
+    },
+    tag: {
+      cinnabar: {
+        dot: '#B4412A',
+        text: '#9E3822',
+        bg: 'rgb(180 65 42 / 0.1)',
+      },
+      ochre: {
+        dot: '#9C6440',
+        text: '#7E4F30',
+        bg: 'rgb(156 100 64 / 0.1)',
+      },
+      gamboge: {
+        dot: '#E2A43A',
+        text: '#7A5300',
+        bg: 'rgb(226 164 58 / 0.1)',
+      },
+      malachite: {
+        dot: '#2C7653',
+        text: '#23664A',
+        bg: 'rgb(44 118 83 / 0.1)',
+      },
+      azurite: {
+        dot: '#2B5F92',
+        text: '#24537F',
+        bg: 'rgb(43 95 146 / 0.1)',
+      },
+      sky: {
+        dot: '#4E93C2',
+        text: '#2B6A93',
+        bg: 'rgb(78 147 194 / 0.1)',
+      },
+      rouge: {
+        dot: '#BE2D4E',
+        text: '#A3274A',
+        bg: 'rgb(190 45 78 / 0.1)',
+      },
+      ink: {
+        dot: '#52524F',
+        text: '#3F3F3C',
+        bg: 'rgb(82 82 79 / 0.1)',
+      },
+    },
+    brand: {
+      seal: '#B4412A',
+      onSeal: '#FFFFFF',
+      night: '#141B24',
+      nightRaised: '#1A2330',
+      paper: '#F6F3EC',
     },
     focus: {
       ring: '#171715',
@@ -75,17 +148,90 @@ export const color = {
       fillHover: '#B4412A',
       onFill: '#FFFFFF',
       subtle: 'rgb(219 104 72 / 0.08)',
+      secondary: '#82AADB',
+      secondaryHover: '#8DB3E0',
+      secondarySubtle: 'rgb(130 170 219 / 0.08)',
     },
     status: {
-      success: '#4CC38A',
-      successSubtle: 'rgb(76 195 138 / 0.08)',
-      warning: '#E0A23B',
-      warningSubtle: 'rgb(224 162 59 / 0.08)',
-      danger: '#E85A6D',
-      dangerSubtle: 'rgb(232 90 109 / 0.08)',
-      dangerFill: '#C62F48',
-      dangerFillHover: '#AD2840',
+      success: '#5DBE8E',
+      successSubtle: 'rgb(93 190 142 / 0.08)',
+      warning: '#E6B24F',
+      warningSubtle: 'rgb(230 178 79 / 0.08)',
+      danger: '#EE6E8A',
+      dangerSubtle: 'rgb(238 110 138 / 0.08)',
+      info: '#82AADB',
+      infoSubtle: 'rgb(130 170 219 / 0.08)',
+      dangerFill: '#BA2A52',
+      dangerFillHover: '#9E2246',
       onDangerFill: '#FFFFFF',
+    },
+    map: {
+      poi: '#EDEDEC',
+      poiRing: '#1B1B1A',
+      selected: '#82AADB',
+      youAreHere: '#DB6848',
+      device: '#EDEDEC',
+      route: '#82AADB',
+      highlight: 'rgb(230 178 79 / 0.32)',
+    },
+    dataviz: {
+      '1': '#6FA1D4',
+      '2': '#FBB633',
+      '3': '#E96849',
+      '4': '#6AD4A9',
+      '5': '#A7D1EA',
+      '6': '#955C32',
+      '7': '#E383A2',
+      '8': '#D6E8FF',
+    },
+    tag: {
+      cinnabar: {
+        dot: '#B4412A',
+        text: '#E58A6E',
+        bg: 'rgb(180 65 42 / 0.16)',
+      },
+      ochre: {
+        dot: '#9C6440',
+        text: '#D3A27D',
+        bg: 'rgb(156 100 64 / 0.16)',
+      },
+      gamboge: {
+        dot: '#E2A43A',
+        text: '#E9BC64',
+        bg: 'rgb(226 164 58 / 0.16)',
+      },
+      malachite: {
+        dot: '#2C7653',
+        text: '#6CC89A',
+        bg: 'rgb(44 118 83 / 0.16)',
+      },
+      azurite: {
+        dot: '#2B5F92',
+        text: '#8DB3E0',
+        bg: 'rgb(43 95 146 / 0.16)',
+      },
+      sky: {
+        dot: '#4E93C2',
+        text: '#9CCBEA',
+        bg: 'rgb(78 147 194 / 0.16)',
+      },
+      rouge: {
+        dot: '#BE2D4E',
+        text: '#EE8197',
+        bg: 'rgb(190 45 78 / 0.16)',
+      },
+      ink: {
+        dot: '#52524F',
+        text: '#BDBDBA',
+        bg: 'rgb(82 82 79 / 0.16)',
+      },
+    },
+    brand: {
+      seal: '#B4412A',
+      onSeal: '#FFFFFF',
+      night: '#141B24',
+      nightRaised: '#1A2330',
+      paper: '#F6F3EC',
     },
     focus: {
       ring: '#EDEDEC',
@@ -134,6 +280,9 @@ export const cssVar = {
       fillHover: 'var(--zj-accent-fill-hover)',
       onFill: 'var(--zj-accent-on-fill)',
       subtle: 'var(--zj-accent-subtle)',
+      secondary: 'var(--zj-accent-secondary)',
+      secondaryHover: 'var(--zj-accent-secondary-hover)',
+      secondarySubtle: 'var(--zj-accent-secondary-subtle)',
     },
     status: {
       success: 'var(--zj-status-success)',
@@ -142,9 +291,79 @@ export const cssVar = {
       warningSubtle: 'var(--zj-status-warning-subtle)',
       danger: 'var(--zj-status-danger)',
       dangerSubtle: 'var(--zj-status-danger-subtle)',
+      info: 'var(--zj-status-info)',
+      infoSubtle: 'var(--zj-status-info-subtle)',
       dangerFill: 'var(--zj-status-danger-fill)',
       dangerFillHover: 'var(--zj-status-danger-fill-hover)',
       onDangerFill: 'var(--zj-status-on-danger-fill)',
+    },
+    map: {
+      poi: 'var(--zj-map-poi)',
+      poiRing: 'var(--zj-map-poi-ring)',
+      selected: 'var(--zj-map-selected)',
+      youAreHere: 'var(--zj-map-you-are-here)',
+      device: 'var(--zj-map-device)',
+      route: 'var(--zj-map-route)',
+      highlight: 'var(--zj-map-highlight)',
+    },
+    dataviz: {
+      '1': 'var(--zj-dataviz-1)',
+      '2': 'var(--zj-dataviz-2)',
+      '3': 'var(--zj-dataviz-3)',
+      '4': 'var(--zj-dataviz-4)',
+      '5': 'var(--zj-dataviz-5)',
+      '6': 'var(--zj-dataviz-6)',
+      '7': 'var(--zj-dataviz-7)',
+      '8': 'var(--zj-dataviz-8)',
+    },
+    tag: {
+      cinnabar: {
+        dot: 'var(--zj-tag-cinnabar-dot)',
+        text: 'var(--zj-tag-cinnabar-text)',
+        bg: 'var(--zj-tag-cinnabar-bg)',
+      },
+      ochre: {
+        dot: 'var(--zj-tag-ochre-dot)',
+        text: 'var(--zj-tag-ochre-text)',
+        bg: 'var(--zj-tag-ochre-bg)',
+      },
+      gamboge: {
+        dot: 'var(--zj-tag-gamboge-dot)',
+        text: 'var(--zj-tag-gamboge-text)',
+        bg: 'var(--zj-tag-gamboge-bg)',
+      },
+      malachite: {
+        dot: 'var(--zj-tag-malachite-dot)',
+        text: 'var(--zj-tag-malachite-text)',
+        bg: 'var(--zj-tag-malachite-bg)',
+      },
+      azurite: {
+        dot: 'var(--zj-tag-azurite-dot)',
+        text: 'var(--zj-tag-azurite-text)',
+        bg: 'var(--zj-tag-azurite-bg)',
+      },
+      sky: {
+        dot: 'var(--zj-tag-sky-dot)',
+        text: 'var(--zj-tag-sky-text)',
+        bg: 'var(--zj-tag-sky-bg)',
+      },
+      rouge: {
+        dot: 'var(--zj-tag-rouge-dot)',
+        text: 'var(--zj-tag-rouge-text)',
+        bg: 'var(--zj-tag-rouge-bg)',
+      },
+      ink: {
+        dot: 'var(--zj-tag-ink-dot)',
+        text: 'var(--zj-tag-ink-text)',
+        bg: 'var(--zj-tag-ink-bg)',
+      },
+    },
+    brand: {
+      seal: 'var(--zj-brand-seal)',
+      onSeal: 'var(--zj-brand-on-seal)',
+      night: 'var(--zj-brand-night)',
+      nightRaised: 'var(--zj-brand-night-raised)',
+      paper: 'var(--zj-brand-paper)',
     },
     focus: {
       ring: 'var(--zj-focus-ring)',
@@ -275,6 +494,108 @@ export const cssVar = {
       border: 'var(--zj-popover-border)',
       shadow: 'var(--zj-popover-shadow)',
       radius: 'var(--zj-popover-radius)',
+    },
+    badge: {
+      success: {
+        fg: 'var(--zj-badge-success-fg)',
+        bg: 'var(--zj-badge-success-bg)',
+      },
+      warning: {
+        fg: 'var(--zj-badge-warning-fg)',
+        bg: 'var(--zj-badge-warning-bg)',
+      },
+      danger: {
+        fg: 'var(--zj-badge-danger-fg)',
+        bg: 'var(--zj-badge-danger-bg)',
+      },
+      info: {
+        fg: 'var(--zj-badge-info-fg)',
+        bg: 'var(--zj-badge-info-bg)',
+      },
+      neutral: {
+        fg: 'var(--zj-badge-neutral-fg)',
+        bg: 'var(--zj-badge-neutral-bg)',
+      },
+    },
+    link: {
+      fg: 'var(--zj-link-fg)',
+      hoverFg: 'var(--zj-link-hover-fg)',
+    },
+    chart: {
+      series: {
+        '1': 'var(--zj-chart-series-1)',
+        '2': 'var(--zj-chart-series-2)',
+        '3': 'var(--zj-chart-series-3)',
+        '4': 'var(--zj-chart-series-4)',
+        '5': 'var(--zj-chart-series-5)',
+        '6': 'var(--zj-chart-series-6)',
+        '7': 'var(--zj-chart-series-7)',
+        '8': 'var(--zj-chart-series-8)',
+      },
+    },
+    mapMarker: {
+      default: {
+        fill: 'var(--zj-map-marker-default-fill)',
+        ring: 'var(--zj-map-marker-default-ring)',
+      },
+      selected: {
+        fill: 'var(--zj-map-marker-selected-fill)',
+        ring: 'var(--zj-map-marker-selected-ring)',
+        halo: 'var(--zj-map-marker-selected-halo)',
+      },
+      youAreHere: {
+        fill: 'var(--zj-map-marker-you-are-here-fill)',
+        ring: 'var(--zj-map-marker-you-are-here-ring)',
+      },
+      device: {
+        fill: 'var(--zj-map-marker-device-fill)',
+        ring: 'var(--zj-map-marker-device-ring)',
+      },
+      route: {
+        stroke: 'var(--zj-map-marker-route-stroke)',
+      },
+    },
+    tagChip: {
+      cinnabar: {
+        dot: 'var(--zj-tag-chip-cinnabar-dot)',
+        fg: 'var(--zj-tag-chip-cinnabar-fg)',
+        bg: 'var(--zj-tag-chip-cinnabar-bg)',
+      },
+      ochre: {
+        dot: 'var(--zj-tag-chip-ochre-dot)',
+        fg: 'var(--zj-tag-chip-ochre-fg)',
+        bg: 'var(--zj-tag-chip-ochre-bg)',
+      },
+      gamboge: {
+        dot: 'var(--zj-tag-chip-gamboge-dot)',
+        fg: 'var(--zj-tag-chip-gamboge-fg)',
+        bg: 'var(--zj-tag-chip-gamboge-bg)',
+      },
+      malachite: {
+        dot: 'var(--zj-tag-chip-malachite-dot)',
+        fg: 'var(--zj-tag-chip-malachite-fg)',
+        bg: 'var(--zj-tag-chip-malachite-bg)',
+      },
+      azurite: {
+        dot: 'var(--zj-tag-chip-azurite-dot)',
+        fg: 'var(--zj-tag-chip-azurite-fg)',
+        bg: 'var(--zj-tag-chip-azurite-bg)',
+      },
+      sky: {
+        dot: 'var(--zj-tag-chip-sky-dot)',
+        fg: 'var(--zj-tag-chip-sky-fg)',
+        bg: 'var(--zj-tag-chip-sky-bg)',
+      },
+      rouge: {
+        dot: 'var(--zj-tag-chip-rouge-dot)',
+        fg: 'var(--zj-tag-chip-rouge-fg)',
+        bg: 'var(--zj-tag-chip-rouge-bg)',
+      },
+      ink: {
+        dot: 'var(--zj-tag-chip-ink-dot)',
+        fg: 'var(--zj-tag-chip-ink-fg)',
+        bg: 'var(--zj-tag-chip-ink-bg)',
+      },
     },
   },
 } as const
@@ -517,15 +838,64 @@ export type SemanticColor =
   | 'accent.fillHover'
   | 'accent.onFill'
   | 'accent.subtle'
+  | 'accent.secondary'
+  | 'accent.secondaryHover'
+  | 'accent.secondarySubtle'
   | 'status.success'
   | 'status.successSubtle'
   | 'status.warning'
   | 'status.warningSubtle'
   | 'status.danger'
   | 'status.dangerSubtle'
+  | 'status.info'
+  | 'status.infoSubtle'
   | 'status.dangerFill'
   | 'status.dangerFillHover'
   | 'status.onDangerFill'
+  | 'map.poi'
+  | 'map.poiRing'
+  | 'map.selected'
+  | 'map.youAreHere'
+  | 'map.device'
+  | 'map.route'
+  | 'map.highlight'
+  | 'dataviz.1'
+  | 'dataviz.2'
+  | 'dataviz.3'
+  | 'dataviz.4'
+  | 'dataviz.5'
+  | 'dataviz.6'
+  | 'dataviz.7'
+  | 'dataviz.8'
+  | 'tag.cinnabar.dot'
+  | 'tag.cinnabar.text'
+  | 'tag.cinnabar.bg'
+  | 'tag.ochre.dot'
+  | 'tag.ochre.text'
+  | 'tag.ochre.bg'
+  | 'tag.gamboge.dot'
+  | 'tag.gamboge.text'
+  | 'tag.gamboge.bg'
+  | 'tag.malachite.dot'
+  | 'tag.malachite.text'
+  | 'tag.malachite.bg'
+  | 'tag.azurite.dot'
+  | 'tag.azurite.text'
+  | 'tag.azurite.bg'
+  | 'tag.sky.dot'
+  | 'tag.sky.text'
+  | 'tag.sky.bg'
+  | 'tag.rouge.dot'
+  | 'tag.rouge.text'
+  | 'tag.rouge.bg'
+  | 'tag.ink.dot'
+  | 'tag.ink.text'
+  | 'tag.ink.bg'
+  | 'brand.seal'
+  | 'brand.onSeal'
+  | 'brand.night'
+  | 'brand.nightRaised'
+  | 'brand.paper'
   | 'focus.ring'
 
 /** 组件 token key */
@@ -565,3 +935,57 @@ export type ComponentToken =
   | 'popover.border'
   | 'popover.shadow'
   | 'popover.radius'
+  | 'badge.success.fg'
+  | 'badge.success.bg'
+  | 'badge.warning.fg'
+  | 'badge.warning.bg'
+  | 'badge.danger.fg'
+  | 'badge.danger.bg'
+  | 'badge.info.fg'
+  | 'badge.info.bg'
+  | 'badge.neutral.fg'
+  | 'badge.neutral.bg'
+  | 'link.fg'
+  | 'link.hoverFg'
+  | 'chart.series.1'
+  | 'chart.series.2'
+  | 'chart.series.3'
+  | 'chart.series.4'
+  | 'chart.series.5'
+  | 'chart.series.6'
+  | 'chart.series.7'
+  | 'chart.series.8'
+  | 'mapMarker.default.fill'
+  | 'mapMarker.default.ring'
+  | 'mapMarker.selected.fill'
+  | 'mapMarker.selected.ring'
+  | 'mapMarker.selected.halo'
+  | 'mapMarker.youAreHere.fill'
+  | 'mapMarker.youAreHere.ring'
+  | 'mapMarker.device.fill'
+  | 'mapMarker.device.ring'
+  | 'mapMarker.route.stroke'
+  | 'tagChip.cinnabar.dot'
+  | 'tagChip.cinnabar.fg'
+  | 'tagChip.cinnabar.bg'
+  | 'tagChip.ochre.dot'
+  | 'tagChip.ochre.fg'
+  | 'tagChip.ochre.bg'
+  | 'tagChip.gamboge.dot'
+  | 'tagChip.gamboge.fg'
+  | 'tagChip.gamboge.bg'
+  | 'tagChip.malachite.dot'
+  | 'tagChip.malachite.fg'
+  | 'tagChip.malachite.bg'
+  | 'tagChip.azurite.dot'
+  | 'tagChip.azurite.fg'
+  | 'tagChip.azurite.bg'
+  | 'tagChip.sky.dot'
+  | 'tagChip.sky.fg'
+  | 'tagChip.sky.bg'
+  | 'tagChip.rouge.dot'
+  | 'tagChip.rouge.fg'
+  | 'tagChip.rouge.bg'
+  | 'tagChip.ink.dot'
+  | 'tagChip.ink.fg'
+  | 'tagChip.ink.bg'

@@ -80,6 +80,7 @@ function makeColumns(openId: string | null, now: Date): readonly Column<Device>[
       key: 'seen',
       header: '最后在线',
       grow: 1.4,
+      mono: true,
       cell: (d) => (d.lastSeenAt ? formatMoment(d.lastSeenAt, now) : '从未'),
     },
   ]
@@ -117,7 +118,13 @@ function DeviceDetail({ d, space, now }: { d: Device; space: Space | undefined; 
       <div className="flex items-center justify-between gap-3">
         <Status kind={statusKind[d.status]} label={statusLabel(d, now)} />
         <span className="text-small text-text-muted">
-          {d.lastSeenAt ? `最后在线 ${formatMoment(d.lastSeenAt, now)}` : '从未上线'}
+          {d.lastSeenAt ? (
+            <>
+              最后在线 <span className="font-mono">{formatMoment(d.lastSeenAt, now)}</span>
+            </>
+          ) : (
+            '从未上线'
+          )}
         </span>
       </div>
       {d.assetTag && (
@@ -350,8 +357,9 @@ function Devices() {
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-headline text-text-primary">设备</h1>
           <p className="text-small text-text-muted">
-            {current.project?.name ?? '—'} · 共 <span className="tabular-nums">{all.length}</span>{' '}
-            台 · 在线 <span className="tabular-nums">{online}</span> 台
+            {current.project?.name ?? '—'} · 共{' '}
+            <span className="font-mono tabular-nums">{all.length}</span> 台 · 在线{' '}
+            <span className="font-mono tabular-nums">{online}</span> 台
           </p>
         </div>
 

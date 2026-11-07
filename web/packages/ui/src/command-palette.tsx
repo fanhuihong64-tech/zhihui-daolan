@@ -23,7 +23,7 @@ export interface Command {
   /** 分组名（导航、操作、设置…） */
   group: string
   icon?: ReactNode
-  /** 参与搜索的别名、编号。TODO(M2)：自动生成拼音首字母（如 lyh → 柳叶湖） */
+  /** 参与搜索的别名、编号。TODO(M2)：自动生成拼音首字母（如 sljq → 示例景区） */
   keywords?: readonly string[]
   shortcut?: readonly string[]
   /** 右侧弱文字（所属项目等） */

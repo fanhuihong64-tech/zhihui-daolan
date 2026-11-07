@@ -1,5 +1,5 @@
 /**
- * 预览页用的示例数据：中文导览行业的合理场景（常德高铁站、柳叶湖景区…）。
+ * 预览页用的示例数据：中文导览行业的合理场景，名称一律用中性的「示例…」，不编造真实地名与机构。
  * 全部确定性生成，不用随机数，保证视觉回归截图稳定。
  * 文案只用字体子集里的字（test/charset.test.ts 会检查）。
  */
@@ -16,18 +16,18 @@ export interface Device {
 }
 
 const SPOTS = [
-  ['常德高铁站', 'B2-东出口'],
-  ['常德高铁站', 'B2-西出口'],
-  ['常德高铁站', 'B1-换乘大厅'],
-  ['常德高铁站', '北广场入口'],
-  ['常德高铁站', '出站通道 3 号'],
-  ['柳叶湖景区', '东门游客中心'],
-  ['柳叶湖景区', '环湖步道 2 公里处'],
-  ['柳叶湖景区', '码头售票处'],
-  ['柳叶湖景区', '白马湖观景台'],
-  ['常德市博物馆', '一层序厅'],
-  ['常德市博物馆', '二层临展厅'],
-  ['常德市博物馆', '东侧服务台'],
+  ['示例交通枢纽', 'B2-东出口'],
+  ['示例交通枢纽', 'B2-西出口'],
+  ['示例交通枢纽', 'B1-换乘大厅'],
+  ['示例交通枢纽', '北广场入口'],
+  ['示例交通枢纽', '出站通道 3 号'],
+  ['示例景区', '东门游客中心'],
+  ['示例景区', '环湖步道 2 公里处'],
+  ['示例景区', '码头售票处'],
+  ['示例景区', '湖畔观景台'],
+  ['示例展馆', '一层序厅'],
+  ['示例展馆', '二层临展厅'],
+  ['示例展馆', '东侧服务台'],
 ] as const
 
 const STATUS: readonly StatusKind[] = [
@@ -75,19 +75,19 @@ export const devices: Device[] = Array.from({ length: 64 }, (_, i) => {
 })
 
 export const projectOptions = [
-  { value: 'cd-hsr', label: '常德高铁站', meta: '48 台' },
-  { value: 'lyh', label: '柳叶湖景区', meta: '36 台' },
-  { value: 'cd-museum', label: '常德市博物馆', meta: '22 台' },
-  { value: 'tyh', label: '桃花源景区', meta: '暂无设备', disabled: true },
+  { value: 'cd-hsr', label: '示例交通枢纽', meta: '48 台' },
+  { value: 'sljq', label: '示例景区', meta: '36 台' },
+  { value: 'cd-museum', label: '示例展馆', meta: '22 台' },
+  { value: 'tyh', label: '示例园区', meta: '暂无设备', disabled: true },
 ]
 
 export const spotOptions = [
-  { value: 'b2e', label: 'B2-东出口', keywords: ['dck'], meta: '常德高铁站' },
-  { value: 'b2w', label: 'B2-西出口', meta: '常德高铁站' },
-  { value: 'b1', label: 'B1-换乘大厅', meta: '常德高铁站' },
-  { value: 'lyh-east', label: '东门游客中心', meta: '柳叶湖景区' },
-  { value: 'lyh-dock', label: '码头售票处', meta: '柳叶湖景区' },
-  { value: 'museum-hall', label: '一层序厅', meta: '常德市博物馆' },
+  { value: 'b2e', label: 'B2-东出口', keywords: ['dck'], meta: '示例交通枢纽' },
+  { value: 'b2w', label: 'B2-西出口', meta: '示例交通枢纽' },
+  { value: 'b1', label: 'B1-换乘大厅', meta: '示例交通枢纽' },
+  { value: 'demo-east', label: '东门游客中心', meta: '示例景区' },
+  { value: 'demo-dock', label: '码头售票处', meta: '示例景区' },
+  { value: 'museum-hall', label: '一层序厅', meta: '示例展馆' },
 ]
 
 export const people = [

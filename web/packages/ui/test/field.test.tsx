@@ -9,7 +9,7 @@ describe('Field + Input / Textarea', () => {
   it('标签关联控件，说明文字进入 aria-describedby', () => {
     renderUi(
       <Field label="点位名称" hint="游客在屏幕上看到的名字">
-        <Input placeholder="如 柳叶湖东门" />
+        <Input placeholder="如 示例东门" />
       </Field>,
     )
     const input = screen.getByLabelText('点位名称')
@@ -31,8 +31,8 @@ describe('Field + Input / Textarea', () => {
   it('带前置图标的输入框仍可输入', async () => {
     renderUi(<Input aria-label="搜索" leading={<Search aria-hidden />} />)
     const input = screen.getByRole('textbox', { name: '搜索' })
-    await userEvent.type(input, '常德')
-    expect(input).toHaveValue('常德')
+    await userEvent.type(input, '示例')
+    expect(input).toHaveValue('示例')
   })
 
   it('Textarea 默认 3 行', () => {

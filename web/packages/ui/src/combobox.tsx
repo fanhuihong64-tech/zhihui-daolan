@@ -26,7 +26,7 @@ export interface ComboboxProps {
   'aria-describedby'?: string
 }
 
-/** 按标签与关键词过滤；忽略大小写与空白。TODO(M2)：中文拼音首字母匹配（如 lyh → 柳叶湖） */
+/** 按标签与关键词过滤；忽略大小写与空白。TODO(M2)：中文拼音首字母匹配（如 sljq → 示例景区） */
 export function filterOptions<T extends { label: string; keywords?: readonly string[] }>(
   options: readonly T[],
   query: string,

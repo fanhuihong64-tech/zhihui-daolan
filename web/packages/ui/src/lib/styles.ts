@@ -28,6 +28,13 @@ export const menuItem =
 export const controlSurface =
   'bg-(--zj-input-bg) text-(--zj-input-fg) border border-(--zj-input-border) rounded-(--zj-input-radius) transition-colors hover:border-line-strong aria-[invalid=true]:border-status-danger disabled:cursor-not-allowed disabled:opacity-50 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
 
+/**
+ * 文字链接：石青（--zj-link-*），悬停加深并出下划线，按压不缩放；焦点环同 focusRing。
+ * 只用于正文里的跳转，按钮式操作仍用 Button。
+ */
+export const textLink =
+  'rounded-tag text-(--zj-link-fg) underline-offset-4 transition-colors hover:text-(--zj-link-hover-fg) hover:underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
+
 /** 图标统一 16px、描边 1.5（lucide） */
 export const icon = { size: 16, strokeWidth: 1.5 } as const
 /** 稍大的图标 18px（空状态、手机导航） */
