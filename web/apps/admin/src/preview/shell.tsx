@@ -241,14 +241,16 @@ function BottomNav({ current }: { current: PreviewModule }) {
 }
 
 function ProjectSwitcher({ compact }: { compact: boolean }) {
-  const { project, projects, isPending } = useCurrentProject()
-  const label = project?.name ?? (isPending ? '加载项目…' : '还没有项目')
+  const { project, projects, isPending, error, refetch } = useCurrentProject()
+  // 加载失败和"真的没有项目"要分开说：以前请求失败也显示"还没有项目"，会被当成数据丢了
+  const label = project?.name ?? (isPending ? '加载项目…' : error ? '项目加载失败' : '还没有项目')
   return (
     <Menu
       aria-label="切换项目"
       items={[
         { type: 'label', label: projects.length ? `项目 ${projects.length}` : '项目' },
         ...projects.map((p) => ({ label: p.name, onSelect: () => setCurrentProjectId(p.id) })),
+        ...(error && !projects.length ? [{ label: '重新加载项目', onSelect: refetch }] : []),
       ]}
       trigger={
         <button
