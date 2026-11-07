@@ -1,0 +1,26 @@
+{
+  "name": "@zhijing/codegen",
+  "version": "0.1.0",
+  "private": true,
+  "description": "契约 → OpenAPI 3.1 / JSON Schema（Go、Kotlin 于 M1 接入）",
+  "type": "module",
+  "scripts": {
+    "gen": "node src/main.ts && biome format --write ../../packages/sdk/openapi.json ../../packages/sdk/json-schema",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@orpc/contract": "catalog:",
+    "@orpc/openapi": "catalog:",
+    "@orpc/zod": "catalog:",
+    "@zhijing/contract": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
