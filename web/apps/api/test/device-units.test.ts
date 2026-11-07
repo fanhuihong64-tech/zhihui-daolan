@@ -43,7 +43,11 @@ describe('设备令牌', () => {
     const signer = DeviceTokenSigner.ephemeral('k9')
     const { token } = signer.sign({ sub: 'd', tid: 't', pid: 'p', sid: null, cid: 'c' }, 60)
     expect(signer.verify(token)?.sub).toBe('d')
-    expect(signer.verify(`${token.slice(0, -2)}AA`)).toBeNull()
+    // 真正翻转签名里的一个字节（原先把末两位换成 AA，签名恰好以 AA 结尾或末位只差填充位时不变，约 1/256 偶发失败）
+    const [head, body, sig] = token.split('.') as [string, string, string]
+    const bytes = Buffer.from(sig, 'base64url')
+    bytes[0] = (bytes[0] ?? 0) ^ 0xff
+    expect(signer.verify(`${head}.${body}.${bytes.toString('base64url')}`)).toBeNull()
     expect(signer.verify(token, new Date(Date.now() + 61_000))).toBeNull()
     expect(signer.publicKeyRaw()).toMatch(/^[A-Za-z0-9_-]{43}$/)
     // 私钥 PEM 往返（部署时放环境变量）
