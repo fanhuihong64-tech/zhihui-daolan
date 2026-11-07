@@ -124,7 +124,7 @@ class GatewayClient(
         send(DeviceMessageType.EVENT, DeviceProtocol.payload(event))
     }
 
-    /** 一直运行到凭据被吊销（返回）或被顶替（返回）或协程取消。 */
+    /** 一直运行到凭据被吊销 / 退役（返回）或协程取消；被顶替（4409）时停一段时间后再试。 */
     suspend fun run() {
         var refresh = false
         while (true) {
@@ -133,7 +133,7 @@ class GatewayClient(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is DeviceApiException && e.code == "DEVICE_RETIRED") {
+                if (e is DeviceApiException && TokenFailurePolicy.clearsCredentials(e.code)) {
                     revoke(DeviceErrorText.of(e))
                     return
                 }
@@ -152,7 +152,9 @@ class GatewayClient(
                 }
                 is CloseAction.StandDown -> {
                     _state.value = GatewayState.Replaced(action.reason)
-                    return
+                    // 不永远离线：隔一段时间再试；网络恢复等唤醒信号不提前抢回
+                    delay(action.retryAfterMs)
+                    backoff.reset()
                 }
                 is CloseAction.Reconnect -> {
                     refresh = action.refreshToken

@@ -324,9 +324,10 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       const skewed = t.tokenBody(ids.deviceB as string, ids.credB as string, {
         timestamp: new Date(Date.now() - 600_000).toISOString(),
       })
-      expect((await call('POST', '/v1/device-auth/token', skewed)).body.code).toBe(
-        'DEVICE_AUTH_FAILED',
-      )
+      const skewedRes = await call('POST', '/v1/device-auth/token', skewed)
+      expect(skewedRes.status).toBe(401)
+      expect(skewedRes.body.code).toBe('DEVICE_CLOCK_SKEW')
+      expect(Date.parse(skewedRes.body.data.serverTime)).toBeGreaterThan(0)
       const forged = new Terminal('SN-EVIL').tokenBody(ids.deviceB as string, ids.credB as string)
       expect((await call('POST', '/v1/device-auth/token', forged)).body.code).toBe(
         'DEVICE_AUTH_FAILED',
@@ -360,6 +361,8 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       expect(Date.now() - started).toBeLessThan(3000)
       ids.deviceA = claimed.body.id
       ids.slotA = claimed.body.slotId
+      ids.credA = result.body.activation.credentialId
+      ;(globalThis as Record<string, unknown>).terminalA = t
 
       const again = await call('POST', '/v1/device-slots/claim', {
         deviceCode: t.deviceCode,
@@ -417,7 +420,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
             tB.tokenBody(ids.deviceB as string, ids.credB as string),
           )
         ).body.code,
-      ).toBe('DEVICE_AUTH_FAILED')
+      ).toBe('DEVICE_RETIRED')
       ids.deviceB2 = replaced.body.id
     })
 
@@ -633,6 +636,15 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     it('吊销与退役：凭据失效、设备位回到待安装；数据范围外的设备按 ID 取不到', async () => {
       const revoked = await call('POST', `/v1/devices/${ids.deviceA}/revoke`, {})
       expect(revoked.status).toBe(200)
+      // 离线期间被吊销的终端：签名正确也换不到令牌，且拿到明确的错误码（据此清凭据）
+      const tA = (globalThis as Record<string, unknown>).terminalA as Terminal
+      const afterRevoke = await call(
+        'POST',
+        '/v1/device-auth/token',
+        tA.tokenBody(ids.deviceA as string, ids.credA as string),
+      )
+      expect(afterRevoke.status).toBe(401)
+      expect(afterRevoke.body.code).toBe('DEVICE_CREDENTIAL_REVOKED')
       const retired = await call('POST', `/v1/devices/${ids.deviceA}/retire`, {})
       expect(retired.body.lifecycle).toBe('retired')
       expect((await call('GET', `/v1/device-slots/${ids.slotA}`)).body).toMatchObject({

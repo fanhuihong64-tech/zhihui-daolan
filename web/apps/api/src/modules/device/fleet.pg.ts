@@ -325,7 +325,8 @@ export class DeviceFleetService {
       Math.abs(new Date(input.timestamp).getTime() - now.getTime()) >
       DEVICE_TOKEN_CLOCK_SKEW_SECONDS * 1000
     )
-      throw contractError('DEVICE_AUTH_FAILED')
+      // 时钟偏差单独给错误码并带服务器时间：终端据此校准后重试，不会误当成吊销清凭据
+      throw contractError('DEVICE_CLOCK_SKEW', { serverTime: now.toISOString() })
     const found = await this.#db.execute<{
       tenant_id: string
       device_id: string
@@ -336,15 +337,13 @@ export class DeviceFleetService {
       lifecycle: string
     }>(sql`select * from app_device_credential(${input.credentialId}::uuid)`)
     const cred = found.rows[0]
-    if (
-      !cred ||
-      cred.device_id !== input.deviceId ||
-      cred.status !== 'active' ||
-      cred.lifecycle !== 'active'
-    )
-      throw contractError('DEVICE_AUTH_FAILED')
+    if (!cred || cred.device_id !== input.deviceId) throw contractError('DEVICE_AUTH_FAILED')
     if (!verifyDeviceSignature(cred.public_key, deviceTokenSigningInput(input), input.signature))
       throw contractError('DEVICE_AUTH_FAILED')
+    // 签名通过（确是这台终端）才告诉它凭据的真实状态，免得拿凭据 ID 就能探测吊销情况；
+    // 终端据此清凭据回设备码页（离线期间被吊销的终端也能自愈）
+    if (cred.lifecycle !== 'active') throw contractError('DEVICE_RETIRED')
+    if (cred.status !== 'active') throw contractError('DEVICE_CREDENTIAL_REVOKED')
     const { token, claims } = this.#signer.sign(
       {
         sub: cred.device_id,

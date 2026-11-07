@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,12 +43,23 @@ class GatewayPolicyTest {
     fun `关闭码各自处理`() {
         assertEquals(true, (CloseCodePolicy.decide(4401) as CloseAction.Reconnect).refreshToken)
         assertTrue(CloseCodePolicy.decide(4403) is CloseAction.ClearCredentials)
-        assertTrue(CloseCodePolicy.decide(4409) is CloseAction.StandDown)
+        val replaced = CloseCodePolicy.decide(4409)
+        assertTrue(replaced is CloseAction.StandDown)
+        assertEquals(CloseCodePolicy.REPLACED_RETRY_MS, (replaced as CloseAction.StandDown).retryAfterMs)
         assertEquals(30_000L, (CloseCodePolicy.decide(4429) as CloseAction.Reconnect).minDelayMs)
         assertEquals(false, (CloseCodePolicy.decide(1012) as CloseAction.Reconnect).refreshToken)
         assertTrue(CloseCodePolicy.decide(4408) is CloseAction.Reconnect)
         assertTrue(CloseCodePolicy.decide(4400) is CloseAction.Reconnect)
         assertTrue(CloseCodePolicy.decide(CloseCodePolicy.NETWORK_LOST) is CloseAction.Reconnect)
+    }
+
+    @Test
+    fun `换令牌失败 只有吊销与退役清凭据 时钟偏差与校验失败重试`() {
+        assertTrue(TokenFailurePolicy.clearsCredentials("DEVICE_CREDENTIAL_REVOKED"))
+        assertTrue(TokenFailurePolicy.clearsCredentials("DEVICE_RETIRED"))
+        assertFalse(TokenFailurePolicy.clearsCredentials("DEVICE_CLOCK_SKEW"))
+        assertFalse(TokenFailurePolicy.clearsCredentials("DEVICE_AUTH_FAILED"))
+        assertFalse(TokenFailurePolicy.clearsCredentials(null))
     }
 
     @Test

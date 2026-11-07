@@ -56,6 +56,8 @@ object DeviceErrorText {
             "DEVICE_QUOTA_EXCEEDED" -> "在役设备数已达授权上限，请先在后台退役不用的设备"
             "DEVICE_SLOT_OCCUPIED" -> "这个设备位上已经有一台在役设备"
             "DEVICE_RETIRED" -> "设备已退役"
+            "DEVICE_CREDENTIAL_REVOKED" -> "设备凭据已被吊销"
+            "DEVICE_CLOCK_SKEW" -> "终端时间与服务器相差太大，已校准后重试"
             else -> if (error.status >= 500) "激活服务暂时不可用" else "激活服务拒绝了请求"
         }
         else -> "连不上激活服务"
