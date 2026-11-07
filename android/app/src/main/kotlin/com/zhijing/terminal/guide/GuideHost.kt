@@ -3,6 +3,7 @@ package com.zhijing.terminal.guide
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -36,6 +37,9 @@ fun GuideHost(content: GuideContent) {
     } else {
         IdlePolicy.phase(now - session.lastTouchMs, terminal.idleHomeSeconds.toInt(), terminal.idleAttractSeconds.toInt(), session.isClean)
     }
+    val atRest = session.mode == GuideMode.ATTRACT || (session.isClean && now - session.lastTouchMs >= GuideIdle.QUIET_MS)
+    LaunchedEffect(atRest) { GuideIdle.set(atRest) }
+    DisposableEffect(Unit) { onDispose { GuideIdle.set(true) } }
     LaunchedEffect(idle) {
         when (idle) {
             IdlePhase.ResetHome -> session.resetToHome()

@@ -4,6 +4,7 @@ import com.zhijing.core.activation.DeviceApiException
 import com.zhijing.core.activation.DeviceErrorText
 import com.zhijing.core.generated.protocol.DeviceAuthRefresh
 import com.zhijing.core.generated.protocol.DeviceCommandAck
+import com.zhijing.core.generated.protocol.DeviceCommandKind
 import com.zhijing.core.generated.protocol.DeviceCommandPayload
 import com.zhijing.core.generated.protocol.DeviceCommandPhase
 import com.zhijing.core.generated.protocol.DeviceEnvelope
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -34,6 +36,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -69,6 +72,15 @@ class CommandOutcome(
 
 interface CommandExecutor {
     suspend fun execute(command: DeviceCommandPayload): CommandOutcome
+
+    /** 带进度的执行（长任务用 [progress] 发 phase = progress 的中间回执，离线时不排队）；默认同 [execute] */
+    suspend fun execute(command: DeviceCommandPayload, progress: (JsonObject) -> Unit): CommandOutcome = execute(command)
+
+    /**
+     * 长任务（更新内容）：不受 60 秒超时；不随一次连接断开而取消（挂在 [GatewayClient.run] 的作用域里）；
+     * 执行中被重启打断后同一指令再次下发时重新执行（下载从断点续传），而不是回 interrupted。
+     */
+    fun isLongRunning(kind: DeviceCommandKind): Boolean = false
 }
 
 interface Telemetry {
@@ -114,6 +126,11 @@ class GatewayClient(
     private val pendingEvents = ArrayDeque<String>()
     private var heartbeatSeq = 0L
 
+    /** 长任务的作用域（[run] 期间有效） */
+    @Volatile
+    private var longScope: CoroutineScope? = null
+    private val running: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** 网络恢复 / 变化：结束退避等待，立即重连 */
     fun networkAvailable() {
         wake.trySend(Unit)
@@ -125,7 +142,17 @@ class GatewayClient(
     }
 
     /** 一直运行到凭据被吊销 / 退役（返回）或协程取消；被顶替（4409）时停一段时间后再试。 */
-    suspend fun run() {
+    suspend fun run(): Unit = coroutineScope {
+        longScope = this
+        try {
+            runLoop()
+        } finally {
+            longScope = null
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    private suspend fun runLoop() {
         var refresh = false
         while (true) {
             val token = try {
@@ -263,7 +290,8 @@ class GatewayClient(
                         log("忽略无法解析的指令")
                         return false
                     }
-                scope.launch { handleCommand(cmd) }
+                val target = if (executor.isLongRunning(cmd.kind)) longScope ?: scope else scope
+                target.launch { handleCommand(cmd) }
             }
             DeviceMessageType.ERROR -> {
                 val err = runCatching { DeviceProtocol.json.decodeFromJsonElement(DeviceErrorPayload.serializer(), env.payload) }.getOrNull()
@@ -308,8 +336,10 @@ class GatewayClient(
     }
 
     internal suspend fun handleCommand(cmd: DeviceCommandPayload) {
+        val long = executor.isLongRunning(cmd.kind)
+        if (long && cmd.commandId in running) return // 正在执行（重连后重复下发）：进度与最终回执照常会发
         val existing = ledger.get(cmd.commandId)
-        if (existing != null) {
+        if (existing != null && !(long && existing.finalAck == null)) {
             // 重复下发：不再执行。之前的最终回执可能没送达，补发一次；执行中被打断的，如实回失败
             val ack = existing.finalAck ?: ackJson(
                 cmd.commandId,
@@ -327,14 +357,23 @@ class GatewayClient(
         }
         ledger.record(cmd.commandId, null)
         sendRaw(DeviceMessageType.COMMAND_ACK, ackJson(cmd.commandId, CommandOutcome(DeviceCommandPhase.RECEIVED)))
+        if (long) running += cmd.commandId
         val outcome = try {
-            withTimeout(COMMAND_TIMEOUT_MS) { executor.execute(cmd) }
+            withTimeout(if (long) LONG_COMMAND_TIMEOUT_MS else COMMAND_TIMEOUT_MS) {
+                executor.execute(cmd) { result ->
+                    // 中间进度只在在线时发：离线排队没有意义（最终回执会排队补发）
+                    val text = ackJson(cmd.commandId, CommandOutcome(DeviceCommandPhase.PROGRESS, result))
+                    sendIfOnline(DeviceMessageType.COMMAND_ACK, text)
+                }
+            }
         } catch (e: TimeoutCancellationException) {
             CommandOutcome.failed("timeout", "执行超时")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             CommandOutcome.failed("error", e.message ?: e.javaClass.simpleName)
+        } finally {
+            running -= cmd.commandId
         }
         val ack = ackJson(cmd.commandId, outcome)
         ledger.record(cmd.commandId, ack)
@@ -353,6 +392,11 @@ class GatewayClient(
 
     private fun sendRaw(type: DeviceMessageType, payloadJson: String) {
         send(type, DeviceProtocol.json.parseToJsonElement(payloadJson) as JsonObject)
+    }
+
+    private fun sendIfOnline(type: DeviceMessageType, payloadJson: String) {
+        val payload = DeviceProtocol.json.parseToJsonElement(payloadJson) as JsonObject
+        live?.send(DeviceProtocol.encode(DeviceProtocol.envelope(type, payload, clock.nowMs())))
     }
 
     private fun send(type: DeviceMessageType, payload: JsonObject) {
@@ -385,6 +429,9 @@ class GatewayClient(
     companion object {
         const val MAX_PENDING = 1000
         const val COMMAND_TIMEOUT_MS = 60_000L
+
+        /** 长任务（更新内容）上限：指令有效期 7 天，单次执行给 24 小时（限速下载大包也够） */
+        const val LONG_COMMAND_TIMEOUT_MS = 24 * 3_600_000L
         const val AFTER_ACK_DELAY_MS = 1_500L
         const val REFRESH_RETRY_MS = 30_000L
     }

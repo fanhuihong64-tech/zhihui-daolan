@@ -1,11 +1,15 @@
 package com.zhijing.terminal
 
 import android.content.Context
+import android.os.StatFs
+import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.zhijing.core.activation.DeviceAuthApi
+import com.zhijing.core.content.ContentUpdater
 import com.zhijing.core.content.PackageStore
 import com.zhijing.core.content.PackageTrust
+import com.zhijing.core.content.RangeDownloader
 import com.zhijing.core.credentials.EncryptedCredentialStore
 import com.zhijing.core.credentials.KeystoreAesGcm
 import com.zhijing.core.device.DeviceIdentityRepository
@@ -27,6 +31,7 @@ import com.zhijing.hal.UnsupportedPowerScheduler
 import com.zhijing.terminal.device.AndroidCommandExecutor
 import com.zhijing.terminal.device.RegistrationBuilder
 import com.zhijing.terminal.guide.ContentSync
+import com.zhijing.terminal.guide.GuideIdle
 import com.zhijing.terminal.provisioning.UsbNetConfigReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,11 +78,23 @@ class AppGraph(context: Context) {
     val tokenProvider = DeviceTokenProvider(authApi, signer, clock, { credentialStore.current() })
     val commandLedger = CommandLedger(File(app.filesDir, "zj_command_ledger.jsonl"))
     val registration = RegistrationBuilder(app, signer, screenInfo)
-    val commandExecutor = AndroidCommandExecutor(app, displayAudio, powerScheduler, HttpClients.shared)
 
     /** 内容包：信任构建时注入的签名公钥（-Pzhijing.packageKeys=，逗号分隔 base64），双槽存放在 files/content */
     val packageStore = PackageStore(File(app.filesDir, "content"), PackageTrust.parse(BuildConfig.ZJ_PACKAGE_KEYS))
     val contentSync = ContentSync(packageStore, scope) { runCatching { UsbNetConfigReader(app).removableRoots() }.getOrDefault(emptyList()) }
+
+    /** 网络下发：下载区 files/content-download（断点续传的 .part 就在这里），空间按 files 所在分区算 */
+    val contentUpdater = ContentUpdater(
+        slots = contentSync,
+        downloader = RangeDownloader(
+            HttpClients.shared,
+            File(app.filesDir, "content-download"),
+            freeBytes = { runCatching { StatFs(app.filesDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE) },
+        ),
+        isIdle = GuideIdle::isIdle,
+        log = { Log.i("ContentUpdater", it) },
+    )
+    val commandExecutor = AndroidCommandExecutor(app, displayAudio, powerScheduler, HttpClients.shared, contentUpdater)
 
     fun terminalInfo(): TerminalInfo = TerminalInfo.from(DeviceHardware.current(), screenInfo.current(), BuildConfig.VERSION_NAME)
 }

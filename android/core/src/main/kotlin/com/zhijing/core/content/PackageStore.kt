@@ -73,6 +73,66 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
     @Synchronized
     fun previousSlot(): String? = state().previous
 
+    /** 当前槽的内容哈希（只读清单，不加载整包）；没有内容时为 null */
+    @Synchronized
+    fun activeContentHash(): String? = state().active?.let(::slotHash)
+
+    /** 上一槽的内容哈希（回滚目标是它时可本地秒切）；没有上一版本时为 null */
+    @Synchronized
+    fun previousContentHash(): String? = state().previous?.let(::slotHash)
+
+    private fun slotHash(slot: String): String? = runCatching {
+        ContentFormat.parseManifest(File(File(slotsDir, slot), ContentFormat.MANIFEST).readBytes()).contentHash
+    }.getOrNull()
+
+    /**
+     * 切换前的快速预检（网络下发「空闲时切换」用：先确认包可用再等空闲）：只读 zip 里的
+     * manifest.json / manifest.sig / delta.json，检查格式、签名、内容哈希与期望一致、差分基线等于当前版本。
+     * 逐文件哈希仍在导入时做。通过返回 null，否则返回失败（错误键同导入）。
+     */
+    @Synchronized
+    fun precheck(source: PackageSource, delta: Boolean, expectedContentHash: String): ImportResult.Failed? {
+        val input = source.open() ?: return ImportResult.Failed("PACKAGE_NOT_FOUND", source.label)
+        return try {
+            var manifestBytes: ByteArray? = null
+            var sig: String? = null
+            var deltaBytes: ByteArray? = null
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (!ContentFormat.safePath(entry.name)) throw PackageError("PACKAGE_INVALID", "不安全的路径 ${entry.name}")
+                    when (entry.name) {
+                        ContentFormat.MANIFEST -> manifestBytes = zip.readBytes()
+                        ContentFormat.SIGNATURE -> sig = zip.readBytes().toString(Charsets.UTF_8)
+                        ContentFormat.DELTA -> deltaBytes = zip.readBytes()
+                    }
+                }
+            }
+            val bytes = manifestBytes ?: throw PackageError("PACKAGE_INVALID", "缺 manifest.json")
+            val signature = sig ?: throw PackageError("SIGNATURE_MISSING", "缺 manifest.sig")
+            val manifest = runCatching { ContentFormat.parseManifest(bytes) }
+                .getOrElse { throw PackageError("PACKAGE_INVALID", "清单无法解析：${it.message}") }
+            if (manifest.format != ContentFormat.FORMAT || manifest.formatVersion != ContentFormat.FORMAT_VERSION) {
+                throw PackageError("FORMAT_UNSUPPORTED", "${manifest.format} v${manifest.formatVersion}")
+            }
+            val key = trust.keyFor(manifest.keyId) ?: throw PackageError("SIGNATURE_UNTRUSTED", "签名密钥 ${manifest.keyId} 不在信任列表")
+            if (!ContentFormat.verifyManifest(bytes, signature, key)) throw PackageError("SIGNATURE_INVALID", "清单签名校验失败")
+            if (ContentFormat.contentHashOf(manifest.files) != manifest.contentHash) throw PackageError("HASH_MISMATCH", "内容哈希与文件清单不符")
+            if (manifest.contentHash != expectedContentHash) throw PackageError("HASH_MISMATCH", "包的内容哈希与下发要求的版本不一致")
+            if (delta) {
+                val d = deltaBytes?.let { runCatching { ContentFormat.parseDelta(it) }.getOrNull() }
+                    ?: throw PackageError("DELTA_INVALID", "差分包缺 delta.json")
+                val current = state().active?.let(::slotHash) ?: throw PackageError("DELTA_NO_BASE", "终端还没有可用版本，不能应用差分包")
+                if (d.baseContentHash != current) throw PackageError("DELTA_BASE_MISMATCH", "差分包基于 ${d.baseContentHash.take(12)}，终端当前是 ${current.take(12)}")
+            }
+            null
+        } catch (e: PackageError) {
+            ImportResult.Failed(e.key, e.message ?: "")
+        } catch (e: Exception) {
+            ImportResult.Failed("PACKAGE_UNREADABLE", e.message ?: e.javaClass.simpleName)
+        }
+    }
+
     /** 导入完整包（zip 流） */
     @Synchronized
     fun importPackage(source: PackageSource): ImportResult {
