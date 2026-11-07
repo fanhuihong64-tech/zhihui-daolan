@@ -24,12 +24,12 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node src/cli.ts up",
-    "db:rollback": "node src/cli.ts down",
-    "db:status": "node src/cli.ts status",
-    "db:seed": "node src/cli.ts seed",
-    "db:setup": "node src/cli.ts setup",
-    "db:check-rollback": "node src/cli.ts check-rollback"
+    "db:migrate": "node --env-file-if-exists=../../.env src/cli.ts up",
+    "db:rollback": "node --env-file-if-exists=../../.env src/cli.ts down",
+    "db:status": "node --env-file-if-exists=../../.env src/cli.ts status",
+    "db:seed": "node --env-file-if-exists=../../.env src/cli.ts seed",
+    "db:setup": "node --env-file-if-exists=../../.env src/cli.ts setup",
+    "db:check-rollback": "node --env-file-if-exists=../../.env src/cli.ts check-rollback"
   },
   "dependencies": {
     "drizzle-orm": "catalog:",

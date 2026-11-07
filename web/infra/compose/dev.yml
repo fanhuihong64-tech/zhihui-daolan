@@ -1,0 +1,64 @@
+# 本地开发依赖：在 web/ 下运行 `pnpm dev:infra`（= docker compose -f infra/compose/dev.yml up -d --wait）
+# 账号密码只用于本机开发；与 web/.env.example、packages/db/src/env.ts 的默认值一致。
+name: zhijing-dev
+
+services:
+  postgres:
+    build:
+      context: ../docker/postgres
+    image: zhijing/postgres:18-dev
+    environment:
+      # 超级用户：只给迁移与种子数据用（DATABASE_ADMIN_URL）；应用账号 zhijing_app / zhijing_relay 由 pnpm db:setup 创建
+      POSTGRES_USER: zhijing
+      POSTGRES_PASSWORD: zhijing
+      POSTGRES_DB: zhijing
+      TZ: UTC
+    ports:
+      - "${ZJ_PG_PORT:-5432}:5432"
+    volumes:
+      # PG 18 官方镜像的数据目录在 /var/lib/postgresql/18/docker，挂载其上级目录便于以后 pg_upgrade
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zhijing -d zhijing"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8.6-trixie
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${ZJ_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # 对象存储（S3 协议）。MinIO 官方社区版镜像已于 2026-09 从 Docker Hub 下架，
+  # 这里用其维护中的分支 Silo（同样的启动参数、MINIO_ROOT_* 变量与 S3 接口），云上换 OSS/COS 不改代码。
+  minio:
+    image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: zhijing
+      MINIO_ROOT_PASSWORD: zhijing-dev-secret
+    ports:
+      - "${ZJ_S3_PORT:-9000}:9000"
+      - "${ZJ_S3_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+
+  # 本地收信：所有外发邮件都被它接住，浏览器打开 http://localhost:8025 查看
+  mailpit:
+    image: axllent/mailpit:v1.33
+    ports:
+      - "${ZJ_SMTP_PORT:-1025}:1025"
+      - "${ZJ_MAILPIT_UI_PORT:-8025}:8025"
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:

@@ -10,13 +10,20 @@
   },
   "scripts": {
     "dev": "turbo run dev",
-    "dev:infra": "docker compose -f infra/compose/dev.yml up -d",
+    "dev:infra": "docker compose -f infra/compose/dev.yml up -d --build --wait",
+    "dev:infra:down": "docker compose -f infra/compose/dev.yml down",
     "build": "turbo run build",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "gen": "turbo run gen"
+    "gen": "turbo run gen",
+    "db:setup": "pnpm --filter @zhijing/db db:setup",
+    "db:migrate": "pnpm --filter @zhijing/db db:migrate",
+    "db:rollback": "pnpm --filter @zhijing/db db:rollback",
+    "db:status": "pnpm --filter @zhijing/db db:status",
+    "db:seed": "pnpm --filter @zhijing/db db:seed",
+    "db:check-rollback": "pnpm --filter @zhijing/db db:check-rollback"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
