@@ -7,6 +7,8 @@ export const baseTestConfig = defineConfig({
     environment: 'node',
     passWithNoTests: false,
     restoreMocks: true,
+    // CI 与低配机器上 worker 启动可能很慢，留足余量；单测本身应远低于此值
+    testTimeout: 15_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

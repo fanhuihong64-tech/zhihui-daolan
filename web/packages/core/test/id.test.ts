@@ -17,7 +17,7 @@ describe('uuidv7', () => {
 
   it('同一毫秒内连续生成严格递增且不重复（含计数器溢出）', () => {
     const now = Date.now() + 60_000
-    const ids = Array.from({ length: 5000 }, () => uuidv7(now))
+    const ids = Array.from({ length: 4200 }, () => uuidv7(now)) // > 4096，必然触发溢出
     expect(new Set(ids).size).toBe(ids.length)
     const sorted = [...ids].sort()
     expect(sorted).toEqual(ids)
