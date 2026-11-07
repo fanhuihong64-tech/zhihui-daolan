@@ -2,12 +2,12 @@
 
 终端设备的长连接与下发入口。M0 只建骨架与边界，不接受任何设备连接。
 
-| 路径 | 说明 |
-|---|---|
-| `GET /healthz` | 存活：进程能响应即 200 |
-| `GET /readyz` | 就绪：业务 API（`GATEWAY_API_URL`）的 `/healthz` 可达才 200 |
-| `GET /metrics` | Prometheus：`zhijing_gateway_connections`、`zhijing_gateway_connect_rejected_total`、`zhijing_gateway_http_requests_total` |
-| `GET /v1/device/connect` | 设备长连接入口（M1 升级为 WebSocket / MQTT 5）。现在：无凭据 401，有凭据 501 |
+| 路径                     | 说明                                                                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`           | 存活：进程能响应即 200                                                                                                     |
+| `GET /readyz`            | 就绪：业务 API（`GATEWAY_API_URL`）的 `/healthz` 可达才 200                                                                |
+| `GET /metrics`           | Prometheus：`zhijing_gateway_connections`、`zhijing_gateway_connect_rejected_total`、`zhijing_gateway_http_requests_total` |
+| `GET /v1/device/connect` | 设备长连接入口（M1 升级为 WebSocket / MQTT 5）。现在：无凭据 401，有凭据 501                                               |
 
 ## 与 api 的契约边界
 
