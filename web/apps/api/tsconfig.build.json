@@ -1,5 +1,6 @@
 {
   "extends": "@zhijing/config/tsconfig.lib.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  // api 是应用不是库，没有包引用它的类型；契约增长后 guarded 的推断类型超出声明文件序列化上限（TS7056），故不产出 .d.ts
+  "compilerOptions": { "rootDir": "src", "outDir": "dist", "declaration": false, "declarationMap": false },
   "include": ["src"]
 }
