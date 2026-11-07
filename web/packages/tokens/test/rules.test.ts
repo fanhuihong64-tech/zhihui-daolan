@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hue, hueDistance } from '../scripts/lib/contrast.ts'
-import { emitCss, emitTailwind } from '../scripts/lib/emit-css.ts'
+import { cssVarName, emitCss, emitTailwind } from '../scripts/lib/emit-css.ts'
 import { emitJson } from '../scripts/lib/emit-json.ts'
 import { emitKotlin } from '../scripts/lib/emit-kotlin.ts'
 import { emitTs } from '../scripts/lib/emit-ts.ts'
@@ -60,6 +60,13 @@ describe('三层结构', () => {
     expect(Object.keys(model.shadow[dark])).toEqual(Object.keys(model.shadow[light]))
   })
 
+  it('组件层 CSS 变量不与语义层重名（重名会变成自引用）', () => {
+    const semantic = new Set(Object.keys(model.color.light).map((k) => cssVarName.color(k)))
+    for (const t of model.component) {
+      expect(semantic.has(cssVarName.component(t.key)), t.key).toBe(false)
+    }
+  })
+
   it('引用不存在或越层时报错', () => {
     const broken = structuredClone(source)
     ;(broken.component as Record<string, unknown>).x = { bg: '{primitive.color.gray.0}' }
@@ -116,8 +123,11 @@ describe('墨白审美约束', () => {
   })
 
   it('朱砂只出现在发布按钮、选中指示等少数组件 token 上', () => {
+    // accent.secondary* 是石青（链接），不算朱砂
     const accentUsers = model.component
-      .filter((t) => t.ref.startsWith('color.accent.'))
+      .filter(
+        (t) => t.ref.startsWith('color.accent.') && !t.ref.startsWith('color.accent.secondary'),
+      )
       .map((t) => t.key)
     expect(accentUsers.sort()).toEqual([
       'button.publish.bg',
@@ -125,6 +135,35 @@ describe('墨白审美约束', () => {
       'button.publish.hoverBg',
       'nav.itemSelectedIndicator',
     ])
+  })
+
+  it('朱砂在语义层只给强调、"您在这里"、品牌印面、朱砂标签与第 3 个数据色', () => {
+    const allowed = [
+      /^accent\.(primary|fill|fillHover|subtle)$/,
+      /^map\.youAreHere$/,
+      /^brand\.seal$/,
+      /^tag\.cinnabar\./,
+      /^dataviz\.3$/,
+    ]
+    for (const theme of THEMES) {
+      for (const [key, ref] of Object.entries(model.colorRefs[theme])) {
+        if (!ref.includes('primitive.color.cinnabar.')) continue
+        expect(
+          allowed.some((re) => re.test(key)),
+          `${theme} ${key} 用了朱砂`,
+        ).toBe(true)
+      }
+    }
+  })
+
+  it('状态色：成功石绿、警告藤黄、危险胭脂、信息石青', () => {
+    for (const theme of THEMES) {
+      const refs = model.colorRefs[theme]
+      expect(refs['status.success']).toContain('malachite')
+      expect(refs['status.warning']).toContain('gamboge')
+      expect(refs['status.danger']).toContain('rouge')
+      expect(refs['status.info']).toContain('azurite')
+    }
   })
 
   it('字重只有 400 / 500', () => {

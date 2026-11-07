@@ -64,6 +64,29 @@ export interface ContrastCheck {
   note: string
 }
 
+const TAGS = [
+  'cinnabar',
+  'ochre',
+  'gamboge',
+  'malachite',
+  'azurite',
+  'sky',
+  'rouge',
+  'ink',
+] as const
+const TAG_NAMES: Record<(typeof TAGS)[number], string> = {
+  cinnabar: '朱砂',
+  ochre: '赭石',
+  gamboge: '藤黄',
+  malachite: '石绿',
+  azurite: '石青',
+  sky: '天青',
+  rouge: '胭脂',
+  ink: '墨',
+}
+/** 浅色数据色里藤黄（2）、天青（5）对白卡不到 3:1：只做带标签的面积填充 */
+const FILL_ONLY: Record<Theme, number[]> = { light: [2, 5], dark: [] }
+
 const SURFACES = ['surface.sidebar', 'surface.page', 'surface.card', 'surface.raised'] as const
 
 /** 必须满足的对比度清单。新增语义色时在这里登记它的用途与门槛。 */
@@ -88,6 +111,8 @@ export function contrastChecks(model: Model): ContrastCheck[] {
       add('status.success', surface, 4.5, '成功文字与图标')
       add('status.warning', surface, 4.5, '警告文字与图标')
       add('status.danger', surface, 4.5, '危险文字与图标')
+      add('status.info', surface, 4.5, '信息文字与图标（石青）')
+      add('accent.secondary', surface, 4.5, '文字链接、地图选中项说明（石青）')
       add('focus.ring', surface, 3, '焦点环（非文字，WCAG 1.4.11 ≥3:1）')
     }
     add('text.primary', 'surface.hover', 4.5, '悬停行、菜单项上的主文字', 'surface.raised')
@@ -103,6 +128,34 @@ export function contrastChecks(model: Model): ContrastCheck[] {
     add('status.success', 'status.successSubtle', 4.5, '成功徽标', 'surface.card')
     add('status.warning', 'status.warningSubtle', 4.5, '警告徽标', 'surface.card')
     add('status.danger', 'status.dangerSubtle', 4.5, '危险徽标', 'surface.card')
+    add('status.info', 'status.infoSubtle', 4.5, '信息徽标、信息提示条', 'surface.card')
+    add('accent.secondaryHover', 'surface.card', 4.5, '文字链接悬停')
+    add('accent.secondary', 'accent.secondarySubtle', 4.5, '石青浅底上的石青字', 'surface.card')
+    add('brand.onSeal', 'brand.seal', 4.5, '品牌印面上的白色小径（logo、图标）')
+    // 标签色点只是装饰，意思由旁边的文字承担，不设门槛
+    for (const tag of TAGS) {
+      add(
+        `tag.${tag}.text`,
+        `tag.${tag}.bg`,
+        4.5,
+        `标签「${TAG_NAMES[tag]}」：浅底同色加深字`,
+        'surface.card',
+      )
+    }
+    for (let i = 1; i <= 8; i++) {
+      const fillOnly = FILL_ONLY[theme].includes(i)
+      add(
+        `dataviz.${i}`,
+        'surface.card',
+        fillOnly ? 1.8 : 3,
+        fillOnly
+          ? `数据色 ${i}：只做带标签的面积填充，不做细线（豁免 3:1）`
+          : `数据色 ${i}：图形对卡片 ≥3:1`,
+      )
+    }
+    for (const key of ['map.poi', 'map.selected', 'map.youAreHere', 'map.device', 'map.route'])
+      add(key, 'surface.card', 3, '地图标记与路线（图形 ≥3:1）')
+    add('map.poi', 'map.poiRing', 3, '点位标记与白描边')
   }
   return checks
 }

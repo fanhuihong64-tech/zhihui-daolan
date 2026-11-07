@@ -66,7 +66,7 @@ const cssVarOf = (key: string) =>
 
 function tokenValue(theme: 'light' | 'dark', key: string): string {
   const [group, name] = key.split('.') as [string, string]
-  const g = (color[theme] as Record<string, Record<string, string>>)[group]
+  const g = (color[theme] as unknown as Record<string, Record<string, string>>)[group]
   return g?.[name] ?? ''
 }
 
