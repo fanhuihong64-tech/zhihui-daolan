@@ -20,6 +20,7 @@ import { createClient } from 'redis'
 import type { ApiConfig } from '../config.js'
 import { validateEvent } from '../events.js'
 import { DomainEventBus } from '../jobs/domain-events.js'
+import type { MetricsSources } from '../observability/metrics.js'
 import type { ReadinessCheck } from '../plugins/health.js'
 import { RedisRealtimeHub, realtimeChannel } from '../realtime/hub.js'
 
@@ -47,6 +48,8 @@ export interface Infrastructure {
   /** 实时推送（SSE）的消息源：专用 Redis 订阅连接 */
   realtime: RedisRealtimeHub
   readinessChecks: ReadinessCheck[]
+  /** /metrics 数据源：连接池与队列积压 */
+  metricsSources: MetricsSources
   /** 启动后台工作：Outbox 投递器、pg-boss（领域事件消费、定时维护） */
   startWorkers(logger: FastifyBaseLogger): Promise<void>
   close(): Promise<void>
@@ -120,7 +123,19 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
           if ((await redis.ping()) !== 'PONG') throw new Error('Redis PING 未返回 PONG')
         },
       },
+      // 对象存储：读一个固定 key 的元数据；不存在返回 null 即可用，连不上或无权限会抛错
+      { name: 'storage', check: async () => void (await storage.head('health/readyz')) },
     ],
+    metricsSources: {
+      pools: { app: appPool, relay: relayPool },
+      queues: async () => {
+        if (!workersStarted) return []
+        const stats = await Promise.all(
+          Object.values(QUEUES).map((name) => boss.getQueueStats(name).catch(() => [])),
+        )
+        return stats.flat()
+      },
+    },
 
     async startWorkers(workerLogger) {
       await boss.start()

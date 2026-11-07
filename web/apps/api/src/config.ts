@@ -18,6 +18,13 @@ export interface ApiConfig {
   authSecret: string
   /** 后台网站地址（找回密码、邀请链接用） */
   adminUrl: string
+  /** 部署形态：saas（默认，多租户总后台）| private（客户内网私有化，需离线许可证） */
+  deployMode: 'saas' | 'private'
+  /** /metrics 访问令牌（METRICS_TOKEN）；不配置时不校验，只应在内网暴露 */
+  metricsToken: string | undefined
+  /** 私有化许可证文件路径与验签公钥（LICENSE_FILE、LICENSE_PUBLIC_KEY） */
+  licenseFile: string | undefined
+  licensePublicKey: string | undefined
   /** 是否在本进程运行 Outbox 投递器与 pg-boss 消费者（多实例时可只让部分实例跑） */
   runWorkers: boolean
 }
@@ -35,6 +42,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       if (!env[name]) throw new Error(`生产环境必须配置 ${name}`)
     }
     if ((env.AUTH_SECRET ?? '').length < 32) throw new Error('AUTH_SECRET 至少 32 位')
+    if (env.DEPLOY_MODE === 'private') {
+      for (const name of ['LICENSE_FILE', 'LICENSE_PUBLIC_KEY'] as const) {
+        if (!env[name]) throw new Error(`私有化部署（DEPLOY_MODE=private）必须配置 ${name}`)
+      }
+    }
   }
   return {
     host: env.HOST ?? '0.0.0.0',
@@ -49,6 +61,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       Object.entries(env).filter(([key]) => key.startsWith('STORAGE_') || key.startsWith('S3_')),
     ),
     runWorkers: env.RUN_WORKERS !== 'false',
+    deployMode: env.DEPLOY_MODE === 'private' ? 'private' : 'saas',
+    metricsToken: env.METRICS_TOKEN || undefined,
+    licenseFile: env.LICENSE_FILE || undefined,
+    licensePublicKey: env.LICENSE_PUBLIC_KEY || undefined,
     authSecret: env.AUTH_SECRET || randomBytes(32).toString('hex'),
     adminUrl: env.ADMIN_URL || 'http://localhost:5173',
   }

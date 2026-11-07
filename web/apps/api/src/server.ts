@@ -5,16 +5,48 @@ import { Directory } from './auth/directory.js'
 import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
 import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
+import { loadPublicKey, readLicenseFile } from './license/license.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
 import { PgDeviceRepository } from './modules/device/repository.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
+import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()
-const logger = pino({ level: config.logLevel })
+const logger = pino(loggerOptions(config.logLevel, config.serviceName, config.version))
 const infra = createInfrastructure(config, logger)
+
+// 私有化：启动时验一次许可证，之后每次 /readyz 重新读文件（换证不用重启）。
+// 签名不对或读不到 → 未就绪；过期只告警不摘流量（到期降级策略 M1 定）。
+if (config.deployMode === 'private' && config.licenseFile && config.licensePublicKey) {
+  const publicKey = loadPublicKey(config.licensePublicKey)
+  const licenseFile = config.licenseFile
+  const first = await readLicenseFile(licenseFile, publicKey)
+  if (first.status === 'valid')
+    logger.info(
+      {
+        licenseId: first.license.licenseId,
+        licensee: first.license.licensee,
+        expiresAt: first.license.expiresAt,
+        maxTenants: first.license.maxTenants,
+        maxDevices: first.license.maxDevices,
+      },
+      '许可证有效',
+    )
+  else logger.error({ license: first }, '许可证无效或已过期')
+  infra.readinessChecks.push({
+    name: 'license',
+    check: async () => {
+      const result = await readLicenseFile(licenseFile, publicKey)
+      if (result.status === 'expired')
+        logger.warn({ expiresAt: result.license.expiresAt }, '许可证已过期')
+      else if (result.status !== 'valid')
+        throw new Error(result.status === 'invalid' ? result.reason : '许可证尚未生效')
+    },
+  })
+}
 
 const assets = new PgAssetRepository(infra.db)
 const auth = new AuthService({
@@ -55,6 +87,7 @@ const app = await buildApp({
   storage: infra.storage,
   idempotency: infra.idempotency,
   readinessChecks: infra.readinessChecks,
+  metricsSources: infra.metricsSources,
 })
 
 const shutdown = async (signal: string) => {
