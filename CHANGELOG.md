@@ -5,6 +5,19 @@
 
 ## [未发布]
 
+### 新增
+- M1 设备闭环实施计划（`docs/M1-实施计划.md`）：3 周 5 个迭代、设备协议、安全、万连接容量设计、下一阶段后台与安卓的任务和验收。
+- 设备协议契约：设备位、激活码、设备凭据、设备会话、指令、心跳快照；`deviceSlot` / `deviceCommand` / `deviceAuth` 接口；6 个权限点、11 个错误、9 个设备事件、10 个审计动作。
+- 设备协议类型生成：`pnpm gen` 产出 Go（网关 `internal/protocol`）与 Kotlin（安卓 `core/generated/protocol`）。
+- 迁移 0005：设备注册、设备位、激活码（只存摘要）、设备凭据、指令、心跳快照，全部租户表启用 RLS，附手写回退。
+- api：两种激活（终端设备码 → 后台认领；后台设备位激活码 → 终端输入）、设备码轮换、ES256 设备密钥签名换 Ed25519 访问令牌（防重放）、吊销与退役、换机、许可证设备额度、指令下发 / 离线排队 / 上线补发 / 回执、心跳与健康规则、匿名接口 Redis 限流；激活、吊销、退役、健康告急发通知。
+- 设备网关：WebSocket 长连接、令牌校验与吊销表、心跳超时、在线路由、节点频道下发、上行流、背压、接入限速、优雅关闭、指标；Redis 集成测试。
+- 协议测试客户端 `web/tools/device-sim`：不依赖安卓跑通注册 → 激活 → 上线 → 收指令 → 回执（两条激活路径）。
+
+### 修复
+- 按 ID 取设备补上数据范围校验（M0 遗留）；设备列表按数据范围过滤。
+- release.yml 镜像加 `org.opencontainers.image.source` 标签，修 GHCR 推送 `denied`（下个标签验证）。
+
 ### 已知问题
 - v0.2.0 发版时镜像推送 GHCR 被拒（`denied`，登录成功但无写包权限）：release.yml 已按设计降级，Release 照常附离线镜像包 `zhijing-images-v0.2.0.tar.gz`（`docker load` 可用）。需在仓库 Settings → Actions → Workflow permissions 开读写，或在已存在的同名 Package 设置里给本仓库 Actions 写权限，下个标签生效。
 

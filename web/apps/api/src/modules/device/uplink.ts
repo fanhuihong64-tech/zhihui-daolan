@@ -4,6 +4,7 @@ import {
   deviceHeartbeatPayloadSchema,
   type UplinkKind,
 } from '@zhijing/contract'
+import { isUuidV7 } from '@zhijing/core'
 import type { DeviceFleetService } from './fleet.pg.js'
 import type { HealthHistory } from './health.js'
 
@@ -53,6 +54,15 @@ export class UplinkProcessor {
   }
 
   async handle(entry: UplinkEntry): Promise<void> {
+    // 毒消息（ID 不合法、时间不合法）直接丢弃并确认，不让它在待确认列表里反复出现
+    if (
+      !isUuidV7(entry.deviceId) ||
+      !isUuidV7(entry.tenantId) ||
+      Number.isNaN(Date.parse(entry.at))
+    ) {
+      this.#log.warn({ kind: entry.kind, deviceId: entry.deviceId }, '上行条目不合法，已丢弃')
+      return
+    }
     const at = new Date(entry.at)
     const now = at.getTime()
     switch (entry.kind) {

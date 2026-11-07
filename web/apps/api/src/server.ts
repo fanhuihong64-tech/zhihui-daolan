@@ -63,8 +63,8 @@ const signer = config.deviceTokenPrivateKey
   ? DeviceTokenSigner.fromEnv(config.deviceTokenPrivateKey, config.deviceTokenKid)
   : DeviceTokenSigner.ephemeral(config.deviceTokenKid)
 if (!config.deviceTokenPrivateKey) {
-  if (config.env === 'production') throw new Error('生产环境必须配置 DEVICE_TOKEN_PRIVATE_KEY')
-  logger.warn(
+  // 生产也不阻断启动（未启用设备网关的部署照常运行），但设备令牌在重启或多实例间不通用
+  ;(config.env === 'production' ? logger.error.bind(logger) : logger.warn.bind(logger))(
     { gatewayPublicKeys: `${signer.kid}:${signer.publicKeyRaw()}` },
     '未配置 DEVICE_TOKEN_PRIVATE_KEY，已生成临时设备令牌密钥（重启后设备需重新换令牌）；网关 GATEWAY_TOKEN_PUBLIC_KEYS 设为上面的值',
   )
@@ -123,14 +123,17 @@ const app = await buildApp({
 })
 
 // 上行消费（网关 → Redis 流）与设备定时维护：只在跑 worker 的实例上
+// XREADGROUP 会阻塞，用独占连接
+const uplinkRedis = infra.redis.duplicate()
 const uplink = new UplinkConsumer(
-  infra.redis.duplicate(),
+  uplinkRedis,
   new UplinkProcessor(deviceFleet, logger),
   `${hostname()}-${process.pid}`,
   logger,
 )
 let maintenanceTimer: NodeJS.Timeout | undefined
 async function startDeviceWorkers() {
+  await uplinkRedis.connect()
   await uplink.start()
   maintenanceTimer = setInterval(() => {
     deviceFleet
@@ -146,6 +149,7 @@ const shutdown = async (signal: string) => {
   app.log.info({ signal }, '收到退出信号，正在关闭')
   if (maintenanceTimer) clearInterval(maintenanceTimer)
   await uplink.stop()
+  if (uplinkRedis.isOpen) await uplinkRedis.close()
   await app.close()
   await infra.close()
   process.exit(0)

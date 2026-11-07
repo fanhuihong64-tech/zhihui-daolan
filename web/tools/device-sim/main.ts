@@ -1,0 +1,271 @@
+/**
+ * 设备协议测试客户端（docs/M1-实施计划.md §3）：在不依赖安卓的情况下，模拟一台终端走完
+ * 注册 → 激活 → 换令牌 → 连网关 → 心跳 → 收指令 → 回执，用来验收 api + 网关的设备闭环。
+ *
+ * 这是协议客户端，不造业务数据：激活用的设备位由后台账号在真实项目下新建（默认取账号能看到的第一个项目），
+ * 演示租户 + 真实项目即可。协议按文档独立实现（不 import 契约包），也顺带检验文档与实现一致。
+ *
+ * 用法（web/ 下，api 与 gateway 已启动，api 需 RUN_WORKERS=true 才会消费网关上行）：
+ *   node tools/device-sim/main.ts [--path code|claim] [--project <项目ID>]
+ * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
+ * 退出码 0 = 闭环通过。
+ */
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import { parseArgs } from 'node:util'
+
+const { values: args } = parseArgs({
+  options: { path: { type: 'string', default: 'code' }, project: { type: 'string' } },
+})
+const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
+const started = Date.now()
+const step = (msg: string) => console.log(`[${((Date.now() - started) / 1000).toFixed(2)}s] ${msg}`)
+function fail(msg: string): never {
+  console.error(`✗ ${msg}`)
+  process.exit(1)
+}
+
+let cookie = ''
+async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(auth ? { cookie, 'idempotency-key': `sim-${randomBytes(8).toString('hex')}` } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  const setCookie = res.headers.getSetCookie?.() ?? []
+  for (const c of setCookie) if (c.startsWith('zj_session=')) cookie = c.split(';')[0] as string
+  const text = await res.text()
+  const json = text ? JSON.parse(text) : null
+  if (!res.ok)
+    fail(`${method} ${path} → ${res.status} ${json?.code ?? ''} ${json?.message ?? text}`)
+  return json as T
+}
+
+// ── 1. 后台登录，找一个真实项目 ──
+const identifier = process.env.DEV_ADMIN_IDENTIFIER
+const password = process.env.DEV_ADMIN_PASSWORD
+if (!identifier || !password) fail('需要 DEV_ADMIN_IDENTIFIER / DEV_ADMIN_PASSWORD（web/.env）')
+await call('POST', '/v1/auth/login', { identifier, password })
+let projectId = args.project
+if (!projectId) {
+  const page = await call<{ items: Array<{ id: string; name: string }> }>(
+    'GET',
+    '/v1/projects?limit=1',
+    undefined,
+    true,
+  )
+  const first = page.items[0]
+  if (!first) fail('账号下没有项目：先导入数据集（pnpm dataset:import）')
+  projectId = first.id
+  step(`后台已登录，项目「${first.name}」`)
+}
+
+// ── 2. 终端：生成设备密钥（P-256），注册领设备码 ──
+const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+const serial = `SIM-${randomBytes(4).toString('hex').toUpperCase()}`
+const hardware = {
+  fingerprint: createHash('sha256').update(`${serial}|sim|02:00:00:00:00:00`).digest('hex'),
+  model: '协议测试客户端',
+  manufacturer: null,
+  serialNumber: serial,
+  macAddress: null,
+  osVersion: `Node ${process.versions.node}`,
+  appVersion: '0.0.0-sim',
+  screen: { widthPx: 1920, heightPx: 1080, densityDpi: null, diagonalInches: null },
+}
+const reg = await call<{
+  registrationId: string
+  pollToken: string
+  deviceCode: string
+  expiresAt: string
+}>('POST', '/v1/device-auth/register', {
+  hardware,
+  publicKey: {
+    algorithm: 'ES256',
+    spki: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+  },
+})
+step(`终端已注册，设备码 ${reg.deviceCode}（${reg.expiresAt} 过期）`)
+
+// ── 3. 激活：路径 B（激活码）或路径 A（后台认领设备码）──
+type Poll = {
+  state: string
+  activation: {
+    deviceId: string
+    credentialId: string
+    slotName: string
+    gatewayUrl: string | null
+  } | null
+}
+let activation: Poll['activation']
+const slotName = `协议测试 ${serial}`
+if (args.path === 'claim') {
+  const polling = call<Poll>('POST', '/v1/device-auth/poll', {
+    registrationId: reg.registrationId,
+    pollToken: reg.pollToken,
+    waitSeconds: 20,
+  })
+  await new Promise((r) => setTimeout(r, 200))
+  await call(
+    'POST',
+    '/v1/device-slots/claim',
+    { deviceCode: reg.deviceCode, newSlot: { projectId, name: slotName } },
+    true,
+  )
+  const t0 = Date.now()
+  activation = (await polling).activation
+  step(`后台认领设备码 → 终端长轮询 ${Date.now() - t0} ms 内收到激活结果`)
+} else {
+  const created = await call<{ activationCode: { code: string } }>(
+    'POST',
+    '/v1/device-slots',
+    { projectId, name: slotName },
+    true,
+  )
+  step(`后台建设备位「${slotName}」，激活码 ${created.activationCode.code}`)
+  const res = await call<Poll>('POST', '/v1/device-auth/activate', {
+    registrationId: reg.registrationId,
+    pollToken: reg.pollToken,
+    activationCode: created.activationCode.code,
+  })
+  activation = res.activation
+}
+if (!activation) fail('没有拿到激活结果')
+step(`已激活：设备 ${activation.deviceId}，设备位「${activation.slotName}」`)
+
+// ── 4. 设备私钥签名换访问令牌 ──
+const timestamp = new Date().toISOString()
+const nonce = randomBytes(16).toString('base64url')
+const signingInput = [
+  'zhijing-device-token',
+  activation.deviceId,
+  activation.credentialId,
+  timestamp,
+  nonce,
+].join('\n')
+const signature = sign('sha256', Buffer.from(signingInput), {
+  key: privateKey,
+  dsaEncoding: 'der',
+}).toString('base64')
+const token = await call<{ accessToken: string; gatewayUrl: string | null }>(
+  'POST',
+  '/v1/device-auth/token',
+  {
+    deviceId: activation.deviceId,
+    credentialId: activation.credentialId,
+    timestamp,
+    nonce,
+    signature,
+  },
+)
+const gatewayUrl =
+  process.env.GATEWAY_URL ?? token.gatewayUrl ?? 'ws://127.0.0.1:8080/v1/device/connect'
+step(`已换到访问令牌，连接网关 ${gatewayUrl}`)
+
+// ── 5. 长连接：hello → 心跳 → 等指令 → 回执 ──
+const ws = new WebSocket(gatewayUrl, ['zhijing.v1', `bearer.${token.accessToken}`])
+const envelope = (type: string, payload: unknown) =>
+  JSON.stringify({ v: 1, id: crypto.randomUUID(), type, ts: new Date().toISOString(), payload })
+const inbox: Array<{ type: string; payload: Record<string, unknown> }> = []
+let waiter: (() => void) | null = null
+ws.addEventListener('message', (e) => {
+  inbox.push(JSON.parse(String(e.data)))
+  waiter?.()
+})
+ws.addEventListener('close', (e) => step(`连接关闭 ${e.code} ${e.reason}`))
+async function next(type: string, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const i = inbox.findIndex((m) => m.type === type)
+    if (i >= 0) return inbox.splice(i, 1)[0] as { type: string; payload: Record<string, unknown> }
+    if (Date.now() > deadline) fail(`等 ${type} 超时`)
+    await new Promise<void>((r) => {
+      waiter = r
+      setTimeout(r, 200)
+    })
+  }
+}
+await new Promise<void>((resolve, reject) => {
+  ws.addEventListener('open', () => resolve())
+  ws.addEventListener('error', () => reject(new Error('网关连接失败')))
+})
+const hello = await next('hello')
+step(`收到 hello：会话 ${hello.payload.sessionId}，心跳 ${hello.payload.heartbeatSeconds} 秒`)
+const heartbeat = () =>
+  ws.send(
+    envelope('heartbeat', {
+      seq: 1,
+      uptimeSeconds: Math.round(process.uptime()),
+      network: { type: 'ethernet', signal: null, ip: '127.0.0.1' },
+      storageTotalMb: null,
+      storageFreeMb: null,
+      memoryTotalMb: null,
+      memoryFreeMb: null,
+      cpuPercent: null,
+      temperatureC: null,
+      volume: 40,
+      brightness: 80,
+      screenOn: true,
+      appVersion: '0.0.0-sim',
+      contentVersion: null,
+      clockSkewMs: Date.now() - Date.parse(String(hello.payload.serverTime)),
+    }),
+  )
+heartbeat()
+const beat = setInterval(heartbeat, Number(hello.payload.heartbeatSeconds) * 1000)
+
+// 等上线被 api 消费（设备详情变 online）
+for (let i = 0; ; i++) {
+  const device = await call<{ status: string }>(
+    'GET',
+    `/v1/devices/${activation.deviceId}`,
+    undefined,
+    true,
+  )
+  if (device.status === 'online') break
+  if (i > 50) fail('设备没有变成在线：api 是否 RUN_WORKERS=true 在消费上行流？')
+  await new Promise((r) => setTimeout(r, 100))
+}
+step('后台看到设备在线')
+
+const sentAt = Date.now()
+const command = await call<{ id: string; status: string }>(
+  'POST',
+  `/v1/devices/${activation.deviceId}/commands`,
+  { kind: 'setVolume', params: { level: 55 } },
+  true,
+)
+const received = await next('command')
+if (received.payload.commandId !== command.id) fail('收到的指令 ID 不一致')
+step(`收到指令 setVolume（下发到终端 ${Date.now() - sentAt} ms，创建时状态 ${command.status}）`)
+ws.send(
+  envelope('command.ack', { commandId: command.id, phase: 'received', error: null, result: null }),
+)
+ws.send(
+  envelope('command.ack', {
+    commandId: command.id,
+    phase: 'succeeded',
+    error: null,
+    result: { volume: 55 },
+  }),
+)
+for (let i = 0; ; i++) {
+  const c = await call<{ status: string }>(
+    'GET',
+    `/v1/device-commands/${command.id}`,
+    undefined,
+    true,
+  )
+  if (c.status === 'succeeded') break
+  if (i > 50) fail(`指令状态停在 ${c.status}`)
+  await new Promise((r) => setTimeout(r, 100))
+}
+step(`后台看到回执 succeeded（端到端 ${Date.now() - sentAt} ms）`)
+
+clearInterval(beat)
+ws.close(1000, 'done')
+await new Promise((r) => setTimeout(r, 300))
+console.log(`✓ 设备闭环通过（路径 ${args.path === 'claim' ? 'A 设备码认领' : 'B 激活码'}）`)
+process.exit(0)
