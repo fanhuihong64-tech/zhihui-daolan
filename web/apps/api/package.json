@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@better-auth/utils": "catalog:",
     "@orpc/json-schema": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
@@ -20,6 +21,7 @@
     "@zhijing/core": "workspace:*",
     "@zhijing/db": "workspace:*",
     "@zhijing/storage": "workspace:*",
+    "better-auth": "catalog:",
     "fastify": "catalog:",
     "pino": "catalog:",
     "redis": "catalog:"

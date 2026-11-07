@@ -6,11 +6,13 @@ import {
   type Database,
   desc,
   eq,
+  inArray,
   isNull,
   lt,
   type ProjectRow,
   projects,
   type SQL,
+  sql,
   withTenant,
 } from '@zhijing/db'
 import { buildEvent } from '../../events.js'
@@ -18,8 +20,20 @@ import {
   type CreateProjectInput,
   type ListProjectsQuery,
   type ProjectRepository,
+  type ProjectScope,
   parseProjectCursor,
 } from './repository.js'
+
+/** 数据范围 → SQL 条件。范围为空列表时一个也看不到。 */
+export function projectScopeCondition(scope: ProjectScope | undefined): SQL | undefined {
+  if (!scope || scope.kind === 'all') return undefined
+  if (scope.kind === 'own') return eq(projects.createdBy, scope.userId)
+  const values = scope.kind === 'projects' ? scope.projectIds : scope.regions
+  if (values.length === 0) return sql`false`
+  return scope.kind === 'projects'
+    ? inArray(projects.id, [...values])
+    : inArray(projects.region, [...values])
+}
 
 /** PG 唯一约束冲突 */
 const UNIQUE_VIOLATION = '23505'
@@ -67,6 +81,8 @@ export class PgProjectRepository implements ProjectRepository {
     const conditions: SQL[] = [eq(projects.tenantId, query.tenantId), isNull(projects.deletedAt)]
     if (query.status) conditions.push(eq(projects.status, query.status))
     if (cursor.value) conditions.push(lt(projects.id, cursor.value))
+    const scoped = projectScopeCondition(query.scope)
+    if (scoped) conditions.push(scoped)
 
     const rows = await withTenant(this.#db, query.tenantId, (tx) =>
       tx
@@ -79,13 +95,18 @@ export class PgProjectRepository implements ProjectRepository {
     return ok(buildCursorPage(rows.map(toProject), query.limit, (last) => ({ id: last.id })))
   }
 
-  async get(tenantId: string, id: string) {
+  async get(tenantId: string, id: string, scope?: ProjectScope) {
     const [row] = await withTenant(this.#db, tenantId, (tx) =>
       tx
         .select()
         .from(projects)
         .where(
-          and(eq(projects.tenantId, tenantId), eq(projects.id, id), isNull(projects.deletedAt)),
+          and(
+            eq(projects.tenantId, tenantId),
+            eq(projects.id, id),
+            isNull(projects.deletedAt),
+            projectScopeCondition(scope),
+          ),
         ),
     )
     return row ? toProject(row) : null

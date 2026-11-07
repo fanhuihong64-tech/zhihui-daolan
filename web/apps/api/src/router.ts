@@ -1,8 +1,11 @@
 import type { ObjectStorage } from '@zhijing/storage'
+import type { Directory } from './auth/directory.js'
+import type { AuthService } from './auth/service.js'
 import type { AssetRepository } from './modules/content/repository.js'
 import { createAssetRouter } from './modules/content/router.js'
 import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
+import { createIdentityRouters } from './modules/identity/router.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import type { SpaceRepository } from './modules/space/repository.js'
@@ -17,13 +20,20 @@ export interface RouterDeps {
   devices: DeviceRepository
   assets: AssetRepository
   storage: ObjectStorage
+  auth?: AuthService | undefined
+  directory?: Directory | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
 export function createRouter(deps: RouterDeps) {
   const spatial = createSpaceRouters(deps.spaces, deps.projects)
+  const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   return os.router({
     system: createSystemRouter(deps.system),
+    auth: identity.auth,
+    member: identity.member,
+    role: identity.role,
+    audit: identity.audit,
     project: createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
     space: spatial.space,
     poi: spatial.poi,

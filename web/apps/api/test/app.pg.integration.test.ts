@@ -9,6 +9,7 @@ import { createClient } from 'redis'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
+import { createPrincipal } from '../src/context.js'
 import {
   createInfrastructure,
   type Infrastructure,
@@ -44,11 +45,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)('api + PostgreSQL + Redis å…¨é“
       projects: repository,
       idempotency: infra.idempotency,
       readinessChecks: infra.readinessChecks,
-      resolvePrincipal: () => ({
-        userId: 'u1',
-        tenantId: DEMO_TENANT.id,
-        permissions: new Set(PERMISSIONS),
-      }),
+      resolvePrincipal: () => createPrincipal({ userId: 'u1', tenantId: DEMO_TENANT.id }),
     })
     await app.listen({ host: '127.0.0.1', port: 0 })
     baseUrl = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`

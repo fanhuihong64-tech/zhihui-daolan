@@ -5,6 +5,7 @@ import { createZhijingClient, toUserFacingError } from '@zhijing/sdk'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
+import { createPrincipal } from '../src/context.js'
 import { InMemoryProjectRepository } from '../src/modules/project/repository.js'
 import { DEMO_TENANT_ID, seedProjects } from '../src/modules/project/seed.js'
 
@@ -38,10 +39,10 @@ describe('api 集成：Fastify + oRPC + SDK 全链路', () => {
       resolvePrincipal: (request) => {
         const auth = request.headers.authorization
         if (auth === 'Bearer admin') {
-          return { userId: 'u1', tenantId: DEMO_TENANT_ID, permissions: new Set(PERMISSIONS) }
+          return createPrincipal({ userId: 'u1', tenantId: DEMO_TENANT_ID })
         }
         if (auth === 'Bearer viewer-without-project') {
-          return { userId: 'u2', tenantId: DEMO_TENANT_ID, permissions: new Set() }
+          return createPrincipal({ userId: 'u2', tenantId: DEMO_TENANT_ID, permissions: new Set() })
         }
         return null
       },

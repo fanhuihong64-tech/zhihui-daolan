@@ -1,5 +1,8 @@
 import { pino } from 'pino'
 import { buildApp } from './app.js'
+import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js'
+import { Directory } from './auth/directory.js'
+import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
 import { createInfrastructure } from './infra/infrastructure.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
@@ -12,7 +15,19 @@ const logger = pino({ level: config.logLevel })
 const infra = createInfrastructure(config, logger)
 
 const assets = new PgAssetRepository(infra.db)
+const auth = new AuthService({
+  db: infra.db,
+  secret: config.authSecret,
+  adminUrl: config.adminUrl,
+  // 开发环境：找回密码与邀请链接写日志；生产接入短信 / 邮件前不发送
+  channel:
+    config.env === 'production'
+      ? new UnconfiguredMessageChannel(logger)
+      : new LogMessageChannel(logger),
+})
 const app = await buildApp({
+  auth,
+  directory: new Directory(infra.db, auth),
   loggerInstance: logger,
   projects: new PgProjectRepository(infra.db),
   spaces: new PgSpaceRepository(infra.db, assets),

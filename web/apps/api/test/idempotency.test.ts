@@ -8,6 +8,7 @@ import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { RequestContext } from '../src/context.js'
+import { createPrincipal } from '../src/context.js'
 import { InMemoryIdempotencyStore } from '../src/idempotency/memory-store.js'
 import { runIdempotent } from '../src/idempotency/middleware.js'
 
@@ -70,9 +71,12 @@ function setup(store: IdempotencyStore) {
       context: (): RequestContext => ({
         traceId: 't',
         logger: silentLogger,
-        principal: { userId: 'u', tenantId: TENANT, permissions: new Set() },
+        principal: createPrincipal({ userId: 'u', tenantId: TENANT, permissions: new Set() }),
         idempotencyKey,
         idempotency: store,
+        cookies: { get: () => undefined, set: () => {}, clear: () => {} },
+        ip: '127.0.0.1',
+        userAgent: undefined,
       }),
     })
   return {

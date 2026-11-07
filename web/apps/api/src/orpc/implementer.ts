@@ -1,5 +1,6 @@
-import { implement, ORPCError } from '@orpc/server'
-import { contract, errorCatalog, type ProcedureMeta } from '@zhijing/contract'
+import { implement } from '@orpc/server'
+import { AUTH_POLICY, contract, type ProcedureMeta, permissionFeature } from '@zhijing/contract'
+import { contractError } from '../auth/errors.js'
 import type { RequestContext } from '../context.js'
 import { runIdempotent } from '../idempotency/middleware.js'
 
@@ -7,29 +8,46 @@ import { runIdempotent } from '../idempotency/middleware.js'
 export const os = implement(contract).$context<RequestContext>()
 
 /**
- * 权限闸（第 2 道：角色权限点）。读取契约里每个过程声明的 meta：
+ * 统一权限中间件。读取契约里每个过程声明的 meta，三道闸同时通过才放行（M0 实施计划 §6.2）：
  * - public：直接放行
- * - 否则必须已登录，且拥有 meta.permission
- * 套餐闸与数据范围闸在 D7 加入。随后是幂等中间件（见 idempotency/middleware.ts）。
+ * - 否则必须已登录（UNAUTHENTICATED）
+ * - 角色视角预览中：除 allowInPreview 外所有写接口拒绝（READ_ONLY_PREVIEW）
+ * - permission：① 套餐功能包已开通（FEATURE_NOT_ENABLED）② 角色拥有该权限点（PERMISSION_DENIED）
+ *   ③ 数据范围由仓储按 principal.dataScope 过滤
+ * - session：只需登录（操作自己的账号与会话）
+ * - stepUp：会话在有效期内完成过二次验证（STEP_UP_REQUIRED）
+ * 随后是幂等中间件（见 idempotency/middleware.ts）。
  */
 export const guarded = os
   .use(({ context, procedure, next }) => {
-    const meta = procedure['~orpc'].meta as ProcedureMeta
+    const def = procedure['~orpc']
+    const meta = def.meta as ProcedureMeta
     if (meta.public) return next()
 
     const { principal } = context
-    if (!principal) {
-      throw new ORPCError('UNAUTHENTICATED', {
-        status: errorCatalog.UNAUTHENTICATED.status,
-        message: errorCatalog.UNAUTHENTICATED.reason,
-      })
+    if (!principal) throw contractError('UNAUTHENTICATED')
+
+    const method = def.route.method ?? 'POST'
+    if (principal.previewRoleKey && method !== 'GET' && !meta.allowInPreview) {
+      throw contractError('READ_ONLY_PREVIEW')
     }
-    if (!meta.permission || !principal.permissions.has(meta.permission)) {
-      throw new ORPCError('PERMISSION_DENIED', {
-        status: errorCatalog.PERMISSION_DENIED.status,
-        message: errorCatalog.PERMISSION_DENIED.reason,
-        data: { permission: meta.permission ?? 'unknown' },
-      })
+
+    if (meta.permission) {
+      const feature = permissionFeature(meta.permission)
+      if (!feature || (feature !== 'core' && !principal.features.has(feature))) {
+        throw contractError('FEATURE_NOT_ENABLED', { feature: feature ?? 'unknown' })
+      }
+      if (!principal.permissions.has(meta.permission)) {
+        throw contractError('PERMISSION_DENIED', { permission: meta.permission })
+      }
+    } else if (!meta.session) {
+      throw contractError('PERMISSION_DENIED', { permission: 'unknown' })
+    }
+
+    if (meta.stepUp) {
+      const at = principal.stepUpAt?.getTime() ?? 0
+      if (Date.now() - at > AUTH_POLICY.stepUpSeconds * 1000)
+        throw contractError('STEP_UP_REQUIRED')
     }
     return next()
   })
