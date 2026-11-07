@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
 
 private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 private fun b64(s: String) = Base64.getDecoder().decode(s)
-private fun resource(name: String): ByteArray = ContentPackageTest::class.java.classLoader!!.getResourceAsStream(name)!!.readBytes()
+private fun resource(name: String): ByteArray = PackageStoreTest::class.java.classLoader!!.getResourceAsStream(name)!!.readBytes()
 
 /** 开发签名公钥（夹具包 fixture-v1.zip 由 web/tools/package-build 用开发密钥签名） */
 const val DEV_KEY = "Nv263ZmDyXq+3XfBgUkbYoSnKZaj3T8JGvNJZxUPJ+A="

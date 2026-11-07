@@ -259,11 +259,8 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                                 ),
                                 modifier = Modifier.size(LocalTerminalMetrics.current.icon(40.dp)),
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Txt(name, TerminalType.label, if (on) c.inverseOnFill else if (count == 0) c.textMuted else c.textSecondary, maxLines = 1)
-                                Spacer(Modifier.width(8.dp))
-                                Txt(count.toString(), TerminalType.monoCaption, if (on) c.inverseOnFill else c.textMuted)
-                            }
+                            // 没有点位的分类整块变弱、不可点（不显示「0」这类数字）
+                            Txt(name, TerminalType.label, if (on) c.inverseOnFill else if (count == 0) c.textMuted else c.textSecondary, maxLines = 1)
                         }
                     }
                 }

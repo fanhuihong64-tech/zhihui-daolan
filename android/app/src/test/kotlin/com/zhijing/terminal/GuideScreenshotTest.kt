@@ -155,6 +155,7 @@ class GuideScreenshotTest {
     }
 
     @Test
+    @Config(sdk = [35])
     fun sessionResetClearsEverything() {
         val content = content()
         val s = GuideSession(content, now)
@@ -177,6 +178,7 @@ class GuideScreenshotTest {
     }
 
     @Test
+    @Config(sdk = [35])
     fun idlePolicy() {
         assertEquals(IdlePhase.Active, IdlePolicy.phase(10_000, 60, 180, clean = false))
         assertEquals(IdlePhase.Countdown(10), IdlePolicy.phase(50_000, 60, 180, clean = false))

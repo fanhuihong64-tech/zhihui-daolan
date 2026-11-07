@@ -133,6 +133,7 @@ fun BasemapCrop(source: TileSource, x: Double, y: Double, modifier: Modifier = M
 @Composable
 fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, tiles: TileSource, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
+    val compact = !LocalTerminalMetrics.current.layout.isPortraitFamily
     val lang = session.lang
     val s = GuideStrings.of(lang)
     val title = content.title(poi, lang)
@@ -162,17 +163,17 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
                 ) { Txt(cat, TerminalType.label, c.textSecondary) }
             }
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
         BasemapCrop(
             tiles,
             poi.x,
             poi.y,
             Modifier
                 .fillMaxWidth()
-                .height(320.dp)
+                .height(if (compact) 220.dp else 320.dp)
                 .clip(RoundedCornerShape(24.dp)),
         )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
         Txt(title.text, TerminalType.title, c.textPrimary, maxLines = 2)
         if (title.isFallbackFor(lang)) {
             Spacer(Modifier.height(8.dp))
@@ -188,9 +189,9 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             Spacer(Modifier.height(24.dp))
             Txt(it.text, TerminalType.body, c.textPrimary, maxLines = 6)
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(if (compact) 16.dp else 32.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
-        Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 16.dp else 24.dp), verticalAlignment = Alignment.Top) {
             Txt(s.openHours, TerminalType.label, c.textMuted, modifier = Modifier.width(200.dp))
             Txt(hours?.text ?: s.openHoursMissing, TerminalType.body, if (hours != null) c.textPrimary else c.textSecondary)
         }
@@ -258,14 +259,19 @@ fun SearchPanel(content: GuideContent, session: GuideSession, keyWidth: Dp, keyH
 @Composable
 private fun Keyboard(keyWidth: Dp, keyHeight: Dp, s: GuideStrings, onKey: (Char) -> Unit, onDelete: () -> Unit, onClear: () -> Unit) {
     val c = LocalTerminalColors.current
-    val rows = listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
+    val rows = listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM", "1234567890")
     val gap = 8.dp
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
         for ((i, row) in rows.withIndex()) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (ch in row) {
                     Pressable({ onKey(ch.lowercaseChar()) }, Modifier.size(keyWidth, keyHeight), fill = c.surfaceRaised, border = false, description = ch.toString()) {
-                        Txt(ch.toString(), TerminalType.keyLabel, c.textPrimary)
+                        Txt(ch.toString(), TerminalType.keyLabel, if (ch.isDigit()) c.textSecondary else c.textPrimary)
+                    }
+                }
+                if (i == 1) {
+                    Pressable(onClear, Modifier.size(keyWidth, keyHeight), fill = c.surfacePanel, description = s.clear) {
+                        Txt(s.clear, TerminalType.label, c.textPrimary, maxLines = 1)
                     }
                 }
                 if (i == 2) {
@@ -273,16 +279,6 @@ private fun Keyboard(keyWidth: Dp, keyHeight: Dp, s: GuideStrings, onKey: (Char)
                         Glyph(GuideGlyph.DELETE, 40.dp, c.textPrimary)
                     }
                 }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            for (d in "0123456789".take(5)) {
-                Pressable({ onKey(d) }, Modifier.size(keyWidth, keyHeight), fill = c.surfaceRaised, border = false) {
-                    Txt(d.toString(), TerminalType.keyLabel, c.textSecondary)
-                }
-            }
-            Pressable(onClear, Modifier.size(keyWidth * 3 + gap * 2, keyHeight), fill = c.surfacePanel, description = s.clear) {
-                Txt(s.clear, TerminalType.item, c.textPrimary)
             }
         }
     }
