@@ -212,14 +212,15 @@ private fun Keyboard(ui: WifiUi, actions: WifiActions, keyHeight: Dp) {
                 if (canType && !ui.symbols) actions.onToggleCase else null,
                 Modifier.weight(1.5f),
                 keyHeight,
+                TerminalType.item,
             )
             last.forEach { ch -> KeyCap(ch.toString(), if (canType) ({ actions.onKey(ch) }) else null, Modifier.weight(1f), keyHeight) }
-            KeyCap(stringResource(R.string.ac_delete), if (canType) actions.onDelete else null, Modifier.weight(1.5f), keyHeight)
+            KeyCap(stringResource(R.string.ac_delete), if (canType) actions.onDelete else null, Modifier.weight(1.5f), keyHeight, TerminalType.item)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TerminalButton(stringResource(R.string.ac_back), ButtonKind.QUIET, actions.onBack, Modifier.weight(1.2f), keyHeight)
-            KeyCap(stringResource(if (ui.symbols) R.string.wifi_letters else R.string.wifi_symbols), if (canType) actions.onToggleSymbols else null, Modifier.weight(1.2f), keyHeight)
-            KeyCap(stringResource(R.string.wifi_space), if (canType) ({ actions.onKey(' ') }) else null, Modifier.weight(2f), keyHeight)
+            KeyCap(stringResource(if (ui.symbols) R.string.wifi_letters else R.string.wifi_symbols), if (canType) actions.onToggleSymbols else null, Modifier.weight(1.2f), keyHeight, TerminalType.item)
+            KeyCap(stringResource(R.string.wifi_space), if (canType) ({ actions.onKey(' ') }) else null, Modifier.weight(2f), keyHeight, TerminalType.item)
             TerminalButton(
                 stringResource(if (ui.connecting) R.string.wifi_connecting else R.string.wifi_connect),
                 ButtonKind.PRIMARY,

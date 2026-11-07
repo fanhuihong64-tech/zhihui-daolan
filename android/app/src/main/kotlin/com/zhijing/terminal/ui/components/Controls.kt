@@ -60,6 +60,7 @@ fun TerminalButton(
     modifier: Modifier = Modifier,
     height: Dp = TerminalTokens.Touch.regular,
     style: TextStyle = TerminalType.item,
+    horizontalPadding: Dp = 32.dp,
 ) {
     val c = LocalTerminalColors.current
     val interaction = remember { MutableInteractionSource() }
@@ -92,7 +93,7 @@ fun TerminalButton(
                     Modifier
                 },
             )
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Txt(text, style, content, maxLines = 1)
@@ -121,14 +122,21 @@ fun CharKeypad(
 }
 
 @Composable
-fun KeyCap(label: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier, height: Dp = TerminalTokens.Touch.primary) {
+fun KeyCap(
+    label: String,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    height: Dp = TerminalTokens.Touch.primary,
+    style: TextStyle = TerminalType.keyLabel,
+) {
     TerminalButton(
         text = label,
         kind = ButtonKind.SECONDARY,
         onClick = onClick,
         modifier = modifier.semantics { contentDescription = label },
         height = height,
-        style = TerminalType.keyLabel,
+        style = style,
+        horizontalPadding = 8.dp,
     )
 }
 
