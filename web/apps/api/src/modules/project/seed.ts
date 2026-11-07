@@ -1,12 +1,13 @@
 import type { Project } from '@zhijing/contract'
 import { uuidv7 } from '@zhijing/core'
+import { DEMO_TENANT } from '@zhijing/db'
 
-/** 演示租户 ID（固定值，便于本地调试；D3 由种子数据脚本写入数据库）。 */
-export const DEMO_TENANT_ID = '019a5d00-0000-7000-8000-000000000001'
+/** 演示租户 ID（与数据库种子数据同一个，见 @zhijing/db 的 DEMO_TENANT）。 */
+export const DEMO_TENANT_ID: string = DEMO_TENANT.id
 
 const NAMES = ['常德市博物馆', '柳叶湖旅游度假区', '湘雅常德医院', '常德高铁站', '桃花源景区']
 
-/** 生成演示项目：按创建时间递增，每个间隔一小时。 */
+/** 内存版演示项目（单测与无数据库时使用）：按创建时间递增，每个间隔一小时。 */
 export function seedProjects(
   count = 25,
   tenantId = DEMO_TENANT_ID,

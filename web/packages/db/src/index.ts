@@ -1,3 +1,21 @@
+// 查询构造器从这里取：保证全仓只有一份 drizzle-orm 实例（类型才能互认）
+export {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm'
 export * from './boss.ts'
 export * from './client.ts'
 export * from './env.ts'

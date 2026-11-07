@@ -7,7 +7,10 @@ import {
   isUuidV7,
   ok,
   type Result,
+  uuidv7,
 } from '@zhijing/core'
+import type { OutboxEvent } from '@zhijing/db'
+import { buildEvent } from '../../events.js'
 
 export interface ListProjectsQuery {
   tenantId: string
@@ -16,29 +19,53 @@ export interface ListProjectsQuery {
   status?: Project['status'] | undefined
 }
 
-/** 项目仓储接口。D3 换成 PostgreSQL 实现，调用方不变。 */
-export interface ProjectRepository {
-  list(query: ListProjectsQuery): Promise<Result<CursorPage<Project>, 'INVALID_CURSOR'>>
+export interface CreateProjectInput {
+  tenantId: string
+  name: string
+  code: string
+  timeZone?: string | undefined
+  status?: Project['status'] | undefined
+  /** 写进事件信封，便于从事件追溯到请求 */
+  traceId?: string | undefined
 }
 
 /**
- * 内存实现（M0 D2 演示用）。排序：ID 倒序（UUIDv7 有序 = 创建时间从新到旧），
- * 游标 = 上一页最后一行的 ID，下一页取"ID 更小"的行——与将来 PG 上的索引范围扫描一致。
+ * 项目仓储接口。路由只依赖它：生产用 PostgreSQL 实现（PgProjectRepository），单测用内存实现。
+ * 写操作在同一事务里写业务表与 outbox（project.project.created 等事件）。
  */
+export interface ProjectRepository {
+  list(query: ListProjectsQuery): Promise<Result<CursorPage<Project>, 'INVALID_CURSOR'>>
+  create(input: CreateProjectInput): Promise<Result<Project, 'PROJECT_CODE_TAKEN'>>
+}
+
+/** 游标 = 上一页最后一行的 ID（UUIDv7 有序 = 创建时间从新到旧），两种实现共用。 */
+export function parseProjectCursor(
+  cursor: string | undefined,
+): Result<string | undefined, 'INVALID_CURSOR'> {
+  if (cursor === undefined) return ok(undefined)
+  const decoded = decodeCursor<{ id: string }>(cursor)
+  if (!decoded.ok || !isUuidV7(decoded.value?.id)) return err('INVALID_CURSOR' as const)
+  return ok(decoded.value.id)
+}
+
+/** 内存实现（单元测试用）。排序与游标语义与 PG 实现一致；写入的事件放在 events 里供断言。 */
 export class InMemoryProjectRepository implements ProjectRepository {
   readonly #rows: Project[]
+  readonly events: OutboxEvent[] = []
 
   constructor(rows: readonly Project[]) {
-    this.#rows = [...rows].sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+    this.#rows = [...rows]
+    this.#sort()
+  }
+
+  #sort() {
+    this.#rows.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
   }
 
   async list(query: ListProjectsQuery) {
-    let afterId: string | undefined
-    if (query.cursor !== undefined) {
-      const decoded = decodeCursor<{ id: string }>(query.cursor)
-      if (!decoded.ok || !isUuidV7(decoded.value.id)) return err('INVALID_CURSOR' as const)
-      afterId = decoded.value.id
-    }
+    const cursor = parseProjectCursor(query.cursor)
+    if (!cursor.ok) return cursor
+    const afterId = cursor.value
     const rows = this.#rows.filter(
       (row) =>
         row.tenantId === query.tenantId &&
@@ -48,5 +75,33 @@ export class InMemoryProjectRepository implements ProjectRepository {
     return ok(
       buildCursorPage(rows.slice(0, query.limit + 1), query.limit, (last) => ({ id: last.id })),
     )
+  }
+
+  async create(input: CreateProjectInput) {
+    if (this.#rows.some((row) => row.tenantId === input.tenantId && row.code === input.code)) {
+      return err('PROJECT_CODE_TAKEN' as const)
+    }
+    const now = new Date().toISOString()
+    const project: Project = {
+      id: uuidv7(),
+      tenantId: input.tenantId,
+      name: input.name,
+      code: input.code,
+      timeZone: input.timeZone ?? 'Asia/Shanghai',
+      status: input.status ?? 'draft',
+      createdAt: now,
+      updatedAt: now,
+      version: 0,
+    }
+    this.#rows.push(project)
+    this.#sort()
+    this.events.push(
+      buildEvent('project.project.created', {
+        tenantId: input.tenantId,
+        traceId: input.traceId,
+        payload: { projectId: project.id, name: project.name },
+      }),
+    )
+    return ok(project)
   }
 }
