@@ -17,6 +17,7 @@ export {
   type SQL,
   sql,
 } from 'drizzle-orm'
+export * from './bootstrap.ts'
 export * from './boss.ts'
 export * from './client.ts'
 export * from './env.ts'
