@@ -1,0 +1,188 @@
+name: release
+
+# 推送 v* 附注标签时发版：
+#   1. 构建 api / admin / gateway / postgres 镜像，推到 GHCR（版本号与提交号两个标签），并导出离线镜像包 tar
+#   2. 打私有化部署包（compose + 脚本 + .env.example，ZJ_VERSION 预填为本版本）
+#   3. 构建安卓终端 APK（debug 与 release；release 暂用 debug 签名，正式签名在第一个完整版前接入）
+#   4. 从 CHANGELOG.md 截取本版本一节作为正文，创建 GitHub Release 并上传以上附件
+# 第一个完整版（1.0.0）之前的版本一律标记为 prerelease。
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: 镜像（GHCR + 离线镜像包）
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: web
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 计算镜像仓库名（GHCR 要求小写）
+        run: echo "REGISTRY=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      - name: 构建镜像
+        run: |
+          sha="${GITHUB_SHA::12}"
+          for app in api admin gateway; do
+            docker build -f "infra/docker/$app/Dockerfile" \
+              --build-arg APP_VERSION="$VERSION" \
+              -t "$REGISTRY/zhijing-$app:$VERSION" -t "$REGISTRY/zhijing-$app:sha-$sha" .
+          done
+          docker build infra/docker/postgres \
+            -t "$REGISTRY/zhijing-postgres:18" -t "$REGISTRY/zhijing-postgres:18-$VERSION"
+
+      - name: 推送到 GHCR
+        id: push
+        continue-on-error: true
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for app in api admin gateway postgres; do
+            docker push --all-tags "$REGISTRY/zhijing-$app"
+          done
+
+      - name: GHCR 推送失败时提示（离线镜像包仍会附在 Release 上）
+        if: steps.push.outcome == 'failure'
+        run: echo "::warning::镜像推送 GHCR 失败，请检查仓库 Packages 权限；本次 Release 仍附离线镜像包 zhijing-images-$VERSION.tar.gz"
+
+      - name: 导出离线镜像包（私有化内网环境 docker load 即可）
+        run: |
+          mkdir -p /tmp/dist
+          docker save \
+            "$REGISTRY/zhijing-api:$VERSION" "$REGISTRY/zhijing-admin:$VERSION" \
+            "$REGISTRY/zhijing-gateway:$VERSION" "$REGISTRY/zhijing-postgres:18" \
+            | gzip -6 > "/tmp/dist/zhijing-images-$VERSION.tar.gz"
+          ls -lh /tmp/dist
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-images
+          path: /tmp/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  bundle:
+    name: 私有化部署包
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 打包 compose、脚本与部署文档
+        run: |
+          name="zhijing-deploy-$VERSION"
+          mkdir -p "/tmp/$name" /tmp/dist
+          cp -r web/infra/deploy/. "/tmp/$name/"
+          cp docs/部署与运维.md "/tmp/$name/"
+          sed -i "s/^ZJ_VERSION=.*/ZJ_VERSION=$VERSION/" "/tmp/$name/.env.example"
+          echo "$VERSION ${GITHUB_SHA}" > "/tmp/$name/VERSION"
+          tar -C /tmp -czf "/tmp/dist/$name.tar.gz" "$name"
+          tar -tzf "/tmp/dist/$name.tar.gz"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-bundle
+          path: /tmp/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: 安卓 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: 构建 APK（release 暂用 debug 签名）
+        run: ./gradlew --stacktrace assembleDebug assembleRelease
+
+      - name: 按版本重命名
+        run: |
+          mkdir -p /tmp/dist
+          debug="$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)"
+          release="$(find app/build/outputs/apk/release -name '*.apk' | head -n1)"
+          test -n "$debug" && test -n "$release"
+          cp "$debug" "/tmp/dist/zhijing-terminal-$VERSION-debug.apk"
+          cp "$release" "/tmp/dist/zhijing-terminal-$VERSION-release-debugsigned.apk"
+          ls -lh /tmp/dist
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-apk
+          path: /tmp/dist/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: 创建 GitHub Release
+    needs: [images, bundle, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: 从 CHANGELOG 截取本版本一节
+        run: |
+          ver="${VERSION#v}"
+          awk -v v="$ver" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > /tmp/notes.md
+          if [ ! -s /tmp/notes.md ]; then
+            echo "::error::CHANGELOG.md 里没有 ## [$ver] 一节"
+            exit 1
+          fi
+          title="$(grep -m1 "^## \[$ver\]" CHANGELOG.md | sed 's/^## //')"
+          echo "TITLE=$title" >> "$GITHUB_ENV"
+
+      - name: 创建 Release（1.0.0 之前标 prerelease）
+        run: |
+          ls -lh dist
+          flags=()
+          case "$VERSION" in v0.*) flags+=(--prerelease) ;; esac
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            gh release upload "$VERSION" dist/* --clobber
+          else
+            gh release create "$VERSION" dist/* --verify-tag --title "$VERSION · ${TITLE#*- }" --notes-file /tmp/notes.md "${flags[@]}"
+          fi
