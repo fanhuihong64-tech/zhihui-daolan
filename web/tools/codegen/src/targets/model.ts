@@ -38,12 +38,14 @@ export function buildModel(schemas: NamedJsonSchema[], group = 'device'): Decl[]
   const defs = new Map<string, Json>()
   const own = schemas.filter((s) => s.name.startsWith(`${group}.`))
   for (const { schema } of own) {
-    for (const [name, def] of Object.entries((schema.$defs ?? {}) as Record<string, Json>)) defs.set(name, def)
+    for (const [name, def] of Object.entries((schema.$defs ?? {}) as Record<string, Json>))
+      defs.set(name, def)
   }
 
   const add = (decl: Decl) => {
     const prev = decls.get(decl.name)
-    if (prev && JSON.stringify(prev) !== JSON.stringify(decl)) throw new Error(`协议类型 ${decl.name} 有两种不同定义`)
+    if (prev && JSON.stringify(prev) !== JSON.stringify(decl))
+      throw new Error(`协议类型 ${decl.name} 有两种不同定义`)
     decls.set(decl.name, decl)
   }
 
@@ -57,7 +59,8 @@ export function buildModel(schemas: NamedJsonSchema[], group = 'device'): Decl[]
 
   /** 解析一个字段的类型；匿名枚举与匿名对象以「父类型 + 字段名」命名。 */
   const resolve = (node: Json, hint: string): { type: TypeRef; nullable: boolean } => {
-    if (typeof node.$ref === 'string') return { type: { kind: 'named', name: refName(node.$ref) }, nullable: false }
+    if (typeof node.$ref === 'string')
+      return { type: { kind: 'named', name: refName(node.$ref) }, nullable: false }
     if (Array.isArray(node.anyOf)) {
       const parts = node.anyOf as Json[]
       const rest = parts.filter((p) => p.type !== 'null')
@@ -73,12 +76,21 @@ export function buildModel(schemas: NamedJsonSchema[], group = 'device'): Decl[]
       type = rest[0]
     }
     if (type === 'string' && Array.isArray(node.enum)) {
-      add({ kind: 'enum', name: hint, title: node.description as string | undefined, values: node.enum as string[] })
+      add({
+        kind: 'enum',
+        name: hint,
+        title: node.description as string | undefined,
+        values: node.enum as string[],
+      })
       return { type: { kind: 'named', name: hint }, nullable }
     }
     if (type === 'string' || type === 'integer' || type === 'number' || type === 'boolean')
       return { type: { kind: type }, nullable }
-    if (type === 'array') return { type: { kind: 'array', item: resolve(node.items as Json, `${hint}Item`).type }, nullable }
+    if (type === 'array')
+      return {
+        type: { kind: 'array', item: resolve(node.items as Json, `${hint}Item`).type },
+        nullable,
+      }
     if (type === 'object') {
       if (!node.properties) return { type: { kind: 'map' }, nullable }
       declare(hint, node)
@@ -90,17 +102,30 @@ export function buildModel(schemas: NamedJsonSchema[], group = 'device'): Decl[]
   function declare(name: string, def: Json) {
     if (decls.has(name)) return
     if (def.type === 'string' && Array.isArray(def.enum)) {
-      add({ kind: 'enum', name, title: def.title as string | undefined, values: def.enum as string[] })
+      add({
+        kind: 'enum',
+        name,
+        title: def.title as string | undefined,
+        values: def.enum as string[],
+      })
       return
     }
-    if (def.type !== 'object' || !def.properties) throw new Error(`${name}：顶层协议类型必须是对象或字符串枚举`)
+    if (def.type !== 'object' || !def.properties)
+      throw new Error(`${name}：顶层协议类型必须是对象或字符串枚举`)
     // 先占位，防止自引用死循环
     decls.set(name, { kind: 'struct', name, title: undefined, fields: [] })
     const required = new Set((def.required ?? []) as string[])
-    const fields: Field[] = Object.entries(def.properties as Record<string, Json>).map(([json, node]) => {
-      const { type, nullable } = resolve(node, `${name}${pascal(json)}`)
-      return { json, type, nullable: nullable || !required.has(json), description: node.description as string | undefined }
-    })
+    const fields: Field[] = Object.entries(def.properties as Record<string, Json>).map(
+      ([json, node]) => {
+        const { type, nullable } = resolve(node, `${name}${pascal(json)}`)
+        return {
+          json,
+          type,
+          nullable: nullable || !required.has(json),
+          description: node.description as string | undefined,
+        }
+      },
+    )
     decls.set(name, { kind: 'struct', name, title: def.title as string | undefined, fields })
   }
 

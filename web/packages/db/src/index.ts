@@ -28,9 +28,9 @@ export * from './outbox.ts'
 export * from './roles.ts'
 export * from './rollback-check.ts'
 export type {
+  ActivationCodeRow,
   AssetRow,
   AuditEventRow,
-  ActivationCodeRow,
   DeviceCommandRow,
   DeviceCredentialRow,
   DeviceHeartbeatRow,
@@ -55,15 +55,15 @@ export type {
 } from './schema.ts'
 export * as schema from './schema.ts'
 export {
+  activationCodes,
   assets,
   auditEvents,
-  activationCodes,
   deviceCommands,
   deviceCredentials,
   deviceHeartbeats,
   deviceRegistrations,
-  devices,
   deviceSlots,
+  devices,
   geoPoint,
   idempotencyKeys,
   memberships,

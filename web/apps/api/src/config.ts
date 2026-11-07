@@ -27,6 +27,12 @@ export interface ApiConfig {
   licensePublicKey: string | undefined
   /** 是否在本进程运行 Outbox 投递器与 pg-boss 消费者（多实例时可只让部分实例跑） */
   runWorkers: boolean
+  /** 设备访问令牌签名私钥（Ed25519 PKCS#8 PEM 或其 base64，DEVICE_TOKEN_PRIVATE_KEY）；开发缺省时启动生成临时密钥 */
+  deviceTokenPrivateKey: string | undefined
+  /** 签名密钥 ID（DEVICE_TOKEN_KID，默认 k1），网关按它选公钥 */
+  deviceTokenKid: string
+  /** 设备网关对外地址（DEVICE_GATEWAY_URL，如 wss://gw.example.com/v1/device/connect） */
+  deviceGatewayUrl: string | null
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -67,5 +73,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     licensePublicKey: env.LICENSE_PUBLIC_KEY || undefined,
     authSecret: env.AUTH_SECRET || randomBytes(32).toString('hex'),
     adminUrl: env.ADMIN_URL || 'http://localhost:5173',
+    deviceTokenPrivateKey: env.DEVICE_TOKEN_PRIVATE_KEY || undefined,
+    deviceTokenKid: env.DEVICE_TOKEN_KID || 'k1',
+    deviceGatewayUrl: env.DEVICE_GATEWAY_URL || null,
   }
 }

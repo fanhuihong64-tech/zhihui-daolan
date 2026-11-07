@@ -153,6 +153,8 @@ export const deviceActivationSchema = z
   })
   .meta({ id: 'DeviceActivation', title: '激活结果' })
 
+export type DeviceActivation = z.infer<typeof deviceActivationSchema>
+
 export const devicePollRequestSchema = z
   .object({
     registrationId: idSchema,

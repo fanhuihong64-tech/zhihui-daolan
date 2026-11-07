@@ -1,3 +1,4 @@
+import { hostname } from 'node:os'
 import { pino } from 'pino'
 import { buildApp } from './app.js'
 import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js'
@@ -7,7 +8,12 @@ import { loadConfig } from './config.js'
 import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
+import { RedisDeviceBus } from './modules/device/bus.js'
+import { DeviceFleetService } from './modules/device/fleet.pg.js'
+import { RedisDeviceGuards } from './modules/device/limits.js'
 import { PgDeviceRepository } from './modules/device/repository.pg.js'
+import { DeviceTokenSigner } from './modules/device/tokens.js'
+import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
@@ -17,6 +23,8 @@ import { loggerOptions } from './observability/logging.js'
 const config = loadConfig()
 const logger = pino(loggerOptions(config.logLevel, config.serviceName, config.version))
 const infra = createInfrastructure(config, logger)
+/** 许可证设备额度（私有化）；SaaS 暂不限（套餐额度随商务模块） */
+let licensedDevices: number | null = null
 
 // 私有化：启动时验一次许可证，之后每次 /readyz 重新读文件（换证不用重启）。
 // 签名不对或读不到 → 未就绪；过期只告警不摘流量（到期降级策略 M1 定）。
@@ -35,6 +43,8 @@ if (config.deployMode === 'private' && config.licenseFile && config.licensePubli
       },
       '许可证有效',
     )
+  if (first.status === 'valid' || first.status === 'expired')
+    licensedDevices = first.license.maxDevices
   else logger.error({ license: first }, '许可证无效或已过期')
   infra.readinessChecks.push({
     name: 'license',
@@ -47,6 +57,26 @@ if (config.deployMode === 'private' && config.licenseFile && config.licensePubli
     },
   })
 }
+
+// 设备令牌签名密钥：生产必须配置（多实例共用、重启不失效）；开发缺省时生成临时密钥，并把公钥打出来给网关配置
+const signer = config.deviceTokenPrivateKey
+  ? DeviceTokenSigner.fromEnv(config.deviceTokenPrivateKey, config.deviceTokenKid)
+  : DeviceTokenSigner.ephemeral(config.deviceTokenKid)
+if (!config.deviceTokenPrivateKey) {
+  if (config.env === 'production') throw new Error('生产环境必须配置 DEVICE_TOKEN_PRIVATE_KEY')
+  logger.warn(
+    { gatewayPublicKeys: `${signer.kid}:${signer.publicKeyRaw()}` },
+    '未配置 DEVICE_TOKEN_PRIVATE_KEY，已生成临时设备令牌密钥（重启后设备需重新换令牌）；网关 GATEWAY_TOKEN_PUBLIC_KEYS 设为上面的值',
+  )
+}
+const deviceFleet = new DeviceFleetService({
+  db: infra.db,
+  signer,
+  bus: new RedisDeviceBus(infra.redis),
+  deviceQuota: async () => licensedDevices,
+  gatewayUrl: config.deviceGatewayUrl,
+  adminUrl: config.adminUrl,
+})
 
 const assets = new PgAssetRepository(infra.db)
 const auth = new AuthService({
@@ -81,6 +111,8 @@ const app = await buildApp({
   projects: new PgProjectRepository(infra.db),
   spaces: new PgSpaceRepository(infra.db, assets),
   devices: new PgDeviceRepository(infra.db),
+  deviceFleet,
+  deviceGuards: new RedisDeviceGuards(infra.redis),
   assets,
   notifications,
   realtime: infra.realtime,
@@ -90,8 +122,30 @@ const app = await buildApp({
   metricsSources: infra.metricsSources,
 })
 
+// 上行消费（网关 → Redis 流）与设备定时维护：只在跑 worker 的实例上
+const uplink = new UplinkConsumer(
+  infra.redis.duplicate(),
+  new UplinkProcessor(deviceFleet, logger),
+  `${hostname()}-${process.pid}`,
+  logger,
+)
+let maintenanceTimer: NodeJS.Timeout | undefined
+async function startDeviceWorkers() {
+  await uplink.start()
+  maintenanceTimer = setInterval(() => {
+    deviceFleet
+      .tenantsWithDevices()
+      .then((tenants) => deviceFleet.maintain(tenants))
+      .then((r) => (r.expired || r.redelivered ? logger.info(r, '设备维护完成') : undefined))
+      .catch((error: unknown) => logger.warn({ err: error }, '设备维护失败'))
+  }, 60_000)
+  logger.info('设备上行消费与维护已启动')
+}
+
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, '收到退出信号，正在关闭')
+  if (maintenanceTimer) clearInterval(maintenanceTimer)
+  await uplink.stop()
   await app.close()
   await infra.close()
   process.exit(0)
@@ -100,7 +154,10 @@ process.once('SIGINT', () => void shutdown('SIGINT'))
 process.once('SIGTERM', () => void shutdown('SIGTERM'))
 
 try {
-  if (config.runWorkers) await infra.startWorkers(app.log)
+  if (config.runWorkers) {
+    await infra.startWorkers(app.log)
+    await startDeviceWorkers()
+  }
   await app.listen({ host: config.host, port: config.port })
 } catch (error) {
   app.log.fatal({ err: error }, '启动失败')

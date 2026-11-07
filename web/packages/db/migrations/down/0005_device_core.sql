@@ -1,4 +1,6 @@
 -- 回退 0005：删除设备闭环的表、函数与 devices 新增列（策略、索引、外键、触发器随表删除）。
+DROP FUNCTION IF EXISTS app_active_device_count();
+--> statement-breakpoint
 DROP FUNCTION IF EXISTS app_device_credential(uuid);
 --> statement-breakpoint
 DROP FUNCTION IF EXISTS app_find_activation_code(text);

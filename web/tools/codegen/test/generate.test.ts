@@ -56,7 +56,15 @@ describe('设备协议 → Go / Kotlin', async () => {
 
   it('覆盖信封、心跳、指令、回执与匿名期请求响应', () => {
     const names = decls.map((d) => d.name)
-    for (const n of ['DeviceEnvelope', 'DeviceHeartbeatPayload', 'DeviceCommandPayload', 'DeviceCommandAck', 'DeviceRegisterRequest', 'DeviceTokenResponse', 'DeviceCommandKind'])
+    for (const n of [
+      'DeviceEnvelope',
+      'DeviceHeartbeatPayload',
+      'DeviceCommandPayload',
+      'DeviceCommandAck',
+      'DeviceRegisterRequest',
+      'DeviceTokenResponse',
+      'DeviceCommandKind',
+    ])
       expect(names).toContain(n)
   })
 

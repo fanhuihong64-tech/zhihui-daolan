@@ -214,6 +214,18 @@ REVOKE ALL ON FUNCTION app_device_credential(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_device_credential(uuid) TO zhijing_app;
 --> statement-breakpoint
 
+-- 许可证设备额度按整套部署计（可能有多个租户），只返回一个数。
+CREATE FUNCTION app_active_device_count()
+  RETURNS bigint
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT count(*) FROM devices WHERE lifecycle = 'active' AND slot_id IS NOT NULL AND deleted_at IS NULL
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_active_device_count() FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app_active_device_count() TO zhijing_app;
+--> statement-breakpoint
+
 -- 授权：应用角色增删改查；心跳快照与激活码不更新以外的字段由仓储保证
 GRANT SELECT, INSERT, UPDATE, DELETE ON "device_registrations" TO zhijing_app;
 --> statement-breakpoint

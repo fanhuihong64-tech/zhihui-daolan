@@ -3,6 +3,9 @@ import type { Directory } from './auth/directory.js'
 import type { AuthService } from './auth/service.js'
 import type { AssetRepository } from './modules/content/repository.js'
 import { createAssetRouter } from './modules/content/router.js'
+import type { DeviceFleetService } from './modules/device/fleet.pg.js'
+import { createDeviceFleetRouters } from './modules/device/fleet.router.js'
+import type { DeviceGuards } from './modules/device/limits.js'
 import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
 import { createIdentityRouters } from './modules/identity/router.js'
@@ -23,6 +26,9 @@ export interface RouterDeps {
   projects: ProjectRepository
   spaces: SpaceRepository
   devices: DeviceRepository
+  /** 设备闭环（M1）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  deviceFleet?: DeviceFleetService | undefined
+  deviceGuards: DeviceGuards
   assets: AssetRepository
   storage: ObjectStorage
   auth?: AuthService | undefined
@@ -36,6 +42,7 @@ export interface RouterDeps {
 export function createRouter(deps: RouterDeps) {
   const spatial = createSpaceRouters(deps.spaces, deps.projects)
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
+  const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards)
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
@@ -48,7 +55,10 @@ export function createRouter(deps: RouterDeps) {
     space: spatial.space,
     poi: spatial.poi,
     route: spatial.route,
-    device: createDeviceRouter(deps.devices),
+    device: { ...createDeviceRouter(deps.devices, deps.deviceFleet), ...fleet.deviceOps },
+    deviceSlot: fleet.deviceSlot,
+    deviceCommand: fleet.deviceCommand,
+    deviceAuth: fleet.deviceAuth,
     asset: createAssetRouter(deps.assets, deps.storage),
   })
 }

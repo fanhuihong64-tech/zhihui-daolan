@@ -1,4 +1,4 @@
-import { type Decl, type Field, type TypeRef, buildModel, words } from './model.ts'
+import { buildModel, type Decl, type Field, type TypeRef, words } from './model.ts'
 import type { CodegenTarget } from './types.ts'
 
 export const KOTLIN_PROTOCOL_FILE =
@@ -35,7 +35,9 @@ function property(field: Field): string {
 function renderDecl(decl: Decl): string {
   const doc = decl.title ? `/** ${decl.title} */\n` : ''
   if (decl.kind === 'enum') {
-    const entries = decl.values.map((v) => `    @SerialName(${JSON.stringify(v)})\n    ${words(v).join('_').toUpperCase()},`)
+    const entries = decl.values.map(
+      (v) => `    @SerialName(${JSON.stringify(v)})\n    ${words(v).join('_').toUpperCase()},`,
+    )
     return `${doc}@Serializable\nenum class ${decl.name} {\n${entries.join('\n')}\n}`
   }
   if (decl.fields.length === 0) return `${doc}@Serializable\nclass ${decl.name}`

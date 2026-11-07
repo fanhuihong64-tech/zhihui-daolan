@@ -1,4 +1,4 @@
-import { type Decl, type Field, type TypeRef, buildModel, words } from './model.ts'
+import { buildModel, type Decl, type Field, type TypeRef, words } from './model.ts'
 import type { CodegenTarget } from './types.ts'
 
 export const GO_PROTOCOL_FILE = 'web/apps/gateway/internal/protocol/protocol_gen.go'
@@ -52,7 +52,11 @@ function align(rows: string[][]): string[] {
 function renderDecl(decl: Decl): string {
   const doc = `// ${decl.name}${decl.title ? ` ${decl.title}` : ''}。`
   if (decl.kind === 'enum') {
-    const rows = decl.values.map((v) => [`${decl.name}${goName(v)}`, decl.name, `= ${JSON.stringify(v)}`])
+    const rows = decl.values.map((v) => [
+      `${decl.name}${goName(v)}`,
+      decl.name,
+      `= ${JSON.stringify(v)}`,
+    ])
     return [
       doc,
       `type ${decl.name} string`,
