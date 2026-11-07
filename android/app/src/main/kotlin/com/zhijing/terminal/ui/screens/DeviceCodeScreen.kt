@@ -69,7 +69,7 @@ fun DeviceCodeScreen(
                 Spacer(Modifier.width(48.dp))
                 InfoBlock(identity, network, info, Modifier.weight(1f))
             }
-            Spacer(Modifier.weight(0.35f))
+            Spacer(Modifier.weight(0.6f))
         } else {
             Row(Modifier.weight(1f).padding(top = 40.dp)) {
                 Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
@@ -111,7 +111,7 @@ private fun CodeBlock(identity: DeviceIdentity, activation: ActivationState) {
         is ActivationState.Activated -> stringResource(R.string.code_activated, activation.projectName) to StatusTone.POSITIVE
         is ActivationState.Failed -> stringResource(R.string.code_failed, activation.reason) to StatusTone.MUTED
     }
-    StatusTag(text, tone)
+    StatusTag(text, tone, onPanel = false)
 }
 
 @Composable

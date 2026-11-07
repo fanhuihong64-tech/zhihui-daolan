@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -46,12 +47,16 @@ fun SplashScreen(appVersion: String, animate: Boolean = true) {
             .background(TerminalTokens.Dark.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        Column(
+        // 径印严格居中，与系统 SplashScreen 的图标位置重合，切换时不跳动；品牌字挂在印下方
+        BrandMark(
+            markSize = m.icon(192.dp),
             modifier = Modifier.align(Alignment.Center),
+            description = stringResource(R.string.brand_mark_desc),
+        )
+        Column(
+            modifier = Modifier.align(Alignment.Center).offset(y = m.icon(192.dp) / 2 + 48.dp + 53.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BrandMark(markSize = m.icon(192.dp), description = stringResource(R.string.brand_mark_desc))
-            Spacer(Modifier.height(48.dp))
             Txt(stringResource(R.string.brand_name), TerminalType.title, TerminalTokens.Dark.textPrimary)
             Spacer(Modifier.height(8.dp))
             Txt(stringResource(R.string.brand_latin), TerminalType.label, TerminalTokens.Dark.textMuted)

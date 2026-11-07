@@ -98,7 +98,7 @@ enum class StatusTone { POSITIVE, NEUTRAL, MUTED }
 
 /** 状态小签：圆点 + 文字。 */
 @Composable
-fun StatusTag(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
+fun StatusTag(text: String, tone: StatusTone, modifier: Modifier = Modifier, onPanel: Boolean = true) {
     val c = LocalTerminalColors.current
     val dot = when (tone) {
         StatusTone.POSITIVE -> c.statusSuccess
@@ -108,7 +108,7 @@ fun StatusTag(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(TerminalTokens.Radius.tag))
-            .background(c.surfacePage)
+            .background(if (onPanel) c.surfacePage else c.surfacePanel)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
