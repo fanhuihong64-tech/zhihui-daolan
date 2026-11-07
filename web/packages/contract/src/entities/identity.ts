@@ -1,0 +1,171 @@
+import { z } from 'zod'
+import { idSchema, timestampSchema, versionSchema } from '../conventions/index.js'
+import { DATA_SCOPE_KINDS, FEATURES, PERMISSIONS } from '../permissions/index.js'
+
+export const permissionSchema = z
+  .enum(PERMISSIONS)
+  .meta({ description: '权限点（模块.对象.操作）' })
+export const featureSchema = z.enum(FEATURES).meta({ description: '套餐功能包' })
+export const tenantKindSchema = z
+  .enum(['platform', 'agent', 'customer'])
+  .meta({ description: '租户类型：平台方、代理商、客户' })
+export const roleLevelSchema = z
+  .enum(['platform', 'agent', 'tenant', 'field'])
+  .meta({ description: '角色层级' })
+
+/** 数据范围：全部 / 指定项目 / 指定区域 / 仅自己创建的。 */
+export const dataScopeSchema = z
+  .object({
+    kind: z.enum(DATA_SCOPE_KINDS),
+    projectIds: z
+      .array(idSchema)
+      .max(500)
+      .default([])
+      .meta({ description: 'kind=projects 时生效' }),
+    regions: z
+      .array(z.string().min(1).max(64))
+      .max(100)
+      .default([])
+      .meta({ description: 'kind=regions 时生效，行政区划代码或自定义区域名' }),
+  })
+  .meta({ id: 'DataScope', title: '数据范围' })
+
+export type DataScope = z.infer<typeof dataScopeSchema>
+
+export const tenantSummarySchema = z
+  .object({
+    id: idSchema,
+    name: z.string(),
+    kind: tenantKindSchema,
+  })
+  .meta({ id: 'TenantSummary', title: '租户（简要）' })
+
+export const currentUserSchema = z
+  .object({
+    id: idSchema,
+    displayName: z.string(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    twoFactorEnabled: z.boolean(),
+  })
+  .meta({ id: 'CurrentUser', title: '当前账号' })
+
+export const roleRefSchema = z
+  .object({ key: z.string(), name: z.string() })
+  .meta({ id: 'RoleRef', title: '角色（引用）' })
+
+/** 当前会话：账号、当前租户与可切换的租户、角色、生效权限点（已按套餐过滤）、数据范围。 */
+export const sessionSchema = z
+  .object({
+    user: currentUserSchema,
+    tenant: tenantSummarySchema,
+    tenants: z.array(tenantSummarySchema),
+    role: roleRefSchema,
+    permissions: z.array(permissionSchema),
+    features: z.array(featureSchema),
+    dataScope: dataScopeSchema,
+    preview: roleRefSchema
+      .nullable()
+      .meta({ description: '正在以哪个角色的视角预览（只读）；null 表示没有预览' }),
+    stepUpValidUntil: timestampSchema
+      .nullable()
+      .meta({ description: '二次验证有效期；过期后敏感操作需重新验证' }),
+    expiresAt: timestampSchema,
+  })
+  .meta({ id: 'Session', title: '会话' })
+
+export type Session = z.infer<typeof sessionSchema>
+
+export const loginResultSchema = z
+  .discriminatedUnion('status', [
+    z.object({ status: z.literal('signed_in'), session: sessionSchema }),
+    z.object({
+      status: z.literal('two_factor_required'),
+      expiresAt: timestampSchema.meta({ description: '在此之前完成动态验证码验证' }),
+    }),
+  ])
+  .meta({ id: 'LoginResult', title: '登录结果' })
+
+export type LoginResult = z.infer<typeof loginResultSchema>
+
+export const memberStatusSchema = z.enum(['active', 'invited', 'disabled'])
+
+export const memberSchema = z
+  .object({
+    id: idSchema,
+    userId: idSchema,
+    displayName: z.string(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    role: roleRefSchema,
+    dataScope: dataScopeSchema,
+    status: memberStatusSchema,
+    twoFactorEnabled: z.boolean(),
+    lastLoginAt: timestampSchema.nullable(),
+    createdAt: timestampSchema,
+    version: versionSchema,
+  })
+  .meta({ id: 'Member', title: '成员' })
+
+export type Member = z.infer<typeof memberSchema>
+
+export const roleSchema = z
+  .object({
+    key: z.string().meta({ description: '内置角色为模板键（如 tenant.admin），自定义角色为 UUID' }),
+    name: z.string(),
+    description: z.string(),
+    level: roleLevelSchema,
+    builtIn: z.boolean(),
+    permissions: z.array(permissionSchema),
+    defaultScope: z.enum(DATA_SCOPE_KINDS),
+    memberCount: z.int().nonnegative(),
+    version: versionSchema.nullable().meta({ description: '自定义角色的版本号；内置角色为 null' }),
+  })
+  .meta({ id: 'Role', title: '角色' })
+
+export type Role = z.infer<typeof roleSchema>
+
+export const AUDIT_ACTIONS = [
+  'auth.login.succeeded',
+  'auth.login.failed',
+  'auth.login.locked',
+  'auth.logout',
+  'auth.tenant.switched',
+  'auth.password.reset_requested',
+  'auth.password.reset',
+  'auth.two_factor.enabled',
+  'auth.two_factor.disabled',
+  'auth.two_factor.failed',
+  'auth.step_up.succeeded',
+  'auth.preview.started',
+  'auth.preview.stopped',
+  'member.invited',
+  'member.role_changed',
+  'member.disabled',
+  'role.created',
+  'role.updated',
+] as const
+
+export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })
+
+export const auditEventSchema = z
+  .object({
+    id: idSchema,
+    occurredAt: timestampSchema,
+    action: auditActionSchema,
+    actor: z
+      .object({ userId: idSchema, displayName: z.string() })
+      .nullable()
+      .meta({ description: '操作人；登录失败等未识别账号时为 null' }),
+    targetType: z.string().nullable(),
+    targetId: z.string().nullable(),
+    targetLabel: z.string().nullable(),
+    before: z.record(z.string(), z.unknown()).nullable(),
+    after: z.record(z.string(), z.unknown()).nullable(),
+    ip: z.string().nullable(),
+    userAgent: z.string().nullable(),
+    onBehalf: z.boolean().meta({ description: '是否为代客户操作' }),
+  })
+  .meta({ id: 'AuditEvent', title: '审计事件' })
+
+export type AuditEvent = z.infer<typeof auditEventSchema>

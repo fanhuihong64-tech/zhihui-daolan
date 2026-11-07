@@ -1,0 +1,588 @@
+/**
+ * 数据库 schema（Drizzle）。表约定（ADR-005）：
+ * - 主键 UUIDv7（库内默认 PG 18 原生 uuidv7()，应用也可自带）
+ * - 业务表带 tenant_id，并启用 RLS（策略写在迁移 SQL 里，drizzle-kit 不负责）
+ * - created_at / updated_at：timestamptz，连接会话固定 UTC；updated_at 由触发器维护
+ * - version：乐观并发，每次修改 +1（由仓储在 WHERE version = 期望值 时递增）
+ * - deleted_at：软删除，查询默认过滤
+ *
+ * outbox 与 idempotency_keys 是基础设施表：有 tenant_id 与 RLS，但不需要 version / deleted_at。
+ */
+
+import { sql } from 'drizzle-orm'
+import {
+  type AnyPgColumn,
+  bigint,
+  boolean,
+  check,
+  customType,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
+
+const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
+
+/** WGS-84 经纬度点（与契约 GeoPoint 同形） */
+export interface LngLatValue {
+  lng: number
+  lat: number
+}
+
+/** 读 PostGIS 返回的 EWKB 十六进制点（小端或大端，带或不带 SRID） */
+export function parseEwkbPoint(hex: string): LngLatValue {
+  const bytes = Buffer.from(hex, 'hex')
+  const little = bytes[0] === 1
+  const type = little ? bytes.readUInt32LE(1) : bytes.readUInt32BE(1)
+  if ((type & 0xffff) !== 1) throw new Error('不是点（Point）几何')
+  const offset = type & 0x2000_0000 ? 9 : 5
+  const read = (at: number) => (little ? bytes.readDoubleLE(at) : bytes.readDoubleBE(at))
+  return { lng: read(offset), lat: read(offset + 8) }
+}
+
+/**
+ * PostGIS 点（EPSG:4326，WGS-84）。写入用 EWKT（`SRID=4326;POINT(lng lat)`），读出解析 EWKB。
+ * 不用 drizzle 自带的 geometry()：它的列类型不带 SRID，写入的 WKT 也不带 SRID。
+ */
+export const geoPoint = customType<{ data: LngLatValue; driverData: string }>({
+  dataType: () => 'geometry(Point,4326)',
+  toDriver: ({ lng, lat }) => `SRID=4326;POINT(${lng} ${lat})`,
+  fromDriver: (value) => parseEwkbPoint(value),
+})
+
+/** 所有可编辑实体共有的列。 */
+function entityColumns() {
+  return {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    version: integer('version').notNull().default(0),
+    deletedAt: timestamptz('deleted_at'),
+  }
+}
+
+/** 租户（客户）。租户自身的行也受 RLS 约束：只能看到 app.tenant_id 对应的那一行。 */
+export const tenants = pgTable(
+  'tenants',
+  {
+    ...entityColumns(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    status: text('status').notNull().default('active'),
+    /** 平台方 / 代理商 / 客户：决定可用的内置角色模板 */
+    kind: text('kind').notNull().default('customer'),
+    /** 已开通的套餐功能包（core 恒开通，不必写） */
+    features: text('features').array().notNull().default(sql`'{}'::text[]`),
+  },
+  (t) => [
+    uniqueIndex('tenants_slug_key').on(t.slug),
+    check('tenants_status_check', sql`${t.status} in ('active', 'suspended')`),
+    check('tenants_kind_check', sql`${t.kind} in ('platform', 'agent', 'customer')`),
+  ],
+)
+
+/** 项目：一个场所的全部空间、内容与设备的容器。 */
+export const projects = pgTable(
+  'projects',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    code: text('code').notNull(),
+    timeZone: text('time_zone').notNull().default('Asia/Shanghai'),
+    status: text('status').notNull().default('draft'),
+    kind: text('kind').notNull().default('other'),
+    address: text('address'),
+    center: geoPoint('center'),
+    languages: text('languages').array().notNull().default(sql`'{zh}'::text[]`),
+    /** 所属区域（行政区划代码或自定义区域名），数据范围"指定区域"按它过滤 */
+    region: text('region'),
+    /** 创建人，数据范围"仅自己创建的"按它过滤 */
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    // 同一租户内项目短码唯一（软删除的不占用）
+    uniqueIndex('projects_tenant_code_key')
+      .on(t.tenantId, t.code)
+      .where(sql`${t.deletedAt} is null`),
+    // 游标分页：租户内按 ID 倒序做索引范围扫描
+    index('projects_tenant_id_idx').on(t.tenantId, t.id.desc()).where(sql`${t.deletedAt} is null`),
+    check('projects_status_check', sql`${t.status} in ('draft', 'active', 'archived')`),
+    check('projects_name_check', sql`char_length(${t.name}) between 1 and 100`),
+    check(
+      'projects_kind_check',
+      sql`${t.kind} in ('scenic', 'park', 'hospital', 'government', 'transport', 'commercial', 'school', 'museum', 'other')`,
+    ),
+    check('projects_languages_check', sql`cardinality(${t.languages}) >= 1`),
+  ],
+)
+
+/** 项目内对象共有的列：租户、项目、数据集导入键（同一项目内唯一，重复导入据此更新）。 */
+function projectScopedColumns() {
+  return {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    importKey: text('import_key'),
+  }
+}
+
+/**
+ * 资源文件（底图、图标……）：本体在对象存储，这里只记元数据。
+ * 按内容寻址：同一租户内同一 SHA-256 只存一份（storage_key = t/<租户>/sha256/<前两位>/<哈希>）。
+ */
+export const assets = pgTable(
+  'assets',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    sha256: text('sha256').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+    originalName: text('original_name'),
+  },
+  (t) => [
+    uniqueIndex('assets_tenant_sha256_key').on(t.tenantId, t.sha256),
+    check('assets_sha256_check', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+    check('assets_byte_size_check', sql`${t.byteSize} >= 0`),
+  ],
+)
+
+/** 空间（区域 / 楼栋 / 楼层）：一张底图 + 地理配准。 */
+export const spaces = pgTable(
+  'spaces',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    parentId: uuid('parent_id').references((): AnyPgColumn => spaces.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull().default('area'),
+    name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
+    floor: integer('floor').notNull().default(0),
+    sort: integer('sort').notNull().default(0),
+    basemapAssetId: uuid('basemap_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    basemapWidth: integer('basemap_width'),
+    basemapHeight: integer('basemap_height'),
+    compassAssetId: uuid('compass_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    georefTopLeft: geoPoint('georef_top_left'),
+    georefBottomRight: geoPoint('georef_bottom_right'),
+    northBearing: doublePrecision('north_bearing').notNull().default(0),
+    entranceGeo: geoPoint('entrance_geo'),
+    entranceX: doublePrecision('entrance_x'),
+    entranceY: doublePrecision('entrance_y'),
+  },
+  (t) => [
+    uniqueIndex('spaces_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('spaces_project_idx')
+      .on(t.tenantId, t.projectId, t.sort)
+      .where(sql`${t.deletedAt} is null`),
+    check('spaces_kind_check', sql`${t.kind} in ('area', 'building', 'floor')`),
+    check('spaces_north_bearing_check', sql`${t.northBearing} >= 0 and ${t.northBearing} < 360`),
+    check(
+      'spaces_basemap_size_check',
+      sql`(${t.basemapAssetId} is null) or (${t.basemapWidth} > 0 and ${t.basemapHeight} > 0)`,
+    ),
+    check(
+      'spaces_georef_pair_check',
+      sql`(${t.georefTopLeft} is null) = (${t.georefBottomRight} is null)`,
+    ),
+  ],
+)
+
+/** 点位类型（图例）。 */
+export const poiTypes = pgTable(
+  'poi_types',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
+    iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    sort: integer('sort').notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex('poi_types_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('poi_types_project_idx').on(t.tenantId, t.projectId, t.sort),
+  ],
+)
+
+/** 点位（POI）：底图像素坐标必有；WGS-84 位置可实测或按配准推算（geo_source）。 */
+export const pois = pgTable(
+  'pois',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    typeId: uuid('type_id').references(() => poiTypes.id, { onDelete: 'set null' }),
+    name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
+    intro: jsonb('intro').$type<{ zh: string; en?: string }>(),
+    x: doublePrecision('x').notNull(),
+    y: doublePrecision('y').notNull(),
+    floor: integer('floor').notNull().default(0),
+    location: geoPoint('location'),
+    geoSource: text('geo_source'),
+    iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('pois_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('pois_project_idx').on(t.tenantId, t.projectId, t.id).where(sql`${t.deletedAt} is null`),
+    index('pois_space_idx').on(t.spaceId),
+    index('pois_location_gist').using('gist', t.location),
+    check(
+      'pois_geo_source_check',
+      sql`${t.geoSource} is null or ${t.geoSource} in ('surveyed', 'georef')`,
+    ),
+    check('pois_geo_pair_check', sql`(${t.location} is null) = (${t.geoSource} is null)`),
+  ],
+)
+
+/** 路线：底图上的像素折线（道路 / 游线）。points = [[x, y], …] */
+export const routes = pgTable(
+  'routes',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull().default('road'),
+    name: jsonb('name').$type<{ zh: string; en?: string }>(),
+    points: jsonb('points').$type<Array<[number, number]>>().notNull(),
+    lengthPx: doublePrecision('length_px').notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex('routes_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('routes_space_idx').on(t.tenantId, t.spaceId, t.id).where(sql`${t.deletedAt} is null`),
+    check('routes_kind_check', sql`${t.kind} in ('road', 'tour')`),
+    check(
+      'routes_points_check',
+      sql`jsonb_typeof(${t.points}) = 'array' and jsonb_array_length(${t.points}) >= 2`,
+    ),
+  ],
+)
+
+/** 设备：现场终端。在线状态不落库，按 last_seen_at 实时计算。 */
+export const devices = pgTable(
+  'devices',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id').references(() => spaces.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    model: text('model'),
+    serialNumber: text('serial_number'),
+    assetTag: text('asset_tag'),
+    x: doublePrecision('x'),
+    y: doublePrecision('y'),
+    floor: integer('floor').notNull().default(0),
+    location: geoPoint('location'),
+    lastSeenAt: timestamptz('last_seen_at'),
+    softwareVersion: text('software_version'),
+    contentVersion: text('content_version'),
+    ipAddress: text('ip_address'),
+    os: text('os'),
+  },
+  (t) => [
+    uniqueIndex('devices_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('devices_tenant_idx').on(t.tenantId, t.id).where(sql`${t.deletedAt} is null`),
+    index('devices_project_idx').on(t.tenantId, t.projectId),
+    check('devices_name_check', sql`char_length(${t.name}) between 1 and 100`),
+    check('devices_position_pair_check', sql`(${t.x} is null) = (${t.y} is null)`),
+  ],
+)
+
+/**
+ * 事务外盒：业务写入时在同一事务里插入一行；投递器（zhijing_relay 角色）至少一次投递后标记 published_at。
+ * id 即事件 ID（UUIDv7），消费端据此去重。
+ */
+export const outbox = pgTable(
+  'outbox',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    type: text('type').notNull(),
+    payload: jsonb('payload').notNull(),
+    traceId: text('trace_id'),
+    occurredAt: timestamptz('occurred_at').notNull().defaultNow(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    availableAt: timestamptz('available_at').notNull().defaultNow(),
+    publishedAt: timestamptz('published_at'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+  },
+  (t) => [
+    index('outbox_pending_idx').on(t.availableAt, t.id).where(sql`${t.publishedAt} is null`),
+    index('outbox_published_at_idx').on(t.publishedAt).where(sql`${t.publishedAt} is not null`),
+  ],
+)
+
+/**
+ * 幂等键：scope = idempotencyScope({ tenantId, operation, key })，24 小时后过期。
+ * fingerprint = fingerprintRequest(operation, body)，同键不同内容视为误用。
+ */
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    scope: text('scope').notNull(),
+    operation: text('operation').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    status: text('status').notNull().default('in_progress'),
+    response: jsonb('response'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    completedAt: timestamptz('completed_at'),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('idempotency_keys_scope_key').on(t.scope),
+    index('idempotency_keys_expires_at_idx').on(t.expiresAt),
+    check('idempotency_keys_status_check', sql`${t.status} in ('in_progress', 'completed')`),
+  ],
+)
+
+/**
+ * 账号（全局，不属于任何租户）：同一个人可以是多个租户的成员。
+ * 只有认证服务读写；不带 tenant_id，所以不启用 RLS，详见 ADR-005 补充。
+ */
+export const users = pgTable(
+  'users',
+  {
+    ...entityColumns(),
+    email: text('email'),
+    phone: text('phone'),
+    displayName: text('display_name').notNull(),
+    /** Better Auth scrypt 哈希；被邀请但还没设密码的账号为空 */
+    passwordHash: text('password_hash'),
+    status: text('status').notNull().default('active'),
+    failedLoginCount: integer('failed_login_count').notNull().default(0),
+    lockedUntil: timestamptz('locked_until'),
+    lastLoginAt: timestamptz('last_login_at'),
+    /** TOTP 密钥（对称加密后存储） */
+    totpSecret: text('totp_secret'),
+    /** 正在绑定、尚未验证的 TOTP 密钥（对称加密） */
+    totpPendingSecret: text('totp_pending_secret'),
+    totpEnabledAt: timestamptz('totp_enabled_at'),
+    /** 恢复码的 SHA-256，用掉一个删一个 */
+    recoveryCodes: text('recovery_codes').array().notNull().default(sql`'{}'::text[]`),
+  },
+  (t) => [
+    uniqueIndex('users_email_key').on(t.email).where(sql`${t.email} is not null`),
+    uniqueIndex('users_phone_key').on(t.phone).where(sql`${t.phone} is not null`),
+    check('users_identifier_check', sql`${t.email} is not null or ${t.phone} is not null`),
+    check('users_email_lower_check', sql`${t.email} = lower(${t.email})`),
+    check('users_status_check', sql`${t.status} in ('active', 'disabled')`),
+    check('users_display_name_check', sql`char_length(${t.displayName}) between 1 and 50`),
+  ],
+)
+
+/**
+ * 会话（全局）：库里只存令牌的 SHA-256。stage = two_factor 表示密码已过、等动态验证码。
+ * active_tenant_id 是当前租户，切换租户改这一列；接口里的租户一律取自这里，不信任入参。
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    stage: text('stage').notNull().default('active'),
+    /** 当前租户（会话不属于任何租户，所以不叫 tenant_id、不受 RLS 约束） */
+    activeTenantId: uuid('active_tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    previewRoleKey: text('preview_role_key'),
+    stepUpAt: timestamptz('step_up_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    lastSeenAt: timestamptz('last_seen_at').notNull().defaultNow(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    absoluteExpiresAt: timestamptz('absolute_expires_at').notNull(),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+  },
+  (t) => [
+    uniqueIndex('sessions_token_hash_key').on(t.tokenHash),
+    index('sessions_user_idx').on(t.userId),
+    index('sessions_expires_at_idx').on(t.expiresAt),
+    check('sessions_stage_check', sql`${t.stage} in ('two_factor', 'active')`),
+  ],
+)
+
+/** 找回密码令牌（全局）：只存 SHA-256，一次性。 */
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    usedAt: timestamptz('used_at'),
+  },
+  (t) => [uniqueIndex('password_reset_tokens_token_hash_key').on(t.tokenHash)],
+)
+
+/**
+ * 成员资格（租户级，RLS）：一个账号在一个租户里的角色与数据范围。
+ * role_key 是内置模板键（tenant.admin……）或自定义角色的 UUID。
+ */
+export const memberships = pgTable(
+  'memberships',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    roleKey: text('role_key').notNull(),
+    dataScope: jsonb('data_scope')
+      .notNull()
+      .default(sql`'{"kind":"all","projectIds":[],"regions":[]}'::jsonb`),
+    status: text('status').notNull().default('active'),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('memberships_tenant_user_key').on(t.tenantId, t.userId),
+    index('memberships_tenant_id_idx').on(t.tenantId, t.id.desc()),
+    index('memberships_user_idx').on(t.userId),
+    check('memberships_status_check', sql`${t.status} in ('active', 'invited', 'disabled')`),
+  ],
+)
+
+/** 自定义角色（租户级，RLS）。内置角色模板写在契约里，不进库。 */
+export const roles = pgTable(
+  'roles',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    permissions: text('permissions').array().notNull(),
+    defaultScope: text('default_scope').notNull().default('all'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('roles_tenant_name_key').on(t.tenantId, t.name).where(sql`${t.deletedAt} is null`),
+    check('roles_name_check', sql`char_length(${t.name}) between 1 and 30`),
+    check(
+      'roles_default_scope_check',
+      sql`${t.defaultScope} in ('all', 'projects', 'regions', 'own')`,
+    ),
+  ],
+)
+
+/**
+ * 审计事件（RLS，只追加）：应用账号只有 INSERT 与 SELECT，触发器再拦一道 UPDATE / DELETE。
+ * tenant_id 为空表示账号级事件（如未识别账号的登录失败），租户内查询看不到。
+ */
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'restrict' }),
+    occurredAt: timestamptz('occurred_at').notNull().defaultNow(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    targetLabel: text('target_label'),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    onBehalf: boolean('on_behalf').notNull().default(false),
+    traceId: text('trace_id'),
+  },
+  (t) => [
+    index('audit_events_tenant_id_idx').on(t.tenantId, t.id.desc()),
+    index('audit_events_actor_idx').on(t.tenantId, t.actorUserId),
+  ],
+)
+
+/**
+ * 站内通知（租户级，RLS）：由领域事件生成，每个收件人一行。
+ * (event_id, user_id) 唯一：事件至少一次投递，重复处理不会重复发通知。
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    category: text('category').notNull(),
+    eventId: uuid('event_id').notNull(),
+    eventType: text('event_type').notNull(),
+    title: text('title').notNull(),
+    body: text('body'),
+    link: text('link'),
+    readAt: timestamptz('read_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('notifications_event_user_key').on(t.eventId, t.userId),
+    index('notifications_inbox_idx').on(t.tenantId, t.userId, t.id.desc()),
+    index('notifications_unread_idx')
+      .on(t.tenantId, t.userId, t.category)
+      .where(sql`${t.readAt} is null`),
+    check(
+      'notifications_category_check',
+      sql`${t.category} in ('device', 'release', 'system', 'audit')`,
+    ),
+  ],
+)
+
+export type NotificationRow = typeof notifications.$inferSelect
+export type TenantRow = typeof tenants.$inferSelect
+export type UserRow = typeof users.$inferSelect
+export type SessionRow = typeof sessions.$inferSelect
+export type MembershipRow = typeof memberships.$inferSelect
+export type RoleRow = typeof roles.$inferSelect
+export type AuditEventRow = typeof auditEvents.$inferSelect
+export type AssetRow = typeof assets.$inferSelect
+export type SpaceRow = typeof spaces.$inferSelect
+export type PoiTypeRow = typeof poiTypes.$inferSelect
+export type PoiRow = typeof pois.$inferSelect
+export type RouteRow = typeof routes.$inferSelect
+export type DeviceRow = typeof devices.$inferSelect
+export type ProjectRow = typeof projects.$inferSelect
+export type NewProjectRow = typeof projects.$inferInsert
+export type OutboxRow = typeof outbox.$inferSelect
+export type IdempotencyKeyRow = typeof idempotencyKeys.$inferSelect

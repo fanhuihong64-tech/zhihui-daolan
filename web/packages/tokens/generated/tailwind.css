@@ -1,0 +1,172 @@
+/* 由 web/packages/tokens/tokens.source.json 生成（在 web/ 下运行 pnpm gen），勿手改。 */
+/*
+ * 用法（admin 的入口 CSS）：
+ *   @import 'tailwindcss';
+ *   @import '@zhijing/tokens/tokens.css';
+ *   @import '@zhijing/tokens/tailwind.css';
+ * 只允许 token 值：默认调色板、默认间距倍数、默认圆角/阴影/字号都已清空。
+ * 层级用 z-(--zj-z-modal) 这样的变量写法；任意值（如 p-[13px]）与裸色值由 web/tools/check-styles 禁止（pnpm lint:styles）。
+ */
+
+@theme inline {
+  --*: initial;
+
+  /* 颜色：只有语义层 */
+  --color-surface-sidebar: var(--zj-surface-sidebar);
+  --color-surface-page: var(--zj-surface-page);
+  --color-surface-card: var(--zj-surface-card);
+  --color-surface-raised: var(--zj-surface-raised);
+  --color-surface-hover: var(--zj-surface-hover);
+  --color-surface-inverse: var(--zj-surface-inverse);
+  --color-surface-inverse-hover: var(--zj-surface-inverse-hover);
+  --color-surface-overlay: var(--zj-surface-overlay);
+  --color-text-primary: var(--zj-text-primary);
+  --color-text-secondary: var(--zj-text-secondary);
+  --color-text-muted: var(--zj-text-muted);
+  --color-text-inverse: var(--zj-text-inverse);
+  --color-line-hairline: var(--zj-line-hairline);
+  --color-line-strong: var(--zj-line-strong);
+  --color-accent-primary: var(--zj-accent-primary);
+  --color-accent-fill: var(--zj-accent-fill);
+  --color-accent-fill-hover: var(--zj-accent-fill-hover);
+  --color-accent-on-fill: var(--zj-accent-on-fill);
+  --color-accent-subtle: var(--zj-accent-subtle);
+  --color-accent-secondary: var(--zj-accent-secondary);
+  --color-accent-secondary-hover: var(--zj-accent-secondary-hover);
+  --color-accent-secondary-subtle: var(--zj-accent-secondary-subtle);
+  --color-status-success: var(--zj-status-success);
+  --color-status-success-subtle: var(--zj-status-success-subtle);
+  --color-status-warning: var(--zj-status-warning);
+  --color-status-warning-subtle: var(--zj-status-warning-subtle);
+  --color-status-danger: var(--zj-status-danger);
+  --color-status-danger-subtle: var(--zj-status-danger-subtle);
+  --color-status-info: var(--zj-status-info);
+  --color-status-info-subtle: var(--zj-status-info-subtle);
+  --color-status-danger-fill: var(--zj-status-danger-fill);
+  --color-status-danger-fill-hover: var(--zj-status-danger-fill-hover);
+  --color-status-on-danger-fill: var(--zj-status-on-danger-fill);
+  --color-map-poi: var(--zj-map-poi);
+  --color-map-poi-ring: var(--zj-map-poi-ring);
+  --color-map-selected: var(--zj-map-selected);
+  --color-map-you-are-here: var(--zj-map-you-are-here);
+  --color-map-device: var(--zj-map-device);
+  --color-map-route: var(--zj-map-route);
+  --color-map-highlight: var(--zj-map-highlight);
+  --color-dataviz-1: var(--zj-dataviz-1);
+  --color-dataviz-2: var(--zj-dataviz-2);
+  --color-dataviz-3: var(--zj-dataviz-3);
+  --color-dataviz-4: var(--zj-dataviz-4);
+  --color-dataviz-5: var(--zj-dataviz-5);
+  --color-dataviz-6: var(--zj-dataviz-6);
+  --color-dataviz-7: var(--zj-dataviz-7);
+  --color-dataviz-8: var(--zj-dataviz-8);
+  --color-tag-cinnabar-dot: var(--zj-tag-cinnabar-dot);
+  --color-tag-cinnabar-text: var(--zj-tag-cinnabar-text);
+  --color-tag-cinnabar-bg: var(--zj-tag-cinnabar-bg);
+  --color-tag-ochre-dot: var(--zj-tag-ochre-dot);
+  --color-tag-ochre-text: var(--zj-tag-ochre-text);
+  --color-tag-ochre-bg: var(--zj-tag-ochre-bg);
+  --color-tag-gamboge-dot: var(--zj-tag-gamboge-dot);
+  --color-tag-gamboge-text: var(--zj-tag-gamboge-text);
+  --color-tag-gamboge-bg: var(--zj-tag-gamboge-bg);
+  --color-tag-malachite-dot: var(--zj-tag-malachite-dot);
+  --color-tag-malachite-text: var(--zj-tag-malachite-text);
+  --color-tag-malachite-bg: var(--zj-tag-malachite-bg);
+  --color-tag-azurite-dot: var(--zj-tag-azurite-dot);
+  --color-tag-azurite-text: var(--zj-tag-azurite-text);
+  --color-tag-azurite-bg: var(--zj-tag-azurite-bg);
+  --color-tag-sky-dot: var(--zj-tag-sky-dot);
+  --color-tag-sky-text: var(--zj-tag-sky-text);
+  --color-tag-sky-bg: var(--zj-tag-sky-bg);
+  --color-tag-rouge-dot: var(--zj-tag-rouge-dot);
+  --color-tag-rouge-text: var(--zj-tag-rouge-text);
+  --color-tag-rouge-bg: var(--zj-tag-rouge-bg);
+  --color-tag-ink-dot: var(--zj-tag-ink-dot);
+  --color-tag-ink-text: var(--zj-tag-ink-text);
+  --color-tag-ink-bg: var(--zj-tag-ink-bg);
+  --color-brand-seal: var(--zj-brand-seal);
+  --color-brand-on-seal: var(--zj-brand-on-seal);
+  --color-brand-night: var(--zj-brand-night);
+  --color-brand-night-raised: var(--zj-brand-night-raised);
+  --color-brand-paper: var(--zj-brand-paper);
+  --color-focus-ring: var(--zj-focus-ring);
+
+  /* 间距 */
+  --spacing-0: var(--zj-space-0);
+  --spacing-1: var(--zj-space-1);
+  --spacing-2: var(--zj-space-2);
+  --spacing-3: var(--zj-space-3);
+  --spacing-4: var(--zj-space-4);
+  --spacing-6: var(--zj-space-6);
+  --spacing-8: var(--zj-space-8);
+  --spacing-12: var(--zj-space-12);
+  --spacing-16: var(--zj-space-16);
+  --spacing-24: var(--zj-space-24);
+
+  /* 圆角 */
+  --radius-tag: var(--zj-radius-tag);
+  --radius-control: var(--zj-radius-control);
+  --radius-card: var(--zj-radius-card);
+  --radius-panel: var(--zj-radius-panel);
+  --radius-round: var(--zj-radius-round);
+
+  /* 阴影（深色主题为 none） */
+  --shadow-sm: var(--zj-shadow-sm);
+  --shadow-lg: var(--zj-shadow-lg);
+
+  /* 字体与字重（只有 400 / 500） */
+  --font-sans: var(--zj-font-sans);
+  --font-mono: var(--zj-font-mono);
+  --font-weight-regular: var(--zj-font-weight-regular);
+  --font-weight-medium: var(--zj-font-weight-medium);
+
+  /* 字号（含行高与字距） */
+  --text-caption: var(--zj-type-caption-size);
+  --text-caption--line-height: var(--zj-type-caption-line-height);
+  --text-caption--letter-spacing: var(--zj-type-caption-letter-spacing);
+  --text-small: var(--zj-type-small-size);
+  --text-small--line-height: var(--zj-type-small-line-height);
+  --text-small--letter-spacing: var(--zj-type-small-letter-spacing);
+  --text-body: var(--zj-type-body-size);
+  --text-body--line-height: var(--zj-type-body-line-height);
+  --text-body--letter-spacing: var(--zj-type-body-letter-spacing);
+  --text-body-large: var(--zj-type-body-large-size);
+  --text-body-large--line-height: var(--zj-type-body-large-line-height);
+  --text-body-large--letter-spacing: var(--zj-type-body-large-letter-spacing);
+  --text-title: var(--zj-type-title-size);
+  --text-title--line-height: var(--zj-type-title-line-height);
+  --text-title--letter-spacing: var(--zj-type-title-letter-spacing);
+  --text-headline: var(--zj-type-headline-size);
+  --text-headline--line-height: var(--zj-type-headline-line-height);
+  --text-headline--letter-spacing: var(--zj-type-headline-letter-spacing);
+  --text-display: var(--zj-type-display-size);
+  --text-display--line-height: var(--zj-type-display-line-height);
+  --text-display--letter-spacing: var(--zj-type-display-letter-spacing);
+  --text-hero: var(--zj-type-hero-size);
+  --text-hero--line-height: var(--zj-type-hero-line-height);
+  --text-hero--letter-spacing: var(--zj-type-hero-letter-spacing);
+  --text-terminal-body: var(--zj-type-terminal-body-size);
+  --text-terminal-body--line-height: var(--zj-type-terminal-body-line-height);
+  --text-terminal-body--letter-spacing: var(--zj-type-terminal-body-letter-spacing);
+  --text-terminal-title: var(--zj-type-terminal-title-size);
+  --text-terminal-title--line-height: var(--zj-type-terminal-title-line-height);
+  --text-terminal-title--letter-spacing: var(--zj-type-terminal-title-letter-spacing);
+  --text-terminal-headline: var(--zj-type-terminal-headline-size);
+  --text-terminal-headline--line-height: var(--zj-type-terminal-headline-line-height);
+  --text-terminal-headline--letter-spacing: var(--zj-type-terminal-headline-letter-spacing);
+  --text-terminal-display: var(--zj-type-terminal-display-size);
+  --text-terminal-display--line-height: var(--zj-type-terminal-display-line-height);
+  --text-terminal-display--letter-spacing: var(--zj-type-terminal-display-letter-spacing);
+  --text-terminal-code: var(--zj-type-terminal-code-size);
+  --text-terminal-code--line-height: var(--zj-type-terminal-code-line-height);
+  --text-terminal-code--letter-spacing: var(--zj-type-terminal-code-letter-spacing);
+
+  /* 断点：手机 <768（默认，不加前缀）· 平板 768–1279 · PC ≥1280（媒体查询只能用字面值） */
+  --breakpoint-tablet: 768px;
+  --breakpoint-desktop: 1280px;
+
+  /* 动效：transition-colors 等默认用全局曲线与悬停时长 */
+  --ease-standard: var(--zj-ease-standard);
+  --default-transition-duration: var(--zj-duration-hover);
+  --default-transition-timing-function: var(--zj-ease-standard);
+}

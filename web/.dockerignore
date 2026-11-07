@@ -1,0 +1,13 @@
+# 镜像构建上下文是 web/：只送源码与锁文件，产物、依赖、本地数据与密钥一律不进
+**/node_modules
+**/dist
+**/dist-design
+**/.turbo
+**/coverage
+**/test-results
+**/playwright-report
+.data
+.env
+.env.*
+!.env.example
+infra/deploy

@@ -1,0 +1,184 @@
+# 知径生产部署（单机）：SaaS 首个节点与客户私有化共用这一份，差别只在 .env（DEPLOY_MODE、许可证）。
+# 用法见 web/infra/deploy/README.md 与 docs/部署与运维.md。镜像默认取 GHCR 上 ZJ_VERSION 对应的版本标签；
+# 在源码仓库里也可以 `docker compose build` 本地构建（build 段的上下文是 web/）。
+name: zhijing
+
+services:
+  # 入口：后台静态站点 + 反向代理（Caddy 自动 HTTPS）
+  admin:
+    image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-admin:${ZJ_VERSION}
+    build:
+      context: ../..
+      dockerfile: infra/docker/admin/Dockerfile
+      args:
+        APP_VERSION: ${ZJ_VERSION}
+    restart: unless-stopped
+    environment:
+      ZJ_SITE_ADDRESS: ${ZJ_SITE_ADDRESS:-:80}
+      ZJ_API_UPSTREAM: api:3000
+    ports:
+      - "${ZJ_HTTP_PORT:-80}:80"
+      - "${ZJ_HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-api:${ZJ_VERSION:?请在 .env 设置 ZJ_VERSION（要部署的版本标签）}
+    build:
+      context: ../..
+      dockerfile: infra/docker/api/Dockerfile
+      args:
+        APP_VERSION: ${ZJ_VERSION}
+    restart: unless-stopped
+    # 只传需要的变量（不整份 env_file，避免把数据库超级用户口令等带进业务进程以外的地方）
+    environment:
+      NODE_ENV: production
+      APP_VERSION: ${ZJ_VERSION}
+      DEPLOY_MODE: ${DEPLOY_MODE:-saas}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      AUTH_SECRET: ${AUTH_SECRET:?请在 .env 设置 AUTH_SECRET（至少 32 位随机串）}
+      ADMIN_URL: ${ADMIN_URL:?请在 .env 设置 ADMIN_URL（后台网址）}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      RUN_WORKERS: "true"
+      # 管理账号只给一次性任务（迁移、首次安装）用；api 进程本身只用 DATABASE_URL / DATABASE_RELAY_URL
+      DATABASE_ADMIN_URL: postgres://${PG_SUPERUSER:-zhijing}:${PG_SUPERUSER_PASSWORD:?}@postgres:5432/${PG_DATABASE:-zhijing}
+      DATABASE_URL: postgres://zhijing_app:${PG_APP_PASSWORD:?请在 .env 设置 PG_APP_PASSWORD}@postgres:5432/${PG_DATABASE:-zhijing}
+      DATABASE_RELAY_URL: postgres://zhijing_relay:${PG_RELAY_PASSWORD:?请在 .env 设置 PG_RELAY_PASSWORD}@postgres:5432/${PG_DATABASE:-zhijing}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:9000}
+      S3_BUCKET: ${S3_BUCKET:-zhijing}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      # 私有化许可证：文件放在 deploy/license/license.json，公钥在 .env
+      LICENSE_FILE: /run/zhijing/license.json
+      LICENSE_PUBLIC_KEY: ${LICENSE_PUBLIC_KEY:-}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: zhijing-api
+    volumes:
+      - ./license:/run/zhijing:ro
+      - ${ZJ_IMPORT_DIR:-./import}:/import:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    # 对外入口是 admin；这里只绑本机，Prometheus 在本机或内网抓 /metrics
+    ports:
+      - "127.0.0.1:${ZJ_API_PORT:-3000}:3000"
+
+  # 设备网关（Go）。M1 启用；M0 只有骨架，按需 `--profile gateway` 启动
+  gateway:
+    profiles: ["gateway"]
+    image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-gateway:${ZJ_VERSION}
+    build:
+      context: ../..
+      dockerfile: infra/docker/gateway/Dockerfile
+    restart: unless-stopped
+    environment:
+      GATEWAY_ADDR: ":8080"
+      GATEWAY_API_URL: http://api:3000
+    ports:
+      - "${ZJ_GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  postgres:
+    image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-postgres:18
+    build:
+      context: ../docker/postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_SUPERUSER:-zhijing}
+      POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?请在 .env 设置 PG_SUPERUSER_PASSWORD}
+      POSTGRES_DB: ${PG_DATABASE:-zhijing}
+      TZ: UTC
+    # WAL 归档到备份卷：配合每日全量备份可做时间点恢复（PITR）
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /backups/wal/%f && cp %p /backups/wal/%f
+      - -c
+      - archive_timeout=300
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ${ZJ_BACKUP_DIR:-./backups}:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8.6-trixie
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--requirepass",
+        "${REDIS_PASSWORD:?请在 .env 设置 REDIS_PASSWORD}",
+      ]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  # 对象存储（S3 协议）：MinIO 社区版的维护分支 Silo；用云上 OSS/COS 时把 S3_ENDPOINT 指过去，并去掉本服务
+  storage:
+    image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?请在 .env 设置 S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?请在 .env 设置 S3_SECRET_KEY}
+    volumes:
+      - storage-data:/data
+    ports:
+      # 控制台只绑本机，需要时用 SSH 隧道访问
+      - "127.0.0.1:${ZJ_STORAGE_CONSOLE_PORT:-9001}:9001"
+
+  # 运维工具（rclone）：建桶、备份 / 恢复对象存储。只被脚本以 `compose run --rm tools …` 调用
+  tools:
+    profiles: ["tools"]
+    image: rclone/rclone:1
+    environment:
+      RCLONE_CONFIG_ZJ_TYPE: s3
+      RCLONE_CONFIG_ZJ_PROVIDER: Minio
+      RCLONE_CONFIG_ZJ_ENDPOINT: ${S3_ENDPOINT:-http://storage:9000}
+      RCLONE_CONFIG_ZJ_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      RCLONE_CONFIG_ZJ_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      RCLONE_CONFIG_ZJ_REGION: ${S3_REGION:-us-east-1}
+      # 异地备份目标（可选）：任意 S3 兼容存储
+      RCLONE_CONFIG_OFFSITE_TYPE: s3
+      RCLONE_CONFIG_OFFSITE_PROVIDER: Other
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: ${OFFSITE_S3_ENDPOINT:-}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${OFFSITE_S3_ACCESS_KEY:-}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${OFFSITE_S3_SECRET_KEY:-}
+      RCLONE_CONFIG_OFFSITE_REGION: ${OFFSITE_S3_REGION:-us-east-1}
+    volumes:
+      - ${ZJ_BACKUP_DIR:-./backups}:/backups
+
+volumes:
+  postgres-data:
+  redis-data:
+  storage-data:
+  caddy-data:
+  caddy-config:

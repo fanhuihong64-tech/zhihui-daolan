@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.turbo/
+coverage/
+*.log
+# 本地对象存储（文件系统驱动默认目录）与导入的数据集，不入库
+.data/
+.env
+.env.*
+!.env.example
+# android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# os
+.DS_Store
+Thumbs.db

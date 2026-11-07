@@ -1,0 +1,35 @@
+{
+  "name": "zhijing-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "知径 Zhijing 后台端：后台网站 + 服务端 + 共享包",
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:infra": "docker compose -f infra/compose/dev.yml up -d --build --wait",
+    "dev:infra:down": "docker compose -f infra/compose/dev.yml down",
+    "build": "turbo run build",
+    "lint": "biome check . && pnpm lint:styles",
+    "lint:styles": "node tools/check-styles/src/main.ts",
+    "format": "biome check --write .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "gen": "turbo run gen",
+    "db:setup": "pnpm --filter @zhijing/db db:setup",
+    "db:migrate": "pnpm --filter @zhijing/db db:migrate",
+    "db:rollback": "pnpm --filter @zhijing/db db:rollback",
+    "db:status": "pnpm --filter @zhijing/db db:status",
+    "db:seed": "pnpm --filter @zhijing/db db:seed",
+    "db:check-rollback": "pnpm --filter @zhijing/db db:check-rollback",
+    "dataset:import": "pnpm --filter @zhijing/dataset-import start"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "turbo": "^2.11.10",
+    "typescript": "catalog:"
+  }
+}

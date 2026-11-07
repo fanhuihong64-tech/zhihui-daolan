@@ -1,0 +1,145 @@
+import type { Project } from '@zhijing/contract'
+import { buildCursorPage, err, ok } from '@zhijing/core'
+import {
+  and,
+  appendToOutbox,
+  type Database,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  type ProjectRow,
+  projects,
+  type SQL,
+  sql,
+  withTenant,
+} from '@zhijing/db'
+import { buildEvent } from '../../events.js'
+import {
+  type CreateProjectInput,
+  type ListProjectsQuery,
+  type ProjectRepository,
+  type ProjectScope,
+  parseProjectCursor,
+} from './repository.js'
+
+/** 数据范围 → SQL 条件。范围为空列表时一个也看不到。 */
+export function projectScopeCondition(scope: ProjectScope | undefined): SQL | undefined {
+  if (!scope || scope.kind === 'all') return undefined
+  if (scope.kind === 'own') return eq(projects.createdBy, scope.userId)
+  const values = scope.kind === 'projects' ? scope.projectIds : scope.regions
+  if (values.length === 0) return sql`false`
+  return scope.kind === 'projects'
+    ? inArray(projects.id, [...values])
+    : inArray(projects.region, [...values])
+}
+
+/** PG 唯一约束冲突 */
+const UNIQUE_VIOLATION = '23505'
+
+function toProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    name: row.name,
+    code: row.code,
+    timeZone: row.timeZone,
+    status: row.status as Project['status'],
+    kind: row.kind as Project['kind'],
+    address: row.address,
+    center: row.center,
+    languages: row.languages as Project['languages'],
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    version: row.version,
+  }
+}
+
+function pgCode(error: unknown): string | undefined {
+  for (let e: unknown = error; e instanceof Error; e = e.cause) {
+    const code = (e as { code?: unknown }).code
+    if (typeof code === 'string') return code
+  }
+  return undefined
+}
+
+/**
+ * PostgreSQL 实现。每个操作都在 withTenant 事务里执行（RLS 生效）；
+ * 查询仍显式带 tenant_id 条件，命中 (tenant_id, id desc) 索引，RLS 只做兜底。
+ */
+export class PgProjectRepository implements ProjectRepository {
+  readonly #db: Database
+
+  constructor(db: Database) {
+    this.#db = db
+  }
+
+  async list(query: ListProjectsQuery) {
+    const cursor = parseProjectCursor(query.cursor)
+    if (!cursor.ok) return cursor
+    const conditions: SQL[] = [eq(projects.tenantId, query.tenantId), isNull(projects.deletedAt)]
+    if (query.status) conditions.push(eq(projects.status, query.status))
+    if (cursor.value) conditions.push(lt(projects.id, cursor.value))
+    const scoped = projectScopeCondition(query.scope)
+    if (scoped) conditions.push(scoped)
+
+    const rows = await withTenant(this.#db, query.tenantId, (tx) =>
+      tx
+        .select()
+        .from(projects)
+        .where(and(...conditions))
+        .orderBy(desc(projects.id))
+        .limit(query.limit + 1),
+    )
+    return ok(buildCursorPage(rows.map(toProject), query.limit, (last) => ({ id: last.id })))
+  }
+
+  async get(tenantId: string, id: string, scope?: ProjectScope) {
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select()
+        .from(projects)
+        .where(
+          and(
+            eq(projects.tenantId, tenantId),
+            eq(projects.id, id),
+            isNull(projects.deletedAt),
+            projectScopeCondition(scope),
+          ),
+        ),
+    )
+    return row ? toProject(row) : null
+  }
+
+  async create(input: CreateProjectInput) {
+    try {
+      const project = await withTenant(this.#db, input.tenantId, async (tx) => {
+        const [row] = await tx
+          .insert(projects)
+          .values({
+            tenantId: input.tenantId,
+            name: input.name,
+            code: input.code,
+            ...(input.timeZone ? { timeZone: input.timeZone } : {}),
+            ...(input.status ? { status: input.status } : {}),
+          })
+          .returning()
+        const created = toProject(row as ProjectRow)
+        // 与业务写入同一事务：项目建成则事件一定在，失败则一起回滚
+        await appendToOutbox(tx, [
+          buildEvent('project.project.created', {
+            tenantId: input.tenantId,
+            traceId: input.traceId,
+            payload: { projectId: created.id, name: created.name },
+          }),
+        ])
+        return created
+      })
+      return ok(project)
+    } catch (error) {
+      if (pgCode(error) === UNIQUE_VIOLATION) return err('PROJECT_CODE_TAKEN' as const)
+      throw error
+    }
+  }
+}

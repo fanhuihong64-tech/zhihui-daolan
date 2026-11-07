@@ -1,0 +1,136 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.AuditEvent.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AuditEvent",
+  "$defs": {
+    "AuditEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "auth.login.succeeded",
+            "auth.login.failed",
+            "auth.login.locked",
+            "auth.logout",
+            "auth.tenant.switched",
+            "auth.password.reset_requested",
+            "auth.password.reset",
+            "auth.two_factor.enabled",
+            "auth.two_factor.disabled",
+            "auth.two_factor.failed",
+            "auth.step_up.succeeded",
+            "auth.preview.started",
+            "auth.preview.stopped",
+            "member.invited",
+            "member.role_changed",
+            "member.disabled",
+            "role.created",
+            "role.updated"
+          ],
+          "description": "审计动作"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                "displayName": {
+                  "type": "string"
+                }
+              },
+              "required": ["userId", "displayName"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "操作人；登录失败等未识别账号时为 null"
+        },
+        "targetType": {
+          "type": ["string", "null"]
+        },
+        "targetId": {
+          "type": ["string", "null"]
+        },
+        "targetLabel": {
+          "type": ["string", "null"]
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ip": {
+          "type": ["string", "null"]
+        },
+        "userAgent": {
+          "type": ["string", "null"]
+        },
+        "onBehalf": {
+          "type": "boolean",
+          "description": "是否为代客户操作"
+        }
+      },
+      "required": [
+        "id",
+        "occurredAt",
+        "action",
+        "actor",
+        "targetType",
+        "targetId",
+        "targetLabel",
+        "before",
+        "after",
+        "ip",
+        "userAgent",
+        "onBehalf"
+      ],
+      "additionalProperties": false,
+      "title": "审计事件"
+    }
+  }
+}

@@ -1,0 +1,56 @@
+import type { ObjectStorage } from '@zhijing/storage'
+import type { Directory } from './auth/directory.js'
+import type { AuthService } from './auth/service.js'
+import type { AssetRepository } from './modules/content/repository.js'
+import { createAssetRouter } from './modules/content/router.js'
+import type { DeviceRepository } from './modules/device/repository.js'
+import { createDeviceRouter } from './modules/device/router.js'
+import { createIdentityRouters } from './modules/identity/router.js'
+import type { NotificationRepository } from './modules/notification/repository.js'
+import { createNotificationRouter } from './modules/notification/router.js'
+import type { ProjectRepository } from './modules/project/repository.js'
+import { createProjectRouter } from './modules/project/router.js'
+import type { SpaceRepository } from './modules/space/repository.js'
+import { createSpaceRouters } from './modules/space/router.js'
+import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
+import { os } from './orpc/implementer.js'
+import type { RealtimeHub } from './realtime/hub.js'
+import { createRealtimeRouter, type RealtimeOptions } from './realtime/router.js'
+
+export interface RouterDeps {
+  system: SystemInfo
+  systemDeps?: SystemDeps | undefined
+  projects: ProjectRepository
+  spaces: SpaceRepository
+  devices: DeviceRepository
+  assets: AssetRepository
+  storage: ObjectStorage
+  auth?: AuthService | undefined
+  directory?: Directory | undefined
+  notifications: NotificationRepository
+  realtime?: RealtimeHub | undefined
+  realtimeOptions?: RealtimeOptions | undefined
+}
+
+/** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
+export function createRouter(deps: RouterDeps) {
+  const spatial = createSpaceRouters(deps.spaces, deps.projects)
+  const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
+  return os.router({
+    system: createSystemRouter(deps.system, deps.systemDeps),
+    auth: identity.auth,
+    member: identity.member,
+    role: identity.role,
+    audit: identity.audit,
+    notification: createNotificationRouter(deps.notifications),
+    realtime: createRealtimeRouter(deps.realtime, deps.realtimeOptions),
+    project: createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
+    space: spatial.space,
+    poi: spatial.poi,
+    route: spatial.route,
+    device: createDeviceRouter(deps.devices),
+    asset: createAssetRouter(deps.assets, deps.storage),
+  })
+}
+
+export type AppRouter = ReturnType<typeof createRouter>

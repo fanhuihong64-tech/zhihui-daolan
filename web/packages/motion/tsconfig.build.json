@@ -1,0 +1,12 @@
+{
+  "extends": "@zhijing/config/tsconfig.lib.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom"],
+    "rootDir": "src",
+    "outDir": "dist",
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src"]
+}

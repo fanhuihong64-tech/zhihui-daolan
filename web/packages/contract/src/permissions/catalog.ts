@@ -1,0 +1,125 @@
+/**
+ * 权限点（M0 实施计划 §6.2）：格式 `模块.对象.操作`，全平台在此统一登记。
+ * 每个接口在 meta.permission 声明所需权限点；新功能必须先登记权限点，
+ * 契约测试会检查每个非公开接口都声明了已登记的权限点。
+ */
+
+export const PERMISSION_PATTERN = /^[a-z][a-z0-9]*\.[a-z][a-z0-9]*\.[a-z][a-z0-9]*$/
+
+export const permissionCatalog = {
+  // identity：组织、成员、角色、会话、审计
+  'identity.organization.read': '查看组织信息',
+  'identity.organization.update': '修改组织信息',
+  'identity.member.read': '查看成员',
+  'identity.member.invite': '邀请成员',
+  'identity.member.update': '修改成员信息与角色',
+  'identity.member.remove': '移除成员',
+  'identity.role.read': '查看角色',
+  'identity.role.manage': '创建、修改、删除角色',
+  'identity.session.revoke': '强制下线会话',
+  'identity.audit.read': '查看审计日志',
+  'identity.role.preview': '以某角色视角查看（只读预览）',
+  // platform：平台方（总后台）
+  'platform.tenant.read': '查看全部客户与套餐',
+  'platform.tenant.manage': '开通、停用客户，调整套餐',
+  'platform.billing.read': '查看账单与用量',
+  // agent：代理商
+  'agent.customer.manage': '在配额内自建客户与项目',
+  // project：项目
+  'project.project.read': '查看项目',
+  'project.project.create': '创建项目',
+  'project.project.update': '修改项目',
+  'project.project.archive': '归档项目',
+  'project.project.delete': '删除项目',
+  // space：空间、点位、路线（总纲 ③）
+  'space.space.read': '查看空间与底图',
+  'space.poi.read': '查看点位与点位类型',
+  'space.route.read': '查看道路与游线',
+  'space.poi.create': '在底图上新建、编辑点位',
+  'space.poi.delete': '删除点位',
+  // device：设备（总纲 ⑥）
+  'device.unit.read': '查看设备与在线状态',
+  'device.unit.activate': '激活设备与配网',
+  'device.unit.reboot': '远程重启设备',
+  'device.unit.screenshot': '远程截屏',
+  // content：媒体与资源文件（总纲 ④）
+  'content.asset.read': '读取资源文件（底图、图标等）',
+  'content.asset.upload': '上传资源文件与安装照片',
+  // release：发布（总纲 ⑦）
+  'release.version.read': '查看发布记录',
+  'release.version.submit': '提交发布申请',
+  'release.version.publish': '审批并发布',
+  // ops：运维（总纲 ⑧）
+  'ops.alert.read': '查看告警',
+  'ops.ticket.manage': '处理工单',
+} as const satisfies Record<string, string>
+
+export type Permission = keyof typeof permissionCatalog
+
+export const PERMISSIONS = Object.keys(permissionCatalog) as Permission[]
+
+export function isPermission(value: unknown): value is Permission {
+  return typeof value === 'string' && Object.hasOwn(permissionCatalog, value)
+}
+
+/**
+ * 套餐功能包（第 1 道闸，租户级）。租户没开通的功能包，其下模块的权限点一律无效：
+ * 菜单不显示、接口返回 FEATURE_NOT_ENABLED。core 是所有租户都有的基础包。
+ */
+export const featureCatalog = {
+  core: '基础：组织成员、项目、空间、设备、资源文件',
+  release: '发布与审核',
+  ops: '运维：告警与工单',
+  ai: 'AI 向导员',
+  scene3d: '3D 场景',
+  openapi: '开放平台',
+  agent: '代理商体系',
+  platform: '平台管理（仅平台方）',
+} as const satisfies Record<string, string>
+
+export type Feature = keyof typeof featureCatalog
+
+export const FEATURES = Object.keys(featureCatalog) as Feature[]
+
+export function isFeature(value: unknown): value is Feature {
+  return typeof value === 'string' && Object.hasOwn(featureCatalog, value)
+}
+
+/** 权限点模块 → 所属功能包。新模块必须在这里登记，契约测试检查。 */
+export const moduleFeature: Record<string, Feature> = {
+  identity: 'core',
+  project: 'core',
+  space: 'core',
+  device: 'core',
+  content: 'core',
+  release: 'release',
+  ops: 'ops',
+  agent: 'agent',
+  platform: 'platform',
+}
+
+/** 数据范围（第 3 道闸，人级）：全部 / 指定项目 / 指定区域 / 仅自己创建的。 */
+export const DATA_SCOPE_KINDS = ['all', 'projects', 'regions', 'own'] as const
+export type DataScopeKind = (typeof DATA_SCOPE_KINDS)[number]
+
+/** 权限点所属模块（第一段），用于菜单分组与套餐功能包判断。 */
+export function permissionModule(permission: Permission): string {
+  return permission.slice(0, permission.indexOf('.'))
+}
+
+/** 权限点所属功能包；模块未登记时返回 undefined（契约测试会拦下）。 */
+export function permissionFeature(permission: Permission): Feature | undefined {
+  return moduleFeature[permissionModule(permission)]
+}
+
+/** 只保留租户已开通功能包下的权限点。core 恒开通。 */
+export function filterByFeatures(
+  permissions: Iterable<Permission>,
+  features: Iterable<Feature>,
+): Permission[] {
+  const enabled = new Set<Feature>(['core', ...features])
+  return [...permissions].filter((p) => {
+    const feature = permissionFeature(p)
+    return feature !== undefined && enabled.has(feature)
+  })
+}

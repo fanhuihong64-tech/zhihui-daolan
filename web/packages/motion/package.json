@@ -1,0 +1,35 @@
+{
+  "name": "@zhijing/motion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "墨白动效预设：一条 ease-out 曲线、弹簧、时长档位、列表编排与减弱动效降级，以 Motion 14 的 variants / transition 对象导出",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhijing/tokens": "workspace:*"
+  },
+  "peerDependencies": {
+    "motion": "^14.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "motion": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

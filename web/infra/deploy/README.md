@@ -1,0 +1,24 @@
+# 知径部署包（单机 Docker Compose）
+
+SaaS 首个节点与客户私有化共用这一个目录，差别只在 `.env`（`DEPLOY_MODE`、许可证）。发布时整个目录随 GitHub Release 附带。
+完整说明（端口、资源建议、监控指标、备份恢复、回滚）见仓库 `docs/部署与运维.md`。
+
+```
+compose.yml        admin（Caddy + 后台静态站点）· api · postgres（PostGIS + pgvector）· redis · storage（Silo，S3 协议）
+                   · gateway（--profile gateway，M1 启用）· tools（rclone，脚本内部用）
+.env.example       环境变量模板（不含任何真实密钥）
+scripts/
+  install.sh       首次安装（可重复执行）：生成密钥 → 迁移 → 建首个客户与管理员 →（可选）导入数据集 → 启动
+  backup.sh        数据库全量 + 对象存储镜像，可选 --base 物理备份（PITR），可推异地
+  restore.sh       从备份恢复
+  upgrade.sh       备份 → 拉新镜像 → 迁移 → 切换，失败自动回到上一版本
+  rollback.sh      按标签回滚
+```
+
+最短路径：
+
+```bash
+cp .env.example .env            # 填 ZJ_VERSION、ADMIN_URL、BOOTSTRAP_*；私有化再填 LICENSE_PUBLIC_KEY
+mkdir -p license && cp /path/to/license.json license/   # 私有化
+scripts/install.sh              # 留空的密钥会自动生成
+```

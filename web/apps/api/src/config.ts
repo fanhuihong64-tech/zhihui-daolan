@@ -1,0 +1,71 @@
+import { randomBytes } from 'node:crypto'
+import { type DatabaseEnv, loadDatabaseEnv } from '@zhijing/db'
+
+/** 运行配置，全部来自环境变量（十二要素）。 */
+export interface ApiConfig {
+  host: string
+  port: number
+  logLevel: string
+  env: 'development' | 'test' | 'production'
+  serviceName: string
+  version: string
+  /** 数据库连接（应用 / 投递 / 管理三个账号）。开发环境有默认值；生产必须显式配置。 */
+  database: DatabaseEnv
+  redisUrl: string
+  /** 对象存储相关环境变量（STORAGE_DRIVER、STORAGE_DIR、S3_*），交给 @zhijing/storage 解析 */
+  storageEnv: NodeJS.ProcessEnv
+  /** 加密 TOTP 密钥等用的服务端密钥（AUTH_SECRET，≥32 位）。生产必须配置；开发缺省时用进程内随机值 */
+  authSecret: string
+  /** 后台网站地址（找回密码、邀请链接用） */
+  adminUrl: string
+  /** 部署形态：saas（默认，多租户总后台）| private（客户内网私有化，需离线许可证） */
+  deployMode: 'saas' | 'private'
+  /** /metrics 访问令牌（METRICS_TOKEN）；不配置时不校验，只应在内网暴露 */
+  metricsToken: string | undefined
+  /** 私有化许可证文件路径与验签公钥（LICENSE_FILE、LICENSE_PUBLIC_KEY） */
+  licenseFile: string | undefined
+  licensePublicKey: string | undefined
+  /** 是否在本进程运行 Outbox 投递器与 pg-boss 消费者（多实例时可只让部分实例跑） */
+  runWorkers: boolean
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
+  const nodeEnv =
+    env.NODE_ENV === 'production' || env.NODE_ENV === 'test' ? env.NODE_ENV : 'development'
+  if (nodeEnv === 'production') {
+    for (const name of [
+      'DATABASE_URL',
+      'DATABASE_RELAY_URL',
+      'REDIS_URL',
+      'AUTH_SECRET',
+    ] as const) {
+      if (!env[name]) throw new Error(`生产环境必须配置 ${name}`)
+    }
+    if ((env.AUTH_SECRET ?? '').length < 32) throw new Error('AUTH_SECRET 至少 32 位')
+    if (env.DEPLOY_MODE === 'private') {
+      for (const name of ['LICENSE_FILE', 'LICENSE_PUBLIC_KEY'] as const) {
+        if (!env[name]) throw new Error(`私有化部署（DEPLOY_MODE=private）必须配置 ${name}`)
+      }
+    }
+  }
+  return {
+    host: env.HOST ?? '0.0.0.0',
+    port: Number.parseInt(env.PORT ?? '3000', 10),
+    logLevel: env.LOG_LEVEL ?? (nodeEnv === 'production' ? 'info' : 'debug'),
+    env: nodeEnv,
+    serviceName: 'zhijing-api',
+    version: env.APP_VERSION ?? '0.1.0',
+    database: loadDatabaseEnv(env),
+    redisUrl: env.REDIS_URL || 'redis://localhost:6379',
+    storageEnv: Object.fromEntries(
+      Object.entries(env).filter(([key]) => key.startsWith('STORAGE_') || key.startsWith('S3_')),
+    ),
+    runWorkers: env.RUN_WORKERS !== 'false',
+    deployMode: env.DEPLOY_MODE === 'private' ? 'private' : 'saas',
+    metricsToken: env.METRICS_TOKEN || undefined,
+    licenseFile: env.LICENSE_FILE || undefined,
+    licensePublicKey: env.LICENSE_PUBLIC_KEY || undefined,
+    authSecret: env.AUTH_SECRET || randomBytes(32).toString('hex'),
+    adminUrl: env.ADMIN_URL || 'http://localhost:5173',
+  }
+}

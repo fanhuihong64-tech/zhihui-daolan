@@ -1,0 +1,68 @@
+/*
+ * @zhijing/ui 的少量全局样式：Radix 浮层（菜单、下拉、提示、弹出面板）的进出场，与加载转圈。
+ * 这些浮层的开关由 Radix 用 data-state 驱动、退场要等 animationend，用 CSS 关键帧最直接；
+ * 时长、曲线、位移、缩放全部取 --zj-* 变量，与 @zhijing/motion 同源，"减弱动效"时 tokens.css 会把位移与缩放归零。
+ * 入口顺序：tailwindcss → @zhijing/tokens/tokens.css → @zhijing/tokens/tailwind.css → @zhijing/fonts/fonts.css → 本文件。
+ */
+
+@keyframes zj-pop-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--zj-pop-x, 0), var(--zj-pop-y, 0)) scale(var(--zj-scale-press));
+  }
+}
+
+@keyframes zj-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(var(--zj-scale-press));
+  }
+}
+
+.zj-pop {
+  transform-origin: var(--radix-popper-transform-origin);
+}
+.zj-pop[data-side="bottom"] {
+  --zj-pop-y: calc(var(--zj-distance-enter-sm) * -1);
+}
+.zj-pop[data-side="top"] {
+  --zj-pop-y: var(--zj-distance-enter-sm);
+}
+.zj-pop[data-side="right"] {
+  --zj-pop-x: calc(var(--zj-distance-enter-sm) * -1);
+}
+.zj-pop[data-side="left"] {
+  --zj-pop-x: var(--zj-distance-enter-sm);
+}
+.zj-pop[data-state="open"],
+.zj-pop[data-state="delayed-open"],
+.zj-pop[data-state="instant-open"] {
+  animation: zj-pop-in var(--zj-duration-menu) var(--zj-ease-standard);
+}
+.zj-pop[data-state="closed"] {
+  animation: zj-pop-out var(--zj-duration-exit) var(--zj-ease-standard) forwards;
+}
+
+/* 加载转圈：唯一允许的循环动画（它本身就表示"正在进行"）；减弱动效时停住 */
+@keyframes zj-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.zj-spin {
+  animation: zj-spin 0.8s linear infinite;
+}
+[data-motion="reduce"] .zj-spin {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .zj-spin {
+    animation: none;
+  }
+}
+
+/* 手机底部抽屉：最高 85% 动态视口，留出底部安全区 */
+.zj-sheet-bottom {
+  max-height: 85dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}

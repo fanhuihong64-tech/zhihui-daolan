@@ -1,0 +1,57 @@
+import type { AuditEvent, DataScope, Member } from '@zhijing/contract'
+
+export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
+  'auth.login.succeeded': '登录',
+  'auth.login.failed': '登录失败',
+  'auth.login.locked': '账号锁定',
+  'auth.logout': '退出登录',
+  'auth.tenant.switched': '切换单位',
+  'auth.password.reset_requested': '申请重设密码',
+  'auth.password.reset': '重设密码',
+  'auth.two_factor.enabled': '开启双因素',
+  'auth.two_factor.disabled': '关闭双因素',
+  'auth.two_factor.failed': '动态验证码错误',
+  'auth.step_up.succeeded': '二次验证',
+  'auth.preview.started': '开始角色视角预览',
+  'auth.preview.stopped': '结束角色视角预览',
+  'member.invited': '邀请成员',
+  'member.role_changed': '修改成员角色',
+  'member.disabled': '停用成员',
+  'role.created': '新建角色',
+  'role.updated': '修改角色',
+}
+
+export const SCOPE_LABELS: Record<DataScope['kind'], string> = {
+  all: '全部项目',
+  projects: '指定项目',
+  regions: '指定区域',
+  own: '仅自己创建的',
+}
+
+export function scopeLabel(scope: DataScope): string {
+  if (scope.kind === 'projects') return `指定项目 ${scope.projectIds.length} 个`
+  if (scope.kind === 'regions') return `指定区域 ${scope.regions.length} 个`
+  return SCOPE_LABELS[scope.kind]
+}
+
+export const MEMBER_STATUS: Record<Member['status'], string> = {
+  active: '正常',
+  invited: '已邀请',
+  disabled: '已停用',
+}
+
+const dateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+/** 时间统一按北京时间、24 小时制、两位数显示 */
+export function formatTime(iso: string | null): string {
+  if (!iso) return '—'
+  return dateTime.format(new Date(iso)).replaceAll('/', '-')
+}

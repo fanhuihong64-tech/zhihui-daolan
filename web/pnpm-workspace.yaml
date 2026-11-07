@@ -1,0 +1,68 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tools/*"
+
+# 全仓统一的依赖版本（各包写 "catalog:" 引用），升级只改这里
+catalog:
+  "@better-auth/utils": 0.5.1
+  "@biomejs/biome": ^2.6.6
+  "@orpc/client": ^1.16.2
+  "@orpc/contract": ^1.16.2
+  "@orpc/json-schema": ^1.16.2
+  "@orpc/openapi-client": ^1.16.2
+  "@orpc/openapi": ^1.16.2
+  "@orpc/server": ^1.16.2
+  "@orpc/zod": ^1.16.2
+  "@playwright/test": ~1.65.0
+  "@tailwindcss/vite": ^4.3.0
+  "@tanstack/react-query": ^5.100.0
+  "@tanstack/react-router": ^1.170.0
+  "@tanstack/react-virtual": ^3.14.0
+  "@testing-library/jest-dom": ^7.0.0
+  "@testing-library/react": ^16.3.0
+  "@testing-library/user-event": ^14.6.0
+  "@types/node": ^26.6.6
+  "@types/pg": ^8.23.1
+  "@types/react-dom": ^19.3.0
+  "@types/react": ^19.3.0
+  pinyin-pro: 3.29.5
+  "@vitejs/plugin-react": ^6.2.0
+  # 认证原语（scrypt、TOTP、对称加密）；锁定补丁版本，升级需复核 crypto 行为
+  better-auth: 1.7.18
+  drizzle-kit: ^0.31.11
+  drizzle-orm: ^0.45.4
+  fastify: ^5.12.8
+  jsdom: ^31.0.0
+  lucide-react: ^1.70.0
+  motion: ^14.9.0
+  pg-boss: ^12.38.1
+  pg: ^8.23.1
+  pino: ^10.4.0
+  radix-ui: ^1.8.0
+  "react-dom": ^19.3.0
+  react: ^19.3.0
+  redis: ^6.3.1
+  tailwindcss: ^4.3.0
+  tsx: ^4.23.15
+  typescript: ^7.0.2
+  vite: ^8.3.0
+  vitest: ^5.1.0
+  zod: ^4.6.7
+
+minimumReleaseAgeExclude:
+  - "@biomejs/biome@2.6.6"
+  - "@biomejs/cli-android-arm64@2.6.6"
+  - "@biomejs/cli-android-x64@2.6.6"
+  - "@biomejs/cli-darwin-arm64@2.6.6"
+  - "@biomejs/cli-darwin-x64@2.6.6"
+  - "@biomejs/cli-linux-arm64-musl@2.6.6"
+  - "@biomejs/cli-linux-arm64@2.6.6"
+  - "@biomejs/cli-linux-x64-musl@2.6.6"
+  - "@biomejs/cli-linux-x64@2.6.6"
+  - "@biomejs/cli-win32-arm64@2.6.6"
+  - "@biomejs/cli-win32-x64@2.6.6"
+
+# 只允许下列依赖执行安装脚本（供应链安全）
+allowBuilds:
+  esbuild: true

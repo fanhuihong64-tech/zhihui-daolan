@@ -1,0 +1,39 @@
+name: commit-lint
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  commit-message:
+    name: '提交说明格式：类型(范围): 一句话'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 检查 PR 内每条提交说明
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # 规范见 docs/版本与发布规范.md §2.1；合并提交不检查
+          pattern='^(feat|fix|refactor|perf|docs|test|chore)\((admin|android|api|gateway|engine|ai|docs)\): .+'
+          failed=0
+          while IFS=$'\t' read -r sha subject; do
+            [ -z "$sha" ] && continue
+            if printf '%s' "$subject" | grep -Eq "$pattern"; then
+              echo "✓ ${sha:0:7} $subject"
+            else
+              echo "::error::${sha:0:7} 提交说明不符合「类型(范围): 一句话」：$subject"
+              failed=1
+            fi
+          done < <(git log --no-merges --format='%H%x09%s' "$BASE_SHA..$HEAD_SHA")
+          if [ "$failed" -ne 0 ]; then
+            echo "类型：feat fix refactor perf docs test chore；范围：admin android api gateway engine ai docs"
+            exit 1
+          fi

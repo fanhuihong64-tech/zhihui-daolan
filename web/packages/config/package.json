@@ -1,0 +1,18 @@
+{
+  "name": "@zhijing/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "共享 TypeScript 与 Vitest 配置",
+  "type": "module",
+  "exports": {
+    "./tsconfig.base.json": "./tsconfig.base.json",
+    "./tsconfig.lib.json": "./tsconfig.lib.json",
+    "./vitest": {
+      "types": "./vitest.base.d.ts",
+      "default": "./vitest.base.js"
+    }
+  },
+  "peerDependencies": {
+    "vitest": "^5.1.0"
+  }
+}

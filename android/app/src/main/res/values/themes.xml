@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动页之后的窗口主题：黛蓝底、无标题栏，冷启动与 Compose 首帧之间不闪白（9–11 也用同样的窗口背景） -->
+    <style name="Theme.Zhijing" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/zj_brand_night</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

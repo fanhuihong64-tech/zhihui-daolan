@@ -1,0 +1,26 @@
+{
+  "name": "@zhijing/dataset-import",
+  "version": "0.1.0",
+  "private": true,
+  "description": "数据集导入：读知径数据集目录（dataset.json + 资源文件），幂等导入到指定租户，资源写入对象存储",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhijing/contract": "workspace:*",
+    "@zhijing/core": "workspace:*",
+    "@zhijing/db": "workspace:*",
+    "@zhijing/storage": "workspace:*",
+    "pg": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

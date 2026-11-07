@@ -1,0 +1,38 @@
+{
+  "name": "@zhijing/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "由契约推导的类型安全 API 客户端，附生成的 OpenAPI 3.1 与 JSON Schema",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./openapi.json": "./openapi.json",
+    "./json-schema/*": "./json-schema/*"
+  },
+  "files": [
+    "dist",
+    "openapi.json",
+    "json-schema"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@orpc/client": "catalog:",
+    "@orpc/contract": "catalog:",
+    "@orpc/openapi-client": "catalog:",
+    "@zhijing/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

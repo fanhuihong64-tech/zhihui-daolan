@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 知径终端点位图标「医务」：24 网格，线宽 2。源 docs/assets/terminal-icons/ic_poi_medical.svg，用时按语义色着色（app:tint / setTint） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M9 3 H15 V9 H21 V15 H15 V21 H9 V15 H3 V9 H9 Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

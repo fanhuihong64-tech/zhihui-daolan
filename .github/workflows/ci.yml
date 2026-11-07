@@ -1,0 +1,267 @@
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  web:
+    name: web（lint · typecheck · test · 契约漂移 · 迁移回滚 · build）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # 与 infra/compose/dev.yml 一致：CI 用同一个 compose 起 PostgreSQL 18（PostGIS + pgvector）与 Redis 8
+      DATABASE_ADMIN_URL: postgres://zhijing:zhijing@localhost:5432/zhijing
+      DATABASE_URL: postgres://zhijing_app:zhijing_app@localhost:5432/zhijing
+      DATABASE_RELAY_URL: postgres://zhijing_relay:zhijing_relay@localhost:5432/zhijing
+      TEST_DATABASE_ADMIN_URL: postgres://zhijing:zhijing@localhost:5432/zhijing
+      TEST_REDIS_URL: redis://localhost:6379
+      REDIS_URL: redis://localhost:6379
+      # 数据库集成测试缺配置时直接失败，不许静默跳过
+      REQUIRE_DB_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      # 与本地同一份 compose：顺带验证 dev.yml 与 PG 镜像能构建、能通过健康检查
+      - name: 启动 PostgreSQL 18（PostGIS + pgvector）与 Redis 8
+        run: docker compose -f infra/compose/dev.yml up -d --build --wait postgres redis
+
+      - name: 安装 pnpm（版本取 web/package.json 的 packageManager）
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - name: 安装 Node（版本取 web/.nvmrc），缓存 pnpm store
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: Biome 检查与样式守门（pnpm lint = biome check + lint:styles：禁任意值、裸色值与廉价写法）
+        run: pnpm lint
+
+      - name: 类型检查
+        run: pnpm typecheck
+
+      - name: 迁移可回滚检查（临时库上逐条与整体"升级 → 回退 → 再升级"）
+        run: pnpm db:check-rollback
+
+      - name: 迁移与种子数据（db:setup，可重复执行）
+        run: |
+          pnpm db:setup
+          pnpm db:setup
+          pnpm db:status
+
+      - name: schema 与迁移漂移检查（drizzle-kit generate 后不得产生新迁移）
+        working-directory: web/packages/db
+        run: |
+          pnpm exec drizzle-kit generate --name=ci_drift_check
+          if [ -n "$(git status --porcelain -- .)" ]; then
+            echo "::error::src/schema.ts 有未生成迁移的改动：请在 packages/db 下运行 pnpm db:generate，补写 down 脚本后提交"
+            git status --porcelain -- .
+            exit 1
+          fi
+
+      - name: 单元与集成测试（含 RLS 隔离、Outbox、仓储、幂等，以及 ui 组件库与 admin 单测）
+        run: pnpm test
+
+      - name: 生成物漂移检查（契约与设计 token：pnpm gen 后 web/ 与 android/ 都不得有差异）
+        run: |
+          pnpm gen
+          if [ -n "$(git status --porcelain -- . ../android)" ]; then
+            echo "::error::生成物与提交不一致：请在 web/ 下运行 pnpm gen 并提交生成物（含 android/core/.../generated/）"
+            git status --porcelain -- . ../android
+            git --no-pager diff --stat -- . ../android
+            exit 1
+          fi
+
+      - name: 构建（含 admin 生产包，构建后校验产物不含 /_design）
+        run: pnpm build
+
+      - name: 失败时输出数据库日志
+        if: failure()
+        run: docker compose -f infra/compose/dev.yml logs --tail=200 postgres redis
+
+  e2e:
+    name: e2e（Playwright：/_design 键盘冒烟与视觉回归）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 pnpm（版本取 web/package.json 的 packageManager）
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - name: 安装 Node（版本取 web/.nvmrc），缓存 pnpm store
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建 admin 依赖的工作区包（tokens、fonts、motion、ui）
+        run: pnpm turbo run build --filter=@zhijing/admin^...
+
+      # 登录与外壳冒烟需要真实 API + 数据库（RUN_WORKERS=true：outbox 投递通知与实时事件）：起 compose 里的 PostgreSQL 与 Redis，种子账号口令每次随机生成
+      - name: 启动 PostgreSQL 与 Redis，生成一次性种子账号
+        run: |
+          docker compose -f infra/compose/dev.yml up -d --build --wait postgres redis
+          password="Ci-$(openssl rand -hex 12)-Aa1"
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$secret"
+          {
+            echo "DEV_ADMIN_IDENTIFIER=e2e-admin@zhijing.test"
+            echo "DEV_ADMIN_PASSWORD=$password"
+            echo "AUTH_SECRET=$secret"
+          } >> "$GITHUB_ENV"
+
+      - name: 迁移与种子账号（db:setup），构建并在后台启动 API
+        run: |
+          pnpm db:setup
+          pnpm turbo run build --filter=@zhijing/api
+          (cd apps/api && RUN_WORKERS=true LOG_LEVEL=warn nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/healthz > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:3000/healthz
+
+      - name: 读取 Playwright 版本（作为浏览器缓存键）
+        id: pw
+        working-directory: web/apps/admin
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: 缓存 Playwright 浏览器
+        id: pw-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+
+      - name: 安装 Chromium 与系统依赖
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        working-directory: web/apps/admin
+        run: npx playwright install --with-deps chromium
+
+      - name: 缓存命中时只补系统依赖
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        working-directory: web/apps/admin
+        run: npx playwright install-deps chromium
+
+      # webServer 会先 build:design 再 preview，见 playwright.config.ts
+      - name: 键盘可达性冒烟（@a11y）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @a11y
+
+      - name: 视觉回归（@visual，基线由 visual-baseline 工作流生成）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @visual
+
+      - name: 登录流程冒烟（@auth：未登录跳转、错误提示、登录、登出）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @auth
+
+      - name: 后台外壳冒烟（@shell：登录 → 导航 → ⌘K → 通知 → 切项目，375 / 820 / 1440）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @shell --grep-invert @a11y
+
+      - name: 失败时输出 API 日志
+        if: failure()
+        run: tail -n 200 /tmp/zhijing-api.log || true
+
+      - name: 失败时上传报告与差异图
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: |
+            web/apps/admin/playwright-report
+            web/apps/admin/test-results
+          retention-days: 7
+
+  gateway:
+    name: gateway（Go：fmt · vet · test · build）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web/apps/gateway
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 Go（版本取 go.mod）
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: web/apps/gateway/go.mod
+          cache: false
+
+      - name: gofmt 检查
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::以下文件未 gofmt：$unformatted"
+            exit 1
+          fi
+
+      - name: go vet 与测试
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: 构建
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/zhijing-gateway ./cmd/gateway
+
+  deploy:
+    name: deploy（compose 校验 · 脚本检查 · 镜像构建）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: web/infra/deploy
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: compose 文件合法（.env.example 填占位值后 docker compose config）
+        run: |
+          cp .env.example /tmp/ci.env
+          sed -i -e 's/^ZJ_VERSION=.*/ZJ_VERSION=v0.0.0-ci/' \
+            -e 's/^\(AUTH_SECRET\|PG_SUPERUSER_PASSWORD\|PG_APP_PASSWORD\|PG_RELAY_PASSWORD\|REDIS_PASSWORD\|S3_SECRET_KEY\)=$/\1=ci-placeholder-not-a-secret-0000000000/' /tmp/ci.env
+          docker compose --env-file /tmp/ci.env -f compose.yml --profile gateway --profile tools config --quiet
+          docker compose -f ../compose/dev.yml config --quiet
+
+      - name: 脚本检查（bash -n + shellcheck）
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          shellcheck -x -e SC1091 scripts/*.sh
+
+      - name: 构建 api、admin、gateway 镜像（只构建不推送，验证 Dockerfile）
+        working-directory: web
+        run: |
+          docker build -f infra/docker/api/Dockerfile -t zhijing-api:ci --build-arg APP_VERSION=ci .
+          docker build -f infra/docker/admin/Dockerfile -t zhijing-admin:ci --build-arg APP_VERSION=ci .
+          docker build -f infra/docker/gateway/Dockerfile -t zhijing-gateway:ci --build-arg APP_VERSION=ci .
+
+      - name: api 镜像冒烟（服务产物、数据库命令行与数据集导入都在）
+        working-directory: web
+        run: |
+          docker run --rm zhijing-api:ci sh -c 'test -f dist/server.js && test -f dist/observability/instrument.js && test -f /app/packages/db/src/cli.ts && test -f /app/tools/dataset-import/src/main.ts'
+          docker run --rm zhijing-api:ci node -e "import('@zhijing/db').then((m) => { if (!m.bootstrapTenant) process.exit(1) })"

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 知径终端点位图标「无障碍厕所」：24 网格，线宽 2。源 docs/assets/terminal-icons/ic_poi_toilet_accessible.svg，用时按语义色着色（app:tint / setTint） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5.2,4 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0"
+        android:fillColor="#FF000000" />
+    <path
+        android:pathData="M7 8 V13 H11.5 L13 17"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M4.2 11.2 A4.6 4.6 0 1 0 11.4 17.6"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M15 3 V21"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M17.7,5 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0"
+        android:fillColor="#FF000000" />
+    <path
+        android:pathData="M17.5 8.5 H21.5 V14.5 H20.5 V21 H18.5 V14.5 H17.5 Z"
+        android:fillColor="#FF000000" />
+</vector>
