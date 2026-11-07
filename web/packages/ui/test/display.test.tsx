@@ -44,16 +44,29 @@ describe('EmptyState', () => {
 })
 
 describe('Avatar', () => {
-  it('缩写：中文取后两字，西文取首字母', () => {
-    expect(initials('周敏')).toBe('周敏')
-    expect(initials('欧阳文静')).toBe('文静')
+  it('缩写：中文取第一个汉字，西文取前两个词的首字母', () => {
+    expect(initials('周敏')).toBe('周')
+    expect(initials('欧阳文静')).toBe('欧')
+    expect(initials('开发管理员')).toBe('开')
+    expect(initials('  王 小明 ')).toBe('王')
+    expect(initials('3 号管理员')).toBe('号')
     expect(initials('Li Na')).toBe('LN')
+    expect(initials('li na wei')).toBe('LN')
+    expect(initials('zaaaki')).toBe('Z')
+    expect(initials('ops.admin@zhijing.local')).toBe('OA')
+    expect(initials('Émile Zola')).toBe('ÉZ')
     expect(initials(' ')).toBe('?')
+    expect(initials('123')).toBe('?')
   })
 
   it('没有图片时显示缩写并带姓名', () => {
     renderUi(<Avatar name="刘建国" />)
-    expect(screen.getByRole('img', { name: '刘建国' })).toHaveTextContent('建国')
+    expect(screen.getByRole('img', { name: '刘建国' })).toHaveTextContent('刘')
+  })
+
+  it('小号头像只放一个字', () => {
+    renderUi(<Avatar name="Li Na" size="sm" />)
+    expect(screen.getByRole('img', { name: 'Li Na' })).toHaveTextContent(/^L$/)
   })
 })
 
