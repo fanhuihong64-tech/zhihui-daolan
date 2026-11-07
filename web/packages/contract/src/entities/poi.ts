@@ -36,7 +36,6 @@ export const poiSchema = z
     typeId: idSchema.nullable().meta({ description: '点位类型' }),
     name: i18nTextSchema,
     intro: i18nTextSchema.nullable().meta({ description: '介绍' }),
-    signage: z.array(i18nTextSchema).meta({ description: '指路牌文字（逐行）' }),
     pixel: pixelPointSchema.meta({ description: '在所在空间底图上的位置' }),
     floor: z.int().meta({ description: '楼层' }),
     geo: geoPointSchema.nullable().meta({ description: 'WGS-84 位置' }),

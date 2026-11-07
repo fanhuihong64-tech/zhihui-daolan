@@ -385,13 +385,6 @@
                   }
                 ]
               },
-              "signage": {
-                "default": [],
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/I18nText"
-                }
-              },
               "pixel": {
                 "$ref": "#/$defs/PixelPoint"
               },

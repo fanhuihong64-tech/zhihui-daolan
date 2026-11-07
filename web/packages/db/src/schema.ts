@@ -224,10 +224,6 @@ export const pois = pgTable(
     typeId: uuid('type_id').references(() => poiTypes.id, { onDelete: 'set null' }),
     name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
     intro: jsonb('intro').$type<{ zh: string; en?: string }>(),
-    signage: jsonb('signage')
-      .$type<Array<{ zh: string; en?: string }>>()
-      .notNull()
-      .default(sql`'[]'::jsonb`),
     x: doublePrecision('x').notNull(),
     y: doublePrecision('y').notNull(),
     floor: integer('floor').notNull().default(0),

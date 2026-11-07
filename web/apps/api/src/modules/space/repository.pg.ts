@@ -87,7 +87,6 @@ function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
     typeId: row.typeId,
     name: row.name as I18nText,
     intro: (row.intro as I18nText | null) ?? null,
-    signage: row.signage as I18nText[],
     pixel: { x: row.x, y: row.y },
     floor: row.floor,
     geo: row.location,

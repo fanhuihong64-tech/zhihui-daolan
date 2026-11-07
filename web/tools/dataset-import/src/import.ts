@@ -346,7 +346,6 @@ export async function importDataset(
         type_id: { value: poi.type ? typeIds.get(poi.type) : null, cast: 'uuid' },
         name: { value: JSON.stringify(poi.name), cast: 'jsonb' },
         intro: { value: poi.intro ? JSON.stringify(poi.intro) : null, cast: 'jsonb' },
-        signage: { value: JSON.stringify(poi.signage), cast: 'jsonb' },
         x: { value: poi.pixel.x, cast: 'float8' },
         y: { value: poi.pixel.y, cast: 'float8' },
         floor: { value: poi.floor },

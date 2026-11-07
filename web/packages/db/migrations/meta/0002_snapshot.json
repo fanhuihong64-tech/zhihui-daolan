@@ -926,13 +926,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "signage": {
-          "name": "signage",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "x": {
           "name": "x",
           "type": "double precision",

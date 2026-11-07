@@ -77,7 +77,6 @@ export const datasetPoiSchema = z.object({
   type: keySchema.nullable().default(null).meta({ description: '点位类型的 key' }),
   name: i18nTextSchema,
   intro: i18nTextSchema.nullable().default(null),
-  signage: z.array(i18nTextSchema).default([]),
   pixel: pixelPointSchema,
   floor: z.int().default(0),
   geo: lngLatSchema.nullable().default(null).meta({ description: '实测经纬度；没有时留空' }),

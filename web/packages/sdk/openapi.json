@@ -335,29 +335,6 @@
             ],
             "description": "介绍"
           },
-          "signage": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "zh": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2000,
-                  "description": "中文（必填）"
-                },
-                "en": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2000,
-                  "description": "英文"
-                }
-              },
-              "required": ["zh"],
-              "title": "多语言文本"
-            },
-            "description": "指路牌文字（逐行）"
-          },
           "pixel": {
             "type": "object",
             "properties": {
@@ -474,7 +451,6 @@
           "typeId",
           "name",
           "intro",
-          "signage",
           "pixel",
           "floor",
           "geo",

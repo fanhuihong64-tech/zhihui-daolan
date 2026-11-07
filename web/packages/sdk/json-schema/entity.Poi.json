@@ -58,13 +58,6 @@
           ],
           "description": "介绍"
         },
-        "signage": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/I18nText"
-          },
-          "description": "指路牌文字（逐行）"
-        },
         "pixel": {
           "description": "在所在空间底图上的位置",
           "$ref": "#/$defs/PixelPoint"
@@ -138,7 +131,6 @@
         "typeId",
         "name",
         "intro",
-        "signage",
         "pixel",
         "floor",
         "geo",

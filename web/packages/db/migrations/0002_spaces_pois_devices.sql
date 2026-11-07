@@ -68,7 +68,6 @@ CREATE TABLE "pois" (
 	"type_id" uuid,
 	"name" jsonb NOT NULL,
 	"intro" jsonb,
-	"signage" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"x" double precision NOT NULL,
 	"y" double precision NOT NULL,
 	"floor" integer DEFAULT 0 NOT NULL,
