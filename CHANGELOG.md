@@ -5,6 +5,9 @@
 
 ## [未发布]
 
+### 已知问题
+- v0.2.0 发版时镜像推送 GHCR 被拒（`denied`，登录成功但无写包权限）：release.yml 已按设计降级，Release 照常附离线镜像包 `zhijing-images-v0.2.0.tar.gz`（`docker load` 可用）。需在仓库 Settings → Actions → Workflow permissions 开读写，或在已存在的同名 Package 设置里给本仓库 Actions 写权限，下个标签生效。
+
 ## [0.2.0] - 2026-11-08 · M0 基座
 
 **迭代目标**：完成 M0 基座（契约、数据库、设计系统、组件库、身份与权限、后台外壳、可观测性与部署、安卓骨架），接入第一个真实项目底图样本，确定品牌标与主题 A 配色。
