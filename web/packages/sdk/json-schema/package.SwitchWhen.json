@@ -1,0 +1,13 @@
+{
+  "$id": "https://zhijing.dev/schema/package.SwitchWhen.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageSwitchWhen",
+  "$defs": {
+    "PackageSwitchWhen": {
+      "type": "string",
+      "enum": ["immediate", "idle"],
+      "title": "切换时机",
+      "description": "immediate 校验后立即切换；idle 等无人操作（回到主界面或屏保）时再切换"
+    }
+  }
+}

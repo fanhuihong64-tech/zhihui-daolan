@@ -206,7 +206,36 @@ export const routeNetworkChangedEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'RouteNetworkChangedEvent', title: '路网已保存' })
 
+// ── release：发布与下发（M3 I1）。进度事件按设备节流（终端每 5% 或 2 秒最多一次）──
+export const releaseVersionUpdatedEvent = eventEnvelopeSchema(
+  'release.version.updated',
+  z.object({
+    releaseId: idSchema,
+    projectId: idSchema,
+    seq: z.int(),
+    status: z.enum(['building', 'ready', 'failed']),
+    stage: z.string().nullable().meta({ description: '生成阶段：collect / sign / full / delta' }),
+  }),
+).meta({ id: 'ReleaseVersionUpdatedEvent', title: '发布版本状态变化' })
+
+export const releaseRolloutUpdatedEvent = eventEnvelopeSchema(
+  'release.rollout.updated',
+  z.object({
+    rolloutId: idSchema,
+    projectId: idSchema,
+    releaseId: idSchema,
+    status: z.string(),
+    deviceId: idSchema
+      .nullable()
+      .meta({ description: '哪台设备的状态变了；null 表示整体状态变化' }),
+    targetStatus: z.string().nullable(),
+    progress: z.int().nullable(),
+  }),
+).meta({ id: 'ReleaseRolloutUpdatedEvent', title: '下发进度变化' })
+
 export const eventSchemas = {
+  'release.version.updated': releaseVersionUpdatedEvent,
+  'release.rollout.updated': releaseRolloutUpdatedEvent,
   'space.route.changed': routeNetworkChangedEvent,
   'space.poi.changed': poiChangedEvent,
   'space.space.changed': spaceChangedEvent,
@@ -234,6 +263,8 @@ export const eventSchemas = {
  * 实时推送时谁能收到这类事件：订阅者必须有对应的读权限点（事件载荷虽只有 ID，也不该让无权者知道"发生了什么"）。
  */
 export const eventReadPermission: Record<EventTypeKey, string> = {
+  'release.version.updated': 'release.version.read',
+  'release.rollout.updated': 'release.rollout.read',
   'space.space.changed': 'space.space.read',
   'space.poi.changed': 'space.poi.read',
   'space.route.changed': 'space.route.read',

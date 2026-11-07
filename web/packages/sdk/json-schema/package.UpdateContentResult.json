@@ -1,0 +1,30 @@
+{
+  "$id": "https://zhijing.dev/schema/package.UpdateContentResult.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/UpdateContentResult",
+  "$defs": {
+    "UpdateContentResult": {
+      "type": "object",
+      "properties": {
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "releaseSeq": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "via": {
+          "type": "string",
+          "enum": ["delta", "full", "none"],
+          "description": "none：本来就是这个版本"
+        }
+      },
+      "required": ["contentHash", "releaseSeq", "via"],
+      "additionalProperties": false,
+      "title": "更新结果"
+    }
+  }
+}

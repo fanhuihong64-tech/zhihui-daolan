@@ -1,0 +1,32 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Download.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageDownload",
+  "$defs": {
+    "PackageDownload": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "限时签名下载地址（GET，支持 Range）"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "文件字节数"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "整个 zip 文件的 SHA-256，下载完先比对"
+        }
+      },
+      "required": ["url", "size", "sha256"],
+      "additionalProperties": false,
+      "title": "包下载地址"
+    }
+  }
+}

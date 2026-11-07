@@ -14,7 +14,7 @@ import java.security.MessageDigest
 import java.util.Base64
 
 /**
- * 内容包 v1 的格式原语（docs/内容包格式.md §3），与 web/tools/package-build/src/format.ts 逐条对应：
+ * 内容包 v1 的格式原语（docs/内容包格式.md §3），与 web/packages/pack/src/format.ts 逐条对应：
  * 内容哈希、签名原文、密钥标识、清单签名校验。两边用同一份测试向量 package-v1.json。
  */
 object ContentFormat {

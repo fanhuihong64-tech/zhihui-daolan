@@ -1,0 +1,130 @@
+{
+  "$id": "https://zhijing.dev/schema/package.UpdateContentParams.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/UpdateContentParams",
+  "$defs": {
+    "UpdateContentParams": {
+      "type": "object",
+      "properties": {
+        "releaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "rolloutId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "releaseSeq": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "目标版本内容哈希；终端当前已是它则直接回执成功"
+        },
+        "full": {
+          "$ref": "#/$defs/PackageDownload"
+        },
+        "deltas": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageDeltaOffer"
+          },
+          "description": "相对仍在用的旧版本的差分包，按基线挑一个；都不匹配时下载完整包"
+        },
+        "switchWhen": {
+          "$ref": "#/$defs/PackageSwitchWhen"
+        },
+        "maxBytesPerSecond": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "下载限速（字节/秒）；null 不限"
+        }
+      },
+      "required": [
+        "releaseId",
+        "rolloutId",
+        "releaseSeq",
+        "contentHash",
+        "full",
+        "deltas",
+        "switchWhen",
+        "maxBytesPerSecond"
+      ],
+      "additionalProperties": false,
+      "title": "更新内容"
+    },
+    "PackageDownload": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "限时签名下载地址（GET，支持 Range）"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "文件字节数"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "整个 zip 文件的 SHA-256，下载完先比对"
+        }
+      },
+      "required": ["url", "size", "sha256"],
+      "additionalProperties": false,
+      "title": "包下载地址"
+    },
+    "PackageDeltaOffer": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "baseContentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "差分基线：终端当前槽的内容哈希等于它才能用这个差分包"
+        }
+      },
+      "required": ["url", "size", "sha256", "baseContentHash"],
+      "additionalProperties": false,
+      "title": "差分包下载地址"
+    },
+    "PackageSwitchWhen": {
+      "type": "string",
+      "enum": ["immediate", "idle"],
+      "title": "切换时机",
+      "description": "immediate 校验后立即切换；idle 等无人操作（回到主界面或屏保）时再切换"
+    }
+  }
+}

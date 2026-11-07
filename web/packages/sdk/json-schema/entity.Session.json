@@ -68,6 +68,9 @@
               "release.version.read",
               "release.version.submit",
               "release.version.publish",
+              "release.rollout.read",
+              "release.rollout.manage",
+              "release.rollout.rollback",
               "ops.alert.read",
               "ops.ticket.manage"
             ],

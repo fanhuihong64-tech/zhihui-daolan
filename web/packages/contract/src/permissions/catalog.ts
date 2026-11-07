@@ -56,7 +56,10 @@ export const permissionCatalog = {
   // release：发布（总纲 ⑦）
   'release.version.read': '查看发布记录',
   'release.version.submit': '提交发布申请',
-  'release.version.publish': '审批并发布',
+  'release.version.publish': '审批并发布（生成不可变版本快照）',
+  'release.rollout.read': '查看下发进度与每台设备的同步状态',
+  'release.rollout.manage': '下发版本到设备、暂停 / 继续 / 重试下发、管理设备组',
+  'release.rollout.rollback': '一键回滚到上一版',
   // ops：运维（总纲 ⑧）
   'ops.alert.read': '查看告警',
   'ops.ticket.manage': '处理工单',

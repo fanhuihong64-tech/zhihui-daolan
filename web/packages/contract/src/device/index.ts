@@ -13,6 +13,7 @@
 
 import { z } from 'zod'
 import { idSchema, timestampSchema } from '../conventions/index.js'
+import { updateContentParamsSchema } from '../package/index.js'
 
 export const DEVICE_NAMESPACE = 'device' as const
 
@@ -285,6 +286,7 @@ export const deviceCommandKindSchema = z
     'setBrightness',
     'setPowerSchedule',
     'refreshContent',
+    'updateContent',
     'screenOff',
     'screenOn',
   ])
@@ -344,6 +346,7 @@ export const commandParamsSchemas = {
   setBrightness: setBrightnessParamsSchema,
   setPowerSchedule: setPowerScheduleParamsSchema,
   refreshContent: emptyParams('RefreshContentParams', '刷新内容'),
+  updateContent: updateContentParamsSchema,
   screenOff: emptyParams('ScreenOffParams', '关屏'),
   screenOn: emptyParams('ScreenOnParams', '开屏'),
 } as const satisfies Record<DeviceCommandKind, z.ZodType>
@@ -356,6 +359,8 @@ export const COMMAND_DEFAULT_TTL_SECONDS: Record<DeviceCommandKind, number> = {
   setBrightness: 600,
   setPowerSchedule: 86_400,
   refreshContent: 3600,
+  // 发布下发：离线终端 7 天内上线都会补发
+  updateContent: 7 * 86_400,
   screenOff: 600,
   screenOn: 600,
 }
@@ -371,8 +376,13 @@ export const deviceCommandPayloadSchema = z
   .meta({ id: 'DeviceCommandPayload', title: '指令' })
 
 export const deviceCommandPhaseSchema = z
-  .enum(['received', 'succeeded', 'failed', 'rejected'])
-  .meta({ id: 'DeviceCommandPhase', title: '回执阶段' })
+  .enum(['received', 'progress', 'succeeded', 'failed', 'rejected'])
+  .meta({
+    id: 'DeviceCommandPhase',
+    title: '回执阶段',
+    description:
+      'progress：长任务（更新内容）的中间进度，result 带进度，可多次；不改变指令的完结状态',
+  })
 
 export const deviceErrorInfoSchema = z
   .object({ code: z.string().max(64), message: z.string().max(500) })

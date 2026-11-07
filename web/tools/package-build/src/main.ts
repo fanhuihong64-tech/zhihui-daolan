@@ -17,11 +17,16 @@ import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { packageManifestSchema } from '@zhijing/contract'
+import {
+  buildPackage,
+  keyIdOf,
+  makeDelta,
+  privateKeyFromSeed,
+  publicKeyBytes,
+  writeZip,
+} from '@zhijing/pack'
 import { createObjectStorage } from '@zhijing/storage'
 import pg from 'pg'
-import { buildPackage } from './build.ts'
-import { makeDelta } from './delta.ts'
-import { keyIdOf, privateKeyFromSeed, publicKeyBytes, writeZip } from './format.ts'
 
 async function readTree(dir: string) {
   const files = new Map<string, Uint8Array>()

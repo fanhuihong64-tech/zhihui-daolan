@@ -30,6 +30,7 @@
     "@zhijing/contract": "workspace:*",
     "@zhijing/core": "workspace:*",
     "@zhijing/db": "workspace:*",
+    "@zhijing/pack": "workspace:*",
     "@zhijing/storage": "workspace:*",
     "better-auth": "catalog:",
     "fastify": "catalog:",

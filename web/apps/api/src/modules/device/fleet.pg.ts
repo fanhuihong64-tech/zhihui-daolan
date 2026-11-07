@@ -1576,25 +1576,27 @@ export class DeviceFleetService {
     deviceId: string,
     ack: {
       commandId: string
-      phase: 'received' | 'succeeded' | 'failed' | 'rejected'
+      phase: 'received' | 'progress' | 'succeeded' | 'failed' | 'rejected'
       error: { code: string; message: string } | null
       result: Record<string, unknown> | null
     },
   ): Promise<boolean> {
     const now = this.#now()
+    // progress（长任务的中间进度）对指令本身等同于「已收到」：不完结，进度由发布模块记在下发目标上
+    const received = ack.phase === 'received' || ack.phase === 'progress'
     return withTenant(this.#db, tenantId, async (tx) => {
-      const allowed = ack.phase === 'received' ? ['queued', 'delivered'] : [...OPEN_STATUSES]
+      const allowed = received ? ['queued', 'delivered'] : [...OPEN_STATUSES]
       const [updated] = await tx
         .update(deviceCommands)
         .set(
-          ack.phase === 'received'
+          received
             ? {
                 status: 'acknowledged',
                 acknowledgedAt: now,
                 deliveredAt: sql`coalesce(${deviceCommands.deliveredAt}, ${now})`,
               }
             : {
-                status: ack.phase,
+                status: ack.phase as 'succeeded' | 'failed' | 'rejected',
                 completedAt: now,
                 acknowledgedAt: sql`coalesce(${deviceCommands.acknowledgedAt}, ${now})`,
                 result: ack.result,

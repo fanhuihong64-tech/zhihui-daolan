@@ -13,6 +13,8 @@ import type { NotificationRepository } from './modules/notification/repository.j
 import { createNotificationRouter } from './modules/notification/router.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
+import { createReleaseRouters } from './modules/release/router.js'
+import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import type { SpaceRepository } from './modules/space/repository.js'
@@ -43,6 +45,8 @@ export interface RouterDeps {
   notifications: NotificationRepository
   realtime?: RealtimeHub | undefined
   realtimeOptions?: RealtimeOptions | undefined
+  /** 发布与下发（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  releases?: ReleaseService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -56,6 +60,7 @@ export function createRouter(deps: RouterDeps) {
   )
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards)
+  const publishing = createReleaseRouters(deps.releases)
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
@@ -75,6 +80,9 @@ export function createRouter(deps: RouterDeps) {
     deviceCommand: fleet.deviceCommand,
     deviceAuth: fleet.deviceAuth,
     asset: createAssetRouter(deps.assets, deps.storage),
+    release: publishing.release,
+    rollout: publishing.rollout,
+    deviceGroup: publishing.deviceGroup,
   })
 }
 

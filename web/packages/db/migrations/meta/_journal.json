@@ -57,6 +57,13 @@
       "when": 1794090135866,
       "tag": "0007_route_network",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794093733076,
+      "tag": "0009_release_sync",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@
         "setBrightness",
         "setPowerSchedule",
         "refreshContent",
+        "updateContent",
         "screenOff",
         "screenOn"
       ],

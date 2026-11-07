@@ -55,6 +55,17 @@ data class PackageDelta(
     val removed: List<String>,
 )
 
+/** 差分包下载地址 */
+@Serializable
+data class PackageDeltaOffer(
+    val url: String,
+    val size: Long,
+    /** SHA-256（小写十六进制） */
+    val sha256: String,
+    /** 差分基线：终端当前槽的内容哈希等于它才能用这个差分包 */
+    val baseContentHash: String,
+)
+
 /** device.json（设备专属） */
 @Serializable
 data class PackageDevice(
@@ -78,6 +89,17 @@ enum class PackageDisplayLevel {
     @SerialName("near")
     NEAR,
 }
+
+/** 包下载地址 */
+@Serializable
+data class PackageDownload(
+    /** 限时签名下载地址（GET，支持 Range） */
+    val url: String,
+    /** 文件字节数 */
+    val size: Long,
+    /** 整个 zip 文件的 SHA-256，下载完先比对 */
+    val sha256: String,
+)
 
 /** 包内文件 */
 @Serializable
@@ -258,6 +280,28 @@ data class PackageSpaces(
     val spaces: List<PackageSpace>,
 )
 
+/** 切换时机 */
+@Serializable
+enum class PackageSwitchWhen {
+    @SerialName("immediate")
+    IMMEDIATE,
+    @SerialName("idle")
+    IDLE,
+}
+
+/** 同步阶段 */
+@Serializable
+enum class PackageSyncStage {
+    @SerialName("downloading")
+    DOWNLOADING,
+    @SerialName("verifying")
+    VERIFYING,
+    @SerialName("waiting_idle")
+    WAITING_IDLE,
+    @SerialName("switching")
+    SWITCHING,
+}
+
 /** 终端定制（主题、布局、模块、屏保、闲置） */
 @Serializable
 data class PackageTerminalConfig(
@@ -288,4 +332,58 @@ enum class PackageThemeMode {
     DARK,
     @SerialName("light")
     LIGHT,
+}
+
+/** 更新内容 */
+@Serializable
+data class UpdateContentParams(
+    val releaseId: String,
+    val rolloutId: String,
+    val releaseSeq: Long,
+    /** 目标版本内容哈希；终端当前已是它则直接回执成功 */
+    val contentHash: String,
+    val full: PackageDownload,
+    /** 相对仍在用的旧版本的差分包，按基线挑一个；都不匹配时下载完整包 */
+    val deltas: List<PackageDeltaOffer>,
+    val switchWhen: PackageSwitchWhen,
+    /** 下载限速（字节/秒）；null 不限 */
+    val maxBytesPerSecond: Long? = null,
+)
+
+/** 更新进度 */
+@Serializable
+data class UpdateContentProgress(
+    val stage: PackageSyncStage,
+    val via: UpdateContentProgressVia,
+    val bytes: Long,
+    val total: Long,
+)
+
+@Serializable
+enum class UpdateContentProgressVia {
+    @SerialName("delta")
+    DELTA,
+    @SerialName("full")
+    FULL,
+}
+
+/** 更新结果 */
+@Serializable
+data class UpdateContentResult(
+    /** SHA-256（小写十六进制） */
+    val contentHash: String,
+    val releaseSeq: Long,
+    /** none：本来就是这个版本 */
+    val via: UpdateContentResultVia,
+)
+
+/** none：本来就是这个版本 */
+@Serializable
+enum class UpdateContentResultVia {
+    @SerialName("delta")
+    DELTA,
+    @SerialName("full")
+    FULL,
+    @SerialName("none")
+    NONE,
 }
