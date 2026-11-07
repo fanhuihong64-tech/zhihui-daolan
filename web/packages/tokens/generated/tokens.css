@@ -249,16 +249,20 @@
 :root,
 [data-theme] {
   --zj-button-primary-bg: var(--zj-surface-inverse);
+  --zj-button-primary-hover-bg: var(--zj-surface-inverse-hover);
   --zj-button-primary-fg: var(--zj-text-inverse);
   --zj-button-primary-radius: var(--zj-radius-control);
   --zj-button-publish-bg: var(--zj-accent-fill);
+  --zj-button-publish-hover-bg: var(--zj-accent-fill-hover);
   --zj-button-publish-fg: var(--zj-accent-on-fill);
   --zj-button-publish-radius: var(--zj-radius-control);
-  --zj-button-secondary-bg: var(--zj-surface-raised);
+  --zj-button-secondary-bg: var(--zj-surface-card);
+  --zj-button-secondary-hover-bg: var(--zj-surface-raised);
   --zj-button-secondary-fg: var(--zj-text-primary);
   --zj-button-secondary-border: var(--zj-line-hairline);
   --zj-button-secondary-radius: var(--zj-radius-control);
   --zj-button-danger-bg: var(--zj-status-danger-fill);
+  --zj-button-danger-hover-bg: var(--zj-status-danger-fill-hover);
   --zj-button-danger-fg: var(--zj-status-on-danger-fill);
   --zj-button-danger-radius: var(--zj-radius-control);
   --zj-input-bg: var(--zj-surface-raised);

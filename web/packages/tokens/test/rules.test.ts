@@ -122,6 +122,7 @@ describe('墨白审美约束', () => {
     expect(accentUsers.sort()).toEqual([
       'button.publish.bg',
       'button.publish.fg',
+      'button.publish.hoverBg',
       'nav.itemSelectedIndicator',
     ])
   })

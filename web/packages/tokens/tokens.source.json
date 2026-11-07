@@ -384,22 +384,26 @@
     "button": {
       "primary": {
         "bg": "{semantic.color.surface.inverse}",
+        "hoverBg": "{semantic.color.surface.inverseHover}",
         "fg": "{semantic.color.text.inverse}",
         "radius": "{semantic.radius.control}"
       },
       "publish": {
         "bg": "{semantic.color.accent.fill}",
+        "hoverBg": "{semantic.color.accent.fillHover}",
         "fg": "{semantic.color.accent.onFill}",
         "radius": "{semantic.radius.control}"
       },
       "secondary": {
-        "bg": "{semantic.color.surface.raised}",
+        "bg": "{semantic.color.surface.card}",
+        "hoverBg": "{semantic.color.surface.raised}",
         "fg": "{semantic.color.text.primary}",
         "border": "{semantic.color.line.hairline}",
         "radius": "{semantic.radius.control}"
       },
       "danger": {
         "bg": "{semantic.color.status.dangerFill}",
+        "hoverBg": "{semantic.color.status.dangerFillHover}",
         "fg": "{semantic.color.status.onDangerFill}",
         "radius": "{semantic.radius.control}"
       }

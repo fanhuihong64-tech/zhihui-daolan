@@ -226,22 +226,26 @@ export const cssVar = {
     button: {
       primary: {
         bg: 'var(--zj-button-primary-bg)',
+        hoverBg: 'var(--zj-button-primary-hover-bg)',
         fg: 'var(--zj-button-primary-fg)',
         radius: 'var(--zj-button-primary-radius)',
       },
       publish: {
         bg: 'var(--zj-button-publish-bg)',
+        hoverBg: 'var(--zj-button-publish-hover-bg)',
         fg: 'var(--zj-button-publish-fg)',
         radius: 'var(--zj-button-publish-radius)',
       },
       secondary: {
         bg: 'var(--zj-button-secondary-bg)',
+        hoverBg: 'var(--zj-button-secondary-hover-bg)',
         fg: 'var(--zj-button-secondary-fg)',
         border: 'var(--zj-button-secondary-border)',
         radius: 'var(--zj-button-secondary-radius)',
       },
       danger: {
         bg: 'var(--zj-button-danger-bg)',
+        hoverBg: 'var(--zj-button-danger-hover-bg)',
         fg: 'var(--zj-button-danger-fg)',
         radius: 'var(--zj-button-danger-radius)',
       },
@@ -527,16 +531,20 @@ export type SemanticColor =
 /** 组件 token key */
 export type ComponentToken =
   | 'button.primary.bg'
+  | 'button.primary.hoverBg'
   | 'button.primary.fg'
   | 'button.primary.radius'
   | 'button.publish.bg'
+  | 'button.publish.hoverBg'
   | 'button.publish.fg'
   | 'button.publish.radius'
   | 'button.secondary.bg'
+  | 'button.secondary.hoverBg'
   | 'button.secondary.fg'
   | 'button.secondary.border'
   | 'button.secondary.radius'
   | 'button.danger.bg'
+  | 'button.danger.hoverBg'
   | 'button.danger.fg'
   | 'button.danger.radius'
   | 'input.bg'
