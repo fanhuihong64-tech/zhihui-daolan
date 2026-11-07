@@ -50,7 +50,9 @@ class TerminalScaleTest {
         assertEquals(TerminalLayout.TALL_PORTRAIT, TerminalScale.layoutFor(1080, 2560))
         assertEquals(TerminalLayout.PORTRAIT, TerminalScale.layoutFor(1080, 1920))
         assertEquals(TerminalLayout.PORTRAIT, TerminalScale.layoutFor(2160, 3840))
-        assertEquals(TerminalLayout.SQUARE, TerminalScale.layoutFor(1024, 768))
+        assertEquals(TerminalLayout.SQUARE, TerminalScale.layoutFor(1200, 1080))
+        // 4:3 = 1.33，按 §2.3 的数值划在横屏（文档示例把 4:3 写进方屏，与数值不符，以数值为准）
+        assertEquals(TerminalLayout.LANDSCAPE, TerminalScale.layoutFor(1024, 768))
         assertEquals(TerminalLayout.SQUARE, TerminalScale.layoutFor(1080, 1080))
         assertEquals(TerminalLayout.LANDSCAPE, TerminalScale.layoutFor(1920, 1080))
         assertEquals(TerminalLayout.ULTRA_WIDE, TerminalScale.layoutFor(3840, 1080))

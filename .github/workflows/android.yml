@@ -44,7 +44,7 @@ jobs:
         run: ./gradlew --stacktrace lint
 
       - name: 单元测试 + 竖横屏截图（Roborazzi / Robolectric）
-        run: ./gradlew --stacktrace testDebugUnitTest -Proborazzi.test.record=true
+        run: ./gradlew --stacktrace --continue testDebugUnitTest -Proborazzi.test.record=true
 
       - name: 构建 APK（debug + release；release 暂用 debug 签名）
         run: ./gradlew --stacktrace assembleDebug assembleRelease
