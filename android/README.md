@@ -50,7 +50,7 @@
 
 ## 构建
 
-需要 JDK 21、Android SDK 36。
+需要 JDK 21、Android SDK 37（compileSdk 37；targetSdk 36、minSdk 28。compileSdk 取 37 是因为当前稳定的 androidx.core 1.19 与 Compose 1.12 要求以 API 37 编译）。
 
 ```bash
 cd android

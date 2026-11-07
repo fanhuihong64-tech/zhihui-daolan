@@ -1,7 +1,6 @@
 // :core 终端核心：设计 token、契约生成类型、网络、存储、设备身份、激活与离线包接口。不依赖 :app / :hal。
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -16,9 +15,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures {
-        compose = true
-    }
     lint {
         abortOnError = true
         warningsAsErrors = false
@@ -27,7 +23,7 @@ android {
 }
 
 dependencies {
-    // ZjTokens.kt（tokens 生成物）引用 Compose 的 Color / dp / sp / 曲线
+    // ZjTokens.kt（tokens 生成物）只引用 Compose 的值类型（Color / dp / sp / 曲线），没有 @Composable，所以不挂 Compose 编译器插件
     api(platform(libs.compose.bom))
     api(libs.compose.ui.graphics)
     api(libs.compose.ui.unit)
