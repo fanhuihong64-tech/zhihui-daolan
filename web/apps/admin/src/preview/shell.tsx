@@ -178,7 +178,7 @@ function Sidebar({ current, rail }: { current: PreviewModule; rail: boolean }) {
         <SideItem def={SETTINGS} current={current === 'settings'} rail={rail} />
         {!rail && (
           <div className="flex flex-col gap-1 px-3 pb-1">
-            <p className="truncate text-small text-text-secondary">伟达智慧标识</p>
+            <p className="truncate text-small text-text-secondary">演示租户</p>
             <p className="text-caption text-text-muted">
               设备授权 <span className="tabular-nums">134 / 200</span>
             </p>
