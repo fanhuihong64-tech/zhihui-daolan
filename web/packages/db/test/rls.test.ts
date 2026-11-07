@@ -37,6 +37,47 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
     }
   })
 
+  it('凡是带 tenant_id 的表都启用了 FORCE RLS 与 tenant_isolation 策略，应用角色没有 TRUNCATE', async () => {
+    const { rows } = await ctx.appPool.query(
+      `select c.relname, c.relrowsecurity, c.relforcerowsecurity,
+              exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tenant_isolation') as policy,
+              has_table_privilege(current_user, c.oid, 'TRUNCATE') as can_truncate
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r'
+          and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped)
+        order by c.relname`,
+    )
+    expect(rows.map((row) => row.relname)).toEqual(
+      expect.arrayContaining(['assets', 'devices', 'poi_types', 'pois', 'routes', 'spaces']),
+    )
+    for (const row of rows) {
+      expect(row, row.relname).toMatchObject({
+        relrowsecurity: true,
+        relforcerowsecurity: true,
+        policy: true,
+        can_truncate: false,
+      })
+    }
+  })
+
+  it('PostGIS 点按 SRID 4326 写入并原样读回（经纬度不被交换）', async () => {
+    const row = await withTenant(ctx.db, TENANT_A, async (tx) => {
+      const [project] = await tx.select().from(projects).limit(1)
+      if (!project) throw new Error('缺少夹具项目')
+      await tx
+        .update(projects)
+        .set({ center: { lng: 112.523_456, lat: 27.895_123 } })
+        .where(eq(projects.id, project.id))
+      const [updated] = await tx.select().from(projects).where(eq(projects.id, project.id))
+      const [srid] = (
+        await tx.execute(sql`select ST_SRID(center) as srid from projects where id = ${project.id}`)
+      ).rows
+      return { center: updated?.center, srid: (srid as { srid: number }).srid }
+    })
+    expect(row.center).toEqual({ lng: 112.523_456, lat: 27.895_123 })
+    expect(row.srid).toBe(4326)
+  })
+
   it('没设置租户：一行都看不到（不是报错，也不是看到全部）', async () => {
     expect(await ctx.db.select().from(projects)).toEqual([])
     expect(await ctx.db.select().from(tenants)).toEqual([])
