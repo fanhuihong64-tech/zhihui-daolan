@@ -168,8 +168,9 @@ class PackageStoreTest {
         val store = PackageStore(File(tmp.root, "c"), trust)
         assertTrue(store.importPackage(source(fixture)) is ImportResult.Activated)
         val first = store.active()!!
+        // 同一版本（内容哈希相同）里夹了坏文件：判为未变化，不碰当前槽
         val bad = rezip(fixture) { it["spaces.json"] = "{}".toByteArray() }
-        assertTrue(store.importPackage(source(bad, "bad.zip")) is ImportResult.Failed)
+        assertTrue(store.importPackage(source(bad, "bad.zip")) is ImportResult.Unchanged)
         assertEquals(first.slot, store.active()!!.slot)
         assertNull(store.rollback()) // 只有一个版本
     }
