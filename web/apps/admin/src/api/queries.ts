@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
-import type { Device, Poi, Route } from '@zhijing/contract'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import type { Device, DeviceCommand, DeviceSlot, Poi, Route } from '@zhijing/contract'
 import { api } from './client.ts'
 
 /** 游标分页一路翻到底（点位、道路、设备的数量在一个项目内有限，页面需要全量画在地图上） */
@@ -25,6 +25,11 @@ export const keys = {
   pois: (projectId: string) => ['poi', 'list', projectId] as const,
   routes: (spaceId: string) => ['route', 'list', spaceId] as const,
   devices: (projectId: string | undefined) => ['device', 'list', projectId ?? 'all'] as const,
+  device: (id: string) => ['device', 'get', id] as const,
+  heartbeats: (id: string) => ['device', 'heartbeats', id] as const,
+  session: (id: string) => ['device', 'session', id] as const,
+  slots: (projectId: string | undefined) => ['deviceSlot', 'list', projectId ?? 'all'] as const,
+  commands: (deviceId: string) => ['deviceCommand', 'list', deviceId] as const,
 }
 
 export function useProjects() {
@@ -88,7 +93,49 @@ export function useDevices(projectId: string | undefined, enabled = true) {
       collectPages<Device>((cursor) =>
         api.device.list({ ...(projectId ? { projectId } : {}), limit: 100, cursor }),
       ),
-    // 状态按最后在线时间在服务端计算，定时刷新让"在线 / 离线"跟上时间
+    // 实时事件（device.unit.*）按类型失效；兜底每分钟刷一次，让按时间窗口算的在线状态跟上
     refetchInterval: 60_000,
+    // 刷新期间保留旧数据，列表不闪
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useDeviceSlots(projectId: string | undefined, enabled = true) {
+  return useQuery({
+    enabled: enabled && Boolean(projectId),
+    queryKey: keys.slots(projectId),
+    queryFn: () =>
+      collectPages<DeviceSlot>((cursor) =>
+        api.deviceSlot.list({ projectId: projectId as string, limit: 100, cursor }),
+      ),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useDeviceCommands(deviceId: string | undefined, enabled = true) {
+  return useQuery({
+    enabled: enabled && Boolean(deviceId),
+    queryKey: keys.commands(deviceId ?? ''),
+    queryFn: async (): Promise<DeviceCommand[]> =>
+      (await api.deviceCommand.list({ deviceId: deviceId as string, limit: 30 })).items,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useDeviceHeartbeats(deviceId: string | undefined, enabled = true) {
+  return useQuery({
+    enabled: enabled && Boolean(deviceId),
+    queryKey: keys.heartbeats(deviceId ?? ''),
+    queryFn: async () => (await api.device.heartbeats({ id: deviceId as string, limit: 60 })).items,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useDeviceSession(deviceId: string | undefined, enabled = true) {
+  return useQuery({
+    enabled: enabled && Boolean(deviceId),
+    queryKey: keys.session(deviceId ?? ''),
+    queryFn: () => api.device.session({ id: deviceId as string }),
+    placeholderData: keepPreviousData,
   })
 }

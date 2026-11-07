@@ -4,6 +4,7 @@
  * 详见 README.md。
  */
 export * from './adapters.js'
+export * from './aliases.js'
 export * from './catalog.js'
 export * from './engine.js'
 export * from './explain.js'

@@ -18,7 +18,7 @@ export const floatingSurface =
   'zj-pop bg-(--zj-popover-bg) border border-(--zj-popover-border) shadow-(--zj-popover-shadow) text-text-primary'
 
 /** 菜单类面板（Menu、ContextMenu、Select、Combobox）：圆角 12，内边距 4，项圆角 8（嵌套圆角 12 − 4） */
-export const menuPanel = `${floatingSurface} rounded-card p-1 min-w-(--zj-layout-menu) z-(--zj-z-dropdown)`
+export const menuPanel = `${floatingSurface} rounded-card p-1 min-w-(--zj-layout-menu) z-(--zj-z-popover)`
 
 /** 菜单项：32 高，悬停/键盘高亮用悬停面，禁用降透明度 */
 export const menuItem =

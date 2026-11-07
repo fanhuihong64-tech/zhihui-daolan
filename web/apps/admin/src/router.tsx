@@ -108,7 +108,15 @@ const devicesRoute = page(
   () => import('./pages/devices.tsx'),
   'DevicesPage',
   { module: 'device', crumbs: ['设备'] },
-  ['device', 'status'],
+  ['device', 'status', 'create', 'count', 'claim', 'code'],
+)
+/** 终端屏幕上的二维码直达这里（claimUrl = 后台地址/devices/claim?code=…）：打开认领框并预填设备码 */
+const claimRoute = page(
+  '/devices/claim',
+  () => import('./pages/devices.tsx'),
+  'DevicesPage',
+  { module: 'device', crumbs: ['设备', '认领设备码'] },
+  ['code'],
 )
 const releaseRoute = page(
   '/release',
@@ -166,6 +174,7 @@ export const routeTree = rootRoute.addChildren([
     spaceRoute,
     contentRoute,
     devicesRoute,
+    claimRoute,
     releaseRoute,
     insightRoute,
     settingsIndexRoute,

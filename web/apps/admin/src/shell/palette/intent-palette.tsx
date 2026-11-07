@@ -32,6 +32,7 @@ const OBJECT_ICON: Record<IntentObject, typeof Search> = {
   space: MapPinned,
   poi: MapPin,
   device: Cpu,
+  deviceSlot: Cpu,
   content: FileText,
   release: Send,
   insight: ChartLine,

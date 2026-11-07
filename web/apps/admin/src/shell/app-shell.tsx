@@ -2,6 +2,7 @@ import { Link, Outlet, useMatches, useNavigate, useRouterState } from '@tanstack
 import type { Intent, Session } from '@zhijing/contract'
 import { Logo, LogoMark } from '@zhijing/icons'
 import type { FrecencyStore } from '@zhijing/intent'
+import { toUserFacingError } from '@zhijing/sdk'
 import {
   Avatar,
   Button,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { api } from '../api/client.ts'
 import {
   RequireSession,
   useLogout,
@@ -694,6 +696,36 @@ function Shell() {
         ),
       setTheme: (theme) => updateSettings({ theme }),
       setMotion: (motion) => updateSettings({ motion }),
+      rebootDevice: (deviceId, name, projectId) => {
+        api.deviceCommand
+          .create(
+            { deviceId, kind: 'reboot', params: {} },
+            { context: { idempotencyKey: crypto.randomUUID() } },
+          )
+          .then((c) => {
+            toast({
+              title: `已向「${name}」下发重启`,
+              description:
+                c.status === 'queued' ? '设备离线，上线后自动执行' : '回执会显示在设备详情里',
+              tone: 'success',
+            })
+            void navigate({
+              to: '/devices',
+              search: ((prev: Record<string, unknown>) => ({
+                p: projectId ?? prev.p,
+                device: deviceId,
+              })) as never,
+            } as never)
+          })
+          .catch((e: unknown) => {
+            const err = toUserFacingError(e)
+            toast({
+              title: '重启没有下发',
+              description: `${err.reason}。${err.action}`,
+              tone: 'danger',
+            })
+          })
+      },
     })
 
   return (

@@ -110,6 +110,15 @@ export const ACTIONS: readonly ActionDef[] = [
     label: '重启设备',
   },
   {
+    id: 'deviceSlot.create',
+    verbs: ['create'],
+    object: 'deviceSlot',
+    accepts: ['project', 'count'],
+    permission: 'device.slot.manage',
+    explain: '{在<project>}新建{ <count> 个}设备位',
+    label: '新建设备位',
+  },
+  {
     id: 'content.open',
     verbs: ['open', 'list'],
     object: 'content',

@@ -1,0 +1,44 @@
+{
+  "format": "zhijing.dataset",
+  "version": 1,
+  "crs": "bd09",
+  "project": {
+    "code": "E2E",
+    "name": "端到端测试项目",
+    "kind": "scenic",
+    "address": "测试地址",
+    "languages": ["zh"],
+    "center": {
+      "lng": 112.53,
+      "lat": 27.9
+    }
+  },
+  "spaces": [
+    {
+      "key": "area",
+      "kind": "area",
+      "name": {
+        "zh": "测试园区"
+      },
+      "basemap": {
+        "file": "map.png",
+        "width": 320,
+        "height": 180
+      },
+      "georef": {
+        "topLeft": {
+          "lng": 112.5,
+          "lat": 27.95
+        },
+        "bottomRight": {
+          "lng": 112.6,
+          "lat": 27.9
+        }
+      }
+    }
+  ],
+  "poiTypes": [],
+  "pois": [],
+  "routes": [],
+  "devices": []
+}

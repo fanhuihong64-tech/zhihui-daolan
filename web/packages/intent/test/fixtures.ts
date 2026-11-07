@@ -1,5 +1,5 @@
 import { PERMISSIONS } from '@zhijing/contract'
-import type { EntityRecord, IntentContext } from '../src/index.js'
+import { deviceNumberAliases, type EntityRecord, type IntentContext } from '../src/index.js'
 
 /** 夹具：演示租户的真实项目「韶山市旅游区」（只有底图），其余用中性占位名 */
 export const ENTITIES: EntityRecord[] = [
@@ -11,6 +11,13 @@ export const ENTITIES: EntityRecord[] = [
   { type: 'poi', id: 'poi-south', name: '南门入口', projectId: 'p-demo' },
   { type: 'device', id: 'd-east', name: '东门导览屏', aliases: ['ZJ0001'], projectId: 'p-demo' },
   { type: 'device', id: 'd-hall', name: '大厅一体机', aliases: ['ZJ0002'], projectId: 'p-demo' },
+  {
+    type: 'device',
+    id: 'd-03',
+    name: '停车场 03',
+    aliases: deviceNumberAliases('停车场 03'),
+    projectId: 'p-demo',
+  },
   { type: 'member', id: 'm-zhang', name: '张三' },
   { type: 'member', id: 'm-li', name: '李四' },
   { type: 'role', id: 'tenant.editor', name: '内容编辑' },

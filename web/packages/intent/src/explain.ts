@@ -25,6 +25,8 @@ function slotText(def: ActionDef, slots: IntentSlots, name: string): string | un
       return slots.status ? (statusLabels[slots.status] ?? slots.status) : undefined
     case 'time':
       return slots.timeRange?.label
+    case 'count':
+      return slots.count ? String(slots.count) : undefined
     case 'value':
       return slots.value ? valueLabel(def.object, slots.value) : undefined
     default:
