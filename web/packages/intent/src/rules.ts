@@ -60,6 +60,8 @@ export interface Analysis {
   time?: TimeHit | undefined
   /** 数量短语（「5 个」「十台」）：只认带量词的，免得把「3 号设备」的编号当数量 */
   count?: { value: number; start: number; end: number } | undefined
+  /** 新对象的名称：「叫 / 名为 / 命名为」之后到句末的原文（引号可选） */
+  label?: { value: string; start: number; end: number } | undefined
   /** 被词典、实体、时间、语气词覆盖的字占比 */
   coverage: number
 }
@@ -128,6 +130,8 @@ export function analyze(input: string, ctx: IntentContext): Analysis {
     // 按字符下标标记（数字与量词都是 BMP 字符，下标与 chars 一致）
     for (let i = count.start; i < count.end; i += 1) covered[i] = true
   }
+  const label = parseLabel(chars)
+  if (label) for (let i = label.start; i < label.end; i += 1) covered[i] = true
 
   const candidates: Candidate[] = []
   for (const entry of lexEntries()) {
@@ -196,6 +200,7 @@ export function analyze(input: string, ctx: IntentContext): Analysis {
     tokens,
     time,
     count,
+    label,
     coverage: significant === 0 ? 0 : coveredCount / significant,
   }
 }
@@ -245,6 +250,23 @@ function sameReading(a: Reading, b: Reading) {
 const COUNT_RE = /(\d{1,3}|[零一二两三四五六七八九十百]{1,4})(个|台|块|套)/u
 
 /** 数量：「5 个」「十台」「二十个」；超出 1–200 的不认（交给接口校验会更难懂） */
+const LABEL_MARK =
+  /(?:叫做|叫作|名叫|名为|命名为|取名为|取名|叫)\s*[「“"『]?\s*([^」”"』]{1,60}?)\s*[」”"』]?\s*$/u
+
+/**
+ * 「新建点位叫 观景台」「名为“东门”」：取标记词之后到句末的原文作名称（去掉引号与首尾空白）。
+ * 按字符下标返回范围（与 analyze 的 covered 一致），名称本身不再参与词典与实体匹配。
+ */
+export function parseLabel(chars: readonly string[]): Analysis['label'] {
+  const text = chars.join('')
+  const m = LABEL_MARK.exec(text)
+  if (!m || m.index === undefined) return undefined
+  const value = (m[1] ?? '').trim()
+  if (!value) return undefined
+  const start = [...text.slice(0, m.index)].length
+  return { value, start, end: chars.length }
+}
+
 export function parseCount(text: string): Analysis['count'] {
   const m = COUNT_RE.exec(text)
   if (!m || m.index === undefined) return undefined
@@ -408,6 +430,13 @@ export function scoreActions(
     if (objectToken) used.add(objectToken)
     for (const t of tokens) if (t.locative || t.attached) used.add(t)
     const wanted = new Set([...(def.requires ?? []), ...(def.accepts ?? [])])
+    // 「把 A 移到 B 附近」：动词前有点位时，动词后的点位是参照点（near）；只说「移动 A」时 A 在动词后
+    const isPoi = (t: Token) =>
+      t.readings.some((r) => r.kind === 'entity' && r.entity.type === 'poi')
+    const splitAtVerb =
+      wanted.has('near') &&
+      verbToken !== undefined &&
+      entityTokens.some((t) => isPoi(t) && t.end <= (verbToken as Token).start)
     const fills: SlotFill[] = []
     const missing: string[] = []
     const variants: {
@@ -420,6 +449,8 @@ export function scoreActions(
         const type = slot as EntityType
         const options: { ref: EntityRef; score: number; token: Token }[] = []
         for (const t of entityTokens) {
+          // 「把 A 移到 B 附近」：动词之后的点位是参照点（near），不是被移动的点位
+          if (splitAtVerb && type === 'poi' && verbToken && t.start >= verbToken.end) continue
           for (const r of t.readings) {
             if (r.kind !== 'entity' || r.entity.type !== type) continue
             // 紧挨对象词时按那个类型理解：同一片段的其他类型读法降权
@@ -481,6 +512,28 @@ export function scoreActions(
           used.add(statusToken)
           fills.push({ score: statusToken.score, source: 'text' })
         }
+      } else if (slot === 'name') {
+        if (analysis.label) {
+          slots.name = analysis.label.value
+          fills.push({ score: 1, source: 'text' })
+        }
+      } else if (slot === 'near') {
+        const anchor =
+          splitAtVerb && verbToken
+            ? entityTokens
+                .filter((t) => t.start >= (verbToken as Token).end)
+                .flatMap((t) =>
+                  t.readings
+                    .filter((r) => r.kind === 'entity' && r.entity.type === 'poi')
+                    .map((r) => ({ t, r })),
+                )
+                .sort((a, b) => b.t.score - a.t.score)[0]
+            : undefined
+        if (anchor && anchor.r.kind === 'entity') {
+          slots.near = toRef(anchor.r.entity)
+          used.add(anchor.t)
+          fills.push({ ref: slots.near, score: anchor.t.score, source: 'text' })
+        }
       } else if (slot === 'count') {
         if (analysis.count) {
           slots.count = analysis.count.value
@@ -534,6 +587,7 @@ export function scoreActions(
       }
       if (analysis.time && !comboSlots.timeRange) unused += 1
       if (analysis.count && comboSlots.count === undefined) unused += 1
+      if (analysis.label && comboSlots.name === undefined) unused += 1
 
       const required = def.requires ?? []
       const slotFit =

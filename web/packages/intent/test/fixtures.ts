@@ -7,6 +7,9 @@ export const ENTITIES: EntityRecord[] = [
   { type: 'project', id: 'p-demo', name: '示例景区', aliases: ['DEMO'] },
   { type: 'space', id: 's-shaoshan', name: '韶山市旅游区', projectId: 'p-shaoshan' },
   { type: 'space', id: 's-demo', name: '示例景区一层', projectId: 'p-demo' },
+  // 韶山底图上印着的地名（M2 编辑器里真实创建的点位）
+  { type: 'poi', id: 'poi-memory', name: '韶山红色记忆城', projectId: 'p-shaoshan' },
+  { type: 'poi', id: 'poi-military', name: '韶山军博园', projectId: 'p-shaoshan' },
   { type: 'poi', id: 'poi-visitor', name: '游客中心', projectId: 'p-demo' },
   { type: 'poi', id: 'poi-south', name: '南门入口', projectId: 'p-demo' },
   { type: 'device', id: 'd-east', name: '东门导览屏', aliases: ['ZJ0001'], projectId: 'p-demo' },
