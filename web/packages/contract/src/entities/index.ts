@@ -21,11 +21,12 @@ import { notificationSchema } from './notification.js'
 import { poiSchema, poiTypeSchema } from './poi.js'
 import { projectDetailSchema, projectSchema } from './project.js'
 import { routeSchema } from './route.js'
-import { spaceSchema } from './space.js'
+import { basemapVersionSchema, spaceSchema } from './space.js'
 
 /** 对外导出 JSON Schema 的实体清单（codegen 读取）。 */
 export const entitySchemas = {
   AuditEvent: auditEventSchema,
+  BasemapVersion: basemapVersionSchema,
   Device: deviceSchema,
   DeviceCommand: deviceCommandSchema,
   DeviceCredential: deviceCredentialSchema,

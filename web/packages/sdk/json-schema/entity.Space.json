@@ -69,6 +69,17 @@
           ],
           "description": "底图；尚未上传时为 null"
         },
+        "tiles": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpaceTiles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前生效底图的瓦片；未切片（如数据集导入的旧底图）时为 null"
+        },
         "compass": {
           "anyOf": [
             {
@@ -175,6 +186,7 @@
         "floor",
         "sort",
         "basemap",
+        "tiles",
         "compass",
         "georef",
         "northBearing",
@@ -245,6 +257,63 @@
       "additionalProperties": false,
       "title": "底图"
     },
+    "SpaceTiles": {
+      "type": "object",
+      "properties": {
+        "versionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "seq": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "minZoom": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxZoom": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxLevel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "zoomOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tileSize": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "archive": {
+          "description": "PMTiles 单文件（终端离线包直接用）",
+          "$ref": "#/$defs/AssetRef"
+        }
+      },
+      "required": [
+        "versionId",
+        "seq",
+        "minZoom",
+        "maxZoom",
+        "maxLevel",
+        "zoomOffset",
+        "tileSize",
+        "archive"
+      ],
+      "additionalProperties": false,
+      "title": "底图瓦片"
+    },
     "AssetRef": {
       "type": "object",
       "properties": {
@@ -275,19 +344,71 @@
       "properties": {
         "method": {
           "type": "string",
-          "const": "corners",
-          "description": "配准方式：corners 两角线性配准"
+          "enum": ["corners", "similarity", "affine"],
+          "description": "配准方式"
         },
         "topLeft": {
-          "description": "底图左上角（像素 0,0）的经纬度",
-          "$ref": "#/$defs/GeoPoint"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeoPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "底图左上角（像素 0,0）的经纬度（推算）"
         },
         "bottomRight": {
-          "description": "底图右下角（像素 宽,高）的经纬度",
-          "$ref": "#/$defs/GeoPoint"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeoPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "底图右下角（像素 宽,高）的经纬度（推算）"
+        },
+        "controlPoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GeorefControlPoint"
+          },
+          "description": "控制点（corners 时为空）"
+        },
+        "transform": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeorefTransform"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "residualsMeters": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "每个控制点的残差（米）"
+        },
+        "rmsMeters": {
+          "type": "number",
+          "minimum": 0,
+          "description": "残差均方根（米）"
         }
       },
-      "required": ["method", "topLeft", "bottomRight"],
+      "required": [
+        "method",
+        "topLeft",
+        "bottomRight",
+        "controlPoints",
+        "transform",
+        "residualsMeters",
+        "rmsMeters"
+      ],
       "additionalProperties": false,
       "title": "底图地理配准"
     },
@@ -311,6 +432,20 @@
       "additionalProperties": false,
       "title": "WGS-84 经纬度"
     },
+    "GeorefControlPoint": {
+      "type": "object",
+      "properties": {
+        "pixel": {
+          "$ref": "#/$defs/PixelPoint"
+        },
+        "geo": {
+          "$ref": "#/$defs/GeoPoint"
+        }
+      },
+      "required": ["pixel", "geo"],
+      "additionalProperties": false,
+      "title": "配准控制点"
+    },
     "PixelPoint": {
       "type": "object",
       "properties": {
@@ -326,6 +461,44 @@
       "required": ["x", "y"],
       "additionalProperties": false,
       "title": "底图像素坐标"
+    },
+    "GeorefTransform": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "$ref": "#/$defs/GeoPoint"
+        },
+        "matrix": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 6,
+          "maxItems": 6,
+          "description": "E = a·x + b·y + c，N = d·x + e·y + f，依次为 [a, b, c, d, e, f]"
+        }
+      },
+      "required": ["origin", "matrix"],
+      "additionalProperties": false,
+      "title": "配准变换"
     }
   }
 }

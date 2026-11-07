@@ -125,6 +125,46 @@ export const errorCatalog = {
     action: '返回空间列表重新选择',
     data: z.object({ spaceId: z.string() }),
   },
+  SPACE_NOT_EMPTY: {
+    status: 409,
+    reason: '这个空间下还有子空间或点位',
+    action: '先移走或删除其中的子空间与点位，再删除这个空间',
+    data: z.object({ spaceId: z.string(), children: z.int(), pois: z.int() }),
+  },
+  SPACE_TREE_INVALID: {
+    status: 422,
+    reason: '空间层级不合法（不能放到自己或自己的下级里，也不能跨项目）',
+    action: '换一个上级空间',
+  },
+  BASEMAP_NOT_FOUND: {
+    status: 404,
+    reason: '底图版本不存在或已被删除',
+    action: '刷新底图版本列表后重新选择',
+    data: z.object({ basemapId: z.string() }),
+  },
+  BASEMAP_INVALID: {
+    status: 422,
+    reason: '无法识别这张底图',
+    action: '换成 JPEG、PNG、WebP 或 TIFF 格式的图片（不超过 5 亿像素）再上传',
+    data: z.object({ detail: z.string() }),
+  },
+  BASEMAP_NOT_READY: {
+    status: 409,
+    reason: '这一版底图还没切片完成',
+    action: '等切片完成后再切换到这一版',
+    data: z.object({ basemapId: z.string(), status: z.string() }),
+  },
+  TILE_NOT_FOUND: {
+    status: 404,
+    reason: '没有这块瓦片',
+    action: '地图会自动用上一级瓦片补位，无需处理',
+  },
+  GEOREF_INVALID: {
+    status: 422,
+    reason: '控制点无法求出配准',
+    action: '至少给两个不重合的点；三个及以上时不要放在一条直线上',
+    data: z.object({ detail: z.string() }),
+  },
   DEVICE_NOT_FOUND: {
     status: 404,
     reason: '设备不存在或已被删除',

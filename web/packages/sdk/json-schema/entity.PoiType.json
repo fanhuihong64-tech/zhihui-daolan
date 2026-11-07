@@ -38,6 +38,40 @@
           ],
           "description": "类型图标"
         },
+        "iconKey": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "ic_poi_scenic",
+                "ic_poi_exhibition",
+                "ic_poi_memorial",
+                "ic_poi_visitor_center",
+                "ic_poi_ticket",
+                "ic_poi_toilet",
+                "ic_poi_toilet_accessible",
+                "ic_poi_nursery",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_entrance",
+                "ic_poi_food",
+                "ic_poi_shop",
+                "ic_poi_medical",
+                "ic_poi_rest",
+                "ic_poi_viewpoint",
+                "ic_poi_photo",
+                "ic_poi_charging",
+                "ic_poi_water",
+                "ic_poi_info",
+                "ic_poi_accessible"
+              ],
+              "description": "图标集里的图标"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "sort": {
           "type": "integer",
           "minimum": -9007199254740991,
@@ -77,6 +111,7 @@
         "projectId",
         "name",
         "icon",
+        "iconKey",
         "sort",
         "poiCount",
         "createdAt",

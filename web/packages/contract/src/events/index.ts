@@ -156,7 +156,37 @@ export const deviceCommandUpdatedEvent = eventEnvelopeSchema(
   z.object({ commandId: idSchema, deviceId: idSchema, status: z.string() }),
 ).meta({ id: 'DeviceCommandUpdatedEvent', title: '指令状态已变化' })
 
+// ── space：空间树与底图（后台据此刷新空间树、底图版本列表；底图上传后由 worker 切片）──
+export const spaceChangedEvent = eventEnvelopeSchema(
+  'space.space.changed',
+  z.object({
+    spaceId: idSchema,
+    projectId: idSchema,
+    change: z.enum(['created', 'updated', 'moved', 'deleted', 'georef']),
+    actorUserId: actor,
+  }),
+).meta({ id: 'SpaceChangedEvent', title: '空间已变化' })
+
+export const basemapUploadedEvent = eventEnvelopeSchema(
+  'space.basemap.uploaded',
+  z.object({ basemapId: idSchema, spaceId: idSchema, projectId: idSchema, seq: z.int() }),
+).meta({ id: 'BasemapUploadedEvent', title: '底图已上传（待切片）' })
+
+export const basemapUpdatedEvent = eventEnvelopeSchema(
+  'space.basemap.updated',
+  z.object({
+    basemapId: idSchema,
+    spaceId: idSchema,
+    projectId: idSchema,
+    status: z.enum(['queued', 'processing', 'ready', 'failed']),
+    active: z.boolean(),
+  }),
+).meta({ id: 'BasemapUpdatedEvent', title: '底图版本状态变化' })
+
 export const eventSchemas = {
+  'space.space.changed': spaceChangedEvent,
+  'space.basemap.uploaded': basemapUploadedEvent,
+  'space.basemap.updated': basemapUpdatedEvent,
   'device.unit.activated': deviceActivatedEvent,
   'device.unit.online': deviceOnlineEvent,
   'device.unit.offline': deviceOfflineEvent,
@@ -179,6 +209,9 @@ export const eventSchemas = {
  * 实时推送时谁能收到这类事件：订阅者必须有对应的读权限点（事件载荷虽只有 ID，也不该让无权者知道"发生了什么"）。
  */
 export const eventReadPermission: Record<EventTypeKey, string> = {
+  'space.space.changed': 'space.space.read',
+  'space.basemap.uploaded': 'space.space.read',
+  'space.basemap.updated': 'space.space.read',
   'device.unit.activated': 'device.unit.read',
   'device.unit.online': 'device.unit.read',
   'device.unit.offline': 'device.unit.read',
