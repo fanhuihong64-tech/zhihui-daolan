@@ -38,7 +38,7 @@ const iconSizeClass: Record<ButtonSize, string> = {
  * 菜单、弹出面板会"开了又关"。缩放值同样来自 token，减弱动效时 tokens.css 把它置为 1。
  */
 const base =
-  'relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition duration-(--zj-duration-press) ease-standard active:scale-(--zj-scale-press) disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress'
+  'relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition duration-(--zj-duration-press) ease-standard active:scale-(--zj-scale-press) disabled:pointer-events-none disabled:not-aria-busy:opacity-50 aria-busy:cursor-progress'
 
 /** 按钮外观的类名：给需要长得像按钮的链接用（<Link className={buttonClass('primary')}>） */
 export function buttonClass(variant: ButtonVariant = 'secondary', size: ButtonSize = 'md'): string {

@@ -89,6 +89,9 @@ export function DataTable<T>({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => (cards ? CARD_HEIGHT : ROW_HEIGHT),
+    // 行高缓存按 key 存：key 带上形态，卡片 ↔ 表格切换时不会沿用另一形态量过的高度
+    //（首帧断点未定时可能先按卡片量过，残留会让表格行间出现大段空白）
+    getItemKey: (i) => `${cards ? 'card' : 'row'}-${i}`,
     overscan: 8,
     initialRect: { width: 1024, height: 400 },
   })
@@ -343,12 +346,12 @@ export function DataTable<T>({
                   key={c.key}
                   role="gridcell"
                   className={cx(
-                    'min-w-0 truncate px-2',
-                    c.align === 'end' && 'text-right',
+                    'flex min-w-0 items-center px-2',
+                    c.align === 'end' && 'justify-end',
                     c.mono && 'font-mono text-small',
                   )}
                 >
-                  {c.cell(row)}
+                  {cellContent(c.cell(row))}
                 </div>
               ))}
             </div>
@@ -386,5 +389,17 @@ function CardBody<T>({ row, columns }: { row: T; columns: readonly Column<T>[] }
         ))}
       </div>
     </div>
+  )
+}
+
+/**
+ * 单元格内容：文字包一层 span 以便省略号截断；元素（状态、徽标）直接作为 flex 子项垂直居中，
+ * 不再按基线对齐（行内块的基线和正文不一致，会比同行文字高出一截）。
+ */
+function cellContent(node: ReactNode): ReactNode {
+  return typeof node === 'string' || typeof node === 'number' ? (
+    <span className="min-w-0 truncate">{node}</span>
+  ) : (
+    node
   )
 }

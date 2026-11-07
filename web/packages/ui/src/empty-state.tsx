@@ -37,7 +37,7 @@ export function EmptyState({
       )}
       <div className="flex max-w-(--zj-layout-dialog) flex-col gap-1">
         <h3 className="text-body-large font-medium text-text-primary">{title}</h3>
-        {description && <p className="text-body text-text-secondary">{description}</p>}
+        {description && <p className="text-balance text-body text-text-secondary">{description}</p>}
       </div>
       {(action || secondaryAction) && (
         <div className="flex flex-wrap items-center gap-2">

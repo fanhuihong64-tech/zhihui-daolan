@@ -71,10 +71,7 @@ function entries(Parts: Parts, items: readonly MenuEntry[]): ReactNode {
             disabled={entry.disabled}
             onSelect={entry.onSelect}
             data-danger={entry.danger || undefined}
-            className={cx(
-              menuItem,
-              entry.danger && 'text-status-danger [&_svg]:text-status-danger',
-            )}
+            className={menuItem}
           >
             {entry.icon}
             <span className="truncate">{entry.label}</span>

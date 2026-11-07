@@ -22,7 +22,7 @@ export const menuPanel = `${floatingSurface} rounded-card p-1 min-w-(--zj-layout
 
 /** 菜单项：32 高，悬停/键盘高亮用悬停面，禁用降透明度 */
 export const menuItem =
-  'relative flex h-(--zj-control-sm) w-full cursor-default select-none items-center gap-2 rounded-control px-2 text-body text-text-primary outline-hidden transition-colors data-[highlighted]:bg-surface-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:shrink-0 [&_svg]:text-text-muted'
+  'relative flex h-(--zj-control-sm) w-full cursor-default select-none items-center gap-2 rounded-control px-2 text-body text-text-primary outline-hidden transition-colors data-[highlighted]:bg-surface-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:shrink-0 [&_svg]:text-text-muted data-[danger]:text-status-danger data-[danger]:[&_svg]:text-status-danger'
 
 /** 表单控件外观（Input、Textarea、Select 触发器、Combobox） */
 export const controlSurface =
