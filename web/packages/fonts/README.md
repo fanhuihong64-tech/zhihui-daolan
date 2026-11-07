@@ -17,7 +17,7 @@
 
 ## 子集字符集
 
-ASCII + GB2312 符号区的标点、序号（①⑴ⅰ）、全角字符与拼音字母 + **GB2312 一级汉字 3755 字** + 常用中文标点 + [`scripts/extra-chars.txt`](scripts/extra-chars.txt)（产品名、行业用字、常见地名人名用字），共 4205 字，清单见 `files/charset.txt`。
+ASCII + GB2312 符号区的标点、序号（①⑴ⅰ）、全角字符与拼音字母 + **GB2312 一级汉字 3755 字** + 常用中文标点 + [`scripts/extra-chars.txt`](scripts/extra-chars.txt)（产品名、行业用字、常见地名人名用字），共 4222 字，清单见 `files/charset.txt`。
 遇到缺字（会以系统字体显示，字形略有差异），把字加进 `extra-chars.txt` 后重新生成。
 
 ## 重新生成 / 获取全量字体

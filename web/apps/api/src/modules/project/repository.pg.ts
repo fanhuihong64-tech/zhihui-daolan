@@ -32,6 +32,10 @@ function toProject(row: ProjectRow): Project {
     code: row.code,
     timeZone: row.timeZone,
     status: row.status as Project['status'],
+    kind: row.kind as Project['kind'],
+    address: row.address,
+    center: row.center,
+    languages: row.languages as Project['languages'],
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
@@ -73,6 +77,18 @@ export class PgProjectRepository implements ProjectRepository {
         .limit(query.limit + 1),
     )
     return ok(buildCursorPage(rows.map(toProject), query.limit, (last) => ({ id: last.id })))
+  }
+
+  async get(tenantId: string, id: string) {
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select()
+        .from(projects)
+        .where(
+          and(eq(projects.tenantId, tenantId), eq(projects.id, id), isNull(projects.deletedAt)),
+        ),
+    )
+    return row ? toProject(row) : null
   }
 
   async create(input: CreateProjectInput) {

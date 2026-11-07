@@ -14,12 +14,15 @@ export function HomePage() {
         </p>
       </div>
       {DESIGN_ENABLED && (
-        <div>
-          <a href="/_design" className={buttonClass('primary')}>
+        <div className="flex flex-wrap gap-3">
+          <a href="/_preview" className={buttonClass('primary')}>
             <span className="inline-flex items-center gap-2">
-              查看设计系统
+              查看后台样张
               <ArrowRight size={16} strokeWidth={1.5} aria-hidden />
             </span>
+          </a>
+          <a href="/_design" className={buttonClass('secondary')}>
+            查看设计系统
           </a>
         </div>
       )}

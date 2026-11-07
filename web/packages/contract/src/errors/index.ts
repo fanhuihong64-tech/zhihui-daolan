@@ -61,6 +61,24 @@ export const errorCatalog = {
     action: '返回项目列表重新选择',
     data: z.object({ projectId: z.string() }),
   },
+  SPACE_NOT_FOUND: {
+    status: 404,
+    reason: '空间不存在或已被删除',
+    action: '返回空间列表重新选择',
+    data: z.object({ spaceId: z.string() }),
+  },
+  DEVICE_NOT_FOUND: {
+    status: 404,
+    reason: '设备不存在或已被删除',
+    action: '返回设备列表重新选择',
+    data: z.object({ deviceId: z.string() }),
+  },
+  ASSET_NOT_FOUND: {
+    status: 404,
+    reason: '文件不存在或已被删除',
+    action: '刷新页面；如果仍然缺失，重新上传该文件',
+    data: z.object({ assetId: z.string() }),
+  },
   VERSION_CONFLICT: {
     status: 409,
     reason: '内容已被他人修改',

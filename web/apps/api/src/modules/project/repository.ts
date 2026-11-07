@@ -35,6 +35,8 @@ export interface CreateProjectInput {
  */
 export interface ProjectRepository {
   list(query: ListProjectsQuery): Promise<Result<CursorPage<Project>, 'INVALID_CURSOR'>>
+  /** 按 ID 取一个项目；不存在或不属于该租户时返回 null */
+  get(tenantId: string, id: string): Promise<Project | null>
   create(input: CreateProjectInput): Promise<Result<Project, 'PROJECT_CODE_TAKEN'>>
 }
 
@@ -77,6 +79,10 @@ export class InMemoryProjectRepository implements ProjectRepository {
     )
   }
 
+  async get(tenantId: string, id: string) {
+    return this.#rows.find((row) => row.tenantId === tenantId && row.id === id) ?? null
+  }
+
   async create(input: CreateProjectInput) {
     if (this.#rows.some((row) => row.tenantId === input.tenantId && row.code === input.code)) {
       return err('PROJECT_CODE_TAKEN' as const)
@@ -89,6 +95,10 @@ export class InMemoryProjectRepository implements ProjectRepository {
       code: input.code,
       timeZone: input.timeZone ?? 'Asia/Shanghai',
       status: input.status ?? 'draft',
+      kind: 'other',
+      address: null,
+      center: null,
+      languages: ['zh'],
       createdAt: now,
       updatedAt: now,
       version: 0,

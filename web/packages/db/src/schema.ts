@@ -11,7 +11,11 @@
 
 import { sql } from 'drizzle-orm'
 import {
+  type AnyPgColumn,
+  bigint,
   check,
+  customType,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -23,6 +27,33 @@ import {
 } from 'drizzle-orm/pg-core'
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
+
+/** WGS-84 经纬度点（与契约 GeoPoint 同形） */
+export interface LngLatValue {
+  lng: number
+  lat: number
+}
+
+/** 读 PostGIS 返回的 EWKB 十六进制点（小端或大端，带或不带 SRID） */
+export function parseEwkbPoint(hex: string): LngLatValue {
+  const bytes = Buffer.from(hex, 'hex')
+  const little = bytes[0] === 1
+  const type = little ? bytes.readUInt32LE(1) : bytes.readUInt32BE(1)
+  if ((type & 0xffff) !== 1) throw new Error('不是点（Point）几何')
+  const offset = type & 0x2000_0000 ? 9 : 5
+  const read = (at: number) => (little ? bytes.readDoubleLE(at) : bytes.readDoubleBE(at))
+  return { lng: read(offset), lat: read(offset + 8) }
+}
+
+/**
+ * PostGIS 点（EPSG:4326，WGS-84）。写入用 EWKT（`SRID=4326;POINT(lng lat)`），读出解析 EWKB。
+ * 不用 drizzle 自带的 geometry()：它的列类型不带 SRID，写入的 WKT 也不带 SRID。
+ */
+export const geoPoint = customType<{ data: LngLatValue; driverData: string }>({
+  dataType: () => 'geometry(Point,4326)',
+  toDriver: ({ lng, lat }) => `SRID=4326;POINT(${lng} ${lat})`,
+  fromDriver: (value) => parseEwkbPoint(value),
+})
 
 /** 所有可编辑实体共有的列。 */
 function entityColumns() {
@@ -62,6 +93,10 @@ export const projects = pgTable(
     code: text('code').notNull(),
     timeZone: text('time_zone').notNull().default('Asia/Shanghai'),
     status: text('status').notNull().default('draft'),
+    kind: text('kind').notNull().default('other'),
+    address: text('address'),
+    center: geoPoint('center'),
+    languages: text('languages').array().notNull().default(sql`'{zh}'::text[]`),
   },
   (t) => [
     // 同一租户内项目短码唯一（软删除的不占用）
@@ -72,6 +107,201 @@ export const projects = pgTable(
     index('projects_tenant_id_idx').on(t.tenantId, t.id.desc()).where(sql`${t.deletedAt} is null`),
     check('projects_status_check', sql`${t.status} in ('draft', 'active', 'archived')`),
     check('projects_name_check', sql`char_length(${t.name}) between 1 and 100`),
+    check(
+      'projects_kind_check',
+      sql`${t.kind} in ('scenic', 'park', 'hospital', 'government', 'transport', 'commercial', 'school', 'museum', 'other')`,
+    ),
+    check('projects_languages_check', sql`cardinality(${t.languages}) >= 1`),
+  ],
+)
+
+/** 项目内对象共有的列：租户、项目、数据集导入键（同一项目内唯一，重复导入据此更新）。 */
+function projectScopedColumns() {
+  return {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    importKey: text('import_key'),
+  }
+}
+
+/**
+ * 资源文件（底图、图标……）：本体在对象存储，这里只记元数据。
+ * 按内容寻址：同一租户内同一 SHA-256 只存一份（storage_key = t/<租户>/sha256/<前两位>/<哈希>）。
+ */
+export const assets = pgTable(
+  'assets',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    sha256: text('sha256').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+    originalName: text('original_name'),
+  },
+  (t) => [
+    uniqueIndex('assets_tenant_sha256_key').on(t.tenantId, t.sha256),
+    check('assets_sha256_check', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+    check('assets_byte_size_check', sql`${t.byteSize} >= 0`),
+  ],
+)
+
+/** 空间（区域 / 楼栋 / 楼层）：一张底图 + 地理配准。 */
+export const spaces = pgTable(
+  'spaces',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    parentId: uuid('parent_id').references((): AnyPgColumn => spaces.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull().default('area'),
+    name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
+    floor: integer('floor').notNull().default(0),
+    sort: integer('sort').notNull().default(0),
+    basemapAssetId: uuid('basemap_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    basemapWidth: integer('basemap_width'),
+    basemapHeight: integer('basemap_height'),
+    compassAssetId: uuid('compass_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    georefTopLeft: geoPoint('georef_top_left'),
+    georefBottomRight: geoPoint('georef_bottom_right'),
+    northBearing: doublePrecision('north_bearing').notNull().default(0),
+    entranceGeo: geoPoint('entrance_geo'),
+    entranceX: doublePrecision('entrance_x'),
+    entranceY: doublePrecision('entrance_y'),
+  },
+  (t) => [
+    uniqueIndex('spaces_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('spaces_project_idx')
+      .on(t.tenantId, t.projectId, t.sort)
+      .where(sql`${t.deletedAt} is null`),
+    check('spaces_kind_check', sql`${t.kind} in ('area', 'building', 'floor')`),
+    check('spaces_north_bearing_check', sql`${t.northBearing} >= 0 and ${t.northBearing} < 360`),
+    check(
+      'spaces_basemap_size_check',
+      sql`(${t.basemapAssetId} is null) or (${t.basemapWidth} > 0 and ${t.basemapHeight} > 0)`,
+    ),
+    check(
+      'spaces_georef_pair_check',
+      sql`(${t.georefTopLeft} is null) = (${t.georefBottomRight} is null)`,
+    ),
+  ],
+)
+
+/** 点位类型（图例）。 */
+export const poiTypes = pgTable(
+  'poi_types',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
+    iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    sort: integer('sort').notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex('poi_types_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('poi_types_project_idx').on(t.tenantId, t.projectId, t.sort),
+  ],
+)
+
+/** 点位（POI）：底图像素坐标必有；WGS-84 位置可实测或按配准推算（geo_source）。 */
+export const pois = pgTable(
+  'pois',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    typeId: uuid('type_id').references(() => poiTypes.id, { onDelete: 'set null' }),
+    name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
+    intro: jsonb('intro').$type<{ zh: string; en?: string }>(),
+    x: doublePrecision('x').notNull(),
+    y: doublePrecision('y').notNull(),
+    floor: integer('floor').notNull().default(0),
+    location: geoPoint('location'),
+    geoSource: text('geo_source'),
+    iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('pois_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('pois_project_idx').on(t.tenantId, t.projectId, t.id).where(sql`${t.deletedAt} is null`),
+    index('pois_space_idx').on(t.spaceId),
+    index('pois_location_gist').using('gist', t.location),
+    check(
+      'pois_geo_source_check',
+      sql`${t.geoSource} is null or ${t.geoSource} in ('surveyed', 'georef')`,
+    ),
+    check('pois_geo_pair_check', sql`(${t.location} is null) = (${t.geoSource} is null)`),
+  ],
+)
+
+/** 路线：底图上的像素折线（道路 / 游线）。points = [[x, y], …] */
+export const routes = pgTable(
+  'routes',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull().default('road'),
+    name: jsonb('name').$type<{ zh: string; en?: string }>(),
+    points: jsonb('points').$type<Array<[number, number]>>().notNull(),
+    lengthPx: doublePrecision('length_px').notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex('routes_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('routes_space_idx').on(t.tenantId, t.spaceId, t.id).where(sql`${t.deletedAt} is null`),
+    check('routes_kind_check', sql`${t.kind} in ('road', 'tour')`),
+    check(
+      'routes_points_check',
+      sql`jsonb_typeof(${t.points}) = 'array' and jsonb_array_length(${t.points}) >= 2`,
+    ),
+  ],
+)
+
+/** 设备：现场终端。在线状态不落库，按 last_seen_at 实时计算。 */
+export const devices = pgTable(
+  'devices',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id').references(() => spaces.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    model: text('model'),
+    serialNumber: text('serial_number'),
+    assetTag: text('asset_tag'),
+    x: doublePrecision('x'),
+    y: doublePrecision('y'),
+    floor: integer('floor').notNull().default(0),
+    location: geoPoint('location'),
+    lastSeenAt: timestamptz('last_seen_at'),
+    softwareVersion: text('software_version'),
+    contentVersion: text('content_version'),
+    ipAddress: text('ip_address'),
+    os: text('os'),
+  },
+  (t) => [
+    uniqueIndex('devices_project_import_key')
+      .on(t.tenantId, t.projectId, t.importKey)
+      .where(sql`${t.importKey} is not null`),
+    index('devices_tenant_idx').on(t.tenantId, t.id).where(sql`${t.deletedAt} is null`),
+    index('devices_project_idx').on(t.tenantId, t.projectId),
+    check('devices_name_check', sql`char_length(${t.name}) between 1 and 100`),
+    check('devices_position_pair_check', sql`(${t.x} is null) = (${t.y} is null)`),
   ],
 )
 
@@ -130,6 +360,12 @@ export const idempotencyKeys = pgTable(
 )
 
 export type TenantRow = typeof tenants.$inferSelect
+export type AssetRow = typeof assets.$inferSelect
+export type SpaceRow = typeof spaces.$inferSelect
+export type PoiTypeRow = typeof poiTypes.$inferSelect
+export type PoiRow = typeof pois.$inferSelect
+export type RouteRow = typeof routes.$inferSelect
+export type DeviceRow = typeof devices.$inferSelect
 export type ProjectRow = typeof projects.$inferSelect
 export type NewProjectRow = typeof projects.$inferInsert
 export type OutboxRow = typeof outbox.$inferSelect

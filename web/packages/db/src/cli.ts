@@ -1,10 +1,10 @@
 /**
  * 数据库命令行（node 直接运行 TS）：
- *   node src/cli.ts setup              确保角色 + 迁移到最新 + 种子数据
+ *   node src/cli.ts setup              确保角色 + 迁移到最新 + 演示租户
  *   node src/cli.ts up [--to <tag>]    迁移到最新（或到某条为止）
  *   node src/cli.ts down [--steps N | --to <tag> | --all]   回退（默认一条）
  *   node src/cli.ts status             各迁移执行状态
- *   node src/cli.ts seed               写入演示数据（幂等）
+ *   node src/cli.ts seed               确保演示租户存在（幂等；真实项目用 tools/dataset-import 导入）
  *   node src/cli.ts check-rollback     临时库上验证"升级 → 回退 → 再升级"
  * 连接串见 src/env.ts（DATABASE_ADMIN_URL / DATABASE_URL / DATABASE_RELAY_URL）。
  */
@@ -13,7 +13,7 @@ import { loadDatabaseEnv } from './env.ts'
 import { loadMigrations, Migrator } from './migrator.ts'
 import { ensureRoles } from './roles.ts'
 import { checkRollback } from './rollback-check.ts'
-import { seedDemoData } from './seed.ts'
+import { ensureDemoTenant } from './seed.ts'
 import { setupDatabase, withAdminClient } from './setup.ts'
 
 const { positionals, values } = parseArgs({
@@ -34,9 +34,11 @@ const steps = values.steps === undefined ? undefined : Number.parseInt(values.st
 async function main() {
   switch (command) {
     case 'setup': {
-      const { applied } = await setupDatabase(env, { seed: !values['no-seed'], log })
+      const { applied } = await setupDatabase(env, { demoTenant: !values['no-seed'], log })
       console.log(applied.length ? `已执行 ${applied.length} 条迁移` : '迁移已是最新')
-      if (!values['no-seed']) console.log('种子数据已写入（演示租户 + 示例项目）')
+      if (!values['no-seed']) {
+        console.log('演示租户已就绪；真实项目用 pnpm dataset:import <数据集目录> 导入')
+      }
       return
     }
     case 'up':
@@ -74,8 +76,8 @@ async function main() {
       return
     case 'seed':
       await withAdminClient(env.adminUrl, async (client) => {
-        const { projects } = await seedDemoData(client)
-        console.log(`种子数据已写入：演示租户 + ${projects} 个示例项目`)
+        await ensureDemoTenant(client)
+        console.log('演示租户已就绪（不写占位数据；真实项目用 pnpm dataset:import 导入）')
       })
       return
     case 'check-rollback': {

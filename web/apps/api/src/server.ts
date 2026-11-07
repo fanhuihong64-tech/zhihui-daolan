@@ -2,15 +2,23 @@ import { pino } from 'pino'
 import { buildApp } from './app.js'
 import { loadConfig } from './config.js'
 import { createInfrastructure } from './infra/infrastructure.js'
+import { PgAssetRepository } from './modules/content/repository.pg.js'
+import { PgDeviceRepository } from './modules/device/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
+import { PgSpaceRepository } from './modules/space/repository.pg.js'
 
 const config = loadConfig()
 const logger = pino({ level: config.logLevel })
 const infra = createInfrastructure(config, logger)
 
+const assets = new PgAssetRepository(infra.db)
 const app = await buildApp({
   loggerInstance: logger,
   projects: new PgProjectRepository(infra.db),
+  spaces: new PgSpaceRepository(infra.db, assets),
+  devices: new PgDeviceRepository(infra.db),
+  assets,
+  storage: infra.storage,
   idempotency: infra.idempotency,
   readinessChecks: infra.readinessChecks,
 })

@@ -1,11 +1,31 @@
 import type pg from 'pg'
 
-/** 演示租户（固定 ID，便于本地调试与前端联调）。 */
+/**
+ * 演示租户（固定 ID，便于本地调试与前端联调）。真实项目用数据集导入工具导入到这个租户
+ * （web/tools/dataset-import），开发期 API 的占位身份也属于它。
+ */
 export const DEMO_TENANT = {
   id: '019a5d00-0000-7000-8000-000000000001',
-  name: '演示客户（常德）',
+  name: '演示租户',
   slug: 'demo',
 } as const
+
+/** 确保演示租户存在（幂等；名称以 DEMO_TENANT 为准）。只建租户，不写任何业务数据。 */
+export async function ensureDemoTenant(client: pg.ClientBase): Promise<void> {
+  await client.query('BEGIN')
+  try {
+    await client.query(`select set_config('app.tenant_id', $1, true)`, [DEMO_TENANT.id])
+    await client.query(
+      `insert into tenants (id, name, slug) values ($1, $2, $3)
+       on conflict (id) do update set name = excluded.name where tenants.name <> excluded.name`,
+      [DEMO_TENANT.id, DEMO_TENANT.name, DEMO_TENANT.slug],
+    )
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  }
+}
 
 const NAMES = ['常德市博物馆', '柳叶湖旅游度假区', '湘雅常德医院', '常德高铁站', '桃花源景区']
 const SEED_START = Date.UTC(2026, 0, 1)
@@ -25,7 +45,7 @@ export interface DemoProject {
   createdAt: string
 }
 
-/** 演示项目：按创建时间递增，每个间隔一小时；每第 7 个为草稿。 */
+/** 测试夹具项目：按创建时间递增，每个间隔一小时；每第 7 个为草稿。只给自动化测试用，不进开发库。 */
 export function demoProjects(count = 25): DemoProject[] {
   return Array.from({ length: count }, (_, index) => {
     const createdAt = SEED_START + index * 3_600_000
@@ -40,7 +60,8 @@ export function demoProjects(count = 25): DemoProject[] {
 }
 
 /**
- * 写入演示数据（幂等）。在事务内设置 app.tenant_id，因此即使用的不是超级用户（表属主也受 FORCE RLS 约束）也能写入。
+ * 写入测试夹具（幂等）：演示租户 + count 个占位项目，供分页、RLS 等自动化测试使用。
+ * 开发库不再写入这些占位项目（db:setup 只建演示租户），真实数据走数据集导入。在事务内设置 app.tenant_id，因此即使用的不是超级用户（表属主也受 FORCE RLS 约束）也能写入。
  * 只写数据，不发事件：种子数据不进 outbox。
  */
 export async function seedDemoData(

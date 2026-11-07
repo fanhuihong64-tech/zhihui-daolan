@@ -28,5 +28,22 @@ describe('codegen', () => {
     const names = generateJsonSchemas().map((s) => s.name)
     expect(names).toContain('entity.Project')
     expect(names).toContain('event.project.project.created')
+    expect(names).toContain('entity.Space')
+    expect(names).toContain('entity.Poi')
+  })
+
+  it('数据集格式导出为作者视角（带默认值的字段可省略）', () => {
+    const dataset = generateJsonSchemas().find((s) => s.name === 'dataset.Dataset')
+    expect(dataset).toBeDefined()
+    // 带 meta id 的根 schema 以 $ref 指向 $defs 里的同名定义，取 required 时先解开这一层
+    const schema = dataset?.schema as
+      | { required?: string[]; $ref?: string; $defs?: Record<string, { required?: string[] }> }
+      | undefined
+    const root = schema?.$ref ? schema.$defs?.[schema.$ref.replace('#/$defs/', '')] : schema
+    const required = root?.required ?? []
+    expect(required).toEqual(
+      expect.arrayContaining(['format', 'version', 'crs', 'project', 'spaces']),
+    )
+    expect(required).not.toContain('pois')
   })
 })

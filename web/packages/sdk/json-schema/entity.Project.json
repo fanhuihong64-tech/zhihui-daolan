@@ -42,6 +42,54 @@
           "enum": ["draft", "active", "archived"],
           "description": "项目状态"
         },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "scenic",
+            "park",
+            "hospital",
+            "government",
+            "transport",
+            "commercial",
+            "school",
+            "museum",
+            "other"
+          ],
+          "description": "场所类型：scenic 文旅景区、park 园区、hospital 医院、government 政务大厅、transport 交通枢纽、commercial 商业体、school 学校、museum 展馆、other 其他"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "场所地址"
+        },
+        "center": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeoPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "场所中心点（WGS-84）"
+        },
+        "languages": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["zh", "en"],
+            "description": "语种"
+          },
+          "description": "支持的语种，第一个为默认语种"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -70,12 +118,36 @@
         "code",
         "timeZone",
         "status",
+        "kind",
+        "address",
+        "center",
+        "languages",
         "createdAt",
         "updatedAt",
         "version"
       ],
       "additionalProperties": false,
       "title": "项目"
+    },
+    "GeoPoint": {
+      "type": "object",
+      "properties": {
+        "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "description": "经度（WGS-84）"
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90,
+          "description": "纬度（WGS-84）"
+        }
+      },
+      "required": ["lng", "lat"],
+      "additionalProperties": false,
+      "title": "WGS-84 经纬度"
     }
   }
 }

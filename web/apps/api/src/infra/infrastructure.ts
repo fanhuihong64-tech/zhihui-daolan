@@ -14,6 +14,7 @@ import {
   purgePublishedOutbox,
   QUEUES,
 } from '@zhijing/db'
+import { createObjectStorage, type ObjectStorage } from '@zhijing/storage'
 import type { FastifyBaseLogger } from 'fastify'
 import { createClient } from 'redis'
 import type { ApiConfig } from '../config.js'
@@ -40,6 +41,8 @@ export interface Infrastructure {
   db: Database
   idempotency: PgIdempotencyStore
   redis: RedisClient
+  /** 对象存储（STORAGE_DRIVER=fs | s3） */
+  storage: ObjectStorage
   events: DomainEventBus
   readinessChecks: ReadinessCheck[]
   /** 启动后台工作：Outbox 投递器、pg-boss（领域事件消费、定时维护） */
@@ -82,6 +85,9 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
     .connect()
     .catch((error: unknown) => logger.warn({ err: error }, 'Redis 首次连接失败，后台重试'))
 
+  const storage = createObjectStorage(config.storageEnv)
+  logger.info({ driver: storage.driver }, '对象存储已就绪')
+
   const events = new DomainEventBus()
   const boss = createBoss({
     url: config.database.relayUrl,
@@ -100,6 +106,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
     db,
     idempotency: new PgIdempotencyStore(db),
     redis,
+    storage,
     events,
     readinessChecks: [
       { name: 'postgres', check: () => pingDatabase(appPool) },

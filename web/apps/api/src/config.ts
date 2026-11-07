@@ -11,6 +11,8 @@ export interface ApiConfig {
   /** 数据库连接（应用 / 投递 / 管理三个账号）。开发环境有默认值；生产必须显式配置。 */
   database: DatabaseEnv
   redisUrl: string
+  /** 对象存储相关环境变量（STORAGE_DRIVER、STORAGE_DIR、S3_*），交给 @zhijing/storage 解析 */
+  storageEnv: NodeJS.ProcessEnv
   /** 是否在本进程运行 Outbox 投递器与 pg-boss 消费者（多实例时可只让部分实例跑） */
   runWorkers: boolean
 }
@@ -32,6 +34,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     version: env.APP_VERSION ?? '0.1.0',
     database: loadDatabaseEnv(env),
     redisUrl: env.REDIS_URL || 'redis://localhost:6379',
+    storageEnv: Object.fromEntries(
+      Object.entries(env).filter(([key]) => key.startsWith('STORAGE_') || key.startsWith('S3_')),
+    ),
     runWorkers: env.RUN_WORKERS !== 'false',
   }
 }
