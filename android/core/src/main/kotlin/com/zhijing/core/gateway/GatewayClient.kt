@@ -1,0 +1,389 @@
+package com.zhijing.core.gateway
+
+import com.zhijing.core.activation.DeviceApiException
+import com.zhijing.core.activation.DeviceErrorText
+import com.zhijing.core.generated.protocol.DeviceAuthRefresh
+import com.zhijing.core.generated.protocol.DeviceCommandAck
+import com.zhijing.core.generated.protocol.DeviceCommandPayload
+import com.zhijing.core.generated.protocol.DeviceCommandPhase
+import com.zhijing.core.generated.protocol.DeviceEnvelope
+import com.zhijing.core.generated.protocol.DeviceErrorInfo
+import com.zhijing.core.generated.protocol.DeviceErrorPayload
+import com.zhijing.core.generated.protocol.DeviceEventPayload
+import com.zhijing.core.generated.protocol.DeviceHeartbeatPayload
+import com.zhijing.core.generated.protocol.DeviceHello
+import com.zhijing.core.generated.protocol.DeviceMessageType
+import com.zhijing.core.protocol.DeviceProtocol
+import com.zhijing.core.protocol.ServerClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/** 长连接状态（给界面与心跳用）。 */
+sealed interface GatewayState {
+    data object Idle : GatewayState
+    data object Connecting : GatewayState
+    data class Online(val sessionId: String, val sinceMs: Long) : GatewayState
+    data class Reconnecting(val attempt: Int, val retryAtMs: Long, val reason: String) : GatewayState
+
+    /** 4409：同一设备身份在另一台终端上连上了，不抢回 */
+    data class Replaced(val reason: String) : GatewayState
+
+    /** 4403 / 已退役：凭据已清，回设备码页 */
+    data class Revoked(val reason: String) : GatewayState
+}
+
+/** 指令执行结果。[afterAck] 在最终回执发出后执行（重启要先回执再重启）。 */
+class CommandOutcome(
+    val phase: DeviceCommandPhase,
+    val result: JsonObject? = null,
+    val error: DeviceErrorInfo? = null,
+    val afterAck: (suspend () -> Unit)? = null,
+) {
+    companion object {
+        fun ok(result: JsonObject? = null, afterAck: (suspend () -> Unit)? = null) =
+            CommandOutcome(DeviceCommandPhase.SUCCEEDED, result, null, afterAck)
+
+        fun rejected(code: String, message: String) = CommandOutcome(DeviceCommandPhase.REJECTED, null, DeviceErrorInfo(code, message))
+        fun failed(code: String, message: String) = CommandOutcome(DeviceCommandPhase.FAILED, null, DeviceErrorInfo(code, message))
+    }
+}
+
+interface CommandExecutor {
+    suspend fun execute(command: DeviceCommandPayload): CommandOutcome
+}
+
+interface Telemetry {
+    suspend fun heartbeat(seq: Long, clockSkewMs: Long?): DeviceHeartbeatPayload
+}
+
+/**
+ * 设备网关长连接（docs/M1-实施计划.md §3.4–§3.8）：
+ * - OkHttp WebSocket，`Authorization: Bearer <令牌>`；收到 hello 才算在线，按 hello 的周期发心跳，用 serverTime 对时；
+ * - 令牌到期前 5 分钟换新令牌并发 `auth.refresh`；
+ * - 断开按关闭码处理（[CloseCodePolicy]），重连指数退避 + 抖动，网络恢复时 [networkAvailable] 立即重连；
+ * - 指令按 commandId 去重（[CommandLedger]，最近 500 条，落盘），过期指令回 rejected；
+ * - 离线时回执与事件进本地队列（上限 [MAX_PENDING]），重连后先发回执再发事件；心跳不排队。
+ * 令牌不进日志。
+ */
+class GatewayClient(
+    http: OkHttpClient,
+    private val tokens: TokenProvider,
+    private val gatewayUrl: (GrantedToken) -> String,
+    private val telemetry: Telemetry,
+    private val executor: CommandExecutor,
+    private val ledger: CommandLedger,
+    private val clock: ServerClock,
+    private val onRevoked: suspend (reason: String) -> Unit,
+    private val log: (String) -> Unit = {},
+    random: Random = Random.Default,
+) {
+    private val client = http.newBuilder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+    private val backoff = Backoff(random = random)
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val _state = MutableStateFlow<GatewayState>(GatewayState.Idle)
+    val state: StateFlow<GatewayState> = _state.asStateFlow()
+
+    @Volatile
+    private var live: WebSocket? = null
+
+    @Volatile
+    private var grant: GrantedToken? = null
+    private val pendingAcks = ArrayDeque<String>()
+    private val pendingEvents = ArrayDeque<String>()
+    private var heartbeatSeq = 0L
+
+    /** 网络恢复 / 变化：结束退避等待，立即重连 */
+    fun networkAvailable() {
+        wake.trySend(Unit)
+    }
+
+    /** 上报一条终端事件（离线时排队） */
+    fun report(event: DeviceEventPayload) {
+        send(DeviceMessageType.EVENT, DeviceProtocol.payload(event))
+    }
+
+    /** 一直运行到凭据被吊销（返回）或被顶替（返回）或协程取消。 */
+    suspend fun run() {
+        var refresh = false
+        while (true) {
+            val token = try {
+                tokens.token(forceNew = refresh)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is DeviceApiException && e.code == "DEVICE_RETIRED") {
+                    revoke(DeviceErrorText.of(e))
+                    return
+                }
+                waitBackoff(0, "换令牌失败：${DeviceErrorText.of(e)}")
+                continue
+            }
+            grant = token
+            refresh = false
+            val end = connectOnce(token)
+            if (end.wasOnline) backoff.reset()
+            log("连接结束 code=${end.code}")
+            when (val action = CloseCodePolicy.decide(end.code)) {
+                is CloseAction.ClearCredentials -> {
+                    revoke(action.reason)
+                    return
+                }
+                is CloseAction.StandDown -> {
+                    _state.value = GatewayState.Replaced(action.reason)
+                    return
+                }
+                is CloseAction.Reconnect -> {
+                    refresh = action.refreshToken
+                    waitBackoff(action.minDelayMs, action.reason)
+                }
+            }
+        }
+    }
+
+    private suspend fun revoke(reason: String) {
+        tokens.clear()
+        _state.value = GatewayState.Revoked(reason)
+        onRevoked(reason)
+    }
+
+    private suspend fun waitBackoff(minDelayMs: Long, reason: String) {
+        val wait = maxOf(minDelayMs, backoff.next())
+        _state.value = GatewayState.Reconnecting(backoff.attempt, clock.localNow() + wait, reason)
+        if (minDelayMs > 0) delay(minDelayMs)
+        val rest = wait - minDelayMs
+        if (rest > 0) {
+            val woken = withTimeoutOrNull(rest) { wake.receive() } != null
+            if (woken) backoff.reset()
+        }
+    }
+
+    private sealed interface WsEvent {
+        data class Text(val text: String) : WsEvent
+        data class Closed(val code: Int, val reason: String) : WsEvent
+        data class Failure(val httpStatus: Int?, val message: String) : WsEvent
+    }
+
+    private class SessionEnd(val code: Int, val wasOnline: Boolean)
+
+    private suspend fun connectOnce(token: GrantedToken): SessionEnd = coroutineScope {
+        _state.value = GatewayState.Connecting
+        val events = Channel<WsEvent>(Channel.UNLIMITED)
+        val url = gatewayUrl(token)
+        val request = Request.Builder().url(url).header("Authorization", "Bearer ${token.token}").build()
+        val socket = client.newWebSocket(
+            request,
+            object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    events.trySend(WsEvent.Text(text))
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
+                    events.trySend(WsEvent.Closed(code, reason))
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    events.trySend(WsEvent.Closed(code, reason))
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    events.trySend(WsEvent.Failure(response?.code, t.javaClass.simpleName))
+                }
+            },
+        )
+        val session = Job(coroutineContext[Job])
+        val sessionScope = CoroutineScope(coroutineContext + session)
+        var wasOnline = false
+        try {
+            for (event in events) {
+                when (event) {
+                    is WsEvent.Text -> if (onText(event.text, socket, sessionScope)) wasOnline = true
+                    is WsEvent.Closed -> return@coroutineScope SessionEnd(event.code, wasOnline)
+                    is WsEvent.Failure -> {
+                        // 握手被拒：401 令牌问题（换令牌重连），其余当网络中断
+                        val code = if (event.httpStatus == 401) CloseCodePolicy.TOKEN_INVALID else CloseCodePolicy.NETWORK_LOST
+                        log("连接失败 http=${event.httpStatus} ${event.message}")
+                        return@coroutineScope SessionEnd(code, wasOnline)
+                    }
+                }
+            }
+            SessionEnd(CloseCodePolicy.NETWORK_LOST, wasOnline)
+        } finally {
+            live = null
+            session.cancel()
+            socket.cancel()
+        }
+    }
+
+    /** 返回 true 表示这条消息让连接进入在线（hello）。 */
+    private fun onText(text: String, socket: WebSocket, scope: CoroutineScope): Boolean {
+        val env = runCatching { DeviceProtocol.json.decodeFromString(DeviceEnvelope.serializer(), text) }.getOrElse {
+            log("忽略无法解析的消息")
+            return false
+        }
+        when (env.type) {
+            DeviceMessageType.HELLO -> {
+                val hello = runCatching { DeviceProtocol.json.decodeFromJsonElement(DeviceHello.serializer(), env.payload) }
+                    .getOrElse { return false }
+                runCatching { clock.observe(DeviceProtocol.parseIso(hello.serverTime)) }
+                live = socket
+                _state.value = GatewayState.Online(hello.sessionId, clock.localNow())
+                flushPending(socket)
+                scope.launch { heartbeatLoop(hello.heartbeatSeconds.coerceIn(5, 300)) }
+                scope.launch { refreshLoop() }
+                return true
+            }
+            DeviceMessageType.COMMAND -> {
+                val cmd = runCatching { DeviceProtocol.json.decodeFromJsonElement(DeviceCommandPayload.serializer(), env.payload) }
+                    .getOrElse {
+                        log("忽略无法解析的指令")
+                        return false
+                    }
+                scope.launch { handleCommand(cmd) }
+            }
+            DeviceMessageType.ERROR -> {
+                val err = runCatching { DeviceProtocol.json.decodeFromJsonElement(DeviceErrorPayload.serializer(), env.payload) }.getOrNull()
+                log("网关错误 ${err?.code} close=${err?.closeCode}")
+            }
+            else -> Unit
+        }
+        return false
+    }
+
+    private suspend fun heartbeatLoop(seconds: Long) {
+        while (true) {
+            try {
+                val hb = telemetry.heartbeat(++heartbeatSeq, clock.skewMs)
+                send(DeviceMessageType.HEARTBEAT, DeviceProtocol.payload(hb))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("心跳采集失败 ${e.javaClass.simpleName}")
+            }
+            delay(seconds * 1000)
+        }
+    }
+
+    private suspend fun refreshLoop() {
+        while (true) {
+            val current = grant ?: return
+            val wait = current.expiresAtMs - DeviceTokenProvider.MIN_REMAINING_MS - clock.localNow()
+            if (wait > 0) delay(wait)
+            val next = try {
+                tokens.token(forceNew = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 到期仍没续上，网关会以 4401 断开，重连时再换
+                delay(REFRESH_RETRY_MS)
+                continue
+            }
+            grant = next
+            send(DeviceMessageType.AUTH_REFRESH, DeviceProtocol.payload(DeviceAuthRefresh(next.token)))
+        }
+    }
+
+    internal suspend fun handleCommand(cmd: DeviceCommandPayload) {
+        val existing = ledger.get(cmd.commandId)
+        if (existing != null) {
+            // 重复下发：不再执行。之前的最终回执可能没送达，补发一次；执行中被打断的，如实回失败
+            val ack = existing.finalAck ?: ackJson(
+                cmd.commandId,
+                CommandOutcome.failed("interrupted", "执行过程中终端重启或崩溃，未确认是否完成"),
+            ).also { ledger.record(cmd.commandId, it) }
+            sendRaw(DeviceMessageType.COMMAND_ACK, ack)
+            return
+        }
+        val expired = runCatching { DeviceProtocol.parseIso(cmd.expiresAt) < clock.nowMs() }.getOrDefault(false)
+        if (expired) {
+            val ack = ackJson(cmd.commandId, CommandOutcome.rejected("expired", "指令已过期"))
+            ledger.record(cmd.commandId, ack)
+            sendRaw(DeviceMessageType.COMMAND_ACK, ack)
+            return
+        }
+        ledger.record(cmd.commandId, null)
+        sendRaw(DeviceMessageType.COMMAND_ACK, ackJson(cmd.commandId, CommandOutcome(DeviceCommandPhase.RECEIVED)))
+        val outcome = try {
+            withTimeout(COMMAND_TIMEOUT_MS) { executor.execute(cmd) }
+        } catch (e: TimeoutCancellationException) {
+            CommandOutcome.failed("timeout", "执行超时")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            CommandOutcome.failed("error", e.message ?: e.javaClass.simpleName)
+        }
+        val ack = ackJson(cmd.commandId, outcome)
+        ledger.record(cmd.commandId, ack)
+        sendRaw(DeviceMessageType.COMMAND_ACK, ack)
+        outcome.afterAck?.let {
+            delay(AFTER_ACK_DELAY_MS)
+            it()
+        }
+    }
+
+    private fun ackJson(commandId: String, outcome: CommandOutcome): String =
+        DeviceProtocol.json.encodeToString(
+            DeviceCommandAck.serializer(),
+            DeviceCommandAck(commandId, outcome.phase, outcome.error, outcome.result),
+        )
+
+    private fun sendRaw(type: DeviceMessageType, payloadJson: String) {
+        send(type, DeviceProtocol.json.parseToJsonElement(payloadJson) as JsonObject)
+    }
+
+    private fun send(type: DeviceMessageType, payload: JsonObject) {
+        val text = DeviceProtocol.encode(DeviceProtocol.envelope(type, payload, clock.nowMs()))
+        val ws = live
+        if (ws != null && ws.send(text)) return
+        if (type == DeviceMessageType.HEARTBEAT || type == DeviceMessageType.AUTH_REFRESH) return
+        synchronized(pendingAcks) {
+            val queue = if (type == DeviceMessageType.COMMAND_ACK) pendingAcks else pendingEvents
+            queue.addLast(text)
+            // 满了先丢最旧的事件，回执尽量保留
+            while (pendingAcks.size + pendingEvents.size > MAX_PENDING) {
+                if (pendingEvents.isNotEmpty()) pendingEvents.removeFirst() else pendingAcks.removeFirst()
+            }
+        }
+    }
+
+    private fun flushPending(ws: WebSocket) {
+        val batch = synchronized(pendingAcks) {
+            (pendingAcks + pendingEvents).also {
+                pendingAcks.clear()
+                pendingEvents.clear()
+            }
+        }
+        batch.forEach { ws.send(it) }
+    }
+
+    fun pendingCount(): Int = synchronized(pendingAcks) { pendingAcks.size + pendingEvents.size }
+
+    companion object {
+        const val MAX_PENDING = 1000
+        const val COMMAND_TIMEOUT_MS = 60_000L
+        const val AFTER_ACK_DELAY_MS = 1_500L
+        const val REFRESH_RETRY_MS = 30_000L
+    }
+}

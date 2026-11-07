@@ -4,6 +4,8 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.annotation.SuppressLint
 import android.os.Process
 import android.os.SystemClock
 import com.zhijing.terminal.MainActivity
@@ -11,7 +13,7 @@ import kotlin.system.exitProcess
 
 /**
  * 崩溃自动重启（骨架）：未捕获异常时记一笔时间，2 秒后用闹钟拉起 [MainActivity]，然后结束进程。
- * 防崩溃循环：[CrashLoopGuard] 判定 60 秒内第 3 次崩溃时不再自动拉起，交给看门狗与后台告警（M1）。
+ * 防崩溃循环：[CrashLoopGuard] 判定 60 秒内第 3 次崩溃时不再自动拉起（看门狗同样会拉起，仍循环崩溃时由后台健康告警暴露）。
  */
 object CrashRestarter {
     private const val PREFS = "zj_crash"
@@ -32,6 +34,7 @@ object CrashRestarter {
         }
     }
 
+    @SuppressLint("ScheduleExactAlarm")
     private fun onCrash(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -48,8 +51,14 @@ object CrashRestarter {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
         )
-        context.getSystemService(AlarmManager::class.java)
-            .set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + RESTART_DELAY_MS, pending)
+        val am = context.getSystemService(AlarmManager::class.java)
+        val at = SystemClock.elapsedRealtime() + RESTART_DELAY_MS
+        // 有精确闹钟权限就用精确闹钟（准时 2 秒后拉起），否则普通闹钟（可能延后）；看门狗进程也会在 3 秒内发现主进程不在
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+        } else {
+            am.set(AlarmManager.ELAPSED_REALTIME, at, pending)
+        }
     }
 }
 

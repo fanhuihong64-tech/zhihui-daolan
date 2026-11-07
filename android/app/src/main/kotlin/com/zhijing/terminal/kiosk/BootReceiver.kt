@@ -17,6 +17,8 @@ class BootReceiver : BroadcastReceiver() {
                 val launch = Intent(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 runCatching { context.startActivity(launch) }
+                // 开机广播可以启动前台服务：看门狗随后接管拉起
+                WatchdogService.start(context)
             }
         }
     }

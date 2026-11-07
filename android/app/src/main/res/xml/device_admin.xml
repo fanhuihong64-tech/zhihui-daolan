@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device Owner 用到的策略。成为 Device Owner：adb shell dpm set-device-owner com.zhijing.terminal/.kiosk.ZhijingAdminReceiver -->
+<device-admin>
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
+</device-admin>

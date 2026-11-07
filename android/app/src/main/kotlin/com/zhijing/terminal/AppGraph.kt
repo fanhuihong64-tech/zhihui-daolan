@@ -3,9 +3,16 @@ package com.zhijing.terminal
 import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
-import com.zhijing.core.activation.ActivationClient
-import com.zhijing.core.activation.NotConfiguredActivationClient
+import com.zhijing.core.activation.DeviceAuthApi
+import com.zhijing.core.credentials.EncryptedCredentialStore
+import com.zhijing.core.credentials.KeystoreAesGcm
 import com.zhijing.core.device.DeviceIdentityRepository
+import com.zhijing.core.device.KeystoreDeviceSigner
+import com.zhijing.core.gateway.CommandLedger
+import com.zhijing.core.gateway.DeviceTokenProvider
+import com.zhijing.core.network.HttpClients
+import com.zhijing.core.protocol.ServerClock
+import com.zhijing.core.server.ServerConfigStore
 import com.zhijing.hal.DefaultDisplayAudioController
 import com.zhijing.hal.DefaultNetworkMonitor
 import com.zhijing.hal.DefaultScreenInfoProvider
@@ -15,21 +22,54 @@ import com.zhijing.hal.NetworkMonitor
 import com.zhijing.hal.PowerScheduler
 import com.zhijing.hal.ScreenInfoProvider
 import com.zhijing.hal.UnsupportedPowerScheduler
+import com.zhijing.terminal.device.AndroidCommandExecutor
+import com.zhijing.terminal.device.RegistrationBuilder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 /** 手工依赖组装（模块少，暂不引入 DI 框架）。整个进程一份，由 [ZhijingApplication] 持有。 */
 class AppGraph(context: Context) {
     private val app = context.applicationContext
 
+    /** 进程级协程作用域：激活、长连接、DataStore 都挂在这里 */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val networkMonitor: NetworkMonitor = DefaultNetworkMonitor(app)
     val screenInfo: ScreenInfoProvider = DefaultScreenInfoProvider(app)
     val displayAudio: DisplayAudioController = DefaultDisplayAudioController(app)
+
+    /** 硬件定时开关机：主板 SDK 适配插件替换；默认如实报告不支持 */
     val powerScheduler: PowerScheduler = UnsupportedPowerScheduler()
+
+    /** 本机安装 ID（终端信息里显示的「设备 ID」在激活后换成服务端设备 ID） */
     val identityRepository = DeviceIdentityRepository(
         PreferenceDataStoreFactory.create { app.preferencesDataStoreFile(DeviceIdentityRepository.STORE_NAME) },
     )
 
-    /** 激活服务在 M1（设备网关）接入；之前如实显示「等待连接激活服务」 */
-    val activationClient: ActivationClient = NotConfiguredActivationClient
+    val serverConfig = ServerConfigStore(
+        PreferenceDataStoreFactory.create { app.preferencesDataStoreFile(ServerConfigStore.STORE_NAME) },
+        BuildConfig.ZJ_SERVER_URL,
+    )
+
+    val clock = ServerClock()
+    val signer = KeystoreDeviceSigner()
+    val credentialStore = EncryptedCredentialStore(
+        File(app.filesDir, "datastore/zj_credentials.enc"),
+        KeystoreAesGcm(),
+        scope,
+    )
+
+    /** 激活后固定用激活时的服务器地址（换令牌、连网关）；激活前用当前配置 */
+    @Volatile
+    var activatedApiBase: String? = null
+
+    val authApi = DeviceAuthApi(HttpClients.shared, { activatedApiBase ?: serverConfig.current.apiBase }, clock)
+    val tokenProvider = DeviceTokenProvider(authApi, signer, clock, { credentialStore.current() })
+    val commandLedger = CommandLedger(File(app.filesDir, "zj_command_ledger.jsonl"))
+    val registration = RegistrationBuilder(app, signer, screenInfo)
+    val commandExecutor = AndroidCommandExecutor(app, displayAudio, powerScheduler, HttpClients.shared)
 
     fun terminalInfo(): TerminalInfo = TerminalInfo.from(DeviceHardware.current(), screenInfo.current(), BuildConfig.VERSION_NAME)
 }

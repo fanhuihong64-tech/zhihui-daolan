@@ -30,8 +30,10 @@ dependencies {
     api(libs.compose.ui.text)
     api(libs.compose.animation.core)
     api(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
-    implementation(libs.okhttp)
+    // 协议类型（JsonObject）、OkHttpClient 出现在 :core 的公开接口里，所以以 api 暴露给 :app
+    api(libs.kotlinx.serialization.json)
+    api(libs.okhttp)
+    api(libs.androidx.datastore.core)
     implementation(libs.androidx.datastore.preferences)
 
     testImplementation(libs.junit)
