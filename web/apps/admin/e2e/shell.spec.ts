@@ -116,7 +116,7 @@ test.describe('后台外壳 @shell', () => {
 test.describe('后台外壳键盘可达 @shell @a11y', () => {
   test.skip(!identifier || !password, '未配置 DEV_ADMIN_IDENTIFIER / DEV_ADMIN_PASSWORD')
 
-  test('⌘K 开合焦点归还；方向键选候选；通知铃铛有可读名称', async ({ page }) => {
+  test('⌘K 开合焦点归还；方向键选候选；通知按钮有可读名称', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await signIn(page)
 
