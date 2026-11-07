@@ -39,6 +39,7 @@ import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalController
 import com.zhijing.terminal.TerminalController.CredentialsState
 import com.zhijing.terminal.device.ScreenControl
+import com.zhijing.terminal.guide.GuideHost
 import com.zhijing.terminal.kiosk.CornerSequence
 import com.zhijing.terminal.kiosk.KioskPolicy
 import com.zhijing.terminal.kiosk.MaintenancePin
@@ -105,6 +106,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
     val usbResult by controller.usb.collectAsState()
     val hotspot by controller.hotspot.state.collectAsState()
     val screenOff by ScreenControl.screenOff.collectAsState()
+    val guideContent by graph.contentSync.content.collectAsState()
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(1_000)
@@ -343,7 +345,13 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                     },
                 )
                 Stage.Activated -> (creds as? CredentialsState.Active)?.credentials?.let {
-                    ActivatedScreen(it.projectName, it.slotName, gateway, justActivated, network, info, now)
+                    // 有已校验的内容包就进导览；没有就停在「已激活，等待后台发布导览内容」
+                    val content = guideContent
+                    if (content != null && !justActivated) {
+                        GuideHost(content)
+                    } else {
+                        ActivatedScreen(it.projectName, it.slotName, gateway, justActivated, network, info, now)
+                    }
                 }
                 Stage.Maintenance -> MaintenanceScreen(
                     pinConfigured = pinStore.isConfigured,

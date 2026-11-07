@@ -1,0 +1,305 @@
+/**
+ * 内容包格式 v1 命名空间 `package.*`（M3，docs/内容包格式.md）。
+ *
+ * 一个内容包 = 一个目录（或其 zip），根上 manifest.json + manifest.sig，其余文件都列在 manifest.files 里：
+ *
+ *   manifest.json        清单（本文件的 PackageManifest），签名覆盖它的原始字节
+ *   manifest.sig         Ed25519 签名（base64，单行）
+ *   spaces.json          PackageSpaces：空间与底图引用、配准、缩放范围
+ *   pois.json            PackagePois：点位（多语言文本、分类、坐标、显示级别、底图已印标签）
+ *   routes.json          PackageRoutes：路网（v1 预留，M2 I3 完成后填）
+ *   device.json          PackageDevice：设备专属（您在这里、朝向、屏幕参数），按设备位生成，可缺省
+ *   blobs/<sha256>.<ext> 底图 PMTiles、图片、音频：按内容哈希寻址，两个槽共享
+ *
+ * 差分包（PackageDelta）= 目标版本的 manifest.json + manifest.sig + delta.json + 新增与变化的文件。
+ *
+ * packageSchemas 里的每一项由 tools/codegen 导出 JSON Schema，再生成 Kotlin（安卓 core/generated/pkg）。
+ * 与设备协议一样只用生成器支持的子集：对象、string / number / integer / boolean、枚举、数组、可空、$ref。
+ */
+
+import { z } from 'zod'
+
+export const PACKAGE_FORMAT = 'zhijing.package' as const
+export const PACKAGE_DELTA_FORMAT = 'zhijing.package.delta' as const
+export const PACKAGE_FORMAT_VERSION = 1 as const
+/** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
+export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
+
+const sha256Schema = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .meta({ description: 'SHA-256（小写十六进制）' })
+
+const pathSchema = z
+  .string()
+  .regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]{1,200}$/)
+  .meta({ description: '包内相对路径（不能以 / 开头、不能含 ..）' })
+
+const langSchema = z
+  .string()
+  .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
+  .meta({ description: '语种（BCP 47，如 zh-Hans、en、ja、ko）' })
+
+export const packageTextSchema = z
+  .object({
+    lang: langSchema,
+    text: z.string(),
+  })
+  .meta({ id: 'PackageText', title: '一段多语言短文本' })
+
+export const packageFileRoleSchema = z
+  .enum(['spaces', 'pois', 'routes', 'device', 'basemap', 'image', 'audio', 'video'])
+  .meta({ id: 'PackageFileRole', title: '包内文件用途' })
+
+export const packageFileSchema = z
+  .object({
+    path: pathSchema,
+    sha256: sha256Schema,
+    size: z.int().nonnegative(),
+    role: packageFileRoleSchema,
+  })
+  .meta({ id: 'PackageFile', title: '包内文件' })
+
+export const packageThemeModeSchema = z
+  .enum(['dark', 'light'])
+  .meta({ id: 'PackageThemeMode', title: '主题' })
+
+export const packageLayoutTemplateSchema = z
+  .enum(['map', 'large', 'list'])
+  .meta({ id: 'PackageLayoutTemplate', title: '布局模板：地图为主 / 大按钮 / 列表为主' })
+
+export const packageAttractModeSchema = z
+  .enum(['drift', 'still'])
+  .meta({ id: 'PackageAttractMode', title: '屏保：底图慢漂移 / 静止' })
+
+export const packageCategorySchema = z
+  .object({
+    key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+    iconKey: z.string().regex(/^ic_poi_[a-z_]+$/),
+    names: z.array(packageTextSchema),
+    /** 归入这个分类的点位图标 */
+    poiIconKeys: z.array(z.string().regex(/^ic_poi_[a-z_]+$/)),
+  })
+  .meta({ id: 'PackageCategory', title: '首页分类按钮' })
+
+export const packageModulesSchema = z
+  .object({
+    search: z.boolean(),
+    categories: z.boolean(),
+    nearby: z.boolean(),
+    routes: z.boolean(),
+    time: z.boolean(),
+    weather: z.boolean(),
+    notices: z.boolean(),
+  })
+  .meta({ id: 'PackageModules', title: '首页模块开关' })
+
+export const packageTerminalConfigSchema = z
+  .object({
+    theme: packageThemeModeSchema,
+    /** 品牌色（#RRGGBB），只替换主操作；null 用朱砂。「您在这里」始终朱砂 */
+    brandColor: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/)
+      .nullable(),
+    layoutPortrait: packageLayoutTemplateSchema,
+    layoutLandscape: packageLayoutTemplateSchema,
+    modules: packageModulesSchema,
+    categories: z.array(packageCategorySchema),
+    attractMode: packageAttractModeSchema,
+    /** 屏保底图漂移一个来回（毫秒，40000–60000） */
+    attractDriftMs: z.int().min(10_000).max(120_000),
+    /** 无操作回主界面（秒） */
+    idleHomeSeconds: z.int().min(15).max(3600),
+    /** 回主界面后再进屏保（秒） */
+    idleAttractSeconds: z.int().min(15).max(3600),
+  })
+  .meta({ id: 'PackageTerminalConfig', title: '终端定制（主题、布局、模块、屏保、闲置）' })
+
+export const packageManifestSchema = z
+  .object({
+    format: z.literal(PACKAGE_FORMAT),
+    formatVersion: z.int().min(PACKAGE_FORMAT_VERSION).max(PACKAGE_FORMAT_VERSION),
+    projectId: z.string(),
+    projectNames: z.array(packageTextSchema),
+    /** 项目内递增的发布版本号 */
+    releaseSeq: z.int().nonnegative(),
+    /** 内容哈希：files 按 path 排序后逐行 `path\tsha256\tsize\n` 的 SHA-256 */
+    contentHash: sha256Schema,
+    generatedAt: z.string().meta({ description: 'ISO 8601 UTC' }),
+    /** 签名密钥标识（公钥 SHA-256 前 16 位十六进制） */
+    keyId: z.string().regex(/^[0-9a-f]{16}$/),
+    languages: z.array(langSchema),
+    defaultLanguage: langSchema,
+    /** 回退链：游客选的语种缺内容时依次尝试 */
+    fallbackLanguages: z.array(langSchema),
+    timeZone: z.string(),
+    terminal: packageTerminalConfigSchema,
+    files: z.array(packageFileSchema),
+  })
+  .meta({ id: 'PackageManifest', title: '内容包清单' })
+
+export const packageBasemapSchema = z
+  .object({
+    /** 底图 PMTiles 在包内的路径（blobs/<sha256>.pmtiles） */
+    file: pathSchema,
+    sha256: sha256Schema,
+    width: z.int().positive(),
+    height: z.int().positive(),
+    maxLevel: z.int().nonnegative(),
+    zoomOffset: z.int().nonnegative(),
+    tileSize: z.int().positive(),
+    /** MapLibre 缩放范围：minZoom = zoomOffset，maxZoom = zoomOffset + maxLevel + 1（原图 ×2） */
+    minZoom: z.number(),
+    maxZoom: z.number(),
+  })
+  .meta({ id: 'PackageBasemap', title: '底图引用与缩放范围' })
+
+export const packageGeorefSchema = z
+  .object({
+    /** 像素 → 局部平面米：E = a·x + b·y + c，N = d·x + e·y + f；原点为 originLng / originLat */
+    a: z.number(),
+    b: z.number(),
+    c: z.number(),
+    d: z.number(),
+    e: z.number(),
+    f: z.number(),
+    originLng: z.number(),
+    originLat: z.number(),
+    /** 每像素米数（取变换的平均尺度），算距离用 */
+    metersPerPixel: z.number().positive(),
+  })
+  .meta({ id: 'PackageGeoref', title: '配准' })
+
+export const packageSpaceSchema = z
+  .object({
+    id: z.string(),
+    names: z.array(packageTextSchema),
+    basemap: packageBasemapSchema,
+    georef: packageGeorefSchema.nullable(),
+  })
+  .meta({ id: 'PackageSpace', title: '空间' })
+
+export const packageSpacesSchema = z
+  .object({ spaces: z.array(packageSpaceSchema) })
+  .meta({ id: 'PackageSpaces', title: 'spaces.json' })
+
+export const packageDisplayLevelSchema = z
+  .enum(['far', 'mid', 'near'])
+  .meta({ id: 'PackageDisplayLevel', title: '最远可见档' })
+
+export const packagePoiTextSchema = z
+  .object({
+    lang: langSchema,
+    title: z.string(),
+    summary: z.string().nullable(),
+    body: z.string().nullable(),
+  })
+  .meta({ id: 'PackagePoiText', title: '点位在一种语言下的文本' })
+
+export const packageMediaRefSchema = z
+  .object({
+    lang: langSchema.nullable(),
+    file: pathSchema,
+    sha256: sha256Schema,
+    durationMs: z.int().nonnegative().nullable(),
+  })
+  .meta({ id: 'PackageMediaRef', title: '音频 / 图片 / 视频引用（哈希寻址）' })
+
+export const packagePoiSchema = z
+  .object({
+    id: z.string(),
+    spaceId: z.string(),
+    code: z.string().nullable(),
+    iconKey: z.string().regex(/^ic_poi_[a-z_]+$/),
+    /** 底图像素坐标 */
+    x: z.number(),
+    y: z.number(),
+    displayLevel: packageDisplayLevelSchema,
+    /** 底图上已印有这个点位的名称：终端中档不再贴名称牌，避免和底图打架 */
+    labelPrinted: z.boolean(),
+    texts: z.array(packagePoiTextSchema),
+    aliases: z.array(z.string()),
+    /** 检索键：名称与别名的全拼、首字母（小写、无空格），由打包时生成 */
+    searchKeys: z.array(z.string()),
+    openHours: z.array(packageTextSchema),
+    images: z.array(packageMediaRefSchema),
+    audio: z.array(packageMediaRefSchema),
+  })
+  .meta({ id: 'PackagePoi', title: '点位' })
+
+export const packagePoisSchema = z
+  .object({ pois: z.array(packagePoiSchema) })
+  .meta({ id: 'PackagePois', title: 'pois.json' })
+
+export const packageRouteNodeSchema = z
+  .object({ id: z.string(), spaceId: z.string(), x: z.number(), y: z.number() })
+  .meta({ id: 'PackageRouteNode', title: '路网节点（v1 预留）' })
+
+export const packageRouteEdgeSchema = z
+  .object({
+    id: z.string(),
+    from: z.string(),
+    to: z.string(),
+    /** 沿线像素折线（含两端）：[x0, y0, x1, y1, …] */
+    path: z.array(z.number()),
+    lengthMeters: z.number().nullable(),
+    accessible: z.boolean(),
+  })
+  .meta({ id: 'PackageRouteEdge', title: '路网边（v1 预留）' })
+
+export const packageRoutesSchema = z
+  .object({
+    nodes: z.array(packageRouteNodeSchema),
+    edges: z.array(packageRouteEdgeSchema),
+  })
+  .meta({ id: 'PackageRoutes', title: 'routes.json（v1 预留，M2 I3 后填）' })
+
+export const packageDeviceSchema = z
+  .object({
+    deviceId: z.string().nullable(),
+    slotName: z.string().nullable(),
+    /** 「您在这里」：所在空间与底图像素；null 表示未设定（不显示朱砂标记） */
+    hereSpaceId: z.string().nullable(),
+    hereX: z.number().nullable(),
+    hereY: z.number().nullable(),
+    /** 屏幕朝向（度，顺时针，0 = 底图上方）；只用于导航文案，不旋转地图 */
+    headingDeg: z.number().nullable(),
+    diagonalInches: z.number().nullable(),
+    bottomHeightMm: z.int().nullable(),
+  })
+  .meta({ id: 'PackageDevice', title: 'device.json（设备专属）' })
+
+export const packageDeltaSchema = z
+  .object({
+    format: z.literal(PACKAGE_DELTA_FORMAT),
+    formatVersion: z.int().min(PACKAGE_FORMAT_VERSION).max(PACKAGE_FORMAT_VERSION),
+    projectId: z.string(),
+    baseContentHash: sha256Schema,
+    targetContentHash: sha256Schema,
+    /** 本包里随附的文件（新增与内容变化的） */
+    added: z.array(packageFileSchema),
+    /** 目标版本不再引用的路径 */
+    removed: z.array(pathSchema),
+  })
+  .meta({ id: 'PackageDelta', title: 'delta.json（差分包）' })
+
+export type PackageManifest = z.infer<typeof packageManifestSchema>
+export type PackageFile = z.infer<typeof packageFileSchema>
+export type PackageSpaces = z.infer<typeof packageSpacesSchema>
+export type PackagePois = z.infer<typeof packagePoisSchema>
+export type PackagePoi = z.infer<typeof packagePoiSchema>
+export type PackageRoutes = z.infer<typeof packageRoutesSchema>
+export type PackageDevice = z.infer<typeof packageDeviceSchema>
+export type PackageDelta = z.infer<typeof packageDeltaSchema>
+export type PackageTerminalConfig = z.infer<typeof packageTerminalConfigSchema>
+export type PackageCategory = z.infer<typeof packageCategorySchema>
+
+export const packageSchemas = {
+  Manifest: packageManifestSchema,
+  Spaces: packageSpacesSchema,
+  Pois: packagePoisSchema,
+  Routes: packageRoutesSchema,
+  Device: packageDeviceSchema,
+  Delta: packageDeltaSchema,
+} as const

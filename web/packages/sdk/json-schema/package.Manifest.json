@@ -1,0 +1,285 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Manifest.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageManifest",
+  "$defs": {
+    "PackageManifest": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "zhijing.package"
+        },
+        "formatVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "projectNames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "releaseSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "generatedAt": {
+          "type": "string",
+          "description": "ISO 8601 UTC"
+        },
+        "keyId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+            "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+          }
+        },
+        "defaultLanguage": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "fallbackLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+            "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+          }
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "terminal": {
+          "$ref": "#/$defs/PackageTerminalConfig"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageFile"
+          }
+        }
+      },
+      "required": [
+        "format",
+        "formatVersion",
+        "projectId",
+        "projectNames",
+        "releaseSeq",
+        "contentHash",
+        "generatedAt",
+        "keyId",
+        "languages",
+        "defaultLanguage",
+        "fallbackLanguages",
+        "timeZone",
+        "terminal",
+        "files"
+      ],
+      "additionalProperties": false,
+      "title": "内容包清单"
+    },
+    "PackageText": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["lang", "text"],
+      "additionalProperties": false,
+      "title": "一段多语言短文本"
+    },
+    "PackageTerminalConfig": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "$ref": "#/$defs/PackageThemeMode"
+        },
+        "brandColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layoutPortrait": {
+          "$ref": "#/$defs/PackageLayoutTemplate"
+        },
+        "layoutLandscape": {
+          "$ref": "#/$defs/PackageLayoutTemplate"
+        },
+        "modules": {
+          "$ref": "#/$defs/PackageModules"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageCategory"
+          }
+        },
+        "attractMode": {
+          "$ref": "#/$defs/PackageAttractMode"
+        },
+        "attractDriftMs": {
+          "type": "integer",
+          "minimum": 10000,
+          "maximum": 120000
+        },
+        "idleHomeSeconds": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 3600
+        },
+        "idleAttractSeconds": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 3600
+        }
+      },
+      "required": [
+        "theme",
+        "brandColor",
+        "layoutPortrait",
+        "layoutLandscape",
+        "modules",
+        "categories",
+        "attractMode",
+        "attractDriftMs",
+        "idleHomeSeconds",
+        "idleAttractSeconds"
+      ],
+      "additionalProperties": false,
+      "title": "终端定制（主题、布局、模块、屏保、闲置）"
+    },
+    "PackageThemeMode": {
+      "type": "string",
+      "enum": ["dark", "light"],
+      "title": "主题"
+    },
+    "PackageLayoutTemplate": {
+      "type": "string",
+      "enum": ["map", "large", "list"],
+      "title": "布局模板：地图为主 / 大按钮 / 列表为主"
+    },
+    "PackageModules": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "boolean"
+        },
+        "nearby": {
+          "type": "boolean"
+        },
+        "routes": {
+          "type": "boolean"
+        },
+        "time": {
+          "type": "boolean"
+        },
+        "weather": {
+          "type": "boolean"
+        },
+        "notices": {
+          "type": "boolean"
+        }
+      },
+      "required": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+      "additionalProperties": false,
+      "title": "首页模块开关"
+    },
+    "PackageCategory": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "iconKey": {
+          "type": "string",
+          "pattern": "^ic_poi_[a-z_]+$"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "poiIconKeys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ic_poi_[a-z_]+$"
+          }
+        }
+      },
+      "required": ["key", "iconKey", "names", "poiIconKeys"],
+      "additionalProperties": false,
+      "title": "首页分类按钮"
+    },
+    "PackageAttractMode": {
+      "type": "string",
+      "enum": ["drift", "still"],
+      "title": "屏保：底图慢漂移 / 静止"
+    },
+    "PackageFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "role": {
+          "$ref": "#/$defs/PackageFileRole"
+        }
+      },
+      "required": ["path", "sha256", "size", "role"],
+      "additionalProperties": false,
+      "title": "包内文件"
+    },
+    "PackageFileRole": {
+      "type": "string",
+      "enum": ["spaces", "pois", "routes", "device", "basemap", "image", "audio", "video"],
+      "title": "包内文件用途"
+    }
+  }
+}

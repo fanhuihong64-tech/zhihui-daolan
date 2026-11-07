@@ -12,6 +12,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.zhijing.terminal.device.CurrentActivity
+import com.zhijing.terminal.guide.map.LocalMapEngine
+import com.zhijing.terminal.guide.map.MapEngine
+import com.zhijing.terminal.guide.map.MapLibreEngine
+import com.zhijing.terminal.guide.map.TileMapEngine
 import com.zhijing.terminal.device.ScreenControl
 import com.zhijing.terminal.kiosk.KioskPolicy
 import com.zhijing.terminal.kiosk.KioskWindow
@@ -43,13 +47,20 @@ class MainActivity : ComponentActivity() {
             openSystemSettings = { openSettings(Settings.ACTION_SETTINGS) },
             exitKiosk = { KioskPolicy.exit(this) },
         )
+        val mapEngine: MapEngine = runCatching {
+            org.maplibre.android.MapLibre.getInstance(applicationContext)
+            MapLibreEngine
+        }.getOrElse { TileMapEngine }
         setContent {
             LaunchedEffect(Unit) {
                 combine(ScreenControl.screenOff, ScreenControl.windowBrightness) { off, level -> off to level }
                     .collect { (off, level) -> applyWindowBrightness(if (off) 0f else level) }
             }
             TerminalTheme {
-                TerminalRoot(app.graph, app.controller, host)
+                // 正式渲染器 MapLibre Native；初始化失败（如主板 ABI 不受支持）退到 Compose 后备渲染器
+                androidx.compose.runtime.CompositionLocalProvider(LocalMapEngine provides mapEngine) {
+                    TerminalRoot(app.graph, app.controller, host)
+                }
             }
         }
     }

@@ -1,0 +1,162 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Spaces.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageSpaces",
+  "$defs": {
+    "PackageSpaces": {
+      "type": "object",
+      "properties": {
+        "spaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageSpace"
+          }
+        }
+      },
+      "required": ["spaces"],
+      "additionalProperties": false,
+      "title": "spaces.json"
+    },
+    "PackageSpace": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "basemap": {
+          "$ref": "#/$defs/PackageBasemap"
+        },
+        "georef": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageGeoref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["id", "names", "basemap", "georef"],
+      "additionalProperties": false,
+      "title": "空间"
+    },
+    "PackageText": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["lang", "text"],
+      "additionalProperties": false,
+      "title": "一段多语言短文本"
+    },
+    "PackageBasemap": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxLevel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "zoomOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tileSize": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "minZoom": {
+          "type": "number"
+        },
+        "maxZoom": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "file",
+        "sha256",
+        "width",
+        "height",
+        "maxLevel",
+        "zoomOffset",
+        "tileSize",
+        "minZoom",
+        "maxZoom"
+      ],
+      "additionalProperties": false,
+      "title": "底图引用与缩放范围"
+    },
+    "PackageGeoref": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "number"
+        },
+        "b": {
+          "type": "number"
+        },
+        "c": {
+          "type": "number"
+        },
+        "d": {
+          "type": "number"
+        },
+        "e": {
+          "type": "number"
+        },
+        "f": {
+          "type": "number"
+        },
+        "originLng": {
+          "type": "number"
+        },
+        "originLat": {
+          "type": "number"
+        },
+        "metersPerPixel": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": ["a", "b", "c", "d", "e", "f", "originLng", "originLat", "metersPerPixel"],
+      "additionalProperties": false,
+      "title": "配准"
+    }
+  }
+}

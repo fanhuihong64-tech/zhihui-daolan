@@ -1,0 +1,75 @@
+{
+  "description": "内容包 v1 测试向量（Node 与 Kotlin 两侧共用）。seed 是公开的测试种子，不能用于任何真实包。",
+  "seedBase64": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+  "publicKeyBase64": "ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=",
+  "keyId": "65b60673d6ed884b",
+  "files": [
+    {
+      "path": "spaces.json",
+      "sha256": "8a83e2228992d26e18b2806443e5b13113a56d28d3816c3c3220a52f42337b65",
+      "size": 14,
+      "dataUtf8": "{\"spaces\":[]}\n"
+    },
+    {
+      "path": "blobs/aa.pmtiles",
+      "sha256": "895c6c5844e684f8bd7713fe733e18bf9608abd64c588adec1e337be9c75912d",
+      "size": 12,
+      "dataUtf8": "PMTiles-test"
+    },
+    {
+      "path": "pois.json",
+      "sha256": "a0749762827d81c9f7c61db0db1617717c11c3b256f6b7df3263b782fb90da45",
+      "size": 12,
+      "dataUtf8": "{\"pois\":[]}\n"
+    },
+    {
+      "path": "Z.json",
+      "sha256": "72726d8818f693066ceb69afa364218b692e62ea92b385782363780f47529c21",
+      "size": 6,
+      "dataUtf8": "中文"
+    }
+  ],
+  "contentHash": "3991d546983defa1669a8d6d02388ee3b540626a698cb06ffae8c9e3b5c750f0",
+  "manifestBase64": "eyJmb3JtYXQiOiJ6aGlqaW5nLnBhY2thZ2UiLCJub3RlIjoi5rWL6K+V5ZCR6YeP77yM562+5ZCN6KaG55uW6L+Z5Lqb5Y6f5aeL5a2X6IqCIn0K",
+  "signatureBase64": "BQDPk+A9dtA+g9mIxFzJu4WG3pDfRKvtChl7zluFhBeIcXKv4A4lewsNsQduv7cQKprbP15prP+M55sNfwmdAw==",
+  "projection": {
+    "frame": {
+      "width": 1600,
+      "height": 900,
+      "maxLevel": 2,
+      "zoomOffset": 10
+    },
+    "points": [
+      {
+        "x": 0,
+        "y": 0,
+        "lng": 0,
+        "lat": 0
+      },
+      {
+        "x": 800,
+        "y": 450,
+        "lng": 0.1373291015625,
+        "lat": -0.0772475962266029
+      },
+      {
+        "x": 1600,
+        "y": 900,
+        "lng": 0.274658203125,
+        "lat": -0.1544950520396411
+      },
+      {
+        "x": 298,
+        "y": 638,
+        "lng": 0.05115509033203125,
+        "lat": -0.10951989180268738
+      },
+      {
+        "x": 600,
+        "y": 480,
+        "lng": 0.102996826171875,
+        "lat": -0.08239743253577304
+      }
+    ]
+  }
+}

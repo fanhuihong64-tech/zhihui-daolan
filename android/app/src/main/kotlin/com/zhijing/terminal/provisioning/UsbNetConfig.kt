@@ -47,7 +47,8 @@ class UsbNetConfigReader(private val context: Context) {
         return unreadable?.let { UsbReadResult.Unreadable(it) } ?: UsbReadResult.NoFile
     }
 
-    private fun removableRoots(): List<File> {
+    /** 已挂载的可移动存储根目录（U 盘配网与 U 盘内容包共用） */
+    fun removableRoots(): List<File> {
         val sm = context.getSystemService(StorageManager::class.java)
         return sm.storageVolumes
             .filter { it.isRemovable && it.state == Environment.MEDIA_MOUNTED }
