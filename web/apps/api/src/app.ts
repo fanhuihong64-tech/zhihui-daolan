@@ -10,11 +10,16 @@ import { loadConfig } from './config.js'
 import type { CookieJar, Principal, RequestContext, ResolvePrincipal } from './context.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
 import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
+import {
+  InMemoryNotificationRepository,
+  type NotificationRepository,
+} from './modules/notification/repository.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import { createOpenApiHandler } from './orpc/handler.js'
 import { healthRoutes, type ReadinessCheck } from './plugins/health.js'
+import type { RealtimeHub } from './realtime/hub.js'
 import { createRouter } from './router.js'
 import { resolveTraceId, TRACE_HEADER } from './trace.js'
 
@@ -42,6 +47,12 @@ export interface BuildAppOptions {
   assets?: AssetRepository
   /** 对象存储：生产按 STORAGE_DRIVER 选 fs / s3；不传时用内存驱动（仅单测） */
   storage?: ObjectStorage
+  /** 通知仓储：生产为 PgNotificationRepository；不传时用内存（仅单测） */
+  notifications?: NotificationRepository
+  /** 实时消息源：生产为 RedisRealtimeHub；不传时 realtime.stream 返回 SERVICE_UNAVAILABLE */
+  realtime?: RealtimeHub
+  /** 实时通道复核会话的间隔（毫秒），默认 30 秒；单测调小 */
+  realtimeRevalidateMs?: number
   /** 写接口幂等键存储：生产为 PgIdempotencyStore */
   idempotency?: IdempotencyStore
   /** 就绪检查：生产注册 postgres、redis（见 infra/infrastructure.ts） */
@@ -75,6 +86,12 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   await healthRoutes(app, options.readinessChecks ?? [])
 
+  // 正在推送的 SSE 连接：关闭进程前先结束它们，否则长连接会让 app.close() 一直等
+  const openStreams = new Set<() => void>()
+  app.addHook('preClose', async () => {
+    for (const end of [...openStreams]) end()
+  })
+
   const router = createRouter({
     system: { serviceName: config.serviceName, version: options.version ?? config.version },
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
@@ -84,6 +101,21 @@ export async function buildApp(options: BuildAppOptions = {}) {
     storage: options.storage ?? new MemoryObjectStorage(),
     auth: options.auth,
     directory: options.directory,
+    notifications: options.notifications ?? new InMemoryNotificationRepository(),
+    realtime: options.realtime,
+    realtimeOptions: {
+      open: openStreams,
+      ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),
+      // 被踢下线、登出、停用、切换租户后，推送连接在一个复核周期内结束
+      ...(options.auth
+        ? {
+            isSessionActive: (principal) =>
+              principal.sessionId
+                ? (options.auth as AuthService).isActive(principal.sessionId, principal.tenantId)
+                : Promise.resolve(true),
+          }
+        : {}),
+    },
   })
   const handler = createOpenApiHandler(router)
 

@@ -6,12 +6,16 @@ import { createAssetRouter } from './modules/content/router.js'
 import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
 import { createIdentityRouters } from './modules/identity/router.js'
+import type { NotificationRepository } from './modules/notification/repository.js'
+import { createNotificationRouter } from './modules/notification/router.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import type { SpaceRepository } from './modules/space/repository.js'
 import { createSpaceRouters } from './modules/space/router.js'
 import { createSystemRouter, type SystemInfo } from './modules/system/router.js'
 import { os } from './orpc/implementer.js'
+import type { RealtimeHub } from './realtime/hub.js'
+import { createRealtimeRouter, type RealtimeOptions } from './realtime/router.js'
 
 export interface RouterDeps {
   system: SystemInfo
@@ -22,6 +26,9 @@ export interface RouterDeps {
   storage: ObjectStorage
   auth?: AuthService | undefined
   directory?: Directory | undefined
+  notifications: NotificationRepository
+  realtime?: RealtimeHub | undefined
+  realtimeOptions?: RealtimeOptions | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -34,6 +41,8 @@ export function createRouter(deps: RouterDeps) {
     member: identity.member,
     role: identity.role,
     audit: identity.audit,
+    notification: createNotificationRouter(deps.notifications),
+    realtime: createRealtimeRouter(deps.realtime, deps.realtimeOptions),
     project: createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
     space: spatial.space,
     poi: spatial.poi,

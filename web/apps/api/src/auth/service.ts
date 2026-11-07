@@ -365,6 +365,27 @@ export class AuthService {
     return resolved
   }
 
+  /**
+   * 实时通道定期复核：会话仍有效、仍在同一租户（被踢下线、登出、停用、切换租户都会变 false）。
+   * 只读不续期——开着的推送连接不应让会话永不过期。
+   */
+  async isActive(sessionId: string, tenantId: string): Promise<boolean> {
+    const now = this.#now()
+    const [row] = await this.#db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          eq(sessions.stage, 'active'),
+          eq(sessions.activeTenantId, tenantId),
+          gt(sessions.expiresAt, now),
+          gt(sessions.absoluteExpiresAt, now),
+        ),
+      )
+    return Boolean(row)
+  }
+
   async #resolveRow(row: SessionRow): Promise<ResolvedSession | null> {
     if (!row.activeTenantId) return null
     const tenantId = row.activeTenantId

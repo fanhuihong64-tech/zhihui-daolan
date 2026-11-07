@@ -533,6 +533,43 @@ export const auditEvents = pgTable(
   ],
 )
 
+/**
+ * 站内通知（租户级，RLS）：由领域事件生成，每个收件人一行。
+ * (event_id, user_id) 唯一：事件至少一次投递，重复处理不会重复发通知。
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    category: text('category').notNull(),
+    eventId: uuid('event_id').notNull(),
+    eventType: text('event_type').notNull(),
+    title: text('title').notNull(),
+    body: text('body'),
+    link: text('link'),
+    readAt: timestamptz('read_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('notifications_event_user_key').on(t.eventId, t.userId),
+    index('notifications_inbox_idx').on(t.tenantId, t.userId, t.id.desc()),
+    index('notifications_unread_idx')
+      .on(t.tenantId, t.userId, t.category)
+      .where(sql`${t.readAt} is null`),
+    check(
+      'notifications_category_check',
+      sql`${t.category} in ('device', 'release', 'system', 'audit')`,
+    ),
+  ],
+)
+
+export type NotificationRow = typeof notifications.$inferSelect
 export type TenantRow = typeof tenants.$inferSelect
 export type UserRow = typeof users.$inferSelect
 export type SessionRow = typeof sessions.$inferSelect

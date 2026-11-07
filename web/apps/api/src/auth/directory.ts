@@ -9,6 +9,7 @@ import {
 import { buildCursorPage, type CursorPage, decodeCursor, isUuidV7 } from '@zhijing/core'
 import {
   and,
+  appendToOutbox,
   auditEvents,
   count,
   type Database,
@@ -27,6 +28,7 @@ import {
   withTenant,
 } from '@zhijing/db'
 import type { Principal } from '../context.js'
+import { buildEvent } from '../events.js'
 import {
   appendAudit,
   effectivePermissions,
@@ -167,6 +169,20 @@ export class Directory {
         after: { roleKey: role.key, dataScope },
         ...originFields(origin),
       })
+      // 领域事件与写入同事务：生成通知、实时刷新成员列表
+      await appendToOutbox(tx, [
+        buildEvent('identity.member.invited', {
+          tenantId: tenant.id,
+          traceId: origin.traceId,
+          payload: {
+            memberId: row.id,
+            userId: user.id,
+            displayName: user.displayName,
+            roleKey: role.key,
+            actorUserId: actor.userId,
+          },
+        }),
+      ])
       return toMember(row, user, role)
     })
     await this.#auth.channel.send({
@@ -214,6 +230,22 @@ export class Directory {
         after: { roleKey: row.roleKey, dataScope: row.dataScope },
         ...originFields(origin),
       })
+      if (current.m.roleKey !== row.roleKey) {
+        await appendToOutbox(tx, [
+          buildEvent('identity.member.role_changed', {
+            tenantId: tenant.id,
+            traceId: origin.traceId,
+            payload: {
+              memberId: row.id,
+              userId: row.userId,
+              displayName: current.u.displayName,
+              fromRoleKey: current.m.roleKey,
+              toRoleKey: row.roleKey,
+              actorUserId: actor.userId,
+            },
+          }),
+        ])
+      }
       return toMember(row, current.u, role)
     })
   }
@@ -247,6 +279,18 @@ export class Directory {
         after: { status: row.status },
         ...originFields(origin),
       })
+      await appendToOutbox(tx, [
+        buildEvent('identity.member.disabled', {
+          tenantId: tenant.id,
+          traceId: origin.traceId,
+          payload: {
+            memberId: row.id,
+            userId: row.userId,
+            displayName: current.u.displayName,
+            actorUserId: actor.userId,
+          },
+        }),
+      ])
       return toMember(row, current.u, await resolveRole(tx, tenant, row.roleKey))
     })
     return member
@@ -358,6 +402,13 @@ export class Directory {
         after: { permissions: row.permissions, defaultScope: row.defaultScope },
         ...originFields(origin),
       })
+      await appendToOutbox(tx, [
+        buildEvent('identity.role.created', {
+          tenantId: tenant.id,
+          traceId: origin.traceId,
+          payload: { roleKey: row.id, name: row.name, actorUserId: actor.userId },
+        }),
+      ])
       const role = (await resolveRole(tx, tenant, row.id)) as ResolvedRole
       return toRole(role, tenant, 0)
     })
@@ -411,6 +462,16 @@ export class Directory {
         after: { name: row.name, permissions: row.permissions, defaultScope: row.defaultScope },
         ...originFields(origin),
       })
+      const changed = (['name', 'description', 'permissions', 'defaultScope'] as const).filter(
+        (k) => JSON.stringify(current[k]) !== JSON.stringify(row[k]),
+      )
+      await appendToOutbox(tx, [
+        buildEvent('identity.role.updated', {
+          tenantId: tenant.id,
+          traceId: origin.traceId,
+          payload: { roleKey: row.id, name: row.name, changed, actorUserId: actor.userId },
+        }),
+      ])
       const [n] = await tx
         .select({ n: count() })
         .from(memberships)

@@ -4,9 +4,11 @@ import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js
 import { Directory } from './auth/directory.js'
 import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
-import { createInfrastructure } from './infra/infrastructure.js'
+import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
 import { PgDeviceRepository } from './modules/device/repository.pg.js'
+import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
+import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 
@@ -25,6 +27,21 @@ const auth = new AuthService({
       ? new UnconfiguredMessageChannel(logger)
       : new LogMessageChannel(logger),
 })
+const notifications = new PgNotificationRepository(infra.db)
+// 领域事件 → 通知（pg-boss 消费，至少一次；按 event_id + user_id 去重），写入后在实时频道发信号
+const notifier = new Notifier(
+  notifications,
+  new PgNotifyDirectory(infra.db),
+  async (tenantId, rows) => {
+    if (infra.redis.isReady)
+      await infra.redis.publish(
+        realtimeChannel(tenantId),
+        JSON.stringify({ kind: 'notification', rows }),
+      )
+  },
+)
+for (const type of Notifier.EVENT_TYPES) infra.events.on(type, notifier.handle)
+
 const app = await buildApp({
   auth,
   directory: new Directory(infra.db, auth),
@@ -33,6 +50,8 @@ const app = await buildApp({
   spaces: new PgSpaceRepository(infra.db, assets),
   devices: new PgDeviceRepository(infra.db),
   assets,
+  notifications,
+  realtime: infra.realtime,
   storage: infra.storage,
   idempotency: infra.idempotency,
   readinessChecks: infra.readinessChecks,
