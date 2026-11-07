@@ -216,6 +216,7 @@ function makeColumns(now: Date, staged: boolean): Column<RolloutTarget>[] {
       cell: (t) => (
         <span className="flex min-w-0 items-center gap-2">
           <span
+            role="img"
             aria-label={t.online ? '在线' : '离线'}
             className={cx(
               'size-2 shrink-0 rounded-full',
@@ -366,7 +367,7 @@ function RolloutPanel({
         }))}
       />
       {!r ? (
-        <Skeleton className="h-40" />
+        <Skeleton className="h-24" />
       ) : (
         <>
           <div className="flex flex-col gap-1">
@@ -471,7 +472,7 @@ function RolloutPanel({
             rows={r.targets.filter((t) => t.status !== 'superseded')}
             columns={columns}
             getRowId={(t) => t.deviceId}
-            viewportClassName="max-h-120"
+            viewportClassName="max-h-(--zj-layout-dialog)"
           />
         </>
       )}

@@ -307,13 +307,11 @@ export const packageDeltaOfferSchema = z
   })
   .meta({ id: 'PackageDeltaOffer', title: '差分包下载地址' })
 
-export const packageSwitchWhenSchema = z
-  .enum(['immediate', 'idle'])
-  .meta({
-    id: 'PackageSwitchWhen',
-    title: '切换时机',
-    description: 'immediate 校验后立即切换；idle 等无人操作（回到主界面或屏保）时再切换',
-  })
+export const packageSwitchWhenSchema = z.enum(['immediate', 'idle']).meta({
+  id: 'PackageSwitchWhen',
+  title: '切换时机',
+  description: 'immediate 校验后立即切换；idle 等无人操作（回到主界面或屏保）时再切换',
+})
 
 export const updateContentParamsSchema = z
   .object({

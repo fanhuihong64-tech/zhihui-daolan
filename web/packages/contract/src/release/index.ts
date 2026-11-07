@@ -14,13 +14,11 @@ import { packageSwitchWhenSchema } from '../package/index.js'
 
 // ── 实体 ───────────────────────────────────────────────
 
-export const releaseStatusSchema = z
-  .enum(['building', 'ready', 'failed'])
-  .meta({
-    id: 'ReleaseStatus',
-    title: '版本状态',
-    description: 'building 生成中；ready 可下发；failed 生成失败',
-  })
+export const releaseStatusSchema = z.enum(['building', 'ready', 'failed']).meta({
+  id: 'ReleaseStatus',
+  title: '版本状态',
+  description: 'building 生成中；ready 可下发；failed 生成失败',
+})
 
 export const releaseCheckCodeSchema = z
   .enum([
@@ -127,14 +125,12 @@ export const releaseSchema = z
 export const rolloutTargetKindSchema = z
   .enum(['all', 'group', 'device'])
   .meta({ id: 'RolloutTargetKind', title: '下发范围' })
-export const rolloutStrategySchema = z
-  .enum(['immediate', 'scheduled', 'staged'])
-  .meta({
-    id: 'RolloutStrategy',
-    title: '下发策略',
-    description:
-      'immediate 立即；scheduled 到点开始；staged 分批（每批按百分比，失败率超阈值自动暂停）',
-  })
+export const rolloutStrategySchema = z.enum(['immediate', 'scheduled', 'staged']).meta({
+  id: 'RolloutStrategy',
+  title: '下发策略',
+  description:
+    'immediate 立即；scheduled 到点开始；staged 分批（每批按百分比，失败率超阈值自动暂停）',
+})
 export const rolloutStatusSchema = z
   .enum(['scheduled', 'running', 'paused', 'completed', 'cancelled'])
   .meta({ id: 'RolloutStatus', title: '下发状态' })
@@ -400,7 +396,7 @@ export const rollout = {
     .output(rolloutDetailSchema),
 
   pause: base
-    .meta({ permission: 'release.rollout.manage' })
+    .meta({ permission: 'release.rollout.manage', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/rollouts/{id}/pause`,
@@ -412,7 +408,7 @@ export const rollout = {
     .output(rolloutDetailSchema),
 
   resume: base
-    .meta({ permission: 'release.rollout.manage' })
+    .meta({ permission: 'release.rollout.manage', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/rollouts/{id}/resume`,
@@ -424,7 +420,7 @@ export const rollout = {
     .output(rolloutDetailSchema),
 
   cancel: base
-    .meta({ permission: 'release.rollout.manage' })
+    .meta({ permission: 'release.rollout.manage', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/rollouts/{id}/cancel`,
@@ -436,7 +432,7 @@ export const rollout = {
     .output(rolloutDetailSchema),
 
   retry: base
-    .meta({ permission: 'release.rollout.manage' })
+    .meta({ permission: 'release.rollout.manage', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/rollouts/{id}/retry`,
@@ -504,7 +500,7 @@ export const deviceGroup = {
     .output(deviceGroupSchema),
 
   update: base
-    .meta({ permission: 'release.rollout.manage' })
+    .meta({ permission: 'release.rollout.manage', idempotent: true })
     .route({
       method: 'PATCH',
       path: `${API_PREFIX}/device-groups/{id}`,
@@ -523,7 +519,7 @@ export const deviceGroup = {
     .output(deviceGroupSchema),
 
   delete: base
-    .meta({ permission: 'release.rollout.manage' })
+    .meta({ permission: 'release.rollout.manage', idempotent: true })
     .route({
       method: 'DELETE',
       path: `${API_PREFIX}/device-groups/{id}`,
