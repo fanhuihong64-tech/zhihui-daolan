@@ -163,6 +163,17 @@ export const errorCatalog = {
     reason: '设备身份校验失败',
     action: '终端会重新换取令牌；持续失败请在后台检查设备是否已被吊销或退役',
   },
+  DEVICE_CREDENTIAL_REVOKED: {
+    status: 401,
+    reason: '设备凭据已被吊销',
+    action: '终端会清掉本地凭据并回到设备码页；需要继续使用时在后台重新认领',
+  },
+  DEVICE_CLOCK_SKEW: {
+    status: 401,
+    reason: '终端时间与服务器相差太大',
+    action: '终端会按服务器时间校准后自动重试；持续出现请检查终端的时区与网络时间',
+    data: z.object({ serverTime: z.iso.datetime() }),
+  },
   DEVICE_QUOTA_EXCEEDED: {
     status: 403,
     reason: '在役设备数已达授权上限',
