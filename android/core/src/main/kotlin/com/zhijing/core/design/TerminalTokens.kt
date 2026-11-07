@@ -1,0 +1,117 @@
+package com.zhijing.core.design
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.zhijing.core.generated.ZjTokens
+
+/** 终端语义色（深 / 浅两套字段一致）。 */
+class TerminalColors(
+    val surfacePage: Color,
+    val surfacePanel: Color,
+    val surfaceRaised: Color,
+    val lineHairline: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    /** 主操作底（朱砂），只给「到这去 / 开始导航」一类主操作 */
+    val actionFill: Color,
+    val actionOnFill: Color,
+    /** 一屏唯一的关键数字（朱砂） */
+    val keyFigure: Color,
+    /** 次操作：中性反色 */
+    val inverseFill: Color,
+    val inverseOnFill: Color,
+    val statusSuccess: Color,
+    val statusWarning: Color,
+    val statusDanger: Color,
+    /** 二维码底与码点：任何主题下都是白底深码，保证手机能扫 */
+    val qrBackground: Color,
+    val qrForeground: Color,
+)
+
+/**
+ * 终端 token（终端体验设计 §10.2、§10.6）。
+ *
+ * 能从 tokens 生成物 [ZjTokens] 取的都从那里取；§10.6 里 tokens 包还没有的黛蓝色阶（dai.800 / 100 / 300 / 400）
+ * 和终端尺寸先在这里定义，等 tokens.source.json 加上 `terminal` 组后改为生成物，届时删掉本文件里的同名值。
+ */
+object TerminalTokens {
+    private val Dai800 = Color(0xFF243142)
+    private val Dai100 = Color(0xFFE3E8EE)
+    private val Dai300 = Color(0xFFA9B6C6)
+    private val Dai400 = Color(0xFF8796A8)
+
+    /** 黛蓝深色（默认）：户外与长时间显示。 */
+    val Dark = TerminalColors(
+        surfacePage = ZjTokens.Dark.brandNight,
+        surfacePanel = ZjTokens.Dark.brandNightRaised,
+        surfaceRaised = Dai800,
+        lineHairline = Dai100.copy(alpha = 0.10f),
+        textPrimary = Dai100,
+        textSecondary = Dai300,
+        textMuted = Dai400,
+        actionFill = ZjTokens.Dark.accentFill,
+        actionOnFill = ZjTokens.Dark.accentOnFill,
+        keyFigure = ZjTokens.Dark.accentPrimary,
+        inverseFill = Dai100,
+        inverseOnFill = ZjTokens.Light.brandNight,
+        statusSuccess = ZjTokens.Dark.statusSuccess,
+        statusWarning = ZjTokens.Dark.statusWarning,
+        statusDanger = ZjTokens.Dark.statusDanger,
+        qrBackground = Color.White,
+        qrForeground = ZjTokens.Light.brandNight,
+    )
+
+    /** 墨白浅色（可选）：室内光线充足处。 */
+    val Light = TerminalColors(
+        surfacePage = ZjTokens.Light.surfacePage,
+        surfacePanel = ZjTokens.Light.surfaceCard,
+        surfaceRaised = ZjTokens.Light.surfaceRaised,
+        lineHairline = ZjTokens.Light.textPrimary.copy(alpha = 0.08f),
+        textPrimary = ZjTokens.Light.textPrimary,
+        textSecondary = ZjTokens.Light.textSecondary,
+        textMuted = ZjTokens.Light.textMuted,
+        actionFill = ZjTokens.Light.accentFill,
+        actionOnFill = ZjTokens.Light.accentOnFill,
+        keyFigure = ZjTokens.Light.accentPrimary,
+        inverseFill = ZjTokens.Light.surfaceInverse,
+        inverseOnFill = ZjTokens.Light.textInverse,
+        statusSuccess = ZjTokens.Light.statusSuccess,
+        statusWarning = ZjTokens.Light.statusWarning,
+        statusDanger = ZjTokens.Light.statusDanger,
+        qrBackground = Color.White,
+        qrForeground = ZjTokens.Light.textPrimary,
+    )
+
+    /** 字号（设计单位，按 sp 使用，字号系数经 fontScale 生效）。终端上不出现小于 22 的文字。 */
+    object FontSize {
+        const val caption = 22f
+        const val label = 24f
+        const val body = 30f
+        const val item = 32f
+        const val title = 52f
+        const val display = 72f
+        const val hero = 120f
+    }
+
+    object Touch {
+        val min = 64.dp
+        val regular = 96.dp
+        val primary = 112.dp
+    }
+
+    object Radius {
+        val tag = 12.dp
+        val control = 20.dp
+        val panel = 28.dp
+    }
+
+    object Safe {
+        val edge = 40.dp
+    }
+
+    object Idle {
+        const val homeSeconds = 60
+        const val attractSeconds = 180
+    }
+}
