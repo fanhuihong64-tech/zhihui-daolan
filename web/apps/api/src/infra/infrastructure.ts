@@ -1,0 +1,142 @@
+import {
+  createBoss,
+  createDatabase,
+  createPool,
+  type Database,
+  type EventSink,
+  ensureQueues,
+  type OutboxEvent,
+  OutboxRelay,
+  PgIdempotencyStore,
+  pgBossSink,
+  pingDatabase,
+  purgeExpiredIdempotencyKeys,
+  purgePublishedOutbox,
+  QUEUES,
+} from '@zhijing/db'
+import type { FastifyBaseLogger } from 'fastify'
+import { createClient } from 'redis'
+import type { ApiConfig } from '../config.js'
+import { validateEvent } from '../events.js'
+import { DomainEventBus } from '../jobs/domain-events.js'
+import type { ReadinessCheck } from '../plugins/health.js'
+
+export type RedisClient = ReturnType<typeof createClient>
+
+/** 实时推送频道：每个租户一个，WebSocket/SSE 网关（D8）按租户订阅后再按对象过滤。 */
+export const realtimeChannel = (tenantId: string) => `zhijing:events:${tenantId}`
+
+/** 投递目标：Redis 发布（实时推送扇出）。 */
+export function redisSink(redis: RedisClient): EventSink {
+  return {
+    name: 'redis',
+    async deliver(event: OutboxEvent) {
+      await redis.publish(realtimeChannel(event.tenantId), JSON.stringify(event))
+    },
+  }
+}
+
+export interface Infrastructure {
+  db: Database
+  idempotency: PgIdempotencyStore
+  redis: RedisClient
+  events: DomainEventBus
+  readinessChecks: ReadinessCheck[]
+  /** 启动后台工作：Outbox 投递器、pg-boss（领域事件消费、定时维护） */
+  startWorkers(logger: FastifyBaseLogger): Promise<void>
+  close(): Promise<void>
+}
+
+/**
+ * 进程级基础设施：应用连接池（zhijing_app，RLS 生效）、投递连接池（zhijing_relay）、Redis、pg-boss、Outbox 投递器。
+ * 创建时不阻塞等待 Redis：连不上时 /readyz 报未就绪，连上后自动恢复。
+ */
+export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogger): Infrastructure {
+  const appPool = createPool({
+    url: config.database.appUrl,
+    applicationName: `${config.serviceName}`,
+    statementTimeoutMs: 15_000,
+  })
+  const relayPool = createPool({
+    url: config.database.relayUrl,
+    applicationName: `${config.serviceName}-relay`,
+    max: 4,
+  })
+  const db = createDatabase(appPool)
+
+  const redis: RedisClient = createClient({
+    url: config.redisUrl,
+    // 断线时命令立即失败（就绪检查要的是"现在能不能用"），不在内存里排队
+    disableOfflineQueue: true,
+    socket: {
+      connectTimeout: 3_000,
+      reconnectStrategy: (retries) => Math.min(200 * 2 ** retries, 10_000),
+    },
+  })
+  let lastRedisError = 0
+  redis.on('error', (error: unknown) => {
+    if (Date.now() - lastRedisError > 30_000) logger.warn({ err: error }, 'Redis 连接异常')
+    lastRedisError = Date.now()
+  })
+  redis
+    .connect()
+    .catch((error: unknown) => logger.warn({ err: error }, 'Redis 首次连接失败，后台重试'))
+
+  const events = new DomainEventBus()
+  const boss = createBoss({
+    url: config.database.relayUrl,
+    applicationName: `${config.serviceName}-boss`,
+  })
+  boss.on('error', (error) => logger.error({ err: error }, 'pg-boss 出错'))
+  const relay = new OutboxRelay({
+    pool: relayPool,
+    sinks: [pgBossSink(boss), redisSink(redis)],
+    validate: validateEvent,
+    logger,
+  })
+  let workersStarted = false
+
+  return {
+    db,
+    idempotency: new PgIdempotencyStore(db),
+    redis,
+    events,
+    readinessChecks: [
+      { name: 'postgres', check: () => pingDatabase(appPool) },
+      {
+        name: 'redis',
+        check: async () => {
+          if ((await redis.ping()) !== 'PONG') throw new Error('Redis PING 未返回 PONG')
+        },
+      },
+    ],
+
+    async startWorkers(workerLogger) {
+      await boss.start()
+      await ensureQueues(boss)
+      await boss.work<OutboxEvent>(QUEUES.domainEvents, { batchSize: 10 }, async (jobs) => {
+        for (const job of jobs) await events.dispatch(job.data)
+      })
+      await boss.schedule(QUEUES.maintenance, '*/15 * * * *')
+      await boss.work(QUEUES.maintenance, async () => {
+        const outbox = await purgePublishedOutbox(relayPool)
+        const keys = await purgeExpiredIdempotencyKeys(relayPool)
+        workerLogger.info({ outbox, idempotencyKeys: keys }, '定时清理完成')
+      })
+      relay.start()
+      workersStarted = true
+      workerLogger.info('Outbox 投递器与 pg-boss 已启动')
+    },
+
+    async close() {
+      if (workersStarted) {
+        await relay.stop()
+        await boss.stop({ graceful: true, timeout: 10_000 })
+      }
+      if (redis.isOpen) await redis.close()
+      else redis.destroy()
+      await appPool.end()
+      await relayPool.end()
+    },
+  }
+}
