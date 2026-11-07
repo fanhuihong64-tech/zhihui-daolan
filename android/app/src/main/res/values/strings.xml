@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">知径导览</string>
+    <string name="brand_name">知径</string>
+    <string name="brand_latin">ZHIJING</string>
+    <string name="brand_mark_desc">知径「径印」</string>
+    <string name="version_label">版本 %1$s</string>
+
+    <string name="net_title">先连上网络</string>
+    <string name="net_subtitle">任选一种方式，连上后自动进入下一步</string>
+    <string name="net_scan_title">用手机扫码配网</string>
+    <string name="net_scan_desc">终端开临时热点，手机扫码填写 Wi-Fi 密码，屏幕上不用打字</string>
+    <string name="net_wifi_title">Wi-Fi</string>
+    <string name="net_ethernet_title">有线网络</string>
+    <string name="net_cellular_title">移动数据 4G / 5G</string>
+    <string name="net_usb_title">U 盘配网</string>
+    <string name="net_usb_desc">U 盘根目录放 zhijing-net.json</string>
+    <string name="net_status_connected">已连接</string>
+    <string name="net_status_not_connected">未连接</string>
+    <string name="net_status_unavailable">暂不可用</string>
+    <string name="net_open_settings">打开设置</string>
+    <string name="net_wifi_desc">选择 Wi-Fi 并输入密码</string>
+    <string name="net_ethernet_desc">插上网线自动连接</string>
+    <string name="net_cellular_desc">插入 SIM 卡并开启移动数据</string>
+
+    <string name="code_title">在后台激活这台设备</string>
+    <string name="code_subtitle">在知径后台「设备」里输入下方设备码，或用手机扫右侧二维码</string>
+    <string name="code_subtitle_portrait">在知径后台「设备」里输入下方设备码，或用手机扫二维码</string>
+    <string name="code_label">设备码</string>
+    <string name="code_qr_desc">设备激活二维码</string>
+    <string name="code_waiting_service">等待连接激活服务</string>
+    <string name="code_waiting_admin">等待后台激活</string>
+    <string name="code_activated">已激活：%1$s</string>
+    <string name="code_failed">激活检查失败：%1$s</string>
+    <string name="info_model">型号</string>
+    <string name="info_resolution">分辨率</string>
+    <string name="info_ip">IP 地址</string>
+    <string name="info_android">系统</string>
+    <string name="info_version">版本</string>
+    <string name="info_device_id">设备 ID</string>
+    <string name="info_none">—</string>
+</resources>

@@ -27,6 +27,7 @@
 - 通知中心与实时通道：成员邀请、角色变更、停用、角色新建 / 修改五个领域事件经 Outbox 生成通知（迁移 0004）；铃铛未读数、按类别的通知抽屉、全部标为已读；SSE 实时推送按事件精确失效页面缓存，断线指数退避重连，页面隐藏时降频轮询（ADR-006）
 - 权限点 `space.poi.create`、`space.poi.delete`、`release.version.read`
 - 测试：admin 单测（意图执行、实时退避与失效、导航权限）；Playwright `@shell` 外壳冒烟（375 / 820 / 1440）与键盘可达用例
+- 安卓终端工程骨架（M0 D9）：Gradle Kotlin DSL + version catalog（AGP 9.5.1、Kotlin 2.4.21、Compose，minSdk 28 / target 36 / compile 37），模块 `:app` / `:core` / `:hal`；启动页 → 网络判断 → 联网引导（五个入口）/ 设备码页（8 位码 + 二维码，持久化），竖横屏自适应（短边 1080 归一 + 按物理尺寸的字号系数）；Kiosk 基础（全屏沉浸、常亮、开机自启、崩溃自动重启）；单测与 Roborazzi 竖横屏截图；新增 CI 工作流 `android.yml`
 
 ### 变更
 - CI e2e 任务以 `RUN_WORKERS=true` 启动 API 并新增 `@shell` 步骤；登录冒烟改走正式路由；生产包检查只针对 `/_design`
