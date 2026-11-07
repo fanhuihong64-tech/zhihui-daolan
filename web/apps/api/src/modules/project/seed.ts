@@ -7,7 +7,7 @@ export const DEMO_TENANT_ID: string = DEMO_TENANT.id
 
 const NAMES = ['常德市博物馆', '柳叶湖旅游度假区', '湘雅常德医院', '常德高铁站', '桃花源景区']
 
-/** 内存版演示项目（单测与无数据库时使用）：按创建时间递增，每个间隔一小时。 */
+/** 内存版占位项目（仅单元测试使用）：按创建时间递增，每个间隔一小时。 */
 export function seedProjects(
   count = 25,
   tenantId = DEMO_TENANT_ID,
@@ -23,6 +23,10 @@ export function seedProjects(
       code: `DEMO-${String(index + 1).padStart(3, '0')}`,
       timeZone: 'Asia/Shanghai',
       status: index % 7 === 0 ? 'draft' : 'active',
+      kind: 'other',
+      address: null,
+      center: null,
+      languages: ['zh'],
       createdAt: iso,
       updatedAt: iso,
       version: 0,

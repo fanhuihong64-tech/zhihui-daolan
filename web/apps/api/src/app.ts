@@ -1,11 +1,15 @@
 import { PERMISSIONS } from '@zhijing/contract'
 import { IDEMPOTENCY_HEADER } from '@zhijing/core'
 import type { IdempotencyStore } from '@zhijing/db'
+import { MemoryObjectStorage, type ObjectStorage } from '@zhijing/storage'
 import Fastify, { type FastifyBaseLogger, type FastifyServerOptions, LogController } from 'fastify'
 import { loadConfig } from './config.js'
 import type { Principal, RequestContext, ResolvePrincipal } from './context.js'
+import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
+import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { DEMO_TENANT_ID, seedProjects } from './modules/project/seed.js'
+import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import { createOpenApiHandler } from './orpc/handler.js'
 import { healthRoutes, type ReadinessCheck } from './plugins/health.js'
 import { createRouter } from './router.js'
@@ -18,8 +22,16 @@ export interface BuildAppOptions {
   loggerInstance?: FastifyBaseLogger
   /** 解析调用者身份。D7 之前：非生产环境默认是演示租户的全权限开发身份，生产环境默认无人可调受保护接口。 */
   resolvePrincipal?: ResolvePrincipal
-  /** 项目仓储：生产为 PgProjectRepository；不传时用内存演示数据（仅单测） */
+  /** 项目仓储：生产为 PgProjectRepository；不传时用内存占位数据（仅单测） */
   projects?: ProjectRepository
+  /** 空间、点位、路线仓储：生产为 PgSpaceRepository；不传时为空（仅单测） */
+  spaces?: SpaceRepository
+  /** 设备仓储：生产为 PgDeviceRepository；不传时为空（仅单测） */
+  devices?: DeviceRepository
+  /** 资源元数据仓储：生产为 PgAssetRepository；不传时为空（仅单测） */
+  assets?: AssetRepository
+  /** 对象存储：生产按 STORAGE_DRIVER 选 fs / s3；不传时用内存驱动（仅单测） */
+  storage?: ObjectStorage
   /** 写接口幂等键存储：生产为 PgIdempotencyStore */
   idempotency?: IdempotencyStore
   /** 就绪检查：生产注册 postgres、redis（见 infra/infrastructure.ts） */
@@ -57,6 +69,10 @@ export async function buildApp(options: BuildAppOptions = {}) {
   const router = createRouter({
     system: { serviceName: config.serviceName, version: options.version ?? config.version },
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
+    spaces: options.spaces ?? new InMemorySpaceRepository(),
+    devices: options.devices ?? new InMemoryDeviceRepository(),
+    assets: options.assets ?? new InMemoryAssetRepository(),
+    storage: options.storage ?? new MemoryObjectStorage(),
   })
   const handler = createOpenApiHandler(router)
 

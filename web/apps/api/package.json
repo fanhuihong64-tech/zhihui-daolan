@@ -19,6 +19,7 @@
     "@zhijing/contract": "workspace:*",
     "@zhijing/core": "workspace:*",
     "@zhijing/db": "workspace:*",
+    "@zhijing/storage": "workspace:*",
     "fastify": "catalog:",
     "pino": "catalog:",
     "redis": "catalog:"
