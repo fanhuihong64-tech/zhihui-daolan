@@ -26,6 +26,7 @@ catalog:
   "@types/pg": ^8.23.1
   "@types/react-dom": ^19.3.0
   "@types/react": ^19.3.0
+  pinyin-pro: 3.29.5
   "@vitejs/plugin-react": ^6.2.0
   # 认证原语（scrypt、TOTP、对称加密）；锁定补丁版本，升级需复核 crypto 行为
   better-auth: 1.7.18

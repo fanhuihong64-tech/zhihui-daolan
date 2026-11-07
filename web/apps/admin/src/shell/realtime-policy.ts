@@ -1,0 +1,15 @@
+/** 实时通道的纯策略（无浏览器依赖，便于单测）。 */
+
+/** 断线重连：1s 起指数退避，上限 30s，带 ±20% 抖动，避免同时断线的页面一起重连 */
+export function backoffMs(attempt: number, random = Math.random): number {
+  const base = Math.min(30_000, 1000 * 2 ** attempt)
+  return Math.round(base * (0.8 + random() * 0.4))
+}
+
+/** 领域事件 → 要失效的查询（精确失效，不整页刷新） */
+export function keysForEvent(type: string): (readonly unknown[])[] {
+  if (type.startsWith('identity.member.')) return [['member'], ['audit']]
+  if (type.startsWith('identity.role.')) return [['role'], ['member'], ['audit']]
+  if (type.startsWith('project.')) return [['project']]
+  return []
+}

@@ -29,6 +29,13 @@
       "when": 1794065380404,
       "tag": "0003_identity_and_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794073218166,
+      "tag": "0004_notifications",
+      "breakpoints": true
     }
   ]
 }

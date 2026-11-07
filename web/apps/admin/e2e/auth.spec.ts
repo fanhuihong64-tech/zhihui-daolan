@@ -13,7 +13,7 @@ test.describe('登录流程 @auth', () => {
   test('未登录被带到登录页；错误密码有提示；登录后回到原页面；登出后回到登录页', async ({
     page,
   }) => {
-    await page.goto('/_preview/settings/members')
+    await page.goto('/settings/members')
     await expect(page).toHaveURL(/\/login\?next=/)
     await expect(page.getByRole('heading', { level: 1, name: '登录知径后台' })).toBeVisible()
 
@@ -24,14 +24,14 @@ test.describe('登录流程 @auth', () => {
 
     await page.getByLabel('密码').fill(password as string)
     await page.getByRole('button', { name: '登录' }).click()
-    await expect(page).toHaveURL(/\/_preview\/settings\/members$/)
+    await expect(page).toHaveURL(/\/settings\/members$/)
     await expect(page.getByRole('heading', { level: 1, name: '成员' })).toBeVisible()
     await expect(page.getByText(identifier as string)).toBeVisible()
 
     await page.getByRole('button', { name: /^账户菜单/ }).click()
     await page.getByRole('menuitem', { name: '退出登录' }).click()
     await expect(page).toHaveURL(/\/login/)
-    await page.goto('/_preview/settings/audit')
+    await page.goto('/settings/audit')
     await expect(page).toHaveURL(/\/login\?next=/)
   })
 })

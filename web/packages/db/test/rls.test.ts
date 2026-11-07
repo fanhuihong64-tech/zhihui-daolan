@@ -53,6 +53,7 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         'audit_events',
         'devices',
         'memberships',
+        'notifications',
         'poi_types',
         'pois',
         'roles',

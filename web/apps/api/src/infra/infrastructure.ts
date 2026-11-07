@@ -21,11 +21,11 @@ import type { ApiConfig } from '../config.js'
 import { validateEvent } from '../events.js'
 import { DomainEventBus } from '../jobs/domain-events.js'
 import type { ReadinessCheck } from '../plugins/health.js'
+import { RedisRealtimeHub, realtimeChannel } from '../realtime/hub.js'
 
 export type RedisClient = ReturnType<typeof createClient>
 
-/** 实时推送频道：每个租户一个，WebSocket/SSE 网关（D8）按租户订阅后再按对象过滤。 */
-export const realtimeChannel = (tenantId: string) => `zhijing:events:${tenantId}`
+export { realtimeChannel }
 
 /** 投递目标：Redis 发布（实时推送扇出）。 */
 export function redisSink(redis: RedisClient): EventSink {
@@ -44,6 +44,8 @@ export interface Infrastructure {
   /** 对象存储（STORAGE_DRIVER=fs | s3） */
   storage: ObjectStorage
   events: DomainEventBus
+  /** 实时推送（SSE）的消息源：专用 Redis 订阅连接 */
+  realtime: RedisRealtimeHub
   readinessChecks: ReadinessCheck[]
   /** 启动后台工作：Outbox 投递器、pg-boss（领域事件消费、定时维护） */
   startWorkers(logger: FastifyBaseLogger): Promise<void>
@@ -89,6 +91,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
   logger.info({ driver: storage.driver }, '对象存储已就绪')
 
   const events = new DomainEventBus()
+  const realtime = new RedisRealtimeHub(redis.duplicate())
   const boss = createBoss({
     url: config.database.relayUrl,
     applicationName: `${config.serviceName}-boss`,
@@ -108,6 +111,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
     redis,
     storage,
     events,
+    realtime,
     readinessChecks: [
       { name: 'postgres', check: () => pingDatabase(appPool) },
       {
@@ -140,6 +144,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
         await relay.stop()
         await boss.stop({ graceful: true, timeout: 10_000 })
       }
+      await realtime.close()
       if (redis.isOpen) await redis.close()
       else redis.destroy()
       await appPool.end()

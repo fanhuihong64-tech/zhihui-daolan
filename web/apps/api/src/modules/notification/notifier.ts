@@ -1,0 +1,199 @@
+import type { DomainEvent, NotificationCategory, Permission } from '@zhijing/contract'
+import type { OutboxEvent } from '@zhijing/db'
+import { and, type Database, eq, inArray, memberships, ne, users, withTenant } from '@zhijing/db'
+import { effectivePermissions, readTenant, resolveRole } from '../../auth/access.js'
+import type { NotificationDraft, NotificationRepository } from './repository.js'
+
+/** 生成通知要查的目录信息（Pg 实现见下方；单测可注入内存实现） */
+export interface NotifyDirectory {
+  /** 本租户内有效成员中，生效权限含 permission 的账号 */
+  usersWithPermission(tenantId: string, permission: Permission): Promise<string[]>
+  displayName(tenantId: string, userId: string): Promise<string | null>
+  roleName(tenantId: string, roleKey: string): Promise<string>
+}
+
+/** 新通知写入后发信号（Redis 频道 zhijing:events:<tenant>），实时通道转给收件人 */
+export type NotifySignal = (
+  tenantId: string,
+  rows: { id: string; userId: string; category: NotificationCategory }[],
+) => Promise<void>
+
+type Payload<T extends DomainEvent['type']> = Extract<DomainEvent, { type: T }>['payload']
+
+const AUDITORS: Permission = 'identity.audit.read'
+
+/**
+ * 领域事件 → 通知。只由真实事件生成，不造模拟通知。
+ * 收件人：本单位有「查看审计日志」权限的人（管理员）+ 被操作的那个人；操作人自己不收。
+ * 至少一次投递：(event_id, user_id) 唯一，重复处理不重复发。
+ */
+export class Notifier {
+  readonly #repo: NotificationRepository
+  readonly #dir: NotifyDirectory
+  readonly #signal: NotifySignal
+
+  constructor(repo: NotificationRepository, dir: NotifyDirectory, signal: NotifySignal) {
+    this.#repo = repo
+    this.#dir = dir
+    this.#signal = signal
+  }
+
+  /** 处理的事件类型（server.ts 用它在领域事件总线上登记） */
+  static readonly EVENT_TYPES = [
+    'identity.member.invited',
+    'identity.member.role_changed',
+    'identity.member.disabled',
+    'identity.role.created',
+    'identity.role.updated',
+  ] as const
+
+  readonly handle = async (event: OutboxEvent): Promise<void> => {
+    const drafts = await this.draftsFor(event)
+    const inserted = await this.#repo.insertForEvent(event.tenantId, drafts)
+    if (inserted.length) await this.#signal(event.tenantId, inserted)
+  }
+
+  async draftsFor(event: OutboxEvent): Promise<NotificationDraft[]> {
+    const t = event.tenantId
+    const actorId = (event.payload as { actorUserId?: string | null }).actorUserId ?? null
+    const actor = actorId ? await this.#dir.displayName(t, actorId) : null
+    const by = actor ? `操作人：${actor}` : null
+    const auditors = await this.#dir.usersWithPermission(t, AUDITORS)
+    const drafts: NotificationDraft[] = []
+    const add = (
+      userIds: Iterable<string>,
+      category: NotificationCategory,
+      title: string,
+      body: string | null,
+      link: string,
+    ) => {
+      for (const userId of new Set(userIds)) {
+        if (userId === actorId) continue
+        drafts.push({
+          userId,
+          category,
+          eventId: event.id,
+          eventType: event.type,
+          title,
+          body,
+          link,
+        })
+      }
+    }
+
+    switch (event.type) {
+      case 'identity.member.invited': {
+        const p = event.payload as Payload<'identity.member.invited'>
+        const role = await this.#dir.roleName(t, p.roleKey)
+        add(
+          auditors,
+          'system',
+          `已邀请「${p.displayName}」加入`,
+          join(`角色：${role}`, by),
+          '/settings/members',
+        )
+        break
+      }
+      case 'identity.member.role_changed': {
+        const p = event.payload as Payload<'identity.member.role_changed'>
+        const [from, to] = await Promise.all([
+          this.#dir.roleName(t, p.fromRoleKey),
+          this.#dir.roleName(t, p.toRoleKey),
+        ])
+        add(
+          auditors.filter((u) => u !== p.userId),
+          'audit',
+          `「${p.displayName}」的角色改为「${to}」`,
+          join(`原角色：${from}`, by),
+          '/settings/members',
+        )
+        add(
+          [p.userId],
+          'audit',
+          `你的角色已改为「${to}」`,
+          '新的权限已生效，可用的菜单可能有变化',
+          '/',
+        )
+        break
+      }
+      case 'identity.member.disabled': {
+        const p = event.payload as Payload<'identity.member.disabled'>
+        add(
+          auditors,
+          'system',
+          `成员「${p.displayName}」已停用`,
+          join('对方在本单位的会话已全部下线', by),
+          '/settings/members',
+        )
+        break
+      }
+      case 'identity.role.created': {
+        const p = event.payload as Payload<'identity.role.created'>
+        add(auditors, 'audit', `新建了角色「${p.name}」`, by, '/settings/roles')
+        break
+      }
+      case 'identity.role.updated': {
+        const p = event.payload as Payload<'identity.role.updated'>
+        const what = p.changed.includes('permissions') ? '权限' : '信息'
+        add(auditors, 'audit', `角色「${p.name}」的${what}已修改`, by, '/settings/roles')
+        break
+      }
+      default:
+        break
+    }
+    return drafts
+  }
+}
+
+const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ') || null
+
+/** NotifyDirectory 的 PostgreSQL 实现（在 withTenant 里查，RLS 生效） */
+export class PgNotifyDirectory implements NotifyDirectory {
+  readonly #db: Database
+
+  constructor(db: Database) {
+    this.#db = db
+  }
+
+  usersWithPermission(tenantId: string, permission: Permission) {
+    return withTenant(this.#db, tenantId, async (tx) => {
+      const tenant = await readTenant(tx, tenantId)
+      if (!tenant) return []
+      const rows = await tx
+        .select({ userId: memberships.userId, roleKey: memberships.roleKey })
+        .from(memberships)
+        .where(and(eq(memberships.tenantId, tenantId), ne(memberships.status, 'disabled')))
+      const allowed = new Map<string, boolean>()
+      const out: string[] = []
+      for (const r of rows) {
+        if (!allowed.has(r.roleKey)) {
+          const role = await resolveRole(tx, tenant, r.roleKey)
+          allowed.set(
+            r.roleKey,
+            Boolean(role && effectivePermissions(role, tenant).includes(permission)),
+          )
+        }
+        if (allowed.get(r.roleKey)) out.push(r.userId)
+      }
+      return out
+    })
+  }
+
+  displayName(tenantId: string, userId: string) {
+    return withTenant(this.#db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select({ name: users.displayName })
+        .from(users)
+        .where(inArray(users.id, [userId]))
+      return row?.name ?? null
+    })
+  }
+
+  roleName(tenantId: string, roleKey: string) {
+    return withTenant(this.#db, tenantId, async (tx) => {
+      const tenant = await readTenant(tx, tenantId)
+      const role = tenant ? await resolveRole(tx, tenant, roleKey) : null
+      return role?.name ?? '已删除的角色'
+    })
+  }
+}
