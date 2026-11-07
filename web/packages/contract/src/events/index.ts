@@ -183,7 +183,19 @@ export const basemapUpdatedEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'BasemapUpdatedEvent', title: '底图版本状态变化' })
 
+export const poiChangedEvent = eventEnvelopeSchema(
+  'space.poi.changed',
+  z.object({
+    poiIds: z.array(idSchema),
+    spaceId: idSchema,
+    projectId: idSchema,
+    change: z.enum(['created', 'updated', 'deleted', 'restored']),
+    actorUserId: actor,
+  }),
+).meta({ id: 'PoiChangedEvent', title: '点位已变化' })
+
 export const eventSchemas = {
+  'space.poi.changed': poiChangedEvent,
   'space.space.changed': spaceChangedEvent,
   'space.basemap.uploaded': basemapUploadedEvent,
   'space.basemap.updated': basemapUpdatedEvent,
@@ -210,6 +222,7 @@ export const eventSchemas = {
  */
 export const eventReadPermission: Record<EventTypeKey, string> = {
   'space.space.changed': 'space.space.read',
+  'space.poi.changed': 'space.poi.read',
   'space.basemap.uploaded': 'space.space.read',
   'space.basemap.updated': 'space.space.read',
   'device.unit.activated': 'device.unit.read',

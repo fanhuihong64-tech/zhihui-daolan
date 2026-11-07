@@ -165,6 +165,18 @@ export const errorCatalog = {
     action: '至少给两个不重合的点；三个及以上时不要放在一条直线上',
     data: z.object({ detail: z.string() }),
   },
+  POI_NOT_FOUND: {
+    status: 404,
+    reason: '点位不存在或已被删除',
+    action: '刷新地图后重新选择',
+    data: z.object({ poiId: z.string() }),
+  },
+  POI_CODE_TAKEN: {
+    status: 409,
+    reason: '这个编号在本空间里已被占用',
+    action: '换一个编号，或先改掉占用它的点位',
+    data: z.object({ code: z.string() }),
+  },
   DEVICE_NOT_FOUND: {
     status: 404,
     reason: '设备不存在或已被删除',

@@ -39,7 +39,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'poi.created': '新建点位',
   'poi.updated': '修改点位',
   'poi.deleted': '删除点位',
-  'device.slot.placed': '设定设备位位置',
+  'poi.restored': '恢复点位',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

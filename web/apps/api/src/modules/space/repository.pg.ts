@@ -172,7 +172,7 @@ function toSpace(
   }
 }
 
-function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
+export function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
   return {
     id: row.id,
     tenantId: row.tenantId,

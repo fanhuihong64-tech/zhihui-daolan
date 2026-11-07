@@ -4,6 +4,7 @@ import { type Principal, projectScopeOf, type RequestContext } from '../../conte
 import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
+import type { PoiEditor } from './poi-editor.pg.js'
 import type { SpaceRepository } from './repository.js'
 
 function actorOf(context: RequestContext): SpaceActor {
@@ -37,7 +38,12 @@ export function createSpaceRouters(
   repository: SpaceRepository,
   projects: ProjectRepository,
   editor?: SpaceEditor,
+  poiEditor?: PoiEditor,
 ) {
+  const poiNeed = () => {
+    if (!poiEditor) throw contractError('SERVICE_UNAVAILABLE')
+    return poiEditor
+  }
   const tenantOf = (context: { principal: { tenantId: string } | null }) =>
     context.principal?.tenantId ?? ''
 
@@ -137,6 +143,30 @@ export function createSpaceRouters(
         }
         return { items: await repository.listPoiTypes(tenantId, input.projectId) }
       }),
+      get: guarded.poi.get.handler(({ input, context }) =>
+        poiNeed().get(actorOf(context), input.id),
+      ),
+      create: guarded.poi.create.handler(({ input, context }) =>
+        poiNeed().create(actorOf(context), input),
+      ),
+      update: guarded.poi.update.handler(({ input, context }) =>
+        poiNeed().update(actorOf(context), input),
+      ),
+      delete: guarded.poi.delete.handler(({ input, context }) =>
+        poiNeed().delete(actorOf(context), input),
+      ),
+      restore: guarded.poi.restore.handler(({ input, context }) =>
+        poiNeed().restore(actorOf(context), input.id),
+      ),
+      batchUpdate: guarded.poi.batchUpdate.handler(async ({ input, context }) => ({
+        items: await poiNeed().batchUpdate(actorOf(context), input.items),
+      })),
+      batchDelete: guarded.poi.batchDelete.handler(({ input, context }) =>
+        poiNeed().batchDelete(actorOf(context), input.ids),
+      ),
+      check: guarded.poi.check.handler(({ input, context }) =>
+        poiNeed().check(actorOf(context), input),
+      ),
     },
     route: {
       list: guarded.route.list.handler(async ({ input, context, errors }) => {

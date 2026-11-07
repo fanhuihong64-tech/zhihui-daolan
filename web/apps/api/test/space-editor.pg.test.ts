@@ -14,6 +14,7 @@ import { createPrincipal } from '../src/context.js'
 import { PgAssetRepository } from '../src/modules/content/repository.pg.js'
 import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 import { SpaceEditor } from '../src/modules/space/editor.pg.js'
+import { PoiEditor } from '../src/modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from '../src/modules/space/repository.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000f1'
@@ -79,6 +80,7 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
         projects,
         spaces,
         spaceEditor: editor,
+        poiEditor: new PoiEditor({ db, assets, spaces: editor }),
         assets,
         storage,
         resolvePrincipal: () => createPrincipal({ userId: null as never, tenantId }),
@@ -303,6 +305,100 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
       })
       .catch((e) => e)
     expect(toUserFacingError(bad).key).toBe('GEOREF_INVALID')
+  })
+
+  it('点位：新建按配准推算经纬度，重复与过近检测，编号唯一，改、删、撤销删除', async () => {
+    const root = await client.space.get({ id: ids.root as string })
+    // 名称取自韶山底图上印着的地名
+    const a = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '韶山红色记忆城' },
+      pixel: { x: 300, y: 120 },
+      iconKey: 'ic_poi_memorial',
+      code: 'A-01',
+    })
+    expect(a).toMatchObject({
+      iconKey: 'ic_poi_memorial',
+      displayLevel: 'far',
+      status: 'active',
+      geoSource: 'georef',
+    })
+    expect(a.geo?.lng).toBeGreaterThan(112.5)
+
+    const check = await client.poi.check({
+      spaceId: root.id,
+      name: '韶山红色记忆城',
+      pixel: { x: 305, y: 125 },
+    })
+    expect(check.duplicates.map((d) => d.poiId)).toEqual([a.id])
+    expect(check.tooClose[0]?.poiId).toBe(a.id)
+    const self = await client.poi.check({
+      spaceId: root.id,
+      name: '韶山红色记忆城',
+      pixel: a.pixel,
+      excludeId: a.id,
+    })
+    expect(self.duplicates).toEqual([])
+
+    const taken = await client.poi
+      .create({
+        spaceId: root.id,
+        name: { zh: '韶山军博园' },
+        pixel: { x: 400, y: 300 },
+        code: 'A-01',
+      })
+      .catch((e) => e)
+    expect(toUserFacingError(taken).key).toBe('POI_CODE_TAKEN')
+    const b = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '韶山军博园' },
+      pixel: { x: 400, y: 300 },
+    })
+
+    const moved = await client.poi.update({
+      id: b.id,
+      expectedVersion: b.version,
+      pixel: { x: 420, y: 310 },
+      displayLevel: 'mid',
+    })
+    expect(moved.pixel).toEqual({ x: 420, y: 310 })
+    const stale = await client.poi
+      .update({ id: b.id, expectedVersion: b.version, name: { zh: '韶山军博园' } })
+      .catch((e) => e)
+    expect(toUserFacingError(stale).key).toBe('VERSION_CONFLICT')
+
+    await client.poi.delete({ id: moved.id, expectedVersion: moved.version })
+    const gone = await client.poi.get({ id: moved.id }).catch((e) => e)
+    expect(toUserFacingError(gone).key).toBe('POI_NOT_FOUND')
+    const back = await client.poi.restore({ id: moved.id })
+    expect(back.pixel).toEqual({ x: 420, y: 310 })
+
+    const batch = await client.poi.batchUpdate({
+      items: [
+        { id: a.id, pixel: { x: 310, y: 130 } },
+        { id: back.id, status: 'hidden', iconKey: 'ic_poi_exhibition' },
+      ],
+    })
+    expect(batch.items.map((p) => [p.pixel.x, p.status])).toEqual([
+      [310, 'active'],
+      [420, 'hidden'],
+    ])
+    const { rows } = await admin.query(
+      `select type, payload from outbox where tenant_id = $1 and type = 'space.poi.changed' order by id`,
+      [TENANT],
+    )
+    expect(rows.map((r) => r.payload.change)).toEqual([
+      'created',
+      'created',
+      'updated',
+      'deleted',
+      'restored',
+      'updated',
+    ])
+
+    await client.poi.batchDelete({ ids: [a.id, back.id] })
+    const left = await client.poi.list({ projectId: ids.project as string, spaceId: root.id })
+    expect(left.items.map((p) => p.name.zh).sort()).toEqual(['实测点', '推算点'])
   })
 
   it('跨租户：别家看不到空间与底图版本，RLS 下读不到版本行', async () => {

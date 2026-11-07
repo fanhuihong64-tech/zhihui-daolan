@@ -14,6 +14,7 @@ import { createNotificationRouter } from './modules/notification/router.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
+import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import type { SpaceRepository } from './modules/space/repository.js'
 import { createSpaceRouters } from './modules/space/router.js'
 import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
@@ -28,6 +29,7 @@ export interface RouterDeps {
   spaces: SpaceRepository
   /** 空间编辑与底图（M2）；不传时写接口返回 SERVICE_UNAVAILABLE（仅单测） */
   spaceEditor?: SpaceEditor | undefined
+  poiEditor?: PoiEditor | undefined
   devices: DeviceRepository
   /** 设备闭环（M1）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   deviceFleet?: DeviceFleetService | undefined
@@ -43,7 +45,7 @@ export interface RouterDeps {
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
 export function createRouter(deps: RouterDeps) {
-  const spatial = createSpaceRouters(deps.spaces, deps.projects, deps.spaceEditor)
+  const spatial = createSpaceRouters(deps.spaces, deps.projects, deps.spaceEditor, deps.poiEditor)
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards)
   return os.router({

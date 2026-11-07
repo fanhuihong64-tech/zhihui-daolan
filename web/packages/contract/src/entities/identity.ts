@@ -164,7 +164,7 @@ export const AUDIT_ACTIONS = [
   'poi.created',
   'poi.updated',
   'poi.deleted',
-  'device.slot.placed',
+  'poi.restored',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })

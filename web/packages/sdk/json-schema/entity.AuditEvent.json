@@ -60,7 +60,7 @@
             "poi.created",
             "poi.updated",
             "poi.deleted",
-            "device.slot.placed"
+            "poi.restored"
           ],
           "description": "审计动作"
         },
