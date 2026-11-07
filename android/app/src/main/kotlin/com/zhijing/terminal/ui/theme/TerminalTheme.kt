@@ -71,7 +71,22 @@ object TerminalType {
     val code = style(TerminalTokens.FontSize.hero, 120f, FontWeight.Medium, family = ZjMono, tracking = -0.02f)
     val monoLabel = style(TerminalTokens.FontSize.label, 34f, FontWeight.Normal, family = ZjMono)
     val monoCaption = style(TerminalTokens.FontSize.caption, 31f, FontWeight.Normal, family = ZjMono)
+
+    /** 键盘字（等宽，远看清楚） */
+    val keyLabel = style(40f, 48f, FontWeight.Medium, family = ZjMono)
+
+    /** 码位里的单个字符 */
+    val slot = style(64f, 72f, FontWeight.Medium, family = ZjMono)
+
+    /** 密码框里的字 */
+    val slotSmall = style(40f, 48f, FontWeight.Normal, family = ZjMono)
+
+    /** 激活码 / 设备码的中号显示 */
+    val codeMedium = style(72f, 80f, FontWeight.Medium, family = ZjMono, tracking = -0.01f)
 }
+
+/** 全局曲线 cubic-bezier(0.22, 1, 0.36, 1)（终端体验设计 §10.5） */
+val ZjEase = com.zhijing.core.generated.ZjTokens.Motion.easing
 
 /**
  * 终端主题：按短边 1080 重设密度（1 设计单位 = 1 dp），按物理尺寸设字号系数（fontScale），提供终端语义色。

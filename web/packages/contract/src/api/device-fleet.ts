@@ -393,7 +393,14 @@ export const deviceAuth = {
       summary: '设备签名换访问令牌',
       tags: ['device-auth'],
     })
-    .errors(errorsFor('DEVICE_AUTH_FAILED'))
+    .errors(
+      errorsFor(
+        'DEVICE_AUTH_FAILED',
+        'DEVICE_CLOCK_SKEW',
+        'DEVICE_CREDENTIAL_REVOKED',
+        'DEVICE_RETIRED',
+      ),
+    )
     .input(deviceTokenRequestSchema)
     .output(deviceTokenResponseSchema),
 }
