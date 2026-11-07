@@ -270,12 +270,12 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                         onToggleCase = { upper = !upper },
                         onToggleSymbols = { symbols = !symbols },
                         onToggleShow = { showPassword = !showPassword },
-                        onConnect = {
-                            val ssid = selected ?: return@WifiActions
+                        onConnect = connect@{
+                            val ssid = selected ?: return@connect
                             val secured = networks.firstOrNull { it.ssid == ssid }?.secured ?: password.isNotEmpty()
                             if (secured && password.length < 8) {
                                 wifiStatus = "Wi‑Fi 密码至少 8 位" to LineTone.WARNING
-                                return@WifiActions
+                                return@connect
                             }
                             connecting = true
                             val result = controller.wifi.connect(
@@ -314,8 +314,8 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                     },
                     onDelete = { input = input.dropLast(1) },
                     onClear = { input = "" },
-                    onSubmit = {
-                        val flow = activationFlow ?: return@ActivationCodeScreen
+                    onSubmit = submit@{
+                        val flow = activationFlow ?: return@submit
                         submitting = true
                         scope.launch {
                             val result = flow.activateWithCode(input)
