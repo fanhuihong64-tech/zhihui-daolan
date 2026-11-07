@@ -21,6 +21,7 @@
 - 样式守门新增规则 `off-scale-spacing`（间距不在 4px 栅格上）与 `numeric-mono`（时间与数字须用等宽字体）
 - 测试：朱砂只用于品牌与强调的使用范围检查
 - 安卓导览终端体验与视觉设计（`docs/终端体验设计.md`）：竖横屏同等完整的流程与信息架构、自适应（短边归一单位、按物理尺寸的字号系数、低位操作带）、地图与导航交互、AI 向导、渲染与性能架构（瓦片金字塔 + MapLibre Native、Media3 硬解、设备档位）、定制体系，配 9 张效果图；终端点位图标 21 枚（`docs/assets/terminal-icons/` SVG 与安卓 `ic_poi_*.xml` VectorDrawable）
+- 安卓终端工程骨架（M0 D9）：Gradle Kotlin DSL + version catalog（AGP 9.5.1、Kotlin 2.4.21、Compose，minSdk 28 / target 36），模块 `:app` / `:core` / `:hal`；启动页 → 网络判断 → 联网引导（五个入口）/ 设备码页（8 位码 + 二维码，持久化），竖横屏自适应（短边 1080 归一 + 按物理尺寸的字号系数）；Kiosk 基础（全屏沉浸、常亮、开机自启、崩溃自动重启）；单测与 Roborazzi 竖横屏截图；新增 CI 工作流 `android.yml`
 
 ### 变更
 - 危险色由 #C62F48 改为胭脂 #BA2A52（浅色）/ #EE6E8A（深色），与朱砂品牌色拉开距离

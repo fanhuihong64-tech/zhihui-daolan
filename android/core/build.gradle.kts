@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.zhijing.core"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         minSdk = 28
         consumerProguardFiles("consumer-rules.pro")
