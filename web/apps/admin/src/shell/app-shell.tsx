@@ -325,7 +325,9 @@ function MoreSheet({
           const Icon = d.icon
           const access = accessOf(session, d)
           return (
-            <li key={d.id}>
+            // 点进入口后收起面板（导航本身由链接完成）；置灰项点了不关，便于读原因
+            // biome-ignore lint/a11y/useKeyWithClickEvents: 只是冒泡收起，键盘激活链接同样触发 click
+            <li key={d.id} onClick={() => access.state === 'ok' && onOpenChange(false)}>
               <NavLink
                 def={d}
                 current={d.id === module}

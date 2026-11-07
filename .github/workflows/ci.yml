@@ -123,7 +123,7 @@ jobs:
       - name: 构建 admin 依赖的工作区包（tokens、fonts、motion、ui）
         run: pnpm turbo run build --filter=@zhijing/admin^...
 
-      # 登录冒烟需要真实 API + 数据库：起 compose 里的 PostgreSQL 与 Redis，种子账号口令每次随机生成
+      # 登录与外壳冒烟需要真实 API + 数据库（RUN_WORKERS=true：outbox 投递通知与实时事件）：起 compose 里的 PostgreSQL 与 Redis，种子账号口令每次随机生成
       - name: 启动 PostgreSQL 与 Redis，生成一次性种子账号
         run: |
           docker compose -f infra/compose/dev.yml up -d --build --wait postgres redis
@@ -141,7 +141,7 @@ jobs:
         run: |
           pnpm db:setup
           pnpm turbo run build --filter=@zhijing/api
-          (cd apps/api && RUN_WORKERS=false LOG_LEVEL=warn nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
+          (cd apps/api && RUN_WORKERS=true LOG_LEVEL=warn nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/healthz > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:3000/healthz
 
@@ -179,6 +179,10 @@ jobs:
       - name: 登录流程冒烟（@auth：未登录跳转、错误提示、登录、登出）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @auth
+
+      - name: 后台外壳冒烟（@shell：登录 → 导航 → ⌘K → 通知 → 切项目，375 / 820 / 1440）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @shell --grep-invert @a11y
 
       - name: 失败时输出 API 日志
         if: failure()
