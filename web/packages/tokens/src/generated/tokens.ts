@@ -11,7 +11,9 @@ export const color = {
       page: '#FAFAF9',
       card: '#FFFFFF',
       raised: '#F0F0EE',
+      hover: 'rgb(23 23 21 / 0.04)',
       inverse: '#171715',
+      inverseHover: '#242422',
       overlay: 'rgb(23 23 21 / 0.32)',
     },
     text: {
@@ -27,6 +29,7 @@ export const color = {
     accent: {
       primary: '#B4412A',
       fill: '#B4412A',
+      fillHover: '#9E3822',
       onFill: '#FFFFFF',
       subtle: 'rgb(180 65 42 / 0.08)',
     },
@@ -38,6 +41,7 @@ export const color = {
       danger: '#C62F48',
       dangerSubtle: 'rgb(198 47 72 / 0.08)',
       dangerFill: '#C62F48',
+      dangerFillHover: '#AD2840',
       onDangerFill: '#FFFFFF',
     },
     focus: {
@@ -50,7 +54,9 @@ export const color = {
       page: '#151514',
       card: '#1B1B1A',
       raised: '#242422',
+      hover: 'rgb(237 237 236 / 0.04)',
       inverse: '#EDEDEC',
+      inverseHover: '#DCDCD9',
       overlay: 'rgb(0 0 0 / 0.56)',
     },
     text: {
@@ -66,6 +72,7 @@ export const color = {
     accent: {
       primary: '#DB6848',
       fill: '#C0462C',
+      fillHover: '#B4412A',
       onFill: '#FFFFFF',
       subtle: 'rgb(219 104 72 / 0.08)',
     },
@@ -77,6 +84,7 @@ export const color = {
       danger: '#E85A6D',
       dangerSubtle: 'rgb(232 90 109 / 0.08)',
       dangerFill: '#C62F48',
+      dangerFillHover: '#AD2840',
       onDangerFill: '#FFFFFF',
     },
     focus: {
@@ -105,7 +113,9 @@ export const cssVar = {
       page: 'var(--zj-surface-page)',
       card: 'var(--zj-surface-card)',
       raised: 'var(--zj-surface-raised)',
+      hover: 'var(--zj-surface-hover)',
       inverse: 'var(--zj-surface-inverse)',
+      inverseHover: 'var(--zj-surface-inverse-hover)',
       overlay: 'var(--zj-surface-overlay)',
     },
     text: {
@@ -121,6 +131,7 @@ export const cssVar = {
     accent: {
       primary: 'var(--zj-accent-primary)',
       fill: 'var(--zj-accent-fill)',
+      fillHover: 'var(--zj-accent-fill-hover)',
       onFill: 'var(--zj-accent-on-fill)',
       subtle: 'var(--zj-accent-subtle)',
     },
@@ -132,6 +143,7 @@ export const cssVar = {
       danger: 'var(--zj-status-danger)',
       dangerSubtle: 'var(--zj-status-danger-subtle)',
       dangerFill: 'var(--zj-status-danger-fill)',
+      dangerFillHover: 'var(--zj-status-danger-fill-hover)',
       onDangerFill: 'var(--zj-status-on-danger-fill)',
     },
     focus: {
@@ -183,6 +195,21 @@ export const cssVar = {
     press: 'var(--zj-scale-press)',
     pressLg: 'var(--zj-scale-press-lg)',
   },
+  layout: {
+    sidebar: 'var(--zj-layout-sidebar)',
+    rail: 'var(--zj-layout-rail)',
+    topbar: 'var(--zj-layout-topbar)',
+    bottomNav: 'var(--zj-layout-bottom-nav)',
+    sheet: 'var(--zj-layout-sheet)',
+    dialog: 'var(--zj-layout-dialog)',
+    dialogWide: 'var(--zj-layout-dialog-wide)',
+    palette: 'var(--zj-layout-palette)',
+    menu: 'var(--zj-layout-menu)',
+    popover: 'var(--zj-layout-popover)',
+    tooltip: 'var(--zj-layout-tooltip)',
+    toast: 'var(--zj-layout-toast)',
+    content: 'var(--zj-layout-content)',
+  },
   zIndex: {
     base: 'var(--zj-z-base)',
     raised: 'var(--zj-z-raised)',
@@ -199,22 +226,26 @@ export const cssVar = {
     button: {
       primary: {
         bg: 'var(--zj-button-primary-bg)',
+        hoverBg: 'var(--zj-button-primary-hover-bg)',
         fg: 'var(--zj-button-primary-fg)',
         radius: 'var(--zj-button-primary-radius)',
       },
       publish: {
         bg: 'var(--zj-button-publish-bg)',
+        hoverBg: 'var(--zj-button-publish-hover-bg)',
         fg: 'var(--zj-button-publish-fg)',
         radius: 'var(--zj-button-publish-radius)',
       },
       secondary: {
         bg: 'var(--zj-button-secondary-bg)',
+        hoverBg: 'var(--zj-button-secondary-hover-bg)',
         fg: 'var(--zj-button-secondary-fg)',
         border: 'var(--zj-button-secondary-border)',
         radius: 'var(--zj-button-secondary-radius)',
       },
       danger: {
         bg: 'var(--zj-button-danger-bg)',
+        hoverBg: 'var(--zj-button-danger-hover-bg)',
         fg: 'var(--zj-button-danger-fg)',
         radius: 'var(--zj-button-danger-radius)',
       },
@@ -393,6 +424,23 @@ export const controlHeight = {
   lg: 44,
 } as const
 
+/** 后台布局尺寸（px）：侧栏、图标栏、顶栏、抽屉与弹窗宽度 */
+export const layout = {
+  sidebar: 240,
+  rail: 64,
+  topbar: 56,
+  bottomNav: 56,
+  sheet: 400,
+  dialog: 480,
+  dialogWide: 640,
+  palette: 560,
+  menu: 200,
+  popover: 288,
+  tooltip: 240,
+  toast: 360,
+  content: 1440,
+} as const
+
 /** 层级 */
 export const zIndex = {
   base: 0,
@@ -454,7 +502,9 @@ export type SemanticColor =
   | 'surface.page'
   | 'surface.card'
   | 'surface.raised'
+  | 'surface.hover'
   | 'surface.inverse'
+  | 'surface.inverseHover'
   | 'surface.overlay'
   | 'text.primary'
   | 'text.secondary'
@@ -464,6 +514,7 @@ export type SemanticColor =
   | 'line.strong'
   | 'accent.primary'
   | 'accent.fill'
+  | 'accent.fillHover'
   | 'accent.onFill'
   | 'accent.subtle'
   | 'status.success'
@@ -473,22 +524,27 @@ export type SemanticColor =
   | 'status.danger'
   | 'status.dangerSubtle'
   | 'status.dangerFill'
+  | 'status.dangerFillHover'
   | 'status.onDangerFill'
   | 'focus.ring'
 
 /** 组件 token key */
 export type ComponentToken =
   | 'button.primary.bg'
+  | 'button.primary.hoverBg'
   | 'button.primary.fg'
   | 'button.primary.radius'
   | 'button.publish.bg'
+  | 'button.publish.hoverBg'
   | 'button.publish.fg'
   | 'button.publish.radius'
   | 'button.secondary.bg'
+  | 'button.secondary.hoverBg'
   | 'button.secondary.fg'
   | 'button.secondary.border'
   | 'button.secondary.radius'
   | 'button.danger.bg'
+  | 'button.danger.hoverBg'
   | 'button.danger.fg'
   | 'button.danger.radius'
   | 'input.bg'

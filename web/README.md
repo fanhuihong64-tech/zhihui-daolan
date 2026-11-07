@@ -35,7 +35,8 @@ pnpm lint          # Biome 检查（格式 + 规则）；pnpm format 自动修�
 pnpm typecheck     # TypeScript 7 strict 类型检查（会先构建上游包）
 pnpm test          # Vitest 单元与集成测试（数据库测试需要 TEST_DATABASE_ADMIN_URL，见 .env.example）
 pnpm gen           # 契约 → packages/sdk/openapi.json 与 json-schema/；设计 token → CSS / Tailwind / TS / JSON / Kotlin（生成物需提交）
-pnpm build         # 构建全部包与应用
+pnpm build         # 构建全部包与应用（admin 构建后校验生产包不含 /_design）
+pnpm lint:styles   # 样式守门（pnpm lint 已包含）：禁 Tailwind 任意值、裸色值、transition-all、hover:scale 等
 
 pnpm db:migrate         # 迁移到最新（--to <tag>）
 pnpm db:rollback        # 回退最近一条（--steps N / --to <tag> / --all）
@@ -46,6 +47,34 @@ pnpm db:check-rollback  # 临时库上验证"升级 → 回退 → 再升级"（
 
 `pnpm dev`（迁移 + 种子 + 并行启动 api 与 admin）在 D8 后台外壳就位后接入。数据库约定、新增迁移的步骤见 [packages/db](packages/db/README.md)，多租户设计见 [ADR-005](../docs/adr/ADR-005-多租户与RLS.md)。
 
+## 组件预览与端到端测试（admin）
+
+```bash
+cd apps/admin
+pnpm dev                       # 开发服务器，组件预览页 http://localhost:5173/_design（仅开发环境）
+pnpm build:design              # 带 /_design 的预览构建（输出 dist-design/，只给 e2e 与截图用）
+pnpm test:e2e --grep @a11y     # 键盘可达性冒烟：Tab 顺序、⌘K、对话框、菜单、表格
+pnpm test:e2e --grep @visual   # 视觉回归：375 / 820 / 1440 × 浅 / 深，比对 e2e/__screenshots__
+```
+
+- 没有 Playwright 自带浏览器的机器（如 linux-arm64）可用 `PW_CHROMIUM_PATH=/usr/bin/chromium` 指向系统 Chromium，只跑 `@a11y`。
+- **视觉回归**：基线只认 CI 生成的那一份（ubuntu x64 + Playwright Chromium），本地截图因字体栅格化差异不能当基线。
+  更新基线：从功能分支切出 `ci/visual-baseline/<名字>` 推送，`visual-baseline` 工作流跑 `--update-snapshots=all`
+  并把基线提交回该分支；确认差异图无误后把那条提交 cherry-pick 回功能分支。
+- CI（`ci.yml` 的 `e2e` 任务）在每次推送时跑键盘冒烟与视觉回归，失败时上传报告与差异图。
+
+### D5–D6 与计划的偏离
+
+- **按压缩放用 CSS**（`active:scale-(--zj-scale-press)`），不用 Motion 的 `whileTap`：Motion 的按压手势会在键盘
+  Enter 时补发 pointerdown，叠加 Radix 触发器的键盘处理，菜单与弹出面板会"开了又关"。缩放值仍来自 token，减弱动效时为 1。
+- **Radix 浮层进出场用 CSS keyframes**（`packages/ui/src/styles.css` 的 `zj-pop`），不用 Motion：Radix 按
+  `data-state` 挂载/卸载，CSS 动画能被它的 Presence 等到播完再卸载，无需 AnimatePresence 包一层；曲线与时长同样取 token。对话框、抽屉、命令面板、通知与标签页指示仍用 Motion。
+- **开关 48×24**（滑块 16），比常见 44×24 略宽，保证滑块位移 24px 落在 4px 栅格上。
+- **新增 token**：`layout.*`（侧栏 240、图标栏 64、顶栏 56、底部导航 56、属性面板 400、对话框 480/640、
+  命令面板 560、菜单 200、弹出面板 288、提示 240、通知 360、内容 1440）；悬停面 `surface.hover`、
+  `surface.inverseHover`、`accent.fillHover`、`status.dangerFillHover` 及各按钮 `hoverBg`；
+  原始色板补 `gray.200`、`cinnabar.600/700`、`crimson.700/800`；浅色两档阴影。
+
 ## 新增一个接口
 
 1. 在 `packages/contract/src/api/<模块>.ts` 写契约（权限点、路由、错误、入参出参），见 [contract README](packages/contract/README.md)。
@@ -54,7 +83,7 @@ pnpm db:check-rollback  # 临时库上验证"升级 → 回退 → 再升级"（
 
 ## 目录
 
-- `apps/` 可运行的应用：api（已启用）、admin（D8）、gateway（M1）、mobile（M5）、vision（M2）
+- `apps/` 可运行的应用：api（已启用）、admin（D5–D6 最小壳 + `/_design` 组件预览页，外壳于 D8）、gateway（M1）、mobile（M5）、vision（M2）
 - `packages/` 共享包
   - `config` 共享 tsconfig 与 Vitest 配置
   - `core` UUIDv7、Result、游标分页、幂等键
@@ -64,7 +93,8 @@ pnpm db:check-rollback  # 临时库上验证"升级 → 回退 → 再升级"（
   - `tokens` 墨白设计 token 唯一源（三层：原始值 → 语义 → 组件）→ CSS 变量（浅/深/跟随系统/减弱动效）、Tailwind 4 @theme、TS、JSON、Kotlin
   - `fonts` Geist / Geist Mono + 思源黑体常用汉字子集（woff2 与 @font-face，子集化脚本需 Python + fonttools）
   - `motion` 动效预设（Motion 14 的 transition / variants，含减弱动效降级）
-  - ui、icons、i18n、renderer 按计划陆续加入
+  - `ui` 墨白组件库（23 个组件）：Radix Primitives 只取行为，外观全自研，只用 token 类名
+  - icons、i18n、renderer 按计划陆续加入
 - `infra/` 部署：`docker/postgres`（PG18 + PostGIS + pgvector 镜像）、`compose/dev.yml`（本地依赖）；私有化 compose 与安装/备份/升级/回滚脚本于 D9 加入
 - `tools/codegen` 契约 → OpenAPI / JSON Schema（Go / Kotlin 于 M1 接入）
 

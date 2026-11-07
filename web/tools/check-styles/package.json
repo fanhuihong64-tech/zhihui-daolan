@@ -1,0 +1,18 @@
+{
+  "name": "@zhijing/check-styles",
+  "version": "0.1.0",
+  "private": true,
+  "description": "样式守门：禁止 Tailwind 任意值、裸色值与 unslop 列出的廉价写法（transition-all、hover:scale、粗字重、大写宽字距…）",
+  "type": "module",
+  "scripts": {
+    "check": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -54,6 +54,8 @@ export interface Model {
   breakpoint: Record<string, number>
   touchTarget: Record<string, number>
   controlHeight: Record<string, number>
+  /** 后台布局尺寸（侧栏、抽屉、弹窗宽度等，px）；只给网页用，不进 Kotlin */
+  layout: Record<string, number>
   zIndex: Record<string, number>
   motion: {
     duration: Record<string, number>
@@ -243,6 +245,7 @@ export function buildModel(source: Source = loadSource()): Model {
     breakpoint: numberMap(p.breakpoint as Json, 'primitive.breakpoint'),
     touchTarget: numberMap(p.touchTarget as Json, 'primitive.touchTarget'),
     controlHeight: numberMap(p.controlHeight as Json, 'primitive.controlHeight'),
+    layout: numberMap(p.layout as Json, 'primitive.layout'),
     zIndex: numberMap(p.zIndex as Json, 'primitive.zIndex'),
     motion: {
       duration: numberMap(p.duration as Json, 'primitive.duration'),

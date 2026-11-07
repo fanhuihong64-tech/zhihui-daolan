@@ -52,6 +52,7 @@ export function emitTs(model: Model): string {
         easing: mapValues(m.easing, (_, k) => `var(${cssVarName.easing(k)})`),
         distance: mapValues(m.distance, (_, k) => `var(${cssVarName.distance(k)})`),
         scale: mapValues(m.scale, (_, k) => `var(${cssVarName.scale(k)})`),
+        layout: mapValues(model.layout, (_, k) => `var(${cssVarName.layout(k)})`),
         zIndex: mapValues(model.zIndex, (_, k) => `var(${cssVarName.zIndex(k)})`),
         component: nest(
           Object.fromEntries(
@@ -74,6 +75,7 @@ export function emitTs(model: Model): string {
     ),
     constant('touchTarget', model.touchTarget, '最小触控目标（px）：后台 ≥44 · 终端 ≥64'),
     constant('controlHeight', model.controlHeight, '控件高度（px）'),
+    constant('layout', model.layout, '后台布局尺寸（px）：侧栏、图标栏、顶栏、抽屉与弹窗宽度'),
     constant('zIndex', model.zIndex, '层级'),
     constant(
       'motion',

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>知径</title>
+    <script>
+      // 首帧前写好主题与动效属性，避免闪白；逻辑与 src/settings.ts 一致
+      var root = document.documentElement
+      var t = null
+      var m = null
+      try {
+        t = localStorage.getItem('zj.theme')
+        m = localStorage.getItem('zj.motion')
+      } catch {}
+      if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t)
+      var reduce = m === 'reduce' || (m !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+      root.setAttribute('data-motion', reduce ? 'reduce' : 'full')
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,88 @@
+import { screen } from '@testing-library/react'
+import { Plus } from 'lucide-react'
+import { describe, expect, it } from 'vitest'
+import {
+  Avatar,
+  Badge,
+  Button,
+  EmptyState,
+  initials,
+  Kbd,
+  keyLabel,
+  Skeleton,
+  SkeletonList,
+  Status,
+} from '../src/index.ts'
+import { renderUi } from './render.tsx'
+
+describe('Skeleton', () => {
+  it('静态占位，对读屏隐藏；列表容器 aria-busy', () => {
+    renderUi(<SkeletonList rows={2} />)
+    expect(screen.getByRole('status', { name: '正在加载' })).toHaveAttribute('aria-busy', 'true')
+    for (const s of screen.getAllByTestId('skeleton')) {
+      expect(s).toHaveAttribute('aria-hidden', 'true')
+      expect(s.className).not.toMatch(/animate-/)
+    }
+    renderUi(<Skeleton shape="circle" className="size-8" />)
+  })
+})
+
+describe('EmptyState', () => {
+  it('标题、说明与下一步按钮', () => {
+    renderUi(
+      <EmptyState
+        title="这个项目还没有导览点位"
+        description="先在平面图上放一个点位"
+        action={<Button leading={<Plus aria-hidden />}>新建点位</Button>}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: '这个项目还没有导览点位' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建点位' })).toBeInTheDocument()
+  })
+})
+
+describe('Avatar', () => {
+  it('缩写：中文取后两字，西文取首字母', () => {
+    expect(initials('周敏')).toBe('周敏')
+    expect(initials('欧阳文静')).toBe('文静')
+    expect(initials('Li Na')).toBe('LN')
+    expect(initials(' ')).toBe('?')
+  })
+
+  it('没有图片时显示缩写并带姓名', () => {
+    renderUi(<Avatar name="刘建国" />)
+    expect(screen.getByRole('img', { name: '刘建国' })).toHaveTextContent('建国')
+  })
+})
+
+describe('Badge / Status', () => {
+  it('徽标按语气取浅底同色字', () => {
+    renderUi(<Badge tone="warning">待审核</Badge>)
+    expect(screen.getByText('待审核').className).toContain('bg-status-warning-subtle')
+  })
+
+  it('状态永远是图标 + 文字', () => {
+    renderUi(
+      <>
+        <Status kind="online" />
+        <Status kind="fault" label="故障 2 台" />
+      </>,
+    )
+    expect(screen.getByText('在线').previousSibling?.nodeName).toBe('svg')
+    expect(screen.getByText('故障 2 台')).toBeInTheDocument()
+  })
+})
+
+describe('Kbd', () => {
+  it('mod 在苹果上是 ⌘，其他系统是 Ctrl', () => {
+    expect(keyLabel('mod', true)).toBe('⌘')
+    expect(keyLabel('mod', false)).toBe('Ctrl')
+    expect(keyLabel('k')).toBe('K')
+    expect(keyLabel('esc')).toBe('Esc')
+  })
+
+  it('读屏读组合键全文', () => {
+    renderUi(<Kbd keys={['shift', 'k']} />)
+    expect(screen.getByText(/\+ K$/)).toHaveClass('sr-only')
+  })
+})

@@ -92,6 +92,21 @@
   --zj-control-md: 36px;
   --zj-control-lg: 44px;
 
+  /* 后台布局尺寸：侧栏、图标栏、顶栏、抽屉与弹窗宽度（组件用 w-(--zj-layout-sheet) 这样的写法） */
+  --zj-layout-sidebar: 240px;
+  --zj-layout-rail: 64px;
+  --zj-layout-topbar: 56px;
+  --zj-layout-bottom-nav: 56px;
+  --zj-layout-sheet: 400px;
+  --zj-layout-dialog: 480px;
+  --zj-layout-dialog-wide: 640px;
+  --zj-layout-palette: 560px;
+  --zj-layout-menu: 200px;
+  --zj-layout-popover: 288px;
+  --zj-layout-tooltip: 240px;
+  --zj-layout-toast: 360px;
+  --zj-layout-content: 1440px;
+
   /* 层级 */
   --zj-z-base: 0;
   --zj-z-raised: 10;
@@ -129,7 +144,9 @@
   --zj-surface-page: #fafaf9;
   --zj-surface-card: #ffffff;
   --zj-surface-raised: #f0f0ee;
+  --zj-surface-hover: rgb(23 23 21 / 0.04);
   --zj-surface-inverse: #171715;
+  --zj-surface-inverse-hover: #242422;
   --zj-surface-overlay: rgb(23 23 21 / 0.32);
   --zj-text-primary: #171715;
   --zj-text-secondary: #52524f;
@@ -139,6 +156,7 @@
   --zj-line-strong: rgb(23 23 21 / 0.16);
   --zj-accent-primary: #b4412a;
   --zj-accent-fill: #b4412a;
+  --zj-accent-fill-hover: #9e3822;
   --zj-accent-on-fill: #ffffff;
   --zj-accent-subtle: rgb(180 65 42 / 0.08);
   --zj-status-success: #157d47;
@@ -148,6 +166,7 @@
   --zj-status-danger: #c62f48;
   --zj-status-danger-subtle: rgb(198 47 72 / 0.08);
   --zj-status-danger-fill: #c62f48;
+  --zj-status-danger-fill-hover: #ad2840;
   --zj-status-on-danger-fill: #ffffff;
   --zj-focus-ring: #171715;
   --zj-shadow-sm: 0 1px 2px rgb(23 23 21 / 0.05);
@@ -160,7 +179,9 @@
   --zj-surface-page: #151514;
   --zj-surface-card: #1b1b1a;
   --zj-surface-raised: #242422;
+  --zj-surface-hover: rgb(237 237 236 / 0.04);
   --zj-surface-inverse: #ededec;
+  --zj-surface-inverse-hover: #dcdcd9;
   --zj-surface-overlay: rgb(0 0 0 / 0.56);
   --zj-text-primary: #ededec;
   --zj-text-secondary: #a1a1a0;
@@ -170,6 +191,7 @@
   --zj-line-strong: rgb(237 237 236 / 0.16);
   --zj-accent-primary: #db6848;
   --zj-accent-fill: #c0462c;
+  --zj-accent-fill-hover: #b4412a;
   --zj-accent-on-fill: #ffffff;
   --zj-accent-subtle: rgb(219 104 72 / 0.08);
   --zj-status-success: #4cc38a;
@@ -179,6 +201,7 @@
   --zj-status-danger: #e85a6d;
   --zj-status-danger-subtle: rgb(232 90 109 / 0.08);
   --zj-status-danger-fill: #c62f48;
+  --zj-status-danger-fill-hover: #ad2840;
   --zj-status-on-danger-fill: #ffffff;
   --zj-focus-ring: #ededec;
   --zj-shadow-sm: none;
@@ -192,7 +215,9 @@
     --zj-surface-page: #151514;
     --zj-surface-card: #1b1b1a;
     --zj-surface-raised: #242422;
+    --zj-surface-hover: rgb(237 237 236 / 0.04);
     --zj-surface-inverse: #ededec;
+    --zj-surface-inverse-hover: #dcdcd9;
     --zj-surface-overlay: rgb(0 0 0 / 0.56);
     --zj-text-primary: #ededec;
     --zj-text-secondary: #a1a1a0;
@@ -202,6 +227,7 @@
     --zj-line-strong: rgb(237 237 236 / 0.16);
     --zj-accent-primary: #db6848;
     --zj-accent-fill: #c0462c;
+    --zj-accent-fill-hover: #b4412a;
     --zj-accent-on-fill: #ffffff;
     --zj-accent-subtle: rgb(219 104 72 / 0.08);
     --zj-status-success: #4cc38a;
@@ -211,6 +237,7 @@
     --zj-status-danger: #e85a6d;
     --zj-status-danger-subtle: rgb(232 90 109 / 0.08);
     --zj-status-danger-fill: #c62f48;
+    --zj-status-danger-fill-hover: #ad2840;
     --zj-status-on-danger-fill: #ffffff;
     --zj-focus-ring: #ededec;
     --zj-shadow-sm: none;
@@ -222,16 +249,20 @@
 :root,
 [data-theme] {
   --zj-button-primary-bg: var(--zj-surface-inverse);
+  --zj-button-primary-hover-bg: var(--zj-surface-inverse-hover);
   --zj-button-primary-fg: var(--zj-text-inverse);
   --zj-button-primary-radius: var(--zj-radius-control);
   --zj-button-publish-bg: var(--zj-accent-fill);
+  --zj-button-publish-hover-bg: var(--zj-accent-fill-hover);
   --zj-button-publish-fg: var(--zj-accent-on-fill);
   --zj-button-publish-radius: var(--zj-radius-control);
-  --zj-button-secondary-bg: var(--zj-surface-raised);
+  --zj-button-secondary-bg: var(--zj-surface-card);
+  --zj-button-secondary-hover-bg: var(--zj-surface-raised);
   --zj-button-secondary-fg: var(--zj-text-primary);
   --zj-button-secondary-border: var(--zj-line-hairline);
   --zj-button-secondary-radius: var(--zj-radius-control);
   --zj-button-danger-bg: var(--zj-status-danger-fill);
+  --zj-button-danger-hover-bg: var(--zj-status-danger-fill-hover);
   --zj-button-danger-fg: var(--zj-status-on-danger-fill);
   --zj-button-danger-radius: var(--zj-radius-control);
   --zj-input-bg: var(--zj-surface-raised);
