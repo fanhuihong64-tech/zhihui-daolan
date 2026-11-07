@@ -1,0 +1,601 @@
+import { spawnSync } from 'node:child_process'
+import type { AddressInfo } from 'node:net'
+import { uuidv7 } from '@zhijing/core'
+import { createDatabase, createPool } from '@zhijing/db'
+import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
+import { createZhijingClient, type ZhijingClient } from '@zhijing/sdk'
+import { MemoryObjectStorage } from '@zhijing/storage'
+import ExcelJS from 'exceljs'
+import type { FastifyInstance } from 'fastify'
+import iconv from 'iconv-lite'
+import pg from 'pg'
+import sharp from 'sharp'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { buildApp } from '../src/app.js'
+import { createPrincipal } from '../src/context.js'
+import { ContentImporter } from '../src/modules/content/importer.pg.js'
+import { PgAssetRepository } from '../src/modules/content/repository.pg.js'
+import type { TtsProvider } from '../src/modules/content/speech.js'
+import { ContentService } from '../src/modules/content/texts.pg.js'
+import { VoiceService } from '../src/modules/content/voice.pg.js'
+import { MediaLibrary } from '../src/modules/media/library.pg.js'
+import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
+import { SpaceEditor } from '../src/modules/space/editor.pg.js'
+import { PoiEditor } from '../src/modules/space/poi-editor.pg.js'
+import { PgSpaceRepository } from '../src/modules/space/repository.pg.js'
+
+const TENANT = '019a5d00-0000-7000-8000-0000000000c1'
+const OTHER = '019a5d00-0000-7000-8000-0000000000c2'
+
+/** 确定性的假提供方（不是业务数据）：每次合成同样一段 1 秒 440 Hz 正弦波 WAV；只用来测队列、去重、后处理 */
+class SineProvider implements TtsProvider {
+  readonly id = 'azure-speech'
+  calls = 0
+  capabilities() {
+    return { formats: ['pcm' as const], maxCharsPerRequest: 3000, ssml: 'full' as const }
+  }
+  async listVoices() {
+    return []
+  }
+  async synthesize(req: { ssml: string }) {
+    this.calls += 1
+    const out = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=1',
+        '-ar',
+        '48000',
+        '-ac',
+        '1',
+        '-f',
+        'wav',
+        '-',
+      ],
+      { maxBuffer: 1 << 24 },
+    )
+    return {
+      audio: new Uint8Array(out.stdout),
+      billedChars: req.ssml.replace(/<[^>]+>/g, '').length,
+    }
+  }
+}
+
+/**
+ * 多语言内容、介绍表导入、语音管线、媒体库（M2 I4）。
+ * 表里的点位名与介绍是测试文本：按测试需要撰写的中性描述，不是任何真实地点的资料。
+ */
+describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体（PostgreSQL + SDK）', () => {
+  let database: TestDatabase
+  let admin: pg.Client
+  let pool: pg.Pool
+  let app: FastifyInstance
+  let otherApp: FastifyInstance
+  let client: ZhijingClient
+  let other: ZhijingClient
+  let voice: VoiceService
+  const sine = new SineProvider()
+  const ids = {} as Record<'project' | 'space' | 'gate' | 'hall' | 'view', string>
+
+  beforeAll(async () => {
+    database = await createTestDatabase()
+    admin = new pg.Client({ connectionString: database.adminUrl })
+    await admin.connect()
+    for (const [id, slug] of [
+      [TENANT, 'c1'],
+      [OTHER, 'c2'],
+    ])
+      await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+        id,
+        slug,
+        slug,
+      ])
+    ids.project = (
+      await admin.query<{ id: string }>(
+        `insert into projects (tenant_id, name, code, status, kind, languages) values ($1, '内容测试园区', 'CT', 'active', 'park', '{zh-Hans}') returning id`,
+        [TENANT],
+      )
+    ).rows[0]?.id as string
+    pool = createPool({ url: database.appUrl })
+    const db = createDatabase(pool)
+    const assets = new PgAssetRepository(db)
+    const projects = new PgProjectRepository(db)
+    const spaces = new PgSpaceRepository(db, assets)
+    const storage = new MemoryObjectStorage()
+    const editor = new SpaceEditor({ db, storage, assets, spaces, projects })
+    const content = new ContentService({ db, projects })
+    const importer = new ContentImporter({ db, storage, content })
+    const media = new MediaLibrary({ db, storage, content })
+    voice = new VoiceService({
+      db,
+      storage,
+      content,
+      secret: 'test-secret-0123456789abcdef0123456789',
+      factory: () => sine,
+    })
+    const make = async (tenantId: string) => {
+      const instance = await buildApp({
+        logger: false,
+        projects,
+        spaces,
+        spaceEditor: editor,
+        poiEditor: new PoiEditor({ db, assets, spaces: editor }),
+        content,
+        importer,
+        voice,
+        media,
+        assets,
+        storage,
+        resolvePrincipal: () =>
+          createPrincipal({ userId: null as never, tenantId, stepUpAt: new Date() }),
+      })
+      await instance.listen({ host: '127.0.0.1', port: 0 })
+      return {
+        instance,
+        client: createZhijingClient({
+          baseUrl: `http://127.0.0.1:${(instance.server.address() as AddressInfo).port}`,
+        }),
+      }
+    }
+    ;({ instance: app, client } = await make(TENANT))
+    ;({ instance: otherApp, client: other } = await make(OTHER))
+    const space = await client.space.create({
+      projectId: ids.project,
+      kind: 'area',
+      name: { zh: '测试园区' },
+    })
+    ids.space = space.id
+    ids.gate = (
+      await client.poi.create({
+        spaceId: space.id,
+        name: { zh: '北门' },
+        pixel: { x: 100, y: 100 },
+        code: 'A-01',
+      } as never)
+    ).id
+    ids.hall = (
+      await client.poi.create({
+        spaceId: space.id,
+        name: { zh: '游客中心' },
+        pixel: { x: 200, y: 100 },
+        code: 'A-02',
+      } as never)
+    ).id
+    ids.view = (
+      await client.poi.create({
+        spaceId: space.id,
+        name: { zh: '观景台' },
+        pixel: { x: 300, y: 100 },
+      })
+    ).id
+  }, 120_000)
+
+  afterAll(async () => {
+    await app?.close()
+    await otherApp?.close()
+    await pool?.end()
+    await admin?.end()
+    await database?.drop()
+  })
+
+  it('语种：整表保存、默认语种、回退链成环被拒、projects.languages 派生', async () => {
+    const saved = await client.language.update({
+      projectId: ids.project,
+      items: [
+        { lang: 'zh-Hans', enabled: true, isDefault: true },
+        { lang: 'en', enabled: true, isDefault: false },
+        { lang: 'ja', enabled: true, isDefault: false, fallbackLang: 'en' },
+        { lang: 'ko', enabled: true, isDefault: false, fallbackLang: 'en' },
+      ],
+    })
+    expect(saved.items.map((l) => [l.lang, l.displayName, l.voiceLocale])).toEqual([
+      ['zh-Hans', '简体中文', 'zh-CN'],
+      ['en', 'English', 'en-US'],
+      ['ja', '日本語', 'ja-JP'],
+      ['ko', '한국어', 'ko-KR'],
+    ])
+    await expect(
+      client.language.update({
+        projectId: ids.project,
+        items: [
+          { lang: 'zh-Hans', enabled: true, isDefault: true },
+          { lang: 'en', enabled: true, isDefault: false, fallbackLang: 'ja' },
+          { lang: 'ja', enabled: true, isDefault: false, fallbackLang: 'en' },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: 'LANGUAGE_INVALID' })
+    const project = await client.project.get({ id: ids.project })
+    expect(project.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
+  })
+
+  it('单格编辑：哈希稳定（空白与换行不算变化）、修订历史、名称缓存', async () => {
+    const t1 = await client.poiText.upsert({
+      poiId: ids.gate,
+      lang: 'en',
+      title: 'North Gate',
+      summary: 'Test text: an entrance.',
+    })
+    const t2 = await client.poiText.upsert({
+      poiId: ids.gate,
+      lang: 'en',
+      title: ' North Gate ',
+      summary: 'Test text: an entrance.\r\n',
+      expectedVersion: t1.version,
+    })
+    expect(t2.revision).toBe(t1.revision)
+    expect(t2.contentHash).toBe(t1.contentHash)
+    const t3 = await client.poiText.upsert({
+      poiId: ids.gate,
+      lang: 'en',
+      body: 'Test text: walk in from here.',
+      expectedVersion: t2.version,
+    })
+    expect(t3.revision).toBe(t1.revision + 1)
+    await expect(
+      client.poiText.upsert({ poiId: ids.gate, lang: 'en', title: 'X', expectedVersion: 0 }),
+    ).rejects.toMatchObject({ code: 'VERSION_CONFLICT' })
+    const revs = await client.poiText.revisions({ id: t3.id })
+    expect(revs.items[0]?.summary).toBe('Test text: an entrance.')
+    const poi = (await client.poi.list({ projectId: ids.project } as never)) as {
+      items: { id: string; name: { en?: string } }[]
+    }
+    expect(poi.items.find((p) => p.id === ids.gate)?.name.en).toBe('North Gate')
+  })
+
+  async function xlsx(build: (wb: ExcelJS.Workbook) => void): Promise<File> {
+    const wb = new ExcelJS.Workbook()
+    build(wb)
+    const buf = await wb.xlsx.writeBuffer()
+    return new File([buf as ArrayBuffer], 'intro.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+  }
+
+  const wide = (gateEnBody = 'Test text: the north entrance of the park.') =>
+    xlsx((wb) => {
+      const ws = wb.addWorksheet('介绍')
+      ws.addRow(['测试园区点位介绍（测试文本）'])
+      ws.addRow(['编号', '名称', '简介', '英文名称', '介绍(EN)', '日文简介', '简介-韩'])
+      ws.addRow([
+        'A-01',
+        '北门',
+        '测试文本：园区北侧的出入口。',
+        'North Gate',
+        gateEnBody,
+        'テスト用の文章です。公園の北側にある出入口です。',
+        '테스트용 문장입니다. 공원 북쪽 출입구입니다.',
+      ])
+      ws.addRow([
+        'A-02',
+        '游客中心',
+        '测试文本：提供问询服务的地方。',
+        'Visitor Centre',
+        'Test text: a place to ask for information.',
+        'テスト用の文章です。案内を受けられる場所です。',
+        '테스트용 문장입니다. 안내를 받을 수 있는 곳입니다.',
+      ])
+      ws.addRow([
+        '',
+        '湖边亭',
+        '测试文本：湖边的一座亭子。',
+        'Lakeside Pavilion',
+        'Test text: a pavilion by the lake.',
+        'テスト用の文章です。湖のそばのあずまやです。',
+        '테스트용 문장입니다. 호숫가의 정자입니다.',
+      ])
+      ws.mergeCells('A1:G1')
+    })
+
+  let firstBatch = ''
+  it('宽表导入：表头上方有标题行、合并单元格；列映射与语种识别、匹配（编号 / 名称）、差异、未匹配一键新建', async () => {
+    const batch = await client.contentImport.upload({ projectId: ids.project, file: await wide() })
+    firstBatch = batch.id
+    expect(batch.layout).toBe('wide')
+    const col = (h: string) => batch.columns.find((c) => c.header === h)
+    expect(col('编号')?.field).toBe('code')
+    expect([col('名称')?.field, col('名称')?.lang]).toEqual(['title', 'zh-Hans'])
+    expect([col('介绍(EN)')?.field, col('介绍(EN)')?.lang]).toEqual(['body', 'en'])
+    expect([col('日文简介')?.field, col('日文简介')?.lang]).toEqual(['summary', 'ja'])
+    expect([col('简介-韩')?.field, col('简介-韩')?.lang]).toEqual(['summary', 'ko'])
+    expect(batch.stats.unmatched).toBe(4)
+    const rows = await client.contentImport.rows({ id: batch.id })
+    const gateZh = rows.items.find((r) => r.key === 'A-01' && r.lang === 'zh-Hans')
+    expect(gateZh?.match?.method).toBe('code')
+    expect(gateZh?.diff).toBe('new')
+    const gateEn = rows.items.find((r) => r.key === 'A-01' && r.lang === 'en')
+    expect(gateEn?.diff).toBe('update')
+    const unmatched = rows.items.filter((r) => r.diff === 'unmatched')
+    await client.contentImport.resolve({
+      id: batch.id,
+      items: unmatched.map((r) => ({ rowId: r.id, resolution: 'create' as const })),
+    })
+    const result = await client.contentImport.apply({ id: batch.id })
+    // 北门英文已有（上一条用例手填）→ 更新；其余 3 行 × 4 语种新增
+    expect(result).toMatchObject({ newPois: 1, created: 11, updated: 1 })
+    const matrix = await client.poiText.matrix({ projectId: ids.project })
+    const pending = matrix.rows.find((r) => r.name === '湖边亭')
+    expect(pending?.placed).toBe(false)
+    expect(pending?.cells.ja?.text?.summary).toContain('あずまや')
+    expect(matrix.rows.find((r) => r.poiId === ids.hall)?.cells.ko?.text?.status).toBe('review')
+  })
+
+  it('同一张表再导一次：套用记住的映射，全部无变化；改一格只有一条更新；已审内容进冲突默认保留', async () => {
+    const again = await client.contentImport.upload({ projectId: ids.project, file: await wide() })
+    expect(again.templateApplied).toBe(true)
+    expect(again.stats).toMatchObject({ new: 0, update: 0, conflict: 0, unchanged: 12 })
+    const zh = (await client.poiText.matrix({ projectId: ids.project })).rows.find(
+      (r) => r.poiId === ids.gate,
+    )?.cells['zh-Hans']?.text
+    await client.poiText.setStatus({
+      projectId: ids.project,
+      ids: [zh?.id as string],
+      status: 'approved',
+    })
+    const changed = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await wide('Test text: the main north entrance.'),
+    })
+    expect(changed.stats).toMatchObject({ update: 1, conflict: 0 })
+    const rows = await client.contentImport.rows({ id: changed.id, diff: 'update' })
+    expect(rows.items[0]?.before?.body).toBe('Test text: the north entrance of the park.')
+    expect(rows.items[0]?.after.body).toBe('Test text: the main north entrance.')
+    const r = await client.contentImport.apply({ id: changed.id })
+    expect(r.updated).toBe(1)
+    // 撤销最近一次：还原；更早的那次不能撤
+    await expect(client.contentImport.undo({ id: firstBatch })).rejects.toMatchObject({
+      code: 'IMPORT_UNDO_UNAVAILABLE',
+    })
+    const undone = await client.contentImport.undo({ id: changed.id })
+    expect(undone).toMatchObject({ restored: 1, removed: 0, kept: [] })
+    const en = (await client.poiText.matrix({ projectId: ids.project })).rows.find(
+      (r) => r.poiId === ids.gate,
+    )?.cells.en?.text
+    expect(en?.body).toBe('Test text: the north entrance of the park.')
+  })
+
+  it('长表 + GBK 编码 csv：语种列、点位按名称与别名匹配；已审内容冲突默认保留', async () => {
+    const csv = [
+      '编号,语种,标题,简介',
+      'A-01,中文,北门,测试文本：换了一种说法的出入口介绍。',
+      ',英文,Viewing Platform,Test text: a raised spot to look around.',
+      ',日文,观景台,テスト用の文章です。周りを見渡せる場所です。',
+    ].join('\r\n')
+    const file = new File([new Uint8Array(iconv.encode(csv, 'gb18030'))], 'long.csv', {
+      type: 'text/csv',
+    })
+    const batch = await client.contentImport.upload({ projectId: ids.project, file })
+    expect(batch.encoding).toBe('gb18030')
+    expect(batch.layout).toBe('long')
+    const rows = await client.contentImport.rows({ id: batch.id })
+    const gate = rows.items.find((r) => r.key === 'A-01')
+    expect([gate?.diff, gate?.conflictReason, gate?.resolution]).toEqual([
+      'conflict',
+      'approved',
+      'keep',
+    ])
+    // 日文行的名称与已有点位同名（按名称匹配）
+    const view = rows.items.find((r) => r.lang === 'ja')
+    expect(view?.match?.poiId).toBe(ids.view)
+    // 英文行只有英文名，按模糊匹配进候选或未匹配，由人选择
+    const enRow = rows.items.find((r) => r.lang === 'en')
+    expect(['unmatched', 'conflict']).toContain(enRow?.diff)
+    await client.contentImport.resolve({
+      id: batch.id,
+      items: [{ rowId: enRow?.id as string, poiId: ids.view }],
+    })
+    const after = await client.contentImport.rows({ id: batch.id, needsDecision: true })
+    expect(after.items.map((r) => r.lang)).toEqual(['zh-Hans'])
+    await client.contentImport.apply({ id: batch.id })
+    const matrix = await client.poiText.matrix({ projectId: ids.project })
+    const viewRow = matrix.rows.find((r) => r.poiId === ids.view)
+    expect(viewRow?.cells.en?.text?.title).toBe('Viewing Platform')
+    expect(matrix.rows.find((r) => r.poiId === ids.gate)?.cells['zh-Hans']?.text?.summary).toBe(
+      '测试文本：园区北侧的出入口。',
+    )
+  })
+
+  it('分表（每语种一张工作表）按编号对齐', async () => {
+    const file = await xlsx((wb) => {
+      for (const [name, title, body] of [
+        ['中文', '游客中心', '测试文本：可以在这里问路。'],
+        ['English', 'Visitor Centre', 'Test text: you can ask for directions here.'],
+        ['한국어', '방문자 센터', '테스트용 문장입니다. 여기서 길을 물어볼 수 있습니다.'],
+      ] as const) {
+        const ws = wb.addWorksheet(name)
+        ws.addRow(['编号', '名称', '正文'])
+        ws.addRow(['A-02', title, body])
+      }
+    })
+    const batch = await client.contentImport.upload({ projectId: ids.project, file })
+    expect(batch.layout).toBe('sheets')
+    expect(batch.sheets.map((s) => s.lang)).toEqual(['zh-Hans', 'en', 'ko'])
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(new Set(rows.items.map((r) => r.match?.poiId))).toEqual(new Set([ids.hall]))
+  })
+
+  it('越租户：读不到别人的内容表与导入批次', async () => {
+    await expect(other.poiText.matrix({ projectId: ids.project })).rejects.toMatchObject({
+      code: 'PROJECT_NOT_FOUND',
+    })
+    await expect(other.contentImport.get({ id: firstBatch })).rejects.toMatchObject({
+      code: 'IMPORT_NOT_FOUND',
+    })
+    const rls = await pool.connect()
+    try {
+      await rls.query('begin')
+      await rls.query(`select set_config('app.tenant_id', $1, true)`, [OTHER])
+      const { rows } = await rls.query('select count(*)::int as n from poi_texts')
+      expect(rows[0].n).toBe(0)
+      await rls.query('rollback')
+    } finally {
+      rls.release()
+    }
+  })
+
+  it('语音：未配置时不报错，返回 unconfigured 并给出估算', async () => {
+    const status = await client.voice.status({})
+    expect(status.ready).toBe(false)
+    expect(status.providers.find((p) => p.kind === 'edge-readaloud')).toMatchObject({
+      experimental: true,
+      enabled: false,
+    })
+    const r = await client.voice.generate({
+      projectId: ids.project,
+      mode: 'missing',
+      langs: ['en'],
+    })
+    expect(r.outcome).toBe('unconfigured')
+    expect(r.estimate.items).toBeGreaterThan(0)
+  })
+
+  it('语音：配置后批量生成（去重、后处理 −16 LUFS、opus + mp3），只重生成变化的；读音词典只让含该词的稿子过期；用量达 80% 写预警事件', async () => {
+    const configured = await client.voice.configure({
+      cloud: 'global',
+      region: 'eastasia',
+      key: 'k'.repeat(28) + 'abcd',
+      enabled: true,
+      monthlyFreeChars: 150,
+      alertRatio: 0.8,
+    })
+    expect(configured.providers[0]).toMatchObject({ configured: true, keyLast4: 'abcd' })
+    const { rows: secret } = await admin.query('select ciphertext from tenant_secrets')
+    expect(secret[0].ciphertext).not.toContain('abcd')
+    const first = await client.voice.generate({
+      projectId: ids.project,
+      mode: 'missing',
+      langs: ['en'],
+    })
+    expect(first.outcome).toBe('queued')
+    const total = first.job?.total ?? 0
+    await voice.drain(TENANT, first.job?.id as string)
+    const job = await client.voice.job({ id: first.job?.id as string })
+    expect(job.status).toBe('done')
+    expect(job.done + job.skipped).toBe(total)
+    const callsAfterFirst = sine.calls
+    const matrix = await client.poiText.matrix({ projectId: ids.project })
+    const cell = matrix.rows.find((r) => r.poiId === ids.gate)?.cells.en
+    expect(cell?.audio.status).toBe('ready')
+    const audios = await client.voice.audios({ poiTextId: cell?.text?.id as string })
+    expect(audios.items.map((a) => a.format).sort()).toEqual(['mp3', 'opus'])
+    expect(Math.abs((audios.items[0]?.loudnessLufs ?? 0) + 16)).toBeLessThanOrEqual(1)
+    // 再点一次：没有要生成的
+    expect(
+      (await client.voice.generate({ projectId: ids.project, mode: 'all', langs: ['en'] })).outcome,
+    ).toBe('nothing')
+    // 改一条讲解稿 → 只有这一条过期、只合成这一条
+    await client.poiText.upsert({
+      poiId: ids.gate,
+      lang: 'en',
+      script: 'Test text: this is the north gate.',
+    })
+    const stale = await client.poiText.matrix({ projectId: ids.project })
+    expect(stale.rows.find((r) => r.poiId === ids.gate)?.cells.en?.audio.status).toBe('stale')
+    const second = await client.voice.generate({
+      projectId: ids.project,
+      mode: 'stale',
+      langs: ['en'],
+    })
+    expect(second.job?.total).toBe(1)
+    await voice.drain(TENANT, second.job?.id as string)
+    expect(sine.calls).toBe(callsAfterFirst + 1)
+    // 读音词典：只影响包含该词的稿子
+    const lex = await client.lexicon.save({
+      projectId: ids.project,
+      lang: 'en',
+      grapheme: 'north gate',
+      kind: 'alias',
+      value: 'north gait',
+    })
+    expect(lex.staled).toBe(1)
+    // 用量超过 80% 写了预警事件
+    const { rows: events } = await admin.query(
+      `select count(*)::int as n from outbox where type = 'content.voice.quota_warning'`,
+    )
+    expect(events[0].n).toBe(1)
+  }, 120_000)
+
+  it('媒体库：图片多尺寸缩略、按哈希去重、关联点位、被引用时拒删、替换文件 ID 不变；视频读编码与封面帧', async () => {
+    const png = await sharp({
+      create: { width: 1200, height: 800, channels: 3, background: { r: 30, g: 60, b: 90 } },
+    })
+      .png()
+      .toBuffer()
+    const file = new File([new Uint8Array(png)], 'cover.png', { type: 'image/png' })
+    const m = await client.media.upload({ projectId: ids.project, file, tags: ['封面'] })
+    expect(m.kind).toBe('image')
+    expect(m.variants.map((v) => `${v.format}${v.width}`).sort()).toEqual([
+      'avif320',
+      'avif960',
+      'webp320',
+      'webp960',
+    ])
+    const dup = await client.media.upload({
+      projectId: ids.project,
+      file: new File([new Uint8Array(png)], 'again.png', { type: 'image/png' }),
+    })
+    expect(dup.id).toBe(m.id)
+    await client.media.attach({ poiId: ids.gate, mediaId: m.id, role: 'cover' })
+    await expect(client.media.remove({ id: m.id })).rejects.toMatchObject({ code: 'MEDIA_IN_USE' })
+    const png2 = await sharp({
+      create: { width: 640, height: 480, channels: 3, background: { r: 90, g: 60, b: 30 } },
+    })
+      .png()
+      .toBuffer()
+    const replaced = await client.media.replace({
+      id: m.id,
+      file: new File([new Uint8Array(png2)], 'cover2.png', { type: 'image/png' }),
+    })
+    expect(replaced.id).toBe(m.id)
+    expect(replaced.sha256).not.toBe(m.sha256)
+    const detail = await client.media.get({ id: m.id })
+    expect(detail.refs).toEqual([{ poiId: ids.gate, poiName: '北门', role: 'cover' }])
+    const video = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=size=320x240:rate=10:duration=2',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        'frag_keyframe+empty_moov',
+        '-f',
+        'mp4',
+        '-',
+      ],
+      { maxBuffer: 1 << 24 },
+    )
+    const v = await client.media.upload({
+      projectId: ids.project,
+      file: new File([new Uint8Array(video.stdout)], 'clip.mp4', { type: 'video/mp4' }),
+    })
+    expect([v.kind, v.videoCodec, v.needsHevc, v.width]).toEqual(['video', 'h264', false, 320])
+    expect(v.posterAssetId).not.toBeNull()
+    const list = await client.media.list({ projectId: ids.project, tag: '封面' })
+    expect(list.items.map((i) => i.id)).toEqual([m.id])
+    await expect(other.media.get({ id: m.id })).rejects.toMatchObject({ code: 'MEDIA_NOT_FOUND' })
+  }, 60_000)
+
+  it('质检与缺语种；机器翻译未配置时说明原因', async () => {
+    const q = await client.poiText.quality({ projectId: ids.project })
+    expect(q.missing.find((m) => m.lang === 'ko')?.poiIds).toContain(ids.view)
+    expect(q.issues.some((i) => i.rule === 'missing_script')).toBe(true)
+    expect((await client.poiText.mtStatus({})).configured).toBe(false)
+    await expect(
+      client.poiText.machineTranslate({ projectId: ids.project, targetLang: 'ko' }),
+    ).rejects.toMatchObject({ code: 'MT_NOT_CONFIGURED' })
+  })
+
+  it('无关的 uuid 不会命中任何资源', async () => {
+    await expect(client.contentImport.get({ id: uuidv7() })).rejects.toMatchObject({
+      code: 'IMPORT_NOT_FOUND',
+    })
+  })
+})

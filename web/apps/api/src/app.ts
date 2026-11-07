@@ -10,10 +10,14 @@ import type { Directory } from './auth/directory.js'
 import type { AuthService, ResolvedSession } from './auth/service.js'
 import { loadConfig } from './config.js'
 import type { CookieJar, Principal, RequestContext, ResolvePrincipal } from './context.js'
+import type { ContentImporter } from './modules/content/importer.pg.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
+import type { ContentService } from './modules/content/texts.pg.js'
+import type { VoiceService } from './modules/content/voice.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
 import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
+import type { MediaLibrary } from './modules/media/library.pg.js'
 import {
   InMemoryNotificationRepository,
   type NotificationRepository,
@@ -80,6 +84,11 @@ export interface BuildAppOptions {
   metricsSources?: MetricsSources
   /** /metrics 访问令牌（Authorization: Bearer）；不传时取 METRICS_TOKEN，都没有则不校验（只在内网暴露） */
   metricsToken?: string
+  /** 多语言内容、导入、语音、媒体库（M2 I4）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  content?: ContentService
+  importer?: ContentImporter
+  voice?: VoiceService
+  media?: MediaLibrary
   version?: string
 }
 
@@ -167,6 +176,10 @@ export async function buildApp(options: BuildAppOptions = {}) {
     directory: options.directory,
     notifications: options.notifications ?? new InMemoryNotificationRepository(),
     realtime: options.realtime,
+    content: options.content,
+    importer: options.importer,
+    voice: options.voice,
+    media: options.media,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),

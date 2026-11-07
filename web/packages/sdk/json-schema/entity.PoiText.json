@@ -1,0 +1,165 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.PoiText.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PoiText",
+  "$defs": {
+    "PoiText": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "script": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "讲解稿（TTS 朗读用；为空时朗读正文）"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "poiId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "lang": {
+          "$ref": "#/$defs/ContentLanguage"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "machine", "review", "approved", "locked"],
+          "description": "草稿 · 机器译稿待审 · 待审 · 已审 · 已锁定"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "import", "mt", "rewrite", "migrated"]
+        },
+        "sourceRef": {
+          "type": ["string", "null"]
+        },
+        "detectedLang": {
+          "type": ["string", "null"]
+        },
+        "detectConfidence": {
+          "type": ["number", "null"]
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "scriptHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 时间"
+        },
+        "units": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "讲解稿字数（中日韩）或词数"
+        },
+        "readMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "朗读时长估算（毫秒）"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QualityIssue"
+          }
+        }
+      },
+      "required": [
+        "title",
+        "summary",
+        "body",
+        "script",
+        "id",
+        "poiId",
+        "lang",
+        "status",
+        "source",
+        "sourceRef",
+        "detectedLang",
+        "detectConfidence",
+        "contentHash",
+        "scriptHash",
+        "revision",
+        "version",
+        "updatedAt",
+        "units",
+        "readMs",
+        "issues"
+      ],
+      "additionalProperties": false,
+      "title": "点位多语言内容"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
+    },
+    "QualityIssue": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "enum": [
+            "empty",
+            "too_long",
+            "whitespace",
+            "duplicate",
+            "punctuation",
+            "read_time",
+            "residual_source",
+            "forbidden_term",
+            "missing_script"
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": ["error", "warning"]
+        },
+        "field": {
+          "type": "string",
+          "enum": ["title", "summary", "body", "script"]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": ["rule", "level", "field", "message"],
+      "additionalProperties": false,
+      "title": "质检问题"
+    }
+  }
+}

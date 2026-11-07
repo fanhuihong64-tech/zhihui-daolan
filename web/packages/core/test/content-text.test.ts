@@ -73,14 +73,30 @@ describe('术语保护、朗读时长、质检', () => {
     expect(estimateReadMs(Array(150).fill('word').join(' '), 'en')).toBe(60_000)
   })
   it('质检规则正反例', () => {
-    const clean = checkQuality({ lang: 'zh-Hans', title: '游客中心', body: '提供问询服务。', script: '提供问询服务。' })
+    const clean = checkQuality({
+      lang: 'zh-Hans',
+      title: '游客中心',
+      body: '提供问询服务。',
+      script: '提供问询服务。',
+    })
     expect(clean).toEqual([])
     const bad = checkQuality(
-      { lang: 'en', title: ' Gate ', body: 'Hello world.. 你好. Hello world again here. Hello world again here.' },
+      {
+        lang: 'en',
+        title: ' Gate ',
+        body: 'Hello world.. 你好. Hello world again here. Hello world again here.',
+      },
       { forbidden: ['Hello world again'] },
     )
     const rules = new Set(bad.map((i) => i.rule))
-    for (const r of ['whitespace', 'punctuation', 'duplicate', 'forbidden_term', 'residual_source', 'missing_script'])
+    for (const r of [
+      'whitespace',
+      'punctuation',
+      'duplicate',
+      'forbidden_term',
+      'residual_source',
+      'missing_script',
+    ])
       expect(rules, r).toContain(r)
   })
 })

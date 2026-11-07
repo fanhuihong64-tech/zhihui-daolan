@@ -32,6 +32,10 @@ const READ_CONTENT: Permission[] = [
   'device.unit.read',
   'device.slot.read',
   'content.asset.read',
+  'project.language.read',
+  'content.translation.read',
+  'content.voice.read',
+  'media.asset.read',
 ]
 const TENANT_ALL = PERMISSIONS.filter((p) => !p.startsWith('platform.') && !p.startsWith('agent.'))
 
@@ -122,6 +126,14 @@ export const ROLE_TEMPLATES = [
       'space.poi.create',
       'space.route.manage',
       'content.asset.upload',
+      'content.translation.edit',
+      'content.translation.import',
+      'content.translation.machine',
+      'content.glossary.manage',
+      'content.voice.generate',
+      'content.voice.lexicon',
+      'media.asset.upload',
+      'media.asset.manage',
       'release.version.read',
       'release.version.submit',
     ],
@@ -134,6 +146,7 @@ export const ROLE_TEMPLATES = [
     description: '审批并发布',
     permissions: [
       ...READ_CONTENT,
+      'content.translation.review',
       'release.version.read',
       'release.version.submit',
       'release.version.publish',

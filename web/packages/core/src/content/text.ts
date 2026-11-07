@@ -159,7 +159,7 @@ export function parseHeader(header: string): HeaderGuess {
   }
   if (!lang) {
     // 下划线或连字符分隔的代码后缀 / 前缀：Intro_ja、EN-Title、title_zh-TW
-    const parts = rest.split(/[\s_\-]+/).filter(Boolean)
+    const parts = rest.split(/[\s_-]+/).filter(Boolean)
     if (parts.length >= 2) {
       const tail = normalizeCode(parts.slice(-1)[0] as string)
       const tail2 = parts.length >= 3 ? normalizeCode(parts.slice(-2).join('-')) : null
@@ -202,7 +202,22 @@ function markerLang(text: string): string | null {
 function normalizeCode(text: string): string | null {
   const t = text.trim()
   if (!/^[A-Za-z]{2,3}([-_][A-Za-z]{2,4})?$/.test(t)) return null
-  const known = new Set(['zh', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'pt', 'it', 'th', 'vi', 'ar', 'uk'])
+  const known = new Set([
+    'zh',
+    'en',
+    'ja',
+    'ko',
+    'fr',
+    'de',
+    'es',
+    'ru',
+    'pt',
+    'it',
+    'th',
+    'vi',
+    'ar',
+    'uk',
+  ])
   const primary = t.slice(0, 2).toLowerCase()
   if (!known.has(primary)) return null
   const tag = normalizeLangTag(t)
@@ -301,7 +316,8 @@ export function fuzzyScore(a: string, b: string): number {
   let score = (diceSimilarity(a, b) + edit) / 2
   // 一个按顺序包含另一个的全部字（「游客中心」与「游客服务中心」）：至少进候选，交给人确认
   const short = Math.min([...a].length, [...b].length)
-  if (short >= 2 && (isSubsequence(a, b) || isSubsequence(b, a))) score = Math.max(score, 0.6 + (0.3 * short) / len)
+  if (short >= 2 && (isSubsequence(a, b) || isSubsequence(b, a)))
+    score = Math.max(score, 0.6 + (0.3 * short) / len)
   return Math.round(score * 1000) / 1000
 }
 
@@ -401,8 +417,17 @@ const CJK = new Set(['zh-Hans', 'zh-Hant', 'ja', 'ko'])
 
 /** 内容质检：长度、空白、重复、标点、朗读时长、残留原文、禁用写法、缺讲解稿 */
 export function checkQuality(
-  t: { lang: string; title: string; summary?: string | null; body?: string | null; script?: string | null },
-  options: { forbidden?: readonly string[]; siblings?: readonly { lang: string; body?: string | null }[] } = {},
+  t: {
+    lang: string
+    title: string
+    summary?: string | null
+    body?: string | null
+    script?: string | null
+  },
+  options: {
+    forbidden?: readonly string[]
+    siblings?: readonly { lang: string; body?: string | null }[]
+  } = {},
 ): QualityIssue[] {
   const issues: QualityIssue[] = []
   const fields = ['title', 'summary', 'body', 'script'] as const
@@ -432,21 +457,42 @@ export function checkQuality(
     const seen = new Set<string>()
     for (const s of sentences) {
       if (seen.has(s)) {
-        issues.push({ rule: 'duplicate', level: 'warning', field, message: `句子重复：「${s.slice(0, 20)}」` })
+        issues.push({
+          rule: 'duplicate',
+          level: 'warning',
+          field,
+          message: `句子重复：「${s.slice(0, 20)}」`,
+        })
         break
       }
       seen.add(s)
     }
     for (const word of options.forbidden ?? [])
       if (word && raw.includes(word))
-        issues.push({ rule: 'forbidden_term', level: 'error', field, message: `出现禁用写法「${word}」` })
+        issues.push({
+          rule: 'forbidden_term',
+          level: 'error',
+          field,
+          message: `出现禁用写法「${word}」`,
+        })
     if (!cjk && /[\u4e00-\u9fff]/u.test(raw))
-      issues.push({ rule: 'residual_source', level: 'warning', field, message: '外文稿里有汉字残留' })
+      issues.push({
+        rule: 'residual_source',
+        level: 'warning',
+        field,
+        message: '外文稿里有汉字残留',
+      })
   }
-  if (!t.title.trim()) issues.push({ rule: 'empty', level: 'error', field: 'title', message: '标题为空' })
+  if (!t.title.trim())
+    issues.push({ rule: 'empty', level: 'error', field: 'title', message: '标题为空' })
   const script = scriptSource(t)
   if (!normalizeContent(t.script) && normalizeContent(t.body))
-    issues.push({ rule: 'missing_script', level: 'warning', field: 'script', message: '没有讲解稿，朗读时会用正文' })
+    issues.push({
+      rule: 'missing_script',
+      level: 'warning',
+      field: 'script',
+      message: '没有讲解稿，朗读时会用正文',
+    })
   if (script) {
     const ms = estimateReadMs(script, t.lang)
     if (ms > QUALITY_LIMITS.readMs)

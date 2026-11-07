@@ -4,7 +4,7 @@
  * 三元组统计，并限定在项目启用的语种里比较；第四步整列投票（columnVote）。
  */
 import { francAll } from 'franc'
-import { SIMPLIFIED_ONLY, TRADITIONAL_ONLY, TRAD_TO_SIMP_PAIRS } from './hanzi-variants.js'
+import { SIMPLIFIED_ONLY, TRAD_TO_SIMP_PAIRS, TRADITIONAL_ONLY } from './hanzi-variants.js'
 
 /** 受限的 BCP 47：主语言 2–3 位小写字母，可带书写系统（4 位）与地区（2 位字母或 3 位数字）子标签 */
 export const LANG_TAG_PATTERN = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$/
@@ -22,12 +22,7 @@ export function normalizeLangTag(raw: string): string | null {
   const lower = canonical.toLowerCase()
   if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-sg' || lower.startsWith('zh-hans'))
     return 'zh-Hans'
-  if (
-    lower === 'zh-tw' ||
-    lower === 'zh-hk' ||
-    lower === 'zh-mo' ||
-    lower.startsWith('zh-hant')
-  )
+  if (lower === 'zh-tw' || lower === 'zh-hk' || lower === 'zh-mo' || lower.startsWith('zh-hant'))
     return 'zh-Hant'
   return LANG_TAG_PATTERN.test(canonical) ? canonical : null
 }
@@ -45,21 +40,69 @@ export const LANGUAGE_INFO: Record<
   string,
   { endonym: string; zhName: string; iso3: string; voiceLocale: string; script: string }
 > = {
-  'zh-Hans': { endonym: '简体中文', zhName: '简体中文', iso3: 'cmn', voiceLocale: 'zh-CN', script: 'Han' },
-  'zh-Hant': { endonym: '繁體中文', zhName: '繁体中文', iso3: 'cmn', voiceLocale: 'zh-TW', script: 'Han' },
+  'zh-Hans': {
+    endonym: '简体中文',
+    zhName: '简体中文',
+    iso3: 'cmn',
+    voiceLocale: 'zh-CN',
+    script: 'Han',
+  },
+  'zh-Hant': {
+    endonym: '繁體中文',
+    zhName: '繁体中文',
+    iso3: 'cmn',
+    voiceLocale: 'zh-TW',
+    script: 'Han',
+  },
   en: { endonym: 'English', zhName: '英文', iso3: 'eng', voiceLocale: 'en-US', script: 'Latin' },
   ja: { endonym: '日本語', zhName: '日文', iso3: 'jpn', voiceLocale: 'ja-JP', script: 'Japanese' },
   ko: { endonym: '한국어', zhName: '韩文', iso3: 'kor', voiceLocale: 'ko-KR', script: 'Hangul' },
   fr: { endonym: 'Français', zhName: '法文', iso3: 'fra', voiceLocale: 'fr-FR', script: 'Latin' },
   de: { endonym: 'Deutsch', zhName: '德文', iso3: 'deu', voiceLocale: 'de-DE', script: 'Latin' },
-  es: { endonym: 'Español', zhName: '西班牙文', iso3: 'spa', voiceLocale: 'es-ES', script: 'Latin' },
-  pt: { endonym: 'Português', zhName: '葡萄牙文', iso3: 'por', voiceLocale: 'pt-BR', script: 'Latin' },
-  it: { endonym: 'Italiano', zhName: '意大利文', iso3: 'ita', voiceLocale: 'it-IT', script: 'Latin' },
+  es: {
+    endonym: 'Español',
+    zhName: '西班牙文',
+    iso3: 'spa',
+    voiceLocale: 'es-ES',
+    script: 'Latin',
+  },
+  pt: {
+    endonym: 'Português',
+    zhName: '葡萄牙文',
+    iso3: 'por',
+    voiceLocale: 'pt-BR',
+    script: 'Latin',
+  },
+  it: {
+    endonym: 'Italiano',
+    zhName: '意大利文',
+    iso3: 'ita',
+    voiceLocale: 'it-IT',
+    script: 'Latin',
+  },
   ru: { endonym: 'Русский', zhName: '俄文', iso3: 'rus', voiceLocale: 'ru-RU', script: 'Cyrillic' },
-  uk: { endonym: 'Українська', zhName: '乌克兰文', iso3: 'ukr', voiceLocale: 'uk-UA', script: 'Cyrillic' },
-  ar: { endonym: 'العربية', zhName: '阿拉伯文', iso3: 'arb', voiceLocale: 'ar-SA', script: 'Arabic' },
+  uk: {
+    endonym: 'Українська',
+    zhName: '乌克兰文',
+    iso3: 'ukr',
+    voiceLocale: 'uk-UA',
+    script: 'Cyrillic',
+  },
+  ar: {
+    endonym: 'العربية',
+    zhName: '阿拉伯文',
+    iso3: 'arb',
+    voiceLocale: 'ar-SA',
+    script: 'Arabic',
+  },
   th: { endonym: 'ไทย', zhName: '泰文', iso3: 'tha', voiceLocale: 'th-TH', script: 'Thai' },
-  vi: { endonym: 'Tiếng Việt', zhName: '越南文', iso3: 'vie', voiceLocale: 'vi-VN', script: 'Latin' },
+  vi: {
+    endonym: 'Tiếng Việt',
+    zhName: '越南文',
+    iso3: 'vie',
+    voiceLocale: 'vi-VN',
+    script: 'Latin',
+  },
 }
 
 export function languageLabel(lang: string): string {
@@ -266,7 +309,8 @@ export function foldHan(ch: string): string {
   if (!foldMap) {
     foldMap = new Map()
     const chars = [...TRAD_TO_SIMP_PAIRS]
-    for (let i = 0; i + 1 < chars.length; i += 2) foldMap.set(chars[i] as string, chars[i + 1] as string)
+    for (let i = 0; i + 1 < chars.length; i += 2)
+      foldMap.set(chars[i] as string, chars[i + 1] as string)
   }
   return foldMap.get(ch) ?? ch
 }

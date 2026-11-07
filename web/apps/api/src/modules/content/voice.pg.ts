@@ -1,0 +1,973 @@
+/**
+ * 讲解音频生成管线（多语言与语音 §4.4–§4.7）：提供方配置与加密密钥、估算、批量生成（去重、限速、重试退避、熔断、
+ * 额度统计与 80% 预警）、ffmpeg 后处理、对象存储、SSE 进度、试听候选与锁定。
+ * 没有配置提供方时一切照常：generate 返回 outcome = unconfigured，界面给出开通说明。
+ */
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import type { AudioAsset, TtsJob } from '@zhijing/contract'
+import { scriptSource, uuidv7 } from '@zhijing/core'
+import {
+  type AudioAssetRow,
+  and,
+  appendToOutbox,
+  asc,
+  audioAssets,
+  type Database,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lexiconEntries,
+  poiTexts,
+  speechProviderConfigs,
+  sql,
+  tenantSecrets,
+  ttsJobItems,
+  ttsJobs,
+  ttsUsage,
+  withTenant,
+} from '@zhijing/db'
+import type { ObjectStorage } from '@zhijing/storage'
+import { contractError } from '../../auth/errors.js'
+import { buildEvent } from '../../events.js'
+import {
+  AzureSpeechProvider,
+  billedChars,
+  buildSsml,
+  postprocess,
+  synthHash,
+  TtsError,
+  type TtsProvider,
+  voiceSettingsFor,
+} from './speech.js'
+import { storeAsset } from './store.js'
+import type { ContentActor, ContentService } from './texts.pg.js'
+
+/** 令牌桶限速（每个提供方每秒请求数）；生产用 Redis 共享，单测与单实例用进程内 */
+export interface RateLimiter {
+  acquire(key: string, perSecond: number): Promise<void>
+}
+
+export class MemoryRateLimiter implements RateLimiter {
+  readonly #next = new Map<string, number>()
+  async acquire(key: string, perSecond: number) {
+    const now = Date.now()
+    const at = Math.max(now, this.#next.get(key) ?? 0)
+    this.#next.set(key, at + 1000 / Math.max(0.1, perSecond))
+    if (at > now) await new Promise((r) => setTimeout(r, at - now))
+  }
+}
+
+/** 多实例共享：按秒窗口计数（INCR + EXPIRE），超出则等到下一秒 */
+export class RedisRateLimiter implements RateLimiter {
+  constructor(
+    readonly redis: {
+      incr(k: string): Promise<number>
+      expire(k: string, s: number): Promise<unknown>
+    },
+  ) {}
+  async acquire(key: string, perSecond: number) {
+    for (let guard = 0; guard < 600; guard++) {
+      const second = Math.floor(Date.now() / 1000)
+      const k = `zj:tts:rate:${key}:${second}`
+      const n = await this.redis.incr(k)
+      if (n === 1) await this.redis.expire(k, 2)
+      if (n <= perSecond) return
+      await new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1000) + 5))
+    }
+  }
+}
+
+export type ProviderFactory = (config: {
+  kind: string
+  cloud: 'global' | 'china'
+  region: string
+  endpoint: string | null
+  key: string
+}) => TtsProvider
+
+const azureFactory: ProviderFactory = (c) =>
+  new AzureSpeechProvider({ cloud: c.cloud, region: c.region, endpoint: c.endpoint, key: c.key })
+
+/** 重试上限（初始值）：可重试错误最多 5 次，pg-boss 指数退避 */
+export const TTS_MAX_ATTEMPTS = 5
+/** 熔断：连续失败 5 次（初始值）后暂停 5 分钟 */
+const CIRCUIT_FAILURES = 5
+const CIRCUIT_OPEN_MS = 5 * 60_000
+
+const period = (d = new Date()) => d.toISOString().slice(0, 7)
+
+export class VoiceService {
+  readonly #db: Database
+  readonly #storage: ObjectStorage
+  readonly #content: ContentService
+  readonly #secretKey: Buffer
+  readonly #factory: ProviderFactory
+  readonly #limiter: RateLimiter
+  /** 生成批次建好后把单条任务交给队列（server.ts 接 pg-boss；单测直接 drain） */
+  enqueue: ((items: { tenantId: string; itemId: string; key: string }[]) => Promise<void>) | null =
+    null
+
+  constructor(deps: {
+    db: Database
+    storage: ObjectStorage
+    content: ContentService
+    secret: string
+    factory?: ProviderFactory
+    limiter?: RateLimiter
+  }) {
+    this.#db = deps.db
+    this.#storage = deps.storage
+    this.#content = deps.content
+    this.#secretKey = createHash('sha256').update(`zhijing:tenant-secrets:${deps.secret}`).digest()
+    this.#factory = deps.factory ?? azureFactory
+    this.#limiter = deps.limiter ?? new MemoryRateLimiter()
+  }
+
+  // ───────────────────────── 密钥（AES-256-GCM） ─────────────────────────
+
+  #encrypt(plain: string) {
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', this.#secretKey, iv)
+    const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
+    return `v1.${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${data.toString('base64url')}`
+  }
+
+  #decrypt(text: string) {
+    const [v, iv, tag, data] = text.split('.')
+    if (v !== 'v1' || !iv || !tag || !data) throw new Error('密钥格式不对')
+    const decipher = createDecipheriv('aes-256-gcm', this.#secretKey, Buffer.from(iv, 'base64url'))
+    decipher.setAuthTag(Buffer.from(tag, 'base64url'))
+    return Buffer.concat([
+      decipher.update(Buffer.from(data, 'base64url')),
+      decipher.final(),
+    ]).toString('utf8')
+  }
+
+  // ───────────────────────── 提供方 ─────────────────────────
+
+  async #config(tenantId: string) {
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ config: speechProviderConfigs, secret: tenantSecrets })
+        .from(speechProviderConfigs)
+        .leftJoin(tenantSecrets, eq(tenantSecrets.id, speechProviderConfigs.secretId))
+        .where(
+          and(
+            eq(speechProviderConfigs.kind, 'azure-speech'),
+            isNull(speechProviderConfigs.deletedAt),
+          ),
+        ),
+    )
+    return row ?? null
+  }
+
+  async #provider(
+    tenantId: string,
+  ): Promise<{ provider: TtsProvider; config: typeof speechProviderConfigs.$inferSelect } | null> {
+    const row = await this.#config(tenantId)
+    if (!row?.config.enabled || !row.secret || !row.config.region) return null
+    return {
+      provider: this.#factory({
+        kind: row.config.kind,
+        cloud: row.config.cloud as 'global' | 'china',
+        region: row.config.region,
+        endpoint: row.config.endpoint,
+        key: this.#decrypt(row.secret.ciphertext),
+      }),
+      config: row.config,
+    }
+  }
+
+  async status(actor: ContentActor) {
+    const row = await this.#config(actor.tenantId)
+    const [usage] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(ttsUsage)
+        .where(and(eq(ttsUsage.period, period()), eq(ttsUsage.provider, 'azure-speech'))),
+    )
+    const free = row?.config.monthlyFreeChars ?? 500_000
+    const configured = Boolean(row?.secret && row.config.region)
+    return {
+      ready: configured && Boolean(row?.config.enabled),
+      experimentalAllowed: false,
+      providers: [
+        {
+          kind: 'azure-speech' as const,
+          configured,
+          enabled: row?.config.enabled ?? false,
+          experimental: false,
+          cloud: (row?.config.cloud as 'global' | 'china' | undefined) ?? null,
+          region: row?.config.region ?? null,
+          endpoint: row?.config.endpoint ?? null,
+          keyLast4: row?.secret?.last4 ?? null,
+          monthlyFreeChars: free,
+          alertRatio: row?.config.alertRatio ?? 0.8,
+          usage: {
+            period: period(),
+            chars: usage?.chars ?? 0,
+            requests: usage?.requests ?? 0,
+            ratio: free ? Math.round(((usage?.chars ?? 0) / free) * 1000) / 1000 : 0,
+          },
+        },
+        {
+          kind: 'edge-readaloud' as const,
+          configured: false,
+          enabled: false,
+          experimental: true,
+          cloud: null,
+          region: null,
+          endpoint: null,
+          keyLast4: null,
+          monthlyFreeChars: 0,
+          alertRatio: 0.8,
+          usage: { period: period(), chars: 0, requests: 0, ratio: 0 },
+        },
+      ],
+    }
+  }
+
+  async configure(
+    actor: ContentActor,
+    input: {
+      cloud: 'global' | 'china'
+      region: string
+      endpoint?: string | undefined
+      key?: string | undefined
+      enabled: boolean
+      monthlyFreeChars: number
+      alertRatio: number
+    },
+  ) {
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(speechProviderConfigs)
+        .where(
+          and(
+            eq(speechProviderConfigs.kind, 'azure-speech'),
+            isNull(speechProviderConfigs.deletedAt),
+          ),
+        )
+      let secretId = existing?.secretId ?? null
+      if (input.key) {
+        const values = {
+          ciphertext: this.#encrypt(input.key),
+          last4: input.key.slice(-4),
+          rotatedAt: new Date(),
+        }
+        if (secretId)
+          await tx.update(tenantSecrets).set(values).where(eq(tenantSecrets.id, secretId))
+        else {
+          const [s] = await tx
+            .insert(tenantSecrets)
+            .values({
+              tenantId: actor.tenantId,
+              kind: 'azure-speech-key',
+              label: 'Azure 语音密钥',
+              createdBy: actor.userId,
+              ...values,
+            })
+            .returning({ id: tenantSecrets.id })
+          secretId = s?.id ?? null
+        }
+      }
+      const values = {
+        cloud: input.cloud,
+        region: input.region,
+        endpoint: input.endpoint ?? null,
+        enabled: input.enabled,
+        monthlyFreeChars: input.monthlyFreeChars,
+        alertRatio: input.alertRatio,
+        secretId,
+        circuit: { failures: 0, openUntil: null },
+      }
+      if (existing)
+        await tx
+          .update(speechProviderConfigs)
+          .set(values)
+          .where(eq(speechProviderConfigs.id, existing.id))
+      else
+        await tx
+          .insert(speechProviderConfigs)
+          .values({ tenantId: actor.tenantId, kind: 'azure-speech', ...values })
+      const { appendAudit } = await import('../../auth/access.js')
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'voice.provider_configured',
+        targetType: 'tenant',
+        targetId: actor.tenantId,
+        after: {
+          kind: 'azure-speech',
+          cloud: input.cloud,
+          region: input.region,
+          keyChanged: Boolean(input.key),
+        },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+    })
+    return this.status(actor)
+  }
+
+  async voices(actor: ContentActor, locale?: string) {
+    const p = await this.#provider(actor.tenantId)
+    if (!p) return []
+    try {
+      return await p.provider.listVoices(locale)
+    } catch (error) {
+      if (error instanceof TtsError) throw contractError(error.key)
+      throw error
+    }
+  }
+
+  // ───────────────────────── 范围、估算、生成 ─────────────────────────
+
+  async targets(
+    actor: ContentActor,
+    scope: {
+      projectId: string
+      mode: 'selected' | 'stale' | 'missing' | 'all'
+      poiIds?: string[] | undefined
+      langs?: string[] | undefined
+    },
+    overrides: { voice?: string | undefined; rate?: number | undefined } = {},
+  ) {
+    const project = await this.#content.project(actor, scope.projectId)
+    const langs = await this.#content.languagesOf(
+      actor.tenantId,
+      scope.projectId,
+      project.languages,
+    )
+    const enabled = langs.filter((l) => l.enabled && (!scope.langs || scope.langs.includes(l.lang)))
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const texts = await tx
+        .select()
+        .from(poiTexts)
+        .where(
+          and(
+            eq(poiTexts.projectId, scope.projectId),
+            isNull(poiTexts.deletedAt),
+            inArray(poiTexts.lang, enabled.length ? enabled.map((l) => l.lang) : ['-']),
+            scope.poiIds?.length ? inArray(poiTexts.poiId, scope.poiIds) : undefined,
+          ),
+        )
+      const lexicon = await tx
+        .select()
+        .from(lexiconEntries)
+        .where(and(eq(lexiconEntries.projectId, scope.projectId), isNull(lexiconEntries.deletedAt)))
+      const current = texts.length
+        ? await tx
+            .select()
+            .from(audioAssets)
+            .where(
+              and(
+                inArray(
+                  audioAssets.poiTextId,
+                  texts.map((t) => t.id),
+                ),
+                isNull(audioAssets.deletedAt),
+              ),
+            )
+        : []
+      const out: {
+        textId: string
+        lang: string
+        synth: string
+        ssml: string
+        lexiconHash: string
+        ssmlHash: string
+        chars: number
+        formats: string[]
+        voice: ReturnType<typeof voiceSettingsFor>
+        loudness: number
+        reuse: boolean
+      }[] = []
+      for (const t of texts) {
+        const script = scriptSource(t)
+        if (!script) continue
+        const settings = enabled.find((l) => l.lang === t.lang)
+        if (!settings) continue
+        const voice = voiceSettingsFor({
+          ...settings,
+          voice: overrides.voice ?? settings.voice,
+          rate: overrides.rate ?? settings.rate,
+        })
+        const built = buildSsml(script, voice, lexicon.filter((e) => e.lang === t.lang) as never)
+        const synth = synthHash('azure-speech', voice, built.ssmlHash, settings.loudnessTarget)
+        const mine = current.filter((a) => a.poiTextId === t.id)
+        const cur = mine.filter((a) => a.isCurrent)
+        if (cur.some((a) => a.locked)) continue
+        const isCurrentFresh =
+          cur.length > 0 && cur.every((a) => a.synthHash === synth && a.status === 'ready')
+        if (scope.mode === 'missing' && cur.length) continue
+        if (scope.mode === 'stale' && (!cur.length || isCurrentFresh)) continue
+        if (scope.mode === 'all' && isCurrentFresh) continue
+        if (scope.mode === 'selected' && isCurrentFresh) continue
+        out.push({
+          textId: t.id,
+          lang: t.lang,
+          synth,
+          ssml: built.ssml,
+          lexiconHash: built.lexiconHash,
+          ssmlHash: built.ssmlHash,
+          chars: billedChars(built.ssml),
+          formats: settings.formats,
+          voice,
+          loudness: settings.loudnessTarget,
+          reuse: false,
+        })
+      }
+      // 去重：同租户已有同样去重键的 ready 音频 → 直接复用，不发请求
+      const synths = [...new Set(out.map((o) => o.synth))]
+      const ready = synths.length
+        ? await tx
+            .select({ synth: audioAssets.synthHash })
+            .from(audioAssets)
+            .where(and(inArray(audioAssets.synthHash, synths), eq(audioAssets.status, 'ready')))
+        : []
+      const readySet = new Set(ready.map((r) => r.synth))
+      const firstOf = new Set<string>()
+      for (const o of out) {
+        if (readySet.has(o.synth) || firstOf.has(o.synth)) o.reuse = true
+        firstOf.add(o.synth)
+      }
+      return out
+    })
+  }
+
+  async estimate(actor: ContentActor, scope: Parameters<VoiceService['targets']>[1]) {
+    const targets = await this.targets(actor, scope)
+    const status = await this.status(actor)
+    const azure = status.providers[0]
+    const toSynthesize = targets.filter((t) => !t.reuse)
+    const chars = toSynthesize.reduce((s, t) => s + t.chars, 0)
+    const used = azure?.usage.chars ?? 0
+    const free = azure?.monthlyFreeChars ?? 0
+    return {
+      items: targets.length,
+      toSynthesize: toSynthesize.length,
+      deduped: targets.length - toSynthesize.length,
+      chars,
+      usedChars: used,
+      freeChars: free,
+      wouldExceed: used + chars > free,
+    }
+  }
+
+  async generate(
+    actor: ContentActor,
+    input: Parameters<VoiceService['targets']>[1] & {
+      voice?: string | undefined
+      rate?: number | undefined
+    },
+  ) {
+    const estimate = await this.estimate(actor, input)
+    const provider = await this.#provider(actor.tenantId)
+    if (!provider) return { outcome: 'unconfigured' as const, job: null, estimate }
+    const targets = await this.targets(actor, input, { voice: input.voice, rate: input.rate })
+    if (!targets.length) return { outcome: 'nothing' as const, job: null, estimate }
+    const jobId = uuidv7()
+    const items = targets.map((t) => ({ id: uuidv7(), textId: t.textId, synth: t.synth }))
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await tx.insert(ttsJobs).values({
+        id: jobId,
+        tenantId: actor.tenantId,
+        projectId: input.projectId,
+        scope: { ...input, voice: input.voice ?? null, rate: input.rate ?? null },
+        requestedBy: actor.userId,
+        provider: 'azure-speech',
+        total: items.length,
+        charsEstimated: estimate.chars,
+      })
+      for (let i = 0; i < items.length; i += 500)
+        await tx.insert(ttsJobItems).values(
+          items.slice(i, i + 500).map((it) => ({
+            id: it.id,
+            tenantId: actor.tenantId,
+            jobId,
+            poiTextId: it.textId,
+            format: 'opus',
+            synthHash: it.synth,
+          })),
+        )
+      await appendToOutbox(tx, [
+        buildEvent('content.voice.job_created', {
+          tenantId: actor.tenantId,
+          traceId: actor.traceId,
+          payload: { jobId, projectId: input.projectId, items: items.length },
+        }),
+      ])
+    })
+    return { outcome: 'queued' as const, job: await this.job(actor, jobId), estimate }
+  }
+
+  /** Outbox 事件 → 队列：每条一个任务，singletonKey = 内容 ID + 去重键（并发提交同一条不会重复合成） */
+  async dispatchJob(tenantId: string, jobId: string) {
+    const items = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ id: ttsJobItems.id, textId: ttsJobItems.poiTextId, synth: ttsJobItems.synthHash })
+        .from(ttsJobItems)
+        .where(and(eq(ttsJobItems.jobId, jobId), eq(ttsJobItems.status, 'queued'))),
+    )
+    if (this.enqueue)
+      await this.enqueue(
+        items.map((i) => ({ tenantId, itemId: i.id, key: `${i.textId}:${i.synth}` })),
+      )
+    return items.length
+  }
+
+  /** 单测与无队列环境：把排队中的条目逐条跑完 */
+  async drain(tenantId: string, jobId: string) {
+    const items = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ id: ttsJobItems.id })
+        .from(ttsJobItems)
+        .where(and(eq(ttsJobItems.jobId, jobId), eq(ttsJobItems.status, 'queued')))
+        .orderBy(asc(ttsJobItems.id)),
+    )
+    for (const item of items) {
+      for (let attempt = 1; attempt <= TTS_MAX_ATTEMPTS; attempt++) {
+        try {
+          await this.processItem(tenantId, item.id, attempt)
+          break
+        } catch (error) {
+          if (attempt === TTS_MAX_ATTEMPTS) throw error
+        }
+      }
+    }
+  }
+
+  async #finishItem(
+    tenantId: string,
+    itemId: string,
+    jobId: string,
+    status: 'done' | 'skipped' | 'failed',
+    patch: { errorKey?: string | null; audioAssetId?: string | null; billed?: number } = {},
+  ) {
+    await withTenant(this.#db, tenantId, async (tx) => {
+      await tx
+        .update(ttsJobItems)
+        .set({
+          status,
+          errorKey: patch.errorKey ?? null,
+          audioAssetId: patch.audioAssetId ?? null,
+          updatedAt: new Date(),
+        })
+        .where(eq(ttsJobItems.id, itemId))
+      const col =
+        status === 'done' ? ttsJobs.done : status === 'skipped' ? ttsJobs.skipped : ttsJobs.failed
+      await tx
+        .update(ttsJobs)
+        .set({
+          [status]: sql`${col} + 1`,
+          charsBilled: sql`${ttsJobs.charsBilled} + ${patch.billed ?? 0}`,
+          status: sql`case when ${ttsJobs.done} + ${ttsJobs.skipped} + ${ttsJobs.failed} + 1 >= ${ttsJobs.total} then 'done' else 'running' end`,
+          finishedAt: sql`case when ${ttsJobs.done} + ${ttsJobs.skipped} + ${ttsJobs.failed} + 1 >= ${ttsJobs.total} then now() else null end`,
+          startedAt: sql`coalesce(${ttsJobs.startedAt}, now())`,
+        } as never)
+        .where(eq(ttsJobs.id, jobId))
+    })
+  }
+
+  /**
+   * 处理一条（队列 worker，至少一次）：已完成的跳过；同去重键已有 ready 音频 → 复制引用；否则限速 → 合成 → 后处理 → 存储。
+   * 可重试错误抛出交给 pg-boss 退避；不可重试的写 error_key；额度用尽 → 批次暂停（不是失败）。
+   */
+  async processItem(
+    tenantId: string,
+    itemId: string,
+    attempt = 1,
+  ): Promise<'done' | 'skipped' | 'failed' | 'paused' | 'noop'> {
+    const [ctx] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ item: ttsJobItems, job: ttsJobs, text: poiTexts })
+        .from(ttsJobItems)
+        .innerJoin(ttsJobs, eq(ttsJobs.id, ttsJobItems.jobId))
+        .innerJoin(poiTexts, eq(poiTexts.id, ttsJobItems.poiTextId))
+        .where(eq(ttsJobItems.id, itemId)),
+    )
+    if (
+      !ctx ||
+      ctx.item.status === 'done' ||
+      ctx.item.status === 'skipped' ||
+      ctx.item.status === 'failed'
+    )
+      return 'noop'
+    if (ctx.job.status === 'cancelled') return 'noop'
+    const { item, job, text } = ctx
+    const actor: ContentActor = { tenantId, userId: job.requestedBy, scope: undefined }
+    const scope = job.scope as { voice?: string | null; rate?: number | null }
+    const targets = await this.targets(
+      actor,
+      { projectId: job.projectId, mode: 'all', poiIds: [text.poiId], langs: [text.lang] },
+      { voice: scope.voice ?? undefined, rate: scope.rate ?? undefined },
+    )
+    const target = targets.find((t) => t.textId === text.id && t.synth === item.synthHash)
+    if (!target) {
+      // 稿子在排队期间又变了（或已是最新）：这一条作废，新的批次会处理
+      await this.#finishItem(tenantId, itemId, job.id, 'skipped')
+      return 'skipped'
+    }
+    // 去重：同租户同去重键的 ready 音频
+    const reuse = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select()
+        .from(audioAssets)
+        .where(
+          and(
+            eq(audioAssets.synthHash, item.synthHash),
+            eq(audioAssets.status, 'ready'),
+            isNull(audioAssets.deletedAt),
+          ),
+        ),
+    )
+    if (reuse.length) {
+      const ids = await this.#setAudio(tenantId, job, text.id, text.lang, target, reuse, null)
+      await this.#finishItem(tenantId, itemId, job.id, 'skipped', { audioAssetId: ids[0] ?? null })
+      return 'skipped'
+    }
+    const p = await this.#provider(tenantId)
+    if (!p) {
+      await this.#finishItem(tenantId, itemId, job.id, 'failed', { errorKey: 'TTS_NOT_CONFIGURED' })
+      return 'failed'
+    }
+    const circuit = p.config.circuit
+    if (circuit.openUntil && new Date(circuit.openUntil) > new Date())
+      throw new TtsError('TTS_PROVIDER_DOWN', '熔断中')
+    await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .update(ttsJobItems)
+        .set({ status: 'running', attempts: attempt, updatedAt: new Date() })
+        .where(eq(ttsJobItems.id, itemId)),
+    )
+    try {
+      await this.#limiter.acquire(`${tenantId}:${p.provider.id}`, p.config.rateLimit.rps)
+      const result = await p.provider.synthesize({ ssml: target.ssml })
+      const processed = await postprocess(result.audio, target.loudness)
+      const opus = await storeAsset(
+        this.#db,
+        this.#storage,
+        tenantId,
+        processed.opus,
+        'audio/ogg',
+        '.opus',
+        `${text.lang}.opus`,
+      )
+      const mp3 = await storeAsset(
+        this.#db,
+        this.#storage,
+        tenantId,
+        processed.mp3,
+        'audio/mpeg',
+        '.mp3',
+        `${text.lang}.mp3`,
+      )
+      const produced = [
+        { format: 'opus', assetId: opus.id },
+        { format: 'mp3', assetId: mp3.id },
+      ].filter((f) => target.formats.includes(f.format))
+      const ids = await this.#setAudio(
+        tenantId,
+        job,
+        text.id,
+        text.lang,
+        target,
+        produced.map((f) => ({
+          ...f,
+          durationMs: processed.durationMs,
+          loudnessLufs: processed.loudnessLufs,
+          truePeakDb: processed.truePeakDb,
+          peaks: processed.peaks,
+        })),
+        p.provider.id,
+      )
+      await this.#usage(tenantId, p.config, result.billedChars)
+      await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .update(speechProviderConfigs)
+          .set({ circuit: { failures: 0, openUntil: null } })
+          .where(eq(speechProviderConfigs.id, p.config.id)),
+      )
+      await this.#finishItem(tenantId, itemId, job.id, 'done', {
+        audioAssetId: ids[0] ?? null,
+        billed: result.billedChars,
+      })
+      return 'done'
+    } catch (error) {
+      const tts =
+        error instanceof TtsError
+          ? error
+          : new TtsError('TTS_PROVIDER_DOWN', (error as Error).message)
+      const failures = circuit.failures + 1
+      await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .update(speechProviderConfigs)
+          .set({
+            circuit: {
+              failures,
+              openUntil:
+                failures >= CIRCUIT_FAILURES
+                  ? new Date(Date.now() + CIRCUIT_OPEN_MS).toISOString()
+                  : null,
+            },
+          })
+          .where(eq(speechProviderConfigs.id, p.config.id)),
+      )
+      if (tts.key === 'TTS_QUOTA_EXCEEDED') {
+        await withTenant(this.#db, tenantId, async (tx) => {
+          await tx
+            .update(ttsJobItems)
+            .set({ status: 'queued', errorKey: tts.key })
+            .where(eq(ttsJobItems.id, itemId))
+          await tx.update(ttsJobs).set({ status: 'paused_quota' }).where(eq(ttsJobs.id, job.id))
+        })
+        return 'paused'
+      }
+      if (tts.retryable && attempt < TTS_MAX_ATTEMPTS) {
+        await withTenant(this.#db, tenantId, (tx) =>
+          tx
+            .update(ttsJobItems)
+            .set({ status: 'queued', errorKey: tts.key })
+            .where(eq(ttsJobItems.id, itemId)),
+        )
+        throw tts
+      }
+      await this.#finishItem(tenantId, itemId, job.id, 'failed', { errorKey: tts.key })
+      return 'failed'
+    }
+  }
+
+  async #setAudio(
+    tenantId: string,
+    job: typeof ttsJobs.$inferSelect,
+    textId: string,
+    lang: string,
+    target: Awaited<ReturnType<VoiceService['targets']>>[number],
+    files: {
+      format: string
+      assetId: string | null
+      durationMs: number | null
+      loudnessLufs: number | null
+      truePeakDb: number | null
+      peaks: number[] | null
+    }[],
+    provider: string | null,
+  ) {
+    return withTenant(this.#db, tenantId, async (tx) => {
+      const ids: string[] = []
+      for (const f of files) {
+        if (!target.formats.includes(f.format)) continue
+        await tx
+          .update(audioAssets)
+          .set({ isCurrent: false })
+          .where(
+            and(
+              eq(audioAssets.poiTextId, textId),
+              eq(audioAssets.format, f.format),
+              eq(audioAssets.isCurrent, true),
+            ),
+          )
+        const [row] = await tx
+          .insert(audioAssets)
+          .values({
+            tenantId,
+            projectId: job.projectId,
+            poiTextId: textId,
+            lang,
+            origin: 'tts',
+            provider: provider ?? 'azure-speech',
+            voice: target.voice.voice,
+            voiceLocale: target.voice.voiceLocale,
+            rate: target.voice.rate,
+            pitch: target.voice.pitch,
+            lexiconHash: target.lexiconHash,
+            ssmlHash: target.ssmlHash,
+            synthHash: target.synth,
+            format: f.format,
+            assetId: f.assetId,
+            durationMs: f.durationMs,
+            loudnessLufs: f.loudnessLufs,
+            truePeakDb: f.truePeakDb,
+            peaks: f.peaks,
+            status: 'ready',
+            isCurrent: true,
+            jobId: job.id,
+          })
+          .onConflictDoUpdate({
+            target: [
+              audioAssets.tenantId,
+              audioAssets.poiTextId,
+              audioAssets.synthHash,
+              audioAssets.format,
+            ],
+            set: {
+              isCurrent: true,
+              status: 'ready',
+              assetId: f.assetId,
+              deletedAt: null,
+              jobId: job.id,
+            },
+          })
+          .returning({ id: audioAssets.id })
+        if (row) ids.push(row.id)
+      }
+      return ids
+    })
+  }
+
+  async #usage(tenantId: string, config: typeof speechProviderConfigs.$inferSelect, chars: number) {
+    await withTenant(this.#db, tenantId, async (tx) => {
+      const [row] = await tx
+        .insert(ttsUsage)
+        .values({ tenantId, period: period(), provider: config.kind, chars, requests: 1 })
+        .onConflictDoUpdate({
+          target: [ttsUsage.tenantId, ttsUsage.period, ttsUsage.provider],
+          set: {
+            chars: sql`${ttsUsage.chars} + ${chars}`,
+            requests: sql`${ttsUsage.requests} + 1`,
+          },
+        })
+        .returning()
+      if (!row || row.alertedAt || !config.monthlyFreeChars) return
+      const ratio = row.chars / config.monthlyFreeChars
+      if (ratio < config.alertRatio) return
+      await tx.update(ttsUsage).set({ alertedAt: new Date() }).where(eq(ttsUsage.id, row.id))
+      await appendToOutbox(tx, [
+        buildEvent('content.voice.quota_warning', {
+          tenantId,
+          payload: {
+            provider: config.kind,
+            period: row.period,
+            chars: row.chars,
+            freeChars: config.monthlyFreeChars,
+            ratio: Math.round(ratio * 1000) / 1000,
+          },
+        }),
+      ])
+    })
+  }
+
+  // ───────────────────────── 读取 ─────────────────────────
+
+  async job(actor: ContentActor, id: string): Promise<TtsJob> {
+    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx.select().from(ttsJobs).where(eq(ttsJobs.id, id)),
+    )
+    if (!row) throw contractError('AUDIO_NOT_FOUND')
+    await this.#content.project(actor, row.projectId)
+    const failures = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(ttsJobItems)
+        .where(and(eq(ttsJobItems.jobId, id), eq(ttsJobItems.status, 'failed')))
+        .limit(200),
+    )
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      provider: row.provider,
+      status: row.status as TtsJob['status'],
+      total: row.total,
+      done: row.done,
+      skipped: row.skipped,
+      failed: row.failed,
+      charsEstimated: row.charsEstimated,
+      charsBilled: row.charsBilled,
+      createdAt: row.createdAt.toISOString(),
+      finishedAt: row.finishedAt?.toISOString() ?? null,
+      failures: failures.map((f) => ({
+        poiTextId: f.poiTextId,
+        format: f.format as 'opus',
+        errorKey: f.errorKey,
+      })),
+    }
+  }
+
+  #toAudio(a: AudioAssetRow): AudioAsset {
+    return {
+      id: a.id,
+      poiTextId: a.poiTextId,
+      lang: a.lang,
+      format: a.format as AudioAsset['format'],
+      origin: a.origin as AudioAsset['origin'],
+      provider: a.provider,
+      voice: a.voice,
+      rate: a.rate,
+      status: a.status as AudioAsset['status'],
+      isCurrent: a.isCurrent,
+      locked: a.locked,
+      assetId: a.assetId,
+      durationMs: a.durationMs,
+      loudnessLufs: a.loudnessLufs,
+      peaks: a.peaks,
+      errorKey: a.errorKey,
+      createdAt: a.createdAt.toISOString(),
+    }
+  }
+
+  async audios(actor: ContentActor, poiTextId: string) {
+    const [text] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx.select().from(poiTexts).where(eq(poiTexts.id, poiTextId)),
+    )
+    if (!text) throw contractError('POI_TEXT_NOT_FOUND')
+    await this.#content.project(actor, text.projectId)
+    const rows = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(audioAssets)
+        .where(and(eq(audioAssets.poiTextId, poiTextId), isNull(audioAssets.deletedAt)))
+        .orderBy(desc(audioAssets.createdAt)),
+    )
+    return rows.map((r) => this.#toAudio(r))
+  }
+
+  async #audio(actor: ContentActor, id: string) {
+    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(audioAssets)
+        .where(and(eq(audioAssets.id, id), isNull(audioAssets.deletedAt))),
+    )
+    if (!row) throw contractError('AUDIO_NOT_FOUND')
+    await this.#content.project(actor, row.projectId)
+    return row
+  }
+
+  async setCurrent(actor: ContentActor, id: string) {
+    const row = await this.#audio(actor, id)
+    const [updated] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await tx
+        .update(audioAssets)
+        .set({ isCurrent: false })
+        .where(
+          and(
+            eq(audioAssets.poiTextId, row.poiTextId),
+            eq(audioAssets.format, row.format),
+            eq(audioAssets.isCurrent, true),
+          ),
+        )
+      return tx
+        .update(audioAssets)
+        .set({ isCurrent: true })
+        .where(eq(audioAssets.id, id))
+        .returning()
+    })
+    return this.#toAudio(updated as AudioAssetRow)
+  }
+
+  async lock(actor: ContentActor, id: string, locked: boolean) {
+    const row = await this.#audio(actor, id)
+    // 同一条内容的各格式一起锁
+    await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .update(audioAssets)
+        .set({ locked })
+        .where(
+          and(eq(audioAssets.poiTextId, row.poiTextId), eq(audioAssets.synthHash, row.synthHash)),
+        ),
+    )
+    return this.#toAudio({ ...row, locked })
+  }
+}

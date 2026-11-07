@@ -1,0 +1,107 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.ProjectLanguage.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/ProjectLanguage",
+  "$defs": {
+    "ProjectLanguage": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "$ref": "#/$defs/ContentLanguage"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "sort": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fallbackLang": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentLanguage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "缺内容时回退到的语种，空 = 默认语种"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "终端语种选择器上的自称（如「日本語」）"
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "默认音色（提供方音色名）"
+        },
+        "voiceLocale": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "音色区域（zh-CN、ja-JP……）"
+        },
+        "rate": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "pitch": {
+          "type": "number",
+          "minimum": -12,
+          "maximum": 12,
+          "description": "音高偏移（半音）"
+        },
+        "formats": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["opus", "mp3"]
+          }
+        }
+      },
+      "required": [
+        "lang",
+        "enabled",
+        "isDefault",
+        "sort",
+        "fallbackLang",
+        "displayName",
+        "voice",
+        "voiceLocale",
+        "rate",
+        "pitch",
+        "formats"
+      ],
+      "additionalProperties": false,
+      "title": "项目语种"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
+    }
+  }
+}

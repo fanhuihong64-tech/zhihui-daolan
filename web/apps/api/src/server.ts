@@ -8,13 +8,17 @@ import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
 import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
+import { ContentImporter } from './modules/content/importer.pg.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
+import { ContentService } from './modules/content/texts.pg.js'
+import { RedisRateLimiter, VoiceService } from './modules/content/voice.pg.js'
 import { RedisDeviceBus } from './modules/device/bus.js'
 import { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { RedisDeviceGuards } from './modules/device/limits.js'
 import { PgDeviceRepository } from './modules/device/repository.pg.js'
 import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
+import { MediaLibrary } from './modules/media/library.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
@@ -119,6 +123,28 @@ const spaceEditor = new SpaceEditor({
 })
 const poiEditor = new PoiEditor({ db: infra.db, assets, spaces: spaceEditor })
 const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
+// 多语言内容、介绍表导入、语音、媒体库（M2 I4）
+const content = new ContentService({ db: infra.db, projects })
+const importer = new ContentImporter({ db: infra.db, storage: infra.storage, content })
+const media = new MediaLibrary({ db: infra.db, storage: infra.storage, content })
+const voice = new VoiceService({
+  db: infra.db,
+  storage: infra.storage,
+  content,
+  secret: config.authSecret,
+  limiter: new RedisRateLimiter(infra.redis as never),
+})
+voice.enqueue = async (items) => {
+  for (const item of items)
+    await infra.boss.send(
+      QUEUES.ttsSynthesize,
+      { tenantId: item.tenantId, itemId: item.itemId },
+      { singletonKey: item.key },
+    )
+}
+infra.events.on('content.voice.job_created', async (event) => {
+  await voice.dispatchJob(event.tenantId, (event.payload as { jobId: string }).jobId)
+})
 // 底图上传（Outbox 事件，与版本行同事务）→ 切片队列；切片在 worker 里串行跑
 infra.events.on('space.basemap.uploaded', async (event) => {
   const payload = event.payload as { basemapId: string }
@@ -138,6 +164,10 @@ const app = await buildApp({
   spaceEditor,
   poiEditor,
   routeNetwork,
+  content,
+  importer,
+  voice,
+  media,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   deviceGuards: new RedisDeviceGuards(infra.redis),
@@ -200,6 +230,16 @@ try {
           { basemapId: job.data.basemapId, result, ms: Date.now() - started },
           '底图切片完成',
         )
+      },
+    )
+    // 讲解音频合成：一条一个任务；可重试错误抛出由 pg-boss 指数退避（队列配置见 @zhijing/db boss.ts）
+    await infra.boss.work<{ tenantId: string; itemId: string }>(
+      QUEUES.ttsSynthesize,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
+        await voice.processItem(job.data.tenantId, job.data.itemId, attempt)
       },
     )
   }
