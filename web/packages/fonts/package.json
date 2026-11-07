@@ -9,12 +9,14 @@
   ],
   "exports": {
     "./fonts.css": "./fonts.css",
-    "./files/*": "./files/*"
+    "./files/*": "./files/*",
+    "./glyphs/*": "./glyphs/*"
   },
   "files": [
     "fonts.css",
     "files",
-    "licenses"
+    "licenses",
+    "glyphs"
   ],
   "scripts": {
     "subset": "python3 scripts/subset.py",
