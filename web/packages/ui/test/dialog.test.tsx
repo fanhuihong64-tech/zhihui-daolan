@@ -54,7 +54,7 @@ function SheetHarness() {
   const [open, setOpen] = useState(true)
   return (
     <Sheet open={open} onOpenChange={setOpen} title="点位属性">
-      <p>柳叶湖东门</p>
+      <p>示例东门</p>
     </Sheet>
   )
 }
@@ -93,7 +93,7 @@ describe('Sheet', () => {
   it('底部抽屉有拖拽把手', async () => {
     renderUi(
       <Sheet open onOpenChange={() => {}} side="bottom" title="点位属性">
-        <p>柳叶湖东门</p>
+        <p>示例东门</p>
       </Sheet>,
     )
     expect(await screen.findByRole('dialog')).toHaveAttribute('data-side', 'bottom')

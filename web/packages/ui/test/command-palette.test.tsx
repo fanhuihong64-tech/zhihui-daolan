@@ -9,12 +9,12 @@ function Harness({ onRun }: { onRun: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   useCommandPaletteHotkey(() => setOpen((o) => !o))
   const commands: Command[] = [
-    { id: 'p1', group: '项目', label: '常德高铁站', onSelect: () => onRun('p1') },
+    { id: 'p1', group: '项目', label: '示例交通枢纽', onSelect: () => onRun('p1') },
     {
       id: 'p2',
       group: '项目',
-      label: '柳叶湖景区',
-      keywords: ['lyh'],
+      label: '示例景区',
+      keywords: ['sljq'],
       onSelect: () => onRun('p2'),
     },
     { id: 'a1', group: '操作', label: '新建导览点位', onSelect: () => onRun('a1') },
@@ -40,7 +40,7 @@ describe('CommandPalette', () => {
     await userEvent.keyboard('{Control>}k{/Control}')
     expect(screen.getByRole('group', { name: '项目' })).toBeInTheDocument()
     expect(screen.getAllByRole('option')).toHaveLength(3)
-    await userEvent.keyboard('lyh')
+    await userEvent.keyboard('sljq')
     expect(screen.getAllByRole('option')).toHaveLength(1)
     await userEvent.clear(screen.getByRole('combobox'))
     await userEvent.keyboard('{ArrowDown}{Enter}')

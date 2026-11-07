@@ -5,9 +5,9 @@ import { Select } from '../src/index.ts'
 import { renderUi } from './render.tsx'
 
 const options = [
-  { value: 'changde', label: '常德高铁站' },
-  { value: 'liuye', label: '柳叶湖景区' },
-  { value: 'museum', label: '常德市博物馆', disabled: true },
+  { value: 'changde', label: '示例交通枢纽' },
+  { value: 'liuye', label: '示例景区' },
+  { value: 'museum', label: '示例展馆', disabled: true },
 ]
 
 describe('Select', () => {
@@ -17,15 +17,15 @@ describe('Select', () => {
     const trigger = screen.getByRole('combobox', { name: '项目' })
     expect(trigger).toHaveTextContent('请选择')
     await userEvent.click(trigger)
-    await userEvent.click(await screen.findByRole('option', { name: '柳叶湖景区' }))
+    await userEvent.click(await screen.findByRole('option', { name: '示例景区' }))
     expect(onValueChange).toHaveBeenCalledWith('liuye')
-    expect(trigger).toHaveTextContent('柳叶湖景区')
+    expect(trigger).toHaveTextContent('示例景区')
   })
 
   it('禁用项不可选', async () => {
     renderUi(<Select aria-label="项目" options={options} />)
     await userEvent.click(screen.getByRole('combobox', { name: '项目' }))
-    expect(await screen.findByRole('option', { name: '常德市博物馆' })).toHaveAttribute(
+    expect(await screen.findByRole('option', { name: '示例展馆' })).toHaveAttribute(
       'aria-disabled',
       'true',
     )

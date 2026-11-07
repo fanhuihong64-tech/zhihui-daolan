@@ -120,7 +120,7 @@ function Forms() {
     <div className="grid gap-4 tablet:grid-cols-2">
       <Specimen label="输入">
         <Field label="点位名称" hint="游客在屏幕上看到的名字">
-          <Input defaultValue="柳叶湖东门游客中心" />
+          <Input defaultValue="示例点位 · 东门" />
         </Field>
         <Field label="设备编号" error="这个编号已被 B2-东出口 使用">
           <Input defaultValue="7KQM-4HXP" className="font-mono" />
@@ -312,7 +312,7 @@ function Overlays() {
           open={sheet}
           onOpenChange={setSheet}
           title="B2-东出口"
-          description="常德高铁站 · 竖屏 55 寸"
+          description="示例交通枢纽 · 竖屏 55 寸"
           footer={
             <>
               <Button variant="ghost" onClick={() => setSheet(false)}>
@@ -383,7 +383,7 @@ function Toasts() {
     <div className="grid gap-4 tablet:grid-cols-2">
       <Specimen label="触发">
         <p className="text-body text-text-secondary">
-          柳叶湖景区剩余点位 <span className="font-mono text-text-primary">{count}</span> 个
+          示例景区剩余点位 <span className="font-mono text-text-primary">{count}</span> 个
         </p>
         <div className="flex flex-wrap gap-3">
           <Button

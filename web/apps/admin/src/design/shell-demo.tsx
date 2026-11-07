@@ -134,7 +134,7 @@ export function ShellDemo() {
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-(--zj-layout-topbar) shrink-0 items-center justify-between gap-3 border-b border-line-hairline px-4">
             <p className="truncate text-body font-medium text-text-primary">
-              常德高铁站 <span className="text-text-muted">/ {currentLabel}</span>
+              示例交通枢纽 <span className="text-text-muted">/ {currentLabel}</span>
             </p>
             <Button
               size="sm"

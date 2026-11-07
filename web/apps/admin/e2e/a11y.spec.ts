@@ -37,7 +37,7 @@ test.describe('键盘可达性冒烟 @a11y', () => {
     const dialog = page.getByRole('dialog', { name: '命令面板' })
     await expect(dialog).toBeVisible()
     await expect(page.getByRole('combobox', { name: '搜索命令' })).toBeFocused()
-    await page.keyboard.type('lyh')
+    await page.keyboard.type('sljq')
     await expect(page.getByRole('option')).toHaveCount(1)
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()

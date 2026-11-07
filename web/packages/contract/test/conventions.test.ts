@@ -12,7 +12,7 @@ import {
 const sampleProject = () => ({
   id: uuidv7(),
   tenantId: uuidv7(),
-  name: '常德市博物馆',
+  name: '示例展馆',
   code: 'CD-MUSEUM',
   kind: 'museum' as const,
   address: null,
