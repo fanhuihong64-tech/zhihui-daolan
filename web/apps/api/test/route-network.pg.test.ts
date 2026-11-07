@@ -36,11 +36,13 @@ describe.skipIf(!hasTestDatabase())('路网（PostgreSQL + SDK）', () => {
   let client: ZhijingClient
   let other: ZhijingClient
   let db: ReturnType<typeof createDatabase>
-  const ids: Record<string, string> = {}
-  const n = Object.fromEntries(['S', 'A', 'B', 'C', 'D', 'P1', 'P2'].map((k) => [k, uuidv7()]))
+  const ids = {} as Record<'project' | 'space' | 'p1' | 'p2' | 'p3' | 'slot', string>
+  const n = Object.fromEntries(
+    ['S', 'A', 'B', 'C', 'D', 'P1', 'P2'].map((k) => [k, uuidv7()]),
+  ) as Record<'S' | 'A' | 'B' | 'C' | 'D' | 'P1' | 'P2', string>
   const e = Object.fromEntries(
     ['SA', 'AB', 'BP1', 'AC', 'BD', 'CD', 'DP2'].map((k) => [k, uuidv7()]),
-  )
+  ) as Record<'SA' | 'AB' | 'BP1' | 'AC' | 'BD' | 'CD' | 'DP2', string>
 
   beforeAll(async () => {
     database = await createTestDatabase()
