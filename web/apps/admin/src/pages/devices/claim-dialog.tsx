@@ -91,7 +91,7 @@ export function ClaimDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button type="submit" form="zj-claim" loading={busy} disabled={!ready}>
+          <Button variant="primary" type="submit" form="zj-claim" loading={busy} disabled={!ready}>
             认领
           </Button>
         </>

@@ -185,7 +185,7 @@ export function SlotActions({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex w-full flex-col gap-2">
       <div className="grid grid-cols-2 gap-3">
         {activate && (
           <Button variant="secondary" leading={<Link2 {...icon} aria-hidden />} onClick={onClaim}>
@@ -750,7 +750,7 @@ export function DeviceActions({ device, onSent }: { device: Device; onSent?: () 
   const danger = pending?.kind === 'confirm' ? DANGER_COPY[pending.command] : undefined
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex w-full items-center gap-2">
       {canReboot && (
         <Button
           variant="secondary"
@@ -819,6 +819,7 @@ export function DeviceActions({ device, onSent }: { device: Device; onSent?: () 
               取消
             </Button>
             <Button
+              variant="primary"
               loading={busy}
               onClick={() => pending?.kind === 'level' && void send(pending.command, { level })}
             >
@@ -858,6 +859,7 @@ export function DeviceActions({ device, onSent }: { device: Device; onSent?: () 
               取消定时
             </Button>
             <Button
+              variant="primary"
               loading={busy}
               disabled={days.length === 0 || on === off}
               onClick={() =>

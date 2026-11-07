@@ -160,7 +160,13 @@ export function CreateSlotsDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button type="submit" form="zj-create-slots" loading={busy} disabled={!valid}>
+          <Button
+            variant="primary"
+            type="submit"
+            form="zj-create-slots"
+            loading={busy}
+            disabled={!valid}
+          >
             {mode === 'single' ? '新建并生成激活码' : `新建 ${countOk ? n : ''} 个并生成激活码`}
           </Button>
         </>
@@ -397,7 +403,11 @@ export function IssuedCodesDialog({
               </Button>
             )}
             {view === 'preview' ? (
-              <Button leading={<Printer {...icon} aria-hidden />} onClick={printLabels}>
+              <Button
+                variant="primary"
+                leading={<Printer {...icon} aria-hidden />}
+                onClick={printLabels}
+              >
                 打印
               </Button>
             ) : (

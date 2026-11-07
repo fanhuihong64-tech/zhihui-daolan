@@ -94,12 +94,13 @@ function makeColumns(
   openId: string | null,
   now: Date,
   spaceName: (id: string | null) => string,
+  withSpace: boolean,
 ): Column<FleetRow>[] {
-  return [
+  const cols: Column<FleetRow>[] = [
     {
       key: 'name',
       header: '设备位',
-      grow: 2.2,
+      grow: 2,
       mobile: 'title',
       cell: (r) => (
         <span className="flex min-w-0 items-baseline gap-2">
@@ -108,11 +109,6 @@ function makeColumns(
           >
             {r.name}
           </span>
-          {r.device?.serialNumber && (
-            <span className="hidden shrink-0 font-mono text-small text-text-muted desktop:inline">
-              {r.device.serialNumber}
-            </span>
-          )}
         </span>
       ),
     },
@@ -154,12 +150,14 @@ function makeColumns(
     {
       key: 'version',
       header: '软件版本',
-      grow: 0.9,
+      grow: 1.1,
       mono: true,
       mobile: 'hidden',
       cell: (r) => r.device?.softwareVersion ?? r.device?.telemetry?.appVersion ?? '—',
     },
   ]
+  // 空间列只在宽屏且项目有多个空间时有信息量
+  return withSpace ? cols : cols.filter((c) => c.key !== 'space')
 }
 
 function Devices() {
@@ -231,7 +229,12 @@ function Devices() {
     const sid = open?.slot?.spaceId ?? open?.device?.spaceId
     return sid ? spaceById.get(sid) : undefined
   })()
-  const columns = makeColumns(open?.id ?? null, now, spaceName)
+  const columns = makeColumns(
+    open?.id ?? null,
+    now,
+    spaceName,
+    desktop && (spaces.data?.length ?? 0) > 1,
+  )
   useRegisterSelection(
     open?.device ? { type: 'device', id: open.device.id, name: open.name } : undefined,
   )
@@ -273,7 +276,11 @@ function Devices() {
   }
 
   const createButton = canManage && projectId && (
-    <Button leading={<Plus {...icon} aria-hidden />} onClick={() => setCreating(true)}>
+    <Button
+      variant="primary"
+      leading={<Plus {...icon} aria-hidden />}
+      onClick={() => setCreating(true)}
+    >
       新建设备位
     </Button>
   )
@@ -513,7 +520,8 @@ function Devices() {
               setIssued(codes)
               setFilter('all')
               void client.invalidateQueries({ queryKey: ['deviceSlot'] })
-              if (codes.length === 1) setOpenId(codes[0]?.slotId ?? null)
+              // PC 右侧面板顺手打开新建的那个；手机、平板的详情是抽屉，不能和激活码弹窗叠两层
+              if (codes.length === 1 && desktop) setOpenId(codes[0]?.slotId ?? null)
             }}
           />
           <ClaimDialog
