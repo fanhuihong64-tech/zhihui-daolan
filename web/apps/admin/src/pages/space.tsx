@@ -6,6 +6,7 @@ import {
   focusRing,
   Input,
   icon,
+  Notice,
   Sheet,
   Skeleton,
   Switch,
@@ -16,9 +17,9 @@ import { ChevronLeft, MapPinned, Plus, Search } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { assetUrl } from '../api/client.ts'
 import { useDevices, usePois, usePoiTypes, useRoutes, useSpaces } from '../api/queries.ts'
-import { useCurrentProject } from './current-project.ts'
+import { useCurrentProject } from '../shell/project.ts'
+import { useRegisterSelection } from '../shell/selection.ts'
 import { formatLngLat, formatNumber } from './format.ts'
-import { PreviewShell, withPreviewData } from './shell.tsx'
 import { SpaceMap } from './space-map.tsx'
 import { LoadError, RowsSkeleton } from './states.tsx'
 
@@ -352,6 +353,11 @@ function SpacePage() {
     )
   }, [spacePois, hidden, query])
   const selected = spacePois.find((p) => p.id === selectedId) ?? null
+  // ⌘K「新建点位」带来 ?create=1：说明编辑器还没上线，不假装能建
+  const wantsCreate = new URLSearchParams(window.location.search).get('create') === '1'
+  useRegisterSelection(
+    selected ? { type: 'poi', id: selected.id, name: selected.name.zh } : undefined,
+  )
 
   const pick = (poi: Poi) => {
     setSelectedId(poi.id)
@@ -521,33 +527,35 @@ function SpacePage() {
   }
 
   return (
-    <PreviewShell current="space">
-      <main
-        className={cx(
-          'mx-auto flex max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8',
-          desktop && 'h-full',
-        )}
-      >
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-headline text-text-primary">空间与点位</h1>
-          <p className="truncate text-small text-text-muted">
-            {current.project?.name ?? '—'}
-            {space && (
-              <>
-                {' '}
-                · 点位{' '}
-                <span className="font-mono tabular-nums">{formatNumber(space.poiCount)}</span> ·
-                道路{' '}
-                <span className="font-mono tabular-nums">{formatNumber(space.routeCount)}</span> ·
-                设备 <span className="font-mono tabular-nums">{devices.data?.length ?? 0}</span>
-              </>
-            )}
-          </p>
-        </div>
-        {body}
-      </main>
-    </PreviewShell>
+    <main
+      className={cx(
+        'mx-auto flex max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8',
+        desktop && 'h-full',
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <h1 className="text-headline text-text-primary">空间与点位</h1>
+        <p className="truncate text-small text-text-muted">
+          {current.project?.name ?? '—'}
+          {space && (
+            <>
+              {' '}
+              · 点位 <span className="font-mono tabular-nums">{formatNumber(space.poiCount)}</span>{' '}
+              · 道路{' '}
+              <span className="font-mono tabular-nums">{formatNumber(space.routeCount)}</span> ·
+              设备 <span className="font-mono tabular-nums">{devices.data?.length ?? 0}</span>
+            </>
+          )}
+        </p>
+      </div>
+      {wantsCreate && (
+        <Notice tone="info">
+          新建点位随空间编辑器（M2）上线；现在可以先在底图上确认位置，编辑器上线后点一下底图就能放下点位
+        </Notice>
+      )}
+      {body}
+    </main>
   )
 }
 
-export const PreviewSpace = withPreviewData(SpacePage)
+export { SpacePage }

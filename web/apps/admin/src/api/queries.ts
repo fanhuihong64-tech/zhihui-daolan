@@ -80,8 +80,9 @@ export function useRoutes(spaceId: string | undefined) {
   })
 }
 
-export function useDevices(projectId: string | undefined) {
+export function useDevices(projectId: string | undefined, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: keys.devices(projectId),
     queryFn: () =>
       collectPages<Device>((cursor) =>

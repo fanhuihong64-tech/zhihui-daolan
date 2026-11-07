@@ -5,7 +5,6 @@ import { ScrollText } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { api } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
-import { withPreviewData } from '../shell.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { AUDIT_LABELS, formatTime } from './labels.ts'
 import { NoAccess, SettingsPage } from './settings-page.tsx'
@@ -94,4 +93,4 @@ function Audit() {
   )
 }
 
-export const SettingsAudit = withPreviewData(Audit)
+export { Audit as SettingsAudit }

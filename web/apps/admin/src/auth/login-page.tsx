@@ -9,7 +9,7 @@ import { sessionKey } from './session.tsx'
 
 /** 只允许站内相对路径作为登录后的去处，防止被拿来做开放重定向 */
 function safeNext(next: string | undefined): string {
-  return next?.startsWith('/') && !next.startsWith('//') ? next : '/_preview'
+  return next?.startsWith('/') && !next.startsWith('//') ? next : '/'
 }
 
 function describe(error: unknown): string {

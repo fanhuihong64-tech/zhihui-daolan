@@ -20,6 +20,7 @@
     "@zhijing/contract": "workspace:*",
     "@zhijing/fonts": "workspace:*",
     "@zhijing/icons": "workspace:*",
+    "@zhijing/intent": "workspace:*",
     "@zhijing/motion": "workspace:*",
     "@zhijing/sdk": "workspace:*",
     "@zhijing/tokens": "workspace:*",

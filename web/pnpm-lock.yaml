@@ -325,6 +325,9 @@ importers:
       '@zhijing/icons':
         specifier: workspace:*
         version: link:../../packages/icons
+      '@zhijing/intent':
+        specifier: workspace:*
+        version: link:../../packages/intent
       '@zhijing/motion':
         specifier: workspace:*
         version: link:../../packages/motion

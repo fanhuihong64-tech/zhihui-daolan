@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import type { Member, Role } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
@@ -16,11 +17,10 @@ import {
   Select,
 } from '@zhijing/ui'
 import { Ellipsis, UserPlus, Users } from 'lucide-react'
-import { type FormEvent, type ReactNode, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
-import { withPreviewData } from '../shell.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { formatTime, MEMBER_STATUS, scopeLabel } from './labels.ts'
 import { NoAccess, SettingsPage } from './settings-page.tsx'
@@ -46,16 +46,22 @@ function InviteDialog({
   onOpenChange,
   roles,
   run,
+  initialRole,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   roles: Role[]
   run: <T>(fn: () => Promise<T>) => Promise<T>
+  /** ⌘K「邀请一个编辑」带过来的角色 */
+  initialRole?: string | undefined
 }) {
   const client = useQueryClient()
   const [identifier, setIdentifier] = useState('')
   const [displayName, setDisplayName] = useState('')
-  const [roleKey, setRoleKey] = useState('tenant.viewer')
+  const [roleKey, setRoleKey] = useState(initialRole ?? 'tenant.viewer')
+  useEffect(() => {
+    if (initialRole) setRoleKey(initialRole)
+  }, [initialRole])
   const [error, setError] = useState<string | null>(null)
   const invite = useMutation({
     mutationFn: () => run(() => api.member.invite({ identifier, displayName, roleKey })),
@@ -120,16 +126,19 @@ function ChangeRoleDialog({
   onClose,
   roles,
   run,
+  presetRole,
 }: {
   member: Member | null
   onClose: () => void
   roles: Role[]
   run: <T>(fn: () => Promise<T>) => Promise<T>
+  /** ⌘K「把张三设为编辑」带过来的目标角色：打开时已选好，仍需点保存 */
+  presetRole?: string | undefined
 }) {
   const client = useQueryClient()
   const [roleKey, setRoleKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const value = roleKey ?? member?.role.key ?? ''
+  const value = roleKey ?? presetRole ?? member?.role.key ?? ''
   const save = useMutation({
     mutationFn: (m: Member) =>
       run(() => api.member.updateRole({ id: m.id, roleKey: value, expectedVersion: m.version })),
@@ -192,6 +201,15 @@ function Members() {
   const [inviting, setInviting] = useState(false)
   const [editing, setEditing] = useState<Member | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [presetRole, setPresetRole] = useState<string | undefined>()
+  const search = useSearch({ strict: false }) as {
+    member?: string
+    role?: string
+    invite?: string
+    action?: string
+  }
+  const navigate = useNavigate()
+  const handled = useRef(false)
   const disable = useMutation({
     mutationFn: (m: Member) =>
       run(() => api.member.disable({ id: m.id, expectedVersion: m.version })),
@@ -203,6 +221,27 @@ function Members() {
   const canUpdate = can(session, 'identity.member.update') && !session.preview
   const canRemove = can(session, 'identity.member.remove') && !session.preview
   const items = members.data?.items ?? []
+
+  // ⌘K 带来的意图（邀请、改角色、停用）：成员列表到手后执行一次，再把参数从地址栏清掉
+  useEffect(() => {
+    if (handled.current || !members.data) return
+    if (!search.invite && !search.member) return
+    handled.current = true
+    const target = items.find((m) => m.id === search.member)
+    if (search.invite && canInvite) setInviting(true)
+    else if (target && search.action === 'disable' && canUpdate) disable.mutate(target)
+    else if (target && canUpdate) {
+      setPresetRole(search.role)
+      setEditing(target)
+    }
+    void navigate({
+      to: '.',
+      search: ((prev: Record<string, unknown>) => ({
+        p: prev.p,
+      })) as never,
+      replace: true,
+    } as never)
+  })
 
   const columns: Column<Member>[] = [
     {
@@ -318,16 +357,26 @@ function Members() {
         </p>
       )}
       {body}
-      <InviteDialog open={inviting} onOpenChange={setInviting} roles={roles.data ?? []} run={run} />
-      <ChangeRoleDialog
-        member={editing}
-        onClose={() => setEditing(null)}
+      <InviteDialog
+        open={inviting}
+        onOpenChange={setInviting}
         roles={roles.data ?? []}
         run={run}
+        initialRole={search.role}
+      />
+      <ChangeRoleDialog
+        member={editing}
+        onClose={() => {
+          setEditing(null)
+          setPresetRole(undefined)
+        }}
+        roles={roles.data ?? []}
+        run={run}
+        presetRole={presetRole}
       />
       {dialog}
     </SettingsPage>
   )
 }
 
-export const SettingsMembers = withPreviewData(Members)
+export { Members as SettingsMembers }

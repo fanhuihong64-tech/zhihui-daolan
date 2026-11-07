@@ -16,7 +16,8 @@ import {
 import { Copy, Cpu, Info, Plus, RotateCw, Search, Upload, X } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useDevices, useSpaces } from '../api/queries.ts'
-import { useCurrentProject } from './current-project.ts'
+import { useCurrentProject } from '../shell/project.ts'
+import { useRegisterSelection } from '../shell/selection.ts'
 import {
   formatContentVersion,
   formatLngLat,
@@ -24,7 +25,6 @@ import {
   statusKind,
   statusLabel,
 } from './format.ts'
-import { PreviewShell, withPreviewData } from './shell.tsx'
 import { LoadError } from './states.tsx'
 
 /** 打开页面时可用 ?device=<ID> 直接打开一台（⌘K 里选设备会带上） */
@@ -245,7 +245,11 @@ function Devices() {
   const projectId = current.project?.id
   const devices = useDevices(projectId)
   const spaces = useSpaces(projectId)
-  const [status, setStatus] = useState('all')
+  // ⌘K「列出离线设备」带来 ?status=offline
+  const [status, setStatus] = useState(() => {
+    const raw = new URLSearchParams(window.location.search).get('status')
+    return STATUS_OPTIONS.some((o) => o.value === raw) ? (raw as string) : 'all'
+  })
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   // undefined = 还没选过：PC 默认打开第一台，让第一屏就看到属性面板；手机、平板点行才打开抽屉
@@ -278,6 +282,8 @@ function Devices() {
   const columns = makeColumns(effectiveOpenId, now)
   const online = all.filter((d) => d.status === 'online').length
   const openSpace = open?.spaceId ? spaceById.get(open.spaceId) : undefined
+  // 选中的设备给 ⌘K 当默认对象（「重启它」）
+  useRegisterSelection(open ? { type: 'device', id: open.id, name: open.name } : undefined)
 
   let body: ReactNode
   if (devices.error || current.error) {
@@ -352,7 +358,7 @@ function Devices() {
   }
 
   return (
-    <PreviewShell current="device">
+    <>
       <main className="mx-auto flex h-full max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-headline text-text-primary">设备</h1>
@@ -408,8 +414,8 @@ function Devices() {
           {open && <DeviceDetail d={open} space={openSpace} now={now} />}
         </Sheet>
       )}
-    </PreviewShell>
+    </>
   )
 }
 
-export const PreviewDevices = withPreviewData(Devices)
+export { Devices as DevicesPage }

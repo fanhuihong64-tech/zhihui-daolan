@@ -9,7 +9,6 @@ import { Button, EmptyState, icon, Select, useBreakpoint } from '@zhijing/ui'
 import { Check, Eye, ShieldCheck } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { can, usePreview, useSession } from '../../auth/session.tsx'
-import { withPreviewData } from '../shell.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { SCOPE_LABELS } from './labels.ts'
 import { useRoles } from './members.tsx'
@@ -200,4 +199,4 @@ function Roles() {
   )
 }
 
-export const SettingsRoles = withPreviewData(Roles)
+export { Roles as SettingsRoles }

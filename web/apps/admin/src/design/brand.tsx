@@ -1,7 +1,7 @@
 import { Logo, LogoMark } from '@zhijing/icons'
 import { color } from '@zhijing/tokens'
 import { Badge, Notice, Status, TAG_COLORS, Tag, textLink } from '@zhijing/ui'
-import { MapMarker, type MarkerKind } from '../preview/map-marker.tsx'
+import { MapMarker, type MarkerKind } from '../pages/map-marker.tsx'
 import { useResolvedTheme } from '../settings.ts'
 import { Meta, Section, Specimen } from './section.tsx'
 
