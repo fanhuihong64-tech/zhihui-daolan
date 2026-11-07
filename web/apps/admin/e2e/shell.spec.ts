@@ -99,8 +99,10 @@ test.describe('后台外壳 @shell', () => {
       await expect(menu).toBeVisible()
       const items = menu.getByRole('menuitem')
       const empty = menu.getByText('这个单位还没有项目')
-      await expect(items.first().or(empty)).toBeVisible()
-      if (await empty.isVisible()) {
+      // 两种情况都至少有一个菜单项（没有项目时是「去项目页」）
+      await expect(items.first()).toBeVisible()
+      if ((await empty.count()) > 0) {
+        await expect(items.filter({ hasText: '去项目页' })).toBeVisible()
         await page.keyboard.press('Escape')
         return
       }
