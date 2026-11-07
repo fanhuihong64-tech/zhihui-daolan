@@ -89,7 +89,7 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 | 指令 | 实现 | 做不到时 |
 |---|---|---|
 | 重启 | Device Owner `DevicePolicyManager.reboot`，先回执再重启 | 非 Device Owner：`rejected`（not_device_owner） |
-| 截屏 | PixelCopy 截自身窗口，按 maxWidth 缩放，JPEG PUT 到 `uploadUrl` | `uploadUrl` 为 null：`rejected`（upload_unavailable） |
+| 截屏 | PixelCopy 截自身窗口，按 maxWidth 缩放，JPEG PUT 到 `uploadUrl` | `uploadUrl` 为 null：小图（≤640 宽、≤120 KB）内联进回执 `result.image` |
 | 音量 / 亮度 | 媒体音量；亮度 Device Owner `setSystemSetting` → WRITE_SETTINGS → 只调导览窗口 | 回执 `result.method` 说明用的哪种 |
 | 开 / 关屏 | 软关屏：黑色遮罩 + 窗口亮度最低（长连接不中断） | 切背光需主板 SDK |
 | 定时开关机 | 计划存本地，闹钟到点软关屏 / 亮屏；硬件开关机经 hal | 默认 hal 不支持：`result.hardwarePower = "unsupported"` |

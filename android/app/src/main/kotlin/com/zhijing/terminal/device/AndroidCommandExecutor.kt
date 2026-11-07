@@ -34,6 +34,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
+import java.util.Base64
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
@@ -60,6 +61,11 @@ class AndroidCommandExecutor(
     private fun <T> params(obj: JsonObject, serializer: KSerializer<T>): T? =
         runCatching { DeviceProtocol.json.decodeFromJsonElement(serializer, obj) }.getOrNull()
 
+    private companion object {
+        const val INLINE_MAX_WIDTH = 640
+        const val INLINE_MAX_BYTES = 120 * 1024
+    }
+
     private fun invalid() = CommandOutcome.rejected("invalid_params", "指令参数不完整或格式不对")
 
     private fun reboot(): CommandOutcome {
@@ -73,19 +79,25 @@ class AndroidCommandExecutor(
     }
 
     private suspend fun screenshot(p: ScreenshotParams): CommandOutcome {
-        val url = p.uploadUrl
-            ?: return CommandOutcome.rejected("upload_unavailable", "服务器没有给截图上传地址（随后台截屏查看一起提供），本次没有截屏")
         val activity = CurrentActivity.get() ?: return CommandOutcome.failed("no_window", "导览界面不在前台，无法截取")
         val bitmap = capture(activity) ?: return CommandOutcome.failed("capture_failed", "截取窗口画面失败")
+        val url = p.uploadUrl
+        if (url == null) {
+            // 还没有签名上传地址：按约定把小图内联进回执 result.image（网关单帧上限 256 KB）
+            val inline = withContext(Dispatchers.Default) { inlineJpeg(bitmap, p.maxWidth.toInt()) }
+                ?: return CommandOutcome.failed("too_large", "截图压缩后仍超过回执大小上限")
+            return CommandOutcome.ok(
+                buildJsonObject {
+                    put("image", "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(inline.bytes))
+                    put("width", inline.width)
+                    put("height", inline.height)
+                    put("bytes", inline.bytes.size)
+                },
+            )
+        }
         val maxWidth = p.maxWidth.toInt().coerceIn(160, 3840)
-        val scaled = if (bitmap.width > maxWidth) {
-            Bitmap.createScaledBitmap(bitmap, maxWidth, (bitmap.height * maxWidth.toFloat() / bitmap.width).roundToInt().coerceAtLeast(1), true)
-        } else {
-            bitmap
-        }
-        val bytes = withContext(Dispatchers.Default) {
-            ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-        }
+        val scaled = scale(bitmap, maxWidth)
+        val bytes = withContext(Dispatchers.Default) { jpeg(scaled, 80) }
         val request = Request.Builder().url(url).put(bytes.toRequestBody("image/jpeg".toMediaType())).build()
         val status = http.newCall(request).await().use { it.code }
         if (status !in 200..299) return CommandOutcome.failed("upload_failed", "截图上传失败（HTTP $status）")
@@ -97,6 +109,32 @@ class AndroidCommandExecutor(
             },
         )
     }
+
+    private class Encoded(val bytes: ByteArray, val width: Int, val height: Int)
+
+    /** 宽 ≤ 640（且不超过 maxWidth），JPEG ≤ 120 KB：先降质量，再缩尺寸 */
+    private fun inlineJpeg(bitmap: Bitmap, maxWidth: Int): Encoded? {
+        var width = minOf(INLINE_MAX_WIDTH, maxWidth.coerceAtLeast(160))
+        while (width >= 160) {
+            val scaled = scale(bitmap, width)
+            for (quality in intArrayOf(70, 55, 40)) {
+                val bytes = jpeg(scaled, quality)
+                if (bytes.size <= INLINE_MAX_BYTES) return Encoded(bytes, scaled.width, scaled.height)
+            }
+            width = (width * 0.75f).roundToInt()
+        }
+        return null
+    }
+
+    private fun scale(bitmap: Bitmap, maxWidth: Int): Bitmap =
+        if (bitmap.width > maxWidth) {
+            Bitmap.createScaledBitmap(bitmap, maxWidth, (bitmap.height * maxWidth.toFloat() / bitmap.width).roundToInt().coerceAtLeast(1), true)
+        } else {
+            bitmap
+        }
+
+    private fun jpeg(bitmap: Bitmap, quality: Int): ByteArray =
+        ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
 
     /** PixelCopy 截自身窗口（API 26+），不需要录屏授权，也截不到别的应用 */
     private suspend fun capture(activity: Activity): Bitmap? {
