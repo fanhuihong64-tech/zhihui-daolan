@@ -36,6 +36,13 @@
       "when": 1794073218166,
       "tag": "0004_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794080226279,
+      "tag": "0005_device_core",
+      "breakpoints": true
     }
   ]
 }

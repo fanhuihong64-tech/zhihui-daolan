@@ -19,7 +19,7 @@ import {
 import { parseIdCursor } from '../space/repository.js'
 import type { DeviceRepository, ListDevicesQuery } from './repository.js'
 
-function toDevice(row: DeviceRow, now: Date): Device {
+export function toDevice(row: DeviceRow, now: Date): Device {
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -32,12 +32,20 @@ function toDevice(row: DeviceRow, now: Date): Device {
     position:
       row.x !== null && row.y !== null ? { pixel: { x: row.x, y: row.y }, floor: row.floor } : null,
     geo: row.location,
-    status: deviceStatusAt(row.lastSeenAt, now),
+    status: deviceStatusAt(row.lastSeenAt, now, row.lastDisconnectedAt),
     lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
     softwareVersion: row.softwareVersion,
     contentVersion: row.contentVersion,
     ipAddress: row.ipAddress,
     os: row.os,
+    slotId: row.slotId,
+    lifecycle: row.lifecycle as Device['lifecycle'],
+    activatedAt: row.activatedAt?.toISOString() ?? null,
+    macAddress: row.macAddress,
+    lastDisconnectedAt: row.lastDisconnectedAt?.toISOString() ?? null,
+    health: row.health as Device['health'],
+    healthIssues: (row.healthIssues ?? []) as Device['healthIssues'],
+    telemetry: (row.telemetry ?? null) as Device['telemetry'],
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
