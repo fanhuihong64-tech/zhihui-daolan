@@ -2,11 +2,13 @@ import type { Intent, IntentObject } from '@zhijing/contract'
 import type { FrecencyStore, IntentContext, IntentEngine, ParseResult } from '@zhijing/intent'
 import { Button, cx, icon, Kbd, Skeleton, usePresets } from '@zhijing/ui'
 import {
+  AudioLines,
   Bell,
   Building2,
   ChartLine,
   CornerDownLeft,
   Cpu,
+  FileSpreadsheet,
   FileText,
   FolderKanban,
   LayoutDashboard,
@@ -34,6 +36,8 @@ const OBJECT_ICON: Record<IntentObject, typeof Search> = {
   device: Cpu,
   deviceSlot: Cpu,
   content: FileText,
+  introSheet: FileSpreadsheet,
+  voice: AudioLines,
   release: Send,
   insight: ChartLine,
   member: Users,

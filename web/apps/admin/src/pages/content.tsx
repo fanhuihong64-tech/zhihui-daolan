@@ -1,28 +1,87 @@
-import { Link } from '@tanstack/react-router'
-import { buttonClass, EmptyState, icon } from '@zhijing/ui'
-import { FileText } from 'lucide-react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Button, Tabs } from '@zhijing/ui'
+import { FileUp } from 'lucide-react'
+import { useSpaces } from '../api/queries.ts'
+import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
+import { ImportWizard } from './content/import-wizard.tsx'
+import { ContentMatrixView, useContentMatrix } from './content/matrix.tsx'
+import { MediaLibraryView } from './content/media-library.tsx'
+import { VoicePanel } from './content/voice-panel.tsx'
 import { Page, RequirePermission } from './page.tsx'
+import { RowsSkeleton } from './states.tsx'
 
+type Tab = 'texts' | 'import' | 'voice' | 'media'
+
+/**
+ * 内容（M2 I4）：多语言内容表（点位 × 语种）、导入介绍表向导、语音面板、媒体库。
+ * 地址参数：?tab=texts|import|voice|media，?lang= 语音面板预选语种（⌘K「给韶山生成日语语音」）。
+ */
 export function ContentPage() {
   const { project } = useCurrentProject()
+  const session = useSession()
+  const search = useSearch({ strict: false }) as { tab?: string; lang?: string }
+  const navigate = useNavigate()
+  const tab = (
+    ['texts', 'import', 'voice', 'media'].includes(search.tab ?? '') ? search.tab : 'texts'
+  ) as Tab
+  const setTab = (next: string) =>
+    void navigate({
+      to: '/content',
+      search: ((prev: Record<string, unknown>) => ({
+        p: prev.p,
+        tab: next === 'texts' ? undefined : next,
+      })) as never,
+    })
+  const matrix = useContentMatrix(project?.id)
+  const spaces = useSpaces(project?.id)
+  const languages = matrix.data?.languages ?? []
+  const items = [
+    { value: 'texts', label: '多语言内容' },
+    ...(can(session, 'content.translation.import')
+      ? [{ value: 'import', label: '导入介绍表' }]
+      : []),
+    ...(can(session, 'content.voice.read') ? [{ value: 'voice', label: '讲解语音' }] : []),
+    ...(can(session, 'media.asset.read') ? [{ value: 'media', label: '媒体库' }] : []),
+  ]
   return (
-    <Page title="内容" description={project?.name ?? '—'}>
-      <RequirePermission permission="content.asset.read">
-        <EmptyState
-          icon={<FileText {...icon} aria-hidden />}
-          title="还没有内容"
-          description="点位介绍、语音讲解、图片与视频在内容模块（M3）里编辑；现在可以先在底图上规划点位"
-          action={
-            <Link
-              to="/space"
-              search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
-              className={buttonClass('secondary', 'sm')}
-            >
-              去空间与点位
-            </Link>
-          }
-        />
+    <Page
+      title="内容"
+      description={project?.name ?? '—'}
+      actions={
+        tab === 'texts' && can(session, 'content.translation.import') ? (
+          <Button
+            variant="secondary"
+            leading={<FileUp className="size-4" aria-hidden />}
+            onClick={() => setTab('import')}
+          >
+            导入介绍表
+          </Button>
+        ) : undefined
+      }
+    >
+      <RequirePermission permission="content.translation.read">
+        <Tabs aria-label="内容分区" items={items} value={tab} onValueChange={setTab} />
+        {!project ? (
+          <RowsSkeleton rows={4} />
+        ) : tab === 'import' ? (
+          matrix.data ? (
+            <ImportWizard
+              projectId={project.id}
+              languages={languages.filter((l) => l.enabled)}
+              spaces={(spaces.data ?? []).map((s) => ({ id: s.id, name: s.name.zh }))}
+              onDone={() => setTab('texts')}
+            />
+          ) : (
+            <RowsSkeleton rows={4} />
+          )
+        ) : tab === 'voice' ? (
+          <VoicePanel projectId={project.id} languages={languages} initialLang={search.lang} />
+        ) : tab === 'media' ? (
+          <MediaLibraryView projectId={project.id} />
+        ) : (
+          <ContentMatrixView projectId={project.id} onImport={() => setTab('import')} />
+        )}
       </RequirePermission>
     </Page>
   )
