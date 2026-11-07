@@ -36,7 +36,8 @@ function collectProcedures(router: AnyContractRouter): ProcedureInfo[] {
 
 /**
  * 把契约元信息写进 OpenAPI 扩展字段，让对接方从文档就能看到：
- * - x-zhijing-public / x-zhijing-permission：调用所需的权限点
+ * - x-zhijing-public / x-zhijing-session / x-zhijing-permission：无需登录 / 只需登录 / 所需权限点
+ * - x-zhijing-step-up：敏感操作，需先完成二次验证
  * - 写接口的 Idempotency-Key 请求头参数
  */
 function annotate(paths: Record<string, Record<string, Operation>>) {
@@ -44,6 +45,8 @@ function annotate(paths: Record<string, Record<string, Operation>>) {
     const operation = paths[path]?.[method]
     if (!operation) continue
     if (meta.public) operation['x-zhijing-public'] = true
+    if (meta.session) operation['x-zhijing-session'] = true
+    if (meta.stepUp) operation['x-zhijing-step-up'] = true
     if (meta.permission) {
       operation['x-zhijing-permission'] = meta.permission
       operation['x-zhijing-permission-label'] = permissionCatalog[meta.permission]

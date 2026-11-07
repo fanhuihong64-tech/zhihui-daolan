@@ -1,3 +1,4 @@
+import { projectScopeOf } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
 import type { DeviceRepository } from '../device/repository.js'
 import type { SpaceRepository } from '../space/repository.js'
@@ -14,13 +15,17 @@ export function createProjectRouter(repository: ProjectRepository, stats: Projec
     list: guarded.project.list.handler(async ({ input, context, errors }) => {
       // guarded 已保证 principal 存在；租户隔离以调用者身份为准，不信任入参
       const tenantId = context.principal?.tenantId ?? ''
-      const result = await repository.list({ tenantId, ...input })
+      const result = await repository.list({
+        tenantId,
+        scope: projectScopeOf(context.principal),
+        ...input,
+      })
       if (!result.ok) throw errors.INVALID_CURSOR()
       return result.value
     }),
     get: guarded.project.get.handler(async ({ input, context, errors }) => {
       const tenantId = context.principal?.tenantId ?? ''
-      const project = await repository.get(tenantId, input.id)
+      const project = await repository.get(tenantId, input.id, projectScopeOf(context.principal))
       if (!project) throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.id } })
       const [space, device] = await Promise.all([
         stats.spaces.countsForProject(tenantId, project.id),

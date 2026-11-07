@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   Avatar,
+  Button,
   type Command,
   CommandPalette,
   cx,
@@ -16,6 +17,7 @@ import {
   useCommandPaletteHotkey,
 } from '@zhijing/ui'
 import {
+  ArrowLeftRight,
   Bell,
   ChartLine,
   ChevronsUpDown,
@@ -24,6 +26,7 @@ import {
   FileText,
   FolderKanban,
   LayoutDashboard,
+  LogOut,
   MapPinned,
   Moon,
   Search,
@@ -34,6 +37,14 @@ import {
 import { type ReactNode, useMemo, useState } from 'react'
 import { queryClient } from '../api/client.ts'
 import { useDevices } from '../api/queries.ts'
+import {
+  can,
+  RequireSession,
+  useLogout,
+  usePreview,
+  useSession,
+  useSwitchTenant,
+} from '../auth/session.tsx'
 import { updateSettings } from '../settings.ts'
 import { useCurrentProject } from './current-project.ts'
 import { setCurrentProjectId } from './project-store.ts'
@@ -53,7 +64,7 @@ interface NavDef {
   label: string
   short?: string
   icon: typeof LayoutDashboard
-  to?: '/_preview' | '/_preview/devices' | '/_preview/space'
+  to?: '/_preview' | '/_preview/devices' | '/_preview/space' | '/_preview/settings/members'
 }
 
 const NAV: readonly NavDef[] = [
@@ -65,7 +76,12 @@ const NAV: readonly NavDef[] = [
   { id: 'release', label: '发布', icon: Send },
   { id: 'insight', label: '数据', icon: ChartLine },
 ]
-const SETTINGS: NavDef = { id: 'settings', label: '设置', icon: Settings }
+const SETTINGS: NavDef = {
+  id: 'settings',
+  label: '设置',
+  icon: Settings,
+  to: '/_preview/settings/members',
+}
 
 /** 手机底部：5 个常用入口 + 更多 */
 const MOBILE: readonly PreviewModule[] = ['home', 'space', 'device', 'content', 'release']
@@ -147,6 +163,11 @@ function Mark() {
 }
 
 function Sidebar({ current, rail }: { current: PreviewModule; rail: boolean }) {
+  const session = useSession()
+  const showSettings =
+    can(session, 'identity.member.read') ||
+    can(session, 'identity.role.read') ||
+    can(session, 'identity.audit.read')
   return (
     <nav
       aria-label="主导航"
@@ -175,11 +196,11 @@ function Sidebar({ current, rail }: { current: PreviewModule; rail: boolean }) {
           rail ? 'items-center px-2' : 'px-3',
         )}
       >
-        <SideItem def={SETTINGS} current={current === 'settings'} rail={rail} />
+        {showSettings && <SideItem def={SETTINGS} current={current === 'settings'} rail={rail} />}
         {!rail && (
           <div className="flex flex-col gap-1 px-3 pb-1">
-            <p className="truncate text-small text-text-secondary">演示租户</p>
-            <p className="text-caption text-text-muted">开发身份 · 登录在 D7 接入</p>
+            <p className="truncate text-small text-text-secondary">{session.tenant.name}</p>
+            <p className="truncate text-caption text-text-muted">{session.role.name}</p>
           </div>
         )}
       </div>
@@ -256,15 +277,94 @@ function ProjectSwitcher({ compact }: { compact: boolean }) {
   )
 }
 
-/** 样张页的数据层：数据全部来自知径 API，TanStack Query 缓存是模块级单例，跨页面共享 */
+/**
+ * 样张页的数据层：数据全部来自知径 API，TanStack Query 缓存是模块级单例，跨页面共享。
+ * 所有页面都要登录（开发环境也一样），未登录跳到 /login。
+ */
 export function withPreviewData(Page: () => ReactNode) {
   return function PreviewPage() {
     return (
       <QueryClientProvider client={queryClient}>
-        <Page />
+        <RequireSession>
+          <Page />
+        </RequireSession>
       </QueryClientProvider>
     )
   }
+}
+
+/** 角色视角预览中：顶部一条说明与退出入口（预览期间所有写操作都会被服务端拒绝） */
+function PreviewBanner() {
+  const session = useSession()
+  const { stop } = usePreview()
+  if (!session.preview) return null
+  return (
+    <div
+      role="status"
+      className="flex shrink-0 items-center gap-3 border-b border-line-hairline bg-surface-raised px-4 py-2 text-small text-text-secondary tablet:px-6"
+    >
+      <span className="min-w-0 flex-1 truncate">
+        正在以「{session.preview.name}」的视角查看，只读
+      </span>
+      <Button size="sm" variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>
+        退出预览
+      </Button>
+    </div>
+  )
+}
+
+function AccountMenu() {
+  const session = useSession()
+  const logout = useLogout()
+  const switchTenant = useSwitchTenant()
+  const others = session.tenants.filter((t) => t.id !== session.tenant.id)
+  return (
+    <Menu
+      aria-label="账户"
+      align="end"
+      items={[
+        { type: 'label', label: session.user.displayName },
+        { type: 'label', label: `${session.tenant.name} · ${session.role.name}` },
+        ...(others.length
+          ? [
+              { type: 'separator' as const },
+              { type: 'label' as const, label: '切换单位' },
+              ...others.map((t) => ({
+                label: t.name,
+                icon: <ArrowLeftRight {...icon} aria-hidden />,
+                onSelect: () => switchTenant.mutate(t.id),
+              })),
+            ]
+          : []),
+        { type: 'separator' },
+        {
+          label: '浅色主题',
+          icon: <Sun {...icon} aria-hidden />,
+          onSelect: () => updateSettings({ theme: 'light' }),
+        },
+        {
+          label: '深色主题',
+          icon: <Moon {...icon} aria-hidden />,
+          onSelect: () => updateSettings({ theme: 'dark' }),
+        },
+        { type: 'separator' },
+        {
+          label: '退出登录',
+          icon: <LogOut {...icon} aria-hidden />,
+          onSelect: () => logout.mutate(),
+        },
+      ]}
+      trigger={
+        <button
+          type="button"
+          aria-label={`账户菜单：${session.user.displayName}`}
+          className={cx(focusRing, 'ml-1 rounded-round')}
+        >
+          <Avatar name={session.user.displayName} size="md" />
+        </button>
+      }
+    />
+  )
 }
 
 /** 后台样张外壳（页面须经 withPreviewData 包裹） */
@@ -353,36 +453,10 @@ export function PreviewShell({
             <IconButton label="通知" size="sm">
               <Bell {...icon} aria-hidden />
             </IconButton>
-            <Menu
-              aria-label="账户"
-              align="end"
-              items={[
-                { type: 'label', label: '开发身份 · 全部权限' },
-                {
-                  label: '浅色主题',
-                  icon: <Sun {...icon} aria-hidden />,
-                  onSelect: () => updateSettings({ theme: 'light' }),
-                },
-                {
-                  label: '深色主题',
-                  icon: <Moon {...icon} aria-hidden />,
-                  onSelect: () => updateSettings({ theme: 'dark' }),
-                },
-                { type: 'separator' },
-                { label: '退出登录' },
-              ]}
-              trigger={
-                <button
-                  type="button"
-                  aria-label="账户菜单"
-                  className={cx(focusRing, 'ml-1 rounded-round')}
-                >
-                  <Avatar name="开发" size="md" />
-                </button>
-              }
-            />
+            <AccountMenu />
           </div>
         </header>
+        <PreviewBanner />
         <div className="min-h-0 flex-1 overflow-auto">{children}</div>
         {mobile && <BottomNav current={current} />}
       </div>

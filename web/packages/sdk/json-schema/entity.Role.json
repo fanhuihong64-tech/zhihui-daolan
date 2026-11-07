@@ -1,0 +1,108 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.Role.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/Role",
+  "$defs": {
+    "Role": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "内置角色为模板键（如 tenant.admin），自定义角色为 UUID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string",
+          "enum": ["platform", "agent", "tenant", "field"],
+          "description": "角色层级"
+        },
+        "builtIn": {
+          "type": "boolean"
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "identity.organization.read",
+              "identity.organization.update",
+              "identity.member.read",
+              "identity.member.invite",
+              "identity.member.update",
+              "identity.member.remove",
+              "identity.role.read",
+              "identity.role.manage",
+              "identity.session.revoke",
+              "identity.audit.read",
+              "identity.role.preview",
+              "platform.tenant.read",
+              "platform.tenant.manage",
+              "platform.billing.read",
+              "agent.customer.manage",
+              "project.project.read",
+              "project.project.create",
+              "project.project.update",
+              "project.project.archive",
+              "project.project.delete",
+              "space.space.read",
+              "space.poi.read",
+              "space.route.read",
+              "device.unit.read",
+              "device.unit.activate",
+              "device.unit.reboot",
+              "device.unit.screenshot",
+              "content.asset.read",
+              "content.asset.upload",
+              "release.version.submit",
+              "release.version.publish",
+              "ops.alert.read",
+              "ops.ticket.manage"
+            ],
+            "description": "权限点（模块.对象.操作）"
+          }
+        },
+        "defaultScope": {
+          "type": "string",
+          "enum": ["all", "projects", "regions", "own"]
+        },
+        "memberCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "乐观并发版本号，每次修改 +1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "自定义角色的版本号；内置角色为 null"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "description",
+        "level",
+        "builtIn",
+        "permissions",
+        "defaultScope",
+        "memberCount",
+        "version"
+      ],
+      "additionalProperties": false,
+      "title": "角色"
+    }
+  }
+}

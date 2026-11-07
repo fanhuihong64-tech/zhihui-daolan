@@ -23,6 +23,16 @@ A 客户无论如何都不能读到、改到 B 客户的数据——包括开发
 6. **查询仍显式带 `tenant_id` 条件**（命中 `(tenant_id, …)` 复合索引），RLS 是兜底而不是唯一手段。
 7. **验证进 CI**：RLS 隔离测试覆盖"没设租户看不到任何行""忘写 where 只得本租户""跨租户读改删全部落空""以 A 身份写 B 的行被 WITH CHECK 拒绝""SET LOCAL 不泄漏到下一次借用""应用账号关不掉行安全、不能 TRUNCATE"。
 
+## 补充（2026-11-07，M0 D7）：身份表与唯一的跨租户读
+
+- 账号（`users`）、会话（`sessions`）、找回密码令牌（`password_reset_tokens`）不属于任何租户：同一个人可以是多个租户的成员。
+  它们不带 `tenant_id`、不启用 RLS，只由认证服务读写；会话的当前租户列命名为 `active_tenant_id`，避免被当成归属租户。
+- 成员资格（`memberships`）、自定义角色（`roles`）按本 ADR 的统一策略隔离。
+- 审计（`audit_events`）：读只看本租户（`audit_read`），写允许本租户或账号级事件（`tenant_id` 为空，如未识别账号的登录失败）；
+  应用账号只有 SELECT + INSERT，`BEFORE UPDATE OR DELETE` 触发器连表属主也拦住。
+- 登录与切换租户要知道"这个账号属于哪些租户"，这是唯一的跨租户读，收口到 `SECURITY DEFINER` 函数 `app_user_tenants(用户 ID)`：
+  只返回该账号自己的有效成员资格，`search_path` 固定，只授权给 `zhijing_app`。新增任何跨租户函数都要单独评审。
+
 ## 取舍
 
 - **得到**：隔离由数据库保证，代码疏漏不再等于数据泄露；一套 schema、一次迁移服务所有租户；私有化与 SaaS 同构。

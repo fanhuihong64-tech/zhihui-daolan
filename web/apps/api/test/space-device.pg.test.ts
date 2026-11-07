@@ -17,6 +17,7 @@ import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
+import { createPrincipal } from '../src/context.js'
 import { PgAssetRepository } from '../src/modules/content/repository.pg.js'
 import { PgDeviceRepository } from '../src/modules/device/repository.pg.js'
 import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
@@ -115,11 +116,7 @@ describe.skipIf(!hasTestDatabase())('空间、点位、路线、设备、资源�
       devices: new PgDeviceRepository(db),
       assets,
       storage,
-      resolvePrincipal: () => ({
-        userId: 'u',
-        tenantId: TENANT,
-        permissions: new Set(PERMISSIONS),
-      }),
+      resolvePrincipal: () => createPrincipal({ userId: 'u', tenantId: TENANT }),
     })
     await app.listen({ host: '127.0.0.1', port: 0 })
     baseUrl = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`

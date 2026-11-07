@@ -1,3 +1,4 @@
+import { projectScopeOf } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
 import type { SpaceRepository } from './repository.js'
@@ -11,7 +12,7 @@ export function createSpaceRouters(repository: SpaceRepository, projects: Projec
     space: {
       list: guarded.space.list.handler(async ({ input, context, errors }) => {
         const tenantId = tenantOf(context)
-        if (!(await projects.get(tenantId, input.projectId))) {
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
           throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
         }
         return { items: await repository.listSpaces(tenantId, input.projectId) }
@@ -25,7 +26,7 @@ export function createSpaceRouters(repository: SpaceRepository, projects: Projec
     poi: {
       list: guarded.poi.list.handler(async ({ input, context, errors }) => {
         const tenantId = tenantOf(context)
-        if (!(await projects.get(tenantId, input.projectId))) {
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
           throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
         }
         const result = await repository.listPois({ tenantId, ...input })
@@ -34,7 +35,7 @@ export function createSpaceRouters(repository: SpaceRepository, projects: Projec
       }),
       types: guarded.poi.types.handler(async ({ input, context, errors }) => {
         const tenantId = tenantOf(context)
-        if (!(await projects.get(tenantId, input.projectId))) {
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
           throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
         }
         return { items: await repository.listPoiTypes(tenantId, input.projectId) }

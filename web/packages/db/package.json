@@ -32,6 +32,7 @@
     "db:check-rollback": "node --env-file-if-exists=../../.env src/cli.ts check-rollback"
   },
   "dependencies": {
+    "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "pg": "catalog:",
     "pg-boss": "catalog:"

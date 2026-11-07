@@ -23,7 +23,10 @@ pnpm --filter @zhijing/api build && pnpm --filter @zhijing/api start
 
 - **trace_id**：沿用上游 `traceparent` / `x-trace-id` / `x-request-id`，否则新生成 32 位十六进制；写入每行日志（pino 字段 `trace_id`）并通过响应头 `x-trace-id` 回传。
 - **错误**：入参校验失败 → `VALIDATION_FAILED`（字段级 issues）；未登记异常 → `INTERNAL_ERROR`（详情只进日志）。
-- **身份（临时）**：D7 前非生产环境默认使用演示租户的全权限开发身份；`NODE_ENV=production` 时受保护接口一律 401。
+- **身份**：开发与生产一样必须登录，没有默认身份。会话来自 HttpOnly Cookie `zj_session`（`src/auth/service.ts`），
+  统一中间件（`src/orpc/implementer.ts`）按契约 meta 依次校验：未登录 401 → 角色预览只读 → 套餐功能包 → 权限点 → step-up；
+  数据范围由仓储按会话里的成员资格过滤。口令哈希、TOTP、对称加密用 Better Auth（`better-auth/crypto`、`@better-auth/utils/otp`）。
+  找回密码与邀请链接走发送通道（`src/auth/channel.ts`）：开发环境写日志，生产接入短信 / 邮件前不发送。
 - **数据**：各模块的 `Pg*Repository`（每个操作在 `withTenant` 事务里执行，RLS 生效）；内存实现只用于单测。写操作与领域事件同事务写入 outbox。
   模块之间只调对方的仓储接口：project.get 的统计来自 space、device 模块的 `countsForProject`；空间与点位里的资源引用来自 content 模块的 `AssetRepository.describe`。
 - **对象存储**：`STORAGE_DRIVER=fs`（默认，目录 `STORAGE_DIR`，默认 `web/.data/objects`）或 `s3`（`S3_*`），见 `@zhijing/storage`。

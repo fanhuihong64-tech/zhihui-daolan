@@ -1,0 +1,224 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.Session.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/Session",
+  "$defs": {
+    "Session": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "$ref": "#/$defs/CurrentUser"
+        },
+        "tenant": {
+          "$ref": "#/$defs/TenantSummary"
+        },
+        "tenants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TenantSummary"
+          }
+        },
+        "role": {
+          "$ref": "#/$defs/RoleRef"
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "identity.organization.read",
+              "identity.organization.update",
+              "identity.member.read",
+              "identity.member.invite",
+              "identity.member.update",
+              "identity.member.remove",
+              "identity.role.read",
+              "identity.role.manage",
+              "identity.session.revoke",
+              "identity.audit.read",
+              "identity.role.preview",
+              "platform.tenant.read",
+              "platform.tenant.manage",
+              "platform.billing.read",
+              "agent.customer.manage",
+              "project.project.read",
+              "project.project.create",
+              "project.project.update",
+              "project.project.archive",
+              "project.project.delete",
+              "space.space.read",
+              "space.poi.read",
+              "space.route.read",
+              "device.unit.read",
+              "device.unit.activate",
+              "device.unit.reboot",
+              "device.unit.screenshot",
+              "content.asset.read",
+              "content.asset.upload",
+              "release.version.submit",
+              "release.version.publish",
+              "ops.alert.read",
+              "ops.ticket.manage"
+            ],
+            "description": "权限点（模块.对象.操作）"
+          }
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["core", "release", "ops", "ai", "scene3d", "openapi", "agent", "platform"],
+            "description": "套餐功能包"
+          }
+        },
+        "dataScope": {
+          "$ref": "#/$defs/DataScope"
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoleRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "正在以哪个角色的视角预览（只读）；null 表示没有预览"
+        },
+        "stepUpValidUntil": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "UTC ISO 8601 时间",
+              "example": "2026-11-07T09:00:00.000Z"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "二次验证有效期；过期后敏感操作需重新验证"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        }
+      },
+      "required": [
+        "user",
+        "tenant",
+        "tenants",
+        "role",
+        "permissions",
+        "features",
+        "dataScope",
+        "preview",
+        "stepUpValidUntil",
+        "expiresAt"
+      ],
+      "additionalProperties": false,
+      "title": "会话"
+    },
+    "CurrentUser": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "email": {
+          "type": ["string", "null"]
+        },
+        "phone": {
+          "type": ["string", "null"]
+        },
+        "twoFactorEnabled": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "displayName", "email", "phone", "twoFactorEnabled"],
+      "additionalProperties": false,
+      "title": "当前账号"
+    },
+    "TenantSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["platform", "agent", "customer"],
+          "description": "租户类型：平台方、代理商、客户"
+        }
+      },
+      "required": ["id", "name", "kind"],
+      "additionalProperties": false,
+      "title": "租户（简要）"
+    },
+    "RoleRef": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["key", "name"],
+      "additionalProperties": false,
+      "title": "角色（引用）"
+    },
+    "DataScope": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["all", "projects", "regions", "own"]
+        },
+        "projectIds": {
+          "default": [],
+          "description": "kind=projects 时生效",
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "UUIDv7 标识",
+            "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+          }
+        },
+        "regions": {
+          "default": [],
+          "description": "kind=regions 时生效，行政区划代码或自定义区域名",
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "required": ["kind", "projectIds", "regions"],
+      "additionalProperties": false,
+      "title": "数据范围"
+    }
+  }
+}

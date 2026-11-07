@@ -15,6 +15,7 @@ describe('迁移文件', () => {
       '0000_extensions_and_roles',
       '0001_core_tables',
       '0002_spaces_pois_devices',
+      '0003_identity_and_audit',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -63,10 +64,10 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
-      expect(await migrator.down()).toEqual(['0002_spaces_pois_devices'])
-      expect((await admin.query(`select to_regclass('pois') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0002_spaces_pois_devices'])
-      expect((await admin.query(`select to_regclass('pois') as t`)).rows[0].t).toBe('pois')
+      expect(await migrator.down()).toEqual(['0003_identity_and_audit'])
+      expect((await admin.query(`select to_regclass('users') as t`)).rows[0].t).toBeNull()
+      expect(await migrator.up()).toEqual(['0003_identity_and_audit'])
+      expect((await admin.query(`select to_regclass('users') as t`)).rows[0].t).toBe('users')
       expect(await migrator.up()).toEqual([])
     })
 
@@ -80,7 +81,7 @@ describe.skipIf(!dbAvailable)(
 
     it('"升级 → 回退 → 再升级"检查通过', async () => {
       const result = await checkRollback({ adminUrl: testAdminUrl() as string })
-      expect(result.migrations).toHaveLength(3)
+      expect(result.migrations).toHaveLength(4)
     }, 60_000)
 
     it('回退脚本漏删对象时，检查能发现', async () => {

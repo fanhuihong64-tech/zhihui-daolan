@@ -10,6 +10,7 @@
  */
 import { parseArgs } from 'node:util'
 import { loadDatabaseEnv } from './env.ts'
+import { devAdminFromEnv } from './identity.ts'
 import { loadMigrations, Migrator } from './migrator.ts'
 import { ensureRoles } from './roles.ts'
 import { checkRollback } from './rollback-check.ts'
@@ -34,10 +35,23 @@ const steps = values.steps === undefined ? undefined : Number.parseInt(values.st
 async function main() {
   switch (command) {
     case 'setup': {
-      const { applied } = await setupDatabase(env, { demoTenant: !values['no-seed'], log })
+      const production = process.env.NODE_ENV === 'production'
+      const devAdmin = production || values['no-seed'] ? null : devAdminFromEnv()
+      const { applied } = await setupDatabase(env, {
+        demoTenant: !values['no-seed'],
+        devAdmin,
+        log,
+      })
       console.log(applied.length ? `已执行 ${applied.length} 条迁移` : '迁移已是最新')
       if (!values['no-seed']) {
         console.log('演示租户已就绪；真实项目用 pnpm dataset:import <数据集目录> 导入')
+        console.log(
+          devAdmin
+            ? `开发管理员已就绪：${devAdmin.identifier}（密码见 .env 的 DEV_ADMIN_PASSWORD）`
+            : production
+              ? '生产环境不建开发管理员'
+              : '未配置 DEV_ADMIN_IDENTIFIER / DEV_ADMIN_PASSWORD，跳过开发管理员（见 .env.example）',
+        )
       }
       return
     }

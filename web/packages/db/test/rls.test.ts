@@ -40,7 +40,7 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
   it('凡是带 tenant_id 的表都启用了 FORCE RLS 与 tenant_isolation 策略，应用角色没有 TRUNCATE', async () => {
     const { rows } = await ctx.appPool.query(
       `select c.relname, c.relrowsecurity, c.relforcerowsecurity,
-              exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tenant_isolation') as policy,
+              exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname in ('tenant_isolation', 'audit_read')) as policy,
               has_table_privilege(current_user, c.oid, 'TRUNCATE') as can_truncate
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r'
@@ -48,7 +48,17 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         order by c.relname`,
     )
     expect(rows.map((row) => row.relname)).toEqual(
-      expect.arrayContaining(['assets', 'devices', 'poi_types', 'pois', 'routes', 'spaces']),
+      expect.arrayContaining([
+        'assets',
+        'audit_events',
+        'devices',
+        'memberships',
+        'poi_types',
+        'pois',
+        'roles',
+        'routes',
+        'spaces',
+      ]),
     )
     for (const row of rows) {
       expect(row, row.relname).toMatchObject({

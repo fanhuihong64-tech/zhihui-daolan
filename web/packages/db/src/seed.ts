@@ -8,6 +8,9 @@ export const DEMO_TENANT = {
   id: '019a5d00-0000-7000-8000-000000000001',
   name: '演示租户',
   slug: 'demo',
+  kind: 'customer',
+  /** 演示租户开通的功能包（core 恒开通） */
+  features: ['release', 'ops'],
 } as const
 
 /** 确保演示租户存在（幂等；名称以 DEMO_TENANT 为准）。只建租户，不写任何业务数据。 */
@@ -16,9 +19,10 @@ export async function ensureDemoTenant(client: pg.ClientBase): Promise<void> {
   try {
     await client.query(`select set_config('app.tenant_id', $1, true)`, [DEMO_TENANT.id])
     await client.query(
-      `insert into tenants (id, name, slug) values ($1, $2, $3)
-       on conflict (id) do update set name = excluded.name where tenants.name <> excluded.name`,
-      [DEMO_TENANT.id, DEMO_TENANT.name, DEMO_TENANT.slug],
+      `insert into tenants (id, name, slug, kind, features) values ($1, $2, $3, $4, $5)
+       on conflict (id) do update set name = excluded.name, kind = excluded.kind, features = excluded.features
+       where (tenants.name, tenants.kind, tenants.features) is distinct from (excluded.name, excluded.kind, excluded.features)`,
+      [DEMO_TENANT.id, DEMO_TENANT.name, DEMO_TENANT.slug, DEMO_TENANT.kind, DEMO_TENANT.features],
     )
     await client.query('COMMIT')
   } catch (error) {

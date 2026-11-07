@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
+  checkPasswordStrength,
   describeError,
   ERROR_KEYS,
   EVENT_TYPE_PATTERN,
   errorCatalog,
   errorsFor,
   eventSchemas,
+  filterByFeatures,
+  isPermission,
   PERMISSION_PATTERN,
   PERMISSIONS,
   permissionCatalog,
-  permissionModule,
+  permissionFeature,
+  ROLE_TEMPLATE_BY_KEY,
+  ROLE_TEMPLATES,
+  templatesForTenant,
 } from '../src/index.js'
 
 describe('错误目录', () => {
@@ -42,9 +48,45 @@ describe('权限点', () => {
     expect(permissionCatalog[permission].length).toBeGreaterThan(0)
   })
 
-  it('已登记 identity、project、space、device、content 五个模块', () => {
-    expect(new Set(PERMISSIONS.map(permissionModule))).toEqual(
-      new Set(['identity', 'project', 'space', 'device', 'content']),
+  it.each(PERMISSIONS)('%s 所属模块已登记到套餐功能包', (permission) => {
+    expect(permissionFeature(permission)).toBeDefined()
+  })
+
+  it('按功能包过滤：未开通 release 的租户拿不到发布权限点，core 恒开通', () => {
+    const filtered = filterByFeatures(['release.version.publish', 'project.project.read'], [])
+    expect(filtered).toEqual(['project.project.read'])
+    expect(filterByFeatures(['release.version.publish'], ['release'])).toEqual([
+      'release.version.publish',
+    ])
+  })
+})
+
+describe('内置角色模板', () => {
+  it.each(ROLE_TEMPLATES)('$key 的权限点都已登记，名称与说明齐全', (template) => {
+    expect(template.permissions.length).toBeGreaterThan(0)
+    for (const p of template.permissions) expect(isPermission(p)).toBe(true)
+    expect(template.name.length).toBeGreaterThan(0)
+  })
+
+  it('覆盖计划里的 11 个模板，客户租户看不到平台与代理商角色', () => {
+    expect(ROLE_TEMPLATES).toHaveLength(11)
+    const keys = templatesForTenant('customer').map((t) => t.key)
+    expect(keys).toContain('tenant.admin')
+    expect(keys.some((k) => k.startsWith('platform.') || k.startsWith('agent.'))).toBe(false)
+  })
+
+  it('内容编辑不能直接发布，只读查看没有任何写权限点', () => {
+    const editor = ROLE_TEMPLATE_BY_KEY.get('tenant.editor')
+    expect(editor?.permissions).not.toContain('release.version.publish')
+    const viewer = ROLE_TEMPLATE_BY_KEY.get('tenant.viewer')
+    expect(viewer?.permissions.every((p) => p.endsWith('.read'))).toBe(true)
+  })
+
+  it('密码强度：长度、字符类别、不含账号', () => {
+    expect(checkPasswordStrength('short')).not.toHaveLength(0)
+    expect(checkPasswordStrength('Mo-bai-2026-ink')).toEqual([])
+    expect(checkPasswordStrength('Zhangsan#2026x', ['zhangsan@example.com'])).toContain(
+      '不能包含账号本身',
     )
   })
 })

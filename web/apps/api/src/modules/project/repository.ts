@@ -12,8 +12,17 @@ import {
 import type { OutboxEvent } from '@zhijing/db'
 import { buildEvent } from '../../events.js'
 
+/** 数据范围（第 3 道闸）：调用者能看到哪些项目。不传等于全部（仅内部调用与单测）。 */
+export interface ProjectScope {
+  kind: 'all' | 'projects' | 'regions' | 'own'
+  projectIds: readonly string[]
+  regions: readonly string[]
+  userId: string
+}
+
 export interface ListProjectsQuery {
   tenantId: string
+  scope?: ProjectScope | undefined
   cursor?: string | undefined
   limit: number
   status?: Project['status'] | undefined
@@ -35,8 +44,8 @@ export interface CreateProjectInput {
  */
 export interface ProjectRepository {
   list(query: ListProjectsQuery): Promise<Result<CursorPage<Project>, 'INVALID_CURSOR'>>
-  /** 按 ID 取一个项目；不存在或不属于该租户时返回 null */
-  get(tenantId: string, id: string): Promise<Project | null>
+  /** 按 ID 取一个项目；不存在、不属于该租户或不在数据范围内时返回 null */
+  get(tenantId: string, id: string, scope?: ProjectScope): Promise<Project | null>
   create(input: CreateProjectInput): Promise<Result<Project, 'PROJECT_CODE_TAKEN'>>
 }
 
@@ -48,6 +57,13 @@ export function parseProjectCursor(
   const decoded = decodeCursor<{ id: string }>(cursor)
   if (!decoded.ok || !isUuidV7(decoded.value?.id)) return err('INVALID_CURSOR' as const)
   return ok(decoded.value.id)
+}
+
+/** 内存实现只认"全部"与"指定项目"（内存行没有区域与创建人），其他范围一律看不到。 */
+function inMemoryScope(scope: ProjectScope | undefined, row: Project): boolean {
+  if (!scope || scope.kind === 'all') return true
+  if (scope.kind === 'projects') return scope.projectIds.includes(row.id)
+  return false
 }
 
 /** 内存实现（单元测试用）。排序与游标语义与 PG 实现一致；写入的事件放在 events 里供断言。 */
@@ -72,15 +88,20 @@ export class InMemoryProjectRepository implements ProjectRepository {
       (row) =>
         row.tenantId === query.tenantId &&
         (query.status === undefined || row.status === query.status) &&
-        (afterId === undefined || row.id < afterId),
+        (afterId === undefined || row.id < afterId) &&
+        inMemoryScope(query.scope, row),
     )
     return ok(
       buildCursorPage(rows.slice(0, query.limit + 1), query.limit, (last) => ({ id: last.id })),
     )
   }
 
-  async get(tenantId: string, id: string) {
-    return this.#rows.find((row) => row.tenantId === tenantId && row.id === id) ?? null
+  async get(tenantId: string, id: string, scope?: ProjectScope) {
+    return (
+      this.#rows.find(
+        (row) => row.tenantId === tenantId && row.id === id && inMemoryScope(scope, row),
+      ) ?? null
+    )
   }
 
   async create(input: CreateProjectInput) {

@@ -14,10 +14,14 @@
 pnpm install
 cp .env.example .env    # 可选：默认值已与 compose 一致，不建 .env 也能跑
 pnpm dev:infra          # 起 PostgreSQL 18(PostGIS+pgvector)、Redis 8、对象存储(S3)、Mailpit，等到健康检查通过
-pnpm db:setup           # 建应用账号 → 迁移到最新 → 演示租户（可重复执行；不写任何占位数据）
+pnpm db:setup           # 建应用账号 → 迁移到最新 → 演示租户 → 开发管理员（账号密码取 .env 的 DEV_ADMIN_*；可重复执行）
 pnpm dataset:import <数据集目录>  # 把真实项目（空间、底图、点位、道路、设备）导入演示租户，可重复执行
 pnpm --filter @zhijing/api dev   # API：http://localhost:3000（/readyz 应返回 postgres、redis 都 ok）
+pnpm --filter @zhijing/admin dev # 后台：http://localhost:5173/login，用 .env 里的开发管理员登录
 ```
+
+开发环境也必须登录：先在 `.env` 填 `DEV_ADMIN_IDENTIFIER`（手机号或邮箱）与 `DEV_ADMIN_PASSWORD`（≥10 位，含大写、小写、
+数字、符号中的三类），再跑 `pnpm db:setup`。找回密码与邀请成员的链接在开发环境写进 API 日志。
 
 | 服务           | 地址                                               | 账号                                                                                 |
 | -------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |

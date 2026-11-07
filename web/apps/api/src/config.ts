@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { type DatabaseEnv, loadDatabaseEnv } from '@zhijing/db'
 
 /** 运行配置，全部来自环境变量（十二要素）。 */
@@ -13,6 +14,10 @@ export interface ApiConfig {
   redisUrl: string
   /** 对象存储相关环境变量（STORAGE_DRIVER、STORAGE_DIR、S3_*），交给 @zhijing/storage 解析 */
   storageEnv: NodeJS.ProcessEnv
+  /** 加密 TOTP 密钥等用的服务端密钥（AUTH_SECRET，≥32 位）。生产必须配置；开发缺省时用进程内随机值 */
+  authSecret: string
+  /** 后台网站地址（找回密码、邀请链接用） */
+  adminUrl: string
   /** 是否在本进程运行 Outbox 投递器与 pg-boss 消费者（多实例时可只让部分实例跑） */
   runWorkers: boolean
 }
@@ -21,9 +26,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const nodeEnv =
     env.NODE_ENV === 'production' || env.NODE_ENV === 'test' ? env.NODE_ENV : 'development'
   if (nodeEnv === 'production') {
-    for (const name of ['DATABASE_URL', 'DATABASE_RELAY_URL', 'REDIS_URL'] as const) {
+    for (const name of [
+      'DATABASE_URL',
+      'DATABASE_RELAY_URL',
+      'REDIS_URL',
+      'AUTH_SECRET',
+    ] as const) {
       if (!env[name]) throw new Error(`生产环境必须配置 ${name}`)
     }
+    if ((env.AUTH_SECRET ?? '').length < 32) throw new Error('AUTH_SECRET 至少 32 位')
   }
   return {
     host: env.HOST ?? '0.0.0.0',
@@ -38,5 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       Object.entries(env).filter(([key]) => key.startsWith('STORAGE_') || key.startsWith('S3_')),
     ),
     runWorkers: env.RUN_WORKERS !== 'false',
+    authSecret: env.AUTH_SECRET || randomBytes(32).toString('hex'),
+    adminUrl: env.ADMIN_URL || 'http://localhost:5173',
   }
 }

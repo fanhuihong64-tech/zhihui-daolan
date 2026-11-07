@@ -28,16 +28,26 @@ describe('接口契约约定（新增接口自动受检）', () => {
     expect(route.path?.startsWith(`${API_PREFIX}/`)).toBe(true)
   })
 
-  it.each(procedures)('$path 要么公开，要么声明了已登记的权限点', ({ meta }) => {
-    if (meta.public === true) {
-      expect(meta.permission).toBeUndefined()
-    } else {
-      expect(isPermission(meta.permission)).toBe(true)
-    }
+  it.each(procedures)('$path 公开、仅需登录、权限点三者恰好声明其一，权限点已登记', ({ meta }) => {
+    const kinds = [meta.public === true, meta.session === true, meta.permission !== undefined]
+    expect(kinds.filter(Boolean)).toHaveLength(1)
+    if (meta.permission !== undefined) expect(isPermission(meta.permission)).toBe(true)
   })
 
-  it.each(procedures)('$path 若是写接口则声明幂等', ({ route, meta }) => {
-    if (route.method !== 'GET') expect(meta.idempotent).toBe(true)
+  it.each(procedures)(
+    '$path 若是业务写接口则声明幂等（auth.* 会话类接口除外）',
+    ({ path, route, meta }) => {
+      const sessionLevel = meta.public === true || meta.session === true || path.startsWith('auth.')
+      if (route.method !== 'GET' && !sessionLevel) expect(meta.idempotent).toBe(true)
+    },
+  )
+
+  it.each(procedures)('$path 只有登出与退出预览可以在角色预览期间调用', ({ path, meta }) => {
+    if (meta.allowInPreview) expect(['auth.logout', 'auth.preview.stop']).toContain(path)
+  })
+
+  it.each(procedures)('$path 的 step-up 只用在需登录的接口上', ({ meta }) => {
+    if (meta.stepUp) expect(meta.public).not.toBe(true)
   })
 
   it('方法 + 路径不重复', () => {
