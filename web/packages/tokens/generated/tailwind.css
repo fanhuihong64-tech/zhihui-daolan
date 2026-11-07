@@ -5,7 +5,7 @@
  *   @import '@zhijing/tokens/tokens.css';
  *   @import '@zhijing/tokens/tailwind.css';
  * 只允许 token 值：默认调色板、默认间距倍数、默认圆角/阴影/字号都已清空。
- * 层级用 z-(--zj-z-modal) 这样的变量写法；任意值（如 p-[13px]）由 D5 起的检查脚本禁止。
+ * 层级用 z-(--zj-z-modal) 这样的变量写法；任意值（如 p-[13px]）与裸色值由 web/tools/check-styles 禁止（pnpm lint:styles）。
  */
 
 @theme inline {
@@ -16,7 +16,9 @@
   --color-surface-page: var(--zj-surface-page);
   --color-surface-card: var(--zj-surface-card);
   --color-surface-raised: var(--zj-surface-raised);
+  --color-surface-hover: var(--zj-surface-hover);
   --color-surface-inverse: var(--zj-surface-inverse);
+  --color-surface-inverse-hover: var(--zj-surface-inverse-hover);
   --color-surface-overlay: var(--zj-surface-overlay);
   --color-text-primary: var(--zj-text-primary);
   --color-text-secondary: var(--zj-text-secondary);
@@ -26,6 +28,7 @@
   --color-line-strong: var(--zj-line-strong);
   --color-accent-primary: var(--zj-accent-primary);
   --color-accent-fill: var(--zj-accent-fill);
+  --color-accent-fill-hover: var(--zj-accent-fill-hover);
   --color-accent-on-fill: var(--zj-accent-on-fill);
   --color-accent-subtle: var(--zj-accent-subtle);
   --color-status-success: var(--zj-status-success);
@@ -35,6 +38,7 @@
   --color-status-danger: var(--zj-status-danger);
   --color-status-danger-subtle: var(--zj-status-danger-subtle);
   --color-status-danger-fill: var(--zj-status-danger-fill);
+  --color-status-danger-fill-hover: var(--zj-status-danger-fill-hover);
   --color-status-on-danger-fill: var(--zj-status-on-danger-fill);
   --color-focus-ring: var(--zj-focus-ring);
 

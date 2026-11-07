@@ -41,6 +41,11 @@ describe('CSS 变量产物', () => {
     expect(reduce).toContain('--zj-scale-press: 1')
   })
 
+  it('后台布局尺寸以 --zj-layout-* 输出', () => {
+    expect(css).toContain('--zj-layout-sidebar: 240px')
+    expect(css).toContain('--zj-layout-sheet: 400px')
+  })
+
   it('深色主题不用阴影', () => {
     expect(blockOf('[data-theme="dark"]')).toContain('--zj-shadow-lg: none')
   })

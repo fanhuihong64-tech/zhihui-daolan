@@ -18,6 +18,7 @@ export const cssVarName = {
   breakpoint: (key: string) => `--zj-breakpoint-${kebab(key)}`,
   touchTarget: (key: string) => `--zj-touch-${kebab(key)}`,
   controlHeight: (key: string) => `--zj-control-${kebab(key)}`,
+  layout: (key: string) => `--zj-layout-${kebab(key)}`,
   zIndex: (key: string) => `--zj-z-${kebab(key)}`,
   duration: (key: string) => `--zj-duration-${kebab(key)}`,
   easing: (key: string) => `--zj-ease-${kebab(key)}`,
@@ -66,6 +67,11 @@ function foundation(model: Model): string[] {
   for (const [k, v] of Object.entries(model.controlHeight)) {
     lines.push(decl(cssVarName.controlHeight(k), `${v}px`))
   }
+  section(
+    '后台布局尺寸：侧栏、图标栏、顶栏、抽屉与弹窗宽度（组件用 w-(--zj-layout-sheet) 这样的写法）',
+  )
+  for (const [k, v] of Object.entries(model.layout))
+    lines.push(decl(cssVarName.layout(k), `${v}px`))
   section('层级')
   for (const [k, v] of Object.entries(model.zIndex)) lines.push(decl(cssVarName.zIndex(k), v))
   section('动效：全局一条曲线；时长上限 350ms')
@@ -210,7 +216,7 @@ export function emitTailwind(model: Model): string {
     " *   @import '@zhijing/tokens/tokens.css';",
     " *   @import '@zhijing/tokens/tailwind.css';",
     ' * 只允许 token 值：默认调色板、默认间距倍数、默认圆角/阴影/字号都已清空。',
-    ' * 层级用 z-(--zj-z-modal) 这样的变量写法；任意值（如 p-[13px]）由 D5 起的检查脚本禁止。',
+    ' * 层级用 z-(--zj-z-modal) 这样的变量写法；任意值（如 p-[13px]）与裸色值由 web/tools/check-styles 禁止（pnpm lint:styles）。',
     ' */',
     '',
     block('@theme inline', lines),

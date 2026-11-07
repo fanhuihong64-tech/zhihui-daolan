@@ -3,7 +3,7 @@
 > 由 web/packages/tokens/tokens.source.json 生成（在 web/ 下运行 pnpm gen），勿手改。门槛：文字 ≥4.5:1（WCAG AA 正文），焦点环 ≥3:1（WCAG 1.4.11）。
 > 半透明底（如 accent.subtle）先叠在 surface.card 上再计算。
 
-全部 78 项达标。
+全部 90 项达标。
 
 ## 浅色
 
@@ -41,9 +41,15 @@
 | status.warning      | surface.raised                            | 4.56   | 4.5  | 警告文字与图标                     |
 | status.danger       | surface.raised                            | 4.72   | 4.5  | 危险文字与图标                     |
 | focus.ring          | surface.raised                            | 15.73  | 3    | 焦点环（非文字，WCAG 1.4.11 ≥3:1） |
+| text.primary        | surface.hover（叠在 surface.raised）      | 14.50  | 4.5  | 悬停行、菜单项上的主文字           |
+| text.secondary      | surface.hover（叠在 surface.card）        | 7.25   | 4.5  | 悬停行、菜单项上的次文字           |
+| text.muted          | surface.hover（叠在 surface.card）        | 4.81   | 4.5  | 悬停行上的弱文字（元信息）         |
 | text.inverse        | surface.inverse                           | 17.19  | 4.5  | 主按钮：墨底白字                   |
+| text.inverse        | surface.inverseHover                      | 14.89  | 4.5  | 主按钮悬停                         |
 | accent.onFill       | accent.fill                               | 5.63   | 4.5  | 发布按钮：朱砂上的白字             |
+| accent.onFill       | accent.fillHover                          | 6.90   | 4.5  | 发布按钮悬停                       |
 | status.onDangerFill | status.dangerFill                         | 5.38   | 4.5  | 危险按钮上的白字                   |
+| status.onDangerFill | status.dangerFillHover                    | 6.66   | 4.5  | 危险按钮悬停                       |
 | accent.primary      | accent.subtle（叠在 surface.card）        | 5.02   | 4.5  | 选中态：浅朱砂底上的朱砂字         |
 | status.success      | status.successSubtle（叠在 surface.card） | 4.66   | 4.5  | 成功徽标                           |
 | status.warning      | status.warningSubtle（叠在 surface.card） | 4.67   | 4.5  | 警告徽标                           |
@@ -85,9 +91,15 @@
 | status.warning      | surface.raised                            | 6.96   | 4.5  | 警告文字与图标                     |
 | status.danger       | surface.raised                            | 4.53   | 4.5  | 危险文字与图标                     |
 | focus.ring          | surface.raised                            | 13.27  | 3    | 焦点环（非文字，WCAG 1.4.11 ≥3:1） |
+| text.primary        | surface.hover（叠在 surface.raised）      | 11.94  | 4.5  | 悬停行、菜单项上的主文字           |
+| text.secondary      | surface.hover（叠在 surface.card）        | 6.08   | 4.5  | 悬停行、菜单项上的次文字           |
+| text.muted          | surface.hover（叠在 surface.card）        | 4.59   | 4.5  | 悬停行上的弱文字（元信息）         |
 | text.inverse        | surface.inverse                           | 15.32  | 4.5  | 主按钮：墨底白字                   |
+| text.inverse        | surface.inverseHover                      | 13.06  | 4.5  | 主按钮悬停                         |
 | accent.onFill       | accent.fill                               | 5.06   | 4.5  | 发布按钮：朱砂上的白字             |
+| accent.onFill       | accent.fillHover                          | 5.63   | 4.5  | 发布按钮悬停                       |
 | status.onDangerFill | status.dangerFill                         | 5.38   | 4.5  | 危险按钮上的白字                   |
+| status.onDangerFill | status.dangerFillHover                    | 6.66   | 4.5  | 危险按钮悬停                       |
 | accent.primary      | accent.subtle（叠在 surface.card）        | 4.56   | 4.5  | 选中态：浅朱砂底上的朱砂字         |
 | status.success      | status.successSubtle（叠在 surface.card） | 6.84   | 4.5  | 成功徽标                           |
 | status.warning      | status.warningSubtle（叠在 surface.card） | 6.73   | 4.5  | 警告徽标                           |
