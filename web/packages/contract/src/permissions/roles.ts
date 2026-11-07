@@ -118,6 +118,7 @@ export const ROLE_TEMPLATES = [
     permissions: [
       ...READ_CONTENT,
       'project.project.update',
+      'space.space.manage',
       'space.poi.create',
       'content.asset.upload',
       'release.version.read',

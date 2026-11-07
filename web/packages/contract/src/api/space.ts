@@ -3,11 +3,19 @@ import {
   API_PREFIX,
   cursorPageInputSchema,
   cursorPageSchema,
+  expectedVersionSchema,
   idSchema,
 } from '../conventions/index.js'
-import { poiSchema, poiTypeSchema } from '../entities/poi.js'
+import { i18nTextSchema, pixelPointSchema } from '../entities/common.js'
+import {
+  poiDisplayLevelSchema,
+  poiIconKeySchema,
+  poiSchema,
+  poiStatusSchema,
+  poiTypeSchema,
+} from '../entities/poi.js'
 import { routeSchema } from '../entities/route.js'
-import { spaceSchema } from '../entities/space.js'
+import { georefControlPointSchema, spaceKindSchema, spaceSchema } from '../entities/space.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -36,6 +44,107 @@ export const space = {
     .errors(errorsFor('SPACE_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(spaceSchema),
+
+  create: base
+    .meta({ permission: 'space.space.manage', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces`,
+      summary: '新建空间',
+      description: '在项目下（或某个空间下）新建区域、楼栋或楼层，排在同级最后。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND', 'SPACE_TREE_INVALID'))
+    .input(
+      z.object({
+        projectId: idSchema,
+        parentId: idSchema.nullable().default(null),
+        kind: spaceKindSchema,
+        name: i18nTextSchema,
+        floor: z.int().min(-20).max(200).default(0),
+      }),
+    )
+    .output(spaceSchema),
+
+  update: base
+    .meta({ permission: 'space.space.manage', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/spaces/{id}`,
+      summary: '修改空间',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'VERSION_CONFLICT'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        name: i18nTextSchema.optional(),
+        kind: spaceKindSchema.optional(),
+        floor: z.int().min(-20).max(200).optional(),
+        northBearing: z.number().min(0).lt(360).optional(),
+      }),
+    )
+    .output(spaceSchema),
+
+  move: base
+    .meta({ permission: 'space.space.manage', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{id}/move`,
+      summary: '移动空间（拖拽排序）',
+      description:
+        '把空间放到 parentId 之下的第 index 位（0 起，超出则放最后）；同级其余空间顺延。不能放到自己或自己的下级里。返回项目的全部空间。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'SPACE_TREE_INVALID'))
+    .input(
+      z.object({
+        id: idSchema,
+        parentId: idSchema.nullable(),
+        index: z.int().nonnegative(),
+      }),
+    )
+    .output(z.object({ items: z.array(spaceSchema) })),
+
+  delete: base
+    .meta({ permission: 'space.space.manage', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/spaces/{id}`,
+      summary: '删除空间',
+      description: '只能删除空的空间（没有子空间与点位）；删除后可由管理员从回收站恢复（软删除）。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'SPACE_NOT_EMPTY', 'VERSION_CONFLICT'))
+    .input(z.object({ id: idSchema, expectedVersion: expectedVersionSchema }))
+    .output(z.object({ id: idSchema })),
+
+  setGeoref: base
+    .meta({ permission: 'space.space.manage', idempotent: true })
+    .route({
+      method: 'PUT',
+      path: `${API_PREFIX}/spaces/{id}/georef`,
+      summary: '地理配准（控制点）',
+      description:
+        '两个控制点做相似变换（等比 + 旋转），三个及以上做最小二乘仿射并给出每点残差。保存后，该空间里经纬度来源为「按配准推算」的点位全部按新配准重算；实测点位不动。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'VERSION_CONFLICT', 'GEOREF_INVALID'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        controlPoints: z.array(georefControlPointSchema).min(2).max(50),
+      }),
+    )
+    .output(
+      spaceSchema
+        .extend({
+          recomputedPois: z.int().nonnegative().meta({ description: '重算了经纬度的点位数' }),
+        })
+        .meta({ id: 'SpaceGeorefResult', title: '配准结果' }),
+    ),
 }
 
 export const poiListInputSchema = cursorPageInputSchema.extend({
@@ -43,6 +152,35 @@ export const poiListInputSchema = cursorPageInputSchema.extend({
   spaceId: idSchema.optional().meta({ description: '只看某个空间' }),
   typeId: idSchema.optional().meta({ description: '只看某个类型' }),
 })
+
+const poiCode = z.string().trim().min(1).max(32)
+const poiAliases = z.array(z.string().trim().min(1).max(60)).max(20)
+
+const poiWritable = {
+  typeId: idSchema.nullable().optional(),
+  iconKey: poiIconKeySchema.nullable().optional(),
+  code: poiCode.nullable().optional(),
+  aliases: poiAliases.optional(),
+  displayLevel: poiDisplayLevelSchema.optional(),
+  status: poiStatusSchema.optional(),
+  intro: i18nTextSchema.nullable().optional(),
+}
+
+export const poiConflictsSchema = z
+  .object({
+    duplicates: z.array(
+      z.object({
+        poiId: idSchema,
+        name: z.string(),
+        reason: z.enum(['same_name', 'alias']).meta({ description: '同名（规范化后）或别名相同' }),
+      }),
+    ),
+    tooClose: z.array(
+      z.object({ poiId: idSchema, name: z.string(), distancePx: z.int().nonnegative() }),
+    ),
+    nearPx: z.int().positive().meta({ description: '本空间的过近阈值（原图像素）' }),
+  })
+  .meta({ id: 'PoiConflicts', title: '点位重复与过近检测' })
 
 export const poi = {
   list: base
@@ -74,6 +212,145 @@ export const poi = {
         .object({ items: z.array(poiTypeSchema) })
         .meta({ id: 'PoiTypeList', title: '点位类型列表' }),
     ),
+
+  get: base
+    .meta({ permission: 'space.poi.read' })
+    .route({ method: 'GET', path: `${API_PREFIX}/pois/{id}`, summary: '点位详情', tags: ['space'] })
+    .errors(errorsFor('POI_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(poiSchema),
+
+  create: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/pois`,
+      summary: '新建点位',
+      description:
+        '在空间底图上落一个点位；空间已配准时按配准推算经纬度。重复与过近只提示（见 poi.check），不阻止。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'POI_CODE_TAKEN'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        name: i18nTextSchema,
+        pixel: pixelPointSchema,
+        ...poiWritable,
+      }),
+    )
+    .output(poiSchema),
+
+  update: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/pois/{id}`,
+      summary: '修改点位',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND', 'VERSION_CONFLICT', 'POI_CODE_TAKEN'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        name: i18nTextSchema.optional(),
+        pixel: pixelPointSchema.optional(),
+        ...poiWritable,
+      }),
+    )
+    .output(poiSchema),
+
+  delete: base
+    .meta({ permission: 'space.poi.delete', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/pois/{id}`,
+      summary: '删除点位',
+      description: '软删除，可用 poi.restore 撤销。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND', 'VERSION_CONFLICT'))
+    .input(z.object({ id: idSchema, expectedVersion: expectedVersionSchema }))
+    .output(z.object({ id: idSchema })),
+
+  restore: base
+    .meta({ permission: 'space.poi.delete', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/pois/{id}/restore`,
+      summary: '恢复已删除的点位（撤销删除）',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND', 'POI_CODE_TAKEN'))
+    .input(z.object({ id: idSchema }))
+    .output(poiSchema),
+
+  batchUpdate: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/pois/batch-update`,
+      summary: '批量修改点位',
+      description:
+        '框选后批量移动（各自的新像素位置）或批量改分类、图标、可见档、状态；同一事务，全部成功或全部失败。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND'))
+    .input(
+      z.object({
+        items: z
+          .array(
+            z.object({
+              id: idSchema,
+              pixel: pixelPointSchema.optional(),
+              typeId: idSchema.nullable().optional(),
+              iconKey: poiIconKeySchema.nullable().optional(),
+              displayLevel: poiDisplayLevelSchema.optional(),
+              status: poiStatusSchema.optional(),
+            }),
+          )
+          .min(1)
+          .max(500),
+      }),
+    )
+    .output(z.object({ items: z.array(poiSchema) })),
+
+  batchDelete: base
+    .meta({ permission: 'space.poi.delete', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/pois/batch-delete`,
+      summary: '批量删除点位',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND'))
+    .input(z.object({ ids: z.array(idSchema).min(1).max(500) }))
+    .output(z.object({ ids: z.array(idSchema) })),
+
+  // 只读检测走 POST（入参含别名数组与像素点）；只读天然幂等，按契约约定声明（键可选，SDK 每次新操作自动带）
+  check: base
+    .meta({ permission: 'space.poi.read', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/pois/check`,
+      summary: '重复与过近检测（规则版）',
+      description:
+        '同空间内规范化同名或别名相同算重复；同一可见档、像素距离小于阈值算过近。只读，不改数据。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        name: z.string().min(1).max(200),
+        pixel: pixelPointSchema,
+        aliases: poiAliases.optional(),
+        displayLevel: poiDisplayLevelSchema.optional(),
+        excludeId: idSchema.optional(),
+      }),
+    )
+    .output(poiConflictsSchema),
 }
 
 export const route = {

@@ -1,10 +1,49 @@
-import { projectScopeOf } from '../../context.js'
+import { TILE_CACHE_CONTROL } from '@zhijing/contract'
+import { contractError } from '../../auth/errors.js'
+import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
+import type { SpaceActor, SpaceEditor } from './editor.pg.js'
+import type { PoiEditor } from './poi-editor.pg.js'
 import type { SpaceRepository } from './repository.js'
 
-/** space / poi / route 三组接口。租户以调用者身份为准，不信任入参。 */
-export function createSpaceRouters(repository: SpaceRepository, projects: ProjectRepository) {
+function actorOf(context: RequestContext): SpaceActor {
+  const principal = context.principal as Principal
+  return {
+    tenantId: principal.tenantId,
+    userId: principal.userId,
+    scope: projectScopeOf(principal),
+    ip: context.ip,
+    userAgent: context.userAgent,
+    traceId: context.traceId,
+  }
+}
+
+function need(editor: SpaceEditor | undefined): SpaceEditor {
+  if (!editor) throw contractError('SERVICE_UNAVAILABLE')
+  return editor
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+
+/** space / basemap / poi / route 接口。租户以调用者身份为准，不信任入参。 */
+export function createSpaceRouters(
+  repository: SpaceRepository,
+  projects: ProjectRepository,
+  editor?: SpaceEditor,
+  poiEditor?: PoiEditor,
+) {
+  const poiNeed = () => {
+    if (!poiEditor) throw contractError('SERVICE_UNAVAILABLE')
+    return poiEditor
+  }
   const tenantOf = (context: { principal: { tenantId: string } | null }) =>
     context.principal?.tenantId ?? ''
 
@@ -21,6 +60,70 @@ export function createSpaceRouters(repository: SpaceRepository, projects: Projec
         const space = await repository.getSpace(tenantOf(context), input.id)
         if (!space) throw errors.SPACE_NOT_FOUND({ data: { spaceId: input.id } })
         return space
+      }),
+      create: guarded.space.create.handler(({ input, context }) =>
+        need(editor).createSpace(actorOf(context), input),
+      ),
+      update: guarded.space.update.handler(({ input, context }) =>
+        need(editor).updateSpace(actorOf(context), input),
+      ),
+      move: guarded.space.move.handler(async ({ input, context }) => ({
+        items: await need(editor).moveSpace(actorOf(context), input),
+      })),
+      delete: guarded.space.delete.handler(({ input, context }) =>
+        need(editor).deleteSpace(actorOf(context), input),
+      ),
+      setGeoref: guarded.space.setGeoref.handler(({ input, context }) =>
+        need(editor).setGeoref(actorOf(context), input),
+      ),
+    },
+    basemap: {
+      upload: guarded.basemap.upload.handler(({ input, context }) =>
+        need(editor).uploadBasemap(actorOf(context), input),
+      ),
+      list: guarded.basemap.list.handler(async ({ input, context }) => ({
+        items: await need(editor).listBasemaps(actorOf(context), input.spaceId),
+      })),
+      get: guarded.basemap.get.handler(({ input, context }) =>
+        need(editor).getBasemap(actorOf(context), input.id),
+      ),
+      activate: guarded.basemap.activate.handler(({ input, context }) =>
+        need(editor).activateBasemap(actorOf(context), input.id),
+      ),
+      progress: guarded.basemap.progress.handler(async function* ({ input, context, signal }) {
+        const service = need(editor)
+        const actor = actorOf(context)
+        let last = ''
+        // 进度由 worker 写库；这里按 0.5 秒查一次，有变化才推（多实例下无需额外的消息通道）
+        while (!signal?.aborted) {
+          const current = await service.progress(actor, input.id)
+          const key = JSON.stringify(current)
+          if (key !== last) {
+            last = key
+            yield current
+          }
+          if (current.status === 'ready' || current.status === 'failed') return
+          await sleep(500, signal)
+        }
+      }),
+      tile: guarded.basemap.tile.handler(async ({ input, context }) => {
+        const bytes = await need(editor).readTile(
+          actorOf(context),
+          input.id,
+          input.z,
+          input.x,
+          input.y,
+        )
+        return {
+          headers: { 'cache-control': TILE_CACHE_CONTROL, 'content-type': 'image/webp' },
+          body: new File(
+            [bytes as Uint8Array<ArrayBuffer>],
+            `${input.z}-${input.x}-${input.y}.webp`,
+            {
+              type: 'image/webp',
+            },
+          ),
+        }
       }),
     },
     poi: {
@@ -40,6 +143,30 @@ export function createSpaceRouters(repository: SpaceRepository, projects: Projec
         }
         return { items: await repository.listPoiTypes(tenantId, input.projectId) }
       }),
+      get: guarded.poi.get.handler(({ input, context }) =>
+        poiNeed().get(actorOf(context), input.id),
+      ),
+      create: guarded.poi.create.handler(({ input, context }) =>
+        poiNeed().create(actorOf(context), input),
+      ),
+      update: guarded.poi.update.handler(({ input, context }) =>
+        poiNeed().update(actorOf(context), input),
+      ),
+      delete: guarded.poi.delete.handler(({ input, context }) =>
+        poiNeed().delete(actorOf(context), input),
+      ),
+      restore: guarded.poi.restore.handler(({ input, context }) =>
+        poiNeed().restore(actorOf(context), input.id),
+      ),
+      batchUpdate: guarded.poi.batchUpdate.handler(async ({ input, context }) => ({
+        items: await poiNeed().batchUpdate(actorOf(context), input.items),
+      })),
+      batchDelete: guarded.poi.batchDelete.handler(({ input, context }) =>
+        poiNeed().batchDelete(actorOf(context), input.ids),
+      ),
+      check: guarded.poi.check.handler(({ input, context }) =>
+        poiNeed().check(actorOf(context), input),
+      ),
     },
     route: {
       list: guarded.route.list.handler(async ({ input, context, errors }) => {

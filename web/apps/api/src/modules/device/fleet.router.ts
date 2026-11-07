@@ -65,6 +65,9 @@ export function createDeviceFleetRouters(
     update: guarded.deviceSlot.update.handler(({ input, context }) =>
       need(fleet).updateSlot(actorOf(context), input),
     ),
+    place: guarded.deviceSlot.place.handler(async ({ input, context }) => ({
+      items: await need(fleet).placeSlots(actorOf(context), input.items),
+    })),
     reissueCode: guarded.deviceSlot.reissueCode.handler(({ input, context }) =>
       need(fleet).reissueCode(actorOf(context), input.id, input.activationCodeTtlDays),
     ),

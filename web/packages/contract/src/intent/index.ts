@@ -22,6 +22,7 @@ export const INTENT_VERBS = [
   'switch',
   'set',
   'markRead',
+  'move',
 ] as const
 export type IntentVerb = (typeof INTENT_VERBS)[number]
 
@@ -79,6 +80,10 @@ export const intentSlotsSchema = z.object({
   value: z.string().optional(),
   /** 数量（「新建 5 个设备位」的 5），1–200 */
   count: z.int().min(1).max(200).optional(),
+  /** 新对象的名称（「新建点位叫 观景台」的「观景台」） */
+  name: z.string().min(1).max(60).optional(),
+  /** 参照点位（「把 A 移到 B 附近」的 B） */
+  near: entityRefSchema.optional(),
 })
 export type IntentSlots = z.infer<typeof intentSlotsSchema>
 

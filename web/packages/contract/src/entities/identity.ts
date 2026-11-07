@@ -154,6 +154,17 @@ export const AUDIT_ACTIONS = [
   'device.retired',
   'device.command.created',
   'device.command.cancelled',
+  'space.created',
+  'space.updated',
+  'space.moved',
+  'space.deleted',
+  'space.georef_set',
+  'space.basemap_uploaded',
+  'space.basemap_activated',
+  'poi.created',
+  'poi.updated',
+  'poi.deleted',
+  'poi.restored',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })

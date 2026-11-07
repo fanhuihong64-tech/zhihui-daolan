@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { QUEUES } from '@zhijing/db'
 import { pino } from 'pino'
 import { buildApp } from './app.js'
 import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js'
@@ -17,6 +18,8 @@ import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
+import { SpaceEditor } from './modules/space/editor.pg.js'
+import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
@@ -104,12 +107,34 @@ const notifier = new Notifier(
 )
 for (const type of Notifier.EVENT_TYPES) infra.events.on(type, notifier.handle)
 
+const projects = new PgProjectRepository(infra.db)
+const spaceRepository = new PgSpaceRepository(infra.db, assets)
+const spaceEditor = new SpaceEditor({
+  db: infra.db,
+  storage: infra.storage,
+  assets,
+  spaces: spaceRepository,
+  projects,
+})
+const poiEditor = new PoiEditor({ db: infra.db, assets, spaces: spaceEditor })
+// 底图上传（Outbox 事件，与版本行同事务）→ 切片队列；切片在 worker 里串行跑
+infra.events.on('space.basemap.uploaded', async (event) => {
+  const payload = event.payload as { basemapId: string }
+  await infra.boss.send(
+    QUEUES.basemapTiles,
+    { tenantId: event.tenantId, basemapId: payload.basemapId },
+    { singletonKey: payload.basemapId },
+  )
+})
+
 const app = await buildApp({
   auth,
   directory: new Directory(infra.db, auth),
   loggerInstance: logger,
-  projects: new PgProjectRepository(infra.db),
-  spaces: new PgSpaceRepository(infra.db, assets),
+  projects,
+  spaces: spaceRepository,
+  spaceEditor,
+  poiEditor,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   deviceGuards: new RedisDeviceGuards(infra.redis),
@@ -161,6 +186,19 @@ try {
   if (config.runWorkers) {
     await infra.startWorkers(app.log)
     await startDeviceWorkers()
+    await infra.boss.work<{ tenantId: string; basemapId: string }>(
+      QUEUES.basemapTiles,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const started = Date.now()
+        const result = await spaceEditor.processBasemap(job.data.tenantId, job.data.basemapId)
+        logger.info(
+          { basemapId: job.data.basemapId, result, ms: Date.now() - started },
+          '底图切片完成',
+        )
+      },
+    )
   }
   await app.listen({ host: config.host, port: config.port })
 } catch (error) {

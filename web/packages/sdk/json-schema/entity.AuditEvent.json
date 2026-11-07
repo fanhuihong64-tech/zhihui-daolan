@@ -49,7 +49,18 @@
             "device.revoked",
             "device.retired",
             "device.command.created",
-            "device.command.cancelled"
+            "device.command.cancelled",
+            "space.created",
+            "space.updated",
+            "space.moved",
+            "space.deleted",
+            "space.georef_set",
+            "space.basemap_uploaded",
+            "space.basemap_activated",
+            "poi.created",
+            "poi.updated",
+            "poi.deleted",
+            "poi.restored"
           ],
           "description": "审计动作"
         },

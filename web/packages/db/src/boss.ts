@@ -13,6 +13,8 @@ export const QUEUES = {
   domainEventsDead: 'domain-events-dead',
   /** 定时维护：清理已投递的 outbox 与过期幂等键 */
   maintenance: 'maintenance',
+  /** 底图切片（M2）：一张图一个任务，单 worker 串行跑（libvips 自己多线程）；失败重试 2 次 */
+  basemapTiles: 'basemap-tiles',
 } as const
 
 export interface CreateBossOptions {
@@ -50,6 +52,12 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     deadLetter: QUEUES.domainEventsDead,
   })
   await boss.createQueue(QUEUES.maintenance, { retryLimit: 1 })
+  await boss.createQueue(QUEUES.basemapTiles, {
+    retryLimit: 2,
+    retryDelay: 30,
+    // 20000 像素级的大图切片要几分钟，给足一小时
+    expireInSeconds: 3600,
+  })
 }
 
 /**

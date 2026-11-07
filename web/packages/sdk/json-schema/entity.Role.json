@@ -50,6 +50,7 @@
               "project.project.archive",
               "project.project.delete",
               "space.space.read",
+              "space.space.manage",
               "space.poi.read",
               "space.route.read",
               "space.poi.create",

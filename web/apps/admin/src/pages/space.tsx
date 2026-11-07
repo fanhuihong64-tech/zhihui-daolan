@@ -1,4 +1,5 @@
-import type { Poi, PoiType, Space } from '@zhijing/contract'
+import type { Poi } from '@zhijing/contract'
+import { basemapMaxLevel } from '@zhijing/core'
 import {
   Button,
   cx,
@@ -6,106 +7,102 @@ import {
   focusRing,
   Input,
   icon,
+  Kbd,
   Notice,
   Sheet,
   Skeleton,
   Switch,
+  Tabs,
   Tooltip,
   useBreakpoint,
+  useToast,
 } from '@zhijing/ui'
-import { ChevronLeft, MapPinned, Plus, Search } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { MapPinned, MapPinPlus, MousePointer2, Redo2, Search, Undo2 } from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { assetUrl } from '../api/client.ts'
-import { useDevices, usePois, usePoiTypes, useRoutes, useSpaces } from '../api/queries.ts'
+import { useDeviceSlots, usePois, useRoutes, useSpaces } from '../api/queries.ts'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
-import { formatLngLat, formatNumber } from './format.ts'
-import { SpaceMap } from './space-map.tsx'
-import { LoadError, RowsSkeleton } from './states.tsx'
+import { formatNumber } from './format.ts'
+import { type BasemapSource, EditorMap, type Pixel } from './space-editor/editor-map.tsx'
+import { BasemapPanel, MultiPanel, PoiForm, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
+import { useEditorActions } from './space-editor/use-editor.ts'
+import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
 
-/** 打开页面时可用 ?poi=<ID> 直接选中一个点位（分享链接、截图） */
-function initialPoiId(): string | null {
-  if (typeof window === 'undefined') return null
-  return new URLSearchParams(window.location.search).get('poi')
+/**
+ * 空间编辑器（M2 I2）：MapLibre GL JS 读该空间生效版本的瓦片（与终端同一份 PMTiles、同一套样式规范）。
+ * 1440：地图 + 右侧面板（点位 / 空间 / 底图）；820：地图在上、面板在下，属性在抽屉里；375：只读浏览 + 简化编辑。
+ * 地址参数：?space= 指定空间，?poi= 选中点位，?create=1&name= 进入落点模式（⌘K「新建点位叫 X」），
+ * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」）。
+ */
+function params() {
+  return new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
 }
 
-function Prop({ label, children }: { label: string; children: ReactNode }) {
+function ToolButton({
+  label,
+  keys,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  keys: string[]
+  pressed?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
   return (
-    <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-small text-text-muted">{label}</dt>
-      <dd className="col-span-2 min-w-0 text-small text-text-primary">{children}</dd>
-    </div>
-  )
-}
-
-function floorLabel(floor: number) {
-  if (floor === 0) return '地面层'
-  return floor > 0 ? `${floor} 层` : `地下 ${-floor} 层`
-}
-
-function PoiDetail({ poi, type }: { poi: Poi; type: PoiType | undefined }) {
-  return (
-    <div className="flex flex-col gap-6">
-      <dl className="flex flex-col [&>*+*]:border-t [&>*+*]:border-line-hairline">
-        <Prop label="类型">{type ? type.name.zh : '未分类'}</Prop>
-        <Prop label="底图位置">
-          <span className="font-mono tabular-nums">
-            {Math.round(poi.pixel.x)}, {Math.round(poi.pixel.y)}
-          </span>
-        </Prop>
-        <Prop label="经纬度">
-          {poi.geo ? (
-            <span className="flex flex-col gap-1">
-              <span className="font-mono tabular-nums">{formatLngLat(poi.geo)}</span>
-              <span className="text-caption text-text-muted">
-                WGS-84 · {poi.geoSource === 'surveyed' ? '实测' : '按底图配准推算，待现场核对'}
-              </span>
-            </span>
-          ) : (
-            <span className="text-text-muted">未配准</span>
-          )}
-        </Prop>
-        <Prop label="楼层">{floorLabel(poi.floor)}</Prop>
-      </dl>
-      {poi.intro ? (
-        <section aria-label="介绍" className="flex flex-col gap-2">
-          <h3 className="text-small text-text-muted">介绍</h3>
-          <p className="text-body text-text-primary">{poi.intro.zh}</p>
-          {poi.intro.en && <p className="text-small text-text-secondary">{poi.intro.en}</p>}
-        </section>
-      ) : (
-        <p className="text-small text-text-muted">
-          还没有介绍。内容模块上线后可在这里补写中英文介绍。
-        </p>
-      )}
-    </div>
+    <Tooltip
+      content={
+        <span className="flex items-center gap-2">
+          {label} <Kbd keys={keys} tone="inverse" />
+        </span>
+      }
+    >
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={pressed}
+        disabled={disabled}
+        onClick={onClick}
+        className={cx(
+          focusRing,
+          'inline-flex size-(--zj-control-md) items-center justify-center rounded-control transition-colors disabled:pointer-events-none disabled:opacity-40',
+          pressed
+            ? 'bg-(--zj-map-marker-selected-fill) text-(--zj-map-poi-ring)'
+            : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
   )
 }
 
 function PoiList({
   pois,
-  types,
-  selectedId,
+  selected,
   onPick,
 }: {
   pois: readonly Poi[]
-  types: Map<string, PoiType>
-  selectedId: string | null
+  selected: ReadonlySet<string>
   onPick: (poi: Poi) => void
 }) {
-  if (!pois.length) {
+  if (!pois.length)
     return <p className="px-2 py-4 text-small text-text-muted">没有符合条件的点位</p>
-  }
   return (
-    <ul className="flex flex-col">
+    <ul className="flex flex-col" aria-label="点位列表">
       {pois.map((p) => {
-        const selected = p.id === selectedId
+        const on = selected.has(p.id)
         return (
           <li key={p.id}>
             <button
               type="button"
               onClick={() => onPick(p)}
-              aria-current={selected ? 'true' : undefined}
+              aria-current={on ? 'true' : undefined}
               className={cx(
                 focusRing,
                 'flex w-full items-center gap-3 rounded-control px-2 py-2 text-left transition-colors hover:bg-surface-hover',
@@ -115,27 +112,21 @@ function PoiList({
                 aria-hidden
                 className={cx(
                   'size-2 shrink-0 rounded-round',
-                  selected
-                    ? 'bg-(--zj-map-marker-selected-fill)'
-                    : 'bg-(--zj-map-marker-default-fill)',
+                  on ? 'bg-(--zj-map-marker-selected-fill)' : 'bg-(--zj-map-marker-default-fill)',
+                  p.status === 'hidden' && 'opacity-40',
                 )}
               />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span
-                  className={cx(
-                    'truncate text-body',
-                    selected ? 'text-accent-secondary' : 'text-text-primary',
-                  )}
-                >
-                  {p.name.zh}
-                </span>
-                {p.name.en && (
-                  <span className="truncate text-caption text-text-muted">{p.name.en}</span>
+              <span
+                className={cx(
+                  'min-w-0 flex-1 truncate text-body',
+                  on ? 'text-accent-secondary' : 'text-text-primary',
                 )}
+              >
+                {p.name.zh}
               </span>
-              <span className="shrink-0 text-caption text-text-muted">
-                {(p.typeId && types.get(p.typeId)?.name.zh) || ''}
-              </span>
+              {p.code && (
+                <span className="shrink-0 font-mono text-caption text-text-muted">{p.code}</span>
+              )}
             </button>
           </li>
         )
@@ -144,273 +135,320 @@ function PoiList({
   )
 }
 
-function Filters({
-  types,
-  hidden,
-  onToggle,
-  query,
-  onQuery,
-  showRoutes,
-  onShowRoutes,
-  routeCount,
-  part = 'all',
-}: {
-  /** PC 上搜索留在右侧列表上方，类型与道路开关放到底图下方 */
-  part?: 'all' | 'search' | 'layers'
-  types: readonly PoiType[]
-  hidden: ReadonlySet<string>
-  onToggle: (id: string) => void
-  query: string
-  onQuery: (q: string) => void
-  showRoutes: boolean
-  onShowRoutes: (v: boolean) => void
-  routeCount: number
-}) {
-  return (
-    <div className="flex flex-col gap-4">
-      {part !== 'layers' && (
-        <Input
-          aria-label="搜索点位"
-          placeholder="点位名称"
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          leading={<Search {...icon} aria-hidden />}
-        />
-      )}
-      {part !== 'search' && (
-        <>
-          <fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0">
-            <legend className="sr-only">按类型筛选</legend>
-            {types.map((t) => {
-              const on = !hidden.has(t.id)
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => onToggle(t.id)}
-                  className={cx(
-                    focusRing,
-                    'inline-flex h-(--zj-control-sm) items-center gap-2 rounded-tag border px-2 text-small transition-colors',
-                    on
-                      ? 'border-line-strong bg-surface-card text-text-primary'
-                      : 'border-line-hairline text-text-muted hover:text-text-primary',
-                  )}
-                >
-                  {t.name.zh}
-                  <span className="font-mono tabular-nums text-text-muted">{t.poiCount}</span>
-                </button>
-              )
-            })}
-          </fieldset>
-          <Switch
-            label={`显示道路（${routeCount} 条）`}
-            checked={showRoutes}
-            onCheckedChange={onShowRoutes}
-          />
-        </>
-      )}
-    </div>
-  )
-}
-
-function Panel({
-  space,
-  selected,
-  types,
-  onBack,
-  children,
-}: {
-  space: Space
-  selected: Poi | null
-  types: Map<string, PoiType>
-  onBack: () => void
-  children: ReactNode
-}) {
-  if (selected) {
-    return (
-      <>
-        <header className="flex flex-col gap-3 px-6 pt-4 pb-4">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-3 self-start"
-            leading={<ChevronLeft {...icon} aria-hidden />}
-            onClick={onBack}
-          >
-            全部点位
-          </Button>
-          <div className="flex min-w-0 flex-col gap-1">
-            <h2 className="text-title text-text-primary">{selected.name.zh}</h2>
-            {selected.name.en && <p className="text-small text-text-muted">{selected.name.en}</p>}
-          </div>
-        </header>
-        <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
-          <PoiDetail
-            poi={selected}
-            type={selected.typeId ? types.get(selected.typeId) : undefined}
-          />
-        </div>
-      </>
-    )
-  }
-  return (
-    <>
-      <header className="flex flex-col gap-1 px-6 pt-6 pb-4">
-        <h2 className="text-title text-text-primary">{space.name.zh}</h2>
-        <p className="text-small text-text-muted">
-          点位 <span className="font-mono tabular-nums">{space.poiCount}</span> · 道路{' '}
-          <span className="font-mono tabular-nums">{space.routeCount}</span>
-          {space.basemap && (
-            <>
-              {' '}
-              · 底图{' '}
-              <span className="font-mono tabular-nums">
-                {space.basemap.width}×{space.basemap.height}
-              </span>
-            </>
-          )}
-        </p>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-6 pb-6">{children}</div>
-    </>
-  )
-}
-
-/** 空间里还没有点位：只给下一步，不放示例数据。点位编辑随空间编辑器上线，按钮先禁用并说明 */
-function NoPois({ className }: { className?: string }) {
-  const reason = '空间编辑器上线后可用'
-  return (
-    <EmptyState
-      className={className}
-      icon={<MapPinned {...icon} aria-hidden />}
-      title="这张底图上还没有点位"
-      description="点位在知径里逐个添加：在底图上落点，再填名称、类型和介绍。"
-      action={
-        <Tooltip content={reason}>
-          <span className="flex">
-            <Button variant="secondary" disabled leading={<Plus {...icon} aria-hidden />}>
-              在底图上添加第一个点位
-            </Button>
-          </span>
-        </Tooltip>
-      }
-    />
-  )
-}
-
-/** PC 上没有点位时：底图占满整宽，下方一行说明加下一步，不另开空面板 */
-function NoPoisInline() {
-  const reason = '空间编辑器上线后可用'
-  return (
-    <div className="flex items-center justify-between gap-6">
-      <p className="text-small text-text-secondary">
-        这张底图上还没有点位。拖动平移、滚轮缩放看底图；点位在知径里逐个落点，再填名称、类型和介绍。
-      </p>
-      <Tooltip content={reason}>
-        <span className="flex shrink-0">
-          <Button variant="secondary" disabled leading={<Plus {...icon} aria-hidden />}>
-            在底图上添加第一个点位
-          </Button>
-        </span>
-      </Tooltip>
-    </div>
-  )
-}
-
 function SpacePage() {
   const bp = useBreakpoint()
   const desktop = bp === 'desktop'
+  const mobile = bp === 'mobile'
+  const toast = useToast()
   const current = useCurrentProject()
   const projectId = current.project?.id
   const spaces = useSpaces(projectId)
-  const space = spaces.data?.[0]
+  const [spaceId, setSpaceId] = useState<string | null>(() => params().get('space'))
+  const space =
+    spaces.data?.find((s) => s.id === spaceId) ??
+    spaces.data?.find((s) => s.basemap) ??
+    spaces.data?.[0]
   const pois = usePois(projectId)
-  const poiTypes = usePoiTypes(projectId)
   const routes = useRoutes(space?.id)
-  const devices = useDevices(projectId)
+  const slots = useDeviceSlots(projectId)
+  const actions = useEditorActions(projectId, space?.id)
 
-  const [selectedId, setSelectedId] = useState<string | null>(initialPoiId)
-  const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
-  const [hidden, setHidden] = useState<Set<string>>(new Set())
-  const [query, setQuery] = useState('')
-  const [showRoutes, setShowRoutes] = useState(true)
-
-  const types = useMemo(
-    () => new Map((poiTypes.data ?? []).map((t) => [t.id, t] as const)),
-    [poiTypes.data],
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set(params().get('poi') ? [params().get('poi') as string] : []),
   )
+  const [slotId, setSlotId] = useState<string | null>(null)
+  const [mode, setMode] = useState<'select' | 'place'>(() =>
+    params().get('create') === '1' ? 'place' : 'select',
+  )
+  const [draft, setDraft] = useState<Pixel | null>(null)
+  const [draftName] = useState(() => params().get('name') ?? '')
+  const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
+  const [query, setQuery] = useState('')
+  const [snap, setSnap] = useState(true)
+  const [collision, setCollision] = useState(false)
+  const [showRoutes, setShowRoutes] = useState(true)
+  const [tab, setTab] = useState('pois')
+  const [tier, setTier] = useState<'far' | 'mid' | 'near'>('far')
+
   const spacePois = useMemo(
     () => (pois.data ?? []).filter((p) => p.spaceId === space?.id),
     [pois.data, space?.id],
   )
-  const visiblePois = useMemo(() => {
-    const q = query.trim().toLowerCase()
+  const spaceSlots = useMemo(
+    () => (slots.data ?? []).filter((s) => s.spaceId === space?.id || !s.spaceId),
+    [slots.data, space?.id],
+  )
+  const placedSlots = spaceSlots.filter((s) => s.spaceId === space?.id && s.position)
+  const listed = useMemo(() => {
+    const q = query.trim()
     return spacePois.filter(
       (p) =>
-        !(p.typeId && hidden.has(p.typeId)) &&
-        (!q || p.name.zh.includes(q) || (p.name.en ?? '').toLowerCase().includes(q)),
+        !q ||
+        p.name.zh.includes(q) ||
+        (p.code ?? '').includes(q) ||
+        p.aliases.some((a) => a.includes(q)),
     )
-  }, [spacePois, hidden, query])
-  const selected = spacePois.find((p) => p.id === selectedId) ?? null
-  // ⌘K「新建点位」带来 ?create=1：说明编辑器还没上线，不假装能建
-  const wantsCreate = new URLSearchParams(window.location.search).get('create') === '1'
-  useRegisterSelection(
-    selected ? { type: 'poi', id: selected.id, name: selected.name.zh } : undefined,
+  }, [spacePois, query])
+  const one = selected.size === 1 ? (spacePois.find((p) => selected.has(p.id)) ?? null) : null
+  const slot = spaceSlots.find((s) => s.id === slotId) ?? null
+  useRegisterSelection(one ? { type: 'poi', id: one.id, name: one.name.zh } : undefined)
+
+  const basemap: BasemapSource | null = useMemo(() => {
+    if (!space?.basemap) return null
+    const { width, height } = space.basemap
+    if (space.tiles)
+      return {
+        frame: {
+          width,
+          height,
+          maxLevel: space.tiles.maxLevel,
+          zoomOffset: space.tiles.zoomOffset,
+        },
+        tiles: {
+          url: `${window.location.origin}/v1/basemaps/${space.tiles.versionId}/tiles/{z}/{x}/{y}`,
+          minZoom: space.tiles.minZoom,
+          maxZoom: space.tiles.maxZoom,
+        },
+      }
+    return {
+      frame: { width, height, maxLevel: basemapMaxLevel(width, height) },
+      imageUrl: assetUrl(space.basemap.assetId),
+    }
+  }, [space?.basemap, space?.tiles])
+
+  const fail = useCallback(
+    (e: unknown) => toast.toast({ title: toUserMessage(e), tone: 'danger' }),
+    [toast],
   )
 
-  const pick = (poi: Poi) => {
-    setSelectedId(poi.id)
-    setFocus({ id: poi.id, nonce: Date.now() })
-  }
-  const toggleType = (id: string) =>
-    setHidden((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  // ⌘K「把 X 移到 Y 附近」：进页后执行一次（可撤销）
+  useEffect(() => {
+    const q = params()
+    const moveId = q.get('move')
+    const nearId = q.get('near')
+    if (!moveId || !nearId || !spacePois.length) return
+    const target = spacePois.find((p) => p.id === moveId)
+    const anchor = spacePois.find((p) => p.id === nearId)
+    if (!target || !anchor) return
+    window.history.replaceState(null, '', window.location.pathname)
+    const nearPx = Math.max(
+      24,
+      Math.round(Math.max(space?.basemap?.width ?? 0, space?.basemap?.height ?? 0) * 0.015),
+    )
+    const to = { x: Math.round(anchor.pixel.x + nearPx), y: Math.round(anchor.pixel.y) }
+    actions
+      .move([{ id: target.id, from: target.pixel, to }])
+      .then(() => {
+        setSelected(new Set([target.id]))
+        setFocus({ id: target.id, nonce: Date.now() })
+        toast.toast({
+          title: `已把「${target.name.zh}」移到「${anchor.name.zh}」旁边`,
+          tone: 'success',
+          onUndo: () => void actions.undo(),
+        })
+      })
+      .catch(fail)
+  }, [spacePois.length > 0])
 
-  const error = current.error ?? spaces.error ?? pois.error ?? poiTypes.error ?? routes.error
-  const loading = current.isPending || spaces.isPending || pois.isPending || poiTypes.isPending
-
-  const filterProps = {
-    types: poiTypes.data ?? [],
-    hidden,
-    onToggle: toggleType,
-    query,
-    onQuery: setQuery,
-    showRoutes,
-    onShowRoutes: setShowRoutes,
-    routeCount: routes.data?.length ?? space?.routeCount ?? 0,
+  const nudge = (dx: number, dy: number) => {
+    const moves = spacePois
+      .filter((p) => selected.has(p.id))
+      .map((p) => ({ id: p.id, from: p.pixel, to: { x: p.pixel.x + dx, y: p.pixel.y + dy } }))
+    void actions.move(moves).catch(fail)
   }
-  const filters = (
-    <Filters
-      types={poiTypes.data ?? []}
-      hidden={hidden}
-      onToggle={toggleType}
-      query={query}
-      onQuery={setQuery}
-      showRoutes={showRoutes}
-      onShowRoutes={setShowRoutes}
-      routeCount={routes.data?.length ?? space?.routeCount ?? 0}
-    />
+
+  const undo = () =>
+    void actions
+      .undo()
+      .then((label) => label && toast.toast({ title: `已撤销：${label}` }))
+      .catch(fail)
+  const redo = () =>
+    void actions
+      .redo()
+      .then((label) => label && toast.toast({ title: `已重做：${label}` }))
+      .catch(fail)
+
+  // ── 键盘快捷键（输入框里不触发）──
+  useEffect(() => {
+    if (mobile) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.closest('input, textarea, [role="dialog"], [contenteditable="true"]')) return
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) redo()
+        else undo()
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        redo()
+      } else if (mod && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        setSelected(new Set(spacePois.map((p) => p.id)))
+      } else if (!mod && (e.key === 'n' || e.key === 'N')) {
+        setMode((m) => (m === 'place' ? 'select' : 'place'))
+      } else if (!mod && (e.key === 'v' || e.key === 'V')) {
+        setMode('select')
+      } else if (e.key === 'Escape') {
+        setMode('select')
+        setDraft(null)
+        setSelected(new Set())
+        setSlotId(null)
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.size) {
+        e.preventDefault()
+        const ids = [...selected]
+        void actions
+          .remove(ids)
+          .then(() => {
+            setSelected(new Set())
+            toast.toast({
+              title: ids.length === 1 ? '已删除点位' : `已删除 ${ids.length} 个点位`,
+              onUndo: undo,
+            })
+          })
+          .catch(fail)
+      } else if (e.key.startsWith('Arrow') && selected.size) {
+        e.preventDefault()
+        const step = e.shiftKey ? 10 : 1
+        const d = {
+          ArrowLeft: [-step, 0],
+          ArrowRight: [step, 0],
+          ArrowUp: [0, -step],
+          ArrowDown: [0, step],
+        }[e.key]
+        if (d) nudge(d[0] as number, d[1] as number)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const pick = (p: Poi) => {
+    setSelected(new Set([p.id]))
+    setSlotId(null)
+    setDraft(null)
+    setFocus({ id: p.id, nonce: Date.now() })
+  }
+
+  const error = current.error ?? spaces.error ?? pois.error ?? routes.error
+  const loading = current.isPending || spaces.isPending || pois.isPending
+
+  let panel: ReactNode = null
+  if (space && draft) {
+    panel = (
+      <PoiForm
+        key={`draft-${draft.x}-${draft.y}`}
+        spaceId={space.id}
+        poi={null}
+        pixel={draft}
+        initialName={draftName}
+        actions={actions}
+        onDone={(created) => {
+          setDraft(null)
+          setMode('select')
+          if (created) setSelected(new Set([created.id]))
+        }}
+      />
+    )
+  } else if (space && one) {
+    panel = (
+      <PoiForm
+        key={`${one.id}-${one.version}`}
+        spaceId={space.id}
+        poi={one}
+        pixel={one.pixel}
+        actions={actions}
+        compact={mobile}
+        onDone={() => setSelected(new Set())}
+      />
+    )
+  } else if (selected.size > 1) {
+    panel = (
+      <MultiPanel ids={[...selected]} actions={actions} onClear={() => setSelected(new Set())} />
+    )
+  } else if (slot) {
+    panel = <SlotPanel slot={slot} />
+  }
+
+  const list = (
+    <div className="flex flex-col gap-3">
+      <Input
+        aria-label="搜索点位"
+        placeholder="名称、编号或别名"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        leading={<Search {...icon} aria-hidden />}
+      />
+      <div className="-mx-2">
+        <PoiList pois={listed} selected={selected} onPick={pick} />
+      </div>
+    </div>
   )
-  const list = <PoiList pois={visiblePois} types={types} selectedId={selectedId} onPick={pick} />
 
-  const empty = spacePois.length === 0 && (routes.data?.length ?? 0) === 0
+  const toolbar = !mobile && (
+    <div
+      className="flex flex-wrap items-center gap-x-4 gap-y-2"
+      role="toolbar"
+      aria-label="编辑工具"
+    >
+      <div className="flex items-center gap-1">
+        <ToolButton
+          label="选择与拖动"
+          keys={['V']}
+          pressed={mode === 'select'}
+          onClick={() => setMode('select')}
+        >
+          <MousePointer2 {...icon} aria-hidden />
+        </ToolButton>
+        <ToolButton
+          label="落点：点一下底图放下点位"
+          keys={['N']}
+          pressed={mode === 'place'}
+          onClick={() => setMode(mode === 'place' ? 'select' : 'place')}
+        >
+          <MapPinPlus {...icon} aria-hidden />
+        </ToolButton>
+        <span aria-hidden className="mx-1 h-4 w-px bg-line-hairline" />
+        <ToolButton
+          label={actions.undoLabel ? `撤销：${actions.undoLabel}` : '撤销'}
+          keys={['mod', 'Z']}
+          disabled={!actions.canUndo || actions.busy}
+          onClick={undo}
+        >
+          <Undo2 {...icon} aria-hidden />
+        </ToolButton>
+        <ToolButton
+          label={actions.redoLabel ? `重做：${actions.redoLabel}` : '重做'}
+          keys={['mod', 'shift', 'Z']}
+          disabled={!actions.canRedo || actions.busy}
+          onClick={redo}
+        >
+          <Redo2 {...icon} aria-hidden />
+        </ToolButton>
+      </div>
+      <Switch label="吸附" checked={snap} onCheckedChange={setSnap} />
+      <Switch label="碰撞避让预览" checked={collision} onCheckedChange={setCollision} />
+      <Switch label="道路" checked={showRoutes} onCheckedChange={setShowRoutes} />
+      <span className="ml-auto text-small text-text-muted">
+        {mode === 'place'
+          ? '点一下底图放下点位，Esc 退出'
+          : 'Shift 拖动框选 · 方向键微调 · Delete 删除'}
+        {' · '}
+        当前{' '}
+        <span className="text-text-secondary">
+          {tier === 'far' ? '远' : tier === 'mid' ? '中' : '近'}
+        </span>{' '}
+        档
+      </span>
+    </div>
+  )
+
   let body: ReactNode
   if (error) {
     body = (
       <LoadError
         error={error}
-        onRetry={() => {
-          current.refetch()
-          void spaces.refetch()
-          void pois.refetch()
-          void poiTypes.refetch()
-          void routes.refetch()
-        }}
+        onRetry={() => void Promise.all([spaces.refetch(), pois.refetch(), routes.refetch()])}
       />
     )
   } else if (loading) {
@@ -424,135 +462,185 @@ function SpacePage() {
         )}
       </div>
     )
-  } else if (!current.project) {
+  } else if (!current.project || !space) {
     body = (
       <EmptyState
         icon={<MapPinned {...icon} aria-hidden />}
-        title="还没有项目"
-        description="用数据集导入工具把现场项目导进来：在 web/ 下运行 pnpm dataset:import <数据集目录>。"
+        title="还没有空间"
+        description="在「空间」里新建一个区域，再上传底图。"
       />
     )
-  } else if (!space?.basemap) {
+  } else if (!basemap) {
     body = (
-      <EmptyState
-        icon={<MapPinned {...icon} aria-hidden />}
-        title="这个项目还没有空间底图"
-        description="底图与点位随数据集一起导入；导入后刷新本页即可看到。"
-      />
+      <div className="flex max-w-(--zj-layout-sheet) flex-col gap-6">
+        <EmptyState
+          icon={<MapPinned {...icon} aria-hidden />}
+          title="这个空间还没有底图"
+          description="上传一张导览图，切片完成后就能在上面落点位。"
+        />
+        <BasemapPanel space={space} onReady={() => void spaces.refetch()} />
+      </div>
     )
   } else {
     const map = (
-      <SpaceMap
-        basemapUrl={assetUrl(space.basemap.assetId)}
-        compassUrl={space.compass ? assetUrl(space.compass.assetId) : undefined}
-        width={space.basemap.width}
-        height={space.basemap.height}
-        pois={visiblePois}
+      <EditorMap
+        basemap={basemap}
+        pois={spacePois}
         routes={routes.data ?? []}
-        devices={(devices.data ?? []).filter((d) => d.spaceId === space.id)}
+        slots={placedSlots}
+        selectedIds={selected}
+        selectedSlotId={slotId}
+        mode={mode}
+        readOnly={mobile}
         showRoutes={showRoutes}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
+        collisionPreview={collision}
+        snap={snap}
         focus={focus}
-        fitToBasemap
-        className="w-full shrink-0 rounded-card border border-line-hairline"
+        onZoomTier={setTier}
+        onSelect={(ids, additive) => {
+          setDraft(null)
+          setSlotId(null)
+          setSelected((prev) => {
+            if (!additive) return new Set(ids)
+            const next = new Set(prev)
+            for (const id of ids) next.has(id) && ids.length === 1 ? next.delete(id) : next.add(id)
+            return next
+          })
+        }}
+        onSelectSlot={(id) => {
+          setSlotId(id)
+          if (id) setSelected(new Set())
+        }}
+        onPlace={(p) => {
+          setSelected(new Set())
+          setDraft(p)
+          setTab('pois')
+        }}
+        onMovePois={(moves) => void actions.move(moves).catch(fail)}
+        onMoveSlot={(id, from, to) => {
+          setSlotId(id)
+          void actions.moveSlot(id, from, to).catch(fail)
+        }}
+        className={cx(
+          'rounded-card border border-line-hairline',
+          // 主题清空了 aspect-* 刻度（aspect-video 不生成，地图会塌成 0 高），窄屏用布局令牌给定高
+          desktop
+            ? 'min-h-0 flex-1'
+            : mobile
+              ? 'h-(--zj-layout-popover) w-full shrink-0'
+              : 'h-(--zj-layout-dialog) w-full shrink-0',
+        )}
       />
     )
-    body =
-      desktop && empty ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-4">
-          {map}
-          <NoPoisInline />
-        </div>
-      ) : desktop ? (
-        <div className="flex min-h-0 flex-1 items-start gap-6">
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            {map}
-            <div className="flex flex-col gap-3">
-              {!empty && <Filters {...filterProps} part="layers" />}
-              <p className="text-caption text-text-muted">
-                {empty
-                  ? '拖动平移，滚轮或双指缩放。'
-                  : '拖动平移，滚轮缩放。点位密集处先缩成小点，放大后逐个展开。'}
-              </p>
-            </div>
-          </div>
-          <aside
-            aria-label={selected ? '点位详情' : '点位列表'}
-            className="flex w-(--zj-layout-sheet) shrink-0 flex-col self-stretch rounded-card border border-line-hairline bg-surface-card"
-          >
-            <Panel
-              space={space}
-              selected={selected}
-              types={types}
-              onBack={() => setSelectedId(null)}
-            >
-              {empty ? (
-                <NoPois />
-              ) : (
-                <>
-                  <Filters {...filterProps} part="search" />
-                  <div className="-mx-2">{list}</div>
-                </>
-              )}
-            </Panel>
-          </aside>
-        </div>
-      ) : (
-        <>
-          {map}
-          {empty ? (
-            <NoPois />
-          ) : (
-            <section aria-label="点位列表" className="flex flex-col gap-4">
-              {filters}
-              <div className="-mx-2">{list}</div>
-            </section>
-          )}
-          <Sheet
-            open={selected !== null}
-            onOpenChange={(open) => !open && setSelectedId(null)}
-            title={selected?.name.zh ?? ''}
-            description={selected?.name.en}
-          >
-            {selected && (
-              <PoiDetail
-                poi={selected}
-                type={selected.typeId ? types.get(selected.typeId) : undefined}
+    const tabs = (
+      <Tabs
+        aria-label="编辑面板"
+        value={tab}
+        onValueChange={setTab}
+        items={[
+          {
+            value: 'pois',
+            label: '点位',
+            count: spacePois.length,
+            content: desktop && panel ? panel : list,
+          },
+          {
+            value: 'spaces',
+            label: '空间',
+            content: (
+              <SpaceTree
+                spaces={spaces.data ?? []}
+                currentId={space.id}
+                onPick={(id) => {
+                  setSpaceId(id)
+                  setSelected(new Set())
+                }}
+                onChanged={() => void spaces.refetch()}
               />
-            )}
-          </Sheet>
-        </>
-      )
+            ),
+          },
+          {
+            value: 'basemap',
+            label: '底图',
+            content: <BasemapPanel space={space} onReady={() => void spaces.refetch()} />,
+          },
+        ]}
+      />
+    )
+    body = desktop ? (
+      <div className="flex min-h-0 flex-1 items-stretch gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          {toolbar}
+          {map}
+        </div>
+        <aside
+          aria-label="编辑面板"
+          className="flex w-(--zj-layout-sheet) shrink-0 flex-col overflow-auto rounded-card border border-line-hairline bg-surface-card p-6"
+        >
+          {tabs}
+        </aside>
+      </div>
+    ) : (
+      <>
+        {toolbar}
+        {map}
+        {mobile && (
+          <Notice tone="info">
+            手机上可以浏览和改点位的名称、图标、可见层级；落点、拖动与框选请在电脑或平板上进行
+          </Notice>
+        )}
+        {mobile ? list : tabs}
+        <Sheet
+          open={panel !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setSelected(new Set())
+              setDraft(null)
+              setSlotId(null)
+            }
+          }}
+          title={
+            draft ? '新点位' : one ? one.name.zh : slot ? '设备位' : `已选 ${selected.size} 个点位`
+          }
+        >
+          {panel}
+        </Sheet>
+      </>
+    )
   }
 
   return (
     <main
       className={cx(
-        'mx-auto flex max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8',
+        'mx-auto flex w-full max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8',
         desktop && 'h-full',
       )}
     >
-      <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-headline text-text-primary">空间与点位</h1>
-        <p className="truncate text-small text-text-muted">
-          {current.project?.name ?? '—'}
-          {space && (
-            <>
-              {' '}
-              · 点位 <span className="font-mono tabular-nums">{formatNumber(space.poiCount)}</span>{' '}
-              · 道路{' '}
-              <span className="font-mono tabular-nums">{formatNumber(space.routeCount)}</span> ·
-              设备 <span className="font-mono tabular-nums">{devices.data?.length ?? 0}</span>
-            </>
-          )}
-        </p>
+      <div className="flex min-w-0 items-end justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-headline text-text-primary">空间与点位</h1>
+          <p className="truncate text-small text-text-muted">
+            {current.project?.name ?? '—'}
+            {space && (
+              <>
+                {' '}
+                · {space.name.zh} · 点位{' '}
+                <span className="font-mono tabular-nums">{formatNumber(spacePois.length)}</span> ·
+                设备位 <span className="font-mono tabular-nums">{placedSlots.length}</span>
+              </>
+            )}
+          </p>
+        </div>
+        {!mobile && basemap && mode !== 'place' && (
+          <Button
+            variant="primary"
+            leading={<MapPinPlus {...icon} aria-hidden />}
+            onClick={() => setMode('place')}
+          >
+            落点
+          </Button>
+        )}
       </div>
-      {wantsCreate && (
-        <Notice tone="info">
-          新建点位随空间编辑器（M2）上线；现在可以先在底图上确认位置，编辑器上线后点一下底图就能放下点位
-        </Notice>
-      )}
       {body}
     </main>
   )

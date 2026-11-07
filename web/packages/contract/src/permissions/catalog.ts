@@ -33,6 +33,7 @@ export const permissionCatalog = {
   'project.project.delete': '删除项目',
   // space：空间、点位、路线（总纲 ③）
   'space.space.read': '查看空间与底图',
+  'space.space.manage': '新建、修改、排序、删除空间；上传与切换底图；地理配准',
   'space.poi.read': '查看点位与点位类型',
   'space.route.read': '查看道路与游线',
   'space.poi.create': '在底图上新建、编辑点位',

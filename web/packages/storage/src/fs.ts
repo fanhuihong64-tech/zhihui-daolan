@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { assertObjectKey, type ObjectStorage, type StoredObjectInfo } from './types.ts'
 
@@ -57,6 +57,21 @@ export class FsObjectStorage implements ObjectStorage {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
       throw error
+    }
+  }
+
+  async getRange(key: string, offset: number, length: number) {
+    let handle: Awaited<ReturnType<typeof open>> | undefined
+    try {
+      handle = await open(this.#path(key), 'r')
+      const buffer = new Uint8Array(length)
+      const { bytesRead } = await handle.read(buffer, 0, length, offset)
+      return buffer.subarray(0, bytesRead)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    } finally {
+      await handle?.close()
     }
   }
 
