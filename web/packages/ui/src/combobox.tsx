@@ -120,7 +120,7 @@ export function Combobox({
         <div
           className={cx(
             controlSurface,
-            'flex h-(--zj-control-md) w-full min-w-0 items-center gap-2 px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring',
+            'flex h-(--zj-control-md) w-full min-w-0 items-center gap-2 px-3 focus-within:outline-2 focus-within:outline-solid focus-within:outline-offset-2 focus-within:outline-focus-ring',
             disabled && 'pointer-events-none opacity-50',
             className,
           )}

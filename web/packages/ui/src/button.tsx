@@ -40,6 +40,11 @@ const iconSizeClass: Record<ButtonSize, string> = {
 const base =
   'relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition duration-(--zj-duration-press) ease-standard active:scale-(--zj-scale-press) disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress'
 
+/** 按钮外观的类名：给需要长得像按钮的链接用（<Link className={buttonClass('primary')}>） */
+export function buttonClass(variant: ButtonVariant = 'secondary', size: ButtonSize = 'md'): string {
+  return cx(base, focusRing, variantClass[variant], sizeClass[size])
+}
+
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
   size?: ButtonSize

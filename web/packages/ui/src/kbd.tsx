@@ -9,6 +9,7 @@ const SYMBOL: Record<string, string> = {
   alt: '⌥',
   enter: '↵',
   esc: 'Esc',
+  space: '空格',
   up: '↑',
   down: '↓',
   left: '←',

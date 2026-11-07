@@ -4,6 +4,7 @@ import { Dialog as D } from 'radix-ui'
 import type { PointerEvent, ReactElement, ReactNode } from 'react'
 import { IconButton } from './button.tsx'
 import { cx } from './lib/cx.ts'
+import { useReturnFocus } from './lib/focus.ts'
 import { usePresets, useReduceMotion } from './lib/motion.tsx'
 import { icon } from './lib/styles.ts'
 import { useBreakpoint } from './lib/use-media.ts'
@@ -43,6 +44,7 @@ export function Sheet({
   side,
 }: SheetProps) {
   const p = usePresets()
+  const returnFocus = useReturnFocus()
   const bp = useBreakpoint()
   const placement = side ?? (bp === 'mobile' ? 'bottom' : 'right')
   const bottom = placement === 'bottom'
@@ -68,7 +70,7 @@ export function Sheet({
                 className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay"
               />
             </D.Overlay>
-            <D.Content asChild forceMount>
+            <D.Content asChild forceMount {...(trigger ? {} : returnFocus)}>
               <motion.div
                 data-side={placement}
                 variants={bottom ? p.sheetBottom : p.sheetRight}

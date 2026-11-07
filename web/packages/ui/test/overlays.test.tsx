@@ -50,6 +50,7 @@ describe('Menu', () => {
     const onRename = vi.fn()
     renderUi(
       <Menu
+        aria-label="点位操作"
         trigger={<Button>更多</Button>}
         items={[
           { label: '重命名', onSelect: onRename, shortcut: ['F2'] },
@@ -60,7 +61,7 @@ describe('Menu', () => {
     )
     screen.getByRole('button', { name: '更多' }).focus()
     await userEvent.keyboard('{Enter}')
-    const menu = await screen.findByRole('menu')
+    const menu = await screen.findByRole('menu', { name: '点位操作' })
     expect(menu).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /删除点位/ })).toHaveAttribute(
       'data-danger',

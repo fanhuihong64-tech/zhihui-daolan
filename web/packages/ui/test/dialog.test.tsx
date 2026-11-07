@@ -59,6 +59,28 @@ function SheetHarness() {
   )
 }
 
+function ControlledDialog() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>打开</Button>
+      <Dialog open={open} onOpenChange={setOpen} title="发布到 48 台终端？" />
+    </>
+  )
+}
+
+describe('Dialog 受控打开（没有 trigger）', () => {
+  it('关闭后焦点回到打开它的按钮', async () => {
+    renderUi(<ControlledDialog />)
+    const opener = screen.getByRole('button', { name: '打开' })
+    await userEvent.click(opener)
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(opener).toHaveFocus()
+  })
+})
+
 describe('Sheet', () => {
   it('PC/平板宽度从右侧进入', async () => {
     renderUi(<SheetHarness />)

@@ -99,7 +99,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       className={cx(
         controlSurface,
         inputHeight[size],
-        'flex w-full min-w-0 items-center gap-2 px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring has-[input[aria-invalid=true]]:border-status-danger has-[input:disabled]:opacity-50',
+        'flex w-full min-w-0 items-center gap-2 px-3 focus-within:outline-2 focus-within:outline-solid focus-within:outline-offset-2 focus-within:outline-focus-ring has-[input[aria-invalid=true]]:border-status-danger has-[input:disabled]:opacity-50',
         className,
       )}
     >

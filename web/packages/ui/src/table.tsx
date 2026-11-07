@@ -275,7 +275,10 @@ export function DataTable<T>({
             'data-selected': isSelected || undefined,
             onClick: (e: MouseEvent) => onRowClick(v.index, e),
           } as const
-          const ring = isActive && keyboardFocus && 'outline-2 -outline-offset-2 outline-focus-ring'
+          const ring =
+            isActive &&
+            keyboardFocus &&
+            'outline-2 outline-solid -outline-offset-2 outline-focus-ring'
           const positioned: CSSProperties = { transform: `translateY(${v.start}px)` }
           if (cards) {
             return (

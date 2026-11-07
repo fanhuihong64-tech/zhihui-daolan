@@ -17,6 +17,7 @@ export {
   type ButtonProps,
   type ButtonSize,
   type ButtonVariant,
+  buttonClass,
   IconButton,
   type IconButtonProps,
 } from './button.tsx'
@@ -52,7 +53,14 @@ export {
   ZjProvider,
   type ZjProviderProps,
 } from './lib/motion.tsx'
-export { focusRing, icon, iconLg } from './lib/styles.ts'
+export {
+  floatingSurface,
+  focusRing,
+  icon,
+  iconLg,
+  menuItem,
+  menuPanel,
+} from './lib/styles.ts'
 export { type Breakpoint, useBreakpoint, useMediaQuery } from './lib/use-media.ts'
 export {
   ContextMenu,

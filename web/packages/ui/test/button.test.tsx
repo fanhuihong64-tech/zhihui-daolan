@@ -13,6 +13,8 @@ describe('Button', () => {
       expect(btn).toHaveAttribute('type', 'button')
       expect(btn).toHaveAttribute('data-variant', variant)
       expect(btn.className).not.toMatch(/\[|#|rgb/)
+      // outline-hidden 会把轮廓样式置为 none，焦点态必须显式 outline-solid，否则焦点环不出现
+      expect(btn.className).toContain('focus-visible:outline-solid')
     }
   })
 

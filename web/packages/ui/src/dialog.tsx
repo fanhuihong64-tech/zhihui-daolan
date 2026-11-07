@@ -4,6 +4,7 @@ import { Dialog as D } from 'radix-ui'
 import type { ReactElement, ReactNode } from 'react'
 import { IconButton } from './button.tsx'
 import { cx } from './lib/cx.ts'
+import { useReturnFocus } from './lib/focus.ts'
 import { usePresets } from './lib/motion.tsx'
 import { icon } from './lib/styles.ts'
 
@@ -39,6 +40,7 @@ export function Dialog({
   dismissible = true,
 }: DialogProps) {
   const p = usePresets()
+  const returnFocus = useReturnFocus()
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <D.Trigger asChild>{trigger}</D.Trigger>}
@@ -58,6 +60,7 @@ export function Dialog({
               <D.Content
                 asChild
                 forceMount
+                {...(trigger ? {} : returnFocus)}
                 onPointerDownOutside={(e) => {
                   if (!dismissible) e.preventDefault()
                 }}

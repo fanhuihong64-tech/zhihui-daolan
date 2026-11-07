@@ -103,6 +103,8 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', ...aria
       <DM.Portal>
         <DM.Content
           {...aria}
+          // 给了 aria-label 就不再用触发按钮的文字命名菜单（Radix 默认 aria-labelledby 指向触发器）
+          {...(aria['aria-label'] ? { 'aria-labelledby': undefined } : {})}
           align={align}
           side={side}
           sideOffset={4}
@@ -132,7 +134,12 @@ export function ContextMenu({ children, items, className, ...aria }: ContextMenu
         <div className={className}>{children}</div>
       </CM.Trigger>
       <CM.Portal>
-        <CM.Content {...aria} collisionPadding={8} className={menuPanel}>
+        <CM.Content
+          {...aria}
+          {...(aria['aria-label'] ? { 'aria-labelledby': undefined } : {})}
+          collisionPadding={8}
+          className={menuPanel}
+        >
           {entries(CM, items)}
         </CM.Content>
       </CM.Portal>

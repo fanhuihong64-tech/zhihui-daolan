@@ -13,6 +13,7 @@ import {
 import { filterOptions } from './combobox.tsx'
 import { Kbd } from './kbd.tsx'
 import { cx } from './lib/cx.ts'
+import { useReturnFocus } from './lib/focus.ts'
 import { usePresets } from './lib/motion.tsx'
 import { icon } from './lib/styles.ts'
 
@@ -61,6 +62,7 @@ export function CommandPalette({
   placeholder = '搜索项目、点位、设备或命令',
 }: CommandPaletteProps) {
   const p = usePresets()
+  const returnFocus = useReturnFocus()
   const listId = useId()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -119,7 +121,7 @@ export function CommandPalette({
               />
             </D.Overlay>
             <div className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex justify-center px-4 pt-16 tablet:pt-24">
-              <D.Content asChild forceMount aria-describedby={undefined}>
+              <D.Content asChild forceMount aria-describedby={undefined} {...returnFocus}>
                 <motion.div
                   variants={p.dialog}
                   initial="hidden"

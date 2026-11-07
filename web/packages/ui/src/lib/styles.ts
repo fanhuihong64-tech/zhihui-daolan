@@ -2,13 +2,16 @@
  * 跨组件复用的类名片段。只引用 token 类名与 --zj-* 变量，样式守门脚本（pnpm lint:styles）会拦下任意值。
  */
 
-/** 键盘焦点环：墨色 2px，外扩 2px；鼠标点击不显示 */
+/**
+ * 键盘焦点环：墨色 2px，外扩 2px；鼠标点击不显示。
+ * 注意 outline-hidden 会把 --tw-outline-style 置为 none，所以焦点态要显式写 outline-solid。
+ */
 export const focusRing =
-  'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
+  'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
 
 /** 容器内的焦点环（表格行、列表项）：内收，免得被滚动容器裁掉 */
 export const focusRingInset =
-  'outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring'
+  'outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-focus-ring'
 
 /** 浮层面：卡片底 + 细线 + 浮层阴影（深色无阴影）。zj-pop 是 styles.css 里的进出场 */
 export const floatingSurface =
