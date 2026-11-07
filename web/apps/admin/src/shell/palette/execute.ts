@@ -45,7 +45,12 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
       deps.go('/space', { poi: s.poi?.id }, project)
       return
     case 'poi.create':
-      deps.go('/space', { create: '1' }, project)
+      // 进入编辑器落点模式，名称预填；点一下底图放下（名称只能是底图上印着的，由人确认）
+      deps.go('/space', { create: '1', name: s.name, space: s.space?.id }, project)
+      return
+    case 'poi.move':
+      // 编辑器打开后执行移动（可撤销）；没说参照点时只选中它，等人拖
+      deps.go('/space', s.near ? { move: s.poi?.id, near: s.near.id } : { poi: s.poi?.id }, project)
       return
     case 'device.list':
       deps.go('/devices', s.status ? { status: s.status } : {}, project)
