@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.turbo/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+# android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# os
+.DS_Store
+Thumbs.db

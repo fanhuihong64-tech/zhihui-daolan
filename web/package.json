@@ -1,0 +1,23 @@
+{
+  "name": "zhijing-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "知径 Zhijing 后台端：后台网站 + 服务端 + 共享包",
+  "packageManager": "pnpm@12.18.0",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:infra": "docker compose -f infra/compose/dev.yml up -d",
+    "build": "turbo run build",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "gen": "turbo run gen"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.6",
+    "turbo": "^2.11.10",
+    "typescript": "^7.0.2"
+  }
+}
