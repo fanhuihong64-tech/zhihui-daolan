@@ -1,0 +1,174 @@
+package com.zhijing.terminal.device
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.PixelCopy
+import com.zhijing.core.activation.await
+import com.zhijing.core.gateway.CommandExecutor
+import com.zhijing.core.gateway.CommandOutcome
+import com.zhijing.core.generated.protocol.DeviceCommandKind
+import com.zhijing.core.generated.protocol.DeviceCommandPayload
+import com.zhijing.core.generated.protocol.ScreenshotParams
+import com.zhijing.core.generated.protocol.SetBrightnessParams
+import com.zhijing.core.generated.protocol.SetPowerScheduleParams
+import com.zhijing.core.generated.protocol.SetVolumeParams
+import com.zhijing.core.power.PowerPlans
+import com.zhijing.core.protocol.DeviceProtocol
+import com.zhijing.hal.DisplayAudioController
+import com.zhijing.hal.PowerScheduler
+import com.zhijing.hal.WeeklyPowerRule
+import com.zhijing.terminal.kiosk.KioskPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
+
+/**
+ * 远程指令的执行（docs/M1-实施计划.md §3.5、§9.2）。每条指令都有回执；做不到的如实回 rejected 并说明原因。
+ */
+class AndroidCommandExecutor(
+    private val context: Context,
+    private val displayAudio: DisplayAudioController,
+    private val powerScheduler: PowerScheduler,
+    private val http: OkHttpClient,
+) : CommandExecutor {
+    override suspend fun execute(command: DeviceCommandPayload): CommandOutcome = when (command.kind) {
+        DeviceCommandKind.REBOOT -> reboot()
+        DeviceCommandKind.SCREENSHOT -> params(command.params, ScreenshotParams.serializer())?.let { screenshot(it) } ?: invalid()
+        DeviceCommandKind.SET_VOLUME -> params(command.params, SetVolumeParams.serializer())?.let { setVolume(it.level) } ?: invalid()
+        DeviceCommandKind.SET_BRIGHTNESS -> params(command.params, SetBrightnessParams.serializer())?.let { setBrightness(it.level) } ?: invalid()
+        DeviceCommandKind.SET_POWER_SCHEDULE -> params(command.params, SetPowerScheduleParams.serializer())?.let { setPowerSchedule(it) } ?: invalid()
+        DeviceCommandKind.REFRESH_CONTENT -> CommandOutcome.rejected("not_implemented", "内容同步尚未接入（随导览内容下发上线），本次没有刷新")
+        DeviceCommandKind.SCREEN_OFF -> screen(off = true)
+        DeviceCommandKind.SCREEN_ON -> screen(off = false)
+    }
+
+    private fun <T> params(obj: JsonObject, serializer: KSerializer<T>): T? =
+        runCatching { DeviceProtocol.json.decodeFromJsonElement(serializer, obj) }.getOrNull()
+
+    private fun invalid() = CommandOutcome.rejected("invalid_params", "指令参数不完整或格式不对")
+
+    private fun reboot(): CommandOutcome {
+        if (!KioskPolicy.isDeviceOwner(context)) {
+            return CommandOutcome.rejected("not_device_owner", "终端不是 Device Owner，系统不允许应用重启设备；按装机说明设为 Device Owner 后可用")
+        }
+        // 先回执 succeeded，再重启（重启后同一指令重复下发会被台账去重，不会再重启一次）
+        return CommandOutcome.ok(buildJsonObject { put("method", "device_owner") }) {
+            KioskPolicy.dpm(context).reboot(KioskPolicy.admin(context))
+        }
+    }
+
+    private suspend fun screenshot(p: ScreenshotParams): CommandOutcome {
+        val url = p.uploadUrl
+            ?: return CommandOutcome.rejected("upload_unavailable", "服务器没有给截图上传地址（随后台截屏查看一起提供），本次没有截屏")
+        val activity = CurrentActivity.get() ?: return CommandOutcome.failed("no_window", "导览界面不在前台，无法截取")
+        val bitmap = capture(activity) ?: return CommandOutcome.failed("capture_failed", "截取窗口画面失败")
+        val maxWidth = p.maxWidth.toInt().coerceIn(160, 3840)
+        val scaled = if (bitmap.width > maxWidth) {
+            Bitmap.createScaledBitmap(bitmap, maxWidth, (bitmap.height * maxWidth.toFloat() / bitmap.width).roundToInt().coerceAtLeast(1), true)
+        } else {
+            bitmap
+        }
+        val bytes = withContext(Dispatchers.Default) {
+            ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        }
+        val request = Request.Builder().url(url).put(bytes.toRequestBody("image/jpeg".toMediaType())).build()
+        val status = http.newCall(request).await().use { it.code }
+        if (status !in 200..299) return CommandOutcome.failed("upload_failed", "截图上传失败（HTTP $status）")
+        return CommandOutcome.ok(
+            buildJsonObject {
+                put("width", scaled.width)
+                put("height", scaled.height)
+                put("bytes", bytes.size)
+            },
+        )
+    }
+
+    /** PixelCopy 截自身窗口（API 26+），不需要录屏授权，也截不到别的应用 */
+    private suspend fun capture(activity: Activity): Bitmap? {
+        val window = activity.window
+        val view = window.decorView
+        if (view.width <= 0 || view.height <= 0) return null
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        return suspendCancellableCoroutine { cont ->
+            PixelCopy.request(window, bitmap, { result ->
+                cont.resume(if (result == PixelCopy.SUCCESS) bitmap else null)
+            }, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    private fun setVolume(level: Long): CommandOutcome {
+        val l = level.coerceIn(0, 100)
+        displayAudio.setVolume(l / 100f)
+        return CommandOutcome.ok(buildJsonObject { put("volume", (displayAudio.volume() * 100).roundToInt()) })
+    }
+
+    private fun setBrightness(level: Long): CommandOutcome {
+        val fraction = level.coerceIn(0, 100) / 100f
+        val method = when {
+            KioskPolicy.isDeviceOwner(context) && setByDeviceOwner(fraction) -> "system"
+            displayAudio.setBrightness(fraction) -> "system"
+            else -> null
+        }
+        if (method != null) {
+            ScreenControl.windowBrightness.value = null
+            return CommandOutcome.ok(buildJsonObject { put("brightness", level.coerceIn(0, 100)); put("method", method) })
+        }
+        // 没有系统亮度权限：只调导览窗口自身的亮度（导览界面常驻前台，效果相同；退出导览后不保留）
+        ScreenControl.windowBrightness.value = fraction
+        return CommandOutcome.ok(buildJsonObject { put("brightness", level.coerceIn(0, 100)); put("method", "window") })
+    }
+
+    private fun setByDeviceOwner(fraction: Float): Boolean = runCatching {
+        val dpm = KioskPolicy.dpm(context)
+        val admin = KioskPolicy.admin(context)
+        dpm.setSystemSetting(admin, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL.toString())
+        dpm.setSystemSetting(admin, Settings.System.SCREEN_BRIGHTNESS, (fraction * 255).roundToInt().toString())
+        true
+    }.getOrDefault(false)
+
+    private fun screen(off: Boolean): CommandOutcome {
+        ScreenControl.screenOff.value = off
+        return CommandOutcome.ok(buildJsonObject { put("screenOn", !off); put("method", "overlay") })
+    }
+
+    private fun setPowerSchedule(p: SetPowerScheduleParams): CommandOutcome {
+        val plan = try {
+            PowerPlans.from(p)
+        } catch (e: IllegalArgumentException) {
+            return CommandOutcome.rejected("invalid_params", e.message ?: "开关机计划无效")
+        }
+        PowerAlarms.save(context, p)
+        val scheduled = PowerAlarms.reschedule(context)
+        val hardware = if (plan.rules.isEmpty()) {
+            powerScheduler.clear()
+        } else {
+            powerScheduler.apply(plan.zone, plan.rules.map { WeeklyPowerRule(it.days, it.on, it.off) })
+        }
+        return CommandOutcome.ok(
+            buildJsonObject {
+                put("rules", plan.rules.size)
+                put("screenSchedule", if (plan.rules.isEmpty()) "cleared" else "applied")
+                put("nextEvent", scheduled.next?.let { DeviceProtocol.iso(it.atMs) })
+                put("nextEventKind", scheduled.next?.kind?.name?.lowercase())
+                put("exactAlarm", scheduled.exact)
+                put("hardwarePower", if (hardware.isSuccess) "applied" else "unsupported")
+                hardware.exceptionOrNull()?.let { put("hardwarePowerMessage", it.message) }
+            },
+        )
+    }
+}

@@ -5,6 +5,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 定时开关机计划的闹钟：12–13 需要用户 / Device Owner 授权，14+ 用 USE_EXACT_ALARM；都没有时退到普通闹钟 -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- 调系统亮度（普通安装需在设置里授权；Device Owner 走 setSystemSetting 不需要） -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".ZhijingApplication"
@@ -35,6 +44,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Device Owner：adb shell dpm set-device-owner com.zhijing.terminal/.kiosk.ZhijingAdminReceiver -->
+        <receiver
+            android:name=".kiosk.ZhijingAdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".device.PowerAlarmReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".kiosk.BootReceiver"
