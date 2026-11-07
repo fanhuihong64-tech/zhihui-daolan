@@ -1,4 +1,10 @@
-import { datasetSchemas, deviceSchemas, entitySchemas, eventSchemas } from '@zhijing/contract'
+import {
+  datasetSchemas,
+  deviceSchemas,
+  entitySchemas,
+  eventSchemas,
+  packageSchemas,
+} from '@zhijing/contract'
 import { z } from 'zod'
 
 export interface NamedJsonSchema {
@@ -18,7 +24,7 @@ function toJsonSchema(
 }
 
 /**
- * 实体、事件、设备协议、数据集格式 → JSON Schema（draft 2020-12）。
+ * 实体、事件、设备协议、数据集格式、内容包格式 → JSON Schema（draft 2020-12）。
  * 这是 Go（网关）与 Kotlin（安卓）类型生成的中间产物；dataset.* 给数据集作者与导入工具校验用。
  */
 export function generateJsonSchemas(): NamedJsonSchema[] {
@@ -27,6 +33,7 @@ export function generateJsonSchemas(): NamedJsonSchema[] {
     ['event', eventSchemas],
     ['device', deviceSchemas],
     ['dataset', datasetSchemas],
+    ['package', packageSchemas],
   ]
   return groups
     .flatMap(([group, schemas]) =>

@@ -1,0 +1,90 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Delta.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageDelta",
+  "$defs": {
+    "PackageDelta": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "zhijing.package.delta"
+        },
+        "formatVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "baseContentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "targetContentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "added": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageFile"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+            "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+          }
+        }
+      },
+      "required": [
+        "format",
+        "formatVersion",
+        "projectId",
+        "baseContentHash",
+        "targetContentHash",
+        "added",
+        "removed"
+      ],
+      "additionalProperties": false,
+      "title": "delta.json（差分包）"
+    },
+    "PackageFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "role": {
+          "$ref": "#/$defs/PackageFileRole"
+        }
+      },
+      "required": ["path", "sha256", "size", "role"],
+      "additionalProperties": false,
+      "title": "包内文件"
+    },
+    "PackageFileRole": {
+      "type": "string",
+      "enum": ["spaces", "pois", "routes", "device", "basemap", "image", "audio", "video"],
+      "title": "包内文件用途"
+    }
+  }
+}

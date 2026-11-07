@@ -1,0 +1,76 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Routes.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageRoutes",
+  "$defs": {
+    "PackageRoutes": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageRouteNode"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageRouteEdge"
+          }
+        }
+      },
+      "required": ["nodes", "edges"],
+      "additionalProperties": false,
+      "title": "routes.json（v1 预留，M2 I3 后填）"
+    },
+    "PackageRouteNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "spaceId": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "spaceId", "x", "y"],
+      "additionalProperties": false,
+      "title": "路网节点（v1 预留）"
+    },
+    "PackageRouteEdge": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "lengthMeters": {
+          "type": ["number", "null"]
+        },
+        "accessible": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "from", "to", "path", "lengthMeters", "accessible"],
+      "additionalProperties": false,
+      "title": "路网边（v1 预留）"
+    }
+  }
+}
