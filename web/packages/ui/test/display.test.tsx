@@ -45,7 +45,7 @@ describe('EmptyState', () => {
 
 describe('Avatar', () => {
   it('缩写：中文取第一个汉字，西文取前两个词的首字母', () => {
-    expect(initials('周敏')).toBe('周')
+    expect(initials('示例编辑')).toBe('示')
     expect(initials('欧阳文静')).toBe('欧')
     expect(initials('开发管理员')).toBe('开')
     expect(initials('  王 小明 ')).toBe('王')
@@ -60,8 +60,8 @@ describe('Avatar', () => {
   })
 
   it('没有图片时显示缩写并带姓名', () => {
-    renderUi(<Avatar name="刘建国" />)
-    expect(screen.getByRole('img', { name: '刘建国' })).toHaveTextContent('刘')
+    renderUi(<Avatar name="实施组员" />)
+    expect(screen.getByRole('img', { name: '实施组员' })).toHaveTextContent('实')
   })
 
   it('小号头像只放一个字', () => {
