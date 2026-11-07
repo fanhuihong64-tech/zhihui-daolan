@@ -1,0 +1,194 @@
+package com.zhijing.core.content
+
+import com.zhijing.core.generated.pkg.PackageBasemap
+import com.zhijing.core.generated.pkg.PackageCategory
+import com.zhijing.core.generated.pkg.PackageGeoref
+import com.zhijing.core.generated.pkg.PackagePoi
+import com.zhijing.core.generated.pkg.PackageSpace
+import com.zhijing.core.generated.pkg.PackageText
+import java.io.File
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sinh
+import kotlin.math.tan
+
+/**
+ * 底图坐标（M2 实施计划 §3.1），照抄 web/packages/core/src/basemap.ts：
+ * 底图第 0 级放在墨卡托第 zoomOffset 级，左上角钉在 (0°, 0°)，向东向南展开；像素 ↔ 伪经纬度精确互逆。
+ */
+object BasemapProjection {
+    const val TILE_SIZE = 512
+
+    private fun worldSize(b: PackageBasemap) = TILE_SIZE * 2.0.pow((b.zoomOffset + b.maxLevel).toDouble())
+
+    fun pixelToPseudo(b: PackageBasemap, x: Double, y: Double): Pair<Double, Double> = pixelToPseudo(worldSize(b), x, y)
+
+    fun pixelToPseudo(worldSize: Double, x: Double, y: Double): Pair<Double, Double> {
+        val wx = worldSize / 2 + x
+        val wy = worldSize / 2 + y
+        val lng = wx / worldSize * 360 - 180
+        val lat = atan(sinh(PI * (1 - 2 * wy / worldSize))) * 180 / PI
+        return lng to lat
+    }
+
+    fun pseudoToPixel(b: PackageBasemap, lng: Double, lat: Double): Pair<Double, Double> {
+        val size = worldSize(b)
+        val wx = (lng + 180) / 360 * size
+        val rad = lat * PI / 180
+        val wy = (1 - ln(tan(rad) + 1 / cos(rad)) / PI) / 2 * size
+        return (wx - size / 2) to (wy - size / 2)
+    }
+
+    /** 底图第 level 级的瓦片 (tx, ty) → 墨卡托 z/x/y */
+    fun tileZxy(b: PackageBasemap, level: Int, tx: Int, ty: Int): Triple<Int, Int, Int> {
+        val z = b.zoomOffset.toInt() + level
+        val half = 1 shl (z - 1)
+        return Triple(z, half + tx, half + ty)
+    }
+
+    /** MapLibre 缩放级 ↔ 每底图像素对应的 dp 数（MapLibre 的世界宽 = 512·2^z dp） */
+    fun zoomForScale(b: PackageBasemap, dpPerPixel: Double): Double = (b.zoomOffset + b.maxLevel) + ln(dpPerPixel) / ln(2.0)
+    fun scaleForZoom(b: PackageBasemap, zoom: Double): Double = 2.0.pow(zoom - (b.zoomOffset + b.maxLevel))
+
+    @Suppress("unused")
+    internal fun latFromMercatorY(y: Double): Double = atan(exp(y)) * 2 - PI / 2
+}
+
+/** 取到的文本与它实际的语种（回退时与请求语种不同） */
+data class Localized(val text: String, val lang: String) {
+    fun isFallbackFor(requested: String) = lang != requested
+}
+
+/** 搜索命中：点位 + 匹配到的标题区间（高亮用，可为空） */
+data class SearchHit(val poi: PackagePoi, val title: Localized, val highlight: IntRange?, val score: Int)
+
+/** 离「您在这里」的远近（底图像素；有配准时附带米） */
+data class Nearby(val poi: PackagePoi, val pixels: Double, val meters: Double?)
+
+/**
+ * 终端读内容的入口：一个已校验的内容版本 + 语种回退、分类、搜索、附近。
+ * v1 只读包里的第一个空间（多空间 / 楼层切换随场景引擎做）。
+ */
+class GuideContent(val pkg: LoadedPackage) {
+    val manifest = pkg.manifest
+    val space: PackageSpace = pkg.spaces.spaces.first()
+    val basemap: PackageBasemap = space.basemap
+    val basemapFile: File = pkg.file(basemap.file)
+    val georef: PackageGeoref? = space.georef
+    val pois: List<PackagePoi> = pkg.pois.pois.filter { it.spaceId == space.id }
+    val categories: List<PackageCategory> = manifest.terminal.categories
+    val languages: List<String> = manifest.languages.ifEmpty { listOf(manifest.defaultLanguage) }
+    val defaultLanguage: String = manifest.defaultLanguage
+
+    /** 「您在这里」（只认本空间；未设定返回 null，不显示朱砂标记） */
+    val here: Pair<Double, Double>? = pkg.device?.let { d ->
+        val x = d.hereX
+        val y = d.hereY
+        if (x != null && y != null && (d.hereSpaceId == null || d.hereSpaceId == space.id)) x to y else null
+    }
+
+    /** 回退链：请求语种 → 清单回退链 → 默认语种 → 任何有的 */
+    fun chain(lang: String): List<String> = (listOf(lang) + manifest.fallbackLanguages + defaultLanguage).distinct()
+
+    fun pick(texts: List<PackageText>, lang: String): Localized? {
+        for (l in chain(lang)) texts.firstOrNull { it.lang == l && it.text.isNotBlank() }?.let { return Localized(it.text, it.lang) }
+        return texts.firstOrNull { it.text.isNotBlank() }?.let { Localized(it.text, it.lang) }
+    }
+
+    fun title(poi: PackagePoi, lang: String): Localized {
+        for (l in chain(lang)) poi.texts.firstOrNull { it.lang == l && it.title.isNotBlank() }?.let { return Localized(it.title, it.lang) }
+        return poi.texts.firstOrNull { it.title.isNotBlank() }?.let { Localized(it.title, it.lang) } ?: Localized(poi.code ?: "", lang)
+    }
+
+    fun summary(poi: PackagePoi, lang: String): Localized? {
+        for (l in chain(lang)) poi.texts.firstOrNull { it.lang == l && !it.summary.isNullOrBlank() }?.let { return Localized(it.summary!!, it.lang) }
+        return null
+    }
+
+    fun body(poi: PackagePoi, lang: String): Localized? {
+        for (l in chain(lang)) poi.texts.firstOrNull { it.lang == l && !it.body.isNullOrBlank() }?.let { return Localized(it.body!!, it.lang) }
+        return null
+    }
+
+    fun projectName(lang: String): String = pick(manifest.projectNames, lang)?.text ?: ""
+
+    fun categoryOf(poi: PackagePoi): PackageCategory? = categories.firstOrNull { poi.iconKey in it.poiIconKeys }
+
+    fun inCategory(poi: PackagePoi, key: String?): Boolean = key == null || categoryOf(poi)?.key == key
+
+    fun countIn(key: String): Int = pois.count { categoryOf(it)?.key == key }
+
+    /** 每像素米数：只有配准过的底图才有，没有就不显示距离（不编数据） */
+    fun metersBetween(x1: Double, y1: Double, x2: Double, y2: Double): Double? = georef?.let { hypot(x2 - x1, y2 - y1) * it.metersPerPixel }
+
+    /**
+     * 附近：按离「您在这里」的底图直线距离排序。路网（M2 I3）发布后改为步行路网距离（终端体验设计 §4.3）。
+     * 没设定「您在这里」时按底图中心。
+     */
+    fun nearby(categoryKey: String? = null): List<Nearby> {
+        val (hx, hy) = here ?: (basemap.width / 2.0 to basemap.height / 2.0)
+        return pois.filter { inCategory(it, categoryKey) }
+            .map { Nearby(it, hypot(it.x - hx, it.y - hy), metersBetween(hx, hy, it.x, it.y)) }
+            .sortedBy { it.pixels }
+    }
+
+    /** 地图上相对「您在这里」的方位（底图方向，不是真北：手绘图不一定朝北），8 向 */
+    fun mapDirection(poi: PackagePoi): Int? {
+        val (hx, hy) = here ?: return null
+        val dx = poi.x - hx
+        val dy = poi.y - hy
+        if (hypot(dx, dy) < 1) return null
+        // 0 = 上，顺时针每 45° 一档
+        val angle = (atan2(dx, -dy) * 180 / PI + 360) % 360
+        return (((angle + 22.5) / 45).toInt()) % 8
+    }
+
+    /**
+     * 本地搜索：名称（任一语种）、别名、打包时生成的全拼与首字母（searchKeys）。
+     * 例：「LSLY」→ 烈士陵园；「ga」→ GATE A。结果按：标题前缀 > 标题包含 > 检索键前缀 > 检索键包含。
+     */
+    fun search(query: String, lang: String, categoryKey: String? = null): List<SearchHit> {
+        val q = normalize(query)
+        if (q.isEmpty()) return emptyList()
+        return pois.filter { inCategory(it, categoryKey) }.mapNotNull { poi ->
+            val title = title(poi, lang)
+            val names = poi.texts.map { it.title } + poi.aliases
+            val normTitle = normalize(title.text)
+            val score = when {
+                normTitle.startsWith(q) -> 0
+                normTitle.contains(q) -> 1
+                names.any { normalize(it).contains(q) } -> 2
+                poi.searchKeys.any { it.startsWith(q) } -> 3
+                poi.searchKeys.any { it.contains(q) } -> 4
+                else -> return@mapNotNull null
+            }
+            SearchHit(poi, title, highlightRange(title.text, q, poi.searchKeys), score)
+        }.sortedWith(compareBy<SearchHit> { it.score }.thenBy { it.title.text.length })
+    }
+
+    companion object {
+        fun normalize(s: String): String = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+        /** 原标题里与查询对应的字符区间：直接包含时取那一段；中文按首字母命中时取对应的字 */
+        fun highlightRange(title: String, q: String, keys: List<String>): IntRange? {
+            val lower = title.lowercase(Locale.ROOT)
+            // 去掉空格后匹配，再映射回原串下标
+            val indexMap = lower.indices.filter { lower[it].isLetterOrDigit() }
+            val compact = indexMap.map { lower[it] }.joinToString("")
+            val at = compact.indexOf(q)
+            if (at >= 0) return indexMap[at]..indexMap[at + q.length - 1]
+            val cjk = title.filter { !it.isWhitespace() }
+            val initials = keys.firstOrNull { it.length == cjk.length && it.contains(q) } ?: return null
+            val start = initials.indexOf(q)
+            val chars = title.indices.filter { !title[it].isWhitespace() }
+            return chars[start]..chars[start + q.length - 1]
+        }
+    }
+}

@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.zhijing.core.activation.DeviceAuthApi
+import com.zhijing.core.content.PackageStore
+import com.zhijing.core.content.PackageTrust
 import com.zhijing.core.credentials.EncryptedCredentialStore
 import com.zhijing.core.credentials.KeystoreAesGcm
 import com.zhijing.core.device.DeviceIdentityRepository
@@ -24,6 +26,8 @@ import com.zhijing.hal.ScreenInfoProvider
 import com.zhijing.hal.UnsupportedPowerScheduler
 import com.zhijing.terminal.device.AndroidCommandExecutor
 import com.zhijing.terminal.device.RegistrationBuilder
+import com.zhijing.terminal.guide.ContentSync
+import com.zhijing.terminal.provisioning.UsbNetConfigReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,6 +74,10 @@ class AppGraph(context: Context) {
     val commandLedger = CommandLedger(File(app.filesDir, "zj_command_ledger.jsonl"))
     val registration = RegistrationBuilder(app, signer, screenInfo)
     val commandExecutor = AndroidCommandExecutor(app, displayAudio, powerScheduler, HttpClients.shared)
+
+    /** 内容包：信任构建时注入的签名公钥（-Pzhijing.packageKeys=，逗号分隔 base64），双槽存放在 files/content */
+    val packageStore = PackageStore(File(app.filesDir, "content"), PackageTrust.parse(BuildConfig.ZJ_PACKAGE_KEYS))
+    val contentSync = ContentSync(packageStore, scope) { runCatching { UsbNetConfigReader(app).removableRoots() }.getOrDefault(emptyList()) }
 
     fun terminalInfo(): TerminalInfo = TerminalInfo.from(DeviceHardware.current(), screenInfo.current(), BuildConfig.VERSION_NAME)
 }

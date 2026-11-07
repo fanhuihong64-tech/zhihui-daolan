@@ -1,0 +1,57 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Device.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageDevice",
+  "$defs": {
+    "PackageDevice": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": ["string", "null"]
+        },
+        "slotName": {
+          "type": ["string", "null"]
+        },
+        "hereSpaceId": {
+          "type": ["string", "null"]
+        },
+        "hereX": {
+          "type": ["number", "null"]
+        },
+        "hereY": {
+          "type": ["number", "null"]
+        },
+        "headingDeg": {
+          "type": ["number", "null"]
+        },
+        "diagonalInches": {
+          "type": ["number", "null"]
+        },
+        "bottomHeightMm": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "deviceId",
+        "slotName",
+        "hereSpaceId",
+        "hereX",
+        "hereY",
+        "headingDeg",
+        "diagonalInches",
+        "bottomHeightMm"
+      ],
+      "additionalProperties": false,
+      "title": "device.json（设备专属）"
+    }
+  }
+}

@@ -79,6 +79,8 @@ class TerminalController(private val context: Context, private val graph: AppGra
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        // 内容包：读当前槽 + 盯 U 盘（与激活状态无关，离线部署也能先装好内容）
+        graph.contentSync.start()
         graph.scope.launch(handler) {
             graph.networkMonitor.status.collect { status ->
                 val cameOnline = status.online && !network.value.online

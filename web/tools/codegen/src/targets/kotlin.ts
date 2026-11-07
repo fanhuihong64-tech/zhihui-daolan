@@ -3,6 +3,9 @@ import type { CodegenTarget } from './types.ts'
 
 export const KOTLIN_PROTOCOL_FILE =
   'android/core/src/main/kotlin/com/zhijing/core/generated/protocol/Protocol.kt'
+/** 内容包格式（package.*，docs/内容包格式.md） */
+export const KOTLIN_PACKAGE_FILE =
+  'android/core/src/main/kotlin/com/zhijing/core/generated/pkg/ContentPackage.kt'
 
 function ktType(type: TypeRef): string {
   switch (type.kind) {
@@ -44,12 +47,16 @@ function renderDecl(decl: Decl): string {
   return `${doc}@Serializable\ndata class ${decl.name}(\n${decl.fields.map(property).join('\n')}\n)`
 }
 
-export function renderKotlin(decls: Decl[]): string {
+export function renderKotlin(
+  decls: Decl[],
+  group = 'device',
+  pkg = 'com.zhijing.core.generated.protocol',
+): string {
   return [
-    '// 由 @zhijing/contract 的 device.* 生成（在 web/ 下运行 pnpm gen），勿手改。',
+    `// 由 @zhijing/contract 的 ${group}.* 生成（在 web/ 下运行 pnpm gen），勿手改。`,
     '@file:Suppress("unused")',
     '',
-    'package com.zhijing.core.generated.protocol',
+    `package ${pkg}`,
     '',
     'import kotlinx.serialization.SerialName',
     'import kotlinx.serialization.Serializable',
@@ -64,6 +71,16 @@ export const kotlinTarget: CodegenTarget = {
   name: 'kotlin',
   enabled: true,
   async generate(schemas) {
-    return [{ path: KOTLIN_PROTOCOL_FILE, content: renderKotlin(buildModel(schemas)) }]
+    return [
+      { path: KOTLIN_PROTOCOL_FILE, content: renderKotlin(buildModel(schemas)) },
+      {
+        path: KOTLIN_PACKAGE_FILE,
+        content: renderKotlin(
+          buildModel(schemas, 'package'),
+          'package',
+          'com.zhijing.core.generated.pkg',
+        ),
+      },
+    ]
   },
 }

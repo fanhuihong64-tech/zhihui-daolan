@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+/** 开发签名公钥（keyId ef2bfba6b870c56f） */
+val DEV_PACKAGE_KEY = "Nv263ZmDyXq+3XfBgUkbYoSnKZaj3T8JGvNJZxUPJ+A="
+
 android {
     namespace = "com.zhijing.terminal"
     compileSdk = 37
@@ -19,6 +22,9 @@ android {
         // 服务器地址：构建时默认（-Pzhijing.serverUrl=https://…），为空时终端提示经 U 盘或扫码配网写入（私有化部署常用）
         buildConfigField("String", "ZJ_SERVER_URL", "\"${providers.gradleProperty("zhijing.serverUrl").getOrElse("")}\"")
         // 维护密码（本地占位，后台下发维护码之前用）：-Pzhijing.maintenancePin=，为空时维护入口只显示说明
+        // 内容包签名公钥（逗号分隔 base64）：默认是开发密钥（web/tools/package-build keygen，私钥只在开发机 .env），
+        // 正式发布用 -Pzhijing.packageKeys= 换成平台发布密钥（docs/内容包格式.md §4）
+        buildConfigField("String", "ZJ_PACKAGE_KEYS", "\"${providers.gradleProperty("zhijing.packageKeys").getOrElse(DEV_PACKAGE_KEY)}\"")
         buildConfigField("String", "ZJ_MAINTENANCE_PIN", "\"${providers.gradleProperty("zhijing.maintenancePin").getOrElse("")}\"")
     }
 
@@ -64,6 +70,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.zxing.core)
+    implementation(libs.maplibre.android)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

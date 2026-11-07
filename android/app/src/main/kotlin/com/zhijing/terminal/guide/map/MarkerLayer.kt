@@ -1,0 +1,284 @@
+package com.zhijing.terminal.guide.map
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.zhijing.core.content.DisplayLevel
+import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.MarkerInput
+import com.zhijing.core.content.MarkerPlanner
+import com.zhijing.core.generated.pkg.PackageDisplayLevel
+import com.zhijing.terminal.R
+import com.zhijing.terminal.guide.MapCamera
+import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.theme.TerminalType
+import com.zhijing.terminal.ui.theme.ZjMono
+import kotlin.math.roundToInt
+
+/** 地图叠加层的固定色（标记在任何主题下都不变色，终端体验设计 §5.2 / §10.2） */
+object MapInk {
+    val plate = Color(0xFF1F2A37) // 黛蓝 dai.875
+    val selected = Color(0xFF2B5F92) // 石青 azurite.600
+    val here = Color(0xFFB4412A) // 朱砂 cinnabar.600
+    val hereHalo = Color(0x33B4412A)
+    val stroke = Color.White
+    val icon = Color(0xFFE3E8EE)
+}
+
+/** 图标 key → VectorDrawable（docs/assets/terminal-icons 生成的 21 枚） */
+fun poiIcon(key: String): Int = when (key) {
+    "ic_poi_scenic" -> R.drawable.ic_poi_scenic
+    "ic_poi_exhibition" -> R.drawable.ic_poi_exhibition
+    "ic_poi_memorial" -> R.drawable.ic_poi_memorial
+    "ic_poi_visitor_center" -> R.drawable.ic_poi_visitor_center
+    "ic_poi_ticket" -> R.drawable.ic_poi_ticket
+    "ic_poi_toilet" -> R.drawable.ic_poi_toilet
+    "ic_poi_toilet_accessible" -> R.drawable.ic_poi_toilet_accessible
+    "ic_poi_nursery" -> R.drawable.ic_poi_nursery
+    "ic_poi_parking" -> R.drawable.ic_poi_parking
+    "ic_poi_bus" -> R.drawable.ic_poi_bus
+    "ic_poi_entrance" -> R.drawable.ic_poi_entrance
+    "ic_poi_food" -> R.drawable.ic_poi_food
+    "ic_poi_shop" -> R.drawable.ic_poi_shop
+    "ic_poi_medical" -> R.drawable.ic_poi_medical
+    "ic_poi_rest" -> R.drawable.ic_poi_rest
+    "ic_poi_viewpoint" -> R.drawable.ic_poi_viewpoint
+    "ic_poi_photo" -> R.drawable.ic_poi_photo
+    "ic_poi_charging" -> R.drawable.ic_poi_charging
+    "ic_poi_water" -> R.drawable.ic_poi_water
+    "ic_poi_info" -> R.drawable.ic_poi_info
+    "ic_poi_accessible" -> R.drawable.ic_poi_accessible
+    else -> R.drawable.ic_poi_scenic
+}
+
+/** 名称牌宽度估算（设计单位）：中日韩字 1 em、其余 0.6 em，字号 30，左右内边距 20 */
+fun labelWidth(text: String, fontScale: Float): Float =
+    (text.sumOf { (if (it.code > 0x2E80) 1.0 else 0.6) * 30 } * fontScale + 40).toFloat()
+
+/** 标记底板：圆角方底 + 白描边 + 白色下尖角（尖端指向确切位置） */
+@Composable
+fun MarkerPlate(iconKey: String, size: Dp, color: Color, modifier: Modifier = Modifier, count: Int = 1) {
+    val stroke = if (size > 60.dp) 4.dp else 3.dp
+    Box(modifier.size(size, size + MarkerPlanner.TIP.dp), contentAlignment = Alignment.TopCenter) {
+        Canvas(Modifier.matchParentSize()) {
+            val w = this.size.width
+            val plateH = w
+            val tip = MarkerPlanner.TIP.dp.toPx()
+            val path = Path().apply {
+                moveTo(w / 2 - tip, plateH - 2)
+                lineTo(w / 2, plateH + tip)
+                lineTo(w / 2 + tip, plateH - 2)
+                close()
+            }
+            drawPath(path, MapInk.stroke)
+        }
+        if (count > 1) {
+            Box(
+                Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(MapInk.stroke)
+                    .padding(stroke)
+                    .clip(CircleShape)
+                    .background(color),
+                contentAlignment = Alignment.Center,
+            ) { Txt(count.toString(), TerminalType.item.copy(fontFamily = ZjMono), MapInk.icon) }
+        } else {
+            val outer = RoundedCornerShape(if (size > 60.dp) 18.dp else 14.dp)
+            Box(
+                Modifier
+                    .size(size)
+                    .clip(outer)
+                    .background(MapInk.stroke)
+                    .padding(stroke)
+                    .clip(RoundedCornerShape(if (size > 60.dp) 14.dp else 11.dp))
+                    .background(color),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(poiIcon(iconKey)),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(MapInk.icon),
+                    modifier = Modifier.size(size * 0.54f),
+                )
+            }
+        }
+    }
+}
+
+/** 名称牌：黛蓝底（选中时石青）+ 白描边，30 字 */
+@Composable
+fun NamePlate(text: String, color: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MapInk.stroke)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(color)
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+    ) { Txt(text, TerminalType.body.copy(lineHeight = TerminalType.body.fontSize * 1.3f), MapInk.stroke, maxLines = 1) }
+}
+
+/** 「您在这里」：朱砂实心圆 40 + 白描边 6 + 浅朱砂外圈 88 + 下方朱砂名称牌（每屏唯一，永远在最上层） */
+@Composable
+fun YouAreHere(label: String, modifier: Modifier = Modifier) {
+    Column(modifier.semantics { contentDescription = label }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.matchParentSize()) {
+                drawCircle(MapInk.hereHalo)
+                drawCircle(MapInk.stroke, radius = 20.dp.toPx() + 6.dp.toPx())
+                drawCircle(MapInk.here, radius = 20.dp.toPx())
+            }
+        }
+        Box(
+            Modifier
+                .offset(y = (-6).dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MapInk.stroke)
+                .padding(2.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MapInk.here)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+        ) { Txt(label, TerminalType.label, MapInk.stroke, maxLines = 1) }
+    }
+}
+
+private fun PackageDisplayLevel.toLevel() = when (this) {
+    PackageDisplayLevel.FAR -> DisplayLevel.FAR
+    PackageDisplayLevel.MID -> DisplayLevel.MID
+    PackageDisplayLevel.NEAR -> DisplayLevel.NEAR
+}
+
+/** 在 (x, y) 像素处放一个内容，内容的 (anchorX, anchorY)（0–1）对准该点 */
+@Composable
+private fun Anchored(x: Float, y: Float, anchorX: Float, anchorY: Float, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = Modifier.wrapContentSize(unbounded = true)) { measurables, _ ->
+        val p = measurables.first().measure(Constraints())
+        layout(0, 0) { p.place((x - p.width * anchorX).roundToInt(), (y - p.height * anchorY).roundToInt()) }
+    }
+}
+
+/**
+ * 点位与「您在这里」叠加层：按相机投影到屏幕，经 [MarkerPlanner] 分级显示、碰撞避让、同类聚合后再画。
+ * 点按标记选中；点按聚合标记放大一级。
+ */
+@Composable
+fun MarkerLayer(
+    content: GuideContent,
+    camera: MapCamera,
+    lang: String,
+    hereLabel: String,
+    categoryKey: String?,
+    selectedId: String?,
+    onSelect: (String) -> Unit,
+    showPois: Boolean = true,
+) {
+    val density = LocalDensity.current
+    val d = density.density
+    val fontScale = density.fontScale
+    val tier = MarkerPlanner.tier(camera.scale, camera.minScale, camera.maxScale)
+    val here = content.here
+    val obstacles = remember(here, camera.cx, camera.cy, camera.scale) {
+        if (here == null) emptyList() else {
+            val hx = (camera.screenX(here.first) / d).toFloat()
+            val hy = (camera.screenY(here.second) / d).toFloat()
+            listOf(floatArrayOf(hx - 44, hy - 44, hx + 44, hy + 80))
+        }
+    }
+    val placed = if (!showPois) emptyList() else MarkerPlanner.plan(
+        content.pois.filter { content.inCategory(it, categoryKey) || it.id == selectedId }.map {
+            val title = content.title(it, lang).text
+            MarkerInput(
+                id = it.id,
+                x = (camera.screenX(it.x) / d).toFloat(),
+                y = (camera.screenY(it.y) / d).toFloat(),
+                priority = when {
+                    it.id == selectedId -> 100
+                    categoryKey != null -> 10
+                    else -> 0
+                },
+                group = content.categoryOf(it)?.key,
+                level = it.displayLevel.toLevel(),
+                labelPrinted = it.labelPrinted,
+                selected = it.id == selectedId,
+                labelWidth = labelWidth(title, fontScale),
+            )
+        },
+        tier,
+        (camera.viewWidth / d).toFloat(),
+        (camera.viewHeight / d).toFloat(),
+        obstacles,
+    )
+    Box(Modifier.fillMaxSize()) {
+        for (m in placed.sortedBy { it.selected }) {
+            val poi = content.pois.first { it.id == m.id }
+            val size = if (m.selected) MarkerPlanner.MARKER_SELECTED else MarkerPlanner.MARKER
+            val px = m.x * d
+            val py = m.y * d
+            val title = content.title(poi, lang).text
+            Anchored(px, py, 0f, 1f) {
+                Row(
+                    Modifier.offset(x = -(size / 2).dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    MarkerPlate(
+                        iconKey = poi.iconKey,
+                        size = size.dp,
+                        color = if (m.selected) MapInk.selected else MapInk.plate,
+                        count = m.count,
+                        modifier = Modifier
+                            .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) {
+                                if (m.count > 1) camera.moveTo(poi.x, poi.y, camera.scale * 2) else onSelect(m.id)
+                            }
+                            .semantics { contentDescription = title },
+                    )
+                    if (m.showLabel) {
+                        NamePlate(
+                            title,
+                            if (m.selected) MapInk.selected else MapInk.plate,
+                            Modifier
+                                .padding(start = MarkerPlanner.LABEL_GAP.dp)
+                                .offset(y = ((size - MarkerPlanner.LABEL_HEIGHT) / 2).dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (here != null) {
+            Anchored((camera.screenX(here.first)).toFloat(), (camera.screenY(here.second)).toFloat(), 0.5f, 44f / 132f) {
+                YouAreHere(hereLabel, Modifier.requiredSize(width = 320.dp, height = 132.dp))
+            }
+        }
+    }
+}
