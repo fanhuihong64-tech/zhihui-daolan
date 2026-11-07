@@ -1,0 +1,23 @@
+/* 入口样式：顺序固定（见 ADR-004 与 web/README.md） */
+@import "tailwindcss";
+@import "@zhijing/tokens/tokens.css";
+@import "@zhijing/tokens/tailwind.css";
+@import "@zhijing/fonts/fonts.css";
+@import "@zhijing/ui/styles.css";
+
+/* 组件库的类名写在 packages/ui/src 里，Tailwind 默认不扫 node_modules 的软链 */
+@source "../../../packages/ui/src";
+
+@layer base {
+  html,
+  body {
+    background-color: var(--zj-surface-page);
+    color: var(--zj-text-primary);
+  }
+  body {
+    min-height: 100dvh;
+  }
+  ::selection {
+    background-color: var(--zj-accent-subtle);
+  }
+}

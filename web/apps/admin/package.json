@@ -1,0 +1,42 @@
+{
+  "name": "@zhijing/admin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "知径后台网站（Vite 8 + React 19 + TanStack Router）。M0 D5–D6：最小壳 + /_design 组件预览页",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/check-prod-bundle.ts",
+    "build:design": "vite build --mode design --outDir dist-design",
+    "preview:design": "vite preview --mode design --outDir dist-design --port 4173 --strictPort",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:update": "playwright test --update-snapshots=all"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "catalog:",
+    "@zhijing/fonts": "workspace:*",
+    "@zhijing/motion": "workspace:*",
+    "@zhijing/tokens": "workspace:*",
+    "@zhijing/ui": "workspace:*",
+    "lucide-react": "catalog:",
+    "motion": "catalog:",
+    "radix-ui": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@tailwindcss/vite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
