@@ -5,11 +5,11 @@ PostgreSQL 18（PostGIS + pgvector）上的 Drizzle schema、可回退迁移、R
 
 ## 三个数据库账号
 
-| 环境变量 | 角色 | 用途 |
-|---|---|---|
-| `DATABASE_ADMIN_URL` | 管理账号（开发/CI 为超级用户） | 建角色、迁移、种子数据、回滚检查 |
-| `DATABASE_URL` | `zhijing_app` | API 进程。非超级用户、`NOBYPASSRLS`，**RLS 只对它生效才有意义** |
-| `DATABASE_RELAY_URL` | `zhijing_relay` | Outbox 投递器与 pg-boss。可跨租户读 outbox，拥有 `pgboss` schema，看不到业务表 |
+| 环境变量             | 角色                           | 用途                                                                           |
+| -------------------- | ------------------------------ | ------------------------------------------------------------------------------ |
+| `DATABASE_ADMIN_URL` | 管理账号（开发/CI 为超级用户） | 建角色、迁移、种子数据、回滚检查                                               |
+| `DATABASE_URL`       | `zhijing_app`                  | API 进程。非超级用户、`NOBYPASSRLS`，**RLS 只对它生效才有意义**                |
+| `DATABASE_RELAY_URL` | `zhijing_relay`                | Outbox 投递器与 pg-boss。可跨租户读 outbox，拥有 `pgboss` schema，看不到业务表 |
 
 角色名写死在迁移 SQL 里；密码取自连接串，`setup` / `up` 会自动创建或同步角色（幂等）。默认值见 `src/env.ts`，与 `infra/compose/dev.yml` 一致。
 

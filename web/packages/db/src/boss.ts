@@ -1,0 +1,68 @@
+import type pg from 'pg'
+import { PgBoss } from 'pg-boss'
+import type { EventSink, OutboxEvent } from './outbox.ts'
+
+/** pg-boss 所在 schema（迁移 0000 建好，归 zhijing_relay 所有）。 */
+export const BOSS_SCHEMA = 'pgboss'
+
+/** 全部队列在这里登记，启动时幂等创建。 */
+export const QUEUES = {
+  /** 领域事件：Outbox 投递器写入，各模块订阅处理（至少一次，消费端按事件 ID 去重） */
+  domainEvents: 'domain-events',
+  /** 领域事件重试耗尽后进入死信队列，人工排查后可 redrive */
+  domainEventsDead: 'domain-events-dead',
+  /** 定时维护：清理已投递的 outbox 与过期幂等键 */
+  maintenance: 'maintenance',
+} as const
+
+export interface CreateBossOptions {
+  /** zhijing_relay 的连接串 */
+  url: string
+  applicationName?: string
+  /** 是否运行 pg-boss 自身的维护、定时任务（只做投递 / 只入队的进程可关） */
+  supervise?: boolean
+  schedule?: boolean
+  max?: number
+}
+
+export function createBoss(options: CreateBossOptions): PgBoss {
+  return new PgBoss({
+    connectionString: options.url,
+    schema: BOSS_SCHEMA,
+    application_name: options.applicationName ?? 'zhijing-boss',
+    max: options.max ?? 5,
+    // schema 已由迁移建好；表结构由 pg-boss 自己建与升级
+    createSchema: false,
+    migrate: true,
+    supervise: options.supervise ?? true,
+    schedule: options.schedule ?? true,
+  })
+}
+
+/** 幂等创建全部队列（领域事件带指数退避重试与死信）。 */
+export async function ensureQueues(boss: PgBoss): Promise<void> {
+  await boss.createQueue(QUEUES.domainEventsDead, { retentionSeconds: 14 * 24 * 3600 })
+  await boss.createQueue(QUEUES.domainEvents, {
+    retryLimit: 8,
+    retryDelay: 2,
+    retryBackoff: true,
+    retryDelayMax: 3600,
+    deadLetter: QUEUES.domainEventsDead,
+  })
+  await boss.createQueue(QUEUES.maintenance, { retryLimit: 1 })
+}
+
+/**
+ * 投递目标：把事件写进 pg-boss 的 domain-events 队列。
+ * 用投递器事务的连接写入，"入队"与"标记 outbox 已投递"在同一个事务里，不会丢也不会多。
+ */
+export function pgBossSink(boss: PgBoss): EventSink {
+  return {
+    name: 'pg-boss',
+    async deliver(event: OutboxEvent, client: pg.ClientBase) {
+      await boss.send(QUEUES.domainEvents, event as unknown as object, {
+        db: { executeSql: (text, values) => client.query(text, values as unknown[]) },
+      })
+    },
+  }
+}
