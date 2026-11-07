@@ -1,4 +1,5 @@
 export * from './base64url.js'
+export * from './basemap.js'
 export * from './geo.js'
 export * from './id.js'
 export * from './idempotency.js'

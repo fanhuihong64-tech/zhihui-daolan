@@ -120,6 +120,15 @@ describe.each([
     expect(await storage.head('t/2/b.bin')).toBeNull()
     await storage.delete('t/2/b.bin')
   })
+
+  it('按字节范围读：中间一段、越过末尾截短、不存在返回 null', async () => {
+    await storage.put('t/3/c.bin', new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]), {
+      contentType: 'application/octet-stream',
+    })
+    expect(await storage.getRange('t/3/c.bin', 2, 3)).toEqual(new Uint8Array([2, 3, 4]))
+    expect(await storage.getRange('t/3/c.bin', 6, 10)).toEqual(new Uint8Array([6, 7]))
+    expect(await storage.getRange('t/3/missing.bin', 0, 4)).toBeNull()
+  })
 })
 
 describe('createObjectStorage', () => {
