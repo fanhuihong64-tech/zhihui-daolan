@@ -1,0 +1,62 @@
+/*
+ * 知径字体（@zhijing/fonts）
+ * - Geist / Geist Mono：西文与数字，SIL OFL 1.1，原样分发（licenses/OFL-Geist.txt）
+ * - ZJ Noto Sans SC：思源黑体（Noto Sans SC，SIL OFL 1.1）的常用汉字子集，400 / 500 两个字重
+ *   （licenses/OFL-NotoSansSC.txt；字符集见 files/charset.txt，生成方法见 README）
+ * 字体栈在 @zhijing/tokens 的 --zj-font-sans / --zj-font-mono 里：Geist 在前，西文与数字走 Geist，
+ * 中文落到子集，子集外的字再回退到系统字体。
+ */
+
+@font-face {
+  font-family: "Geist";
+  src: url("./files/geist-variable.woff2") format("woff2");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./files/geist-mono-variable.woff2") format("woff2");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "ZJ Noto Sans SC";
+  src: url("./files/zj-noto-sans-sc-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+00A0-024F, U+02C7-02DD, U+2000-206F, U+2100-21FF, U+2460-24FF, U+3000-303F, U+3200-32FF,
+    U+4E00-9FFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "ZJ Noto Sans SC";
+  src: url("./files/zj-noto-sans-sc-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+00A0-024F, U+02C7-02DD, U+2000-206F, U+2100-21FF, U+2460-24FF, U+3000-303F, U+3200-32FF,
+    U+4E00-9FFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+/* 数字一律等宽对齐；不让浏览器伪造粗体（只有 400 / 500） */
+html {
+  font-family: var(--zj-font-sans, Geist, "ZJ Noto Sans SC", sans-serif);
+  font-variant-numeric: tabular-nums;
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--zj-font-mono, "Geist Mono", ui-monospace, monospace);
+}
