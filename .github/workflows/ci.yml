@@ -263,6 +263,17 @@ jobs:
       - name: 构建
         run: CGO_ENABLED=0 go build -trimpath -o /tmp/zhijing-gateway ./cmd/gateway
 
+      # 压测冒烟（小规模）：200 条长连接 + 200 条指令全部送达；完整压测方法与基线见 docs/性能基线.md
+      - name: 压测冒烟
+        run: |
+          go build -o /tmp/zj-loadtest ./cmd/loadtest
+          seed="$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+          pub="$(/tmp/zj-loadtest -print-pub -seed "$seed")"
+          GATEWAY_ADDR=:8180 GATEWAY_REDIS_URL=redis://localhost:6379/3 GATEWAY_TOKEN_PUBLIC_KEYS="$pub" LOG_LEVEL=warn /tmp/zhijing-gateway &
+          for i in $(seq 1 30); do curl -sf localhost:8180/healthz >/dev/null && break; sleep 0.5; done
+          /tmp/zj-loadtest -url ws://127.0.0.1:8180/v1/device/connect -redis redis://localhost:6379/3 -seed "$seed" \
+            -n 200 -rate 200 -heartbeat 5s -hold 10s -commands 200 -gateway-pid "$(pgrep -x zhijing-gateway)"
+
   deploy:
     name: deploy（compose 校验 · 脚本检查 · 镜像构建）
     runs-on: ubuntu-latest

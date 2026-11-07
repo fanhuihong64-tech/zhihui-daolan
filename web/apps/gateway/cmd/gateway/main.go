@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -45,6 +46,36 @@ func envInt(key string, fallback int) int {
 	return fallback
 }
 
+// defaultNodeID 生成节点 ID：主机名 + 随机后缀。主机名取不到或是占位值（容器里常见的 "(none)"、
+// "localhost"）时依次退回 HOSTNAME 环境变量、固定前缀 "gw"，避免后台显示「节点 (none)-xxxx」。
+func defaultNodeID(host, envHost, suffix string) string {
+	clean := func(v string) string {
+		v = strings.TrimSpace(v)
+		switch strings.ToLower(v) {
+		case "", "(none)", "none", "localhost", "localhost.localdomain":
+			return ""
+		}
+		var b strings.Builder
+		for _, r := range v {
+			if r == '.' {
+				break // 只取短主机名
+			}
+			if r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	name := clean(host)
+	if name == "" {
+		name = clean(envHost)
+	}
+	if name == "" {
+		name = "gw"
+	}
+	return name + "-" + suffix
+}
+
 func main() {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(env("LOG_LEVEL", "info"))); err != nil {
@@ -53,8 +84,11 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})).
 		With("service", "zhijing-gateway", "version", version)
 
-	host, _ := os.Hostname()
-	node := env("GATEWAY_NODE_ID", host+"-"+hub.NewID()[24:])
+	node := env("GATEWAY_NODE_ID", "")
+	if node == "" {
+		host, _ := os.Hostname()
+		node = defaultNodeID(host, os.Getenv("HOSTNAME"), hub.NewID()[24:])
+	}
 	opts, err := redis.ParseURL(env("GATEWAY_REDIS_URL", "redis://localhost:6379"))
 	if err != nil {
 		log.Error("GATEWAY_REDIS_URL 无效", "err", err)
