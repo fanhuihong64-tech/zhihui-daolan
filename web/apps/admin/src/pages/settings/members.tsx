@@ -259,18 +259,26 @@ function Members() {
         </span>
       ),
     },
-    { key: 'role', header: '角色', mobile: 'meta', cell: (m) => m.role.name },
-    { key: 'scope', header: '数据范围', mobile: 'meta', cell: (m) => scopeLabel(m.dataScope) },
+    // 列宽按内容最长的常见值配比：820 宽（平板）下角色名与登录时间不被截断
+    { key: 'role', header: '角色', grow: 1.3, mobile: 'meta', cell: (m) => m.role.name },
+    {
+      key: 'scope',
+      header: '数据范围',
+      grow: 1.2,
+      mobile: 'meta',
+      cell: (m) => scopeLabel(m.dataScope),
+    },
     {
       key: 'mfa',
       header: '双因素',
+      grow: 0.9,
       mobile: 'hidden',
       cell: (m) => (m.twoFactorEnabled ? '已开启' : '未开启'),
     },
     {
       key: 'last',
       header: '最近登录',
-      grow: 1.5,
+      grow: 2,
       mono: true,
       mobile: 'hidden',
       cell: (m) => formatTime(m.lastLoginAt),
@@ -278,6 +286,7 @@ function Members() {
     {
       key: 'status',
       header: '状态',
+      grow: 0.9,
       mobile: 'trailing',
       cell: (m) => (
         <Badge
@@ -292,6 +301,7 @@ function Members() {
           {
             key: 'actions',
             header: '操作',
+            grow: 0.7,
             align: 'end' as const,
             mobile: 'hidden' as const,
             cell: (m: Member) =>
