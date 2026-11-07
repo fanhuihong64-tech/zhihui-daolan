@@ -107,7 +107,9 @@ export class SimContentStore {
 
   /** 分段下载（每段一个 Range 请求，失败从已下载处续传，最多重试 3 次）。onProgress 节流到 5% 或 2 秒 */
   async download(offer: Offer, onProgress: (bytes: number) => void, maxBps: number | null) {
-    const chunk = Math.max(64 * 1024, Math.ceil(offer.size / 20))
+    // 每段约 5%；限速时每段不超过 1/4 秒的量，进度更平滑
+    let chunk = Math.max(64 * 1024, Math.ceil(offer.size / 20))
+    if (maxBps) chunk = Math.max(1024, Math.min(chunk, Math.floor(maxBps / 4)))
     const parts: Buffer[] = []
     let have = 0
     let failures = 0
@@ -136,9 +138,8 @@ export class SimContentStore {
         continue
       }
       if (maxBps) {
-        const wait =
-          ((end + 1 - (have - (parts.at(-1)?.length ?? 0))) / maxBps) * 1000 -
-          (Date.now() - started)
+        const got = parts.at(-1)?.length ?? 0
+        const wait = (got / maxBps) * 1000 - (Date.now() - started)
         if (wait > 0) await new Promise((r) => setTimeout(r, wait))
       }
       const pct = Math.floor((have * 100) / Math.max(1, offer.size))

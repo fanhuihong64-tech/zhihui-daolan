@@ -12,6 +12,7 @@
  *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕）；
  *            updateContent 真实下载（Range 分段续传）、验签、校验哈希、差分拼装、切换（见 content.ts）
  *   --name：新建设备位用的名称（默认「协议测试 SIM-xxxx」）
+ *   --throttle：下载限速（字节/秒），模拟慢网络（覆盖下发里的限速）
  * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
  * 退出码 0 = 闭环通过。
  */
@@ -26,6 +27,7 @@ const { values: args } = parseArgs({
     code: { type: 'string' },
     serve: { type: 'boolean', default: false },
     name: { type: 'string' },
+    throttle: { type: 'string' },
   },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
@@ -301,7 +303,7 @@ async function updateContent(commandId: string, params: UpdateParams) {
     const zip = await content.download(
       offer,
       (bytes) => progress('downloading', via, bytes, offer.size),
-      params.maxBytesPerSecond,
+      args.throttle ? Number(args.throttle) : params.maxBytesPerSecond,
     )
     progress('verifying', via, offer.size, offer.size)
     const commit = content.stage(zip, !!delta, params.contentHash)

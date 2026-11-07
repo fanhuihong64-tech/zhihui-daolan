@@ -63,6 +63,14 @@ const CASES: Case[] = [
   { q: '重新启动大厅一体机', action: 'device.reboot', slots: { device: 'd-hall' }, sure: true },
   { q: '删除游客中心', action: 'poi.delete', slots: { poi: 'poi-visitor' }, sure: true },
   { q: '发布示例景区', action: 'release.publish', slots: { project: 'p-demo' }, sure: true },
+  { q: '把最新内容发布到所有设备', action: 'release.publish', sure: true },
+  {
+    q: '回滚韶山到上一版',
+    action: 'release.rollback',
+    slots: { project: 'p-shaoshan' },
+    sure: true,
+  },
+  { q: '示例景区退回上一版', action: 'release.rollback', slots: { project: 'p-demo' }, sure: true },
   { q: '切换到示例景区', action: 'project.switch', slots: { project: 'p-demo' }, sure: true },
   // ── 同义词与简称 ──
   { q: '设备', action: 'device.list', sure: true },

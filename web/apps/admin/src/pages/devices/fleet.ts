@@ -235,6 +235,7 @@ export const COMMAND_LABEL: Record<DeviceCommandKind, string> = {
   setBrightness: '调亮度',
   setPowerSchedule: '定时开关机',
   refreshContent: '刷新内容',
+  updateContent: '更新内容',
   screenOff: '关屏',
   screenOn: '开屏',
 }

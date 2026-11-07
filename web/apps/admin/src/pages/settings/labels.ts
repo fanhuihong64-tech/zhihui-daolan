@@ -41,6 +41,13 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'poi.deleted': '删除点位',
   'poi.restored': '恢复点位',
   'route.network_saved': '保存路网',
+  'release.version.created': '发布版本',
+  'release.rollout.created': '下发版本',
+  'release.rollout.rollback': '回滚版本',
+  'release.rollout.paused': '暂停下发',
+  'release.rollout.resumed': '继续下发',
+  'release.rollout.cancelled': '取消下发',
+  'release.rollout.retried': '重试下发',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {
