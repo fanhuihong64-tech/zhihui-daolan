@@ -69,9 +69,7 @@ describe.skipIf(!dbAvailable)(
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
       expect(await migrator.down()).toEqual(['0007_route_network'])
-      expect(
-        (await admin.query(`select to_regclass('route_networks') as t`)).rows[0].t,
-      ).toBeNull()
+      expect((await admin.query(`select to_regclass('route_networks') as t`)).rows[0].t).toBeNull()
       expect(await migrator.up()).toEqual(['0007_route_network'])
       expect((await admin.query(`select to_regclass('route_networks') as t`)).rows[0].t).toBe(
         'route_networks',

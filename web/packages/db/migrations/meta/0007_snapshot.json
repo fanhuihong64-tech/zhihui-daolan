@@ -1,5 +1,5 @@
 {
-  "id": "9381211f-85ff-42af-a33a-4324969465be",
+  "id": "3b67ef28-beb3-436c-b1c8-b5aab75353db",
   "prevId": "8d20e1b6-b12f-4922-be1f-62f456620f46",
   "version": "7",
   "dialect": "postgresql",
@@ -3020,6 +3020,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
+        },
+        "label_visible": {
+          "name": "label_visible",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         }
       },
       "indexes": {

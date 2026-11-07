@@ -172,6 +172,7 @@ const poiWritable = {
   aliases: poiAliases.optional(),
   displayLevel: poiDisplayLevelSchema.optional(),
   status: poiStatusSchema.optional(),
+  labelVisible: z.boolean().optional(),
   intro: i18nTextSchema.nullable().optional(),
 }
 

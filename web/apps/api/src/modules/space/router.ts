@@ -5,8 +5,8 @@ import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
 import type { PoiEditor } from './poi-editor.pg.js'
-import type { RouteNetworkEditor } from './route-network.pg.js'
 import type { SpaceRepository } from './repository.js'
+import type { RouteNetworkEditor } from './route-network.pg.js'
 
 function actorOf(context: RequestContext): SpaceActor {
   const principal = context.principal as Principal

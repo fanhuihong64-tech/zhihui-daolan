@@ -158,6 +158,10 @@
           "enum": ["active", "hidden"],
           "description": "active 正常；hidden 终端不显示（后台仍可编辑）"
         },
+        "labelVisible": {
+          "type": "boolean",
+          "description": "地图上显示名称标签；底图已印着这个地名时设为 false，避免重复"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -197,6 +201,7 @@
         "aliases",
         "displayLevel",
         "status",
+        "labelVisible",
         "createdAt",
         "updatedAt",
         "version"

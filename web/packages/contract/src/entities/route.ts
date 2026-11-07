@@ -166,11 +166,9 @@ export const routePlanSchema = z
     z.object({
       reachable: z.literal(false),
       accessible: z.boolean(),
-      reason: z
-        .enum(['start_not_on_network', 'stop_not_on_network', 'no_path'])
-        .meta({
-          description: '起点没挂上路网 / 某个目的地没挂上 / 路不通（含无障碍下没有不走台阶的路）',
-        }),
+      reason: z.enum(['start_not_on_network', 'stop_not_on_network', 'no_path']).meta({
+        description: '起点没挂上路网 / 某个目的地没挂上 / 路不通（含无障碍下没有不走台阶的路）',
+      }),
       stop: z.int().nonnegative().nullable(),
     }),
   ])

@@ -309,6 +309,8 @@ export const pois = pgTable(
     iconKey: text('icon_key'),
     displayLevel: text('display_level').notNull().default('far'),
     status: text('status').notNull().default('active'),
+    // M2 I3（0007）：底图上已印着名字时设为 false，地图上不再叠文字标签（图标照常显示）
+    labelVisible: boolean('label_visible').notNull().default(true),
   },
   (t) => [
     uniqueIndex('pois_project_import_key')

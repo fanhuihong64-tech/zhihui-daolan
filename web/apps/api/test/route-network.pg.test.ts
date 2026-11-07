@@ -38,7 +38,9 @@ describe.skipIf(!hasTestDatabase())('路网（PostgreSQL + SDK）', () => {
   let db: ReturnType<typeof createDatabase>
   const ids: Record<string, string> = {}
   const n = Object.fromEntries(['S', 'A', 'B', 'C', 'D', 'P1', 'P2'].map((k) => [k, uuidv7()]))
-  const e = Object.fromEntries(['SA', 'AB', 'BP1', 'AC', 'BD', 'CD', 'DP2'].map((k) => [k, uuidv7()]))
+  const e = Object.fromEntries(
+    ['SA', 'AB', 'BP1', 'AC', 'BD', 'CD', 'DP2'].map((k) => [k, uuidv7()]),
+  )
 
   beforeAll(async () => {
     database = await createTestDatabase()
@@ -48,7 +50,11 @@ describe.skipIf(!hasTestDatabase())('路网（PostgreSQL + SDK）', () => {
       [TENANT, 'e1'],
       [OTHER, 'e2'],
     ])
-      await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [id, slug, slug])
+      await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+        id,
+        slug,
+        slug,
+      ])
     ids.project = (
       await admin.query<{ id: string }>(
         `insert into projects (tenant_id, name, code, status, kind) values ($1, '样例园区', 'SAMPLE', 'active', 'park') returning id`,
@@ -92,13 +98,34 @@ describe.skipIf(!hasTestDatabase())('路网（PostgreSQL + SDK）', () => {
       expectedVersion: space.version,
       controlPoints: [
         { pixel: { x: 0, y: 0 }, geo: { lng: 112.5, lat: 27.9 } },
-        { pixel: { x: 1000, y: 0 }, geo: { lng: 112.5 + 1000 / (111_320 * Math.cos((27.9 * Math.PI) / 180)), lat: 27.9 } },
+        {
+          pixel: { x: 1000, y: 0 },
+          geo: { lng: 112.5 + 1000 / (111_320 * Math.cos((27.9 * Math.PI) / 180)), lat: 27.9 },
+        },
       ],
     })
     ids.space = geo.id
-    ids.p1 = (await client.poi.create({ spaceId: space.id, name: { zh: '一号馆' }, pixel: { x: 300, y: 0 } })).id
-    ids.p2 = (await client.poi.create({ spaceId: space.id, name: { zh: '二号馆' }, pixel: { x: 300, y: 100 } })).id
-    ids.p3 = (await client.poi.create({ spaceId: space.id, name: { zh: '三号馆' }, pixel: { x: 900, y: 900 } })).id
+    ids.p1 = (
+      await client.poi.create({
+        spaceId: space.id,
+        name: { zh: '一号馆' },
+        pixel: { x: 300, y: 0 },
+      })
+    ).id
+    ids.p2 = (
+      await client.poi.create({
+        spaceId: space.id,
+        name: { zh: '二号馆' },
+        pixel: { x: 300, y: 100 },
+      })
+    ).id
+    ids.p3 = (
+      await client.poi.create({
+        spaceId: space.id,
+        name: { zh: '三号馆' },
+        pixel: { x: 900, y: 900 },
+      })
+    ).id
     ids.slot = (
       await admin.query<{ id: string }>(
         `insert into device_slots (tenant_id, project_id, space_id, name, x, y, status) values ($1, $2, $3, '入口机', 0, 0, 'active') returning id`,

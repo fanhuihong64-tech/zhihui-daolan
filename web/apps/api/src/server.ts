@@ -20,8 +20,8 @@ import { PgNotificationRepository } from './modules/notification/repository.pg.j
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
-import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
+import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()

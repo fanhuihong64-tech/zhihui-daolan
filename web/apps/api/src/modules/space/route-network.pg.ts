@@ -82,7 +82,10 @@ export class RouteNetworkEditor {
   }
 
   async #load(tx: Transaction, spaceId: string) {
-    const [network] = await tx.select().from(routeNetworks).where(eq(routeNetworks.spaceId, spaceId))
+    const [network] = await tx
+      .select()
+      .from(routeNetworks)
+      .where(eq(routeNetworks.spaceId, spaceId))
     if (!network) return { network: null, nodes: [] as RouteNodeRow[], edges: [] as RouteEdgeRow[] }
     const nodes = await tx.select().from(routeNodes).where(eq(routeNodes.networkId, network.id))
     const edges = await tx.select().from(routeEdges).where(eq(routeEdges.networkId, network.id))
@@ -238,10 +241,7 @@ export class RouteNetworkEditor {
             version: sql`${routeNetworks.version} + 1`,
           })
           .where(
-            and(
-              eq(routeNetworks.id, network.id),
-              eq(routeNetworks.version, input.expectedVersion),
-            ),
+            and(eq(routeNetworks.id, network.id), eq(routeNetworks.version, input.expectedVersion)),
           )
           .returning()
         if (!updated)
@@ -326,7 +326,10 @@ export class RouteNetworkEditor {
     return this.#toNetwork(space, result)
   }
 
-  async check(actor: SpaceActor, spaceId: string): Promise<{ issues: RouteIssue[]; nearPx: number }> {
+  async check(
+    actor: SpaceActor,
+    spaceId: string,
+  ): Promise<{ issues: RouteIssue[]; nearPx: number }> {
     const space = await this.#spaces.space(actor, spaceId)
     const { network, poiRows, slotRows } = await withTenant(
       this.#db,

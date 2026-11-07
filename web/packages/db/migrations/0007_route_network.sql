@@ -50,6 +50,7 @@ CREATE TABLE "route_nodes" (
 	"slot_id" uuid
 );
 --> statement-breakpoint
+ALTER TABLE "pois" ADD COLUMN "label_visible" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "route_edges" ADD CONSTRAINT "route_edges_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "route_edges" ADD CONSTRAINT "route_edges_network_id_route_networks_id_fk" FOREIGN KEY ("network_id") REFERENCES "public"."route_networks"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "route_edges" ADD CONSTRAINT "route_edges_from_node_route_nodes_id_fk" FOREIGN KEY ("from_node") REFERENCES "public"."route_nodes"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

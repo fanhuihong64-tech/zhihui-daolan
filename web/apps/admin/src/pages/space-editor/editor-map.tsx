@@ -1,5 +1,16 @@
-import type { DeviceSlot, Poi, Route } from '@zhijing/contract'
-import { type BasemapFrame, basemapPseudoBounds, pixelToPseudo, pseudoToPixel } from '@zhijing/core'
+import type { DeviceSlot, Poi } from '@zhijing/contract'
+import {
+  BASEMAP_ZOOM_OFFSET,
+  type BasemapFrame,
+  basemapPseudoBounds,
+  indexNodes,
+  type Pt,
+  pixelToPseudo,
+  pseudoToPixel,
+  type RouteGraph,
+  type SnapTarget,
+  snapToGraph,
+} from '@zhijing/core'
 import { cx, IconButton, icon } from '@zhijing/ui'
 import {
   type ExpressionSpecification,
@@ -33,11 +44,21 @@ export interface BasemapSource {
 export interface EditorMapProps {
   basemap: BasemapSource
   pois: readonly Poi[]
-  routes: readonly Route[]
+  /** 路网（本地编辑中的整张图） */
+  network: RouteGraph
   slots: readonly DeviceSlot[]
+  /** 选中的路段与要高亮的节点（路网检查「定位」） */
+  selectedEdgeIds: ReadonlySet<string>
+  highlight?: { nodeIds: string[]; edgeIds: string[]; at: Pt | null; nonce: number } | null
+  /** 试走路线：每段一条折线，stops 为按顺序的目的地位置 */
+  plan?: { lines: [number, number][][]; stops: Pt[] } | null
+  /** 画路模式下当前路的末端节点（画预览线用） */
+  drawFrom: string | null
+  /** 点位名称标签（MapLibre symbol 文字，自托管字形） */
+  showLabels: boolean
   selectedIds: ReadonlySet<string>
   selectedSlotId: string | null
-  mode: 'select' | 'place'
+  mode: 'select' | 'place' | 'draw'
   readOnly?: boolean
   showRoutes: boolean
   /** 碰撞避让预览：打开后按终端规则隐藏会互相压住的标记 */
@@ -51,8 +72,18 @@ export interface EditorMapProps {
   onMovePois: (moves: { id: string; from: Pixel; to: Pixel }[]) => void
   onMoveSlot: (id: string, from: Pixel | null, to: Pixel) => void
   onZoomTier?: (tier: 'far' | 'mid' | 'near') => void
+  onDrawPoint: (target: SnapTarget | Pt) => void
+  onDrawEnd: () => void
+  onSelectEdges: (ids: string[], additive: boolean) => void
+  onMoveNode: (id: string, to: Pt) => void
   className?: string
 }
+
+/** 地图字形：后台静态发布的思源黑体子集（见 @zhijing/fonts/glyphs），终端读同一份 */
+export const LABEL_FONT = 'Noto Sans SC Medium'
+/** 屏幕像素：画路吸附到节点 / 线段（M2 计划 §7） */
+const SNAP_NODE = 12
+const SNAP_EDGE = 8
 
 const POI_LAYERS = ['poi-far', 'poi-mid', 'poi-near', 'poi-selected'] as const
 /** 屏幕像素：点吸附到路网节点 / 点位 */
@@ -127,6 +158,7 @@ export function EditorMap(props: EditorMapProps) {
       .trim()
     const style: StyleSpecification = {
       version: 8,
+      glyphs: `${window.location.origin}/glyphs/{fontstack}/{range}.pbf`,
       sources: { basemap: source },
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': surface || 'transparent' } },
@@ -155,6 +187,8 @@ export function EditorMap(props: EditorMapProps) {
       keyboard: false,
       attributionControl: false,
       cooperativeGestures: false,
+      // 汉字也走自托管字形（默认会用本机字体现画，和终端不一致，缺字体的机器上还会成方块）
+      localIdeographFontFamily: false,
     })
     map.touchZoomRotate.disableRotation()
     mapRef.current = map
@@ -172,22 +206,115 @@ export function EditorMap(props: EditorMapProps) {
         if (!map.hasImage(sprite.id))
           map.addImage(sprite.id, sprite.data, { pixelRatio: sprite.pixelRatio })
       map.addSource('routes', { type: 'geojson', data: empty })
+      map.addSource('nodes', { type: 'geojson', data: empty })
+      map.addSource('plan', { type: 'geojson', data: empty })
+      map.addSource('draw', { type: 'geojson', data: empty })
+      map.addSource('mark', { type: 'geojson', data: empty })
       map.addSource('pois', { type: 'geojson', data: empty })
       map.addSource('slots', { type: 'geojson', data: empty })
       map.addSource('guides', { type: 'geojson', data: empty })
+      const round = { 'line-cap': 'round', 'line-join': 'round' } as const
+      // 路网：墨色细线 + 白描边；台阶虚线；车行道略粗；选中石青 + 藤黄光晕
+      map.addLayer({
+        id: 'route-halo',
+        type: 'line',
+        source: 'routes',
+        filter: ['==', ['get', 'selected'], true],
+        layout: round,
+        paint: { 'line-color': colors.halo, 'line-width': 14 },
+      })
       map.addLayer({
         id: 'route-casing',
         type: 'line',
         source: 'routes',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': colors.ring, 'line-width': 6 },
+        layout: round,
+        paint: {
+          'line-color': colors.ring,
+          'line-width': ['case', ['==', ['get', 'kind'], 'road'], 7, 5],
+        },
       })
       map.addLayer({
         id: 'route',
         type: 'line',
         source: 'routes',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': colors.route, 'line-width': 3 },
+        filter: ['!=', ['get', 'kind'], 'stairs'],
+        layout: round,
+        paint: {
+          'line-color': ['case', ['get', 'selected'], colors.selected, colors.poi],
+          'line-width': ['case', ['==', ['get', 'kind'], 'road'], 3.5, 2.5],
+          'line-opacity': ['case', ['get', 'accessible'], 1, 0.7],
+        },
+      })
+      map.addLayer({
+        id: 'route-stairs',
+        type: 'line',
+        source: 'routes',
+        filter: ['==', ['get', 'kind'], 'stairs'],
+        paint: {
+          'line-color': ['case', ['get', 'selected'], colors.selected, colors.poi],
+          'line-width': 3,
+          'line-dasharray': [1, 1],
+        },
+      })
+      // 试走路线：石青 + 白色描边（终端体验设计 §6.1，后台按比例缩小）
+      map.addLayer({
+        id: 'plan-casing',
+        type: 'line',
+        source: 'plan',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        layout: round,
+        paint: { 'line-color': colors.ring, 'line-width': 11 },
+      })
+      map.addLayer({
+        id: 'plan',
+        type: 'line',
+        source: 'plan',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        layout: round,
+        paint: { 'line-color': colors.route, 'line-width': 6 },
+      })
+      map.addLayer({
+        id: 'nodes',
+        type: 'circle',
+        source: 'nodes',
+        minzoom: tiers.mid - 0.5,
+        paint: {
+          'circle-radius': ['case', ['get', 'linked'], 4, 3],
+          'circle-color': ['case', ['get', 'linked'], colors.poi, colors.ring],
+          'circle-stroke-color': colors.poi,
+          'circle-stroke-width': 1.5,
+        },
+      })
+      map.addLayer({
+        id: 'draw',
+        type: 'line',
+        source: 'draw',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        paint: { 'line-color': colors.selected, 'line-width': 2.5, 'line-dasharray': [2, 1.5] },
+      })
+      map.addLayer({
+        id: 'draw-snap',
+        type: 'circle',
+        source: 'draw',
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: {
+          'circle-radius': 6,
+          'circle-color': colors.halo,
+          'circle-stroke-color': colors.selected,
+          'circle-stroke-width': 2,
+        },
+      })
+      // 路网检查「定位」：藤黄光圈
+      map.addLayer({
+        id: 'mark',
+        type: 'circle',
+        source: 'mark',
+        paint: {
+          'circle-radius': 26,
+          'circle-color': colors.halo,
+          'circle-stroke-color': colors.selected,
+          'circle-stroke-width': 2.5,
+        },
       })
       map.addLayer({
         id: 'guides',
@@ -221,9 +348,31 @@ export function EditorMap(props: EditorMapProps) {
             'icon-ignore-placement': selected,
             'symbol-sort-key': ['get', 'rank'],
             'symbol-z-order': 'source',
+            // 名称标签：远档只有墨点不出字；文字参与碰撞（互相压住的标签自动隐藏，图标保留）
+            'text-field': [
+              'step',
+              ['zoom'],
+              '',
+              minZoom + 0.5,
+              ['case', ['get', 'label'], ['get', 'name'], ''],
+            ] as unknown as ExpressionSpecification,
+            'text-font': [LABEL_FONT],
+            'text-size': 13,
+            'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+            'text-radial-offset': 1.6,
+            'text-justify': 'auto',
+            'text-optional': true,
+            'text-allow-overlap': false,
+            'text-padding': 4,
           },
           // 终端不显示的点位在后台半透明
-          paint: { 'icon-opacity': ['case', ['get', 'hidden'], 0.4, 1] },
+          paint: {
+            'icon-opacity': ['case', ['get', 'hidden'], 0.4, 1],
+            'text-opacity': ['case', ['get', 'hidden'], 0.5, 1],
+            'text-color': selected ? colors.selected : colors.poi,
+            'text-halo-color': colors.ring,
+            'text-halo-width': 1.6,
+          },
         })
       }
       layerFor('poi-far', ['all', ['==', ['get', 'level'], 'far'], ['!', ['get', 'selected']]], 0)
@@ -248,6 +397,32 @@ export function EditorMap(props: EditorMapProps) {
         },
       })
       layerFor('poi-selected', ['==', ['get', 'selected'], true], 0)
+      map.addLayer({
+        id: 'plan-stops',
+        type: 'circle',
+        source: 'plan',
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: {
+          'circle-radius': 10,
+          'circle-color': colors.route,
+          'circle-stroke-color': colors.ring,
+          'circle-stroke-width': 2,
+        },
+      })
+      map.addLayer({
+        id: 'plan-stop-no',
+        type: 'symbol',
+        source: 'plan',
+        filter: ['==', ['geometry-type'], 'Point'],
+        layout: {
+          'text-field': ['to-string', ['get', 'no']],
+          'text-font': [LABEL_FONT],
+          'text-size': 12,
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: { 'text-color': colors.ring },
+      })
       setReady(true)
     })
 
@@ -260,6 +435,7 @@ export function EditorMap(props: EditorMapProps) {
     // ── 指针交互：点选、落点、拖动点位 / 设备位、Shift 框选 ──
     let drag:
       | { kind: 'poi'; ids: string[]; origin: Map<string, Pixel>; start: Pixel; moved: boolean }
+      | { kind: 'node'; id: string; moved: boolean }
       | { kind: 'slot'; id: string; origin: Pixel | null; moved: boolean }
       | { kind: 'box'; x0: number; y0: number; additive: boolean }
       | null = null
@@ -277,7 +453,7 @@ export function EditorMap(props: EditorMapProps) {
       if (!s.snap) return { p, guides: [] as [number, number][][] }
       const at = map.project(toLngLat(p))
       const candidates: Pixel[] = [
-        ...s.routes.flatMap((r) => r.points.map(([x, y]) => ({ x, y }))),
+        ...s.network.nodes.map((n) => ({ x: n.x, y: n.y })),
         ...s.pois.filter((o) => !moving.has(o.id)).map((o) => o.pixel),
       ]
       let best: { d: number; q: Pixel } | null = null
@@ -304,6 +480,31 @@ export function EditorMap(props: EditorMapProps) {
       return { p: out, guides }
     }
 
+    /** 当前缩放下一个屏幕像素是多少原图像素 */
+    const imagePerScreen = () =>
+      2 ** ((frame.zoomOffset ?? BASEMAP_ZOOM_OFFSET) + frame.maxLevel - map.getZoom())
+    const drawSnap = (e: MapMouseEvent): SnapTarget | Pt => {
+      const p = toPixel(e.lngLat.lng, e.lngLat.lat)
+      const k = imagePerScreen()
+      const hit = snapToGraph(latest.current.network, p, {
+        node: SNAP_NODE * k,
+        edge: SNAP_EDGE * k,
+      })
+      return hit ?? { x: Math.round(p.x), y: Math.round(p.y) }
+    }
+    const inImage = (p: Pt) => p.x >= 0 && p.y >= 0 && p.x <= frame.width && p.y <= frame.height
+    const edgeAt = (e: MapMouseEvent) => {
+      const layers = ['route', 'route-stairs'].filter((l) => map.getLayer(l))
+      const hit = map.queryRenderedFeatures(
+        [
+          [e.point.x - 5, e.point.y - 5],
+          [e.point.x + 5, e.point.y + 5],
+        ],
+        { layers },
+      )[0]
+      return hit ? String(hit.properties?.id) : null
+    }
+
     const setGuides = (lines: [number, number][][]) =>
       (map.getSource('guides') as GeoJSONSource | undefined)?.setData({
         type: 'FeatureCollection',
@@ -316,7 +517,15 @@ export function EditorMap(props: EditorMapProps) {
 
     map.on('mousedown', (e) => {
       const s = latest.current
-      if (s.readOnly || e.originalEvent.button !== 0) return
+      if (s.readOnly || e.originalEvent.button !== 0 || s.mode === 'draw') return
+      const node = map.getLayer('nodes')
+        ? map.queryRenderedFeatures(e.point, { layers: ['nodes'] })[0]
+        : undefined
+      if (node && !poiAt(e)) {
+        drag = { kind: 'node', id: String(node.properties?.id), moved: false }
+        map.dragPan.disable()
+        return
+      }
       const hit = poiAt(e)
       if (hit?.layer.id === 'slots') {
         const id = String(hit.properties?.id)
@@ -348,6 +557,49 @@ export function EditorMap(props: EditorMapProps) {
     })
 
     map.on('mousemove', (e) => {
+      const st = latest.current
+      if (st.mode === 'draw' && !st.readOnly) {
+        map.getCanvas().style.cursor = 'crosshair'
+        const target = drawSnap(e)
+        const at = 'kind' in target ? target.point : target
+        const from = st.drawFrom ? st.network.nodes.find((n) => n.id === st.drawFrom) : null
+        ;(map.getSource('draw') as GeoJSONSource | undefined)?.setData({
+          type: 'FeatureCollection',
+          features: [
+            ...(from
+              ? [
+                  {
+                    type: 'Feature',
+                    properties: {},
+                    geometry: { type: 'LineString', coordinates: [toLngLat(from), toLngLat(at)] },
+                  },
+                ]
+              : []),
+            ...('kind' in target
+              ? [
+                  {
+                    type: 'Feature',
+                    properties: {},
+                    geometry: { type: 'Point', coordinates: toLngLat(at) },
+                  },
+                ]
+              : []),
+          ],
+        } as GeoData)
+        return
+      }
+      if (drag?.kind === 'node') {
+        drag.moved = true
+        const here = toPixel(e.lngLat.lng, e.lngLat.lat)
+        const moved = {
+          ...st.network,
+          nodes: st.network.nodes.map((n) =>
+            n.id === (drag as { id: string }).id ? { ...n, ...here } : n,
+          ),
+        }
+        renderNetwork(map, { ...st, network: moved })
+        return
+      }
       const hit = !drag ? poiAt(e) : null
       map.getCanvas().style.cursor = drag
         ? 'grabbing'
@@ -396,6 +648,13 @@ export function EditorMap(props: EditorMapProps) {
       map.dragPan.enable()
       setGuides([])
       if (!d) return
+      if (d.kind === 'node') {
+        if (d.moved) {
+          const p = toPixel(e.lngLat.lng, e.lngLat.lat)
+          s.onMoveNode(d.id, { x: Math.round(p.x), y: Math.round(p.y) })
+        }
+        return
+      }
       if (d.kind === 'box') {
         setBox(null)
         const a = toPixel(...(map.unproject([d.x0, d.y0]).toArray() as [number, number]))
@@ -443,7 +702,19 @@ export function EditorMap(props: EditorMapProps) {
 
     map.on('click', (e) => {
       const s = latest.current
+      if (s.mode === 'draw' && !s.readOnly) {
+        const target = drawSnap(e)
+        if (inImage('kind' in target ? target.point : target)) s.onDrawPoint(target)
+        return
+      }
       if (poiAt(e)) return
+      if (s.mode === 'select' && !s.readOnly) {
+        const edge = edgeAt(e)
+        if (edge) {
+          s.onSelectEdges([edge], e.originalEvent.shiftKey)
+          return
+        }
+      }
       if (s.mode === 'place' && !s.readOnly) {
         const p = toPixel(e.lngLat.lng, e.lngLat.lat)
         if (p.x >= 0 && p.y >= 0 && p.x <= frame.width && p.y <= frame.height)
@@ -453,7 +724,13 @@ export function EditorMap(props: EditorMapProps) {
       if (!e.originalEvent.shiftKey) {
         s.onSelect([], false)
         s.onSelectSlot(null)
+        s.onSelectEdges([], false)
       }
+    })
+    map.on('dblclick', (e) => {
+      if (latest.current.mode !== 'draw') return
+      e.preventDefault()
+      latest.current.onDrawEnd()
     })
 
     // 触屏（手机只读）：轻点选中
@@ -480,22 +757,59 @@ export function EditorMap(props: EditorMapProps) {
     if (!ready || !map || !map.getSource('pois')) return
     renderPois(map, props)
     renderSlots(map, props)
-    ;(map.getSource('routes') as GeoJSONSource).setData({
+    renderNetwork(map, props)
+    if (props.mode === 'draw') map.doubleClickZoom.disable()
+    else map.doubleClickZoom.enable()
+    if (props.mode !== 'draw' || !props.drawFrom)
+      (map.getSource('draw') as GeoJSONSource).setData(empty)
+    ;(map.getSource('plan') as GeoJSONSource).setData({
       type: 'FeatureCollection',
-      features: props.showRoutes
-        ? props.routes.map((r) => ({
-            type: 'Feature',
-            properties: { id: r.id },
-            geometry: {
-              type: 'LineString',
-              coordinates: r.points.map(([x, y]) => toLngLat({ x, y })),
-            },
-          }))
+      features: props.plan
+        ? [
+            ...props.plan.lines.map((coords) => ({
+              type: 'Feature' as const,
+              properties: {},
+              geometry: {
+                type: 'LineString' as const,
+                coordinates: coords.map(([x, y]) => toLngLat({ x, y })),
+              },
+            })),
+            ...props.plan.stops.map((p, i) => ({
+              type: 'Feature' as const,
+              properties: { no: i + 1 },
+              geometry: { type: 'Point' as const, coordinates: toLngLat(p) },
+            })),
+          ]
         : [],
-    })
+    } as GeoData)
     for (const id of ['poi-far', 'poi-mid', 'poi-near'])
       map.setLayoutProperty(id, 'icon-allow-overlap', !props.collisionPreview)
   })
+
+  // 路网检查「定位」：画藤黄光圈并飞过去
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map) return
+    const h = props.highlight
+    ;(map.getSource('mark') as GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: h?.at
+        ? [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: { type: 'Point', coordinates: toLngLat(h.at) },
+            },
+          ]
+        : [],
+    } as GeoData)
+    if (h?.at)
+      map.easeTo({
+        center: toLngLat(h.at),
+        zoom: Math.max(map.getZoom(), tiers.near - 0.5),
+        duration: 320,
+      })
+  }, [props.highlight?.nonce, ready])
 
   // 列表里点选：飞到该点位
   useEffect(() => {
@@ -563,12 +877,51 @@ export function EditorMap(props: EditorMapProps) {
             selected: s.selectedIds.has(p.id),
             hidden: p.status === 'hidden',
             name: p.name.zh,
+            label: s.showLabels && p.labelVisible,
             // 优先级：选中 > 远档 > 中 > 近，同档按创建顺序
             rank: (p.displayLevel === 'far' ? 0 : p.displayLevel === 'mid' ? 1000 : 2000) + i,
           },
           geometry: { type: 'Point', coordinates: toLngLat(at) },
         }
       }),
+    } as GeoData)
+  }
+
+  function renderNetwork(map: MapLibreMap, s: EditorMapProps) {
+    const nodes = indexNodes(s.network)
+    const hl = new Set(s.highlight?.edgeIds ?? [])
+    ;(map.getSource('routes') as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: s.showRoutes
+        ? s.network.edges.flatMap((e) => {
+            const a = nodes.get(e.from)
+            const b = nodes.get(e.to)
+            if (!a || !b) return []
+            return [
+              {
+                type: 'Feature',
+                properties: {
+                  id: e.id,
+                  kind: e.kind,
+                  accessible: e.kind !== 'stairs' && e.accessible,
+                  selected: s.selectedEdgeIds.has(e.id) || hl.has(e.id),
+                },
+                geometry: { type: 'LineString', coordinates: [toLngLat(a), toLngLat(b)] },
+              },
+            ]
+          })
+        : [],
+    } as GeoData)
+    ;(map.getSource('nodes') as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features:
+        s.showRoutes && !s.readOnly
+          ? s.network.nodes.map((n) => ({
+              type: 'Feature',
+              properties: { id: n.id, linked: Boolean(n.poiId || n.slotId) },
+              geometry: { type: 'Point', coordinates: toLngLat(n) },
+            }))
+          : [],
     } as GeoData)
   }
 
