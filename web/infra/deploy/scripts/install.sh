@@ -32,6 +32,14 @@ for key in AUTH_SECRET PG_SUPERUSER_PASSWORD PG_APP_PASSWORD PG_RELAY_PASSWORD R
     info "已生成 $key"
   fi
 done
+# 设备令牌密钥对（Ed25519）：api 用私钥签发、网关用公钥验签；只生成一次，换密钥见 docs/M1-实施计划.md §3.3
+if [[ -z "${DEVICE_TOKEN_PRIVATE_KEY:-}" ]]; then
+  pem="$(openssl genpkey -algorithm ed25519)"
+  pub="$(printf '%s\n' "$pem" | openssl pkey -pubout -outform DER | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=\n')"
+  set_env DEVICE_TOKEN_PRIVATE_KEY "$(printf '%s\n' "$pem" | base64 | tr -d '\n')"
+  set_env GATEWAY_TOKEN_PUBLIC_KEYS "${DEVICE_TOKEN_KID:-k1}:${pub}"
+  info "已生成设备令牌密钥对"
+fi
 GENERATED_ADMIN_PASSWORD=""
 if [[ -n "${BOOTSTRAP_ADMIN:-}" && -z "${BOOTSTRAP_ADMIN_PASSWORD:-}" ]]; then
   GENERATED_ADMIN_PASSWORD="Zj-$(random_secret 9)"
