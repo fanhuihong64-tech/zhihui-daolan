@@ -194,7 +194,20 @@ export const poiChangedEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'PoiChangedEvent', title: '点位已变化' })
 
+export const routeNetworkChangedEvent = eventEnvelopeSchema(
+  'space.route.changed',
+  z.object({
+    spaceId: idSchema,
+    projectId: idSchema,
+    version: z.int(),
+    nodeCount: z.int(),
+    edgeCount: z.int(),
+    actorUserId: actor,
+  }),
+).meta({ id: 'RouteNetworkChangedEvent', title: '路网已保存' })
+
 export const eventSchemas = {
+  'space.route.changed': routeNetworkChangedEvent,
   'space.poi.changed': poiChangedEvent,
   'space.space.changed': spaceChangedEvent,
   'space.basemap.uploaded': basemapUploadedEvent,
@@ -223,6 +236,7 @@ export const eventSchemas = {
 export const eventReadPermission: Record<EventTypeKey, string> = {
   'space.space.changed': 'space.space.read',
   'space.poi.changed': 'space.poi.read',
+  'space.route.changed': 'space.route.read',
   'space.basemap.uploaded': 'space.space.read',
   'space.basemap.updated': 'space.space.read',
   'device.unit.activated': 'device.unit.read',

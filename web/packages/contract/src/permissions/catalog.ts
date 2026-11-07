@@ -38,6 +38,7 @@ export const permissionCatalog = {
   'space.route.read': '查看道路与游线',
   'space.poi.create': '在底图上新建、编辑点位',
   'space.poi.delete': '删除点位',
+  'space.route.manage': '绘制与编辑路网（道路、台阶、无障碍属性），挂接点位与设备位',
   // device：设备（总纲 ⑥）
   'device.unit.read': '查看设备与在线状态',
   'device.unit.activate': '激活设备与配网',

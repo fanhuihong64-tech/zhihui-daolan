@@ -177,6 +177,12 @@ export const errorCatalog = {
     action: '换一个编号，或先改掉占用它的点位',
     data: z.object({ code: z.string() }),
   },
+  ROUTE_NETWORK_INVALID: {
+    status: 422,
+    reason: '路网数据不完整',
+    action: '刷新编辑器后重画出问题的路段再保存',
+    data: z.object({ detail: z.string() }),
+  },
   DEVICE_NOT_FOUND: {
     status: 404,
     reason: '设备不存在或已被删除',
