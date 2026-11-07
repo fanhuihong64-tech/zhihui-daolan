@@ -272,7 +272,7 @@ function MotionCurve() {
           </svg>
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <Meta>cubic-bezier({ease.join(', ')})</Meta>
-            <p className="text-small text-text-secondary">
+            <p className="text-balance text-small text-text-secondary">
               快速起步、平稳落定，没有回弹。减弱动效时位移与缩放归零，只剩淡入淡出。
             </p>
             <div className="relative h-8 rounded-control bg-surface-raised">

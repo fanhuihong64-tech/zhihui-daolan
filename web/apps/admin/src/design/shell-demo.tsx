@@ -54,7 +54,7 @@ function NavItem({
       className={cx(
         focusRing,
         'relative flex items-center gap-3 rounded-control text-body transition-colors',
-        compact ? 'size-(--zj-control-lg) justify-center' : 'h-(--zj-control-md) w-full px-3',
+        compact ? 'size-(--zj-control-md) justify-center' : 'h-(--zj-control-sm) w-full px-3',
         selected
           ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
           : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
@@ -142,7 +142,7 @@ export function ShellDemo() {
           <div className="min-h-0 flex-1 overflow-auto p-4">
             <EmptyState
               title={`${currentLabel}模块在后续里程碑接入`}
-              description="外壳已经按权限隐藏菜单，导航、动效与主题都是真实可用的。"
+              description="这里只演示导航切换、主题与发布入口。"
               action={
                 <Button
                   size="sm"

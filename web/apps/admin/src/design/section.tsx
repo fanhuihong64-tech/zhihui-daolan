@@ -36,7 +36,7 @@ export function Specimen({
   return (
     <div
       className={cx(
-        'flex min-w-0 flex-col gap-4 rounded-card border border-line-hairline bg-surface-card p-6 shadow-sm',
+        'flex min-w-0 flex-col gap-4 rounded-card border border-line-hairline bg-surface-card p-4 shadow-sm tablet:p-6',
         className,
       )}
     >

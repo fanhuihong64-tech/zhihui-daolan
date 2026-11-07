@@ -17,6 +17,15 @@
   body {
     min-height: 100dvh;
   }
+  /* 中文段落避免末行孤字：浏览器按整段平衡断行（Chromium 117+ / Safari 17.4+，旧浏览器忽略） */
+  p,
+  h1,
+  h2,
+  h3,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
   ::selection {
     background-color: var(--zj-accent-subtle);
   }

@@ -104,7 +104,7 @@ function Buttons() {
             触控
           </Button>
         </div>
-        <p className="text-small text-text-muted">
+        <p className="text-balance text-small text-text-muted">
           平板与手机上的主要操作用 44，触控目标不小于 44px。
         </p>
       </Specimen>
@@ -354,10 +354,8 @@ function Overlays() {
                 <div
                   key={m.label}
                   data-highlighted={i === 0 ? '' : undefined}
-                  className={cx(
-                    menuItem,
-                    m.danger && 'text-status-danger [&_svg]:text-status-danger',
-                  )}
+                  data-danger={m.danger || undefined}
+                  className={menuItem}
                 >
                   {m.icon}
                   <span className="truncate">{m.label}</span>
@@ -568,7 +566,7 @@ function Feedback() {
       </Specimen>
       <Specimen label="关键数字与键帽">
         <div className="flex items-baseline gap-2">
-          <span className="font-mono text-display text-accent-primary">96.4%</span>
+          <span className="font-sans text-display tabular-nums text-accent-primary">96.4%</span>
           <span className="text-small text-text-muted">在线率，较上周 +1.2%</span>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-small text-text-secondary">
@@ -635,8 +633,8 @@ export function Components({ onOpenPalette }: { onOpenPalette: () => void }) {
             onClick={onOpenPalette}
             className="flex h-(--zj-control-lg) w-full max-w-(--zj-layout-palette) items-center gap-3 rounded-control border border-line-hairline bg-surface-raised px-3 text-body text-text-muted transition-colors hover:border-line-strong outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
-            <Search {...icon} aria-hidden />
-            <span className="flex-1 text-left">搜索项目、点位、设备或命令</span>
+            <Search {...icon} aria-hidden className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-left">搜索项目、点位、设备或命令</span>
             <Kbd keys={['mod', 'K']} />
           </button>
         </Specimen>

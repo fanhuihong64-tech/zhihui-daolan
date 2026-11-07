@@ -177,7 +177,7 @@ export function DesignPage() {
         <main className="flex min-w-0 flex-1 flex-col gap-16">
           <div className="flex flex-col gap-2">
             <h1 className="text-display font-regular text-text-primary">墨白设计系统</h1>
-            <p className="max-w-(--zj-layout-dialog-wide) text-body-large text-text-secondary">
+            <p className="max-w-(--zj-layout-dialog-wide) text-balance text-body-large text-text-secondary">
               后台、平板与手机共用的一套 token 与组件。以字体与留白建立层级，颜色几乎全是灰阶。
             </p>
           </div>
