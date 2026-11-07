@@ -1,0 +1,109 @@
+import { X } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Dialog as D } from 'radix-ui'
+import type { ReactElement, ReactNode } from 'react'
+import { IconButton } from './button.tsx'
+import { cx } from './lib/cx.ts'
+import { usePresets } from './lib/motion.tsx'
+import { icon } from './lib/styles.ts'
+
+export interface DialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title: ReactNode
+  /** 一句话说明后果（读屏会在标题后读出） */
+  description?: ReactNode
+  children?: ReactNode
+  /** 底部操作区：从右到左依次是主操作、取消 */
+  footer?: ReactNode
+  /** 打开的触发元素（可选；也可以完全受控） */
+  trigger?: ReactElement
+  width?: 'default' | 'wide'
+  /** 阻止点遮罩关闭（有未保存内容时） */
+  dismissible?: boolean
+}
+
+/**
+ * 对话框：焦点锁在框内，Esc 关闭，关闭后焦点回到触发元素。
+ * 进场淡入 + 上移 8px + 0.98 → 1；减弱动效时只淡入。
+ */
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  footer,
+  trigger,
+  width = 'default',
+  dismissible = true,
+}: DialogProps) {
+  const p = usePresets()
+  return (
+    <D.Root open={open} onOpenChange={onOpenChange}>
+      {trigger && <D.Trigger asChild>{trigger}</D.Trigger>}
+      <AnimatePresence>
+        {open && (
+          <D.Portal forceMount>
+            <D.Overlay asChild forceMount>
+              <motion.div
+                variants={p.overlay}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay"
+              />
+            </D.Overlay>
+            <div className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex items-end justify-center p-4 tablet:items-center">
+              <D.Content
+                asChild
+                forceMount
+                onPointerDownOutside={(e) => {
+                  if (!dismissible) e.preventDefault()
+                }}
+              >
+                <motion.div
+                  variants={p.dialog}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  className={cx(
+                    'pointer-events-auto flex max-h-full w-full flex-col overflow-hidden rounded-panel border border-line-hairline bg-surface-card text-text-primary shadow-lg outline-hidden',
+                    width === 'wide'
+                      ? 'max-w-(--zj-layout-dialog-wide)'
+                      : 'max-w-(--zj-layout-dialog)',
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-4 px-6 pt-6">
+                    <div className="flex flex-col gap-1">
+                      <D.Title className="text-title font-medium">{title}</D.Title>
+                      {description ? (
+                        <D.Description className="text-body text-text-secondary">
+                          {description}
+                        </D.Description>
+                      ) : (
+                        <D.Description className="sr-only">{title}</D.Description>
+                      )}
+                    </div>
+                    <D.Close asChild>
+                      <IconButton label="关闭" size="sm" className="-mt-1 -mr-2">
+                        <X {...icon} aria-hidden />
+                      </IconButton>
+                    </D.Close>
+                  </div>
+                  {children && <div className="min-h-0 overflow-y-auto px-6 pt-4">{children}</div>}
+                  <div className="flex flex-wrap items-center justify-end gap-2 px-6 pt-6 pb-6">
+                    {footer}
+                  </div>
+                </motion.div>
+              </D.Content>
+            </div>
+          </D.Portal>
+        )}
+      </AnimatePresence>
+    </D.Root>
+  )
+}
+
+/** 对话框里的"取消"等关闭按钮：<DialogClose><Button>取消</Button></DialogClose> */
+export const DialogClose = D.Close

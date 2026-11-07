@@ -1,0 +1,387 @@
+import { useVirtualizer } from '@tanstack/react-virtual'
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { Checkbox } from './checkbox.tsx'
+import { cx } from './lib/cx.ts'
+import { useBreakpoint } from './lib/use-media.ts'
+
+export interface Column<T> {
+  key: string
+  header: string
+  cell: (row: T) => ReactNode
+  /** 列宽份数（fr），默认 1 */
+  grow?: number
+  align?: 'start' | 'end'
+  /** 等宽数字（编号、IP、版本、计数） */
+  mono?: boolean
+  /** 手机卡片里的位置：title 标题 · trailing 右上（状态）· meta 次行 · hidden 不显示。默认 meta */
+  mobile?: 'title' | 'trailing' | 'meta' | 'hidden'
+}
+
+export interface DataTableProps<T> {
+  rows: readonly T[]
+  columns: readonly Column<T>[]
+  getRowId: (row: T) => string
+  'aria-label': string
+  /** 多选：首列复选框，Space 选中当前行，Shift+↑↓ 扩选，Ctrl/⌘+A 全选，Esc 清空 */
+  selectable?: boolean
+  selected?: ReadonlySet<string>
+  onSelectedChange?: (ids: Set<string>) => void
+  /** Enter 或点击行时打开（通常是右侧属性面板） */
+  onRowOpen?: (row: T) => void
+  /** auto：手机宽度自动变卡片列表 */
+  layout?: 'auto' | 'table' | 'cards'
+  /** 滚动视口高度（类名），默认 400px */
+  viewportClassName?: string
+  empty?: ReactNode
+  className?: string
+}
+
+const ROW_HEIGHT = 44
+const CARD_HEIGHT = 76
+
+/**
+ * 数据表：只渲染可见行（@tanstack/react-virtual），整个表一个 Tab 停靠点，
+ * ↑↓ Home End PageUp PageDown 移动当前行（aria-activedescendant），Enter 打开。
+ */
+export function DataTable<T>({
+  rows,
+  columns,
+  getRowId,
+  selectable = false,
+  selected,
+  onSelectedChange,
+  onRowOpen,
+  layout = 'auto',
+  viewportClassName = 'max-h-(--zj-layout-sheet)',
+  empty,
+  className,
+  ...aria
+}: DataTableProps<T>) {
+  const bp = useBreakpoint()
+  const cards = layout === 'cards' || (layout === 'auto' && bp === 'mobile')
+  const baseId = useId()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [active, setActive] = useState(0)
+  const [anchor, setAnchor] = useState<number | null>(null)
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
+  const [innerSelected, setInnerSelected] = useState<Set<string>>(new Set())
+  const sel = selected ?? innerSelected
+  const setSel = useCallback(
+    (next: Set<string>) => {
+      if (!selected) setInnerSelected(next)
+      onSelectedChange?.(next)
+    },
+    [selected, onSelectedChange],
+  )
+  const ids = useMemo(() => rows.map(getRowId), [rows, getRowId])
+
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => (cards ? CARD_HEIGHT : ROW_HEIGHT),
+    overscan: 8,
+    initialRect: { width: 1024, height: 400 },
+  })
+
+  const rowId = (i: number) => `${baseId}-row-${i}`
+  const visibleCols = columns
+  const template = useMemo(() => {
+    const parts = visibleCols.map((c) => `minmax(0, ${c.grow ?? 1}fr)`)
+    if (selectable) parts.unshift('var(--zj-control-lg)')
+    return parts.join(' ')
+  }, [visibleCols, selectable])
+  const gridStyle: CSSProperties = { gridTemplateColumns: template }
+
+  const moveTo = (i: number, extend: boolean) => {
+    if (rows.length === 0) return
+    const next = Math.max(0, Math.min(rows.length - 1, i))
+    setActive(next)
+    virtualizer.scrollToIndex(next, { align: 'auto' })
+    if (extend && selectable) {
+      const from = anchor ?? active
+      if (anchor === null) setAnchor(active)
+      const [a, b] = from < next ? [from, next] : [next, from]
+      setSel(new Set([...sel, ...ids.slice(a, b + 1)]))
+    } else {
+      setAnchor(null)
+    }
+  }
+
+  const toggle = (id: string) => {
+    const next = new Set(sel)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setSel(next)
+  }
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 400) / ROW_HEIGHT) - 1)
+    const handled = () => e.preventDefault()
+    switch (e.key) {
+      case 'ArrowDown':
+        handled()
+        moveTo(active + 1, e.shiftKey)
+        break
+      case 'ArrowUp':
+        handled()
+        moveTo(active - 1, e.shiftKey)
+        break
+      case 'Home':
+        handled()
+        moveTo(0, e.shiftKey)
+        break
+      case 'End':
+        handled()
+        moveTo(rows.length - 1, e.shiftKey)
+        break
+      case 'PageDown':
+        handled()
+        moveTo(active + page, e.shiftKey)
+        break
+      case 'PageUp':
+        handled()
+        moveTo(active - page, e.shiftKey)
+        break
+      case ' ':
+        if (selectable && ids[active]) {
+          handled()
+          toggle(ids[active])
+        }
+        break
+      case 'Enter': {
+        const row = rows[active]
+        if (row && onRowOpen) {
+          handled()
+          onRowOpen(row)
+        }
+        break
+      }
+      case 'a':
+      case 'A':
+        if (selectable && (e.metaKey || e.ctrlKey)) {
+          handled()
+          setSel(new Set(ids))
+        }
+        break
+      case 'Escape':
+        if (selectable && sel.size > 0) {
+          handled()
+          setSel(new Set())
+        }
+        break
+    }
+  }
+
+  const onRowClick = (i: number, e: MouseEvent) => {
+    setActive(i)
+    const id = ids[i]
+    if (selectable && id && (e.shiftKey || e.metaKey || e.ctrlKey)) {
+      if (e.shiftKey) {
+        const [a, b] = active < i ? [active, i] : [i, active]
+        setSel(new Set([...sel, ...ids.slice(a, b + 1)]))
+      } else toggle(id)
+      return
+    }
+    const row = rows[i]
+    if (row && onRowOpen) onRowOpen(row)
+  }
+
+  const allState: boolean | 'indeterminate' =
+    sel.size === 0 ? false : sel.size === rows.length ? true : 'indeterminate'
+
+  if (rows.length === 0 && empty) {
+    return <div className={className}>{empty}</div>
+  }
+
+  const items = virtualizer.getVirtualItems()
+
+  return (
+    <div
+      ref={scrollRef}
+      role="grid"
+      tabIndex={0}
+      aria-label={aria['aria-label']}
+      aria-rowcount={rows.length + (cards ? 0 : 1)}
+      aria-colcount={columns.length + (selectable ? 1 : 0)}
+      aria-multiselectable={selectable || undefined}
+      aria-activedescendant={rows.length ? rowId(active) : undefined}
+      data-layout={cards ? 'cards' : 'table'}
+      onKeyDown={onKeyDown}
+      onFocus={(e) => {
+        if (e.target !== e.currentTarget) return
+        let visible = true
+        try {
+          visible = e.currentTarget.matches(':focus-visible')
+        } catch {}
+        setKeyboardFocus(visible)
+      }}
+      onBlur={() => setKeyboardFocus(false)}
+      className={cx(
+        'relative overflow-auto rounded-card border border-line-hairline bg-surface-card outline-hidden',
+        viewportClassName,
+        className,
+      )}
+    >
+      {!cards && (
+        <div
+          role="row"
+          aria-rowindex={1}
+          style={gridStyle}
+          className="sticky top-0 z-(--zj-z-raised) grid h-(--zj-control-md) items-center border-b border-line-hairline bg-surface-card px-2 text-small text-text-muted"
+        >
+          {selectable && (
+            <div role="columnheader" className="flex items-center justify-center">
+              <Checkbox
+                aria-label="全选"
+                checked={allState}
+                tabIndex={-1}
+                onCheckedChange={() => setSel(allState === true ? new Set() : new Set(ids))}
+              />
+            </div>
+          )}
+          {columns.map((c) => (
+            <div
+              key={c.key}
+              role="columnheader"
+              className={cx('truncate px-2', c.align === 'end' && 'text-right')}
+            >
+              {c.header}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+        {items.map((v) => {
+          const row = rows[v.index] as T
+          const id = ids[v.index] as string
+          const isSelected = sel.has(id)
+          const isActive = v.index === active
+          const common = {
+            id: rowId(v.index),
+            role: 'row',
+            'aria-rowindex': v.index + (cards ? 1 : 2),
+            'aria-selected': selectable ? isSelected : undefined,
+            'data-active': isActive || undefined,
+            'data-selected': isSelected || undefined,
+            onClick: (e: MouseEvent) => onRowClick(v.index, e),
+          } as const
+          const ring = isActive && keyboardFocus && 'outline-2 -outline-offset-2 outline-focus-ring'
+          const positioned: CSSProperties = { transform: `translateY(${v.start}px)` }
+          if (cards) {
+            return (
+              <div
+                key={id}
+                {...common}
+                data-index={v.index}
+                ref={virtualizer.measureElement}
+                style={positioned}
+                className="absolute inset-x-0 top-0 p-2"
+              >
+                <div
+                  className={cx(
+                    'flex items-start gap-3 rounded-control border border-line-hairline p-3 transition-colors',
+                    isSelected ? 'bg-surface-raised' : 'bg-surface-card hover:bg-surface-hover',
+                    ring,
+                  )}
+                >
+                  {selectable && (
+                    <span
+                      role="gridcell"
+                      className="flex h-(--zj-type-body-line-height) items-center"
+                    >
+                      <Checkbox
+                        aria-label="选择"
+                        checked={isSelected}
+                        tabIndex={-1}
+                        onClick={(e) => e.stopPropagation()}
+                        onCheckedChange={() => toggle(id)}
+                      />
+                    </span>
+                  )}
+                  <CardBody row={row} columns={columns} />
+                </div>
+              </div>
+            )
+          }
+          return (
+            <div
+              key={id}
+              {...common}
+              style={{ ...positioned, ...gridStyle, height: ROW_HEIGHT }}
+              className={cx(
+                'absolute inset-x-0 top-0 grid cursor-default items-center border-b border-line-hairline px-2 text-body transition-colors',
+                isSelected ? 'bg-surface-raised' : 'hover:bg-surface-hover',
+                ring,
+              )}
+            >
+              {selectable && (
+                <div role="gridcell" className="flex items-center justify-center">
+                  <Checkbox
+                    aria-label="选择"
+                    checked={isSelected}
+                    tabIndex={-1}
+                    onClick={(e) => e.stopPropagation()}
+                    onCheckedChange={() => toggle(id)}
+                  />
+                </div>
+              )}
+              {columns.map((c) => (
+                <div
+                  key={c.key}
+                  role="gridcell"
+                  className={cx(
+                    'min-w-0 truncate px-2',
+                    c.align === 'end' && 'text-right',
+                    c.mono && 'font-mono text-small',
+                  )}
+                >
+                  {c.cell(row)}
+                </div>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function CardBody<T>({ row, columns }: { row: T; columns: readonly Column<T>[] }) {
+  const title = columns.find((c) => c.mobile === 'title') ?? columns[0]
+  const trailing = columns.filter((c) => c.mobile === 'trailing')
+  const meta = columns.filter(
+    (c) => c !== title && c.mobile !== 'trailing' && c.mobile !== 'hidden',
+  )
+  return (
+    <div role="gridcell" className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 truncate text-body font-medium text-text-primary">
+          {title?.cell(row)}
+        </span>
+        {trailing.map((c) => (
+          <span key={c.key} className="shrink-0">
+            {c.cell(row)}
+          </span>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-3 text-small text-text-muted">
+        {meta.map((c) => (
+          <span key={c.key} className={cx('min-w-0 truncate', c.mono && 'font-mono')}>
+            <span className="sr-only">{c.header}：</span>
+            {c.cell(row)}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
