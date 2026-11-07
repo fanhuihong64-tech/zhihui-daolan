@@ -1,0 +1,77 @@
+import { PERMISSIONS } from '@zhijing/contract'
+import { IDEMPOTENCY_HEADER } from '@zhijing/core'
+import Fastify, { type FastifyServerOptions, LogController } from 'fastify'
+import { loadConfig } from './config.js'
+import type { Principal, RequestContext, ResolvePrincipal } from './context.js'
+import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
+import { DEMO_TENANT_ID, seedProjects } from './modules/project/seed.js'
+import { createOpenApiHandler } from './orpc/handler.js'
+import { healthRoutes, type ReadinessCheck } from './plugins/health.js'
+import { createRouter } from './router.js'
+import { resolveTraceId, TRACE_HEADER } from './trace.js'
+
+export interface BuildAppOptions {
+  /** pino 日志配置；测试里可传 { level, stream } 捕获日志，或 false 关闭 */
+  logger?: FastifyServerOptions['logger']
+  /** 解析调用者身份。D7 之前：非生产环境默认是演示租户的全权限开发身份，生产环境默认无人可调受保护接口。 */
+  resolvePrincipal?: ResolvePrincipal
+  projects?: ProjectRepository
+  readinessChecks?: readonly ReadinessCheck[]
+  version?: string
+}
+
+/** 开发期占位身份：演示租户、全部权限。D7 接入真实会话后删除。 */
+const devPrincipal: Principal = {
+  userId: '019a5d00-0000-7000-8000-0000000000aa',
+  tenantId: DEMO_TENANT_ID,
+  permissions: new Set(PERMISSIONS),
+}
+
+export async function buildApp(options: BuildAppOptions = {}) {
+  const config = loadConfig()
+  const app = Fastify({
+    logger: options.logger ?? { level: config.logLevel },
+    // 请求 ID 即 trace_id：日志每一行都带上，响应头回传，前端报错时一并上报
+    genReqId: resolveTraceId,
+    logController: new LogController({ requestIdLogLabel: 'trace_id' }),
+  })
+
+  const resolvePrincipal: ResolvePrincipal =
+    options.resolvePrincipal ?? (() => (config.env === 'production' ? null : devPrincipal))
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header(TRACE_HEADER, request.id)
+  })
+
+  await healthRoutes(app, options.readinessChecks ?? [])
+
+  const router = createRouter({
+    system: { serviceName: config.serviceName, version: options.version ?? config.version },
+    projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
+  })
+  const handler = createOpenApiHandler(router)
+
+  // oRPC 自己解析请求体（支持 JSON、表单、文件），在这个作用域里关闭 Fastify 的解析器
+  await app.register(async (scope) => {
+    scope.removeAllContentTypeParsers()
+    scope.addContentTypeParser('*', (_request, _payload, done) => done(null, undefined))
+
+    scope.all('/v1/*', async (request, reply) => {
+      const idempotencyKey = request.headers[IDEMPOTENCY_HEADER.toLowerCase()]
+      const context: RequestContext = {
+        traceId: request.id,
+        logger: request.log,
+        principal: await resolvePrincipal(request),
+        idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
+      }
+      const { matched } = await handler.handle(request, reply, { context })
+      if (!matched) {
+        await reply
+          .code(404)
+          .send({ defined: false, code: 'NOT_FOUND', status: 404, message: '接口不存在' })
+      }
+    })
+  })
+
+  return app
+}
