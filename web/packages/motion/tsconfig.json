@@ -1,0 +1,9 @@
+{
+  "extends": "@zhijing/config/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom"],
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}
