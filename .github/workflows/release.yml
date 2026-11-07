@@ -42,11 +42,15 @@ jobs:
           for app in api admin gateway; do
             docker build -f "infra/docker/$app/Dockerfile" \
               --build-arg APP_VERSION="$VERSION" \
+              --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
               -t "$REGISTRY/zhijing-$app:$VERSION" -t "$REGISTRY/zhijing-$app:sha-$sha" .
           done
           docker build infra/docker/postgres \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             -t "$REGISTRY/zhijing-postgres:18" -t "$REGISTRY/zhijing-postgres:18-$VERSION"
 
+      # 镜像带 org.opencontainers.image.source 标签：GHCR 据此把新包关联到本仓库，GITHUB_TOKEN（packages: write）才有写入权；
+      # 缺这个标签时层能上传、清单写入被拒（v0.2.0 的 denied 即此）。若同名包已被手工创建且未关联仓库，需在包设置里加本仓库 Actions 写权限。
       - name: 推送到 GHCR
         id: push
         continue-on-error: true

@@ -205,8 +205,15 @@ jobs:
     defaults:
       run:
         working-directory: web/apps/gateway
+    env:
+      # 网关集成测试连真实 Redis（长连接、路由、上行流、节点频道）
+      TEST_REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v7
+
+      - name: 启动 Redis 8
+        working-directory: web
+        run: docker compose -f infra/compose/dev.yml up -d --wait redis
 
       - name: 安装 Go（版本取 go.mod）
         uses: actions/setup-go@v6

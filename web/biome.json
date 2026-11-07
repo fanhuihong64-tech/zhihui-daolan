@@ -8,6 +8,7 @@
   },
   "files": {
     "ignoreUnknown": true,
+    "maxSize": 4194304,
     "includes": ["**", "!**/dist", "!**/coverage", "!**/.turbo", "!**/migrations/meta"]
   },
   "formatter": {

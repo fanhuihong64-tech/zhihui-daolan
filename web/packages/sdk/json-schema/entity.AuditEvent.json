@@ -39,7 +39,17 @@
             "member.role_changed",
             "member.disabled",
             "role.created",
-            "role.updated"
+            "role.updated",
+            "device.slot.created",
+            "device.slot.updated",
+            "device.slot.retired",
+            "device.activation_code.issued",
+            "device.activation_code.voided",
+            "device.activated",
+            "device.revoked",
+            "device.retired",
+            "device.command.created",
+            "device.command.cancelled"
           ],
           "description": "审计动作"
         },

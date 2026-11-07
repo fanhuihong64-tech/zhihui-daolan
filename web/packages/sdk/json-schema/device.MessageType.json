@@ -1,0 +1,12 @@
+{
+  "$id": "https://zhijing.dev/schema/device.MessageType.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceMessageType",
+  "$defs": {
+    "DeviceMessageType": {
+      "type": "string",
+      "enum": ["hello", "heartbeat", "command", "command.ack", "auth.refresh", "event", "error"],
+      "title": "消息类型"
+    }
+  }
+}

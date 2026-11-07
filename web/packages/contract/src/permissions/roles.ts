@@ -30,6 +30,7 @@ const READ_CONTENT: Permission[] = [
   'space.poi.read',
   'space.route.read',
   'device.unit.read',
+  'device.slot.read',
   'content.asset.read',
 ]
 const TENANT_ALL = PERMISSIONS.filter((p) => !p.startsWith('platform.') && !p.startsWith('agent.'))
@@ -73,6 +74,7 @@ export const ROLE_TEMPLATES = [
       'identity.audit.read',
       'device.unit.reboot',
       'device.unit.screenshot',
+      'device.command.create',
     ],
     defaultScope: 'all',
   }),
@@ -154,6 +156,7 @@ export const ROLE_TEMPLATES = [
       'space.space.read',
       'device.unit.read',
       'device.unit.activate',
+      'device.slot.read',
       'content.asset.upload',
     ],
     defaultScope: 'projects',
@@ -169,6 +172,8 @@ export const ROLE_TEMPLATES = [
       'ops.ticket.manage',
       'device.unit.reboot',
       'device.unit.screenshot',
+      'device.command.read',
+      'device.command.create',
     ],
     defaultScope: 'projects',
   }),

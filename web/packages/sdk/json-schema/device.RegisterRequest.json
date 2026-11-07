@@ -1,0 +1,155 @@
+{
+  "$id": "https://zhijing.dev/schema/device.RegisterRequest.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceRegisterRequest",
+  "$defs": {
+    "DeviceRegisterRequest": {
+      "type": "object",
+      "properties": {
+        "hardware": {
+          "$ref": "#/$defs/DeviceHardware"
+        },
+        "publicKey": {
+          "$ref": "#/$defs/DevicePublicKey"
+        }
+      },
+      "required": ["hardware", "publicKey"],
+      "additionalProperties": false,
+      "title": "终端注册"
+    },
+    "DeviceHardware": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "硬件指纹：序列号、ANDROID_ID、主网卡 MAC 拼接后的 SHA-256（小写十六进制）"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "型号（Build.MODEL）"
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "serialNumber": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "macAddress": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "osVersion": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "系统版本与主板，如 Android 11 / RK3568"
+        },
+        "appVersion": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "screen": {
+          "$ref": "#/$defs/DeviceScreen"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "model",
+        "manufacturer",
+        "serialNumber",
+        "macAddress",
+        "osVersion",
+        "appVersion",
+        "screen"
+      ],
+      "additionalProperties": false,
+      "title": "硬件信息"
+    },
+    "DeviceScreen": {
+      "type": "object",
+      "properties": {
+        "widthPx": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 16384
+        },
+        "heightPx": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 16384
+        },
+        "densityDpi": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagonalInches": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["widthPx", "heightPx", "densityDpi", "diagonalInches"],
+      "additionalProperties": false,
+      "title": "屏幕规格"
+    },
+    "DevicePublicKey": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["ES256"],
+          "description": "ECDSA P-256 + SHA-256"
+        },
+        "spki": {
+          "type": "string",
+          "minLength": 80,
+          "maxLength": 400,
+          "description": "公钥 SubjectPublicKeyInfo（DER）的 base64"
+        }
+      },
+      "required": ["algorithm", "spki"],
+      "additionalProperties": false,
+      "title": "设备公钥"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "$id": "https://zhijing.dev/schema/device.SetPowerScheduleParams.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/SetPowerScheduleParams",
+  "$defs": {
+    "SetPowerScheduleParams": {
+      "type": "object",
+      "properties": {
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "rules": {
+          "maxItems": 14,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PowerScheduleRule"
+          },
+          "description": "空数组表示取消定时开关机"
+        }
+      },
+      "required": ["timezone", "rules"],
+      "additionalProperties": false,
+      "title": "定时开关机"
+    },
+    "PowerScheduleRule": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "minItems": 1,
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "description": "ISO 星期：1 周一 … 7 周日"
+        },
+        "on": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "description": "开机时间 HH:mm（项目时区）"
+        },
+        "off": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "description": "关机时间 HH:mm（项目时区）"
+        }
+      },
+      "required": ["days", "on", "off"],
+      "additionalProperties": false,
+      "title": "开关机规则"
+    }
+  }
+}

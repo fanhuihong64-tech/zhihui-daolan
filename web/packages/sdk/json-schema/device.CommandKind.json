@@ -1,0 +1,21 @@
+{
+  "$id": "https://zhijing.dev/schema/device.CommandKind.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceCommandKind",
+  "$defs": {
+    "DeviceCommandKind": {
+      "type": "string",
+      "enum": [
+        "reboot",
+        "screenshot",
+        "setVolume",
+        "setBrightness",
+        "setPowerSchedule",
+        "refreshContent",
+        "screenOff",
+        "screenOn"
+      ],
+      "title": "指令种类"
+    }
+  }
+}

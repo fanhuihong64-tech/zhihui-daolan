@@ -2,6 +2,7 @@ import { asset } from './asset.js'
 import { audit } from './audit.js'
 import { auth } from './auth.js'
 import { device } from './device.js'
+import { deviceAuth, deviceCommand, deviceSlot } from './device-fleet.js'
 import { member } from './member.js'
 import { notification } from './notification.js'
 import { project } from './project.js'
@@ -15,6 +16,7 @@ export * from './audit.js'
 export * from './auth.js'
 export * from './base.js'
 export * from './device.js'
+export * from './device-fleet.js'
 export * from './member.js'
 export * from './notification.js'
 export * from './project.js'
@@ -37,6 +39,9 @@ export const contract = {
   poi,
   route,
   device,
+  deviceSlot,
+  deviceCommand,
+  deviceAuth,
   asset,
 }
 

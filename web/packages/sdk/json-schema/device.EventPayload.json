@@ -1,0 +1,45 @@
+{
+  "$id": "https://zhijing.dev/schema/device.EventPayload.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceEventPayload",
+  "$defs": {
+    "DeviceEventPayload": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DeviceEventKind"
+        },
+        "level": {
+          "type": "string",
+          "enum": ["info", "warn", "error"]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "data": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["kind", "level", "message", "data"],
+      "additionalProperties": false,
+      "title": "终端事件"
+    },
+    "DeviceEventKind": {
+      "type": "string",
+      "enum": ["log", "crash", "peripheral"],
+      "title": "终端事件种类"
+    }
+  }
+}

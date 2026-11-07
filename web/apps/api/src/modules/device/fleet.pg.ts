@@ -1,0 +1,1629 @@
+import {
+  ACTIVATION_CODE_DEFAULT_TTL_DAYS,
+  ACTIVATION_CODE_LENGTH,
+  COMMAND_DEFAULT_TTL_SECONDS,
+  COMMAND_FINAL_STATUSES,
+  commandParamsSchemas,
+  DEVICE_CODE_LENGTH,
+  DEVICE_CODE_TTL_SECONDS,
+  DEVICE_PROTOCOL_VERSION,
+  DEVICE_TOKEN_CLOCK_SKEW_SECONDS,
+  DEVICE_TOKEN_TTL_SECONDS,
+  type Device,
+  type DeviceActivation,
+  type DeviceCommand,
+  type DeviceCommandKind,
+  type DeviceCommandStatus,
+  type DeviceHeartbeat,
+  type DeviceHeartbeatPayload,
+  type DeviceSlot,
+  deviceTokenSigningInput,
+  type EventType,
+  formatActivationCode,
+  type IssuedActivationCode,
+  isWellFormedCode,
+  normalizeDeviceCode,
+} from '@zhijing/contract'
+import { buildCursorPage, uuidv7 } from '@zhijing/core'
+import {
+  type ActivationCodeRow,
+  activationCodes,
+  and,
+  appendToOutbox,
+  asc,
+  type Database,
+  type DeviceCommandRow,
+  type DeviceRegistrationRow,
+  type DeviceSlotRow,
+  desc,
+  deviceCommands,
+  deviceCredentials,
+  deviceHeartbeats,
+  deviceRegistrations,
+  deviceSlots,
+  devices,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  type OutboxEvent,
+  projects,
+  type SQL,
+  spaces,
+  sql,
+  type Transaction,
+  withTenant,
+} from '@zhijing/db'
+import { appendAudit } from '../../auth/access.js'
+import { contractError } from '../../auth/errors.js'
+import type { ProjectScope } from '../../context.js'
+import { buildEvent } from '../../events.js'
+import { projectScopeCondition } from '../project/repository.pg.js'
+import { parseIdCursor } from '../space/repository.js'
+import { type DeviceBus, kickMessage, NullDeviceBus } from './bus.js'
+import { randomCode, randomToken, sameHash, sha256Hex } from './codes.js'
+import { assessHealthByRules, type HealthAssessor, type HealthHistory } from './health.js'
+import { toDevice } from './repository.pg.js'
+import { type DeviceTokenSigner, isP256Spki, verifyDeviceSignature } from './tokens.js'
+
+/** 后台调用者（来自会话；匿名期接口为 null） */
+export interface Actor {
+  tenantId: string
+  userId: string | null
+  scope: ProjectScope | undefined
+  ip?: string | undefined
+  userAgent?: string | undefined
+  traceId?: string | undefined
+}
+
+export interface DeviceFleetOptions {
+  db: Database
+  signer: DeviceTokenSigner
+  bus?: DeviceBus
+  /** 在役设备上限（许可证）；null 不限 */
+  deviceQuota?: () => Promise<number | null>
+  /** 设备网关对外地址（wss://…/v1/device/connect）；null 时终端用 api 同域 */
+  gatewayUrl?: string | null
+  /** 后台地址，用于设备码二维码直达认领页 */
+  adminUrl?: string | null
+  health?: HealthAssessor
+  now?: () => Date
+}
+
+type Tx = Transaction
+type SlotInput = {
+  spaceId?: string | null | undefined
+  position?: { pixel: { x: number; y: number }; floor: number } | null | undefined
+  heading?: number | null | undefined
+  orientation?: DeviceSlot['orientation'] | undefined
+  screen?: DeviceSlot['screen'] | undefined
+  tags?: string[] | undefined
+}
+
+const OPEN_STATUSES = ['queued', 'delivered', 'acknowledged'] as const
+const isFinal = (status: string) => (COMMAND_FINAL_STATUSES as readonly string[]).includes(status)
+const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null)
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function toCommand(row: DeviceCommandRow): DeviceCommand {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    deviceId: row.deviceId,
+    kind: row.kind as DeviceCommandKind,
+    params: (row.params ?? {}) as Record<string, unknown>,
+    status: row.status as DeviceCommandStatus,
+    createdAt: row.createdAt.toISOString(),
+    createdBy: row.createdBy,
+    expiresAt: row.expiresAt.toISOString(),
+    deliveredAt: iso(row.deliveredAt),
+    acknowledgedAt: iso(row.acknowledgedAt),
+    completedAt: iso(row.completedAt),
+    result: (row.result ?? null) as Record<string, unknown> | null,
+    error: (row.error ?? null) as DeviceCommand['error'],
+  }
+}
+
+/**
+ * 设备闭环服务（docs/M1-实施计划.md §3）：注册、两种激活、凭据与令牌、吊销与退役、设备位与激活码、指令、上行处理。
+ * 租户内的读写一律在 withTenant 里（RLS）；匿名期只碰全局表 device_registrations 与两个 SECURITY DEFINER 查找函数。
+ */
+export class DeviceFleetService {
+  readonly #db: Database
+  readonly #signer: DeviceTokenSigner
+  readonly bus: DeviceBus
+  readonly #quota: () => Promise<number | null>
+  readonly #gatewayUrl: string | null
+  readonly #adminUrl: string | null
+  readonly #assess: HealthAssessor
+  readonly #now: () => Date
+
+  constructor(options: DeviceFleetOptions) {
+    this.#db = options.db
+    this.#signer = options.signer
+    this.bus = options.bus ?? new NullDeviceBus()
+    this.#quota = options.deviceQuota ?? (async () => null)
+    this.#gatewayUrl = options.gatewayUrl ?? null
+    this.#adminUrl = options.adminUrl ?? null
+    this.#assess = options.health ?? assessHealthByRules
+    this.#now = options.now ?? (() => new Date())
+  }
+
+  // ── 匿名期：注册、轮询、激活码激活、换令牌 ─────────────────
+
+  async register(
+    input: {
+      hardware: {
+        fingerprint: string
+        model: string
+        manufacturer: string | null
+        serialNumber: string | null
+        macAddress: string | null
+        osVersion: string
+        appVersion: string
+        screen: unknown
+      }
+      publicKey: { algorithm: 'ES256'; spki: string }
+    },
+    ip: string,
+  ) {
+    if (!isP256Spki(input.publicKey.spki))
+      throw contractError('VALIDATION_FAILED', {
+        issues: [{ path: ['publicKey', 'spki'], message: '不是 P-256 公钥（SPKI DER 的 base64）' }],
+      })
+    const now = this.#now()
+    const expiresAt = new Date(now.getTime() + DEVICE_CODE_TTL_SECONDS * 1000)
+    const pollToken = randomToken()
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = randomCode(DEVICE_CODE_LENGTH)
+      try {
+        const row = await this.#db.transaction(async (tx) => {
+          // 同一硬件重新注册 = 设备码轮换：旧码立即失效
+          await tx
+            .update(deviceRegistrations)
+            .set({ status: 'superseded' })
+            .where(
+              and(
+                eq(deviceRegistrations.fingerprint, input.hardware.fingerprint),
+                eq(deviceRegistrations.status, 'pending'),
+              ),
+            )
+          const [inserted] = await tx
+            .insert(deviceRegistrations)
+            .values({
+              fingerprint: input.hardware.fingerprint,
+              hardware: input.hardware,
+              publicKey: input.publicKey.spki,
+              keyAlgorithm: input.publicKey.algorithm,
+              deviceCodeHash: sha256Hex(code),
+              pollTokenHash: sha256Hex(pollToken),
+              expiresAt,
+              ipAddress: ip,
+            })
+            .returning({ id: deviceRegistrations.id })
+          return inserted as { id: string }
+        })
+        return {
+          registrationId: row.id,
+          pollToken,
+          deviceCode: code,
+          expiresAt: expiresAt.toISOString(),
+          claimUrl: this.#adminUrl
+            ? `${this.#adminUrl.replace(/\/$/, '')}/devices/claim?code=${code}`
+            : null,
+          pollWaitSeconds: 25,
+        }
+      } catch (error) {
+        // 设备码撞上另一台待认领终端（概率约 2^-40 × 在等数）：换一个重试
+        if ((error as { code?: string }).code !== '23505') throw error
+      }
+    }
+    throw contractError('INTERNAL_ERROR')
+  }
+
+  /** 读注册并校验 pollToken；无效统一 DEVICE_REGISTRATION_INVALID（不泄露是否存在） */
+  async #registration(id: string, pollToken: string): Promise<DeviceRegistrationRow> {
+    const [row] = await this.#db
+      .select()
+      .from(deviceRegistrations)
+      .where(eq(deviceRegistrations.id, id))
+    if (!row || !sameHash(pollToken, row.pollTokenHash))
+      throw contractError('DEVICE_REGISTRATION_INVALID')
+    return row
+  }
+
+  #pollResult(row: DeviceRegistrationRow) {
+    let state = row.status as 'pending' | 'activated' | 'expired' | 'superseded'
+    if (state === 'pending' && row.expiresAt <= this.#now()) state = 'expired'
+    return {
+      state,
+      activation:
+        state === 'activated' ? ((row.activation ?? null) as DeviceActivation | null) : null,
+    }
+  }
+
+  async poll(
+    input: { registrationId: string; pollToken: string; waitSeconds: number },
+    signal?: AbortSignal,
+  ) {
+    const deadline = Date.now() + input.waitSeconds * 1000
+    let row = await this.#registration(input.registrationId, input.pollToken)
+    for (;;) {
+      const result = this.#pollResult(row)
+      if (result.state !== 'pending' || Date.now() >= deadline || signal?.aborted) {
+        if (result.state === 'expired' && row.status === 'pending')
+          await this.#db
+            .update(deviceRegistrations)
+            .set({ status: 'expired' })
+            .where(
+              and(eq(deviceRegistrations.id, row.id), eq(deviceRegistrations.status, 'pending')),
+            )
+        return result
+      }
+      await sleep(Math.min(1000, Math.max(0, deadline - Date.now())))
+      const [next] = await this.#db
+        .select()
+        .from(deviceRegistrations)
+        .where(eq(deviceRegistrations.id, row.id))
+      if (!next) throw contractError('DEVICE_REGISTRATION_INVALID')
+      row = next
+    }
+  }
+
+  /** 路径 B：终端输入激活码 */
+  async activateWithCode(
+    input: { registrationId: string; pollToken: string; activationCode: string },
+    ip: string,
+  ) {
+    const registration = await this.#registration(input.registrationId, input.pollToken)
+    if (this.#pollResult(registration).state !== 'pending')
+      throw contractError('DEVICE_REGISTRATION_INVALID')
+    const code = normalizeDeviceCode(input.activationCode)
+    if (!isWellFormedCode(code, ACTIVATION_CODE_LENGTH))
+      throw contractError('ACTIVATION_CODE_INVALID')
+    const found = await this.#db.execute<{
+      id: string
+      tenant_id: string
+      slot_id: string
+      expires_at: Date
+      used_at: Date | null
+      voided_at: Date | null
+    }>(sql`select * from app_find_activation_code(${sha256Hex(code)})`)
+    const hit = found.rows[0]
+    if (!hit || hit.used_at || hit.voided_at || new Date(hit.expires_at) <= this.#now())
+      throw contractError('ACTIVATION_CODE_INVALID')
+    await this.#bind({
+      tenantId: hit.tenant_id,
+      slotId: hit.slot_id,
+      registration,
+      method: 'activation_code',
+      // 激活码重发即用于换机：设备位上的旧设备自动退役
+      replace: true,
+      actor: { tenantId: hit.tenant_id, userId: null, scope: undefined, ip },
+      activationCodeId: hit.id,
+    })
+    const [after] = await this.#db
+      .select()
+      .from(deviceRegistrations)
+      .where(eq(deviceRegistrations.id, registration.id))
+    return this.#pollResult(after as DeviceRegistrationRow)
+  }
+
+  /** 设备私钥签名换访问令牌（时间窗 + nonce 防重放由调用方先做 nonce 声明） */
+  async issueToken(input: {
+    deviceId: string
+    credentialId: string
+    timestamp: string
+    nonce: string
+    signature: string
+  }) {
+    const now = this.#now()
+    if (
+      Math.abs(new Date(input.timestamp).getTime() - now.getTime()) >
+      DEVICE_TOKEN_CLOCK_SKEW_SECONDS * 1000
+    )
+      throw contractError('DEVICE_AUTH_FAILED')
+    const found = await this.#db.execute<{
+      tenant_id: string
+      device_id: string
+      project_id: string
+      slot_id: string | null
+      public_key: string
+      status: string
+      lifecycle: string
+    }>(sql`select * from app_device_credential(${input.credentialId}::uuid)`)
+    const cred = found.rows[0]
+    if (
+      !cred ||
+      cred.device_id !== input.deviceId ||
+      cred.status !== 'active' ||
+      cred.lifecycle !== 'active'
+    )
+      throw contractError('DEVICE_AUTH_FAILED')
+    if (!verifyDeviceSignature(cred.public_key, deviceTokenSigningInput(input), input.signature))
+      throw contractError('DEVICE_AUTH_FAILED')
+    const { token, claims } = this.#signer.sign(
+      {
+        sub: cred.device_id,
+        tid: cred.tenant_id,
+        pid: cred.project_id,
+        sid: cred.slot_id,
+        cid: input.credentialId,
+      },
+      DEVICE_TOKEN_TTL_SECONDS,
+      now,
+    )
+    return {
+      accessToken: token,
+      expiresAt: new Date(claims.exp * 1000).toISOString(),
+      gatewayUrl: this.#gatewayUrl,
+      serverTime: now.toISOString(),
+    }
+  }
+
+  // ── 后台：设备码认领（路径 A）─────────────────────────────
+
+  async claim(
+    actor: Actor,
+    input: {
+      deviceCode: string
+      slotId?: string | undefined
+      newSlot?: { projectId: string; name: string; spaceId?: string | null | undefined } | undefined
+      replace: boolean
+    },
+  ): Promise<Device> {
+    const code = normalizeDeviceCode(input.deviceCode)
+    if (!isWellFormedCode(code, DEVICE_CODE_LENGTH)) throw contractError('DEVICE_CODE_INVALID')
+    const [registration] = await this.#db
+      .select()
+      .from(deviceRegistrations)
+      .where(
+        and(
+          eq(deviceRegistrations.deviceCodeHash, sha256Hex(code)),
+          eq(deviceRegistrations.status, 'pending'),
+        ),
+      )
+    if (!registration || registration.expiresAt <= this.#now())
+      throw contractError('DEVICE_CODE_INVALID')
+    let slotId = input.slotId
+    if (!slotId && input.newSlot) {
+      const created = await this.createSlot(actor, { ...input.newSlot, withCode: false })
+      slotId = created.slot.id
+    }
+    return this.#bind({
+      tenantId: actor.tenantId,
+      slotId: slotId as string,
+      registration,
+      method: 'device_code',
+      replace: input.replace,
+      actor,
+      activationCodeId: null,
+    })
+  }
+
+  /** 把注册中的终端绑到设备位：建设备与凭据、旧设备退役、写审计与事件。两种激活路径共用。 */
+  async #bind(args: {
+    tenantId: string
+    slotId: string
+    registration: DeviceRegistrationRow
+    method: 'device_code' | 'activation_code'
+    replace: boolean
+    actor: Actor
+    activationCodeId: string | null
+  }): Promise<Device> {
+    const { tenantId, registration, actor } = args
+    const now = this.#now()
+    const hw = registration.hardware as {
+      fingerprint: string
+      model: string
+      serialNumber: string | null
+      macAddress: string | null
+      osVersion: string
+      appVersion: string
+    }
+    const revoked: string[] = []
+    const kicked: string[] = []
+    const device = await withTenant(this.#db, tenantId, async (tx) => {
+      const slotRows = await tx
+        .select({ slot: deviceSlots, projectName: projects.name })
+        .from(deviceSlots)
+        .innerJoin(projects, eq(projects.id, deviceSlots.projectId))
+        .where(
+          and(
+            eq(deviceSlots.id, args.slotId),
+            isNull(deviceSlots.deletedAt),
+            ne(deviceSlots.status, 'retired'),
+            this.#scoped(actor.scope),
+          ),
+        )
+        .for('update', { of: deviceSlots })
+      const found = slotRows[0]
+      if (!found) throw contractError('DEVICE_SLOT_NOT_FOUND', { slotId: args.slotId })
+      const { slot, projectName } = found
+
+      // 同一张注册不能用两次（并发认领时只有一个成功）
+      const [claimed] = await tx
+        .update(deviceRegistrations)
+        .set({ status: 'activated', activatedAt: now, activatedTenantId: tenantId })
+        .where(
+          and(
+            eq(deviceRegistrations.id, registration.id),
+            eq(deviceRegistrations.status, 'pending'),
+          ),
+        )
+        .returning({ id: deviceRegistrations.id })
+      if (!claimed)
+        throw contractError(
+          args.method === 'device_code' ? 'DEVICE_CODE_INVALID' : 'DEVICE_REGISTRATION_INVALID',
+        )
+
+      // 要退役的旧设备：设备位上的在役设备（换机），以及同一硬件在本租户别处的在役记录（硬件挪位）
+      const occupying = await tx
+        .select()
+        .from(devices)
+        .where(
+          and(
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
+            sql`(${devices.slotId} = ${slot.id} or ${devices.hardwareFingerprint} = ${hw.fingerprint})`,
+          ),
+        )
+      const onSlot = occupying.find((d) => d.slotId === slot.id)
+      if (onSlot && !args.replace)
+        throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: slot.id, deviceId: onSlot.id })
+
+      const quota = await this.#quota()
+      if (quota !== null) {
+        const { rows } = await tx.execute<{ n: string }>(sql`select app_active_device_count() as n`)
+        const active = Number(rows[0]?.n ?? 0) - occupying.length
+        if (active >= quota) throw contractError('DEVICE_QUOTA_EXCEEDED', { limit: quota })
+      }
+
+      for (const old of occupying) {
+        await tx
+          .update(devices)
+          .set({ lifecycle: 'retired', retiredAt: now, version: sql`${devices.version} + 1` })
+          .where(eq(devices.id, old.id))
+        const creds = await tx
+          .update(deviceCredentials)
+          .set({ status: 'revoked', revokedAt: now })
+          .where(
+            and(eq(deviceCredentials.deviceId, old.id), eq(deviceCredentials.status, 'active')),
+          )
+          .returning({ id: deviceCredentials.id })
+        revoked.push(...creds.map((c) => c.id))
+        kicked.push(old.id)
+        if (old.slotId && old.slotId !== slot.id)
+          await tx
+            .update(deviceSlots)
+            .set({ status: 'pending' })
+            .where(eq(deviceSlots.id, old.slotId))
+      }
+
+      const [created] = await tx
+        .insert(devices)
+        .values({
+          tenantId,
+          projectId: slot.projectId,
+          spaceId: slot.spaceId,
+          name: slot.name,
+          model: hw.model,
+          serialNumber: hw.serialNumber,
+          x: slot.x,
+          y: slot.y,
+          floor: slot.floor,
+          softwareVersion: hw.appVersion,
+          os: hw.osVersion,
+          slotId: slot.id,
+          registrationId: registration.id,
+          hardwareFingerprint: hw.fingerprint,
+          macAddress: hw.macAddress,
+          activatedAt: now,
+          ipAddress: registration.ipAddress,
+        })
+        .returning()
+      const row = created as typeof devices.$inferSelect
+      const [credential] = await tx
+        .insert(deviceCredentials)
+        .values({
+          tenantId,
+          deviceId: row.id,
+          algorithm: registration.keyAlgorithm,
+          publicKey: registration.publicKey,
+        })
+        .returning({ id: deviceCredentials.id })
+      await tx
+        .update(deviceSlots)
+        .set({ status: 'active', version: sql`${deviceSlots.version} + 1` })
+        .where(eq(deviceSlots.id, slot.id))
+      if (args.activationCodeId) {
+        const [used] = await tx
+          .update(activationCodes)
+          .set({ usedAt: now, usedByDeviceId: row.id })
+          .where(
+            and(
+              eq(activationCodes.id, args.activationCodeId),
+              isNull(activationCodes.usedAt),
+              isNull(activationCodes.voidedAt),
+            ),
+          )
+          .returning({ id: activationCodes.id })
+        if (!used) throw contractError('ACTIVATION_CODE_INVALID')
+      }
+      const activation: DeviceActivation = {
+        deviceId: row.id,
+        credentialId: (credential as { id: string }).id,
+        tenantId,
+        projectId: slot.projectId,
+        projectName,
+        slotId: slot.id,
+        slotName: slot.name,
+        gatewayUrl: this.#gatewayUrl,
+      }
+      await tx
+        .update(deviceRegistrations)
+        .set({ deviceId: row.id, activation })
+        .where(eq(deviceRegistrations.id, registration.id))
+
+      await appendAudit(tx, {
+        tenantId,
+        actorUserId: actor.userId,
+        action: 'device.activated',
+        targetType: 'device',
+        targetId: row.id,
+        targetLabel: slot.name,
+        after: { slotId: slot.id, method: args.method, model: hw.model, replaced: kicked },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      const ref = { deviceId: row.id, projectId: slot.projectId, slotId: slot.id, name: slot.name }
+      const events: OutboxEvent[] = [
+        this.#event('device.unit.activated', tenantId, actor.traceId, {
+          ...ref,
+          method: args.method,
+          replacedDeviceId: onSlot?.id ?? null,
+          actorUserId: actor.userId,
+        }),
+        this.#event('device.slot.updated', tenantId, actor.traceId, {
+          slotId: slot.id,
+          projectId: slot.projectId,
+          change: 'bound',
+        }),
+        ...occupying.map((old) =>
+          this.#event('device.unit.retired', tenantId, actor.traceId, {
+            deviceId: old.id,
+            projectId: old.projectId,
+            slotId: old.slotId,
+            name: old.name,
+            actorUserId: actor.userId,
+          }),
+        ),
+      ]
+      await appendToOutbox(tx, events)
+      return row
+    })
+    await this.#afterRevoke(revoked, kicked, 'retired')
+    return toDevice(device, now)
+  }
+
+  async #afterRevoke(credentialIds: string[], deviceIds: string[], reason: 'revoked' | 'retired') {
+    // 尽力而为：Redis 不可用时吊销仍已落库（换令牌立即失败），已连上的会话在令牌到期时断开
+    try {
+      if (credentialIds.length) await this.bus.markRevoked(credentialIds)
+      for (const id of deviceIds) await this.bus.send(id, kickMessage(id, reason))
+    } catch {
+      /* 见上 */
+    }
+  }
+
+  #event<T extends EventType>(
+    type: T,
+    tenantId: string,
+    traceId: string | undefined,
+    payload: unknown,
+  ) {
+    return buildEvent(type, { tenantId, traceId, payload: payload as never })
+  }
+
+  /** 数据范围：设备位 / 设备所在项目必须在调用者的范围内 */
+  #scoped(
+    scope: ProjectScope | undefined,
+    column: typeof deviceSlots.projectId | typeof devices.projectId = deviceSlots.projectId,
+  ): SQL | undefined {
+    const condition = projectScopeCondition(scope)
+    if (!condition) return undefined
+    return inArray(column, this.#db.select({ id: projects.id }).from(projects).where(condition))
+  }
+
+  // ── 设备位与激活码 ───────────────────────────────────────
+
+  async #issueCode(
+    tx: Tx,
+    tenantId: string,
+    slotId: string,
+    ttlDays: number | undefined,
+    userId: string | null,
+  ) {
+    const expiresAt = new Date(
+      this.#now().getTime() + (ttlDays ?? ACTIVATION_CODE_DEFAULT_TTL_DAYS) * 86_400_000,
+    )
+    await tx
+      .update(activationCodes)
+      .set({ voidedAt: this.#now() })
+      .where(
+        and(
+          eq(activationCodes.slotId, slotId),
+          isNull(activationCodes.usedAt),
+          isNull(activationCodes.voidedAt),
+        ),
+      )
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = randomCode(ACTIVATION_CODE_LENGTH)
+      const inserted = await tx
+        .insert(activationCodes)
+        .values({
+          tenantId,
+          slotId,
+          codeHash: sha256Hex(code),
+          hint: code.slice(-4),
+          expiresAt,
+          createdBy: userId,
+        })
+        .onConflictDoNothing()
+        .returning({ id: activationCodes.id })
+      if (inserted.length) return { code: formatActivationCode(code), expiresAt }
+    }
+    throw contractError('INTERNAL_ERROR')
+  }
+
+  async #assertProjectAndSpace(
+    tx: Tx,
+    actor: Actor,
+    projectId: string,
+    spaceId: string | null | undefined,
+  ) {
+    const [project] = await tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.id, projectId),
+          isNull(projects.deletedAt),
+          projectScopeCondition(actor.scope),
+        ),
+      )
+    if (!project) throw contractError('PROJECT_NOT_FOUND', { projectId })
+    if (spaceId) {
+      const [space] = await tx
+        .select({ id: spaces.id })
+        .from(spaces)
+        .where(
+          and(eq(spaces.id, spaceId), eq(spaces.projectId, projectId), isNull(spaces.deletedAt)),
+        )
+      if (!space) throw contractError('SPACE_NOT_FOUND', { spaceId })
+    }
+  }
+
+  #slotValues(input: SlotInput) {
+    return {
+      ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
+      ...(input.position !== undefined
+        ? {
+            x: input.position?.pixel.x ?? null,
+            y: input.position?.pixel.y ?? null,
+            floor: input.position?.floor ?? 0,
+          }
+        : {}),
+      ...(input.heading !== undefined ? { heading: input.heading } : {}),
+      ...(input.orientation !== undefined ? { orientation: input.orientation } : {}),
+      ...(input.screen !== undefined ? { screen: input.screen } : {}),
+      ...(input.tags !== undefined ? { tags: input.tags } : {}),
+    }
+  }
+
+  async createSlot(
+    actor: Actor,
+    input: SlotInput & {
+      projectId: string
+      name: string
+      activationCodeTtlDays?: number | undefined
+      withCode?: boolean
+    },
+  ): Promise<{ slot: DeviceSlot; activationCode: IssuedActivationCode }> {
+    const [result] = await this.createSlots(
+      actor,
+      { ...input, names: [input.name] },
+      input.withCode ?? true,
+    )
+    return result as { slot: DeviceSlot; activationCode: IssuedActivationCode }
+  }
+
+  async createSlots(
+    actor: Actor,
+    input: SlotInput & {
+      projectId: string
+      names: string[]
+      activationCodeTtlDays?: number | undefined
+    },
+    withCode = true,
+  ) {
+    const issued = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#assertProjectAndSpace(tx, actor, input.projectId, input.spaceId)
+      const out: Array<{ slot: DeviceSlotRow; code: { code: string; expiresAt: Date } | null }> = []
+      for (const name of input.names) {
+        const [slot] = await tx
+          .insert(deviceSlots)
+          .values({
+            tenantId: actor.tenantId,
+            projectId: input.projectId,
+            name,
+            createdBy: actor.userId,
+            ...this.#slotValues(input),
+          })
+          .returning()
+        const row = slot as DeviceSlotRow
+        const code = withCode
+          ? await this.#issueCode(
+              tx,
+              actor.tenantId,
+              row.id,
+              input.activationCodeTtlDays,
+              actor.userId,
+            )
+          : null
+        out.push({ slot: row, code })
+      }
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.slot.created',
+        targetType: 'project',
+        targetId: input.projectId,
+        targetLabel:
+          input.names.length === 1 ? (input.names[0] as string) : `${input.names.length} 个设备位`,
+        after: { slotIds: out.map((o) => o.slot.id) },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      await appendToOutbox(
+        tx,
+        out.map((o) =>
+          this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+            slotId: o.slot.id,
+            projectId: input.projectId,
+            change: 'created',
+          }),
+        ),
+      )
+      return out
+    })
+    const slots = await this.#decorateSlots(
+      actor.tenantId,
+      issued.map((i) => i.slot),
+    )
+    return issued.map((item, index) => ({
+      slot: slots[index] as DeviceSlot,
+      activationCode: {
+        slotId: item.slot.id,
+        slotName: item.slot.name,
+        code: item.code?.code ?? '',
+        expiresAt: (item.code?.expiresAt ?? this.#now()).toISOString(),
+      },
+    }))
+  }
+
+  async #decorateSlots(tenantId: string, rows: DeviceSlotRow[]): Promise<DeviceSlot[]> {
+    if (!rows.length) return []
+    const ids = rows.map((r) => r.id)
+    const [codes, active] = await withTenant(this.#db, tenantId, (tx) =>
+      Promise.all([
+        tx
+          .select()
+          .from(activationCodes)
+          .where(and(inArray(activationCodes.slotId, ids), isNull(activationCodes.voidedAt)))
+          .orderBy(desc(activationCodes.createdAt)),
+        tx
+          .select({ id: devices.id, slotId: devices.slotId })
+          .from(devices)
+          .where(
+            and(
+              inArray(devices.slotId, ids),
+              eq(devices.lifecycle, 'active'),
+              isNull(devices.deletedAt),
+            ),
+          ),
+      ]),
+    )
+    const latestCode = new Map<string, ActivationCodeRow>()
+    for (const c of codes) if (!latestCode.has(c.slotId)) latestCode.set(c.slotId, c)
+    const deviceOf = new Map(active.map((d) => [d.slotId, d.id]))
+    return rows.map((r) => {
+      const code = latestCode.get(r.id)
+      return {
+        id: r.id,
+        tenantId: r.tenantId,
+        projectId: r.projectId,
+        spaceId: r.spaceId,
+        name: r.name,
+        position:
+          r.x !== null && r.y !== null ? { pixel: { x: r.x, y: r.y }, floor: r.floor } : null,
+        heading: r.heading,
+        orientation: r.orientation as DeviceSlot['orientation'],
+        screen: (r.screen ?? null) as DeviceSlot['screen'],
+        tags: r.tags,
+        status: r.status as DeviceSlot['status'],
+        currentDeviceId: deviceOf.get(r.id) ?? null,
+        activationCode: code
+          ? { hint: code.hint, expiresAt: code.expiresAt.toISOString(), usedAt: iso(code.usedAt) }
+          : null,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+        version: r.version,
+      }
+    })
+  }
+
+  async listSlots(
+    actor: Actor,
+    query: {
+      projectId?: string | undefined
+      status?: DeviceSlot['status'] | undefined
+      cursor?: string | undefined
+      limit: number
+    },
+  ) {
+    const cursor = parseIdCursor(query.cursor)
+    if (!cursor.ok) throw contractError('INVALID_CURSOR')
+    const rows = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(deviceSlots)
+        .where(
+          and(
+            isNull(deviceSlots.deletedAt),
+            query.projectId ? eq(deviceSlots.projectId, query.projectId) : undefined,
+            query.status ? eq(deviceSlots.status, query.status) : undefined,
+            cursor.value ? gt(deviceSlots.id, cursor.value) : undefined,
+            this.#scoped(actor.scope),
+          ),
+        )
+        .orderBy(asc(deviceSlots.id))
+        .limit(query.limit + 1),
+    )
+    const page = buildCursorPage(rows, query.limit, (last) => ({ id: last.id }))
+    return {
+      items: await this.#decorateSlots(actor.tenantId, page.items),
+      nextCursor: page.nextCursor,
+    }
+  }
+
+  async #slotRow(tx: Tx, actor: Actor, id: string) {
+    const [row] = await tx
+      .select()
+      .from(deviceSlots)
+      .where(and(eq(deviceSlots.id, id), isNull(deviceSlots.deletedAt), this.#scoped(actor.scope)))
+    if (!row) throw contractError('DEVICE_SLOT_NOT_FOUND', { slotId: id })
+    return row
+  }
+
+  async getSlot(actor: Actor, id: string) {
+    const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#slotRow(tx, actor, id))
+    return (await this.#decorateSlots(actor.tenantId, [row]))[0] as DeviceSlot
+  }
+
+  async updateSlot(
+    actor: Actor,
+    input: SlotInput & { id: string; expectedVersion: number; name?: string | undefined },
+  ) {
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const current = await this.#slotRow(tx, actor, input.id)
+      if (input.spaceId)
+        await this.#assertProjectAndSpace(tx, actor, current.projectId, input.spaceId)
+      const [updated] = await tx
+        .update(deviceSlots)
+        .set({
+          ...(input.name ? { name: input.name } : {}),
+          ...this.#slotValues(input),
+          version: sql`${deviceSlots.version} + 1`,
+        })
+        .where(and(eq(deviceSlots.id, input.id), eq(deviceSlots.version, input.expectedVersion)))
+        .returning()
+      if (!updated)
+        throw contractError('VERSION_CONFLICT', {
+          currentVersion: current.version,
+          updatedAt: current.updatedAt.toISOString(),
+          updatedBy: null,
+        })
+      // 设备名称跟随设备位
+      if (input.name)
+        await tx
+          .update(devices)
+          .set({ name: input.name })
+          .where(and(eq(devices.slotId, input.id), eq(devices.lifecycle, 'active')))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.slot.updated',
+        targetType: 'device_slot',
+        targetId: input.id,
+        targetLabel: updated.name,
+        before: { name: current.name, version: current.version },
+        after: { name: updated.name, version: updated.version },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+      })
+      await appendToOutbox(tx, [
+        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+          slotId: input.id,
+          projectId: updated.projectId,
+          change: 'updated',
+        }),
+      ])
+      return updated
+    })
+    return (await this.#decorateSlots(actor.tenantId, [row]))[0] as DeviceSlot
+  }
+
+  async reissueCode(actor: Actor, id: string, ttlDays?: number): Promise<IssuedActivationCode> {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const slot = await this.#slotRow(tx, actor, id)
+      if (slot.status === 'retired') throw contractError('DEVICE_SLOT_NOT_FOUND', { slotId: id })
+      const issued = await this.#issueCode(tx, actor.tenantId, id, ttlDays, actor.userId)
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.activation_code.issued',
+        targetType: 'device_slot',
+        targetId: id,
+        targetLabel: slot.name,
+        after: { hint: issued.code.slice(-4), expiresAt: issued.expiresAt.toISOString() },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+      })
+      await appendToOutbox(tx, [
+        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+          slotId: id,
+          projectId: slot.projectId,
+          change: 'code_issued',
+        }),
+      ])
+      return {
+        slotId: id,
+        slotName: slot.name,
+        code: issued.code,
+        expiresAt: issued.expiresAt.toISOString(),
+      }
+    })
+  }
+
+  async voidCode(actor: Actor, id: string) {
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const slot = await this.#slotRow(tx, actor, id)
+      await tx
+        .update(activationCodes)
+        .set({ voidedAt: this.#now() })
+        .where(
+          and(
+            eq(activationCodes.slotId, id),
+            isNull(activationCodes.usedAt),
+            isNull(activationCodes.voidedAt),
+          ),
+        )
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.activation_code.voided',
+        targetType: 'device_slot',
+        targetId: id,
+        targetLabel: slot.name,
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+      })
+      await appendToOutbox(tx, [
+        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+          slotId: id,
+          projectId: slot.projectId,
+          change: 'code_voided',
+        }),
+      ])
+    })
+    return this.getSlot(actor, id)
+  }
+
+  async retireSlot(actor: Actor, id: string) {
+    const active = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#slotRow(tx, actor, id)
+      const [row] = await tx
+        .select({ id: devices.id })
+        .from(devices)
+        .where(
+          and(eq(devices.slotId, id), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
+        )
+      return row?.id ?? null
+    })
+    if (active) await this.retireDevice(actor, active)
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const slot = await this.#slotRow(tx, actor, id)
+      await tx
+        .update(deviceSlots)
+        .set({ status: 'retired', version: sql`${deviceSlots.version} + 1` })
+        .where(eq(deviceSlots.id, id))
+      await tx
+        .update(activationCodes)
+        .set({ voidedAt: this.#now() })
+        .where(
+          and(
+            eq(activationCodes.slotId, id),
+            isNull(activationCodes.usedAt),
+            isNull(activationCodes.voidedAt),
+          ),
+        )
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.slot.retired',
+        targetType: 'device_slot',
+        targetId: id,
+        targetLabel: slot.name,
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+      })
+      await appendToOutbox(tx, [
+        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+          slotId: id,
+          projectId: slot.projectId,
+          change: 'retired',
+        }),
+      ])
+    })
+    return this.getSlot(actor, id)
+  }
+
+  // ── 设备：数据范围、吊销、退役、心跳、会话 ─────────────────
+
+  async #deviceRow(tx: Tx, actor: Actor, id: string) {
+    const [row] = await tx
+      .select()
+      .from(devices)
+      .where(
+        and(
+          eq(devices.id, id),
+          isNull(devices.deletedAt),
+          this.#scoped(actor.scope, devices.projectId),
+        ),
+      )
+    if (!row) throw contractError('DEVICE_NOT_FOUND', { deviceId: id })
+    return row
+  }
+
+  /** 按 ID 取设备并校验数据范围（M0 遗留：按 ID 取设备补数据范围） */
+  async getDevice(actor: Actor, id: string): Promise<Device> {
+    const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#deviceRow(tx, actor, id))
+    return toDevice(row, this.#now())
+  }
+
+  async revokeDevice(actor: Actor, id: string, retire = false): Promise<Device> {
+    const now = this.#now()
+    const { row, credentialIds } = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const current = await this.#deviceRow(tx, actor, id)
+      const creds = await tx
+        .update(deviceCredentials)
+        .set({ status: 'revoked', revokedAt: now })
+        .where(and(eq(deviceCredentials.deviceId, id), eq(deviceCredentials.status, 'active')))
+        .returning({ id: deviceCredentials.id })
+      let row = current
+      if (retire && current.lifecycle === 'active') {
+        const [updated] = await tx
+          .update(devices)
+          .set({ lifecycle: 'retired', retiredAt: now, version: sql`${devices.version} + 1` })
+          .where(eq(devices.id, id))
+          .returning()
+        row = updated as typeof current
+        if (current.slotId)
+          await tx
+            .update(deviceSlots)
+            .set({ status: 'pending', version: sql`${deviceSlots.version} + 1` })
+            .where(and(eq(deviceSlots.id, current.slotId), eq(deviceSlots.status, 'active')))
+        // 未执行的指令随退役作废
+        await tx
+          .update(deviceCommands)
+          .set({ status: 'cancelled', completedAt: now })
+          .where(
+            and(
+              eq(deviceCommands.deviceId, id),
+              inArray(deviceCommands.status, [...OPEN_STATUSES]),
+            ),
+          )
+      }
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: retire ? 'device.retired' : 'device.revoked',
+        targetType: 'device',
+        targetId: id,
+        targetLabel: current.name,
+        after: { credentials: creds.map((c) => c.id) },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      const ref = {
+        deviceId: id,
+        projectId: current.projectId,
+        slotId: current.slotId,
+        name: current.name,
+        actorUserId: actor.userId,
+      }
+      const events = [
+        this.#event(
+          retire ? 'device.unit.retired' : 'device.unit.revoked',
+          actor.tenantId,
+          actor.traceId,
+          ref,
+        ),
+      ]
+      if (retire && current.slotId)
+        events.push(
+          this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+            slotId: current.slotId,
+            projectId: current.projectId,
+            change: 'unbound',
+          }),
+        )
+      await appendToOutbox(tx, events)
+      return { row, credentialIds: creds.map((c) => c.id) }
+    })
+    await this.#afterRevoke(credentialIds, [id], retire ? 'retired' : 'revoked')
+    return toDevice(row, now)
+  }
+
+  retireDevice(actor: Actor, id: string) {
+    return this.revokeDevice(actor, id, true)
+  }
+
+  async heartbeats(
+    actor: Actor,
+    id: string,
+    since: string | undefined,
+    limit: number,
+  ): Promise<DeviceHeartbeat[]> {
+    const rows = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#deviceRow(tx, actor, id)
+      return tx
+        .select()
+        .from(deviceHeartbeats)
+        .where(
+          and(
+            eq(deviceHeartbeats.deviceId, id),
+            since ? gte(deviceHeartbeats.receivedAt, new Date(since)) : undefined,
+          ),
+        )
+        .orderBy(desc(deviceHeartbeats.receivedAt))
+        .limit(limit)
+    })
+    return rows.map((r) => ({
+      deviceId: r.deviceId,
+      receivedAt: r.receivedAt.toISOString(),
+      payload: r.payload as DeviceHeartbeatPayload,
+    }))
+  }
+
+  async session(actor: Actor, id: string) {
+    await this.getDevice(actor, id)
+    const node = await this.bus.routeOf(id).catch(() => null)
+    return { deviceId: id, online: node !== null, gatewayNode: node }
+  }
+
+  // ── 指令 ─────────────────────────────────────────────────
+
+  async createCommand(
+    actor: Actor,
+    input: {
+      deviceId: string
+      kind: DeviceCommandKind
+      params: Record<string, unknown>
+      ttlSeconds?: number | undefined
+    },
+  ): Promise<DeviceCommand> {
+    const parsed = commandParamsSchemas[input.kind].safeParse(input.params)
+    if (!parsed.success)
+      throw contractError('INVALID_COMMAND_PARAMS', {
+        kind: input.kind,
+        issues: parsed.error.issues.map((i) => `${i.path.join('.') || '(参数)'}：${i.message}`),
+      })
+    const now = this.#now()
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const device = await this.#deviceRow(tx, actor, input.deviceId)
+      if (device.lifecycle !== 'active') throw contractError('DEVICE_RETIRED')
+      const [created] = await tx
+        .insert(deviceCommands)
+        .values({
+          id: uuidv7(now.getTime()),
+          tenantId: actor.tenantId,
+          deviceId: input.deviceId,
+          kind: input.kind,
+          params: parsed.data as Record<string, unknown>,
+          createdAt: now,
+          createdBy: actor.userId,
+          expiresAt: new Date(
+            now.getTime() + (input.ttlSeconds ?? COMMAND_DEFAULT_TTL_SECONDS[input.kind]) * 1000,
+          ),
+        })
+        .returning()
+      const command = created as DeviceCommandRow
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.command.created',
+        targetType: 'device',
+        targetId: input.deviceId,
+        targetLabel: device.name,
+        after: {
+          commandId: command.id,
+          kind: input.kind,
+          params: parsed.data as Record<string, unknown>,
+        },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      await appendToOutbox(tx, [
+        this.#event('device.command.created', actor.tenantId, actor.traceId, {
+          commandId: command.id,
+          deviceId: input.deviceId,
+          kind: input.kind,
+        }),
+      ])
+      return command
+    })
+    // 提交后立即尝试下发（在线秒达）；不在线就留在队列里，上线补发
+    const delivered = await this.dispatch(actor.tenantId, row)
+    return toCommand(delivered ?? row)
+  }
+
+  /** 把一条未完结指令推给设备所在网关节点；推成功则 queued → delivered。返回更新后的行。 */
+  async dispatch(tenantId: string, row: DeviceCommandRow): Promise<DeviceCommandRow | null> {
+    if (isFinal(row.status) || row.expiresAt <= this.#now()) return null
+    const envelope = {
+      v: DEVICE_PROTOCOL_VERSION,
+      id: uuidv7(),
+      type: 'command',
+      ts: this.#now().toISOString(),
+      payload: {
+        commandId: row.id,
+        kind: row.kind,
+        params: row.params,
+        issuedAt: row.createdAt.toISOString(),
+        expiresAt: row.expiresAt.toISOString(),
+      },
+    }
+    let sent = false
+    try {
+      sent = await this.bus.send(row.deviceId, { op: 'command', deviceId: row.deviceId, envelope })
+    } catch {
+      sent = false
+    }
+    if (!sent) return null
+    const [updated] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .update(deviceCommands)
+        .set({
+          status: sql`case when ${deviceCommands.status} = 'queued' then 'delivered' else ${deviceCommands.status} end`,
+          deliveredAt: sql`coalesce(${deviceCommands.deliveredAt}, ${this.#now()})`,
+          attempts: sql`${deviceCommands.attempts} + 1`,
+        })
+        .where(eq(deviceCommands.id, row.id))
+        .returning(),
+    )
+    return updated ?? null
+  }
+
+  async listCommands(
+    actor: Actor,
+    query: {
+      deviceId: string
+      status?: DeviceCommandStatus | undefined
+      cursor?: string | undefined
+      limit: number
+    },
+  ) {
+    const cursor = parseIdCursor(query.cursor)
+    if (!cursor.ok) throw contractError('INVALID_CURSOR')
+    const rows = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#deviceRow(tx, actor, query.deviceId)
+      return tx
+        .select()
+        .from(deviceCommands)
+        .where(
+          and(
+            eq(deviceCommands.deviceId, query.deviceId),
+            query.status ? eq(deviceCommands.status, query.status) : undefined,
+            cursor.value ? lt(deviceCommands.id, cursor.value) : undefined,
+          ),
+        )
+        .orderBy(desc(deviceCommands.id))
+        .limit(query.limit + 1)
+    })
+    const page = buildCursorPage(rows, query.limit, (last) => ({ id: last.id }))
+    return { items: page.items.map(toCommand), nextCursor: page.nextCursor }
+  }
+
+  async #commandRow(tx: Tx, actor: Actor, id: string) {
+    const [row] = await tx.select().from(deviceCommands).where(eq(deviceCommands.id, id))
+    if (!row) throw contractError('COMMAND_NOT_FOUND', { commandId: id })
+    try {
+      await this.#deviceRow(tx, actor, row.deviceId)
+    } catch {
+      throw contractError('COMMAND_NOT_FOUND', { commandId: id })
+    }
+    return row
+  }
+
+  async getCommand(actor: Actor, id: string) {
+    return toCommand(
+      await withTenant(this.#db, actor.tenantId, (tx) => this.#commandRow(tx, actor, id)),
+    )
+  }
+
+  async cancelCommand(actor: Actor, id: string) {
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#commandRow(tx, actor, id)
+      const [updated] = await tx
+        .update(deviceCommands)
+        .set({ status: 'cancelled', completedAt: this.#now() })
+        .where(and(eq(deviceCommands.id, id), eq(deviceCommands.status, 'queued')))
+        .returning()
+      if (!updated) throw contractError('COMMAND_NOT_CANCELLABLE')
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.command.cancelled',
+        targetType: 'device',
+        targetId: updated.deviceId,
+        after: { commandId: id },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+      })
+      await appendToOutbox(tx, [
+        this.#event('device.command.updated', actor.tenantId, actor.traceId, {
+          commandId: id,
+          deviceId: updated.deviceId,
+          status: 'cancelled',
+        }),
+      ])
+      return updated
+    })
+    return toCommand(row)
+  }
+
+  // ── 上行（网关 → Redis 流 → 这里）──────────────────────────
+
+  async #ref(tx: Tx, deviceId: string) {
+    const [row] = await tx.select().from(devices).where(eq(devices.id, deviceId))
+    return row ?? null
+  }
+
+  async deviceOnline(tenantId: string, deviceId: string, node: string, at: Date) {
+    const ok = await withTenant(this.#db, tenantId, async (tx) => {
+      const device = await this.#ref(tx, deviceId)
+      if (device?.lifecycle !== 'active') return false
+      await tx.update(devices).set({ lastSeenAt: at }).where(eq(devices.id, deviceId))
+      await appendToOutbox(tx, [
+        this.#event('device.unit.online', tenantId, undefined, {
+          deviceId,
+          projectId: device.projectId,
+          slotId: device.slotId,
+          name: device.name,
+          gatewayNode: node,
+        }),
+      ])
+      return true
+    })
+    if (ok) await this.redeliver(tenantId, deviceId)
+  }
+
+  async deviceOffline(tenantId: string, deviceId: string, reason: string | null, at: Date) {
+    await withTenant(this.#db, tenantId, async (tx) => {
+      const device = await this.#ref(tx, deviceId)
+      if (!device) return
+      await tx.update(devices).set({ lastDisconnectedAt: at }).where(eq(devices.id, deviceId))
+      await appendToOutbox(tx, [
+        this.#event('device.unit.offline', tenantId, undefined, {
+          deviceId,
+          projectId: device.projectId,
+          slotId: device.slotId,
+          name: device.name,
+          reason,
+        }),
+      ])
+    })
+  }
+
+  /** 补发：设备上线时，把未完结、未过期的指令按创建顺序重推 */
+  async redeliver(tenantId: string, deviceId: string) {
+    const open = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select()
+        .from(deviceCommands)
+        .where(
+          and(
+            eq(deviceCommands.deviceId, deviceId),
+            inArray(deviceCommands.status, ['queued', 'delivered']),
+            gt(deviceCommands.expiresAt, this.#now()),
+          ),
+        )
+        .orderBy(asc(deviceCommands.id)),
+    )
+    for (const row of open) await this.dispatch(tenantId, row)
+    return open.length
+  }
+
+  /**
+   * 心跳：更新设备当前状态，按需落快照，跑健康规则。
+   * snapshot=true 时写一行 device_heartbeats（调用方按每台 5 分钟节流）。
+   */
+  async heartbeat(
+    tenantId: string,
+    deviceId: string,
+    payload: DeviceHeartbeatPayload,
+    at: Date,
+    history: HealthHistory,
+    snapshot: boolean,
+  ) {
+    const assessment = this.#assess(payload, history)
+    await withTenant(this.#db, tenantId, async (tx) => {
+      const device = await this.#ref(tx, deviceId)
+      if (device?.lifecycle !== 'active') return
+      await tx
+        .update(devices)
+        .set({
+          lastSeenAt: at,
+          telemetry: payload,
+          ipAddress: payload.network.ip ?? device.ipAddress,
+          softwareVersion: payload.appVersion,
+          contentVersion: payload.contentVersion,
+          health: assessment.health,
+          healthIssues: assessment.issues,
+        })
+        .where(eq(devices.id, deviceId))
+      if (snapshot)
+        await tx.insert(deviceHeartbeats).values({ tenantId, deviceId, receivedAt: at, payload })
+      if (device.health !== assessment.health)
+        await appendToOutbox(tx, [
+          this.#event('device.unit.health_changed', tenantId, undefined, {
+            deviceId,
+            projectId: device.projectId,
+            slotId: device.slotId,
+            name: device.name,
+            from: device.health,
+            to: assessment.health,
+            issues: assessment.issues.map((i) => i.code),
+          }),
+        ])
+    })
+    return assessment
+  }
+
+  /** 回执：状态只向前推进；重复或过期回执忽略。返回是否推进。 */
+  async commandAck(
+    tenantId: string,
+    deviceId: string,
+    ack: {
+      commandId: string
+      phase: 'received' | 'succeeded' | 'failed' | 'rejected'
+      error: { code: string; message: string } | null
+      result: Record<string, unknown> | null
+    },
+  ): Promise<boolean> {
+    const now = this.#now()
+    return withTenant(this.#db, tenantId, async (tx) => {
+      const allowed = ack.phase === 'received' ? ['queued', 'delivered'] : [...OPEN_STATUSES]
+      const [updated] = await tx
+        .update(deviceCommands)
+        .set(
+          ack.phase === 'received'
+            ? {
+                status: 'acknowledged',
+                acknowledgedAt: now,
+                deliveredAt: sql`coalesce(${deviceCommands.deliveredAt}, ${now})`,
+              }
+            : {
+                status: ack.phase,
+                completedAt: now,
+                acknowledgedAt: sql`coalesce(${deviceCommands.acknowledgedAt}, ${now})`,
+                result: ack.result,
+                error: ack.error,
+              },
+        )
+        .where(
+          and(
+            eq(deviceCommands.id, ack.commandId),
+            eq(deviceCommands.deviceId, deviceId),
+            inArray(deviceCommands.status, allowed),
+          ),
+        )
+        .returning({ id: deviceCommands.id, status: deviceCommands.status })
+      if (!updated) return false
+      await appendToOutbox(tx, [
+        this.#event('device.command.updated', tenantId, undefined, {
+          commandId: updated.id,
+          deviceId,
+          status: updated.status,
+        }),
+      ])
+      return true
+    })
+  }
+
+  // ── 定时维护（每分钟，worker 实例）───────────────────────────
+
+  /** 过期指令、过期注册、未送达指令重推、清理 30 天前心跳快照。用 zhijing_app 按租户逐个处理。 */
+  async maintain(tenantIds: readonly string[]) {
+    const now = this.#now()
+    let expired = 0
+    let redelivered = 0
+    await this.#db
+      .update(deviceRegistrations)
+      .set({ status: 'expired' })
+      .where(and(eq(deviceRegistrations.status, 'pending'), lt(deviceRegistrations.expiresAt, now)))
+    for (const tenantId of tenantIds) {
+      const result = await withTenant(this.#db, tenantId, async (tx) => {
+        const rows = await tx
+          .update(deviceCommands)
+          .set({ status: 'expired', completedAt: now })
+          .where(
+            and(
+              inArray(deviceCommands.status, [...OPEN_STATUSES]),
+              lt(deviceCommands.expiresAt, now),
+            ),
+          )
+          .returning({ id: deviceCommands.id, deviceId: deviceCommands.deviceId })
+        if (rows.length)
+          await appendToOutbox(
+            tx,
+            rows.map((r) =>
+              this.#event('device.command.updated', tenantId, undefined, {
+                commandId: r.id,
+                deviceId: r.deviceId,
+                status: 'expired',
+              }),
+            ),
+          )
+        await tx
+          .delete(deviceHeartbeats)
+          .where(lt(deviceHeartbeats.receivedAt, new Date(now.getTime() - 30 * 86_400_000)))
+        // 排队超过 5 秒还没送出的：设备可能在线但当时推送失败，再试一次
+        return {
+          expired: rows.length,
+          queued: await tx
+            .select()
+            .from(deviceCommands)
+            .where(
+              and(
+                eq(deviceCommands.status, 'queued'),
+                lt(deviceCommands.createdAt, new Date(now.getTime() - 5000)),
+              ),
+            )
+            .orderBy(asc(deviceCommands.id))
+            .limit(500),
+        }
+      })
+      expired += result.expired
+      for (const row of result.queued) if (await this.dispatch(tenantId, row)) redelivered++
+    }
+    return { expired, redelivered }
+  }
+
+  /** 有设备的租户（维护任务逐租户处理用） */
+  async tenantsWithDevices(): Promise<string[]> {
+    const { rows } = await this.#db.execute<{ id: string }>(
+      sql`select distinct activated_tenant_id as id from device_registrations where activated_tenant_id is not null`,
+    )
+    return rows.map((r) => r.id)
+  }
+}

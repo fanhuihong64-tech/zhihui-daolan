@@ -11,6 +11,8 @@ import type { AuthService, ResolvedSession } from './auth/service.js'
 import { loadConfig } from './config.js'
 import type { CookieJar, Principal, RequestContext, ResolvePrincipal } from './context.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
+import type { DeviceFleetService } from './modules/device/fleet.pg.js'
+import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
 import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
 import {
   InMemoryNotificationRepository,
@@ -47,6 +49,10 @@ export interface BuildAppOptions {
   spaces?: SpaceRepository
   /** 设备仓储：生产为 PgDeviceRepository；不传时为空（仅单测） */
   devices?: DeviceRepository
+  /** 设备闭环服务（设备位、激活、指令、匿名期接口）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  deviceFleet?: DeviceFleetService
+  /** 设备匿名接口的限流与防重放：生产为 Redis；不传时进程内 */
+  deviceGuards?: DeviceGuards
   /** 资源元数据仓储：生产为 PgAssetRepository；不传时为空（仅单测） */
   assets?: AssetRepository
   /** 对象存储：生产按 STORAGE_DRIVER 选 fs / s3；不传时用内存驱动（仅单测） */
@@ -141,6 +147,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
     spaces: options.spaces ?? new InMemorySpaceRepository(),
     devices: options.devices ?? new InMemoryDeviceRepository(),
+    deviceFleet: options.deviceFleet,
+    deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
     assets: options.assets ?? new InMemoryAssetRepository(),
     storage: options.storage ?? new MemoryObjectStorage(),
     auth: options.auth,

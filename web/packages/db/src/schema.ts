@@ -303,8 +303,25 @@ export const devices = pgTable(
     contentVersion: text('content_version'),
     ipAddress: text('ip_address'),
     os: text('os'),
+    // M1（0005）：设备位绑定、激活、生命周期、健康
+    slotId: uuid('slot_id').references((): AnyPgColumn => deviceSlots.id, { onDelete: 'set null' }),
+    registrationId: uuid('registration_id'),
+    hardwareFingerprint: text('hardware_fingerprint'),
+    macAddress: text('mac_address'),
+    lifecycle: text('lifecycle').notNull().default('active'),
+    activatedAt: timestamptz('activated_at'),
+    retiredAt: timestamptz('retired_at'),
+    lastDisconnectedAt: timestamptz('last_disconnected_at'),
+    health: text('health').notNull().default('unknown'),
+    healthIssues: jsonb('health_issues').notNull().default(sql`'[]'::jsonb`),
+    telemetry: jsonb('telemetry'),
   },
   (t) => [
+    uniqueIndex('devices_slot_active_key')
+      .on(t.slotId)
+      .where(sql`${t.lifecycle} = 'active' and ${t.slotId} is not null and ${t.deletedAt} is null`),
+    check('devices_lifecycle_check', sql`${t.lifecycle} in ('active', 'retired')`),
+    check('devices_health_check', sql`${t.health} in ('unknown', 'ok', 'warning', 'critical')`),
     uniqueIndex('devices_project_import_key')
       .on(t.tenantId, t.projectId, t.importKey)
       .where(sql`${t.importKey} is not null`),
@@ -312,6 +329,187 @@ export const devices = pgTable(
     index('devices_project_idx').on(t.tenantId, t.projectId),
     check('devices_name_check', sql`char_length(${t.name}) between 1 and 100`),
     check('devices_position_pair_check', sql`(${t.x} is null) = (${t.y} is null)`),
+  ],
+)
+
+/**
+ * 终端注册（匿名期，M1）：还没属于任何租户的终端。全局表，不启用 RLS，只有 api 读写。
+ * 设备码与 pollToken 只存 SHA-256 摘要；激活后 activation 存给终端的激活结果（DeviceActivation）。
+ */
+export const deviceRegistrations = pgTable(
+  'device_registrations',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    fingerprint: text('fingerprint').notNull(),
+    hardware: jsonb('hardware').notNull(),
+    publicKey: text('public_key').notNull(),
+    keyAlgorithm: text('key_algorithm').notNull().default('ES256'),
+    deviceCodeHash: text('device_code_hash').notNull(),
+    pollTokenHash: text('poll_token_hash').notNull(),
+    status: text('status').notNull().default('pending'),
+    expiresAt: timestamptz('expires_at').notNull(),
+    ipAddress: text('ip_address'),
+    activatedAt: timestamptz('activated_at'),
+    /** 激活到哪个租户（不叫 tenant_id：这张表是全局表，不受 RLS 约束） */
+    activatedTenantId: uuid('activated_tenant_id').references(() => tenants.id, {
+      onDelete: 'cascade',
+    }),
+    deviceId: uuid('device_id'),
+    activation: jsonb('activation'),
+  },
+  (t) => [
+    uniqueIndex('device_registrations_code_key')
+      .on(t.deviceCodeHash)
+      .where(sql`${t.status} = 'pending'`),
+    index('device_registrations_fingerprint_idx').on(t.fingerprint, t.createdAt),
+    check(
+      'device_registrations_status_check',
+      sql`${t.status} in ('pending', 'activated', 'expired', 'superseded')`,
+    ),
+  ],
+)
+
+/** 设备位：项目里一个要装终端的位置，配置的主人（换机不换配置）。在役设备由 devices.slot_id 反查。 */
+export const deviceSlots = pgTable(
+  'device_slots',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id').references(() => spaces.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    x: doublePrecision('x'),
+    y: doublePrecision('y'),
+    floor: integer('floor').notNull().default(0),
+    heading: doublePrecision('heading'),
+    orientation: text('orientation').notNull().default('auto'),
+    screen: jsonb('screen'),
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    status: text('status').notNull().default('pending'),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    index('device_slots_project_idx')
+      .on(t.tenantId, t.projectId, t.id)
+      .where(sql`${t.deletedAt} is null`),
+    check('device_slots_name_check', sql`char_length(${t.name}) between 1 and 100`),
+    check('device_slots_position_pair_check', sql`(${t.x} is null) = (${t.y} is null)`),
+    check(
+      'device_slots_orientation_check',
+      sql`${t.orientation} in ('landscape', 'portrait', 'auto')`,
+    ),
+    check('device_slots_status_check', sql`${t.status} in ('pending', 'active', 'retired')`),
+  ],
+)
+
+/** 激活码：只存摘要（全局唯一）与末 4 位提示；一次性、有到期、可作废。 */
+export const activationCodes = pgTable(
+  'activation_codes',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    slotId: uuid('slot_id')
+      .notNull()
+      .references(() => deviceSlots.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    hint: text('hint').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    usedAt: timestamptz('used_at'),
+    usedByDeviceId: uuid('used_by_device_id'),
+    voidedAt: timestamptz('voided_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    uniqueIndex('activation_codes_hash_key').on(t.codeHash),
+    index('activation_codes_slot_live_idx')
+      .on(t.tenantId, t.slotId)
+      .where(sql`${t.usedAt} is null and ${t.voidedAt} is null`),
+  ],
+)
+
+/** 设备凭据：设备公钥（ES256，SPKI base64）。吊销或轮换后不能再换令牌。 */
+export const deviceCredentials = pgTable(
+  'device_credentials',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    algorithm: text('algorithm').notNull().default('ES256'),
+    publicKey: text('public_key').notNull(),
+    status: text('status').notNull().default('active'),
+    issuedAt: timestamptz('issued_at').notNull().defaultNow(),
+    revokedAt: timestamptz('revoked_at'),
+  },
+  (t) => [
+    index('device_credentials_device_idx').on(t.tenantId, t.deviceId),
+    check('device_credentials_status_check', sql`${t.status} in ('active', 'rotated', 'revoked')`),
+  ],
+)
+
+/** 设备指令：状态只向前推进（见契约 deviceCommandStatusSchema）。 */
+export const deviceCommands = pgTable(
+  'device_commands',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    params: jsonb('params').notNull().default(sql`'{}'::jsonb`),
+    status: text('status').notNull().default('queued'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    createdBy: uuid('created_by'),
+    expiresAt: timestamptz('expires_at').notNull(),
+    deliveredAt: timestamptz('delivered_at'),
+    acknowledgedAt: timestamptz('acknowledged_at'),
+    completedAt: timestamptz('completed_at'),
+    attempts: integer('attempts').notNull().default(0),
+    result: jsonb('result'),
+    error: jsonb('error'),
+  },
+  (t) => [
+    index('device_commands_device_idx').on(t.tenantId, t.deviceId, t.id),
+    index('device_commands_open_idx')
+      .on(t.deviceId, t.id)
+      .where(sql`${t.status} in ('queued', 'delivered', 'acknowledged')`),
+    index('device_commands_expiry_idx')
+      .on(t.expiresAt)
+      .where(sql`${t.status} in ('queued', 'delivered', 'acknowledged')`),
+    check(
+      'device_commands_status_check',
+      sql`${t.status} in ('queued', 'delivered', 'acknowledged', 'succeeded', 'failed', 'rejected', 'expired', 'cancelled')`,
+    ),
+  ],
+)
+
+/** 心跳快照：每台每 5 分钟最多一行，按时间 BRIN，定时清理 30 天前（M5 改写 ClickHouse）。 */
+export const deviceHeartbeats = pgTable(
+  'device_heartbeats',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    receivedAt: timestamptz('received_at').notNull().defaultNow(),
+    payload: jsonb('payload').notNull(),
+  },
+  (t) => [
+    index('device_heartbeats_device_idx').on(t.tenantId, t.deviceId, t.receivedAt),
+    index('device_heartbeats_time_brin').using('brin', t.receivedAt),
   ],
 )
 
@@ -570,6 +768,12 @@ export const notifications = pgTable(
 )
 
 export type NotificationRow = typeof notifications.$inferSelect
+export type DeviceRegistrationRow = typeof deviceRegistrations.$inferSelect
+export type DeviceSlotRow = typeof deviceSlots.$inferSelect
+export type ActivationCodeRow = typeof activationCodes.$inferSelect
+export type DeviceCredentialRow = typeof deviceCredentials.$inferSelect
+export type DeviceCommandRow = typeof deviceCommands.$inferSelect
+export type DeviceHeartbeatRow = typeof deviceHeartbeats.$inferSelect
 export type TenantRow = typeof tenants.$inferSelect
 export type UserRow = typeof users.$inferSelect
 export type SessionRow = typeof sessions.$inferSelect

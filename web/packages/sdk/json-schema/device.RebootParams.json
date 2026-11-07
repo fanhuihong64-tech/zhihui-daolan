@@ -1,0 +1,13 @@
+{
+  "$id": "https://zhijing.dev/schema/device.RebootParams.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/RebootParams",
+  "$defs": {
+    "RebootParams": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "title": "重启"
+    }
+  }
+}
