@@ -328,8 +328,9 @@ export const poi = {
     .input(z.object({ ids: z.array(idSchema).min(1).max(500) }))
     .output(z.object({ ids: z.array(idSchema) })),
 
+  // 只读检测走 POST（入参含别名数组与像素点）；只读天然幂等，按契约约定声明（键可选，SDK 每次新操作自动带）
   check: base
-    .meta({ permission: 'space.poi.read' })
+    .meta({ permission: 'space.poi.read', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/pois/check`,

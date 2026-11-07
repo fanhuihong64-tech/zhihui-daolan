@@ -31713,7 +31713,19 @@
           }
         },
         "x-zhijing-permission": "space.poi.read",
-        "x-zhijing-permission-label": "查看点位与点位类型"
+        "x-zhijing-permission-label": "查看点位与点位类型",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "幂等键：24 小时内同键重复提交返回同一结果",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$"
+            }
+          }
+        ]
       }
     },
     "/v1/routes": {
