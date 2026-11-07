@@ -1,0 +1,38 @@
+{
+  "name": "@zhijing/tokens",
+  "version": "0.1.0",
+  "private": true,
+  "description": "墨白 MONO 设计 token：一份源文件三层（原始值 → 语义 → 组件），生成 CSS 变量、TS 常量、Tailwind 4 @theme、Kotlin 与 JSON",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./tokens.css": "./generated/tokens.css",
+    "./tailwind.css": "./generated/tailwind.css",
+    "./tokens.json": "./generated/tokens.json"
+  },
+  "files": [
+    "dist",
+    "generated",
+    "tokens.source.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "gen": "node scripts/gen.ts && biome format --write generated src/generated"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
