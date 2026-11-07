@@ -18,6 +18,8 @@ android {
 
         // 服务器地址：构建时默认（-Pzhijing.serverUrl=https://…），为空时终端提示经 U 盘或扫码配网写入（私有化部署常用）
         buildConfigField("String", "ZJ_SERVER_URL", "\"${providers.gradleProperty("zhijing.serverUrl").getOrElse("")}\"")
+        // 维护密码（本地占位，后台下发维护码之前用）：-Pzhijing.maintenancePin=，为空时维护入口只显示说明
+        buildConfigField("String", "ZJ_MAINTENANCE_PIN", "\"${providers.gradleProperty("zhijing.maintenancePin").getOrElse("")}\"")
     }
 
     buildTypes {

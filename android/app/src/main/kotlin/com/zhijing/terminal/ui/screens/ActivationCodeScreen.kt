@@ -91,7 +91,8 @@ fun ActivationCodeScreen(
             ToneLine(line, tone)
             Spacer(Modifier.height(48.dp))
             Keys(canType, complete, submitting, TerminalTokens.Touch.primary, onKey, onDelete, onClear, onSubmit, onBack)
-            Spacer(Modifier.weight(0.4f))
+            // 键盘压低到低位操作带（终端体验设计 §2.4），坐轮椅与儿童也够得到
+            Spacer(Modifier.height(48.dp))
         } else {
             Row(Modifier.weight(1f).padding(top = 40.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {

@@ -2,6 +2,7 @@ package com.zhijing.terminal
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -12,9 +13,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.zhijing.terminal.device.CurrentActivity
 import com.zhijing.terminal.device.ScreenControl
+import com.zhijing.terminal.kiosk.KioskPolicy
 import com.zhijing.terminal.kiosk.KioskWindow
+import com.zhijing.terminal.kiosk.WatchdogService
+import com.zhijing.terminal.ui.HostActions
 import com.zhijing.terminal.ui.TerminalRoot
-import com.zhijing.terminal.ui.screens.NetworkGuideActions
 import com.zhijing.terminal.ui.theme.TerminalTheme
 import kotlinx.coroutines.flow.combine
 
@@ -28,11 +31,17 @@ class MainActivity : ComponentActivity() {
 
         val app = application as ZhijingApplication
         app.controller.start()
-        val actions = NetworkGuideActions(
-            openWifi = { openSettings(Settings.ACTION_WIFI_SETTINGS) },
+        WatchdogService.start(this)
+        val host = HostActions(
+            openWifiSettings = {
+                // Android 10+ 用系统 Wi‑Fi 面板（浮在导览之上，不离开 Kiosk）；更早的版本进设置页
+                openSettings(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
+            },
             // 有线网络没有公开的设置入口，进「网络与互联网」总页
-            openEthernet = { openSettings(Settings.ACTION_WIRELESS_SETTINGS) },
-            openCellular = { openSettings(Settings.ACTION_DATA_ROAMING_SETTINGS) },
+            openEthernetSettings = { openSettings(Settings.ACTION_WIRELESS_SETTINGS) },
+            openCellularSettings = { openSettings(Settings.ACTION_DATA_ROAMING_SETTINGS) },
+            openSystemSettings = { openSettings(Settings.ACTION_SETTINGS) },
+            exitKiosk = { KioskPolicy.exit(this) },
         )
         setContent {
             LaunchedEffect(Unit) {
@@ -40,7 +49,7 @@ class MainActivity : ComponentActivity() {
                     .collect { (off, level) -> applyWindowBrightness(if (off) 0f else level) }
             }
             TerminalTheme {
-                TerminalRoot(app.graph, app.controller, actions)
+                TerminalRoot(app.graph, app.controller, host)
             }
         }
     }
@@ -55,6 +64,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         CurrentActivity.set(this)
+        // Device Owner 下进入 LockTask 并固定为桌面；普通安装不做任何事（见 KioskPolicy）
+        KioskPolicy.enter(this)
     }
 
     override fun onPause() {

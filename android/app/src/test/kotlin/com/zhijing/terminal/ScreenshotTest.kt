@@ -16,7 +16,16 @@ import com.zhijing.terminal.ui.screens.CodeFeedback
 import com.zhijing.terminal.ui.screens.DeviceCodeScreen
 import com.zhijing.terminal.ui.screens.NetworkGuideActions
 import com.zhijing.terminal.ui.screens.NetworkGuideScreen
+import com.zhijing.terminal.provisioning.HotspotState
+import com.zhijing.terminal.provisioning.WifiNetwork
+import com.zhijing.terminal.ui.components.LineTone
+import com.zhijing.terminal.ui.components.StatusTone
+import com.zhijing.terminal.ui.screens.ProvisionScreen
 import com.zhijing.terminal.ui.screens.SplashScreen
+import com.zhijing.terminal.ui.screens.UsbLine
+import com.zhijing.terminal.ui.screens.WifiActions
+import com.zhijing.terminal.ui.screens.WifiScreen
+import com.zhijing.terminal.ui.screens.WifiUi
 import com.zhijing.terminal.ui.theme.TerminalTheme
 import org.junit.Rule
 import org.junit.Test
@@ -48,7 +57,27 @@ class ScreenshotTest {
         TerminalInfo(model = it.displayName, androidRelease = "Android ${it.androidRelease}", resolution = resolution, appVersion = BuildConfig.VERSION_NAME)
     }
 
-    private val noActions = NetworkGuideActions(openWifi = {}, openEthernet = {}, openCellular = {})
+    private val noActions = NetworkGuideActions(openWifi = {}, openEthernet = {}, openCellular = {}, openScan = {}, checkUsb = {})
+    private val usbWaiting = UsbLine("等待插入", null, StatusTone.NEUTRAL)
+
+    // Wi‑Fi 页夹具：网络名是测试用的占位名
+    private val wifiUi = WifiUi(
+        networks = listOf(
+            WifiNetwork("Zhijing-Test", 4, true),
+            WifiNetwork("Zhijing-Test-5G", 3, true),
+            WifiNetwork("Guest", 2, false),
+            WifiNetwork("Office-2F", 1, true),
+        ),
+        scanNote = null,
+        selected = "Zhijing-Test",
+        password = "zhijing20",
+        showPassword = false,
+        upper = false,
+        symbols = false,
+        connecting = false,
+        status = "这台终端不是 Device Owner：连接要经系统确认" to LineTone.NEUTRAL,
+    )
+    private val noWifi = WifiActions({}, {}, {}, {}, {}, {}, {}, {}, {})
 
     private fun shoot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
@@ -102,13 +131,36 @@ class ScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
     fun networkGuidePortrait() = shoot("network-guide-portrait") {
-        NetworkGuideScreen(NetworkStatus.Offline, info("1080×1920"), noActions)
+        NetworkGuideScreen(NetworkStatus.Offline, info("1080×1920"), noActions, usbWaiting)
     }
 
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun networkGuideLandscape() = shoot("network-guide-landscape") {
-        NetworkGuideScreen(NetworkStatus.Offline, info("1920×1080"), noActions)
+        NetworkGuideScreen(NetworkStatus.Offline, info("1920×1080"), noActions, usbWaiting)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun wifiPortrait() = shoot("wifi-keyboard-portrait") {
+        WifiScreen(wifiUi, info("1080×1920"), noWifi)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun wifiLandscape() = shoot("wifi-keyboard-landscape") {
+        WifiScreen(wifiUi.copy(upper = true, showPassword = true), info("1920×1080"), noWifi)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun provisionLandscape() = shoot("scan-provision-landscape") {
+        ProvisionScreen(
+            HotspotState.Ready("DIRECT-zj-7Q2K", "WIFI:T:WPA;S:DIRECT-zj-7Q2K;P:test-only-pass;;", "http://192.168.43.1:8899/"),
+            info("1920×1080"),
+            {},
+            {},
+        )
     }
 
     @Test

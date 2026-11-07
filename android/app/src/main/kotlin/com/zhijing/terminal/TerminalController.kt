@@ -11,10 +11,21 @@ import com.zhijing.core.network.HttpClients
 import com.zhijing.core.protocol.DeviceProtocol
 import com.zhijing.core.server.ServerUrls
 import com.zhijing.hal.NetworkStatus
+import com.zhijing.core.server.NetConfig
+import com.zhijing.core.server.ServerSource
 import com.zhijing.terminal.device.AndroidTelemetry
 import com.zhijing.terminal.device.PowerAlarms
+import com.zhijing.terminal.provisioning.HotspotProvisioner
+import com.zhijing.terminal.provisioning.UsbNetConfigReader
+import com.zhijing.terminal.provisioning.UsbReadResult
+import com.zhijing.terminal.provisioning.WifiConnectResult
+import com.zhijing.terminal.provisioning.WifiConnector
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +55,20 @@ class TerminalController(private val context: Context, private val graph: AppGra
 
     val network = MutableStateFlow(NetworkStatus.Offline)
 
+    /** Wi‑Fi 直连 / 网络建议 */
+    val wifi = WifiConnector(context)
+
+    /** U 盘配网：未激活或离线时每 5 秒读一次 */
+    val usb = MutableStateFlow<UsbReadResult>(UsbReadResult.NoDrive)
+    private val usbReader = UsbNetConfigReader(context)
+    private val usbWake = Channel<Unit>(Channel.CONFLATED)
+    private var usbApplied: String? = null
+
+    /** 扫码配网（临时热点 + 手机网页） */
+    val hotspot = HotspotProvisioner(context, graph.scope, { wifi.results().map { it.ssid } }) { cfg ->
+        applyNetConfig(cfg, ServerSource.QR)
+    }
+
     private val handler = CoroutineExceptionHandler { _, e -> Log.w(TAG, "终端主流程异常：${e.javaClass.simpleName}") }
 
     sealed interface CredentialsState {
@@ -62,6 +87,20 @@ class TerminalController(private val context: Context, private val graph: AppGra
                     _activation.value?.wakeUp()
                     currentGateway?.networkAvailable()
                 }
+            }
+        }
+        graph.scope.launch(handler) {
+            while (true) {
+                val unactivated = _credentials.value !is CredentialsState.Active
+                if (unactivated || !network.value.online) {
+                    val r = withContext(Dispatchers.IO) { runCatching { usbReader.read() }.getOrDefault(UsbReadResult.NoDrive) }
+                    usb.value = r
+                    if (r is UsbReadResult.Found && r.fingerprint != usbApplied) {
+                        usbApplied = r.fingerprint
+                        applyNetConfig(r.config, ServerSource.USB)
+                    }
+                }
+                withTimeoutOrNull(USB_POLL_MS) { usbWake.receive() }
             }
         }
         graph.scope.launch(handler) {
@@ -87,6 +126,19 @@ class TerminalController(private val context: Context, private val graph: AppGra
     /** 服务器地址被 U 盘 / 扫码配网更新后调用 */
     fun serverConfigChanged() {
         _activation.value?.wakeUp()
+    }
+
+    fun checkUsbNow() {
+        usbApplied = null
+        usbWake.trySend(Unit)
+    }
+
+    /** 应用 U 盘 / 扫码得到的配置：先写服务器地址，再连 Wi‑Fi。返回 Wi‑Fi 连接结果（没有 Wi‑Fi 项为 null）。 */
+    suspend fun applyNetConfig(cfg: NetConfig, source: ServerSource): WifiConnectResult? {
+        cfg.serverUrl?.let { if (graph.serverConfig.override(it, source)) serverConfigChanged() }
+        val result = cfg.wifi?.let { creds -> withContext(Dispatchers.Main) { wifi.connect(creds) } }
+        Log.i(TAG, "已应用${if (source == ServerSource.USB) " U 盘" else "扫码"}配网：wifi=${cfg.wifi?.ssid} result=${result?.javaClass?.simpleName}")
+        return result
     }
 
     @Volatile
@@ -155,5 +207,6 @@ class TerminalController(private val context: Context, private val graph: AppGra
 
     private companion object {
         const val TAG = "Zhijing"
+        const val USB_POLL_MS = 5_000L
     }
 }

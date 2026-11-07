@@ -10,6 +10,23 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Wi‑Fi 扫描与直连、扫码配网的本地热点（Device Owner 下自动授予运行时权限） -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <!-- U 盘配网读 zhijing-net.json：9–12 读存储权限；11+ 读非媒体文件要「所有文件访问」（装机时 appops 授权） -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- 看门狗：独立进程的前台服务 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 调系统亮度（普通安装需在设置里授权；Device Owner 走 setSystemSetting 不需要） -->
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
@@ -61,6 +78,21 @@
         <receiver
             android:name=".device.PowerAlarmReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".kiosk.WatchdogService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":watchdog">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="导览终端看门狗：主进程被杀或崩溃后数秒内拉起导览界面（无人值守的公共信息屏）" />
+        </service>
+
+        <receiver
+            android:name=".kiosk.WatchdogAlarmReceiver"
+            android:exported="false"
+            android:process=":watchdog" />
 
         <receiver
             android:name=".kiosk.BootReceiver"

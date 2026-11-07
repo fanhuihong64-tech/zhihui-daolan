@@ -27,22 +27,28 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 
-/** 跳系统设置的入口；为 null 的入口显示为不可点。 */
+/** 各入口；为 null 的入口显示为不可点。 */
 class NetworkGuideActions(
     val openWifi: (() -> Unit)?,
     val openEthernet: (() -> Unit)?,
     val openCellular: (() -> Unit)?,
+    val openScan: (() -> Unit)? = null,
+    val checkUsb: (() -> Unit)? = null,
 )
 
+/** U 盘配网的当前状态（一行说明 + 语气） */
+data class UsbLine(val status: String, val description: String?, val tone: StatusTone)
+
 /**
- * 联网引导页（终端体验设计 §3.1）：五个入口。扫码配网（临时热点 / BLE）与 U 盘配网依赖 M1 的配网服务，
- * 当前如实显示「暂不可用」；Wi‑Fi、有线、移动数据先跳系统设置。任一方式连上后由上层自动进入设备码页。
+ * 联网引导页（终端体验设计 §3.1）：五个入口。扫码配网（终端临时热点 + 手机网页）、Wi‑Fi 大键盘、U 盘自动读取；
+ * 有线与移动数据跳系统设置。任一方式连上后由上层自动进入设备码页。
  */
 @Composable
 fun NetworkGuideScreen(
     network: NetworkStatus,
     info: TerminalInfo,
     actions: NetworkGuideActions,
+    usb: UsbLine? = null,
 ) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
@@ -60,7 +66,7 @@ fun NetworkGuideScreen(
             Spacer(Modifier.weight(1f))
             Heading()
             Spacer(Modifier.height(56.dp))
-            Entries(network, actions)
+            Entries(network, actions, usb)
             Spacer(Modifier.height(48.dp))
             Txt(footer, TerminalType.monoCaption, c.textMuted, maxLines = 1)
         } else {
@@ -73,7 +79,7 @@ fun NetworkGuideScreen(
                 }
                 Spacer(Modifier.width(64.dp))
                 Column(Modifier.weight(1.1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-                    Entries(network, actions)
+                    Entries(network, actions, usb)
                 }
             }
         }
@@ -89,7 +95,7 @@ private fun Heading() {
 }
 
 @Composable
-private fun Entries(network: NetworkStatus, actions: NetworkGuideActions) {
+private fun Entries(network: NetworkStatus, actions: NetworkGuideActions, usb: UsbLine?) {
     val connected = stringResource(R.string.net_status_connected)
     val notConnected = stringResource(R.string.net_status_not_connected)
     val unavailable = stringResource(R.string.net_status_unavailable)
@@ -103,9 +109,10 @@ private fun Entries(network: NetworkStatus, actions: NetworkGuideActions) {
             iconRes = R.drawable.ic_net_scan,
             title = stringResource(R.string.net_scan_title),
             description = stringResource(R.string.net_scan_desc),
-            status = unavailable,
-            tone = StatusTone.MUTED,
-            onClick = null,
+            status = if (actions.openScan != null) stringResource(R.string.net_status_ready) else unavailable,
+            tone = if (actions.openScan != null) StatusTone.NEUTRAL else StatusTone.MUTED,
+            onClick = actions.openScan,
+            actionLabel = stringResource(R.string.net_open),
         )
         val (wifiStatus, wifiTone) = statusOf(Transport.WIFI)
         EntryRow(
@@ -115,7 +122,7 @@ private fun Entries(network: NetworkStatus, actions: NetworkGuideActions) {
             status = wifiStatus,
             tone = wifiTone,
             onClick = actions.openWifi,
-            actionLabel = open,
+            actionLabel = stringResource(R.string.net_open),
         )
         val (ethStatus, ethTone) = statusOf(Transport.ETHERNET)
         EntryRow(
@@ -140,10 +147,11 @@ private fun Entries(network: NetworkStatus, actions: NetworkGuideActions) {
         EntryRow(
             iconRes = R.drawable.ic_net_usb,
             title = stringResource(R.string.net_usb_title),
-            description = stringResource(R.string.net_usb_desc),
-            status = unavailable,
-            tone = StatusTone.MUTED,
-            onClick = null,
+            description = usb?.description ?: stringResource(R.string.net_usb_desc),
+            status = usb?.status ?: unavailable,
+            tone = usb?.tone ?: StatusTone.MUTED,
+            onClick = actions.checkUsb,
+            actionLabel = stringResource(R.string.net_usb_check),
         )
     }
 }
