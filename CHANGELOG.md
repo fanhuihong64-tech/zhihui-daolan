@@ -28,8 +28,15 @@
 - 权限点 `space.poi.create`、`space.poi.delete`、`release.version.read`
 - 测试：admin 单测（意图执行、实时退避与失效、导航权限）；Playwright `@shell` 外壳冒烟（375 / 820 / 1440）与键盘可达用例
 - 安卓终端工程骨架（M0 D9）：Gradle Kotlin DSL + version catalog（AGP 9.5.1、Kotlin 2.4.21、Compose，minSdk 28 / target 36 / compile 37），模块 `:app` / `:core` / `:hal`；启动页 → 网络判断 → 联网引导（五个入口）/ 设备码页（8 位码 + 二维码，持久化），竖横屏自适应（短边 1080 归一 + 按物理尺寸的字号系数）；Kiosk 基础（全屏沉浸、常亮、开机自启、崩溃自动重启）；单测与 Roborazzi 竖横屏截图；新增 CI 工作流 `android.yml`
+- 可观测性（D9）：api 结构化日志贯穿 `trace_id`、`tenant_id`、`user_id` 并打码口令 / 令牌 / 验证码；Prometheus `/metrics`（请求时延直方图、错误率、SSE 连接数、数据库连接池、队列积压）；`/readyz` 增加对象存储检查；OpenTelemetry 追踪（HTTP、PostgreSQL、Redis、pg-boss，默认关闭，可配 console / otlp）
+- 接口 `system.reportClientError`：后台前端错误（全局异常、未处理拒绝、React 渲染错误）上报，按 IP 限流，只写日志与指标
+- 生产部署包 `web/infra/deploy/`（D9）：api / admin（Caddy）/ gateway 镜像，SaaS 与私有化共用的 compose（PG 18 + PostGIS + pgvector 开 WAL 归档、Redis、Silo 对象存储），`.env.example`，安装、备份（全量 + WAL + 对象存储 + 异地）、恢复、升级（失败自动回上一版本）、按标签回滚脚本；文档《部署与运维》
+- 私有化离线许可证校验骨架：Ed25519 签名文件、有效期、客户数与设备数额度（不发证）；`DEPLOY_MODE=private` 时必须配置
+- 数据库命令行 `bootstrap`：私有化首次安装幂等建首个客户与客户管理员
+- Go 设备网关骨架 `web/apps/gateway`（健康检查、指标、鉴权占位的长连接入口，M1 启用）
 
 ### 变更
+- CI 新增 `gateway`（Go fmt / vet / test / build）与 `deploy`（compose 校验、脚本检查、镜像构建）两个 job
 - CI e2e 任务以 `RUN_WORKERS=true` 启动 API 并新增 `@shell` 步骤；登录冒烟改走正式路由；生产包检查只针对 `/_design`
 - 危险色由 #C62F48 改为胭脂 #BA2A52（浅色）/ #EE6E8A（深色），与朱砂品牌色拉开距离
 

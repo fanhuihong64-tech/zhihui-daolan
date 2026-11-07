@@ -197,3 +197,71 @@ jobs:
             web/apps/admin/playwright-report
             web/apps/admin/test-results
           retention-days: 7
+
+  gateway:
+    name: gateway（Go：fmt · vet · test · build）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web/apps/gateway
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 Go（版本取 go.mod）
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: web/apps/gateway/go.mod
+          cache: false
+
+      - name: gofmt 检查
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::以下文件未 gofmt：$unformatted"
+            exit 1
+          fi
+
+      - name: go vet 与测试
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: 构建
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/zhijing-gateway ./cmd/gateway
+
+  deploy:
+    name: deploy（compose 校验 · 脚本检查 · 镜像构建）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: web/infra/deploy
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: compose 文件合法（.env.example 填占位值后 docker compose config）
+        run: |
+          cp .env.example /tmp/ci.env
+          sed -i -e 's/^ZJ_VERSION=.*/ZJ_VERSION=v0.0.0-ci/' \
+            -e 's/^\(AUTH_SECRET\|PG_SUPERUSER_PASSWORD\|PG_APP_PASSWORD\|PG_RELAY_PASSWORD\|REDIS_PASSWORD\|S3_SECRET_KEY\)=$/\1=ci-placeholder-not-a-secret-0000000000/' /tmp/ci.env
+          docker compose --env-file /tmp/ci.env -f compose.yml --profile gateway --profile tools config --quiet
+          docker compose -f ../compose/dev.yml config --quiet
+
+      - name: 脚本检查（bash -n + shellcheck）
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          shellcheck -x -e SC1091 scripts/*.sh
+
+      - name: 构建 api、admin、gateway 镜像（只构建不推送，验证 Dockerfile）
+        working-directory: web
+        run: |
+          docker build -f infra/docker/api/Dockerfile -t zhijing-api:ci --build-arg APP_VERSION=ci .
+          docker build -f infra/docker/admin/Dockerfile -t zhijing-admin:ci --build-arg APP_VERSION=ci .
+          docker build -f infra/docker/gateway/Dockerfile -t zhijing-gateway:ci --build-arg APP_VERSION=ci .
+
+      - name: api 镜像冒烟（服务产物、数据库命令行与数据集导入都在）
+        working-directory: web
+        run: |
+          docker run --rm zhijing-api:ci sh -c 'test -f dist/server.js && test -f dist/observability/instrument.js && test -f /app/packages/db/src/cli.ts && test -f /app/tools/dataset-import/src/main.ts'
+          docker run --rm zhijing-api:ci node -e "import('@zhijing/db').then((m) => { if (!m.bootstrapTenant) process.exit(1) })"

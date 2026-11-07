@@ -1,15 +1,24 @@
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { installErrorReporter, reportClientError } from './api/error-reporter.ts'
 import { router } from './router.tsx'
 import { applySettings } from './settings.ts'
 import './styles.css'
 
 applySettings()
+installErrorReporter()
+
+const reportReact = (error: unknown, componentStack?: string) =>
+  reportClientError('react', error, componentStack)
 
 const root = document.getElementById('root')
 if (!root) throw new Error('缺少 #root')
-createRoot(root).render(
+createRoot(root, {
+  // React 渲染错误（含组件栈）也上报
+  onUncaughtError: (error, info) => reportReact(error, info.componentStack),
+  onCaughtError: (error, info) => reportReact(error, info.componentStack),
+}).render(
   <StrictMode>
     <RouterProvider router={router} />
   </StrictMode>,

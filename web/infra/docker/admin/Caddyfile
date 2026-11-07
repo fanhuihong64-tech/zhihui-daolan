@@ -1,0 +1,38 @@
+# ZJ_SITE_ADDRESS：有域名时填域名（Caddy 自动申请证书）；内网没有域名时用 :80，或 IP + tls internal（见 docs/部署与运维.md）
+{$ZJ_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# 业务接口与实时推送（SSE 不缓冲，flush_interval -1）
+	handle /v1/* {
+		reverse_proxy {$ZJ_API_UPSTREAM:api:3000} {
+			flush_interval -1
+		}
+	}
+	# 探针给负载均衡与监控用；/metrics 不对外，Prometheus 在内网直接抓 api:3000/metrics
+	handle /healthz {
+		reverse_proxy {$ZJ_API_UPSTREAM:api:3000}
+	}
+	handle /readyz {
+		reverse_proxy {$ZJ_API_UPSTREAM:api:3000}
+	}
+	handle /metrics {
+		respond 404
+	}
+
+	# 后台单页应用：带哈希的静态资源长缓存，其余回退到 index.html
+	handle {
+		root * /srv/admin
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		-Server
+	}
+}

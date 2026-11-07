@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto'
+import { trace } from '@opentelemetry/api'
 import { AUTH_POLICY, SESSION_COOKIE } from '@zhijing/contract'
 import { IDEMPOTENCY_HEADER } from '@zhijing/core'
 import type { IdempotencyStore } from '@zhijing/db'
@@ -17,6 +19,8 @@ import {
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
+import { loggerOptions } from './observability/logging.js'
+import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
 import { createOpenApiHandler } from './orpc/handler.js'
 import { healthRoutes, type ReadinessCheck } from './plugins/health.js'
 import type { RealtimeHub } from './realtime/hub.js'
@@ -57,7 +61,19 @@ export interface BuildAppOptions {
   idempotency?: IdempotencyStore
   /** 就绪检查：生产注册 postgres、redis（见 infra/infrastructure.ts） */
   readinessChecks?: readonly ReadinessCheck[]
+  /** /metrics 的数据源：连接池、队列积压（见 infra/infrastructure.ts） */
+  metricsSources?: MetricsSources
+  /** /metrics 访问令牌（Authorization: Bearer）；不传时取 METRICS_TOKEN，都没有则不校验（只在内网暴露） */
+  metricsToken?: string
   version?: string
+}
+
+const PROBE_PATHS = new Set(['/healthz', '/readyz', '/metrics'])
+
+function sameToken(given: string, expected: string): boolean {
+  const a = Buffer.from(given)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 export async function buildApp(options: BuildAppOptions = {}) {
@@ -65,7 +81,11 @@ export async function buildApp(options: BuildAppOptions = {}) {
   const app = Fastify({
     ...(options.loggerInstance
       ? { loggerInstance: options.loggerInstance }
-      : { logger: options.logger ?? { level: config.logLevel } }),
+      : {
+          logger:
+            options.logger ??
+            loggerOptions(config.logLevel, config.serviceName, options.version ?? config.version),
+        }),
     // 请求 ID 即 trace_id：日志每一行都带上，响应头回传，前端报错时一并上报
     genReqId: resolveTraceId,
     logController: new LogController({ requestIdLogLabel: 'trace_id' }),
@@ -74,8 +94,24 @@ export async function buildApp(options: BuildAppOptions = {}) {
   const secureCookies = config.env === 'production'
   const outgoingCookies = new WeakMap<object, string[]>()
 
+  // 正在推送的 SSE 连接：关闭进程前先结束它们，否则长连接会让 app.close() 一直等
+  const openStreams = new Set<() => void>()
+  const metrics = createMetrics(options.metricsSources, () => openStreams.size)
+  const metricsToken = options.metricsToken ?? config.metricsToken
+
   app.addHook('onRequest', async (request, reply) => {
     reply.header(TRACE_HEADER, request.id)
+    // 开启追踪时给 HTTP span 补上路由（ID 段归一成 :id），便于在追踪后台按接口聚合
+    const span = trace.getActiveSpan()
+    if (span && !PROBE_PATHS.has(request.url.split('?')[0] ?? '')) {
+      const route = routeLabel(request.url)
+      span.setAttribute('http.route', route)
+      span.updateName(`${request.method} ${route}`)
+    }
+  })
+  app.addHook('onResponse', async (request, reply) => {
+    if (PROBE_PATHS.has(request.url.split('?')[0] ?? '')) return
+    metrics.observeRequest(request.method, request.url, reply.statusCode, reply.elapsedTime / 1000)
   })
   // auth 接口写的 Cookie 在发送响应前统一加到 Set-Cookie
   app.addHook('onSend', async (request, reply, payload) => {
@@ -86,14 +122,22 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   await healthRoutes(app, options.readinessChecks ?? [])
 
-  // 正在推送的 SSE 连接：关闭进程前先结束它们，否则长连接会让 app.close() 一直等
-  const openStreams = new Set<() => void>()
+  // Prometheus 抓取端点：不进 /v1（不是业务接口，不走契约与会话）
+  app.get('/metrics', { logLevel: 'warn' }, async (request, reply) => {
+    if (metricsToken) {
+      const header = request.headers.authorization ?? ''
+      if (!header.startsWith('Bearer ') || !sameToken(header.slice(7), metricsToken))
+        return reply.code(401).send({ code: 'UNAUTHENTICATED', message: '需要指标令牌' })
+    }
+    return reply.type(metrics.registry.contentType).send(await metrics.registry.metrics())
+  })
   app.addHook('preClose', async () => {
     for (const end of [...openStreams]) end()
   })
 
   const router = createRouter({
     system: { serviceName: config.serviceName, version: options.version ?? config.version },
+    systemDeps: { countClientError: (kind) => metrics.clientErrors.inc({ kind }) },
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
     spaces: options.spaces ?? new InMemorySpaceRepository(),
     devices: options.devices ?? new InMemoryDeviceRepository(),
@@ -149,6 +193,16 @@ export async function buildApp(options: BuildAppOptions = {}) {
           cookies.set(SESSION_COOKIE, token, AUTH_POLICY.sessionIdleSeconds)
         // 带着失效的会话 Cookie 来：顺手清掉
         if (token && !session) cookies.clear(SESSION_COOKIE)
+      }
+
+      // 登录后的请求：之后每一行日志（含请求完成日志）都带租户与用户
+      if (principal) {
+        const child = request.log.child({
+          tenant_id: principal.tenantId,
+          user_id: principal.userId,
+        })
+        request.log = child
+        reply.log = child
       }
 
       const context: RequestContext = {

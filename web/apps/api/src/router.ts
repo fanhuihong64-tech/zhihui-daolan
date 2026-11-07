@@ -12,13 +12,14 @@ import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import type { SpaceRepository } from './modules/space/repository.js'
 import { createSpaceRouters } from './modules/space/router.js'
-import { createSystemRouter, type SystemInfo } from './modules/system/router.js'
+import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
 import { os } from './orpc/implementer.js'
 import type { RealtimeHub } from './realtime/hub.js'
 import { createRealtimeRouter, type RealtimeOptions } from './realtime/router.js'
 
 export interface RouterDeps {
   system: SystemInfo
+  systemDeps?: SystemDeps | undefined
   projects: ProjectRepository
   spaces: SpaceRepository
   devices: DeviceRepository
@@ -36,7 +37,7 @@ export function createRouter(deps: RouterDeps) {
   const spatial = createSpaceRouters(deps.spaces, deps.projects)
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   return os.router({
-    system: createSystemRouter(deps.system),
+    system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
     member: identity.member,
     role: identity.role,

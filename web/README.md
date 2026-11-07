@@ -103,7 +103,8 @@ pnpm test:e2e --grep @visual   # 视觉回归：375 / 820 / 1440 × 浅 / 深，
   - `ui` 墨白组件库：Radix Primitives 只取行为，外观全自研，只用 token 类名
   - `icons` 品牌标「径印」：几何唯一来源、Logo 组件，生成 SVG / favicon / PWA / 安卓图标（PNG 用 `scripts/export-png.sh` 手动导出）
   - i18n、renderer 按计划陆续加入
-- `infra/` 部署：`docker/postgres`（PG18 + PostGIS + pgvector 镜像）、`compose/dev.yml`（本地依赖）；私有化 compose 与安装/备份/升级/回滚脚本于 D9 加入
+- `infra/` 部署：`docker/`（postgres、api、admin、gateway 镜像）、`compose/dev.yml`（本地依赖）、`deploy/`（生产部署包：compose、`.env.example`、安装 / 备份 / 恢复 / 升级 / 回滚脚本，见 [docs/部署与运维.md](../docs/部署与运维.md)）
+- `apps/gateway/` 设备网关（Go，M0 骨架，M1 启用）；api 可观测性在 `apps/api/src/observability/`（日志、指标、追踪），私有化许可证校验在 `apps/api/src/license/`
 - `tools/codegen` 契约 → OpenAPI / JSON Schema（Go / Kotlin 于 M1 接入）
 - `tools/dataset-import` 数据集导入：读数据集目录，幂等导入到指定租户，资源写入对象存储
 

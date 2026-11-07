@@ -57,7 +57,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)('api + PostgreSQL + Redis 全�
     await database?.drop()
   })
 
-  it('/readyz：postgres 与 redis 都就绪', async () => {
+  it('/readyz：postgres、redis 与对象存储都就绪', async () => {
     // Redis 是后台连接的，给它一点时间
     let body: unknown
     for (let i = 0; i < 50; i += 1) {
@@ -71,6 +71,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)('api + PostgreSQL + Redis 全�
       checks: [
         { name: 'postgres', ok: true },
         { name: 'redis', ok: true },
+        { name: 'storage', ok: true },
       ],
     })
   })
@@ -133,6 +134,7 @@ describe.skipIf(!hasTestDatabase())('/readyz：Redis 不可用时 503', () => {
       expect(res.json().checks).toEqual([
         { name: 'postgres', ok: true },
         { name: 'redis', ok: false },
+        { name: 'storage', ok: true },
       ])
     } finally {
       await app.close()
