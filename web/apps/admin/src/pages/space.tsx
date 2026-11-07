@@ -523,7 +523,12 @@ function SpacePage() {
         }}
         className={cx(
           'rounded-card border border-line-hairline',
-          desktop ? 'min-h-0 flex-1' : 'aspect-video w-full',
+          // 主题清空了 aspect-* 刻度（aspect-video 不生成，地图会塌成 0 高），窄屏用布局令牌给定高
+          desktop
+            ? 'min-h-0 flex-1'
+            : mobile
+              ? 'h-(--zj-layout-popover) w-full shrink-0'
+              : 'h-(--zj-layout-dialog) w-full shrink-0',
         )}
       />
     )

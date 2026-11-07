@@ -143,7 +143,9 @@ export function EditorMap(props: EditorMapProps) {
         [bounds[0][0] - pad, bounds[0][1] - pad],
         [bounds[1][0] + pad, bounds[1][1] + pad],
       ],
-      minZoom: minZoom - 2,
+      // 栅格源低于自身 minzoom 时 MapLibre 不请求任何瓦片：窄屏「适配全图」会落到 minzoom 以下变成空白，
+      // 所以有底图时地图最小缩放就是瓦片最小级（窄屏看到最小级的一部分，可拖动）；没底图时留两级余量
+      minZoom: props.basemap.tiles ? minZoom : minZoom - 2,
       maxZoom: maxZoom + 1,
       renderWorldCopies: false,
       dragRotate: false,
