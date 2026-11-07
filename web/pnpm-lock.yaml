@@ -386,6 +386,9 @@ importers:
       '@zhijing/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@zhijing/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       fastify:
         specifier: 'catalog:'
         version: 5.12.8
@@ -572,6 +575,21 @@ importers:
         specifier: 'catalog:'
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(jsdom@31.0.0)(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
+  packages/storage:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@zhijing/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(jsdom@31.0.0)(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
   packages/tokens:
     devDependencies:
       '@biomejs/biome':
@@ -690,6 +708,40 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
+      '@zhijing/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(jsdom@31.0.0)(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  tools/dataset-import:
+    dependencies:
+      '@zhijing/contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
+      '@zhijing/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@zhijing/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@zhijing/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@types/pg':
+        specifier: 'catalog:'
+        version: 8.23.1
       '@zhijing/config':
         specifier: workspace:*
         version: link:../../packages/config
