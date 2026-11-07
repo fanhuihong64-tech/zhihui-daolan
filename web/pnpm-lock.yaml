@@ -167,10 +167,16 @@ catalogs:
     '@biomejs/biome':
       specifier: ^2.6.6
       version: 2.6.6
+    '@orpc/client':
+      specifier: ^1.16.2
+      version: 1.16.2
     '@orpc/contract':
       specifier: ^1.16.2
       version: 1.16.2
     '@orpc/openapi':
+      specifier: ^1.16.2
+      version: 1.16.2
+    '@orpc/openapi-client':
       specifier: ^1.16.2
       version: 1.16.2
     '@orpc/zod':
@@ -235,6 +241,34 @@ importers:
         version: 5.1.0(@types/node@26.6.6)(vite@8.3.6(@types/node@26.6.6))
 
   packages/core:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@zhijing/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@types/node@26.6.6)(vite@8.3.6(@types/node@26.6.6))
+
+  packages/sdk:
+    dependencies:
+      '@orpc/client':
+        specifier: 'catalog:'
+        version: 1.16.2
+      '@orpc/contract':
+        specifier: 'catalog:'
+        version: 1.16.2
+      '@orpc/openapi-client':
+        specifier: 'catalog:'
+        version: 1.16.2
+      '@zhijing/contract':
+        specifier: workspace:*
+        version: link:../contract
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
