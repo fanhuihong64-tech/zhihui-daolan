@@ -1,0 +1,138 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.Member.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/Member",
+  "$defs": {
+    "Member": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "userId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "email": {
+          "type": ["string", "null"]
+        },
+        "phone": {
+          "type": ["string", "null"]
+        },
+        "role": {
+          "$ref": "#/$defs/RoleRef"
+        },
+        "dataScope": {
+          "$ref": "#/$defs/DataScope"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "invited", "disabled"]
+        },
+        "twoFactorEnabled": {
+          "type": "boolean"
+        },
+        "lastLoginAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "UTC ISO 8601 时间",
+              "example": "2026-11-07T09:00:00.000Z"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "乐观并发版本号，每次修改 +1"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "displayName",
+        "email",
+        "phone",
+        "role",
+        "dataScope",
+        "status",
+        "twoFactorEnabled",
+        "lastLoginAt",
+        "createdAt",
+        "version"
+      ],
+      "additionalProperties": false,
+      "title": "成员"
+    },
+    "RoleRef": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["key", "name"],
+      "additionalProperties": false,
+      "title": "角色（引用）"
+    },
+    "DataScope": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["all", "projects", "regions", "own"]
+        },
+        "projectIds": {
+          "default": [],
+          "description": "kind=projects 时生效",
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "UUIDv7 标识",
+            "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+          }
+        },
+        "regions": {
+          "default": [],
+          "description": "kind=regions 时生效，行政区划代码或自定义区域名",
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "required": ["kind", "projectIds", "regions"],
+      "additionalProperties": false,
+      "title": "数据范围"
+    }
+  }
+}

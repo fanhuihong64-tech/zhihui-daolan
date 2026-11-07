@@ -50,6 +50,64 @@ export const errorCatalog = {
     action: '联系管理员开通对应功能包',
     data: z.object({ feature: z.string() }),
   },
+  INVALID_CREDENTIALS: {
+    status: 401,
+    reason: '账号或密码不正确',
+    action: '检查后重新输入；连续输错多次账号会被临时锁定',
+  },
+  ACCOUNT_LOCKED: {
+    status: 423,
+    reason: '登录失败次数过多，账号已临时锁定',
+    action: '等锁定解除后再试，或通过找回密码重设',
+    data: z.object({ retryAfterSeconds: z.int().nonnegative() }),
+  },
+  ACCOUNT_DISABLED: {
+    status: 403,
+    reason: '账号已停用',
+    action: '联系所在单位的管理员恢复账号',
+  },
+  INVALID_TWO_FACTOR_CODE: {
+    status: 400,
+    reason: '动态验证码不正确或已过期',
+    action: '打开验证器 App 输入最新的 6 位数字，或使用一个恢复码',
+  },
+  TWO_FACTOR_NOT_ENABLED: {
+    status: 409,
+    reason: '账号还没有开启双因素验证',
+    action: '先在账号安全里绑定验证器',
+  },
+  STEP_UP_REQUIRED: {
+    status: 403,
+    reason: '这项操作需要再次验证身份',
+    action: '输入密码或动态验证码确认后继续',
+  },
+  WEAK_PASSWORD: {
+    status: 400,
+    reason: '密码强度不够',
+    action: '按提示调整密码后重新提交',
+    data: z.object({ rules: z.array(z.string()) }),
+  },
+  INVALID_RESET_TOKEN: {
+    status: 400,
+    reason: '重设链接无效或已过期',
+    action: '重新发起找回密码',
+  },
+  NOT_A_MEMBER: {
+    status: 403,
+    reason: '你不是该单位的成员，或成员资格已停用',
+    action: '切换到你所属的单位，或联系该单位管理员',
+  },
+  READ_ONLY_PREVIEW: {
+    status: 403,
+    reason: '正在以角色视角预览，只能查看',
+    action: '退出预览后再进行修改',
+  },
+  GRANT_EXCEEDS_OWN: {
+    status: 403,
+    reason: '不能授予超出你自己权限或套餐范围的能力',
+    action: '去掉标出的权限点后重新保存',
+    data: z.object({ permissions: z.array(z.string()) }),
+  },
   NOT_FOUND: {
     status: 404,
     reason: '要找的内容不存在或已被删除',
@@ -78,6 +136,33 @@ export const errorCatalog = {
     reason: '文件不存在或已被删除',
     action: '刷新页面；如果仍然缺失，重新上传该文件',
     data: z.object({ assetId: z.string() }),
+  },
+  MEMBER_NOT_FOUND: {
+    status: 404,
+    reason: '成员不存在或已被移除',
+    action: '返回成员列表重新选择',
+    data: z.object({ memberId: z.string() }),
+  },
+  ROLE_NOT_FOUND: {
+    status: 404,
+    reason: '角色不存在或当前单位不可用',
+    action: '返回角色列表重新选择',
+    data: z.object({ roleKey: z.string() }),
+  },
+  MEMBER_ALREADY_EXISTS: {
+    status: 409,
+    reason: '这个账号已经是本单位成员',
+    action: '在成员列表里找到他并修改角色',
+  },
+  ROLE_NOT_EDITABLE: {
+    status: 409,
+    reason: '内置角色不能修改',
+    action: '复制为自定义角色后再调整',
+  },
+  LAST_ADMIN: {
+    status: 409,
+    reason: '这是本单位最后一位管理员',
+    action: '先给另一位成员授予管理员角色，再调整这位',
   },
   VERSION_CONFLICT: {
     status: 409,
