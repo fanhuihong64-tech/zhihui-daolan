@@ -2,8 +2,10 @@
 # 构建上下文是 web/：docker build -f infra/docker/api/Dockerfile .
 # 同一个镜像既跑服务（默认命令），也跑一次性任务（compose run api node packages/db/src/cli.ts …）。
 FROM node:26-trixie-slim AS build
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
-RUN corepack enable
+ENV CI=true
+# Node 25 起官方镜像不再自带 corepack：直接装与 web/package.json packageManager 一致的 pnpm
+ARG PNPM_VERSION=12.18.0
+RUN npm install -g pnpm@${PNPM_VERSION}
 WORKDIR /app
 COPY . .
 RUN pnpm install --frozen-lockfile \

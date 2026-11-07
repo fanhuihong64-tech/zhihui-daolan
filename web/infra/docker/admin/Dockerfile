@@ -2,8 +2,10 @@
 # 构建上下文是 web/：docker build -f infra/docker/admin/Dockerfile .
 FROM node:26-trixie-slim AS build
 ARG APP_VERSION=0.0.0-dev
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true VITE_APP_VERSION=${APP_VERSION}
-RUN corepack enable
+ENV CI=true VITE_APP_VERSION=${APP_VERSION}
+# Node 25 起官方镜像不再自带 corepack：直接装与 web/package.json packageManager 一致的 pnpm
+ARG PNPM_VERSION=12.18.0
+RUN npm install -g pnpm@${PNPM_VERSION}
 WORKDIR /app
 COPY . .
 RUN pnpm install --frozen-lockfile && pnpm turbo run build --filter=@zhijing/admin
