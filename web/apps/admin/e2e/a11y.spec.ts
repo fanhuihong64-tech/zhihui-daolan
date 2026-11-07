@@ -24,7 +24,7 @@ test.describe('键盘可达性冒烟 @a11y', () => {
     expect(names[0]).toBe('返回首页')
     expect(names[1]).toBe('浅色')
     expect(names[2]).toContain('动效')
-    expect(names[3]).toBe('色板')
+    expect(names[3]).toBe('品牌')
     // 焦点环可见（墨色 2px 轮廓）
     const outline = await page.evaluate(
       () => getComputedStyle(document.activeElement as Element).outlineStyle,
