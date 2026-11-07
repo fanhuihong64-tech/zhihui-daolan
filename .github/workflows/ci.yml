@@ -123,6 +123,28 @@ jobs:
       - name: 构建 admin 依赖的工作区包（tokens、fonts、motion、ui）
         run: pnpm turbo run build --filter=@zhijing/admin^...
 
+      # 登录冒烟需要真实 API + 数据库：起 compose 里的 PostgreSQL 与 Redis，种子账号口令每次随机生成
+      - name: 启动 PostgreSQL 与 Redis，生成一次性种子账号
+        run: |
+          docker compose -f infra/compose/dev.yml up -d --build --wait postgres redis
+          password="Ci-$(openssl rand -hex 12)-Aa1"
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$secret"
+          {
+            echo "DEV_ADMIN_IDENTIFIER=e2e-admin@zhijing.test"
+            echo "DEV_ADMIN_PASSWORD=$password"
+            echo "AUTH_SECRET=$secret"
+          } >> "$GITHUB_ENV"
+
+      - name: 迁移与种子账号（db:setup），构建并在后台启动 API
+        run: |
+          pnpm db:setup
+          pnpm turbo run build --filter=@zhijing/api
+          (cd apps/api && RUN_WORKERS=false LOG_LEVEL=warn nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/healthz > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:3000/healthz
+
       - name: 读取 Playwright 版本（作为浏览器缓存键）
         id: pw
         working-directory: web/apps/admin
@@ -153,6 +175,14 @@ jobs:
       - name: 视觉回归（@visual，基线由 visual-baseline 工作流生成）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @visual
+
+      - name: 登录流程冒烟（@auth：未登录跳转、错误提示、登录、登出）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @auth
+
+      - name: 失败时输出 API 日志
+        if: failure()
+        run: tail -n 200 /tmp/zhijing-api.log || true
 
       - name: 失败时上传报告与差异图
         if: failure()
