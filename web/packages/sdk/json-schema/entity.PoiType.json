@@ -1,0 +1,135 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.PoiType.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PoiType",
+  "$defs": {
+    "PoiType": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "name": {
+          "$ref": "#/$defs/I18nText"
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "类型图标"
+        },
+        "sort": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "图例排序，小的在前"
+        },
+        "poiCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "该类型的点位数"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "乐观并发版本号，每次修改 +1"
+        }
+      },
+      "required": [
+        "id",
+        "tenantId",
+        "projectId",
+        "name",
+        "icon",
+        "sort",
+        "poiCount",
+        "createdAt",
+        "updatedAt",
+        "version"
+      ],
+      "additionalProperties": false,
+      "title": "点位类型"
+    },
+    "I18nText": {
+      "type": "object",
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "中文（必填）"
+        },
+        "en": {
+          "description": "英文",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["zh"],
+      "additionalProperties": false,
+      "title": "多语言文本"
+    },
+    "AssetRef": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "contentType": {
+          "type": "string",
+          "description": "MIME 类型",
+          "example": "image/jpeg"
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "字节数"
+        }
+      },
+      "required": ["assetId", "contentType", "byteSize"],
+      "additionalProperties": false,
+      "title": "资源引用"
+    }
+  }
+}

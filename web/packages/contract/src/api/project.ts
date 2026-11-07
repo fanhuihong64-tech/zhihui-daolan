@@ -1,6 +1,11 @@
 import { z } from 'zod'
-import { API_PREFIX, cursorPageInputSchema, cursorPageSchema } from '../conventions/index.js'
-import { projectSchema } from '../entities/project.js'
+import {
+  API_PREFIX,
+  cursorPageInputSchema,
+  cursorPageSchema,
+  idSchema,
+} from '../conventions/index.js'
+import { projectDetailSchema, projectSchema } from '../entities/project.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -29,4 +34,17 @@ export const project = {
     .errors(errorsFor('INVALID_CURSOR'))
     .input(projectListInputSchema)
     .output(projectListOutputSchema),
+
+  get: base
+    .meta({ permission: 'project.project.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/projects/{id}`,
+      summary: '项目详情',
+      description: '项目本身与空间、点位、道路、设备的数量。',
+      tags: ['project'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(projectDetailSchema),
 }

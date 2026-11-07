@@ -24,6 +24,14 @@ export const permissionCatalog = {
   'project.project.update': '修改项目',
   'project.project.archive': '归档项目',
   'project.project.delete': '删除项目',
+  // space：空间、点位、路线（总纲 ③）
+  'space.space.read': '查看空间与底图',
+  'space.poi.read': '查看点位与点位类型',
+  'space.route.read': '查看道路与游线',
+  // device：设备（总纲 ⑥）
+  'device.unit.read': '查看设备与在线状态',
+  // content：媒体与资源文件（总纲 ④）
+  'content.asset.read': '读取资源文件（底图、图标等）',
 } as const satisfies Record<string, string>
 
 export type Permission = keyof typeof permissionCatalog

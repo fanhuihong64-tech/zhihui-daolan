@@ -1,0 +1,331 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.Space.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/Space",
+  "$defs": {
+    "Space": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "parentId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "上级空间；顶层为 null"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["area", "building", "floor"],
+          "description": "area 区域（室外或整片场地）、building 楼栋、floor 楼层"
+        },
+        "name": {
+          "$ref": "#/$defs/I18nText"
+        },
+        "floor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "楼层；室外与地面层为 0，地下为负数"
+        },
+        "sort": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "同级排序，小的在前"
+        },
+        "basemap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpaceBasemap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "底图；尚未上传时为 null"
+        },
+        "compass": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "指南针图标（终端叠加显示）"
+        },
+        "georef": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpaceGeoref"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "地理配准；未配准时为 null"
+        },
+        "northBearing": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360,
+          "description": "底图\"上方\"相对正北的顺时针角度（度）；0 表示上北下南"
+        },
+        "entrance": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "geo": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/GeoPoint"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pixel": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PixelPoint"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["geo", "pixel"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "主入口（经纬度与底图像素，可只有其一）"
+        },
+        "poiCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "点位数"
+        },
+        "routeCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "道路数"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "乐观并发版本号，每次修改 +1"
+        }
+      },
+      "required": [
+        "id",
+        "tenantId",
+        "projectId",
+        "parentId",
+        "kind",
+        "name",
+        "floor",
+        "sort",
+        "basemap",
+        "compass",
+        "georef",
+        "northBearing",
+        "entrance",
+        "poiCount",
+        "routeCount",
+        "createdAt",
+        "updatedAt",
+        "version"
+      ],
+      "additionalProperties": false,
+      "title": "空间"
+    },
+    "I18nText": {
+      "type": "object",
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "中文（必填）"
+        },
+        "en": {
+          "description": "英文",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["zh"],
+      "additionalProperties": false,
+      "title": "多语言文本"
+    },
+    "SpaceBasemap": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "contentType": {
+          "type": "string",
+          "description": "MIME 类型",
+          "example": "image/jpeg"
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "字节数"
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "底图宽（像素）"
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "底图高（像素）"
+        }
+      },
+      "required": ["assetId", "contentType", "byteSize", "width", "height"],
+      "additionalProperties": false,
+      "title": "底图"
+    },
+    "AssetRef": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "contentType": {
+          "type": "string",
+          "description": "MIME 类型",
+          "example": "image/jpeg"
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "字节数"
+        }
+      },
+      "required": ["assetId", "contentType", "byteSize"],
+      "additionalProperties": false,
+      "title": "资源引用"
+    },
+    "SpaceGeoref": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "corners",
+          "description": "配准方式：corners 两角线性配准"
+        },
+        "topLeft": {
+          "description": "底图左上角（像素 0,0）的经纬度",
+          "$ref": "#/$defs/GeoPoint"
+        },
+        "bottomRight": {
+          "description": "底图右下角（像素 宽,高）的经纬度",
+          "$ref": "#/$defs/GeoPoint"
+        }
+      },
+      "required": ["method", "topLeft", "bottomRight"],
+      "additionalProperties": false,
+      "title": "底图地理配准"
+    },
+    "GeoPoint": {
+      "type": "object",
+      "properties": {
+        "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "description": "经度（WGS-84）"
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90,
+          "description": "纬度（WGS-84）"
+        }
+      },
+      "required": ["lng", "lat"],
+      "additionalProperties": false,
+      "title": "WGS-84 经纬度"
+    },
+    "PixelPoint": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "横坐标（像素，向右）"
+        },
+        "y": {
+          "type": "number",
+          "description": "纵坐标（像素，向下）"
+        }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "title": "底图像素坐标"
+    }
+  }
+}

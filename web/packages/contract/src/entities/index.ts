@@ -1,8 +1,23 @@
+export * from './common.js'
+export * from './device.js'
+export * from './poi.js'
 export * from './project.js'
+export * from './route.js'
+export * from './space.js'
 
-import { projectSchema } from './project.js'
+import { deviceSchema } from './device.js'
+import { poiSchema, poiTypeSchema } from './poi.js'
+import { projectDetailSchema, projectSchema } from './project.js'
+import { routeSchema } from './route.js'
+import { spaceSchema } from './space.js'
 
 /** 对外导出 JSON Schema 的实体清单（codegen 读取）。 */
 export const entitySchemas = {
+  Device: deviceSchema,
+  Poi: poiSchema,
+  PoiType: poiTypeSchema,
   Project: projectSchema,
+  ProjectDetail: projectDetailSchema,
+  Route: routeSchema,
+  Space: spaceSchema,
 } as const

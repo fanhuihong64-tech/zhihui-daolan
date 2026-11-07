@@ -28,5 +28,17 @@ describe('codegen', () => {
     const names = generateJsonSchemas().map((s) => s.name)
     expect(names).toContain('entity.Project')
     expect(names).toContain('event.project.project.created')
+    expect(names).toContain('entity.Space')
+    expect(names).toContain('entity.Poi')
+  })
+
+  it('数据集格式导出为作者视角（带默认值的字段可省略）', () => {
+    const dataset = generateJsonSchemas().find((s) => s.name === 'dataset.Dataset')
+    expect(dataset).toBeDefined()
+    const required = (dataset?.schema as { required?: string[] } | undefined)?.required ?? []
+    expect(required).toEqual(
+      expect.arrayContaining(['format', 'version', 'crs', 'project', 'spaces']),
+    )
+    expect(required).not.toContain('pois')
   })
 })

@@ -42,8 +42,10 @@ describe('权限点', () => {
     expect(permissionCatalog[permission].length).toBeGreaterThan(0)
   })
 
-  it('先登记 identity 与 project 两个模块', () => {
-    expect(new Set(PERMISSIONS.map(permissionModule))).toEqual(new Set(['identity', 'project']))
+  it('已登记 identity、project、space、device、content 五个模块', () => {
+    expect(new Set(PERMISSIONS.map(permissionModule))).toEqual(
+      new Set(['identity', 'project', 'space', 'device', 'content']),
+    )
   })
 })
 
