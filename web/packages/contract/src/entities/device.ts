@@ -1,5 +1,11 @@
 import { z } from 'zod'
 import { auditFieldsSchema, idSchema, timestampSchema } from '../conventions/index.js'
+import {
+  deviceCommandKindSchema,
+  deviceErrorInfoSchema,
+  deviceHeartbeatPayloadSchema,
+  deviceScreenSchema,
+} from '../device/index.js'
 import { geoPointSchema, pixelPointSchema } from './common.js'
 
 /**
@@ -13,6 +19,28 @@ export const deviceStatusSchema = z
   .meta({ description: 'online 在线；offline 离线；never 从未上线' })
 
 export type DeviceStatus = z.infer<typeof deviceStatusSchema>
+
+export const deviceLifecycleSchema = z
+  .enum(['active', 'retired'])
+  .meta({ description: 'active 在役；retired 已退役（解绑、凭据吊销）' })
+
+export const deviceHealthSchema = z
+  .enum(['unknown', 'ok', 'warning', 'critical'])
+  .meta({ description: '健康规则的综合结论；unknown 表示还没有心跳' })
+
+export type DeviceHealth = z.infer<typeof deviceHealthSchema>
+
+export const deviceHealthIssueSchema = z
+  .object({
+    code: z
+      .string()
+      .meta({ description: '规则标识，如 temperature_high、storage_low、reboot_loop' }),
+    level: z.enum(['warning', 'critical']),
+    message: z.string(),
+  })
+  .meta({ id: 'DeviceHealthIssue', title: '健康问题' })
+
+export type DeviceHealthIssue = z.infer<typeof deviceHealthIssueSchema>
 
 /** 设备：装在现场的一台终端（导览屏、指路机、拍照机……）。 */
 export const deviceSchema = z
@@ -36,16 +64,172 @@ export const deviceSchema = z
     contentVersion: z.string().max(64).nullable().meta({ description: '当前运行的内容版本' }),
     ipAddress: z.string().max(64).nullable().meta({ description: '最后上报的 IP 地址' }),
     os: z.string().max(200).nullable().meta({ description: '操作系统与主板' }),
+    slotId: idSchema.nullable().meta({ description: '绑定的设备位；M1 之前登记的设备为 null' }),
+    lifecycle: deviceLifecycleSchema,
+    activatedAt: timestampSchema.nullable(),
+    macAddress: z.string().max(32).nullable(),
+    lastDisconnectedAt: timestampSchema.nullable().meta({ description: '最近一次长连接断开时间' }),
+    health: deviceHealthSchema,
+    healthIssues: z.array(deviceHealthIssueSchema),
+    telemetry: deviceHeartbeatPayloadSchema.nullable().meta({ description: '最近一次心跳' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'Device', title: '设备' })
 
 export type Device = z.infer<typeof deviceSchema>
 
-/** 按最后在线时间计算在线状态（服务端与测试共用） */
-export function deviceStatusAt(lastSeenAt: Date | null, now: Date = new Date()): DeviceStatus {
+/**
+ * 按最后在线时间计算在线状态（服务端与测试共用）。
+ * 长连接断开（lastDisconnectedAt 不早于 lastSeenAt）立即算离线；网关宕机没来得及报断开时靠在线窗口兜底。
+ */
+export function deviceStatusAt(
+  lastSeenAt: Date | null,
+  now: Date = new Date(),
+  lastDisconnectedAt: Date | null = null,
+): DeviceStatus {
   if (!lastSeenAt) return 'never'
+  if (lastDisconnectedAt && lastDisconnectedAt.getTime() >= lastSeenAt.getTime()) return 'offline'
   return now.getTime() - lastSeenAt.getTime() <= DEVICE_ONLINE_WINDOW_SECONDS * 1000
     ? 'online'
     : 'offline'
 }
+
+// ── 设备位、激活码、凭据、会话、指令、心跳（M1）──
+
+export const deviceSlotStatusSchema = z
+  .enum(['pending', 'active', 'retired'])
+  .meta({ description: 'pending 待安装（未绑定设备）；active 已绑定在役设备；retired 已停用' })
+
+export const deviceOrientationSchema = z
+  .enum(['landscape', 'portrait', 'auto'])
+  .meta({ description: '屏幕朝向' })
+
+/** 设备位：项目里一个要装终端的位置。配置的主人；换机不换配置。 */
+export const deviceSlotSchema = z
+  .object({
+    id: idSchema,
+    tenantId: idSchema,
+    projectId: idSchema,
+    spaceId: idSchema.nullable(),
+    name: z.string().min(1).max(100),
+    position: z.object({ pixel: pixelPointSchema, floor: z.int() }).nullable(),
+    heading: z
+      .number()
+      .min(0)
+      .max(360)
+      .nullable()
+      .meta({ description: '屏幕朝向角（度，正北为 0，顺时针）' }),
+    orientation: deviceOrientationSchema,
+    screen: deviceScreenSchema
+      .nullable()
+      .meta({ description: '计划安装的屏幕规格（字号系数按对角线英寸取）' }),
+    tags: z.array(z.string().min(1).max(32)).max(20),
+    status: deviceSlotStatusSchema,
+    currentDeviceId: idSchema.nullable(),
+    activationCode: z
+      .object({
+        hint: z.string().meta({ description: '激活码末 4 位' }),
+        expiresAt: timestampSchema,
+        usedAt: timestampSchema.nullable(),
+      })
+      .nullable()
+      .meta({ description: '当前有效激活码的提示（明文只在生成时返回一次）' }),
+  })
+  .extend(auditFieldsSchema.shape)
+  .meta({ id: 'DeviceSlot', title: '设备位' })
+
+export type DeviceSlot = z.infer<typeof deviceSlotSchema>
+
+/** 刚生成的激活码（含明文）：只出现在创建设备位、批量创建、重发激活码的响应里。 */
+export const issuedActivationCodeSchema = z
+  .object({
+    slotId: idSchema,
+    slotName: z.string(),
+    code: z.string().meta({ description: '激活码明文，展示为 XXXX-XXXX-XXXX' }),
+    expiresAt: timestampSchema,
+  })
+  .meta({ id: 'IssuedActivationCode', title: '激活码（明文，仅此一次）' })
+
+export type IssuedActivationCode = z.infer<typeof issuedActivationCodeSchema>
+
+export const deviceCredentialSchema = z
+  .object({
+    id: idSchema,
+    deviceId: idSchema,
+    algorithm: z.enum(['ES256']),
+    status: z.enum(['active', 'rotated', 'revoked']),
+    issuedAt: timestampSchema,
+    revokedAt: timestampSchema.nullable(),
+  })
+  .meta({ id: 'DeviceCredential', title: '设备凭据' })
+
+export type DeviceCredential = z.infer<typeof deviceCredentialSchema>
+
+/** 设备会话：此刻的长连接（来自网关路由表，不落库）。 */
+export const deviceSessionSchema = z
+  .object({
+    deviceId: idSchema,
+    online: z.boolean(),
+    gatewayNode: z.string().nullable(),
+  })
+  .meta({ id: 'DeviceSession', title: '设备会话' })
+
+export type DeviceSession = z.infer<typeof deviceSessionSchema>
+
+export const deviceCommandStatusSchema = z
+  .enum([
+    'queued',
+    'delivered',
+    'acknowledged',
+    'succeeded',
+    'failed',
+    'rejected',
+    'expired',
+    'cancelled',
+  ])
+  .meta({
+    description:
+      '状态只向前推进：queued → delivered → acknowledged → succeeded / failed / rejected；未完结前可 expired，queued 可 cancelled',
+  })
+
+export type DeviceCommandStatus = z.infer<typeof deviceCommandStatusSchema>
+
+/** 已完结的指令状态 */
+export const COMMAND_FINAL_STATUSES: readonly DeviceCommandStatus[] = [
+  'succeeded',
+  'failed',
+  'rejected',
+  'expired',
+  'cancelled',
+]
+
+export const deviceCommandSchema = z
+  .object({
+    id: idSchema,
+    tenantId: idSchema,
+    deviceId: idSchema,
+    kind: deviceCommandKindSchema,
+    params: z.record(z.string(), z.unknown()),
+    status: deviceCommandStatusSchema,
+    createdAt: timestampSchema,
+    createdBy: idSchema.nullable(),
+    expiresAt: timestampSchema,
+    deliveredAt: timestampSchema.nullable(),
+    acknowledgedAt: timestampSchema.nullable(),
+    completedAt: timestampSchema.nullable(),
+    result: z.record(z.string(), z.unknown()).nullable(),
+    error: deviceErrorInfoSchema.nullable(),
+  })
+  .meta({ id: 'DeviceCommand', title: '设备指令' })
+
+export type DeviceCommand = z.infer<typeof deviceCommandSchema>
+
+export const deviceHeartbeatSchema = z
+  .object({
+    deviceId: idSchema,
+    receivedAt: timestampSchema,
+    payload: deviceHeartbeatPayloadSchema,
+  })
+  .meta({ id: 'DeviceHeartbeat', title: '心跳快照' })
+
+export type DeviceHeartbeat = z.infer<typeof deviceHeartbeatSchema>

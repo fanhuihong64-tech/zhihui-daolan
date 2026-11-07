@@ -7,7 +7,15 @@ export * from './project.js'
 export * from './route.js'
 export * from './space.js'
 
-import { deviceSchema } from './device.js'
+import {
+  deviceCommandSchema,
+  deviceCredentialSchema,
+  deviceHeartbeatSchema,
+  deviceSchema,
+  deviceSessionSchema,
+  deviceSlotSchema,
+  issuedActivationCodeSchema,
+} from './device.js'
 import { auditEventSchema, memberSchema, roleSchema, sessionSchema } from './identity.js'
 import { notificationSchema } from './notification.js'
 import { poiSchema, poiTypeSchema } from './poi.js'
@@ -19,6 +27,12 @@ import { spaceSchema } from './space.js'
 export const entitySchemas = {
   AuditEvent: auditEventSchema,
   Device: deviceSchema,
+  DeviceCommand: deviceCommandSchema,
+  DeviceCredential: deviceCredentialSchema,
+  DeviceHeartbeat: deviceHeartbeatSchema,
+  DeviceSession: deviceSessionSchema,
+  DeviceSlot: deviceSlotSchema,
+  IssuedActivationCode: issuedActivationCodeSchema,
   Member: memberSchema,
   Notification: notificationSchema,
   Poi: poiSchema,

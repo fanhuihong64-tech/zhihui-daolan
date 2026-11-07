@@ -2,7 +2,7 @@
   "name": "@zhijing/codegen",
   "version": "0.1.0",
   "private": true,
-  "description": "契约 → OpenAPI 3.1 / JSON Schema（Go、Kotlin 于 M1 接入）",
+  "description": "契约 → OpenAPI 3.1 / JSON Schema / 设备协议 Go 与 Kotlin 类型",
   "type": "module",
   "scripts": {
     "gen": "node src/main.ts && biome format --write ../../packages/sdk/openapi.json ../../packages/sdk/json-schema",

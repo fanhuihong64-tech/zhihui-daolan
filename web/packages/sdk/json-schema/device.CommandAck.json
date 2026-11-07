@@ -1,0 +1,69 @@
+{
+  "$id": "https://zhijing.dev/schema/device.CommandAck.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceCommandAck",
+  "$defs": {
+    "DeviceCommandAck": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "phase": {
+          "$ref": "#/$defs/DeviceCommandPhase"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceErrorInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["commandId", "phase", "error", "result"],
+      "additionalProperties": false,
+      "title": "指令回执"
+    },
+    "DeviceCommandPhase": {
+      "type": "string",
+      "enum": ["received", "succeeded", "failed", "rejected"],
+      "title": "回执阶段"
+    },
+    "DeviceErrorInfo": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "title": "错误"
+    }
+  }
+}
