@@ -6,15 +6,18 @@
  * 演示租户 + 真实项目即可。协议按文档独立实现（不 import 契约包），也顺带检验文档与实现一致。
  *
  * 用法（web/ 下，api 与 gateway 已启动，api 需 RUN_WORKERS=true 才会消费网关上行）：
- *   node tools/device-sim/main.ts [--path code|claim|wait] [--project <项目ID>] [--code <激活码>] [--serve]
+ *   node tools/device-sim/main.ts [--path code|claim|wait] [--project <项目ID>] [--code <激活码>] [--serve] [--name <设备位名>]
  *   --path wait：只注册并打印设备码，等后台「认领设备码」（验收后台认领界面用）
  *   --code：用后台已生成的激活码激活（验收后台新建设备位与激活码弹窗用），不再自己建设备位
- *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕）
+ *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕）；
+ *            updateContent 真实下载（Range 分段续传）、验签、校验哈希、差分拼装、切换（见 content.ts）
+ *   --name：新建设备位用的名称（默认「协议测试 SIM-xxxx」）
  * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
  * 退出码 0 = 闭环通过。
  */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { parseArgs } from 'node:util'
+import { SimContentStore, SyncError, trustedKeys, type UpdateParams } from './content.ts'
 
 const { values: args } = parseArgs({
   options: {
@@ -22,6 +25,7 @@ const { values: args } = parseArgs({
     project: { type: 'string' },
     code: { type: 'string' },
     serve: { type: 'boolean', default: false },
+    name: { type: 'string' },
   },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
@@ -108,7 +112,7 @@ type Poll = {
   } | null
 }
 let activation: Poll['activation']
-const slotName = `协议测试 ${serial}`
+const slotName = args.name ?? `协议测试 ${serial}`
 if (args.path === 'wait') {
   // 等人在后台认领：长轮询到激活或设备码过期
   console.log(`DEVICE_CODE=${reg.deviceCode}`)
@@ -226,6 +230,7 @@ const hello = await next('hello')
 step(`收到 hello：会话 ${hello.payload.sessionId}，心跳 ${hello.payload.heartbeatSeconds} 秒`)
 // 终端状态：只有指令改得动的量（音量、亮度、亮屏），其余如实报 null（测试客户端读不到）
 const state = { seq: 0, volume: 40, brightness: 80, screenOn: true }
+const content = new SimContentStore(trustedKeys())
 const heartbeat = () =>
   ws.send(
     envelope('heartbeat', {
@@ -242,7 +247,7 @@ const heartbeat = () =>
       brightness: state.brightness,
       screenOn: state.screenOn,
       appVersion: '0.0.0-sim',
-      contentVersion: null,
+      contentVersion: content.releaseSeq ? `v${content.releaseSeq}` : null,
       clockSkewMs: Date.now() - Date.parse(String(hello.payload.serverTime)),
     }),
   )
@@ -262,6 +267,56 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 100))
 }
 step('后台看到设备在线')
+
+/** 更新内容：本地已是目标 → 直接成功；上一槽就是目标 → 原地切回；否则差分优先，下载、校验、切换 */
+async function updateContent(commandId: string, params: UpdateParams) {
+  const progress = (stage: string, via: string, bytes: number, total: number) =>
+    ws.send(
+      envelope('command.ack', {
+        commandId,
+        phase: 'progress',
+        error: null,
+        result: { stage, via, bytes, total },
+      }),
+    )
+  if (content.contentHash === params.contentHash)
+    return {
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: params.contentHash, releaseSeq: params.releaseSeq, via: 'none' },
+    }
+  if (content.switchBack(params.contentHash)) {
+    progress('switching', 'full', 0, 0)
+    return {
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: params.contentHash, releaseSeq: params.releaseSeq, via: 'none' },
+    }
+  }
+  try {
+    const delta = params.deltas.find((d) => d.baseContentHash === content.contentHash)
+    const offer = delta ?? params.full
+    const via = delta ? 'delta' : 'full'
+    progress('downloading', via, 0, offer.size)
+    const zip = await content.download(
+      offer,
+      (bytes) => progress('downloading', via, bytes, offer.size),
+      params.maxBytesPerSecond,
+    )
+    progress('verifying', via, offer.size, offer.size)
+    const commit = content.stage(zip, !!delta, params.contentHash)
+    progress('switching', via, offer.size, offer.size)
+    commit()
+    return {
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: params.contentHash, releaseSeq: params.releaseSeq, via },
+    }
+  } catch (error) {
+    const e = error instanceof SyncError ? error : new SyncError('SWITCH_FAILED', String(error))
+    return { phase: 'failed', error: { code: e.code, message: e.message }, result: null }
+  }
+}
 
 if (args.serve) {
   // 常驻：收到指令先回 received，再按种类执行并回执
@@ -283,6 +338,15 @@ if (args.serve) {
       }),
     )
     let ack: { phase: string; error: { code: string; message: string } | null; result: unknown }
+    if (p.kind === 'updateContent') {
+      ack = await updateContent(p.commandId, p.params as unknown as UpdateParams)
+      ws.send(envelope('command.ack', { commandId: p.commandId, ...ack }))
+      heartbeat()
+      step(
+        `指令 updateContent v${(p.params as unknown as UpdateParams).releaseSeq} → ${ack.phase}${ack.error ? ` ${ack.error.code}` : ''}`,
+      )
+      continue
+    }
     switch (p.kind) {
       case 'setVolume':
         state.volume = Number(p.params.level)
