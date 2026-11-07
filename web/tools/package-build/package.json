@@ -1,0 +1,26 @@
+{
+  "name": "@zhijing/package-build",
+  "version": "0.1.0",
+  "private": true,
+  "description": "内容包 v1 打包工具：从数据库生成签名内容包（目录与 zip）、差分包、开发密钥；格式见 docs/内容包格式.md",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhijing/contract": "workspace:*",
+    "@zhijing/core": "workspace:*",
+    "@zhijing/storage": "workspace:*",
+    "pg": "catalog:",
+    "pinyin-pro": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
