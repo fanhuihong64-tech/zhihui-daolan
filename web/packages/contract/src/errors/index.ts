@@ -22,6 +22,11 @@ export const errorCatalog = {
     status: 400,
     reason: '提交的内容不符合要求',
     action: '按提示修改标出的字段后重新提交',
+    data: z.object({
+      issues: z.array(
+        z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }),
+      ),
+    }),
   },
   INVALID_CURSOR: {
     status: 400,

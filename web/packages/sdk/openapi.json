@@ -138,9 +138,39 @@
                           "type": "string",
                           "default": "提交的内容不符合要求"
                         },
-                        "data": {}
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["path", "message"]
+                              }
+                            }
+                          },
+                          "required": ["issues"]
+                        }
                       },
-                      "required": ["defined", "code", "status", "message"]
+                      "required": ["defined", "code", "status", "message", "data"]
                     },
                     {
                       "type": "object",
@@ -564,9 +594,39 @@
                           "type": "string",
                           "default": "提交的内容不符合要求"
                         },
-                        "data": {}
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["path", "message"]
+                              }
+                            }
+                          },
+                          "required": ["issues"]
+                        }
                       },
-                      "required": ["defined", "code", "status", "message"]
+                      "required": ["defined", "code", "status", "message", "data"]
                     },
                     {
                       "type": "object",
