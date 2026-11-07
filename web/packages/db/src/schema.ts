@@ -331,6 +331,102 @@ export const pois = pgTable(
   ],
 )
 
+/**
+ * 路网（M2 I3，0007）：每个空间一张节点 / 边图。整图保存（编辑器本地撤销重做，保存时整张替换，version 乐观锁）。
+ * 像素坐标为准；lng / lat 是保存时按生效底图算的伪经纬度（终端 MapLibre 直接用，换底图版本时重算）。
+ */
+export const routeNetworks = pgTable(
+  'route_networks',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    /** 未配准时的比例尺（每像素米数）；已配准时以配准为准 */
+    metersPerPixel: doublePrecision('meters_per_pixel'),
+    walkSpeed: doublePrecision('walk_speed').notNull().default(1.1),
+    accessibleSpeed: doublePrecision('accessible_speed').notNull().default(0.8),
+    stairsPenalty: doublePrecision('stairs_penalty').notNull().default(3),
+    nodeCount: integer('node_count').notNull().default(0),
+    edgeCount: integer('edge_count').notNull().default(0),
+    savedBy: uuid('saved_by'),
+  },
+  (t) => [
+    uniqueIndex('route_networks_space_key').on(t.spaceId),
+    index('route_networks_tenant_idx').on(t.tenantId, t.projectId),
+    check('route_networks_mpp_check', sql`${t.metersPerPixel} is null or ${t.metersPerPixel} > 0`),
+    check(
+      'route_networks_speed_check',
+      sql`${t.walkSpeed} > 0 and ${t.accessibleSpeed} > 0 and ${t.stairsPenalty} >= 1`,
+    ),
+  ],
+)
+
+export const routeNodes = pgTable(
+  'route_nodes',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    networkId: uuid('network_id')
+      .notNull()
+      .references(() => routeNetworks.id, { onDelete: 'cascade' }),
+    x: doublePrecision('x').notNull(),
+    y: doublePrecision('y').notNull(),
+    lng: doublePrecision('lng'),
+    lat: doublePrecision('lat'),
+    poiId: uuid('poi_id').references(() => pois.id, { onDelete: 'set null' }),
+    slotId: uuid('slot_id'),
+  },
+  (t) => [
+    index('route_nodes_network_idx').on(t.networkId),
+    uniqueIndex('route_nodes_poi_key').on(t.networkId, t.poiId).where(sql`${t.poiId} is not null`),
+    uniqueIndex('route_nodes_slot_key')
+      .on(t.networkId, t.slotId)
+      .where(sql`${t.slotId} is not null`),
+  ],
+)
+
+export const routeEdges = pgTable(
+  'route_edges',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    networkId: uuid('network_id')
+      .notNull()
+      .references(() => routeNetworks.id, { onDelete: 'cascade' }),
+    fromNode: uuid('from_node')
+      .notNull()
+      .references(() => routeNodes.id, { onDelete: 'cascade' }),
+    toNode: uuid('to_node')
+      .notNull()
+      .references(() => routeNodes.id, { onDelete: 'cascade' }),
+    /** walkway 步道 / road 车行道 / stairs 台阶 / ramp 坡道 */
+    kind: text('kind').notNull().default('walkway'),
+    accessible: boolean('accessible').notNull().default(true),
+    oneway: boolean('oneway').notNull().default(false),
+    lengthPx: doublePrecision('length_px').notNull(),
+    /** 按配准（或比例尺）算出的米数；都没有时为空 */
+    lengthM: doublePrecision('length_m'),
+    openFrom: text('open_from'),
+    openTo: text('open_to'),
+  },
+  (t) => [
+    index('route_edges_network_idx').on(t.networkId),
+    check('route_edges_kind_check', sql`${t.kind} in ('walkway', 'road', 'stairs', 'ramp')`),
+    check('route_edges_distinct_check', sql`${t.fromNode} <> ${t.toNode}`),
+    check('route_edges_stairs_check', sql`${t.kind} <> 'stairs' or not ${t.accessible}`),
+    check(
+      'route_edges_hours_check',
+      sql`(${t.openFrom} is null) = (${t.openTo} is null) and (${t.openFrom} is null or (${t.openFrom} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.openTo} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'))`,
+    ),
+  ],
+)
+
 /** 路线：底图上的像素折线（道路 / 游线）。points = [[x, y], …] */
 export const routes = pgTable(
   'routes',
@@ -861,6 +957,9 @@ export type BasemapVersionRow = typeof basemapVersions.$inferSelect
 export type PoiTypeRow = typeof poiTypes.$inferSelect
 export type PoiRow = typeof pois.$inferSelect
 export type RouteRow = typeof routes.$inferSelect
+export type RouteNetworkRow = typeof routeNetworks.$inferSelect
+export type RouteNodeRow = typeof routeNodes.$inferSelect
+export type RouteEdgeRow = typeof routeEdges.$inferSelect
 export type DeviceRow = typeof devices.$inferSelect
 export type ProjectRow = typeof projects.$inferSelect
 export type NewProjectRow = typeof projects.$inferInsert

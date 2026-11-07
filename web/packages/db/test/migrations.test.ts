@@ -19,6 +19,7 @@ describe('迁移文件', () => {
       '0004_notifications',
       '0005_device_core',
       '0006_space_editing',
+      '0007_route_network',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -67,13 +68,13 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
-      expect(await migrator.down()).toEqual(['0006_space_editing'])
+      expect(await migrator.down()).toEqual(['0007_route_network'])
       expect(
-        (await admin.query(`select to_regclass('basemap_versions') as t`)).rows[0].t,
+        (await admin.query(`select to_regclass('route_networks') as t`)).rows[0].t,
       ).toBeNull()
-      expect(await migrator.up()).toEqual(['0006_space_editing'])
-      expect((await admin.query(`select to_regclass('basemap_versions') as t`)).rows[0].t).toBe(
-        'basemap_versions',
+      expect(await migrator.up()).toEqual(['0007_route_network'])
+      expect((await admin.query(`select to_regclass('route_networks') as t`)).rows[0].t).toBe(
+        'route_networks',
       )
       expect(await migrator.up()).toEqual([])
     })
@@ -88,7 +89,7 @@ describe.skipIf(!dbAvailable)(
 
     it('"升级 → 回退 → 再升级"检查通过', async () => {
       const result = await checkRollback({ adminUrl: testAdminUrl() as string })
-      expect(result.migrations).toHaveLength(7)
+      expect(result.migrations).toHaveLength(8)
     }, 60_000)
 
     it('回退脚本漏删对象时，检查能发现', async () => {
