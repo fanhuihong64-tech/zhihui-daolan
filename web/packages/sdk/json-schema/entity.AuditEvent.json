@@ -60,7 +60,8 @@
             "poi.created",
             "poi.updated",
             "poi.deleted",
-            "poi.restored"
+            "poi.restored",
+            "route.network_saved"
           ],
           "description": "审计动作"
         },

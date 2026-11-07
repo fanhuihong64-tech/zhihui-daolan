@@ -120,6 +120,7 @@ export const ROLE_TEMPLATES = [
       'project.project.update',
       'space.space.manage',
       'space.poi.create',
+      'space.route.manage',
       'content.asset.upload',
       'release.version.read',
       'release.version.submit',

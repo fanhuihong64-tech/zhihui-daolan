@@ -40,6 +40,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'poi.updated': '修改点位',
   'poi.deleted': '删除点位',
   'poi.restored': '恢复点位',
+  'route.network_saved': '保存路网',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

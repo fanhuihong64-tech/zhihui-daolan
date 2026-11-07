@@ -35,3 +35,16 @@ pnpm --filter @zhijing/fonts subset # 在 web/ 下执行
 计划原定中文用 HarmonyOS Sans SC。它可以免费商用、可以嵌入，但《HarmonyOS Sans Fonts License Agreement》第 2 条写明只授权分发**未经修改**的副本，且"不得对 HarmonyOS Sans 字体或其任何单个组件进行任何修改"（[协议原文](https://github.com/openharmony/global_system_resources/blob/master/LICENSE_Fonts)）。子集化和转 woff2 都属于修改，所以不能像这里这样做成几百 KB 的子集；原样嵌入则每个字重都是数 MB 的完整中文字体，不适合网页。
 因此网页与终端统一用思源黑体子集（OFL 明确允许子集化），保证各端字形一致；HarmonyOS Sans SC 只作为系统字体出现在回退栈里（华为设备上子集外的字会用到它）。
 若终端（M1）决定改用 HarmonyOS Sans，只能原样内置完整字体文件，并按协议第 1、4 条在软件中显著声明并保留版权与协议文本。
+
+## 地图字形（MapLibre glyph PBF）
+
+点位文字标签用 MapLibre symbol 层的 `text-field`，需要按 Unicode 区段（每 256 个码位一个文件）取的 SDF 字形。
+为私有化部署与终端离线，字形自己生成并入库，不访问任何外网字体服务：
+
+| 字体栈                | 文件                                                                            | 来源与许可                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Noto Sans SC Medium` | `glyphs/Noto Sans SC Medium/{start}-{end}.pbf`（94 个区段，4225 字，约 3.4 MB） | 思源黑体可变字体实例化为 500 字重，字符集与网页中文子集同一份（`files/charset.txt`）；SIL OFL 1.1，`licenses/OFL-NotoSansSC.txt` |
+
+- 生成：`python3 tools/glyphs/gen.py`（在 `web/` 下；先跑 `pnpm --filter @zhijing/fonts subset` 下载并校验源字体）。只依赖 fonttools，栅格化与 SDF（字号 24、边框 3、半径 8、阈值 0.25）都在脚本里，输出确定。清单见 `glyphs/manifest.json`。
+- 发布：后台构建时整目录拷进产物的 `/glyphs/`，开发与预览由 Vite 中间件直接读这里；样式 `glyphs` 写 `/glyphs/{fontstack}/{range}.pbf`。终端 MapLibre Native 读同一份文件（M3 随内容包带上）。
+- 只出一个字重：地图标签统一 500，省一半体积。子集外的字在地图上不显示（MapLibre 拿不到字形会跳过），遇到缺字把它加进 `scripts/extra-chars.txt`，重新子集化并重新生成字形。

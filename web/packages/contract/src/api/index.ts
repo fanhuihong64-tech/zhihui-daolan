@@ -9,7 +9,7 @@ import { notification } from './notification.js'
 import { project } from './project.js'
 import { realtime } from './realtime.js'
 import { role } from './role.js'
-import { poi, route, space } from './space.js'
+import { poi, route, routeNetwork, space } from './space.js'
 import { system } from './system.js'
 
 export * from './asset.js'
@@ -41,6 +41,7 @@ export const contract = {
   basemap,
   poi,
   route,
+  routeNetwork,
   device,
   deviceSlot,
   deviceCommand,

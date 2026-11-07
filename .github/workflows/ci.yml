@@ -212,6 +212,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @space
 
+      - name: 路网冒烟（@routes：沿测试底图的路画两段 → 挂接 → 保存 → 试走出路线与步行时间，依赖 @space 的底图与点位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @routes
+
       - name: 失败时输出 API 与网关日志
         if: failure()
         run: |

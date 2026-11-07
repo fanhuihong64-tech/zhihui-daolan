@@ -14,7 +14,16 @@ import {
   poiStatusSchema,
   poiTypeSchema,
 } from '../entities/poi.js'
-import { routeSchema } from '../entities/route.js'
+import {
+  routeEdgeSchema,
+  routeEndpointSchema,
+  routeIssueSchema,
+  routeNetworkSchema,
+  routeNetworkSettingsSchema,
+  routeNodeSchema,
+  routePlanSchema,
+  routeSchema,
+} from '../entities/route.js'
 import { georefControlPointSchema, spaceKindSchema, spaceSchema } from '../entities/space.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
@@ -163,6 +172,7 @@ const poiWritable = {
   aliases: poiAliases.optional(),
   displayLevel: poiDisplayLevelSchema.optional(),
   status: poiStatusSchema.optional(),
+  labelVisible: z.boolean().optional(),
   intro: i18nTextSchema.nullable().optional(),
 }
 
@@ -366,4 +376,91 @@ export const route = {
     .errors(errorsFor('INVALID_CURSOR', 'SPACE_NOT_FOUND'))
     .input(cursorPageInputSchema.extend({ spaceId: idSchema }))
     .output(cursorPageSchema(routeSchema).meta({ id: 'RoutePage', title: '路线列表（一页）' })),
+}
+
+export const routeCheckResultSchema = z
+  .object({
+    issues: z.array(routeIssueSchema),
+    nearPx: z.number().positive().meta({ description: '「近乎重合」阈值（原图像素）' }),
+  })
+  .meta({ id: 'RouteCheckResult', title: '路网检查结果' })
+
+/** 路网：整张读、整张存（编辑器本地撤销重做），规则检查与寻路预览走同一套 @zhijing/core 纯函数。 */
+export const routeNetwork = {
+  get: base
+    .meta({ permission: 'space.route.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network`,
+      summary: '读取路网',
+      description: '某个空间的全部节点与路段；从未保存过时返回空图（version = 0）与默认设置。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema }))
+    .output(routeNetworkSchema),
+
+  save: base
+    .meta({ permission: 'space.route.manage', idempotent: true })
+    .route({
+      method: 'PUT',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network`,
+      summary: '保存路网（整张替换）',
+      description:
+        '编辑器把整张图交上来，同一事务里替换节点与路段，并按配准（或比例尺）重算每段米数、按生效底图算伪经纬度。expectedVersion 对不上返回 VERSION_CONFLICT。节点或路段引用不存在的点位、设备位、节点时返回 ROUTE_NETWORK_INVALID。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'VERSION_CONFLICT', 'ROUTE_NETWORK_INVALID'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        expectedVersion: expectedVersionSchema,
+        nodes: z.array(routeNodeSchema).max(20_000),
+        edges: z.array(routeEdgeSchema).max(40_000),
+        settings: routeNetworkSettingsSchema.partial().optional(),
+      }),
+    )
+    .output(routeNetworkSchema),
+
+  check: base
+    .meta({ permission: 'space.route.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network/check`,
+      summary: '路网检查（规则版）',
+      description:
+        '对已保存的路网列出孤岛、没挂上路网（或挂在孤岛上）的点位与设备位、近乎重合却没连上的节点、断头路。编辑器保存前用同一个函数实时检查。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema }))
+    .output(routeCheckResultSchema),
+
+  // 只读规划走 POST（入参含端点数组）；只读天然幂等，按契约约定声明
+  plan: base
+    .meta({ permission: 'space.route.read', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network/plan`,
+      summary: '规划路线（试走）',
+      description:
+        '从设备位（或点位、节点）出发到一个或多个目的地：A*（距离 + 台阶惩罚），accessible 时不走台阶；optimizeOrder 时按路网重排目的地顺序（≤ 8 个精确求解，更多用最近邻 + 2-opt）。不可达时说明原因，不报错。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        from: routeEndpointSchema,
+        stops: z.array(routeEndpointSchema).min(1).max(20),
+        accessible: z.boolean().default(false),
+        optimizeOrder: z.boolean().default(false),
+        at: z
+          .string()
+          .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/)
+          .optional()
+          .meta({ description: '按这个当地时间排除不在通行时段的路段' }),
+      }),
+    )
+    .output(routePlanSchema),
 }

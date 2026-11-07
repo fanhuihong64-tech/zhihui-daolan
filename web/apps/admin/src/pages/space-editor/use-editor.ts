@@ -35,6 +35,7 @@ export type PoiPatch = Partial<{
   aliases: string[]
   displayLevel: Poi['displayLevel']
   status: Poi['status']
+  labelVisible: boolean
 }>
 
 /**

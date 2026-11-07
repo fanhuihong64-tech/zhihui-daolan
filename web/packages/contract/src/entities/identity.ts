@@ -165,6 +165,7 @@ export const AUDIT_ACTIONS = [
   'poi.updated',
   'poi.deleted',
   'poi.restored',
+  'route.network_saved',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })

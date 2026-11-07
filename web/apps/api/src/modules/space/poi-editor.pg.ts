@@ -33,6 +33,7 @@ type PoiPatch = {
   aliases?: string[] | undefined
   displayLevel?: Poi['displayLevel'] | undefined
   status?: Poi['status'] | undefined
+  labelVisible?: boolean | undefined
   intro?: I18nText | null | undefined
 }
 
@@ -157,6 +158,7 @@ export class PoiEditor {
             aliases: input.aliases ?? [],
             displayLevel: input.displayLevel ?? 'far',
             status: input.status ?? 'active',
+            labelVisible: input.labelVisible ?? true,
             ...this.#geo(space, input.pixel.x, input.pixel.y),
           })
           .returning()
@@ -195,6 +197,7 @@ export class PoiEditor {
     if (input.aliases) patch.aliases = input.aliases
     if (input.displayLevel) patch.displayLevel = input.displayLevel
     if (input.status) patch.status = input.status
+    if (input.labelVisible !== undefined) patch.labelVisible = input.labelVisible
     if (input.pixel)
       Object.assign(
         patch,

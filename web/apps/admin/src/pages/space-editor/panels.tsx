@@ -156,6 +156,7 @@ export function PoiForm({
   const [iconKey, setIconKey] = useState<PoiIconKey | null>(poi?.iconKey ?? null)
   const [level, setLevel] = useState<Poi['displayLevel']>(poi?.displayLevel ?? 'far')
   const [visible, setVisible] = useState((poi?.status ?? 'active') === 'active')
+  const [label, setLabel] = useState(poi?.labelVisible ?? true)
   const [error, setError] = useState<string | null>(null)
   const conflicts = useConflicts(spaceId, zh, poi?.pixel ?? pixel, level, poi?.id)
   const first = useRef<HTMLInputElement>(null)
@@ -171,6 +172,7 @@ export function PoiForm({
       iconKey,
       displayLevel: level,
       status: visible ? 'active' : 'hidden',
+      labelVisible: label,
       ...(compact
         ? {}
         : {
@@ -247,6 +249,12 @@ export function PoiForm({
         description="关掉后终端不显示，后台仍可编辑"
         checked={visible}
         onCheckedChange={setVisible}
+      />
+      <Switch
+        label="显示地图标签"
+        description="底图上已经印着这个地名时关掉，免得重复"
+        checked={label}
+        onCheckedChange={setLabel}
       />
       {poi && !compact && (
         <dl className="grid grid-cols-3 gap-y-2 text-small">

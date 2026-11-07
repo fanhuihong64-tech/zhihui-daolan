@@ -21,6 +21,7 @@ import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
+import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()
@@ -117,6 +118,7 @@ const spaceEditor = new SpaceEditor({
   projects,
 })
 const poiEditor = new PoiEditor({ db: infra.db, assets, spaces: spaceEditor })
+const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
 // 底图上传（Outbox 事件，与版本行同事务）→ 切片队列；切片在 worker 里串行跑
 infra.events.on('space.basemap.uploaded', async (event) => {
   const payload = event.payload as { basemapId: string }
@@ -135,6 +137,7 @@ const app = await buildApp({
   spaces: spaceRepository,
   spaceEditor,
   poiEditor,
+  routeNetwork,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   deviceGuards: new RedisDeviceGuards(infra.redis),

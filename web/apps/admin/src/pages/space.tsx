@@ -1,4 +1,5 @@
 import type { Poi } from '@zhijing/contract'
+import type { Pt } from '@zhijing/core'
 import { basemapMaxLevel } from '@zhijing/core'
 import {
   Button,
@@ -17,16 +18,18 @@ import {
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import { MapPinned, MapPinPlus, MousePointer2, Redo2, Search, Undo2 } from 'lucide-react'
+import { MapPinned, MapPinPlus, MousePointer2, Redo2, Route, Search, Undo2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { assetUrl } from '../api/client.ts'
-import { useDeviceSlots, usePois, useRoutes, useSpaces } from '../api/queries.ts'
+import { useDeviceSlots, usePois, useSpaces } from '../api/queries.ts'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
 import { formatNumber } from './format.ts'
 import { type BasemapSource, EditorMap, type Pixel } from './space-editor/editor-map.tsx'
+import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
 import { BasemapPanel, MultiPanel, PoiForm, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
 import { useEditorActions } from './space-editor/use-editor.ts'
+import { useNetwork } from './space-editor/use-network.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
 
 /**
@@ -149,7 +152,6 @@ function SpacePage() {
     spaces.data?.find((s) => s.basemap) ??
     spaces.data?.[0]
   const pois = usePois(projectId)
-  const routes = useRoutes(space?.id)
   const slots = useDeviceSlots(projectId)
   const actions = useEditorActions(projectId, space?.id)
 
@@ -157,7 +159,7 @@ function SpacePage() {
     () => new Set(params().get('poi') ? [params().get('poi') as string] : []),
   )
   const [slotId, setSlotId] = useState<string | null>(null)
-  const [mode, setMode] = useState<'select' | 'place'>(() =>
+  const [mode, setMode] = useState<'select' | 'place' | 'draw'>(() =>
     params().get('create') === '1' ? 'place' : 'select',
   )
   const [draft, setDraft] = useState<Pixel | null>(null)
@@ -169,6 +171,12 @@ function SpacePage() {
   const [showRoutes, setShowRoutes] = useState(true)
   const [tab, setTab] = useState('pois')
   const [tier, setTier] = useState<'far' | 'mid' | 'near'>('far')
+  const [showLabels, setShowLabels] = useState(true)
+  const [edgeSel, setEdgeSel] = useState<Set<string>>(new Set())
+  const [highlight, setHighlight] = useState<(Locate & { nonce: number }) | null>(null)
+  const [planView, setPlanView] = useState<{ lines: [number, number][][]; stops: Pt[] } | null>(
+    null,
+  )
 
   const spacePois = useMemo(
     () => (pois.data ?? []).filter((p) => p.spaceId === space?.id),
@@ -189,6 +197,15 @@ function SpacePage() {
         p.aliases.some((a) => a.includes(q)),
     )
   }, [spacePois, query])
+  const net = useNetwork(space, spacePois, spaceSlots)
+  const roadsActive = mode === 'draw' || tab === 'roads'
+  // 路网有未保存的修改时离开页面先提醒
+  useEffect(() => {
+    if (!net.dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [net.dirty])
   const one = selected.size === 1 ? (spacePois.find((p) => selected.has(p.id)) ?? null) : null
   const slot = spaceSlots.find((s) => s.id === slotId) ?? null
   useRegisterSelection(one ? { type: 'poi', id: one.id, name: one.name.zh } : undefined)
@@ -257,16 +274,40 @@ function SpacePage() {
     void actions.move(moves).catch(fail)
   }
 
-  const undo = () =>
+  // 画路与路网面板里撤销重做的是路网（本地快照），其余是点位（服务端命令）
+  const undo = () => {
+    if (roadsActive) {
+      const label = net.undo()
+      if (label) toast.toast({ title: `已撤销：${label}` })
+      return
+    }
     void actions
       .undo()
       .then((label) => label && toast.toast({ title: `已撤销：${label}` }))
       .catch(fail)
-  const redo = () =>
+  }
+  const redo = () => {
+    if (roadsActive) {
+      const label = net.redo()
+      if (label) toast.toast({ title: `已重做：${label}` })
+      return
+    }
     void actions
       .redo()
       .then((label) => label && toast.toast({ title: `已重做：${label}` }))
       .catch(fail)
+  }
+  const startDraw = () => {
+    setMode((m) => {
+      if (m === 'draw') {
+        net.endDraw()
+        return 'select'
+      }
+      return 'draw'
+    })
+    setTab('roads')
+    setSelected(new Set())
+  }
 
   // ── 键盘快捷键（输入框里不触发）──
   useEffect(() => {
@@ -287,13 +328,32 @@ function SpacePage() {
         setSelected(new Set(spacePois.map((p) => p.id)))
       } else if (!mod && (e.key === 'n' || e.key === 'N')) {
         setMode((m) => (m === 'place' ? 'select' : 'place'))
+      } else if (!mod && (e.key === 'r' || e.key === 'R')) {
+        startDraw()
+      } else if (e.key === 'Enter' && mode === 'draw') {
+        net.endDraw()
       } else if (!mod && (e.key === 'v' || e.key === 'V')) {
+        if (mode === 'draw') net.endDraw()
         setMode('select')
       } else if (e.key === 'Escape') {
+        if (mode === 'draw' && net.drawFrom) {
+          net.endDraw()
+          return
+        }
         setMode('select')
+        setEdgeSel(new Set())
+        setHighlight(null)
         setDraft(null)
         setSelected(new Set())
         setSlotId(null)
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && edgeSel.size) {
+        e.preventDefault()
+        net.removeSelected(edgeSel)
+        toast.toast({
+          title: edgeSel.size === 1 ? '已删除路段' : `已删除 ${edgeSel.size} 段路`,
+          onUndo: undo,
+        })
+        setEdgeSel(new Set())
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.size) {
         e.preventDefault()
         const ids = [...selected]
@@ -330,7 +390,7 @@ function SpacePage() {
     setFocus({ id: p.id, nonce: Date.now() })
   }
 
-  const error = current.error ?? spaces.error ?? pois.error ?? routes.error
+  const error = current.error ?? spaces.error ?? pois.error ?? net.error
   const loading = current.isPending || spaces.isPending || pois.isPending
 
   let panel: ReactNode = null
@@ -408,19 +468,35 @@ function SpacePage() {
         >
           <MapPinPlus {...icon} aria-hidden />
         </ToolButton>
+        <ToolButton
+          label="画路：连续点击画折线"
+          keys={['R']}
+          pressed={mode === 'draw'}
+          onClick={startDraw}
+        >
+          <Route {...icon} aria-hidden />
+        </ToolButton>
         <span aria-hidden className="mx-1 h-4 w-px bg-line-hairline" />
         <ToolButton
-          label={actions.undoLabel ? `撤销：${actions.undoLabel}` : '撤销'}
+          label={
+            (roadsActive ? net.undoLabel : actions.undoLabel)
+              ? `撤销：${roadsActive ? net.undoLabel : actions.undoLabel}`
+              : '撤销'
+          }
           keys={['mod', 'Z']}
-          disabled={!actions.canUndo || actions.busy}
+          disabled={roadsActive ? !net.canUndo : !actions.canUndo || actions.busy}
           onClick={undo}
         >
           <Undo2 {...icon} aria-hidden />
         </ToolButton>
         <ToolButton
-          label={actions.redoLabel ? `重做：${actions.redoLabel}` : '重做'}
+          label={
+            (roadsActive ? net.redoLabel : actions.redoLabel)
+              ? `重做：${roadsActive ? net.redoLabel : actions.redoLabel}`
+              : '重做'
+          }
           keys={['mod', 'shift', 'Z']}
-          disabled={!actions.canRedo || actions.busy}
+          disabled={roadsActive ? !net.canRedo : !actions.canRedo || actions.busy}
           onClick={redo}
         >
           <Redo2 {...icon} aria-hidden />
@@ -428,11 +504,14 @@ function SpacePage() {
       </div>
       <Switch label="吸附" checked={snap} onCheckedChange={setSnap} />
       <Switch label="碰撞避让预览" checked={collision} onCheckedChange={setCollision} />
-      <Switch label="道路" checked={showRoutes} onCheckedChange={setShowRoutes} />
+      <Switch label="路网" checked={showRoutes} onCheckedChange={setShowRoutes} />
+      <Switch label="名称" checked={showLabels} onCheckedChange={setShowLabels} />
       <span className="ml-auto text-small text-text-muted">
         {mode === 'place'
           ? '点一下底图放下点位，Esc 退出'
-          : 'Shift 拖动框选 · 方向键微调 · Delete 删除'}
+          : mode === 'draw'
+            ? '连续点击画路，靠近路口或路会吸附 · 双击或回车结束'
+            : 'Shift 拖动框选 · 方向键微调 · Delete 删除'}
         {' · '}
         当前{' '}
         <span className="text-text-secondary">
@@ -448,7 +527,7 @@ function SpacePage() {
     body = (
       <LoadError
         error={error}
-        onRetry={() => void Promise.all([spaces.refetch(), pois.refetch(), routes.refetch()])}
+        onRetry={() => void Promise.all([spaces.refetch(), pois.refetch()])}
       />
     )
   } else if (loading) {
@@ -486,7 +565,28 @@ function SpacePage() {
       <EditorMap
         basemap={basemap}
         pois={spacePois}
-        routes={routes.data ?? []}
+        network={net.graph}
+        selectedEdgeIds={edgeSel}
+        highlight={highlight}
+        plan={planView}
+        drawFrom={net.drawFrom}
+        showLabels={showLabels}
+        onDrawPoint={(t) => net.drawTo(t)}
+        onDrawEnd={net.endDraw}
+        onSelectEdges={(ids, additive) => {
+          setEdgeSel((prev) => {
+            if (!additive) return new Set(ids)
+            const next = new Set(prev)
+            for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
+            return next
+          })
+          if (ids.length) {
+            setSelected(new Set())
+            setSlotId(null)
+            setTab('roads')
+          }
+        }}
+        onMoveNode={net.dragNode}
         slots={placedSlots}
         selectedIds={selected}
         selectedSlotId={slotId}
@@ -543,6 +643,22 @@ function SpacePage() {
             label: '点位',
             count: spacePois.length,
             content: desktop && panel ? panel : list,
+          },
+          {
+            value: 'roads',
+            label: '路网',
+            count: net.graph.edges.length,
+            content: (
+              <NetworkPanel
+                net={net}
+                pois={spacePois}
+                slots={spaceSlots.filter((s) => s.spaceId === space.id)}
+                selectedEdgeIds={edgeSel}
+                onSelectEdges={(ids) => setEdgeSel(new Set(ids))}
+                onLocate={(l) => setHighlight({ ...l, nonce: Date.now() })}
+                onPlan={setPlanView}
+              />
+            ),
           },
           {
             value: 'spaces',

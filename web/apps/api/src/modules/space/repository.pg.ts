@@ -191,6 +191,7 @@ export function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
     aliases: row.aliases,
     displayLevel: row.displayLevel as Poi['displayLevel'],
     status: row.status as Poi['status'],
+    labelVisible: row.labelVisible,
     ...audit(row),
   }
 }

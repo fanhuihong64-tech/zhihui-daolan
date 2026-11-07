@@ -1,0 +1,248 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.RouteNetwork.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/RouteNetwork",
+  "$defs": {
+    "RouteNetwork": {
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "乐观锁版本；从未保存过为 0"
+        },
+        "settings": {
+          "$ref": "#/$defs/RouteNetworkSettings"
+        },
+        "scale": {
+          "type": "string",
+          "enum": ["georef", "manual", "none"],
+          "description": "长度从哪来：配准 / 手填比例尺 / 没有（只有像素）"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RouteNode"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "description": "UUIDv7 标识",
+                "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "description": "UUIDv7 标识",
+                "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "description": "UUIDv7 标识",
+                "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["walkway", "road", "stairs", "ramp"],
+                "description": "walkway 步道；road 车行道；stairs 台阶；ramp 坡道"
+              },
+              "accessible": {
+                "type": "boolean",
+                "description": "无障碍可通行；台阶一律为 false"
+              },
+              "oneway": {
+                "type": "boolean",
+                "description": "单向：只能从 from 走到 to"
+              },
+              "openHours": {
+                "default": null,
+                "description": "通行时段（当地时间，可跨午夜）；为空表示全天",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                      },
+                      "to": {
+                        "type": "string",
+                        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                      }
+                    },
+                    "required": ["from", "to"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lengthPx": {
+                "type": "number",
+                "minimum": 0
+              },
+              "lengthM": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "from",
+              "to",
+              "kind",
+              "accessible",
+              "oneway",
+              "openHours",
+              "lengthPx",
+              "lengthM"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "spaceId",
+        "projectId",
+        "version",
+        "settings",
+        "scale",
+        "nodes",
+        "edges",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "title": "路网"
+    },
+    "RouteNetworkSettings": {
+      "type": "object",
+      "properties": {
+        "metersPerPixel": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "未配准时的比例尺（每像素米数）；已配准时以配准为准"
+        },
+        "walkSpeed": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 3,
+          "description": "步行速度（米 / 秒），默认 1.1"
+        },
+        "accessibleSpeed": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 3,
+          "description": "无障碍步行速度（米 / 秒），默认 0.8"
+        },
+        "stairsPenalty": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "台阶代价倍数，默认 3"
+        }
+      },
+      "required": ["metersPerPixel", "walkSpeed", "accessibleSpeed", "stairsPenalty"],
+      "additionalProperties": false,
+      "title": "路网设置"
+    },
+    "RouteNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "节点 ID（UUID，编辑器本地生成，保存时原样入库）",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "x": {
+          "type": "number",
+          "description": "底图像素 x"
+        },
+        "y": {
+          "type": "number",
+          "description": "底图像素 y"
+        },
+        "poiId": {
+          "default": null,
+          "description": "挂接的点位（入口节点）",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slotId": {
+          "default": null,
+          "description": "挂接的设备位（出发点）",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["id", "x", "y", "poiId", "slotId"],
+      "additionalProperties": false,
+      "title": "路网节点"
+    }
+  }
+}

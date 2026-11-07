@@ -87,6 +87,9 @@ export const poiSchema = z
     aliases: z.array(z.string()).meta({ description: '检索别名（俗称、旧称、简称）' }),
     displayLevel: poiDisplayLevelSchema,
     status: poiStatusSchema,
+    labelVisible: z
+      .boolean()
+      .meta({ description: '地图上显示名称标签；底图已印着这个地名时设为 false，避免重复' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'Poi', title: '点位' })

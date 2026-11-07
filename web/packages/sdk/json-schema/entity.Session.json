@@ -52,6 +52,7 @@
               "space.route.read",
               "space.poi.create",
               "space.poi.delete",
+              "space.route.manage",
               "device.unit.read",
               "device.unit.activate",
               "device.unit.reboot",
