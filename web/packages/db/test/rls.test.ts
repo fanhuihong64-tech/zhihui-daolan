@@ -52,6 +52,7 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         'activation_codes',
         'assets',
         'audit_events',
+        'basemap_versions',
         'device_commands',
         'device_credentials',
         'device_heartbeats',

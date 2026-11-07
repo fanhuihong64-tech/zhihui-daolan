@@ -183,6 +183,11 @@ export const spaces = pgTable(
     entranceGeo: geoPoint('entrance_geo'),
     entranceX: doublePrecision('entrance_x'),
     entranceY: doublePrecision('entrance_y'),
+    // M2（0006）：当前生效的底图版本（瓦片）与控制点配准
+    basemapVersionId: uuid('basemap_version_id').references((): AnyPgColumn => basemapVersions.id, {
+      onDelete: 'set null',
+    }),
+    georef: jsonb('georef').$type<SpaceGeorefValue>(),
   },
   (t) => [
     uniqueIndex('spaces_project_import_key')
@@ -204,6 +209,62 @@ export const spaces = pgTable(
   ],
 )
 
+/** 控制点配准（spaces.georef）：像素 → 局部平面米的 2×3 矩阵，原点为控制点的经纬度质心。 */
+export interface SpaceGeorefValue {
+  method: 'similarity' | 'affine' | 'corners'
+  controlPoints: { pixel: { x: number; y: number }; geo: { lng: number; lat: number } }[]
+  transform: {
+    origin: { lng: number; lat: number }
+    matrix: [number, number, number, number, number, number]
+  }
+  residualsMeters: number[]
+  rmsMeters: number
+}
+
+/**
+ * 底图版本（M2）：每次上传一张底图生成一个版本，后台任务切成 512 瓦片金字塔并打包成单文件 PMTiles。
+ * 空间通过 basemap_version_id 指向当前生效的版本；旧版本保留，可切回。
+ */
+export const basemapVersions = pgTable(
+  'basemap_versions',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    sourceAssetId: uuid('source_asset_id')
+      .notNull()
+      .references(() => assets.id, { onDelete: 'restrict' }),
+    archiveAssetId: uuid('archive_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    maxLevel: integer('max_level').notNull(),
+    zoomOffset: integer('zoom_offset').notNull(),
+    tileSize: integer('tile_size').notNull().default(512),
+    tileCount: integer('tile_count').notNull().default(0),
+    status: text('status').notNull().default('queued'),
+    stage: text('stage'),
+    progress: doublePrecision('progress').notNull().default(0),
+    error: text('error'),
+    activateOnReady: boolean('activate_on_ready').notNull().default(true),
+    createdBy: uuid('created_by'),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [
+    uniqueIndex('basemap_versions_space_seq_key').on(t.spaceId, t.seq),
+    index('basemap_versions_space_idx').on(t.tenantId, t.spaceId, t.seq),
+    check(
+      'basemap_versions_status_check',
+      sql`${t.status} in ('queued', 'processing', 'ready', 'failed')`,
+    ),
+    check('basemap_versions_progress_check', sql`${t.progress} >= 0 and ${t.progress} <= 1`),
+    check('basemap_versions_size_check', sql`${t.width} > 0 and ${t.height} > 0`),
+  ],
+)
+
 /** 点位类型（图例）。 */
 export const poiTypes = pgTable(
   'poi_types',
@@ -213,6 +274,8 @@ export const poiTypes = pgTable(
     name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
     iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
     sort: integer('sort').notNull().default(0),
+    // M2（0006）：图标集里的图标（ic_poi_*），终端与后台同一套 SVG
+    iconKey: text('icon_key'),
   },
   (t) => [
     uniqueIndex('poi_types_project_import_key')
@@ -240,6 +303,12 @@ export const pois = pgTable(
     location: geoPoint('location'),
     geoSource: text('geo_source'),
     iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    // M2（0006）：编号、检索别名、图标集图标、最远可见档、状态
+    code: text('code'),
+    aliases: text('aliases').array().notNull().default(sql`'{}'::text[]`),
+    iconKey: text('icon_key'),
+    displayLevel: text('display_level').notNull().default('far'),
+    status: text('status').notNull().default('active'),
   },
   (t) => [
     uniqueIndex('pois_project_import_key')
@@ -253,6 +322,12 @@ export const pois = pgTable(
       sql`${t.geoSource} is null or ${t.geoSource} in ('surveyed', 'georef')`,
     ),
     check('pois_geo_pair_check', sql`(${t.location} is null) = (${t.geoSource} is null)`),
+    check('pois_display_level_check', sql`${t.displayLevel} in ('far', 'mid', 'near')`),
+    check('pois_status_check', sql`${t.status} in ('active', 'hidden')`),
+    check('pois_icon_key_check', sql`${t.iconKey} is null or ${t.iconKey} ~ '^ic_poi_[a-z_]+$'`),
+    uniqueIndex('pois_space_code_key')
+      .on(t.spaceId, t.code)
+      .where(sql`${t.code} is not null and ${t.deletedAt} is null`),
   ],
 )
 
@@ -782,6 +857,7 @@ export type RoleRow = typeof roles.$inferSelect
 export type AuditEventRow = typeof auditEvents.$inferSelect
 export type AssetRow = typeof assets.$inferSelect
 export type SpaceRow = typeof spaces.$inferSelect
+export type BasemapVersionRow = typeof basemapVersions.$inferSelect
 export type PoiTypeRow = typeof poiTypes.$inferSelect
 export type PoiRow = typeof pois.$inferSelect
 export type RouteRow = typeof routes.$inferSelect

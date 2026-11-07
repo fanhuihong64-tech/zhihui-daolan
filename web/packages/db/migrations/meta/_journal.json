@@ -43,6 +43,13 @@
       "when": 1794080226279,
       "tag": "0005_device_core",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794084978722,
+      "tag": "0006_space_editing",
+      "breakpoints": true
     }
   ]
 }
