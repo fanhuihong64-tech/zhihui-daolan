@@ -208,6 +208,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @devices
 
+      - name: 空间编辑器冒烟（@space：上传底图切片 → 落点 → 拖动撤销 → 属性面板，1440；820 / 375 地图与列表）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @space
+
       - name: 失败时输出 API 与网关日志
         if: failure()
         run: |
