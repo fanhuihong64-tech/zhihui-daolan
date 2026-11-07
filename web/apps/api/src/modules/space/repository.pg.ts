@@ -1,8 +1,18 @@
-import type { AssetRef, I18nText, Poi, PoiType, Route, Space } from '@zhijing/contract'
-import { buildCursorPage, ok } from '@zhijing/core'
+import type {
+  AssetRef,
+  BasemapVersion,
+  I18nText,
+  Poi,
+  PoiType,
+  Route,
+  Space,
+} from '@zhijing/contract'
+import { buildCursorPage, cornersToGeoref, georefPixelToGeo, ok } from '@zhijing/core'
 import {
   and,
   asc,
+  type BasemapVersionRow,
+  basemapVersions,
   count,
   type Database,
   eq,
@@ -37,12 +47,86 @@ const audit = (row: { createdAt: Date; updatedAt: Date; version: number }) => ({
 const ref = (assetsById: Map<string, AssetRef>, id: string | null) =>
   (id && assetsById.get(id)) || null
 
+/** 库里的配准（控制点 jsonb，或 M0 的两角）→ 契约形状；两角配准也换算成同一种变换。 */
+export function georefOf(row: SpaceRow): Space['georef'] {
+  if (row.georef) {
+    const g = row.georef
+    const corner = (x: number, y: number) => georefPixelToGeo(g.transform, x, y)
+    const sized = row.basemapWidth && row.basemapHeight
+    return {
+      method: g.method,
+      topLeft: sized ? corner(0, 0) : null,
+      bottomRight: sized ? corner(row.basemapWidth as number, row.basemapHeight as number) : null,
+      controlPoints: g.controlPoints,
+      transform: g.transform,
+      residualsMeters: g.residualsMeters,
+      rmsMeters: g.rmsMeters,
+    }
+  }
+  if (!row.georefTopLeft || !row.georefBottomRight) return null
+  const fit =
+    row.basemapWidth && row.basemapHeight
+      ? cornersToGeoref(
+          row.basemapWidth,
+          row.basemapHeight,
+          row.georefTopLeft,
+          row.georefBottomRight,
+        )
+      : null
+  return {
+    method: 'corners',
+    topLeft: row.georefTopLeft,
+    bottomRight: row.georefBottomRight,
+    controlPoints: [],
+    transform: fit?.transform ?? null,
+    residualsMeters: [],
+    rmsMeters: 0,
+  }
+}
+
+export function toBasemapVersion(
+  row: BasemapVersionRow,
+  assetsById: Map<string, AssetRef>,
+  activeId: string | null,
+): BasemapVersion {
+  const source = ref(assetsById, row.sourceAssetId)
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    projectId: row.projectId,
+    spaceId: row.spaceId,
+    seq: row.seq,
+    source: source ?? {
+      assetId: row.sourceAssetId,
+      contentType: 'application/octet-stream',
+      byteSize: 0,
+    },
+    archive: ref(assetsById, row.archiveAssetId),
+    width: row.width,
+    height: row.height,
+    maxLevel: row.maxLevel,
+    zoomOffset: row.zoomOffset,
+    tileSize: row.tileSize,
+    tileCount: row.tileCount,
+    status: row.status as BasemapVersion['status'],
+    stage: (row.stage as BasemapVersion['stage']) ?? null,
+    progress: row.progress,
+    error: row.error,
+    active: row.id === activeId,
+    startedAt: row.startedAt?.toISOString() ?? null,
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+    ...audit(row),
+  }
+}
+
 function toSpace(
   row: SpaceRow,
   assetsById: Map<string, AssetRef>,
   counts: { pois: number; routes: number },
+  version: BasemapVersionRow | undefined,
 ): Space {
   const basemap = ref(assetsById, row.basemapAssetId)
+  const archive = version ? ref(assetsById, version.archiveAssetId) : null
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -57,10 +141,20 @@ function toSpace(
         ? { ...basemap, width: row.basemapWidth, height: row.basemapHeight }
         : null,
     compass: ref(assetsById, row.compassAssetId),
-    georef:
-      row.georefTopLeft && row.georefBottomRight
-        ? { method: 'corners', topLeft: row.georefTopLeft, bottomRight: row.georefBottomRight }
+    tiles:
+      version && archive && version.status === 'ready'
+        ? {
+            versionId: version.id,
+            seq: version.seq,
+            minZoom: version.zoomOffset,
+            maxZoom: version.zoomOffset + version.maxLevel,
+            maxLevel: version.maxLevel,
+            zoomOffset: version.zoomOffset,
+            tileSize: version.tileSize,
+            archive,
+          }
         : null,
+    georef: georefOf(row),
     northBearing: row.northBearing,
     entrance:
       row.entranceGeo || row.entranceX !== null
@@ -92,6 +186,11 @@ function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
     geo: row.location,
     geoSource: row.geoSource as Poi['geoSource'],
     icon: ref(assetsById, row.iconAssetId),
+    iconKey: (row.iconKey as Poi['iconKey']) ?? null,
+    code: row.code,
+    aliases: row.aliases,
+    displayLevel: row.displayLevel as Poi['displayLevel'],
+    status: row.status as Poi['status'],
     ...audit(row),
   }
 }
@@ -103,6 +202,7 @@ function toPoiType(row: PoiTypeRow, assetsById: Map<string, AssetRef>, poiCount:
     projectId: row.projectId,
     name: row.name as I18nText,
     icon: ref(assetsById, row.iconAssetId),
+    iconKey: (row.iconKey as PoiType['iconKey']) ?? null,
     sort: row.sort,
     poiCount,
     ...audit(row),
@@ -137,41 +237,56 @@ export class PgSpaceRepository implements SpaceRepository {
   }
 
   async #spacesWhere(tenantId: string, where: SQL) {
-    const { rows, poiCounts, routeCounts } = await withTenant(this.#db, tenantId, async (tx) => {
-      const rows = await tx
-        .select()
-        .from(spaces)
-        .where(and(eq(spaces.tenantId, tenantId), isNull(spaces.deletedAt), where))
-        .orderBy(asc(spaces.sort), asc(spaces.id))
-      const ids = rows.map((r) => r.id)
-      if (!ids.length) return { rows, poiCounts: [], routeCounts: [] }
-      const poiCounts = await tx
-        .select({ spaceId: pois.spaceId, n: count() })
-        .from(pois)
-        .where(and(eq(pois.tenantId, tenantId), inArray(pois.spaceId, ids), isNull(pois.deletedAt)))
-        .groupBy(pois.spaceId)
-      const routeCounts = await tx
-        .select({ spaceId: routes.spaceId, n: count() })
-        .from(routes)
-        .where(
-          and(
-            eq(routes.tenantId, tenantId),
-            inArray(routes.spaceId, ids),
-            isNull(routes.deletedAt),
-          ),
-        )
-        .groupBy(routes.spaceId)
-      return { rows, poiCounts, routeCounts }
-    })
-    const assetIds = rows.flatMap((r) => [r.basemapAssetId, r.compassAssetId]).filter(Boolean)
+    const { rows, poiCounts, routeCounts, versions } = await withTenant(
+      this.#db,
+      tenantId,
+      async (tx) => {
+        const rows = await tx
+          .select()
+          .from(spaces)
+          .where(and(eq(spaces.tenantId, tenantId), isNull(spaces.deletedAt), where))
+          .orderBy(asc(spaces.sort), asc(spaces.id))
+        const ids = rows.map((r) => r.id)
+        if (!ids.length) return { rows, poiCounts: [], routeCounts: [], versions: [] }
+        const poiCounts = await tx
+          .select({ spaceId: pois.spaceId, n: count() })
+          .from(pois)
+          .where(
+            and(eq(pois.tenantId, tenantId), inArray(pois.spaceId, ids), isNull(pois.deletedAt)),
+          )
+          .groupBy(pois.spaceId)
+        const routeCounts = await tx
+          .select({ spaceId: routes.spaceId, n: count() })
+          .from(routes)
+          .where(
+            and(
+              eq(routes.tenantId, tenantId),
+              inArray(routes.spaceId, ids),
+              isNull(routes.deletedAt),
+            ),
+          )
+          .groupBy(routes.spaceId)
+        const versionIds = rows.map((r) => r.basemapVersionId).filter((id): id is string => !!id)
+        const versions = versionIds.length
+          ? await tx.select().from(basemapVersions).where(inArray(basemapVersions.id, versionIds))
+          : []
+        return { rows, poiCounts, routeCounts, versions }
+      },
+    )
+    const assetIds = [
+      ...rows.flatMap((r) => [r.basemapAssetId, r.compassAssetId]),
+      ...versions.map((v) => v.archiveAssetId),
+    ].filter(Boolean)
     const assetsById = await this.#assets.describe(tenantId, assetIds as string[])
     const countOf = (list: { spaceId: string; n: number }[], id: string) =>
       list.find((c) => c.spaceId === id)?.n ?? 0
     return rows.map((row) =>
-      toSpace(row, assetsById, {
-        pois: countOf(poiCounts, row.id),
-        routes: countOf(routeCounts, row.id),
-      }),
+      toSpace(
+        row,
+        assetsById,
+        { pois: countOf(poiCounts, row.id), routes: countOf(routeCounts, row.id) },
+        versions.find((v) => v.id === row.basemapVersionId),
+      ),
     )
   }
 

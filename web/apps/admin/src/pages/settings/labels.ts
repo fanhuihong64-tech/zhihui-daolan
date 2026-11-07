@@ -29,6 +29,17 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'device.retired': '退役设备',
   'device.command.created': '下发设备指令',
   'device.command.cancelled': '取消设备指令',
+  'space.created': '新建空间',
+  'space.updated': '修改空间',
+  'space.moved': '移动空间',
+  'space.deleted': '删除空间',
+  'space.georef_set': '地理配准',
+  'space.basemap_uploaded': '上传底图',
+  'space.basemap_activated': '切换底图版本',
+  'poi.created': '新建点位',
+  'poi.updated': '修改点位',
+  'poi.deleted': '删除点位',
+  'device.slot.placed': '设定设备位位置',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

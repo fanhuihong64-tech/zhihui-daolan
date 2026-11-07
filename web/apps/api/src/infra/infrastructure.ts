@@ -40,6 +40,8 @@ export function redisSink(redis: RedisClient): EventSink {
 
 export interface Infrastructure {
   db: Database
+  /** pg-boss（入队用；worker 只在 startWorkers 之后消费） */
+  boss: ReturnType<typeof createBoss>
   idempotency: PgIdempotencyStore
   redis: RedisClient
   /** 对象存储（STORAGE_DRIVER=fs | s3） */
@@ -110,6 +112,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
 
   return {
     db,
+    boss,
     idempotency: new PgIdempotencyStore(db),
     redis,
     storage,

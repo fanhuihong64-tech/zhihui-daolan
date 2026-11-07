@@ -20,6 +20,7 @@ import {
 } from './modules/notification/repository.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
+import type { SpaceEditor } from './modules/space/editor.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
@@ -47,6 +48,8 @@ export interface BuildAppOptions {
   projects?: ProjectRepository
   /** 空间、点位、路线仓储：生产为 PgSpaceRepository；不传时为空（仅单测） */
   spaces?: SpaceRepository
+  /** 空间编辑与底图（M2）：生产为 SpaceEditor；不传时这些写接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  spaceEditor?: SpaceEditor
   /** 设备仓储：生产为 PgDeviceRepository；不传时为空（仅单测） */
   devices?: DeviceRepository
   /** 设备闭环服务（设备位、激活、指令、匿名期接口）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -146,6 +149,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     systemDeps: { countClientError: (kind) => metrics.clientErrors.inc({ kind }) },
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
     spaces: options.spaces ?? new InMemorySpaceRepository(),
+    spaceEditor: options.spaceEditor,
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
