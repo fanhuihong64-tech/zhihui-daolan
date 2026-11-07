@@ -1,0 +1,76 @@
+name: visual-baseline
+
+# 视觉基线只在这里生成：ubuntu x64 + Playwright 自带 Chromium，与 ci.yml 的 e2e 比对环境一致。
+# 用法：从功能分支切出 ci/visual-baseline/<名字> 并推送；本工作流运行 --update-snapshots，
+# 把 web/apps/admin/e2e/__screenshots__ 提交回该分支，再把这条提交 cherry-pick 回功能分支。
+on:
+  push:
+    branches: ['ci/visual-baseline/**']
+
+concurrency:
+  group: visual-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  update:
+    name: 生成 /_design 视觉基线
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # 本工作流用 GITHUB_TOKEN 推回的提交不会再触发任何工作流，不会循环
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - name: 安装 Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建 admin 依赖的工作区包
+        run: pnpm turbo run build --filter=@zhijing/admin^...
+
+      - name: 安装 Chromium 与系统依赖
+        working-directory: web/apps/admin
+        run: npx playwright install --with-deps chromium
+
+      - name: 生成基线（--update-snapshots=all）
+        working-directory: web/apps/admin
+        env:
+          CI: '1'
+        run: pnpm exec playwright test --grep @visual --update-snapshots=all
+
+      - name: 提交基线回本分支
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add apps/admin/e2e/__screenshots__
+          if git diff --cached --quiet; then
+            echo "基线无变化"
+            exit 0
+          fi
+          git commit -m 'test(admin): 更新 /_design 视觉基线' -m '由 visual-baseline 工作流在 ubuntu x64 + Playwright Chromium 上生成；cherry-pick 回功能分支后 ci.yml 的 e2e 用它比对。'
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: 失败时上传报告
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: web/apps/admin/playwright-report
+          retention-days: 7
