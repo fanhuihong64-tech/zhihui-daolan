@@ -144,6 +144,16 @@ export const AUDIT_ACTIONS = [
   'member.disabled',
   'role.created',
   'role.updated',
+  'device.slot.created',
+  'device.slot.updated',
+  'device.slot.retired',
+  'device.activation_code.issued',
+  'device.activation_code.voided',
+  'device.activated',
+  'device.revoked',
+  'device.retired',
+  'device.command.created',
+  'device.command.cancelled',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })

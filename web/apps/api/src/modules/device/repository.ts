@@ -1,11 +1,15 @@
 import type { Device, DeviceStatus } from '@zhijing/contract'
 import { buildCursorPage, type CursorPage, ok, type Result } from '@zhijing/core'
+import type { ProjectScope } from '../../context.js'
 import { parseIdCursor } from '../space/repository.js'
 
 export interface ListDevicesQuery {
   tenantId: string
   projectId?: string | undefined
   status?: DeviceStatus | undefined
+  slotId?: string | undefined
+  /** 数据范围（第 3 道闸）；不传为全部 */
+  scope?: ProjectScope | undefined
   cursor?: string | undefined
   limit: number
   /** 计算在线状态的"现在"（测试注入）；默认取服务器当前时间 */
@@ -43,6 +47,8 @@ export class InMemoryDeviceRepository implements DeviceRepository {
         d.tenantId === query.tenantId &&
         (query.projectId === undefined || d.projectId === query.projectId) &&
         (query.status === undefined || d.status === query.status) &&
+        (query.slotId === undefined || d.slotId === query.slotId) &&
+        (query.scope?.kind !== 'projects' || query.scope.projectIds.includes(d.projectId)) &&
         (after.value === undefined || d.id > after.value),
     )
     return ok(

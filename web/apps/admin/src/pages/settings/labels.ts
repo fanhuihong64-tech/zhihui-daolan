@@ -19,6 +19,16 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'member.disabled': '停用成员',
   'role.created': '新建角色',
   'role.updated': '修改角色',
+  'device.slot.created': '新建设备位',
+  'device.slot.updated': '修改设备位',
+  'device.slot.retired': '停用设备位',
+  'device.activation_code.issued': '生成激活码',
+  'device.activation_code.voided': '作废激活码',
+  'device.activated': '激活设备',
+  'device.revoked': '吊销设备凭据',
+  'device.retired': '退役设备',
+  'device.command.created': '下发设备指令',
+  'device.command.cancelled': '取消设备指令',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

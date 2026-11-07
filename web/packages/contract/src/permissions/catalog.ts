@@ -42,6 +42,12 @@ export const permissionCatalog = {
   'device.unit.activate': '激活设备与配网',
   'device.unit.reboot': '远程重启设备',
   'device.unit.screenshot': '远程截屏',
+  'device.unit.revoke': '吊销设备凭据（设备立即断开）',
+  'device.unit.retire': '退役设备（解绑设备位、清除终端数据）',
+  'device.slot.read': '查看设备位与激活码状态',
+  'device.slot.manage': '新建、修改、停用设备位，生成与作废激活码',
+  'device.command.read': '查看指令与回执',
+  'device.command.create': '下发调音量、亮度、刷新内容等常规指令',
   // content：媒体与资源文件（总纲 ④）
   'content.asset.read': '读取资源文件（底图、图标等）',
   'content.asset.upload': '上传资源文件与安装照片',

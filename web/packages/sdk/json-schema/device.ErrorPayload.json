@@ -1,0 +1,35 @@
+{
+  "$id": "https://zhijing.dev/schema/device.ErrorPayload.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceErrorPayload",
+  "$defs": {
+    "DeviceErrorPayload": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "closeCode": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["code", "message", "closeCode"],
+      "additionalProperties": false,
+      "title": "网关错误"
+    }
+  }
+}

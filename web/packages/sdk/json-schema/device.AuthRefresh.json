@@ -1,0 +1,18 @@
+{
+  "$id": "https://zhijing.dev/schema/device.AuthRefresh.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceAuthRefresh",
+  "$defs": {
+    "DeviceAuthRefresh": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": ["token"],
+      "additionalProperties": false,
+      "title": "在线续期令牌"
+    }
+  }
+}

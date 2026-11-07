@@ -10,16 +10,19 @@ import {
   eq,
   gt,
   gte,
+  inArray,
   isNotNull,
   isNull,
-  lt,
+  projects,
   type SQL,
+  sql,
   withTenant,
 } from '@zhijing/db'
+import { projectScopeCondition } from '../project/repository.pg.js'
 import { parseIdCursor } from '../space/repository.js'
 import type { DeviceRepository, ListDevicesQuery } from './repository.js'
 
-function toDevice(row: DeviceRow, now: Date): Device {
+export function toDevice(row: DeviceRow, now: Date): Device {
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -32,12 +35,20 @@ function toDevice(row: DeviceRow, now: Date): Device {
     position:
       row.x !== null && row.y !== null ? { pixel: { x: row.x, y: row.y }, floor: row.floor } : null,
     geo: row.location,
-    status: deviceStatusAt(row.lastSeenAt, now),
+    status: deviceStatusAt(row.lastSeenAt, now, row.lastDisconnectedAt),
     lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
     softwareVersion: row.softwareVersion,
     contentVersion: row.contentVersion,
     ipAddress: row.ipAddress,
     os: row.os,
+    slotId: row.slotId,
+    lifecycle: row.lifecycle as Device['lifecycle'],
+    activatedAt: row.activatedAt?.toISOString() ?? null,
+    macAddress: row.macAddress,
+    lastDisconnectedAt: row.lastDisconnectedAt?.toISOString() ?? null,
+    health: row.health as Device['health'],
+    healthIssues: (row.healthIssues ?? []) as Device['healthIssues'],
+    telemetry: (row.telemetry ?? null) as Device['telemetry'],
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
@@ -60,11 +71,26 @@ export class PgDeviceRepository implements DeviceRepository {
     const now = query.now ?? new Date()
     const conditions: SQL[] = [eq(devices.tenantId, query.tenantId), isNull(devices.deletedAt)]
     if (query.projectId) conditions.push(eq(devices.projectId, query.projectId))
-    if (query.status === 'online') conditions.push(gte(devices.lastSeenAt, onlineSince(now)))
+    if (query.slotId) conditions.push(eq(devices.slotId, query.slotId))
+    const scoped = projectScopeCondition(query.scope)
+    if (scoped)
+      conditions.push(
+        inArray(
+          devices.projectId,
+          this.#db.select({ id: projects.id }).from(projects).where(scoped),
+        ),
+      )
+    // 在线：在窗口内有心跳，且之后没有断开
+    const notDisconnected = sql`(${devices.lastDisconnectedAt} is null or ${devices.lastDisconnectedAt} < ${devices.lastSeenAt})`
+    if (query.status === 'online')
+      conditions.push(gte(devices.lastSeenAt, onlineSince(now)), notDisconnected)
     if (query.status === 'never') conditions.push(isNull(devices.lastSeenAt))
     if (query.status === 'offline') {
       conditions.push(
-        and(isNotNull(devices.lastSeenAt), lt(devices.lastSeenAt, onlineSince(now))) as SQL,
+        and(
+          isNotNull(devices.lastSeenAt),
+          sql`(${devices.lastSeenAt} < ${onlineSince(now)} or ${devices.lastDisconnectedAt} >= ${devices.lastSeenAt})`,
+        ) as SQL,
       )
     }
     if (cursor.value) conditions.push(gt(devices.id, cursor.value))
@@ -106,7 +132,13 @@ export class PgDeviceRepository implements DeviceRepository {
       const [online] = await tx
         .select({ n: count() })
         .from(devices)
-        .where(and(base, gte(devices.lastSeenAt, onlineSince(now))))
+        .where(
+          and(
+            base,
+            gte(devices.lastSeenAt, onlineSince(now)),
+            sql`(${devices.lastDisconnectedAt} is null or ${devices.lastDisconnectedAt} < ${devices.lastSeenAt})`,
+          ),
+        )
       return { devices: all?.n ?? 0, online: online?.n ?? 0 }
     })
   }

@@ -131,6 +131,77 @@ export const errorCatalog = {
     action: '返回设备列表重新选择',
     data: z.object({ deviceId: z.string() }),
   },
+  DEVICE_SLOT_NOT_FOUND: {
+    status: 404,
+    reason: '设备位不存在或已停用',
+    action: '返回设备位列表重新选择',
+    data: z.object({ slotId: z.string() }),
+  },
+  DEVICE_SLOT_OCCUPIED: {
+    status: 409,
+    reason: '这个设备位上已经有一台在役设备',
+    action: '确认要换机时勾选「更换硬件」，旧设备会自动解绑',
+    data: z.object({ slotId: z.string(), deviceId: z.string() }),
+  },
+  DEVICE_CODE_INVALID: {
+    status: 404,
+    reason: '设备码不存在或已过期',
+    action: '核对终端屏幕上的 8 位设备码；设备码每 10 分钟更换一次，以屏幕当前显示为准',
+  },
+  ACTIVATION_CODE_INVALID: {
+    status: 400,
+    reason: '激活码不正确、已使用、已作废或已过期',
+    action: '核对标签上的 12 位激活码；仍不行请在后台为该设备位重发激活码',
+  },
+  DEVICE_REGISTRATION_INVALID: {
+    status: 401,
+    reason: '终端注册已失效',
+    action: '终端会自动重新注册并显示新的设备码',
+  },
+  DEVICE_AUTH_FAILED: {
+    status: 401,
+    reason: '设备身份校验失败',
+    action: '终端会重新换取令牌；持续失败请在后台检查设备是否已被吊销或退役',
+  },
+  DEVICE_CREDENTIAL_REVOKED: {
+    status: 401,
+    reason: '设备凭据已被吊销',
+    action: '终端会清掉本地凭据并回到设备码页；需要继续使用时在后台重新认领',
+  },
+  DEVICE_CLOCK_SKEW: {
+    status: 401,
+    reason: '终端时间与服务器相差太大',
+    action: '终端会按服务器时间校准后自动重试；持续出现请检查终端的时区与网络时间',
+    data: z.object({ serverTime: z.iso.datetime() }),
+  },
+  DEVICE_QUOTA_EXCEEDED: {
+    status: 403,
+    reason: '在役设备数已达授权上限',
+    action: '退役不用的设备，或联系销售扩容设备授权',
+    data: z.object({ limit: z.int().nonnegative() }),
+  },
+  DEVICE_RETIRED: {
+    status: 409,
+    reason: '设备已退役',
+    action: '需要重新使用这台硬件时，在终端上重新激活',
+  },
+  COMMAND_NOT_FOUND: {
+    status: 404,
+    reason: '指令不存在',
+    action: '返回设备详情查看指令记录',
+    data: z.object({ commandId: z.string() }),
+  },
+  COMMAND_NOT_CANCELLABLE: {
+    status: 409,
+    reason: '指令已送达终端或已完结，不能取消',
+    action: '等待终端回执；需要撤销效果时再下发一条相反的指令',
+  },
+  INVALID_COMMAND_PARAMS: {
+    status: 400,
+    reason: '指令参数不符合要求',
+    action: '按提示修改参数后重新下发',
+    data: z.object({ kind: z.string(), issues: z.array(z.string()) }),
+  },
   ASSET_NOT_FOUND: {
     status: 404,
     reason: '文件不存在或已被删除',

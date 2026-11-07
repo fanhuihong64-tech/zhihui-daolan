@@ -1,0 +1,12 @@
+{
+  "$id": "https://zhijing.dev/schema/device.CommandPhase.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceCommandPhase",
+  "$defs": {
+    "DeviceCommandPhase": {
+      "type": "string",
+      "enum": ["received", "succeeded", "failed", "rejected"],
+      "title": "回执阶段"
+    }
+  }
+}

@@ -46,6 +46,8 @@ catalog:
   tailwindcss: ^4.3.0
   tsx: ^4.23.15
   typescript: ^7.0.2
+  # 二维码编码（零依赖，输出 SVG 路径）：设备位标签
+  uqr: ^0.1.2
   vite: ^8.3.0
   vitest: ^5.1.0
   zod: ^4.6.7

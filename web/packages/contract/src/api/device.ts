@@ -8,6 +8,7 @@ import {
 import { deviceSchema, deviceStatusSchema } from '../entities/device.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
+import { deviceOps } from './device-fleet.js'
 
 export const device = {
   list: base
@@ -24,6 +25,7 @@ export const device = {
       cursorPageInputSchema.extend({
         projectId: idSchema.optional().meta({ description: '只看某个项目' }),
         status: deviceStatusSchema.optional().meta({ description: '按在线状态筛选' }),
+        slotId: idSchema.optional().meta({ description: '只看某个设备位上的设备（含已退役）' }),
       }),
     )
     .output(cursorPageSchema(deviceSchema).meta({ id: 'DevicePage', title: '设备列表（一页）' })),
@@ -39,4 +41,5 @@ export const device = {
     .errors(errorsFor('DEVICE_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(deviceSchema),
+  ...deviceOps,
 }

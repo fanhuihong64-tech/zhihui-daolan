@@ -38,6 +38,12 @@ describe('keysForEvent', () => {
   })
 
   it('不认识的事件不失效任何查询', () => {
-    expect(keysForEvent('device.unit.online')).toEqual([])
+    expect(keysForEvent('release.version.published')).toEqual([])
+  })
+
+  it('设备事件：设备、设备位、指令分别失效', () => {
+    expect(keysForEvent('device.unit.online')).toEqual([['device'], ['deviceSlot']])
+    expect(keysForEvent('device.slot.updated')).toEqual([['deviceSlot']])
+    expect(keysForEvent('device.command.updated')).toEqual([['deviceCommand']])
   })
 })

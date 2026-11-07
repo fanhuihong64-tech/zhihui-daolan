@@ -10,6 +10,7 @@ function deps() {
     markAllRead: vi.fn<ExecuteDeps['markAllRead']>(),
     setTheme: vi.fn<ExecuteDeps['setTheme']>(),
     setMotion: vi.fn<ExecuteDeps['setMotion']>(),
+    rebootDevice: vi.fn<ExecuteDeps['rebootDevice']>(),
   } satisfies ExecuteDeps
 }
 
@@ -80,5 +81,20 @@ describe('execute', () => {
       execute(intent(action), d)
       for (const fn of Object.values(d)) expect(fn).not.toHaveBeenCalled()
     }
+  })
+
+  it('远程重启：下发给指定设备', () => {
+    const d = deps()
+    execute(
+      intent('device.reboot', { project, device: { type: 'device', id: 'd1', name: '3 号机' } }),
+      d,
+    )
+    expect(d.rebootDevice).toHaveBeenCalledWith('d1', '3 号机', 'p1')
+  })
+
+  it('新建设备位：打开预填数量的向导', () => {
+    const d = deps()
+    execute(intent('deviceSlot.create', { project, count: 5 }), d)
+    expect(d.go).toHaveBeenCalledWith('/devices', { create: '1', count: '5' }, 'p1')
   })
 })

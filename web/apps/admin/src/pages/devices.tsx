@@ -1,4 +1,7 @@
-import type { Device, Space } from '@zhijing/contract'
+import { useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import type { Device, IssuedActivationCode, Space } from '@zhijing/contract'
+import { toUserFacingError } from '@zhijing/sdk'
 import {
   Button,
   type Column,
@@ -10,323 +13,400 @@ import {
   Select,
   Sheet,
   Status,
-  Tooltip,
+  Tabs,
   useBreakpoint,
+  useToast,
 } from '@zhijing/ui'
-import { Copy, Cpu, Info, Plus, RotateCw, Search, Upload, X } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
-import { useDevices, useSpaces } from '../api/queries.ts'
+import { CircleDashed, Cpu, Link2, Plus, RefreshCw, RotateCw, Search, X } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { api } from '../api/client.ts'
+import { useDeviceSlots, useDevices, useSpaces } from '../api/queries.ts'
+import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
+import { ClaimDialog } from './devices/claim-dialog.tsx'
+import { CreateSlotsDialog, IssuedCodesDialog } from './devices/create-slots.tsx'
 import {
-  formatContentVersion,
-  formatLngLat,
-  formatMoment,
-  statusKind,
-  statusLabel,
-} from './format.ts'
+  DeviceActions,
+  DeviceDetail,
+  rowSubtitle,
+  SlotActions,
+  SlotDetail,
+} from './devices/detail.tsx'
+import {
+  countByFilter,
+  FILTER_LABEL,
+  type FleetFilter,
+  type FleetRow,
+  filterFromStatus,
+  matchesFilter,
+  matchesQuery,
+  mergeFleet,
+  type RowState,
+} from './devices/fleet.ts'
+import { DISPLAY_TIME_ZONE, formatMoment } from './format.ts'
 import { LoadError } from './states.tsx'
 
-/** 打开页面时可用 ?device=<ID> 直接打开一台（⌘K 里选设备会带上） */
-function initialDeviceId(): string | null {
-  if (typeof window === 'undefined') return null
-  const raw = new URLSearchParams(window.location.search).get('device')
-  return raw ? raw.replace(/^"|"$/g, '') : null
+const FILTERS: FleetFilter[] = ['all', 'pending', 'online', 'offline', 'alert']
+
+const dateFmt = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: DISPLAY_TIME_ZONE,
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+})
+const formatDate = (iso: string) => dateFmt.format(new Date(iso))
+
+function search(): URLSearchParams {
+  return new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
+}
+const clean = (v: string | null) => (v ? v.replace(/^"|"$/g, '') : null)
+
+function RowStatus({ row, now }: { row: FleetRow; now: Date }) {
+  const d = row.device
+  if (row.state === 'pending' || !d)
+    return (
+      <span
+        data-status="pending"
+        className="inline-flex items-center gap-1 text-small whitespace-nowrap text-text-muted"
+      >
+        <CircleDashed {...icon} aria-hidden />
+        待安装
+      </span>
+    )
+  const kind: Record<Exclude<RowState, 'pending'>, 'online' | 'offline' | 'warning' | 'fault'> = {
+    online: 'online',
+    warning: 'warning',
+    fault: 'fault',
+    offline: 'offline',
+    never: 'offline',
+  }
+  const label =
+    row.state === 'never'
+      ? '从未上线'
+      : row.state === 'offline' && d.lastSeenAt
+        ? `离线 · ${formatMoment(d.lastSeenAt, now)}`
+        : undefined
+  return <Status kind={kind[row.state]} {...(label ? { label } : {})} />
 }
 
-/** 列定义；属性面板打开的那台，名称用朱砂标出"当前选中" */
-function makeColumns(openId: string | null, now: Date): readonly Column<Device>[] {
-  return [
+function makeColumns(
+  openId: string | null,
+  now: Date,
+  spaceName: (id: string | null) => string,
+  withSpace: boolean,
+): Column<FleetRow>[] {
+  const cols: Column<FleetRow>[] = [
     {
       key: 'name',
-      header: '设备',
-      grow: 2.4,
+      header: '设备位',
+      grow: 2,
       mobile: 'title',
-      cell: (d) => (
+      cell: (r) => (
         <span className="flex min-w-0 items-baseline gap-2">
           <span
-            className={d.id === openId ? 'truncate font-medium text-accent-primary' : 'truncate'}
+            className={r.id === openId ? 'truncate font-medium text-accent-primary' : 'truncate'}
           >
-            {d.name}
+            {r.name}
           </span>
-          {d.assetTag && (
-            <span className="shrink-0 font-mono text-small text-text-muted">{d.assetTag}</span>
-          )}
         </span>
       ),
     },
     {
       key: 'status',
       header: '状态',
-      grow: 1.4,
+      grow: 1.6,
       mobile: 'trailing',
-      cell: (d) => <Status kind={statusKind[d.status]} label={statusLabel(d, now)} />,
+      cell: (r) => <RowStatus row={r} now={now} />,
     },
     {
-      key: 'software',
+      key: 'health',
+      header: '健康',
+      grow: 1.8,
+      cell: (r) =>
+        !r.device ? (
+          <span className="text-text-muted">
+            {r.slot?.activationCode ? (
+              <>
+                激活码 …<span className="font-mono tabular-nums">{r.slot.activationCode.hint}</span>
+              </>
+            ) : (
+              '无激活码'
+            )}
+          </span>
+        ) : r.device.healthIssues[0] ? (
+          <span className="truncate text-text-secondary">{r.device.healthIssues[0].message}</span>
+        ) : (
+          <span className="text-text-muted">{r.device.health === 'ok' ? '正常' : '—'}</span>
+        ),
+    },
+    {
+      key: 'space',
+      header: '空间',
+      grow: 1.2,
+      mobile: 'hidden',
+      cell: (r) => spaceName(r.slot?.spaceId ?? r.device?.spaceId ?? null),
+    },
+    {
+      key: 'version',
       header: '软件版本',
-      grow: 0.9,
+      grow: 1.1,
       mono: true,
-      cell: (d) => d.softwareVersion ?? '—',
-    },
-    {
-      key: 'content',
-      header: '内容版本',
-      grow: 1.7,
-      mono: true,
-      cell: (d) => (d.contentVersion ? formatContentVersion(d.contentVersion) : '—'),
-    },
-    {
-      key: 'seen',
-      header: '最后在线',
-      grow: 1.4,
-      mono: true,
-      cell: (d) => (d.lastSeenAt ? formatMoment(d.lastSeenAt, now) : '从未'),
+      mobile: 'hidden',
+      cell: (r) => r.device?.softwareVersion ?? r.device?.telemetry?.appVersion ?? '—',
     },
   ]
+  // 空间列只在宽屏且项目有多个空间时有信息量
+  return withSpace ? cols : cols.filter((c) => c.key !== 'space')
 }
-
-function Prop({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
-  return (
-    <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-small text-text-muted">{label}</dt>
-      <dd
-        className={
-          mono
-            ? 'col-span-2 min-w-0 font-mono text-small break-all'
-            : 'col-span-2 min-w-0 text-small'
-        }
-      >
-        {children}
-      </dd>
-    </div>
-  )
-}
-
-function DeviceDetail({ d, space, now }: { d: Device; space: Space | undefined; now: Date }) {
-  const outside =
-    d.geo && space?.georef
-      ? !(
-          d.geo.lng >= Math.min(space.georef.topLeft.lng, space.georef.bottomRight.lng) &&
-          d.geo.lng <= Math.max(space.georef.topLeft.lng, space.georef.bottomRight.lng) &&
-          d.geo.lat >= Math.min(space.georef.topLeft.lat, space.georef.bottomRight.lat) &&
-          d.geo.lat <= Math.max(space.georef.topLeft.lat, space.georef.bottomRight.lat)
-        )
-      : false
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
-        <Status kind={statusKind[d.status]} label={statusLabel(d, now)} />
-        <span className="text-small text-text-muted">
-          {d.lastSeenAt ? (
-            <>
-              最后在线 <span className="font-mono">{formatMoment(d.lastSeenAt, now)}</span>
-            </>
-          ) : (
-            '从未上线'
-          )}
-        </span>
-      </div>
-      {d.assetTag && (
-        <div className="flex flex-col gap-2 rounded-control border border-line-hairline bg-surface-page p-4">
-          <p className="text-small text-text-muted">资产编号</p>
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-headline text-text-primary">{d.assetTag}</span>
-            <IconButton
-              label="复制资产编号"
-              size="sm"
-              onClick={() => void navigator.clipboard?.writeText(d.assetTag ?? '')}
-            >
-              <Copy {...icon} aria-hidden />
-            </IconButton>
-          </div>
-        </div>
-      )}
-      <dl className="flex flex-col [&>*+*]:border-t [&>*+*]:border-line-hairline">
-        <Prop label="型号">{d.model ?? '—'}</Prop>
-        <Prop label="序列号" mono>
-          {d.serialNumber ?? '—'}
-        </Prop>
-        <Prop label="软件版本" mono>
-          {d.softwareVersion ?? '—'}
-        </Prop>
-        <Prop label="内容版本" mono>
-          {d.contentVersion ? formatContentVersion(d.contentVersion) : '—'}
-        </Prop>
-        <Prop label="IP 地址" mono>
-          {d.ipAddress ?? '—'}
-        </Prop>
-        <Prop label="系统">{d.os ?? '未上报'}</Prop>
-        <Prop label="位置">
-          {space ? space.name.zh : '未摆放'}
-          {d.position && (
-            <span className="text-text-muted">
-              {' · 底图 '}
-              <span className="font-mono tabular-nums">
-                {Math.round(d.position.pixel.x)}, {Math.round(d.position.pixel.y)}
-              </span>
-            </span>
-          )}
-        </Prop>
-        <Prop label="经纬度">
-          {d.geo ? (
-            <span className="flex flex-col gap-1">
-              <span className="font-mono tabular-nums">{formatLngLat(d.geo)}</span>
-              <span
-                className={
-                  outside ? 'text-caption text-status-warning' : 'text-caption text-text-muted'
-                }
-              >
-                WGS-84{outside ? ' · 不在底图范围内，需现场核对' : ''}
-              </span>
-            </span>
-          ) : (
-            '—'
-          )}
-        </Prop>
-      </dl>
-    </div>
-  )
-}
-
-/** 远程操作要等设备接入知径网关（M1）：按钮在，但先禁用并说清原因 */
-function DetailActions() {
-  const reason = '设备接入知径网关（M1）后可用'
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-2 gap-3">
-        <Tooltip content={reason}>
-          <span className="flex">
-            <Button
-              variant="secondary"
-              className="w-full"
-              disabled
-              leading={<RotateCw {...icon} aria-hidden />}
-            >
-              远程重启
-            </Button>
-          </span>
-        </Tooltip>
-        <Tooltip content={reason}>
-          <span className="flex">
-            <Button
-              variant="primary"
-              className="w-full"
-              disabled
-              leading={<Upload {...icon} aria-hidden />}
-            >
-              推送内容
-            </Button>
-          </span>
-        </Tooltip>
-      </div>
-      <p className="text-caption text-text-muted">{reason}</p>
-    </div>
-  )
-}
-
-/** 详情副标题：项目名 · 空间名；单空间项目里两者常常同名，同名只写一次 */
-function detailSubtitle(project: string | undefined, space: string): string {
-  if (!project || project === space) return space
-  return `${project} · ${space}`
-}
-
-const STATUS_OPTIONS = [
-  { value: 'all', label: '全部状态' },
-  { value: 'online', label: '在线' },
-  { value: 'offline', label: '离线' },
-  { value: 'never', label: '从未上线' },
-]
 
 function Devices() {
   const bp = useBreakpoint()
   const desktop = bp === 'desktop'
+  const session = useSession()
+  const navigate = useNavigate()
+  const client = useQueryClient()
+  const { toast } = useToast()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
   const current = useCurrentProject()
   const projectId = current.project?.id
+  const projectName = current.project?.name ?? ''
+  const canSlots = can(session, 'device.slot.read')
+  const canManage = can(session, 'device.slot.manage')
+  const canActivate = can(session, 'device.unit.activate')
+  const canReboot = can(session, 'device.command.create') && can(session, 'device.unit.reboot')
   const devices = useDevices(projectId)
+  const slots = useDeviceSlots(projectId, canSlots)
   const spaces = useSpaces(projectId)
-  // ⌘K「列出离线设备」带来 ?status=offline
-  const [status, setStatus] = useState(() => {
-    const raw = new URLSearchParams(window.location.search).get('status')
-    return STATUS_OPTIONS.some((o) => o.value === raw) ? (raw as string) : 'all'
-  })
+
+  const [filter, setFilter] = useState<FleetFilter>(() => filterFromStatus(search().get('status')))
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  // undefined = 还没选过：PC 默认打开第一台，让第一屏就看到属性面板；手机、平板点行才打开抽屉
   const [openId, setOpenId] = useState<string | null | undefined>(
-    () => initialDeviceId() ?? undefined,
+    () => clean(search().get('device')) ?? undefined,
   )
+  const [creating, setCreating] = useState(() => search().get('create') === '1')
+  const [createCount] = useState(() => Number(clean(search().get('count'))) || undefined)
+  const [claiming, setClaiming] = useState(
+    () => pathname.endsWith('/devices/claim') || search().get('claim') === '1',
+  )
+  const [claimSlotId, setClaimSlotId] = useState<string | undefined>()
+  const [issued, setIssued] = useState<IssuedActivationCode[] | null>(null)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const claimCode = clean(search().get('code')) ?? undefined
 
-  const now = new Date(devices.dataUpdatedAt || Date.now())
-  const all = devices.data ?? []
+  // 一次性的入口参数（⌘K、二维码）用过就从地址栏拿掉，刷新页面不会再弹
+  useEffect(() => {
+    if (pathname.endsWith('/devices/claim') || search().has('create') || search().has('claim')) {
+      void navigate({
+        to: '/devices',
+        search: ((prev: Record<string, unknown>) => ({ p: prev.p, device: prev.device })) as never,
+        replace: true,
+      } as never)
+    }
+  }, [navigate, pathname])
+
+  const now = new Date(Math.max(devices.dataUpdatedAt, slots.dataUpdatedAt) || Date.now())
+  const all = useMemo(
+    () => mergeFleet(slots.data ?? [], devices.data ?? []),
+    [slots.data, devices.data],
+  )
+  const counts = useMemo(() => countByFilter(all), [all])
   const spaceById = useMemo(
     () => new Map((spaces.data ?? []).map((s) => [s.id, s] as const)),
     [spaces.data],
   )
-  const spaceName = (id: string | null) => (id ? (spaceById.get(id)?.name.zh ?? '—') : '未摆放')
+  const spaceName = (id: string | null) => (id ? (spaceById.get(id)?.name.zh ?? '—') : '—')
+  const rows = useMemo(
+    () => all.filter((r) => matchesFilter(r, filter) && matchesQuery(r, query)),
+    [all, filter, query],
+  )
 
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return all.filter(
-      (d) =>
-        (status === 'all' || d.status === status) &&
-        (!q ||
-          d.name.toLowerCase().includes(q) ||
-          (d.assetTag ?? '').toLowerCase().includes(q) ||
-          (d.serialNumber ?? '').toLowerCase().includes(q)),
+  // 打开的行：按行 ID，或按设备 ID（⌘K、通知带来的是设备 ID）
+  const effectiveOpenId = openId === undefined ? (desktop ? (rows[0]?.id ?? null) : null) : openId
+  const open = all.find((r) => r.id === effectiveOpenId || r.device?.id === effectiveOpenId) ?? null
+  const openSpace = (() => {
+    const sid = open?.slot?.spaceId ?? open?.device?.spaceId
+    return sid ? spaceById.get(sid) : undefined
+  })()
+  const columns = makeColumns(
+    open?.id ?? null,
+    now,
+    spaceName,
+    desktop && (spaces.data?.length ?? 0) > 1,
+  )
+  useRegisterSelection(
+    open?.device ? { type: 'device', id: open.device.id, name: open.name } : undefined,
+  )
+
+  const pendingSlots = useMemo(
+    () => (slots.data ?? []).filter((s) => s.status === 'pending' && !s.currentDeviceId),
+    [slots.data],
+  )
+  const selectedDevices = all
+    .filter((r) => selected.has(r.id) && r.device)
+    .map((r) => r.device as Device)
+
+  const sendBatch = async (kind: 'reboot' | 'refreshContent') => {
+    setBatchBusy(true)
+    const results = await Promise.allSettled(
+      selectedDevices.map((d) =>
+        api.deviceCommand.create(
+          { deviceId: d.id, kind, params: {} },
+          { context: { idempotencyKey: crypto.randomUUID() } },
+        ),
+      ),
     )
-  }, [all, status, query])
+    setBatchBusy(false)
+    const failed = results.filter((r) => r.status === 'rejected')
+    const ok = results.length - failed.length
+    toast(
+      failed.length
+        ? {
+            title: `${ok} 台已下发，${failed.length} 台失败`,
+            description: toUserFacingError((failed[0] as PromiseRejectedResult).reason).reason,
+            tone: 'danger',
+          }
+        : {
+            title: `已向 ${ok} 台下发「${kind === 'reboot' ? '重启' : '刷新内容'}」`,
+            tone: 'success',
+          },
+    )
+    void client.invalidateQueries({ queryKey: ['deviceCommand'] })
+  }
 
-  const effectiveOpenId = openId === undefined ? (desktop ? (all[0]?.id ?? null) : null) : openId
-  const open = all.find((d) => d.id === effectiveOpenId) ?? null
-  const columns = makeColumns(effectiveOpenId, now)
-  const online = all.filter((d) => d.status === 'online').length
-  const openSpace = open?.spaceId ? spaceById.get(open.spaceId) : undefined
-  // 选中的设备给 ⌘K 当默认对象（「重启它」）
-  useRegisterSelection(open ? { type: 'device', id: open.id, name: open.name } : undefined)
+  const createButton = canManage && projectId && (
+    <Button
+      variant="primary"
+      leading={<Plus {...icon} aria-hidden />}
+      onClick={() => setCreating(true)}
+    >
+      新建设备位
+    </Button>
+  )
+  const claimButton = canActivate && projectId && (
+    <Button
+      variant="secondary"
+      leading={<Link2 {...icon} aria-hidden />}
+      onClick={() => setClaiming(true)}
+    >
+      认领设备码
+    </Button>
+  )
 
+  const error = devices.error ?? slots.error ?? current.error
+  const loaded = Boolean(devices.data) && (!canSlots || Boolean(slots.data))
   let body: ReactNode
-  if (devices.error || current.error) {
+  if (error) {
     body = (
       <LoadError
-        error={devices.error ?? current.error}
+        error={error}
         onRetry={() => {
           current.refetch()
           void devices.refetch()
+          void slots.refetch()
         }}
       />
     )
-  } else if (devices.data && all.length === 0) {
+  } else if (loaded && all.length === 0) {
     body = (
       <EmptyState
         icon={<Cpu {...icon} aria-hidden />}
-        title="这个项目还没有设备"
-        description="终端装好知径安卓壳并用激活码激活后，会自动登记到这里。设备网关与激活码随 M1 上线。"
+        title="这个项目还没有设备位"
+        description="先为每个要装终端的位置新建设备位，生成激活码打印成标签；终端开机输入激活码就会出现在这里。也可以直接认领终端屏幕上的设备码"
         action={
-          <Tooltip content="M1 上线后可用">
-            <span className="flex">
-              <Button variant="secondary" disabled leading={<Plus {...icon} aria-hidden />}>
-                生成激活码
-              </Button>
-            </span>
-          </Tooltip>
+          canManage || canActivate ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              {createButton}
+              {claimButton}
+            </div>
+          ) : undefined
         }
       />
     )
   } else {
+    const detailBody = open ? (
+      open.device ? (
+        <DeviceDetail key={open.device.id} device={open.device} space={openSpace} now={now} />
+      ) : open.slot ? (
+        <SlotDetail slot={open.slot} space={openSpace} now={now} />
+      ) : null
+    ) : null
+    const detailActions = open ? (
+      open.device ? (
+        <DeviceActions device={open.device} />
+      ) : open.slot ? (
+        <SlotActions
+          slot={open.slot}
+          onIssued={setIssued}
+          onClaim={() => {
+            setClaimSlotId(open.slot?.id)
+            setClaiming(true)
+          }}
+        />
+      ) : null
+    ) : null
     body = (
       <div className="flex min-h-0 flex-1 gap-6">
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+          {selected.size > 0 && (
+            <div
+              role="toolbar"
+              aria-label="批量操作"
+              className="flex flex-wrap items-center gap-2 rounded-control border border-line-hairline bg-surface-card px-3 py-2"
+            >
+              <span className="text-small text-text-secondary">
+                已选 <span className="font-mono tabular-nums">{selected.size}</span> 个
+                {selectedDevices.length < selected.size && (
+                  <span className="text-text-muted">
+                    （其中 {selected.size - selectedDevices.length} 个待安装，不下发）
+                  </span>
+                )}
+              </span>
+              <span className="flex-1" />
+              {canReboot && selectedDevices.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={batchBusy}
+                  leading={<RotateCw {...icon} aria-hidden />}
+                  onClick={() => void sendBatch('reboot')}
+                >
+                  重启
+                </Button>
+              )}
+              {can(session, 'device.command.create') && selectedDevices.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={batchBusy}
+                  leading={<RefreshCw {...icon} aria-hidden />}
+                  onClick={() => void sendBatch('refreshContent')}
+                >
+                  刷新内容
+                </Button>
+              )}
+              <IconButton label="清除选择" size="sm" onClick={() => setSelected(new Set())}>
+                <X {...icon} aria-hidden />
+              </IconButton>
+            </div>
+          )}
           <DataTable
             aria-label="设备列表"
             rows={rows}
             columns={columns}
-            getRowId={(d) => d.id}
+            getRowId={(r) => r.id}
             selectable
             selected={selected}
             onSelectedChange={setSelected}
-            onRowOpen={(d) => setOpenId(d.id)}
+            onRowOpen={(r) => setOpenId(r.id)}
             viewportClassName="min-h-0 flex-1"
+            empty={
+              <p className="px-4 py-6 text-small text-text-muted">
+                没有{filter === 'all' ? '' : FILTER_LABEL[filter]}的设备
+                {query ? `匹配「${query}」` : ''}
+              </p>
+            }
           />
         </div>
         {desktop && open && (
@@ -338,82 +418,148 @@ function Devices() {
               <div className="flex min-w-0 flex-col gap-1">
                 <h2 className="truncate text-title text-text-primary">{open.name}</h2>
                 <p className="truncate text-small text-text-muted">
-                  {detailSubtitle(current.project?.name, spaceName(open.spaceId))}
+                  {rowSubtitle(projectName, openSpace)}
                 </p>
               </div>
               <IconButton label="关闭详情" size="sm" onClick={() => setOpenId(null)}>
                 <X {...icon} aria-hidden />
               </IconButton>
             </header>
-            <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
-              <DeviceDetail d={open} space={openSpace} now={now} />
-            </div>
-            <footer className="border-t border-line-hairline p-4">
-              <DetailActions />
-            </footer>
+            <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">{detailBody}</div>
+            {detailActions && (
+              <footer className="border-t border-line-hairline p-4">{detailActions}</footer>
+            )}
           </aside>
+        )}
+        {!desktop && (
+          <Sheet
+            open={open !== null}
+            onOpenChange={(o) => !o && setOpenId(null)}
+            title={open?.name ?? ''}
+            description={open ? rowSubtitle(projectName, openSpace) : undefined}
+            footer={detailActions}
+          >
+            {detailBody}
+          </Sheet>
         )}
       </div>
     )
   }
 
+  const filterBar = all.length > 0 && (
+    <div className="flex flex-col gap-3 tablet:flex-row tablet:items-center tablet:justify-between">
+      {bp === 'mobile' ? (
+        <Select
+          aria-label="按状态筛选"
+          value={filter}
+          onValueChange={(v) => setFilter(v as FleetFilter)}
+          options={FILTERS.map((f) => ({ value: f, label: `${FILTER_LABEL[f]} ${counts[f]}` }))}
+        />
+      ) : (
+        <Tabs
+          aria-label="按状态筛选"
+          value={filter}
+          onValueChange={(v) => setFilter(v as FleetFilter)}
+          items={FILTERS.map((f) => ({ value: f, label: FILTER_LABEL[f], count: counts[f] }))}
+        />
+      )}
+      <div className="tablet:w-(--zj-layout-popover)">
+        <Input
+          aria-label="搜索设备"
+          placeholder="名称、序列号、IP"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          leading={<Search {...icon} aria-hidden />}
+        />
+      </div>
+    </div>
+  )
+
+  const spacesList: Space[] = spaces.data ?? []
   return (
     <>
       <main className="mx-auto flex h-full max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-headline text-text-primary">设备</h1>
-          <p className="text-small text-text-muted">
-            {current.project?.name ?? '—'} · 共{' '}
-            <span className="font-mono tabular-nums">{all.length}</span> 台 · 在线{' '}
-            <span className="font-mono tabular-nums">{online}</span> 台
-          </p>
-        </div>
-
-        {all.length > 0 && (
-          <p className="flex items-start gap-2 text-small text-text-secondary">
-            <Info {...icon} aria-hidden className="mt-1 shrink-0 text-text-muted" />
-            这些设备还没有接入知径设备网关，在线状态按导入时记录的最后在线时间判断（5
-            分钟内为在线）。
-          </p>
-        )}
-
-        {all.length > 0 && (
-          <div className="flex flex-col gap-2 tablet:flex-row tablet:items-center tablet:gap-3">
-            <div className="tablet:w-(--zj-layout-menu)">
-              <Select
-                aria-label="状态"
-                value={status}
-                onValueChange={setStatus}
-                options={STATUS_OPTIONS}
-              />
-            </div>
-            <div className="tablet:w-(--zj-layout-popover)">
-              <Input
-                aria-label="搜索设备"
-                placeholder="名称、资产编号或序列号"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                leading={<Search {...icon} aria-hidden />}
-              />
-            </div>
+        <div className="flex flex-col gap-4 tablet:flex-row tablet:items-end tablet:justify-between">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="text-headline text-text-primary">设备</h1>
+            <p className="text-small text-text-muted">
+              {projectName || '—'} · 设备位{' '}
+              <span className="font-mono tabular-nums">{counts.all}</span> 个 · 在线{' '}
+              <span className="font-mono text-text-primary tabular-nums">{counts.online}</span> 台
+              {counts.alert > 0 && (
+                <>
+                  {' '}
+                  · 告警{' '}
+                  <span className="font-mono text-status-warning tabular-nums">{counts.alert}</span>
+                </>
+              )}
+            </p>
           </div>
-        )}
-
+          {all.length > 0 && (createButton || claimButton) && (
+            <div className="flex shrink-0 gap-2">
+              {claimButton}
+              {createButton}
+            </div>
+          )}
+        </div>
+        {filterBar}
         {body}
       </main>
-      {!desktop && (
-        <Sheet
-          open={open !== null}
-          onOpenChange={(o) => !o && setOpenId(null)}
-          title={open?.name ?? ''}
-          description={
-            open ? detailSubtitle(current.project?.name, spaceName(open.spaceId)) : undefined
-          }
-          footer={<DetailActions />}
-        >
-          {open && <DeviceDetail d={open} space={openSpace} now={now} />}
-        </Sheet>
+
+      {projectId && (
+        <>
+          <CreateSlotsDialog
+            open={creating}
+            onOpenChange={setCreating}
+            projectId={projectId}
+            projectName={projectName}
+            spaces={spacesList}
+            preset={{ count: createCount }}
+            onCreated={(codes) => {
+              setCreating(false)
+              setIssued(codes)
+              setFilter('all')
+              void client.invalidateQueries({ queryKey: ['deviceSlot'] })
+              // PC 右侧面板顺手打开新建的那个；手机、平板的详情是抽屉，不能和激活码弹窗叠两层
+              if (codes.length === 1 && desktop) setOpenId(codes[0]?.slotId ?? null)
+            }}
+          />
+          <ClaimDialog
+            open={claiming}
+            onOpenChange={(o) => {
+              setClaiming(o)
+              if (!o) setClaimSlotId(undefined)
+            }}
+            projectId={projectId}
+            pendingSlots={pendingSlots}
+            spaces={spacesList}
+            initialCode={claimCode}
+            initialSlotId={claimSlotId}
+            onClaimed={(device) => {
+              setClaiming(false)
+              setClaimSlotId(undefined)
+              toast({
+                title: `已认领到「${device.name}」`,
+                description: '终端几秒内会显示激活成功并上线',
+                tone: 'success',
+              })
+              void client.invalidateQueries({ queryKey: ['deviceSlot'] })
+              void client.invalidateQueries({ queryKey: ['device'] })
+              setOpenId(device.id)
+            }}
+          />
+        </>
       )}
+      <IssuedCodesDialog
+        codes={issued}
+        onClose={() => setIssued(null)}
+        projectName={projectName}
+        spaceName={(slotId) => {
+          const s = (slots.data ?? []).find((x) => x.id === slotId)
+          return s?.spaceId ? spaceById.get(s.spaceId)?.name.zh : undefined
+        }}
+        formatDate={formatDate}
+      />
     </>
   )
 }

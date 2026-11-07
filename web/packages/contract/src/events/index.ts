@@ -81,7 +81,91 @@ export const roleUpdatedEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'RoleUpdatedEvent', title: '角色已修改' })
 
+// ── device：设备闭环（M1）──
+const deviceRef = {
+  deviceId: idSchema,
+  projectId: idSchema,
+  slotId: idSchema.nullable(),
+  name: z.string(),
+}
+
+export const deviceActivatedEvent = eventEnvelopeSchema(
+  'device.unit.activated',
+  z.object({
+    ...deviceRef,
+    method: z.enum(['device_code', 'activation_code']),
+    replacedDeviceId: idSchema.nullable(),
+    actorUserId: actor,
+  }),
+).meta({ id: 'DeviceActivatedEvent', title: '设备已激活' })
+
+export const deviceOnlineEvent = eventEnvelopeSchema(
+  'device.unit.online',
+  z.object({ ...deviceRef, gatewayNode: z.string() }),
+).meta({ id: 'DeviceOnlineEvent', title: '设备已上线' })
+
+export const deviceOfflineEvent = eventEnvelopeSchema(
+  'device.unit.offline',
+  z.object({ ...deviceRef, reason: z.string().nullable() }),
+).meta({ id: 'DeviceOfflineEvent', title: '设备已离线' })
+
+export const deviceRevokedEvent = eventEnvelopeSchema(
+  'device.unit.revoked',
+  z.object({ ...deviceRef, actorUserId: actor }),
+).meta({ id: 'DeviceRevokedEvent', title: '设备凭据已吊销' })
+
+export const deviceRetiredEvent = eventEnvelopeSchema(
+  'device.unit.retired',
+  z.object({ ...deviceRef, actorUserId: actor }),
+).meta({ id: 'DeviceRetiredEvent', title: '设备已退役' })
+
+export const deviceHealthChangedEvent = eventEnvelopeSchema(
+  'device.unit.health_changed',
+  z.object({
+    ...deviceRef,
+    from: z.enum(['unknown', 'ok', 'warning', 'critical']),
+    to: z.enum(['unknown', 'ok', 'warning', 'critical']),
+    issues: z.array(z.string()),
+  }),
+).meta({ id: 'DeviceHealthChangedEvent', title: '设备健康状态变化' })
+
+export const deviceSlotUpdatedEvent = eventEnvelopeSchema(
+  'device.slot.updated',
+  z.object({
+    slotId: idSchema,
+    projectId: idSchema,
+    change: z.enum([
+      'created',
+      'updated',
+      'code_issued',
+      'code_voided',
+      'bound',
+      'unbound',
+      'retired',
+    ]),
+  }),
+).meta({ id: 'DeviceSlotUpdatedEvent', title: '设备位已变化' })
+
+export const deviceCommandCreatedEvent = eventEnvelopeSchema(
+  'device.command.created',
+  z.object({ commandId: idSchema, deviceId: idSchema, kind: z.string() }),
+).meta({ id: 'DeviceCommandCreatedEvent', title: '指令已创建' })
+
+export const deviceCommandUpdatedEvent = eventEnvelopeSchema(
+  'device.command.updated',
+  z.object({ commandId: idSchema, deviceId: idSchema, status: z.string() }),
+).meta({ id: 'DeviceCommandUpdatedEvent', title: '指令状态已变化' })
+
 export const eventSchemas = {
+  'device.unit.activated': deviceActivatedEvent,
+  'device.unit.online': deviceOnlineEvent,
+  'device.unit.offline': deviceOfflineEvent,
+  'device.unit.revoked': deviceRevokedEvent,
+  'device.unit.retired': deviceRetiredEvent,
+  'device.unit.health_changed': deviceHealthChangedEvent,
+  'device.slot.updated': deviceSlotUpdatedEvent,
+  'device.command.created': deviceCommandCreatedEvent,
+  'device.command.updated': deviceCommandUpdatedEvent,
   'project.project.created': projectCreatedEvent,
   'project.project.updated': projectUpdatedEvent,
   'identity.member.invited': memberInvitedEvent,
@@ -95,6 +179,15 @@ export const eventSchemas = {
  * 实时推送时谁能收到这类事件：订阅者必须有对应的读权限点（事件载荷虽只有 ID，也不该让无权者知道"发生了什么"）。
  */
 export const eventReadPermission: Record<EventTypeKey, string> = {
+  'device.unit.activated': 'device.unit.read',
+  'device.unit.online': 'device.unit.read',
+  'device.unit.offline': 'device.unit.read',
+  'device.unit.revoked': 'device.unit.read',
+  'device.unit.retired': 'device.unit.read',
+  'device.unit.health_changed': 'device.unit.read',
+  'device.slot.updated': 'device.slot.read',
+  'device.command.created': 'device.command.read',
+  'device.command.updated': 'device.command.read',
   'project.project.created': 'project.project.read',
   'project.project.updated': 'project.project.read',
   'identity.member.invited': 'identity.member.read',

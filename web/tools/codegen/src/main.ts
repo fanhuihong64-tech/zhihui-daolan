@@ -1,7 +1,8 @@
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { generateJsonSchemas } from './json-schema.ts'
 import { generateOpenApi } from './openapi.ts'
-import { JSON_SCHEMA_DIR, OPENAPI_FILE } from './paths.ts'
+import { JSON_SCHEMA_DIR, OPENAPI_FILE, REPO_ROOT } from './paths.ts'
 import { goTarget } from './targets/go.ts'
 import { kotlinTarget } from './targets/kotlin.ts'
 
@@ -30,7 +31,12 @@ async function main() {
       console.log(`- ${target.name}：M1 启用，跳过`)
       continue
     }
-    await target.generate(schemas)
+    for (const file of await target.generate(schemas)) {
+      const path = `${REPO_ROOT}${file.path}`
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, file.content)
+      console.log(`✓ ${target.name.padEnd(12)} → ${file.path}`)
+    }
   }
 }
 

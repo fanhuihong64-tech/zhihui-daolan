@@ -49,8 +49,13 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
     )
     expect(rows.map((row) => row.relname)).toEqual(
       expect.arrayContaining([
+        'activation_codes',
         'assets',
         'audit_events',
+        'device_commands',
+        'device_credentials',
+        'device_heartbeats',
+        'device_slots',
         'devices',
         'memberships',
         'notifications',

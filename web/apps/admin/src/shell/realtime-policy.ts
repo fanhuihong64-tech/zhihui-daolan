@@ -11,5 +11,9 @@ export function keysForEvent(type: string): (readonly unknown[])[] {
   if (type.startsWith('identity.member.')) return [['member'], ['audit']]
   if (type.startsWith('identity.role.')) return [['role'], ['member'], ['audit']]
   if (type.startsWith('project.')) return [['project']]
+  // 设备：上下线、激活、健康、设备位与指令回执；列表保留旧数据刷新，不闪
+  if (type.startsWith('device.command.')) return [['deviceCommand']]
+  if (type === 'device.slot.updated') return [['deviceSlot']]
+  if (type.startsWith('device.unit.')) return [['device'], ['deviceSlot']]
   return []
 }

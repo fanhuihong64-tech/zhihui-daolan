@@ -68,7 +68,7 @@ func TestConnectAuthPlaceholder(t *testing.T) {
 	if res.StatusCode != http.StatusUnauthorized || body["code"] != "UNAUTHENTICATED" {
 		t.Fatalf("无凭据 = %d %v", res.StatusCode, body)
 	}
-	res, body = get(t, ts.URL+"/v1/device/connect", map[string]string{"Authorization": "Device some-token"})
+	res, body = get(t, ts.URL+"/v1/device/connect", map[string]string{"Authorization": "Bearer some-token"})
 	if res.StatusCode != http.StatusNotImplemented || body["code"] != "NOT_IMPLEMENTED" {
 		t.Fatalf("有凭据 = %d %v", res.StatusCode, body)
 	}

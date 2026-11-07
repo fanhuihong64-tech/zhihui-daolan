@@ -1,0 +1,32 @@
+{
+  "$id": "https://zhijing.dev/schema/device.ActivateRequest.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceActivateRequest",
+  "$defs": {
+    "DeviceActivateRequest": {
+      "type": "object",
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "pollToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "activationCode": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 20,
+          "description": "允许带空格与连字符，大小写不敏感"
+        }
+      },
+      "required": ["registrationId", "pollToken", "activationCode"],
+      "additionalProperties": false,
+      "title": "用激活码激活"
+    }
+  }
+}

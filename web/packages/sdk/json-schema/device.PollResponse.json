@@ -1,0 +1,87 @@
+{
+  "$id": "https://zhijing.dev/schema/device.PollResponse.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DevicePollResponse",
+  "$defs": {
+    "DevicePollResponse": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["pending", "activated", "expired", "superseded"],
+          "description": "pending 等待认领；activated 已激活；expired 设备码过期（重新注册换码）；superseded 被同一终端的新注册取代"
+        },
+        "activation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceActivation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["state", "activation"],
+      "additionalProperties": false,
+      "title": "激活状态"
+    },
+    "DeviceActivation": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "credentialId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "slotId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "slotName": {
+          "type": "string"
+        },
+        "gatewayUrl": {
+          "description": "设备网关 WebSocket 地址；为 null 时用 api 同域 /v1/device/connect",
+          "type": ["string", "null"]
+        }
+      },
+      "required": [
+        "deviceId",
+        "credentialId",
+        "tenantId",
+        "projectId",
+        "projectName",
+        "slotId",
+        "slotName",
+        "gatewayUrl"
+      ],
+      "additionalProperties": false,
+      "title": "激活结果"
+    }
+  }
+}

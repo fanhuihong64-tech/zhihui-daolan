@@ -7,9 +7,9 @@
 
 | 模块 | 内容 | 依赖 |
 |---|---|---|
-| `app/` | 终端 App：Compose 入口与终端主题、首次启动流程（启动页 → 网络判断 → 联网引导 / 设备码）、Kiosk（全屏沉浸、常亮、开机自启、崩溃自动重启） | `:core`、`:hal` |
-| `core/` | 设计 token（`generated/ZjTokens.kt` 生成物 + `design/TerminalTokens.kt` 终端 token）、自适应规则 `design/TerminalScale.kt`、设备身份（设备 ID + 8 位设备码，DataStore 持久化）、激活接口、离线包管理接口、HTTP 客户端；契约生成的 Kotlin 类型放 `contract/generated/` | 无 |
-| `hal/` | 硬件抽象：屏幕信息（像素、dpi、报告的物理尺寸）、网络状态、亮度音量、定时开关机；各接口都有默认实现，主板 SDK 适配以插件替换 | 无 |
+| `app/` | 终端 App：Compose 入口与终端主题、首次启动流程（启动页 → 联网引导 / 设备码 / 激活码 → 激活成功）、`TerminalController`（按凭据切换激活与长连接）、远程指令执行与健康上报（`device/`）、配网（`provisioning/`：Wi‑Fi 大键盘、扫码配网、U 盘）、Kiosk（`kiosk/`：Device Owner + LockTask、看门狗、开机自启、崩溃重启、四角维护入口） | `:core`、`:hal` |
+| `core/` | 设计 token、自适应规则；设备协议（`generated/protocol` 生成物 + `protocol/` 编解码与时钟校准）、激活流程（`activation/`）、Keystore 设备密钥（`device/DeviceKeys.kt`）、加密凭据（`credentials/`）、令牌与网关长连接（`gateway/`）、服务器地址与配网文件（`server/`）、开关机计划（`power/`）、HTTP 客户端、离线包接口 | 无 |
+| `hal/` | 硬件抽象：屏幕信息（像素、dpi、报告的物理尺寸）、网络状态、亮度音量、按周规则的硬件定时开关机；各接口都有默认实现，主板 SDK 适配以插件替换 | 无 |
 
 依赖方向 `app → core`、`app → hal`，`core` 与 `hal` 互不依赖。
 
@@ -65,12 +65,62 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 
 **签名**：release 包暂用 debug 签名，只用于装机验证，不能上架或给客户。正式签名（密钥库放 CI 机密）随发布流程补上，见 [版本与发布规范](../docs/版本与发布规范.md)。
 
+## 服务器地址
+
+- 构建时默认：`./gradlew assembleRelease -Pzhijing.serverUrl=https://<后台域名>`（写进 `BuildConfig.ZJ_SERVER_URL`）。为空时设备码页显示「还没有配置服务器地址」。
+- 现场覆盖（私有化部署常用）：U 盘根目录放 `zhijing-net.json`，或扫码配网网页里填「服务器地址」。覆盖值持久化，优先于构建默认值；激活后终端固定使用激活时的地址。
+- 网关地址：令牌响应的 `gatewayUrl` → 激活结果的 `gatewayUrl` → api 同域 `/v1/device/connect`（http→ws、https→wss）。
+
+`zhijing-net.json`（两项都可省略，但不能都没有；`security` 省略时有密码按 WPA2、无密码按开放网络）：
+
+```json
+{ "wifi": { "ssid": "游客中心", "password": "8 到 63 位", "security": "WPA2", "hidden": false }, "server": "https://zj.example.com" }
+```
+
+## 激活与长连接
+
+- 首次启动在 Android Keystore 生成 ECDSA P-256 设备密钥（优先 StrongBox，没有降级 TEE），私钥不出芯片；注册上报硬件信息与公钥，领 8 位设备码，长轮询等后台认领，到期前 1 分钟自动重新注册换码。
+- 「使用激活码」：12 位，大键盘只有字母表里的 32 个字符；容忍小写、空格、连字符，含 0 / O / 1 / I 时明确提示核对标签；输错 5 次冷却 10 分钟（服务端限流时间更长时以服务端为准）。
+- 激活结果（设备 ID、凭据 ID、项目、设备位、网关地址）用 Keystore AES-GCM 加密存进 DataStore；令牌只在内存。
+- 长连接：签名换令牌（时间戳按校准后的服务器时间）→ `Authorization: Bearer` 连网关 → 收到 hello 才算在线，按服务端给的周期发心跳；到期前 5 分钟 `auth.refresh`；断开按关闭码处理（4401 换令牌重连、4403 清凭据回设备码页、4409 不抢回、4429 至少等 30 秒、1012 退避重连），网络恢复立即重连；指令按 ID 去重（最近 500 条落盘）。令牌、pollToken、Wi‑Fi 密码不进日志。
+
+## 远程指令与降级
+
+| 指令 | 实现 | 做不到时 |
+|---|---|---|
+| 重启 | Device Owner `DevicePolicyManager.reboot`，先回执再重启 | 非 Device Owner：`rejected`（not_device_owner） |
+| 截屏 | PixelCopy 截自身窗口，按 maxWidth 缩放，JPEG PUT 到 `uploadUrl` | `uploadUrl` 为 null：小图（≤640 宽、≤120 KB）内联进回执 `result.image` |
+| 音量 / 亮度 | 媒体音量；亮度 Device Owner `setSystemSetting` → WRITE_SETTINGS → 只调导览窗口 | 回执 `result.method` 说明用的哪种 |
+| 开 / 关屏 | 软关屏：黑色遮罩 + 窗口亮度最低（长连接不中断） | 切背光需主板 SDK |
+| 定时开关机 | 计划存本地，闹钟到点软关屏 / 亮屏；硬件开关机经 hal | 默认 hal 不支持：`result.hardwarePower = "unsupported"` |
+| 刷新内容 | 内容下发在 M2 | `rejected`（not_implemented） |
+
 ## 设备要求与装机
 
 - Android 9–16（API 28–36），竖屏或横屏一体机，720p–4K。
-- 正式装机：把知径设为默认桌面（App 声明了 HOME 类别），或用 `adb shell dpm set-device-owner com.zhijing.terminal/<DeviceAdminReceiver>` 成为 Device Owner 后开启 LockTask（Device Owner 接收器在 M1 加入）。
-  这两种方式下开机自启、崩溃后拉起不受 Android 10+ 后台启动限制；普通安装时开机自启可能被系统拦截。
-- 权限：网络、网络状态、开机广播。调系统亮度需要 WRITE_SETTINGS（Device Owner 下可授予），否则亮度接口如实返回不生效。
+- **正式装机（推荐）**：恢复出厂、跳过账号后，`adb install` 再执行
+  `adb shell dpm set-device-owner com.zhijing.terminal/.kiosk.ZhijingAdminReceiver`。成为 Device Owner 后：LockTask 锁定（Home / 最近任务 / 通知 / 状态栏都不可用）、固定为默认桌面、关锁屏、插电常亮、自动授予定位 / 附近 Wi‑Fi 设备 / 存储权限、可远程重启、可直接配置 Wi‑Fi、开机自启与看门狗拉起不受 Android 10+ 后台启动限制。
+- **普通安装（降级）**：把知径设为默认桌面（HOME）。没有 LockTask（游客可能用系统手势离开，HOME 会把导览拉回）；Android 10+ Wi‑Fi 只能提交「网络建议」由人在通知里确认，或打开系统 Wi‑Fi 面板；不能远程重启；亮度没有 WRITE_SETTINGS 时只调窗口亮度。
+- Android 11+ 要读 U 盘配网文件：`adb shell appops set com.zhijing.terminal MANAGE_EXTERNAL_STORAGE allow`。
+- Android 12+ 精确闹钟（定时开关机、崩溃 2 秒拉起）：12–13 需授权（Device Owner 可在设置里给），14+ 用 USE_EXACT_ALARM；都没有时退到普通闹钟，可能晚几分钟。
+- **看门狗**：独立进程 `:watchdog` 的前台服务每 3 秒检查主进程，不在就拉起导览；每分钟闹钟兜底拉起看门狗本身。
+- **维护入口**：屏幕四角按 左上 → 右上 → 右下 → 左下 各连点 3 次（10 秒内），输入维护密码后可进 Wi‑Fi、系统设置、退出锁定。维护密码目前是本地占位：构建时 `-Pzhijing.maintenancePin=<4–6 位>`（只存摘要）；没配置时维护页只显示说明，需用 `adb shell am task lock stop` 退出锁定。后台下发一次性维护码随后续版本。
+
+## 配网
+
+- **扫码配网**：终端开本地热点（随机名称与密码），屏幕显示两张码：① 手机连热点 ② 打开终端内置的配网网页（`http://<热点地址>:8899/`），填 Wi‑Fi 名称、密码（可选服务器地址），提交后终端关热点并连接。需要定位（9–12，且系统定位开着）或附近 Wi‑Fi 设备权限（13+），Device Owner 自动授予；部分单天线主板开热点时不能同时连 Wi‑Fi。
+- **Wi‑Fi 大键盘**：扫描列表 + 全键盘（字母 / 大写 / 符号，键高 ≥ 88）。Android 9 与 Device Owner 直接配置连接；Android 10+ 普通安装走网络建议（系统通知确认）或系统 Wi‑Fi 面板。
+- **U 盘配网**：插入后 5 秒内自动读取根目录 `zhijing-net.json`，写入服务器地址并连接 Wi‑Fi；联网引导页显示读取结果。
+
+## 真机验收清单（I5，CI 覆盖不到）
+
+1. 未激活终端放置 10 分钟：设备码自动更换，旧码在后台认领报「设备码不存在或已过期」。
+2. 后台认领设备码 / 终端输入激活码：2 秒内出现激活成功页，随后「已连接设备网关」。
+3. 激活码连续输错 5 次：进入 10 分钟冷却并显示倒计时。
+4. 拔网线再插回：10 秒内重新上线；后台下发重启 / 截屏 / 音量 / 亮度 / 关屏 / 开屏 / 开关机计划，每条都有回执；重复下发同一指令只执行一次。
+5. 后台吊销：10 秒内终端断开并回到设备码页。
+6. `adb shell am kill` / `kill` 主进程：5 秒内导览重新出现；Device Owner 下游客无法退出（Home、最近任务、下拉通知都无效）。
+7. 只插 U 盘或只用手机扫码完成联网，终端上不打字。
 
 ## 图标与启动页
 
@@ -81,5 +131,5 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 ## 现状与下一步
 
 已完成（M0）：工程骨架、三模块、启动页 / 联网引导 / 设备码三屏（竖横屏）、Kiosk 基础、单测与截图。
-未做（M1）：扫码配网（临时热点 / BLE）与 U 盘配网（界面已在，显示「暂不可用」）、Wi‑Fi 大键盘直连、激活服务（设备网关长连接，目前显示「等待连接激活服务」）、
-设备码轮换、「使用激活码」入口、下载内容页与离线包实现、Device Owner 接收器与 LockTask、看门狗、后台设备位下发屏幕尺寸。
+已完成（M1 I5）：激活客户端（两种路径）、加密凭据、网关长连接与指令执行、健康上报、Device Owner + LockTask、看门狗、维护入口、Wi‑Fi 大键盘、扫码配网、U 盘配网；截图测试覆盖设备码 / 激活码 / 冷却 / 激活成功 / Wi‑Fi 键盘 / 扫码配网（竖横屏）。
+未做：下载内容页与离线包（M2）、BLE 配网、凭据轮换（`device-auth/rotate`）、后台一次性维护码、心跳断网补发、后台设备位下发屏幕尺寸；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。

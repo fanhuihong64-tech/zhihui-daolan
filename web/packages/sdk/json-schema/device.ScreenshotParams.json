@@ -1,0 +1,26 @@
+{
+  "$id": "https://zhijing.dev/schema/device.ScreenshotParams.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/ScreenshotParams",
+  "$defs": {
+    "ScreenshotParams": {
+      "type": "object",
+      "properties": {
+        "maxWidth": {
+          "default": 1280,
+          "type": "integer",
+          "minimum": 160,
+          "maximum": 3840
+        },
+        "uploadUrl": {
+          "default": null,
+          "description": "截图上传地址（PUT，签名限时）；为 null 时随回执 result 内联小图",
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["maxWidth", "uploadUrl"],
+      "additionalProperties": false,
+      "title": "截屏"
+    }
+  }
+}

@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useMatches } from '@tanstack/react-router'
 import type { EntityRef, IntentObject, Session } from '@zhijing/contract'
 import type { EntityRecord, FrecencyStore, IntentContext } from '@zhijing/intent'
+// 只取这个小模块：意图引擎本体（拼音词库）按需懒加载，不能被外壳静态带进主包
+import { deviceNumberAliases } from '@zhijing/intent/aliases'
 import { useMemo } from 'react'
 import { api } from '../../api/client.ts'
 import { useDevices, usePois, useSpaces } from '../../api/queries.ts'
@@ -78,7 +80,11 @@ export function useIntentContext(
         type: 'device',
         id: d.id,
         name: d.name,
-        aliases: [d.assetTag, d.serialNumber].filter((x): x is string => Boolean(x)),
+        aliases: [
+          ...[d.assetTag, d.serialNumber].filter((x): x is string => Boolean(x)),
+          // 现场按编号叫设备：「3 号机」
+          ...deviceNumberAliases(d.name),
+        ],
         projectId: d.projectId,
         meta: d.assetTag ?? undefined,
       })

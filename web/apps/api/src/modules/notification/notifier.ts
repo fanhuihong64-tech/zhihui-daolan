@@ -45,6 +45,10 @@ export class Notifier {
     'identity.member.disabled',
     'identity.role.created',
     'identity.role.updated',
+    'device.unit.activated',
+    'device.unit.revoked',
+    'device.unit.retired',
+    'device.unit.health_changed',
   ] as const
 
   readonly handle = async (event: OutboxEvent): Promise<void> => {
@@ -136,6 +140,41 @@ export class Notifier {
         const p = event.payload as Payload<'identity.role.updated'>
         const what = p.changed.includes('permissions') ? '权限' : '信息'
         add(auditors, 'audit', `角色「${p.name}」的${what}已修改`, by, '/settings/roles')
+        break
+      }
+      // 设备（M1）：发给能管设备的人（有 device.slot.manage）；上线 / 离线只走实时推送，不发通知以免刷屏
+      case 'device.unit.activated': {
+        const p = event.payload as Payload<'device.unit.activated'>
+        const managers = await this.#dir.usersWithPermission(t, 'device.slot.manage')
+        const how = p.method === 'device_code' ? '设备码认领' : '终端输入激活码'
+        add(
+          managers,
+          'device',
+          `设备位「${p.name}」已激活`,
+          join(how, p.replacedDeviceId ? '已替换旧设备' : null, by),
+          `/devices/${p.deviceId}`,
+        )
+        break
+      }
+      case 'device.unit.revoked':
+      case 'device.unit.retired': {
+        const p = event.payload as Payload<'device.unit.retired'>
+        const managers = await this.#dir.usersWithPermission(t, 'device.slot.manage')
+        const what = event.type === 'device.unit.revoked' ? '凭据已吊销' : '已退役'
+        add(managers, 'device', `设备「${p.name}」${what}`, by, `/devices/${p.deviceId}`)
+        break
+      }
+      case 'device.unit.health_changed': {
+        const p = event.payload as Payload<'device.unit.health_changed'>
+        if (p.to !== 'critical') break
+        const watchers = await this.#dir.usersWithPermission(t, 'device.unit.read')
+        add(
+          watchers,
+          'device',
+          `设备「${p.name}」健康异常`,
+          p.issues.join('、') || null,
+          `/devices/${p.deviceId}`,
+        )
         break
       }
       default:

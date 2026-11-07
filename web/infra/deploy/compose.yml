@@ -49,6 +49,10 @@ services:
       DATABASE_URL: postgres://zhijing_app:${PG_APP_PASSWORD:?请在 .env 设置 PG_APP_PASSWORD}@postgres:5432/${PG_DATABASE:-zhijing}
       DATABASE_RELAY_URL: postgres://zhijing_relay:${PG_RELAY_PASSWORD:?请在 .env 设置 PG_RELAY_PASSWORD}@postgres:5432/${PG_DATABASE:-zhijing}
       REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+      # 设备令牌签名私钥（Ed25519，PKCS#8 PEM 的 base64）；生成：node tools/device-sim/keys.ts
+      DEVICE_TOKEN_PRIVATE_KEY: ${DEVICE_TOKEN_PRIVATE_KEY:-}
+      DEVICE_TOKEN_KID: ${DEVICE_TOKEN_KID:-k1}
+      DEVICE_GATEWAY_URL: ${DEVICE_GATEWAY_URL:-}
       STORAGE_DRIVER: s3
       S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:9000}
       S3_BUCKET: ${S3_BUCKET:-zhijing}
@@ -86,6 +90,14 @@ services:
     environment:
       GATEWAY_ADDR: ":8080"
       GATEWAY_API_URL: http://api:3000
+      GATEWAY_REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+      # 与 api 的 DEVICE_TOKEN_PRIVATE_KEY 成对："kid:公钥"
+      GATEWAY_TOKEN_PUBLIC_KEYS: ${GATEWAY_TOKEN_PUBLIC_KEYS:-}
+    # 每条设备长连接占一个文件描述符：放宽到 65536，单节点万级连接不被默认 1024 / 4096 卡住（docs/性能基线.md）
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       - "${ZJ_GATEWAY_PORT:-8080}:8080"
     depends_on:
