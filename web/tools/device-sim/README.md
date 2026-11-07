@@ -12,4 +12,13 @@ node --env-file=.env tools/device-sim/main.ts --path code    # 路径 B：激活
 node --env-file=.env tools/device-sim/main.ts --path claim   # 路径 A：后台认领设备码
 ```
 
+后台界面验收用的三个开关：
+
+```bash
+node --env-file=.env tools/device-sim/main.ts --code ABCD-2345-EFGH --serve   # 用后台弹窗里的激活码激活并常驻
+node --env-file=.env tools/device-sim/main.ts --path wait --serve              # 打印 DEVICE_CODE=…，等后台「认领设备码」
+```
+
+`--serve` 常驻心跳并回执全部指令：音量、亮度、开关屏照做并在心跳里回报；截屏如实回 `rejected`（测试客户端没有屏幕）。CPU、温度、存储等读不到的量一律报 `null`，不编数值。
+
 协议按文档独立实现（不 import 契约包），同时检验文档与实现一致。退出码 0 表示闭环通过。

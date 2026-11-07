@@ -7,7 +7,6 @@ import type { MotionPreference } from '@zhijing/ui'
  */
 export const UNAVAILABLE: Record<string, string> = {
   'poi.delete': '点位编辑随空间编辑器（M2）上线',
-  'device.reboot': '远程重启随设备网关（M1）上线',
   'release.publish': '发布审批随发布模块（M3）上线',
 }
 
@@ -18,6 +17,8 @@ export interface ExecuteDeps {
   markAllRead: () => void
   setTheme: (theme: ThemePreference) => void
   setMotion: (motion: MotionPreference) => void
+  /** 远程重启（面板里已二次确认）：下发指令后打开那台设备看回执 */
+  rebootDevice: (deviceId: string, name: string, projectId?: string) => void
 }
 
 export function execute(intent: Intent, deps: ExecuteDeps): void {
@@ -51,6 +52,13 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
       return
     case 'device.open':
       deps.go('/devices', { device: s.device?.id }, project)
+      return
+    case 'device.reboot':
+      if (s.device) deps.rebootDevice(s.device.id, s.device.name, project)
+      return
+    case 'deviceSlot.create':
+      // 激活码明文只出现一次，必须在向导里当场打印或导出，所以这里打开预填好的向导而不是直接建
+      deps.go('/devices', { create: '1', count: s.count ? String(s.count) : undefined }, project)
       return
     case 'content.open':
       deps.go('/content', {}, project)

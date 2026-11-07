@@ -6,7 +6,10 @@
  * 演示租户 + 真实项目即可。协议按文档独立实现（不 import 契约包），也顺带检验文档与实现一致。
  *
  * 用法（web/ 下，api 与 gateway 已启动，api 需 RUN_WORKERS=true 才会消费网关上行）：
- *   node tools/device-sim/main.ts [--path code|claim] [--project <项目ID>]
+ *   node tools/device-sim/main.ts [--path code|claim|wait] [--project <项目ID>] [--code <激活码>] [--serve]
+ *   --path wait：只注册并打印设备码，等后台「认领设备码」（验收后台认领界面用）
+ *   --code：用后台已生成的激活码激活（验收后台新建设备位与激活码弹窗用），不再自己建设备位
+ *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕）
  * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
  * 退出码 0 = 闭环通过。
  */
@@ -14,7 +17,12 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { parseArgs } from 'node:util'
 
 const { values: args } = parseArgs({
-  options: { path: { type: 'string', default: 'code' }, project: { type: 'string' } },
+  options: {
+    path: { type: 'string', default: 'code' },
+    project: { type: 'string' },
+    code: { type: 'string' },
+    serve: { type: 'boolean', default: false },
+  },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
 const started = Date.now()
@@ -101,7 +109,30 @@ type Poll = {
 }
 let activation: Poll['activation']
 const slotName = `协议测试 ${serial}`
-if (args.path === 'claim') {
+if (args.path === 'wait') {
+  // 等人在后台认领：长轮询到激活或设备码过期
+  console.log(`DEVICE_CODE=${reg.deviceCode}`)
+  for (;;) {
+    const res = await call<Poll>('POST', '/v1/device-auth/poll', {
+      registrationId: reg.registrationId,
+      pollToken: reg.pollToken,
+      waitSeconds: 20,
+    })
+    if (res.activation) {
+      activation = res.activation
+      break
+    }
+    if (res.state !== 'pending') fail(`设备码已 ${res.state}，重新运行换码`)
+  }
+  step('后台已认领')
+} else if (args.code) {
+  const res = await call<Poll>('POST', '/v1/device-auth/activate', {
+    registrationId: reg.registrationId,
+    pollToken: reg.pollToken,
+    activationCode: args.code,
+  })
+  activation = res.activation
+} else if (args.path === 'claim') {
   const polling = call<Poll>('POST', '/v1/device-auth/poll', {
     registrationId: reg.registrationId,
     pollToken: reg.pollToken,
@@ -193,10 +224,12 @@ await new Promise<void>((resolve, reject) => {
 })
 const hello = await next('hello')
 step(`收到 hello：会话 ${hello.payload.sessionId}，心跳 ${hello.payload.heartbeatSeconds} 秒`)
+// 终端状态：只有指令改得动的量（音量、亮度、亮屏），其余如实报 null（测试客户端读不到）
+const state = { seq: 0, volume: 40, brightness: 80, screenOn: true }
 const heartbeat = () =>
   ws.send(
     envelope('heartbeat', {
-      seq: 1,
+      seq: state.seq++,
       uptimeSeconds: Math.round(process.uptime()),
       network: { type: 'ethernet', signal: null, ip: '127.0.0.1' },
       storageTotalMb: null,
@@ -205,9 +238,9 @@ const heartbeat = () =>
       memoryFreeMb: null,
       cpuPercent: null,
       temperatureC: null,
-      volume: 40,
-      brightness: 80,
-      screenOn: true,
+      volume: state.volume,
+      brightness: state.brightness,
+      screenOn: state.screenOn,
       appVersion: '0.0.0-sim',
       contentVersion: null,
       clockSkewMs: Date.now() - Date.parse(String(hello.payload.serverTime)),
@@ -229,6 +262,57 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 100))
 }
 step('后台看到设备在线')
+
+if (args.serve) {
+  // 常驻：收到指令先回 received，再按种类执行并回执
+  step('常驻中：等指令（Ctrl+C 退出）')
+  process.on('SIGTERM', () => {
+    clearInterval(beat)
+    ws.close(1000, 'bye')
+    process.exit(0)
+  })
+  for (;;) {
+    const m = await next('command', 24 * 3600 * 1000)
+    const p = m.payload as { commandId: string; kind: string; params: Record<string, unknown> }
+    ws.send(
+      envelope('command.ack', {
+        commandId: p.commandId,
+        phase: 'received',
+        error: null,
+        result: null,
+      }),
+    )
+    let ack: { phase: string; error: { code: string; message: string } | null; result: unknown }
+    switch (p.kind) {
+      case 'setVolume':
+        state.volume = Number(p.params.level)
+        ack = { phase: 'succeeded', error: null, result: { volume: state.volume } }
+        break
+      case 'setBrightness':
+        state.brightness = Number(p.params.level)
+        ack = { phase: 'succeeded', error: null, result: { brightness: state.brightness } }
+        break
+      case 'screenOff':
+      case 'screenOn':
+        state.screenOn = p.kind === 'screenOn'
+        ack = { phase: 'succeeded', error: null, result: { screenOn: state.screenOn } }
+        break
+      case 'screenshot':
+        ack = {
+          phase: 'rejected',
+          error: { code: 'unsupported', message: '协议测试客户端没有屏幕，无法截屏' },
+          result: null,
+        }
+        break
+      default:
+        ack = { phase: 'succeeded', error: null, result: null }
+    }
+    await new Promise((r) => setTimeout(r, 300))
+    ws.send(envelope('command.ack', { commandId: p.commandId, ...ack }))
+    heartbeat()
+    step(`指令 ${p.kind} → ${ack.phase}`)
+  }
+}
 
 const sentAt = Date.now()
 const command = await call<{ id: string; status: string }>(

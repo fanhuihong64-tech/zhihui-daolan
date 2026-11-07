@@ -9,7 +9,7 @@ import { sessionKey, useSession } from './session.tsx'
  * 敏感操作的二次验证（step-up）。调用 run(fn)：fn 返回 STEP_UP_REQUIRED 时弹出验证框，
  * 验证通过后自动重试一次。开了双因素的账号用动态验证码，否则用密码。
  */
-export function useStepUp() {
+export function useStepUp(reason = '这项操作会改变成员的权限') {
   const session = useSession()
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -32,6 +32,7 @@ export function useStepUp() {
     <StepUpDialog
       open={open}
       useCode={session.user.twoFactorEnabled}
+      reason={reason}
       onCancel={() => {
         setOpen(false)
         pending.current?.reject(new Error('已取消二次验证'))
@@ -51,11 +52,13 @@ export function useStepUp() {
 function StepUpDialog({
   open,
   useCode,
+  reason,
   onCancel,
   onVerified,
 }: {
   open: boolean
   useCode: boolean
+  reason: string
   onCancel: () => void
   onVerified: () => void
 }) {
@@ -84,7 +87,7 @@ function StepUpDialog({
       open={open}
       onOpenChange={(o) => !o && onCancel()}
       title="确认是你本人"
-      description="这项操作会改变成员的权限，10 分钟内不再重复询问"
+      description={`${reason}，10 分钟内不再重复询问`}
       footer={
         <>
           <Button variant="ghost" onClick={onCancel}>

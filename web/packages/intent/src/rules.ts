@@ -16,7 +16,7 @@ import { type IntentSlots, permissionCatalog, ROLE_TEMPLATE_BY_KEY } from '@zhij
 import lexicon from './data/lexicon.json' with { type: 'json' }
 import { renderExplanation } from './explain.js'
 import { findPhrase, type Hit, latinRuns, normalize, type PhraseKey, phraseKey } from './text.js'
-import { parseTime, type TimeHit } from './time.js'
+import { parseChineseNumber, parseTime, type TimeHit } from './time.js'
 import type {
   ActionDef,
   EntityRecord,
@@ -58,6 +58,8 @@ export interface Analysis {
   text: string
   tokens: Token[]
   time?: TimeHit | undefined
+  /** 数量短语（「5 个」「十台」）：只认带量词的，免得把「3 号设备」的编号当数量 */
+  count?: { value: number; start: number; end: number } | undefined
   /** 被词典、实体、时间、语气词覆盖的字占比 */
   coverage: number
 }
@@ -121,6 +123,11 @@ export function analyze(input: string, ctx: IntentContext): Analysis {
 
   const time = parseTime(text, ctx.now, ctx.timeZone)
   if (time) for (let i = time.start; i < time.end; i += 1) covered[i] = true
+  const count = parseCount(text)
+  if (count) {
+    // 按字符下标标记（数字与量词都是 BMP 字符，下标与 chars 一致）
+    for (let i = count.start; i < count.end; i += 1) covered[i] = true
+  }
 
   const candidates: Candidate[] = []
   for (const entry of lexEntries()) {
@@ -188,6 +195,7 @@ export function analyze(input: string, ctx: IntentContext): Analysis {
     text,
     tokens,
     time,
+    count,
     coverage: significant === 0 ? 0 : coveredCount / significant,
   }
 }
@@ -232,6 +240,19 @@ function tileLatinRuns(text: string, candidates: Candidate[]) {
 
 function sameReading(a: Reading, b: Reading) {
   return a.kind === b.kind && a.key === b.key
+}
+
+const COUNT_RE = /(\d{1,3}|[零一二两三四五六七八九十百]{1,4})(个|台|块|套)/u
+
+/** 数量：「5 个」「十台」「二十个」；超出 1–200 的不认（交给接口校验会更难懂） */
+export function parseCount(text: string): Analysis['count'] {
+  const m = COUNT_RE.exec(text)
+  if (!m || m.index === undefined) return undefined
+  const raw = m[1] as string
+  const value = /^\d+$/.test(raw) ? Number(raw) : parseChineseNumber(raw)
+  if (value === undefined || value === null || !Number.isFinite(value) || value < 1 || value > 200)
+    return undefined
+  return { value, start: m.index, end: m.index + m[0].length }
 }
 
 /** 第 5 步：地点状语与修饰对象词 */
@@ -460,6 +481,11 @@ export function scoreActions(
           used.add(statusToken)
           fills.push({ score: statusToken.score, source: 'text' })
         }
+      } else if (slot === 'count') {
+        if (analysis.count) {
+          slots.count = analysis.count.value
+          fills.push({ score: 1, source: 'text' })
+        }
       } else if (slot === 'timeRange') {
         if (analysis.time) {
           slots.timeRange = analysis.time.range
@@ -507,6 +533,7 @@ export function scoreActions(
         unused += 1
       }
       if (analysis.time && !comboSlots.timeRange) unused += 1
+      if (analysis.count && comboSlots.count === undefined) unused += 1
 
       const required = def.requires ?? []
       const slotFit =
