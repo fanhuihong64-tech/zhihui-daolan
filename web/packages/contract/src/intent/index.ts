@@ -42,6 +42,7 @@ export const INTENT_OBJECTS = [
   'notification',
   'theme',
   'motion',
+  'deviceSlot',
 ] as const
 export type IntentObject = (typeof INTENT_OBJECTS)[number]
 
@@ -76,6 +77,8 @@ export const intentSlotsSchema = z.object({
   timeRange: timeRangeSchema.optional(),
   /** 设置类动作的取值（如 theme=dark） */
   value: z.string().optional(),
+  /** 数量（「新建 5 个设备位」的 5），1–200 */
+  count: z.int().min(1).max(200).optional(),
 })
 export type IntentSlots = z.infer<typeof intentSlotsSchema>
 

@@ -59,7 +59,7 @@ export interface ActionDef {
   permission?: string
   /** 危险动作：执行前二次确认 */
   confirm?: boolean
-  /** 「理解为」模板：{前缀<槽位>后缀}，槽位为空时整段省略；槽位名 project space poi device member role status time value */
+  /** 「理解为」模板：{前缀<槽位>后缀}，槽位为空时整段省略；槽位名 project space poi device member role status time value count */
   explain: string
   /** 动作在列表里的短标题（不含槽位） */
   label: string
