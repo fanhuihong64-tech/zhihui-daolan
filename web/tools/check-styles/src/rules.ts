@@ -29,7 +29,8 @@ const all = (re: RegExp) => (line: string) =>
 function arbitraryValues(line: string): { index: number; text: string }[] {
   const out: { index: number; text: string }[] = []
   // 只看可能是类名的片段：前面是空白、引号、反引号或冒号，形如 xxx-[...] 或 [prop:value]
-  const re = /(?<=^|[\s"'`:{(])(!?-?[a-z][\w-]*-\[[^\]\s]+\]|\[[a-z-]+:[^\]\s]+\])(?!:)/g
+  const re =
+    /(?<=^|[\s"'`:{(])(!?-?[a-z][\w-]*-\[(?:[^[\]\s]|\[[^\]\s]*\])+\]|\[[a-z-]+:(?:[^[\]\s]|\[[^\]\s]*\])+\])(?!:)/g
   for (const m of line.matchAll(re)) {
     const text = m[1] ?? m[0]
     const end = (m.index ?? 0) + m[0].length

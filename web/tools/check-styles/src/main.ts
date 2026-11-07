@@ -31,6 +31,11 @@ function walk(dir: string, out: string[]): void {
 const files: string[] = []
 for (const t of TARGETS) walk(join(webRoot, t), files)
 
+if (files.length === 0) {
+  console.error('✗ 样式检查没有找到任何文件：检查 TARGETS 路径是否还对')
+  process.exit(1)
+}
+
 const violations: Violation[] = []
 for (const file of files) {
   violations.push(...checkSource(relative(webRoot, file), readFileSync(file, 'utf8')))

@@ -7,7 +7,7 @@ describe('样式守门', () => {
   it('允许 token 类名、变量写法与方括号变体', () => {
     expect(
       rulesOf(
-        `<div className="bg-surface-card p-4 h-(--zj-control-md) w-(--zj-layout-sheet) data-[state=open]:bg-surface-raised [&_svg]:shrink-0 aria-[selected=true]:text-text-primary" />`,
+        `<div className="bg-surface-card p-4 h-(--zj-control-md) w-(--zj-layout-sheet) data-[state=open]:bg-surface-raised [&_svg]:shrink-0 aria-[selected=true]:text-text-primary has-[input[aria-invalid=true]]:border-status-danger" />`,
       ),
     ).toEqual([])
     expect(rulesOf(`<a href="#main">跳到内容</a>`)).toEqual([])
@@ -18,6 +18,7 @@ describe('样式守门', () => {
     expect(rulesOf(`<div className="mt-[13px]" />`)).toEqual(['arbitrary-value'])
     expect(rulesOf(`<div className="w-[240px] text-[#333]" />`)).toContain('arbitrary-value')
     expect(rulesOf(`<div className="[mask-type:luminance]" />`)).toEqual(['arbitrary-value'])
+    expect(rulesOf(`<div className="bg-[url(a[1].png)]" />`)).toEqual(['arbitrary-value'])
   })
 
   it('裸色值与默认调色板', () => {
