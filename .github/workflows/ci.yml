@@ -78,7 +78,11 @@ jobs:
             exit 1
           fi
 
-      - name: 单元与集成测试（含 RLS 隔离、Outbox、仓储、幂等，以及 ui 组件库与 admin 单测）
+      # 媒体库与语音管线测试要用 ffmpeg/ffprobe 转码与读时长（runner 镜像不自带）
+      - name: 安装 ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: 单元与集成测试（含 RLS 隔离、Outbox、仓储、幂等、媒体转码，以及 ui 组件库与 admin 单测）
         run: pnpm test
 
       - name: 生成物漂移检查（契约与设计 token：pnpm gen 后 web/ 与 android/ 都不得有差异）
@@ -141,8 +145,9 @@ jobs:
           while IFS= read -r line; do echo "::add-mask::${line#*=}"; done < /tmp/device-keys.env
           cat /tmp/device-keys.env >> "$GITHUB_ENV"
 
-      - name: 迁移与种子账号（db:setup），构建并在后台启动 API
+      - name: 迁移与种子账号（db:setup），构建并在后台启动 API（媒体上传转码需要 ffmpeg）
         run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           pnpm db:setup
           pnpm turbo run build --filter=@zhijing/api --filter=@zhijing/dataset-import^...
           # @devices 冒烟需要一个项目：只有一张纯色底图的测试数据集
@@ -316,4 +321,5 @@ jobs:
         working-directory: web
         run: |
           docker run --rm zhijing-api:ci sh -c 'test -f dist/server.js && test -f dist/observability/instrument.js && test -f /app/packages/db/src/cli.ts && test -f /app/tools/dataset-import/src/main.ts'
+          docker run --rm zhijing-api:ci sh -c 'ffmpeg -version > /dev/null && ffprobe -version > /dev/null'
           docker run --rm zhijing-api:ci node -e "import('@zhijing/db').then((m) => { if (!m.bootstrapTenant) process.exit(1) })"
