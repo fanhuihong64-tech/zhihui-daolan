@@ -9,9 +9,11 @@ import {
   initials,
   Kbd,
   keyLabel,
+  Notice,
   Skeleton,
   SkeletonList,
   Status,
+  Tag,
 } from '../src/index.ts'
 import { renderUi } from './render.tsx'
 
@@ -58,7 +60,30 @@ describe('Avatar', () => {
 describe('Badge / Status', () => {
   it('徽标按语气取浅底同色字', () => {
     renderUi(<Badge tone="warning">待审核</Badge>)
-    expect(screen.getByText('待审核').className).toContain('bg-status-warning-subtle')
+    expect(screen.getByText('待审核').className).toContain('bg-(--zj-badge-warning-bg)')
+  })
+
+  it('信息徽标用石青', () => {
+    renderUi(<Badge tone="info">草稿</Badge>)
+    expect(screen.getByText('草稿').className).toContain('--zj-badge-info-fg')
+  })
+
+  it('标签：色点 + 文字，色点对读屏隐藏', () => {
+    renderUi(<Tag color="azurite">人文</Tag>)
+    const tag = screen.getByText('人文')
+    expect(tag).toHaveAttribute('data-tag', 'azurite')
+    expect(tag.firstElementChild).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('提示条：危险/警告是 alert，信息是 status，都带图标', () => {
+    renderUi(
+      <>
+        <Notice tone="danger">删除后无法恢复</Notice>
+        <Notice tone="info">终端会在下次同步时取到新内容</Notice>
+      </>,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('删除后无法恢复')
+    expect(screen.getByRole('status').querySelector('svg')).not.toBeNull()
   })
 
   it('状态永远是图标 + 文字', () => {

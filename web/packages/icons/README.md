@@ -4,9 +4,9 @@
 
 | 用法                   | 写法                                                                                  |
 | ---------------------- | ------------------------------------------------------------------------------------- |
-| 侧栏（展开）           | `<Logo variant="inline" className="h-7 w-auto" />`：印 + 一行「知径」                 |
-| 侧栏（图标栏）、小尺寸 | `<LogoMark className="size-7" />`，最小 16px                                          |
-| 登录页、对外页面       | `<Logo variant="lockup" className="h-10 w-auto" />`：印 + 知径 / Zhijing，最小宽 96px |
+| 侧栏（展开）           | `<Logo variant="inline" className="h-6 w-auto" />`：印 + 一行「知径」                 |
+| 侧栏（图标栏）、小尺寸 | `<LogoMark className="size-8" />`，最小 16px                                          |
+| 登录页、对外页面       | `<Logo variant="lockup" className="h-12 w-auto" />`：印 + 知径 / Zhijing，最小宽 96px |
 | 单色场景               | `tone="mono"`：墨色印面                                                               |
 
 组件颜色全部取 token 变量（`--zj-brand-seal`、`--zj-brand-on-seal`、`--zj-text-primary`、`--zj-text-muted`），浅深主题自动跟随。

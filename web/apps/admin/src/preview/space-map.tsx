@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { MapMarker } from './map-marker.tsx'
 
 /** 视图：屏幕坐标 = 底图像素 × k + (x, y) */
 interface View {
@@ -305,7 +306,7 @@ export function SpaceMap({
                   key={r.id}
                   points={r.points.map(([x, y]) => `${x},${y}`).join(' ')}
                   vectorEffect="non-scaling-stroke"
-                  className="fill-none stroke-text-primary opacity-50"
+                  className="fill-none stroke-(--zj-map-marker-route-stroke) opacity-70"
                   strokeWidth={1.5}
                   strokeLinejoin="round"
                   strokeLinecap="round"
@@ -325,10 +326,7 @@ export function SpaceMap({
               className="group absolute z-(--zj-z-raised) flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
               style={{ left: d.position.pixel.x * v.k + v.x, top: d.position.pixel.y * v.k + v.y }}
             >
-              <span
-                aria-hidden
-                className="size-3 rounded-tag border-2 border-text-primary bg-surface-card"
-              />
+              <MapMarker kind="device" />
               <span className="pointer-events-none absolute bottom-full mb-1 hidden rounded-tag border border-line-hairline bg-surface-card px-2 py-1 text-caption whitespace-nowrap text-text-primary shadow-sm group-hover:block">
                 设备 · {d.name}
               </span>
@@ -355,39 +353,12 @@ export function SpaceMap({
               )}
               style={{ left: p.pixel.x * v.k + v.x, top: p.pixel.y * v.k + v.y }}
             >
-              <svg aria-hidden viewBox="0 0 12 12" className="size-3 overflow-visible">
-                {selected ? (
-                  <circle
-                    cx={6}
-                    cy={6}
-                    r={5}
-                    strokeWidth={1.5}
-                    className="fill-accent-primary stroke-surface-card"
-                  />
-                ) : prominent.has(p.id) ? (
-                  <circle
-                    cx={6}
-                    cy={6}
-                    r={4}
-                    strokeWidth={1.5}
-                    fillOpacity={0.8}
-                    className="fill-text-primary stroke-surface-card group-hover:fill-accent-primary"
-                  />
-                ) : (
-                  <circle
-                    cx={6}
-                    cy={6}
-                    r={2}
-                    fillOpacity={0.45}
-                    className="fill-text-primary group-hover:fill-accent-primary"
-                  />
-                )}
-              </svg>
+              <MapMarker kind={selected ? 'selected' : prominent.has(p.id) ? 'poi' : 'poi-minor'} />
               <span
                 className={cx(
                   'pointer-events-none absolute bottom-full mb-1 rounded-tag border px-2 py-1 text-caption whitespace-nowrap shadow-sm',
                   selected
-                    ? 'block border-accent-primary bg-surface-card text-accent-primary'
+                    ? 'block border-(--zj-map-marker-selected-fill) bg-surface-card text-accent-secondary'
                     : 'hidden border-line-hairline bg-surface-card text-text-primary group-hover:block',
                 )}
               >

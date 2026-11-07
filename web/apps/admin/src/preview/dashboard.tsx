@@ -32,7 +32,7 @@ function Stat({
         <span className="text-headline text-text-primary tablet:text-display">{value}</span>
         {unit && <span className="text-body text-text-muted tablet:text-title">{unit}</span>}
       </p>
-      <p className="truncate text-small text-text-muted">{note}</p>
+      <p className="text-small text-text-muted tablet:truncate">{note}</p>
     </div>
   )
 }
@@ -78,7 +78,7 @@ function TextLink({ to, children }: { to: '/'; children: ReactNode }) {
       to={to}
       className={cx(
         focusRing,
-        'inline-flex items-center gap-1 rounded-tag text-small whitespace-nowrap text-text-secondary transition-colors hover:text-text-primary',
+        'inline-flex items-center gap-1 rounded-tag text-small whitespace-nowrap text-(--zj-link-fg) transition-colors hover:text-(--zj-link-hover-fg)',
       )}
     >
       {children}
@@ -127,7 +127,7 @@ function SpacePreview({
             cx={p.pixel.x}
             cy={p.pixel.y}
             r={r}
-            className="fill-text-primary stroke-surface-card"
+            className="fill-(--zj-map-marker-default-fill) stroke-(--zj-map-marker-default-ring)"
             strokeWidth={r / 2}
           />
         ))}
@@ -139,7 +139,7 @@ function SpacePreview({
               y={d.position.pixel.y - r * 1.5}
               width={r * 3}
               height={r * 3}
-              className="fill-surface-card stroke-text-primary"
+              className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
               strokeWidth={r * 0.8}
             />
           ) : null,
@@ -257,7 +257,7 @@ function TodoList({ todos }: { todos: readonly Todo[] }) {
           <span className={cx('flex size-4 shrink-0 self-start pt-1', t.tone)}>{t.icon}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="truncate text-body text-text-primary">{t.title}</p>
-            <p className="truncate text-small text-text-muted">{t.meta}</p>
+            <p className="text-small text-text-muted tablet:truncate">{t.meta}</p>
           </div>
           <Link to={t.to} className={buttonClass('secondary', 'sm')}>
             {t.action}

@@ -35,7 +35,7 @@ const COLOR_GROUPS: { title: string; keys: readonly string[] }[] = [
   { title: '朱砂', keys: ['accent.primary', 'accent.fill', 'accent.subtle'] },
   {
     title: '状态',
-    keys: ['status.success', 'status.warning', 'status.danger', 'status.dangerFill'],
+    keys: ['status.success', 'status.warning', 'status.danger', 'status.info', 'status.dangerFill'],
   },
 ]
 
@@ -55,9 +55,10 @@ const NOTES: Record<string, string> = {
   'accent.primary': '选中指示、关键数字',
   'accent.fill': '发布按钮',
   'accent.subtle': '选中底',
-  'status.success': '在线、成功',
-  'status.warning': '告警',
-  'status.danger': '故障、错误',
+  'status.success': '在线、成功（石绿）',
+  'status.warning': '告警、待发布（藤黄）',
+  'status.danger': '故障、错误（胭脂）',
+  'status.info': '信息提示（石青）',
   'status.dangerFill': '危险按钮',
 }
 
@@ -253,7 +254,7 @@ function MotionCurve() {
             viewBox={`-8 -8 ${W + 16} ${H + 16}`}
             role="img"
             aria-label="缓动曲线 cubic-bezier(0.22, 1, 0.36, 1)"
-            className="h-32 w-full max-w-(--zj-layout-tooltip) shrink-0 overflow-visible"
+            className="h-24 w-full max-w-(--zj-layout-tooltip) shrink-0 overflow-visible"
           >
             <path d={`M0 ${H} H${W} M0 ${H} V0`} className="stroke-line-strong" fill="none" />
             <path
@@ -336,7 +337,11 @@ export function Foundations() {
       >
         <Palette />
       </Section>
-      <Section id="type" title="字号" description="Geist 写西文与数字，思源黑体子集写中文。">
+      <Section
+        id="type"
+        title="字号"
+        description="Geist 写西文，思源黑体子集写中文；时间、计数、版本、设备码用 Geist Mono 等宽。"
+      >
         <Typography />
       </Section>
       <Section id="space" title="间距、圆角与阴影">

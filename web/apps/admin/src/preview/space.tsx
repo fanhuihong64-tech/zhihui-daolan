@@ -114,14 +114,16 @@ function PoiList({
                 aria-hidden
                 className={cx(
                   'size-2 shrink-0 rounded-round',
-                  selected ? 'bg-accent-primary' : 'bg-text-primary',
+                  selected
+                    ? 'bg-(--zj-map-marker-selected-fill)'
+                    : 'bg-(--zj-map-marker-default-fill)',
                 )}
               />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span
                   className={cx(
                     'truncate text-body',
-                    selected ? 'text-accent-primary' : 'text-text-primary',
+                    selected ? 'text-accent-secondary' : 'text-text-primary',
                   )}
                 >
                   {p.name.zh}

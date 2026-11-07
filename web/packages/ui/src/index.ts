@@ -8,9 +8,16 @@ export {
   Badge,
   type BadgeProps,
   type BadgeTone,
+  Notice,
+  type NoticeProps,
+  type NoticeTone,
   Status,
   type StatusKind,
   type StatusProps,
+  TAG_COLORS,
+  Tag,
+  type TagColor,
+  type TagProps,
 } from './badge.tsx'
 export {
   Button,
@@ -60,6 +67,7 @@ export {
   iconLg,
   menuItem,
   menuPanel,
+  textLink,
 } from './lib/styles.ts'
 export { type Breakpoint, useBreakpoint, useMediaQuery } from './lib/use-media.ts'
 export {

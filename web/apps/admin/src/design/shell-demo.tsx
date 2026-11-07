@@ -1,3 +1,4 @@
+import { Logo, LogoMark } from '@zhijing/icons'
 import { Button, cx, EmptyState, focusRing, Tooltip, useBreakpoint } from '@zhijing/ui'
 import {
   ChartLine,
@@ -107,11 +108,15 @@ export function ShellDemo() {
           >
             <p
               className={cx(
-                'flex h-(--zj-control-md) items-center text-body-large font-medium text-text-primary',
+                'flex h-(--zj-control-md) items-center',
                 bp === 'desktop' ? 'px-3' : 'justify-center',
               )}
             >
-              {bp === 'desktop' ? '知径' : '知'}
+              {bp === 'desktop' ? (
+                <Logo variant="inline" title="知径" className="h-6 w-auto" />
+              ) : (
+                <LogoMark title="知径" className="size-6" />
+              )}
             </p>
             <div className="mt-2 flex flex-col gap-1">
               {MODULES.map((m) => (

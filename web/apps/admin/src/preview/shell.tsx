@@ -172,9 +172,9 @@ function Sidebar({ current, rail }: { current: PreviewModule; rail: boolean }) {
         )}
       >
         {rail ? (
-          <LogoMark title="知径" className="size-7" />
+          <LogoMark title="知径" className="size-8" />
         ) : (
-          <Logo variant="inline" title="知径" className="h-7 w-auto" />
+          <Logo variant="inline" title="知径" className="h-6 w-auto" />
         )}
       </div>
       <div className={cx('flex flex-1 flex-col gap-1', rail ? 'items-center px-2' : 'px-3')}>
