@@ -4,6 +4,32 @@ import type pg from 'pg'
 export const APP_ROLE = 'zhijing_app'
 export const RELAY_ROLE = 'zhijing_relay'
 
+/**
+ * 角色是整个集群共享的对象（pg_authid），并行的测试文件各自建临时库时会同时对同一角色 CREATE / ALTER，
+ * PostgreSQL 会报 "tuple concurrently updated"（XX000）、重复创建（42710 / 23505）。
+ * 这些都是"别人刚改完同一行"的瞬时冲突：稍等重试即可，最终状态相同（语句本身幂等）。
+ * advisory lock 按数据库划分，各临时库之间互不排斥，所以这里用重试而不是加锁。
+ */
+const TRANSIENT_ROLE_ERRORS = new Set(['XX000', '42710', '23505', '40001', '40P01'])
+
+function isTransientRoleError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  if (typeof code !== 'string' || !TRANSIENT_ROLE_ERRORS.has(code)) return false
+  // XX000 是"内部错误"大类，只放过并发更新这一种
+  return code !== 'XX000' || /concurrently/i.test(String((error as Error).message))
+}
+
+async function withRoleRetry<T>(fn: () => Promise<T>, attempts = 8): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn()
+    } catch (error) {
+      if (attempt >= attempts || !isTransientRoleError(error)) throw error
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt + Math.random() * 30))
+    }
+  }
+}
+
 export interface RoleCredentials {
   /** 应用连接串，用户名必须是 zhijing_app */
   appUrl: string
@@ -36,21 +62,25 @@ export async function ensureRoles(admin: pg.ClientBase, credentials: RoleCredent
     const literal = admin.escapeLiteral(password)
     const ident = admin.escapeIdentifier(role)
     const attributes = `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION PASSWORD ${literal}`
-    const { rowCount } = await admin.query('select 1 from pg_roles where rolname = $1', [role])
-    await admin.query(
-      rowCount ? `ALTER ROLE ${ident} ${attributes}` : `CREATE ROLE ${ident} ${attributes}`,
-    )
+    await withRoleRetry(async () => {
+      const { rowCount } = await admin.query('select 1 from pg_roles where rolname = $1', [role])
+      await admin.query(
+        rowCount ? `ALTER ROLE ${ident} ${attributes}` : `CREATE ROLE ${ident} ${attributes}`,
+      )
+    })
   }
 }
 
 /** 角色存在即可（不设密码，不可登录）：回滚检查等只需要角色名存在的场景。 */
 export async function ensureRolesExist(admin: pg.ClientBase) {
   for (const role of [APP_ROLE, RELAY_ROLE]) {
-    const { rowCount } = await admin.query('select 1 from pg_roles where rolname = $1', [role])
-    if (!rowCount) {
-      await admin.query(
-        `CREATE ROLE ${admin.escapeIdentifier(role)} NOLOGIN NOSUPERUSER NOBYPASSRLS`,
-      )
-    }
+    await withRoleRetry(async () => {
+      const { rowCount } = await admin.query('select 1 from pg_roles where rolname = $1', [role])
+      if (!rowCount) {
+        await admin.query(
+          `CREATE ROLE ${admin.escapeIdentifier(role)} NOLOGIN NOSUPERUSER NOBYPASSRLS`,
+        )
+      }
+    })
   }
 }
