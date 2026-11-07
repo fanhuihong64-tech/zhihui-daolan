@@ -34,7 +34,7 @@ pnpm --filter @zhijing/api dev   # API：http://localhost:3000（/readyz 应返�
 pnpm lint          # Biome 检查（格式 + 规则）；pnpm format 自动修复
 pnpm typecheck     # TypeScript 7 strict 类型检查（会先构建上游包）
 pnpm test          # Vitest 单元与集成测试（数据库测试需要 TEST_DATABASE_ADMIN_URL，见 .env.example）
-pnpm gen           # 契约 → packages/sdk/openapi.json 与 json-schema/（生成物需提交）
+pnpm gen           # 契约 → packages/sdk/openapi.json 与 json-schema/；设计 token → CSS / Tailwind / TS / JSON / Kotlin（生成物需提交）
 pnpm build         # 构建全部包与应用
 
 pnpm db:migrate         # 迁移到最新（--to <tag>）
@@ -61,9 +61,14 @@ pnpm db:check-rollback  # 临时库上验证"升级 → 回退 → 再升级"（
   - `contract` 单一契约源（Zod 4 + oRPC）：实体、接口、错误目录、事件、权限点、设备协议
   - `sdk` 类型安全客户端 + 生成的 OpenAPI 3.1 / JSON Schema
   - `db` Drizzle schema、可回退迁移、RLS 多租户、Outbox、pg-boss 队列、种子数据
-  - tokens、ui、motion、icons、i18n、renderer 按计划陆续加入
+  - `tokens` 墨白设计 token 唯一源（三层：原始值 → 语义 → 组件）→ CSS 变量（浅/深/跟随系统/减弱动效）、Tailwind 4 @theme、TS、JSON、Kotlin
+  - `fonts` Geist / Geist Mono + 思源黑体常用汉字子集（woff2 与 @font-face，子集化脚本需 Python + fonttools）
+  - `motion` 动效预设（Motion 14 的 transition / variants，含减弱动效降级）
+  - ui、icons、i18n、renderer 按计划陆续加入
 - `infra/` 部署：`docker/postgres`（PG18 + PostGIS + pgvector 镜像）、`compose/dev.yml`（本地依赖）；私有化 compose 与安装/备份/升级/回滚脚本于 D9 加入
 - `tools/codegen` 契约 → OpenAPI / JSON Schema（Go / Kotlin 于 M1 接入）
+
+设计系统的决策与配色定稿见 [ADR-004](../docs/adr/ADR-004-墨白设计系统与token三层.md)；改色值的步骤见 [tokens README](packages/tokens/README.md)。
 
 ## 提交规范
 

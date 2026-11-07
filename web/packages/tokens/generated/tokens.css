@@ -1,0 +1,283 @@
+/* 由 web/packages/tokens/tokens.source.json 生成（在 web/ 下运行 pnpm gen），勿手改。 */
+/*
+ * 主题：<html data-theme="light|dark">；不写 data-theme 时跟随系统（prefers-color-scheme）。
+ * 局部主题：任意元素加 data-theme 即可，组件变量会在该元素上按新主题重新解析。
+ * 动效：系统开启"减弱动效"或 <html data-motion="reduce"> 时，位移与缩放归零、时长缩短，只剩淡入淡出；
+ *       data-motion="full" 可在应用内覆盖系统设置。
+ */
+
+:root {
+  /* 间距（8pt 栅格） */
+  --zj-space-0: 0px;
+  --zj-space-1: 4px;
+  --zj-space-2: 8px;
+  --zj-space-3: 12px;
+  --zj-space-4: 16px;
+  --zj-space-6: 24px;
+  --zj-space-8: 32px;
+  --zj-space-12: 48px;
+  --zj-space-16: 64px;
+  --zj-space-24: 96px;
+
+  /* 圆角：标签 · 控件 · 卡片 · 面板；嵌套圆角 = 外圆角 − 内边距 */
+  --zj-radius-tag: 6px;
+  --zj-radius-control: 8px;
+  --zj-radius-card: 12px;
+  --zj-radius-panel: 16px;
+  --zj-radius-round: 9999px;
+
+  /* 焦点环 */
+  --zj-focus-ring-width: 2px;
+  --zj-focus-ring-offset: 2px;
+
+  /* 字体（中文走 ZJ Noto Sans SC 子集，西文与数字走 Geist） */
+  --zj-font-sans:
+    Geist, "ZJ Noto Sans SC", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui,
+    sans-serif;
+  --zj-font-mono:
+    "Geist Mono", "ZJ Noto Sans SC", "HarmonyOS Sans SC", ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+  --zj-font-weight-regular: 400;
+  --zj-font-weight-medium: 500;
+
+  /* 字号阶梯（后台 + 终端大字） */
+  --zj-type-caption-size: 0.75rem;
+  --zj-type-caption-line-height: 1.125rem;
+  --zj-type-caption-letter-spacing: 0;
+  --zj-type-small-size: 0.8125rem;
+  --zj-type-small-line-height: 1.25rem;
+  --zj-type-small-letter-spacing: 0;
+  --zj-type-body-size: 0.875rem;
+  --zj-type-body-line-height: 1.375rem;
+  --zj-type-body-letter-spacing: 0;
+  --zj-type-body-large-size: 1rem;
+  --zj-type-body-large-line-height: 1.5rem;
+  --zj-type-body-large-letter-spacing: 0;
+  --zj-type-title-size: 1.25rem;
+  --zj-type-title-line-height: 1.75rem;
+  --zj-type-title-letter-spacing: 0;
+  --zj-type-headline-size: 1.5rem;
+  --zj-type-headline-line-height: 2rem;
+  --zj-type-headline-letter-spacing: 0;
+  --zj-type-display-size: 2rem;
+  --zj-type-display-line-height: 2.5rem;
+  --zj-type-display-letter-spacing: 0;
+  --zj-type-hero-size: 2.75rem;
+  --zj-type-hero-line-height: 3.25rem;
+  --zj-type-hero-letter-spacing: -0.01em;
+  --zj-type-terminal-body-size: 1.5rem;
+  --zj-type-terminal-body-line-height: 2rem;
+  --zj-type-terminal-body-letter-spacing: 0;
+  --zj-type-terminal-title-size: 2rem;
+  --zj-type-terminal-title-line-height: 2.5rem;
+  --zj-type-terminal-title-letter-spacing: 0;
+  --zj-type-terminal-headline-size: 3rem;
+  --zj-type-terminal-headline-line-height: 3.5rem;
+  --zj-type-terminal-headline-letter-spacing: 0;
+  --zj-type-terminal-display-size: 4.5rem;
+  --zj-type-terminal-display-line-height: 5rem;
+  --zj-type-terminal-display-letter-spacing: -0.01em;
+  --zj-type-terminal-code-size: 7.5rem;
+  --zj-type-terminal-code-line-height: 7.5rem;
+  --zj-type-terminal-code-letter-spacing: -0.02em;
+
+  /* 断点（媒体查询里不能用变量，这里只作参考；Tailwind 映射里是字面值） */
+  --zj-breakpoint-tablet: 768px;
+  --zj-breakpoint-desktop: 1280px;
+
+  /* 触控目标与控件高度 */
+  --zj-touch-admin: 44px;
+  --zj-touch-terminal: 64px;
+  --zj-control-sm: 32px;
+  --zj-control-md: 36px;
+  --zj-control-lg: 44px;
+
+  /* 层级 */
+  --zj-z-base: 0;
+  --zj-z-raised: 10;
+  --zj-z-sticky: 100;
+  --zj-z-nav: 200;
+  --zj-z-dropdown: 1000;
+  --zj-z-overlay: 1100;
+  --zj-z-modal: 1200;
+  --zj-z-popover: 1300;
+  --zj-z-toast: 1400;
+  --zj-z-tooltip: 1500;
+
+  /* 动效：全局一条曲线；时长上限 350ms */
+  --zj-duration-press: 120ms;
+  --zj-duration-hover: 160ms;
+  --zj-duration-menu: 200ms;
+  --zj-duration-exit: 200ms;
+  --zj-duration-enter: 320ms;
+  --zj-duration-layout: 320ms;
+  --zj-duration-max: 350ms;
+  --zj-duration-reduced: 160ms;
+  --zj-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --zj-distance-enter-sm: 6px;
+  --zj-distance-enter: 8px;
+  --zj-distance-enter-lg: 12px;
+  --zj-scale-press: 0.98;
+  --zj-scale-press-lg: 0.97;
+  --zj-stagger-interval: 40ms;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --zj-surface-sidebar: #f4f4f2;
+  --zj-surface-page: #fafaf9;
+  --zj-surface-card: #ffffff;
+  --zj-surface-raised: #f0f0ee;
+  --zj-surface-inverse: #171715;
+  --zj-surface-overlay: rgb(23 23 21 / 0.32);
+  --zj-text-primary: #171715;
+  --zj-text-secondary: #52524f;
+  --zj-text-muted: #6d6d68;
+  --zj-text-inverse: #fafaf9;
+  --zj-line-hairline: rgb(23 23 21 / 0.08);
+  --zj-line-strong: rgb(23 23 21 / 0.16);
+  --zj-accent-primary: #b4412a;
+  --zj-accent-fill: #b4412a;
+  --zj-accent-on-fill: #ffffff;
+  --zj-accent-subtle: rgb(180 65 42 / 0.08);
+  --zj-status-success: #157d47;
+  --zj-status-success-subtle: rgb(21 125 71 / 0.08);
+  --zj-status-warning: #9d5e00;
+  --zj-status-warning-subtle: rgb(157 94 0 / 0.08);
+  --zj-status-danger: #c62f48;
+  --zj-status-danger-subtle: rgb(198 47 72 / 0.08);
+  --zj-status-danger-fill: #c62f48;
+  --zj-status-on-danger-fill: #ffffff;
+  --zj-focus-ring: #171715;
+  --zj-shadow-sm: 0 1px 2px rgb(23 23 21 / 0.05);
+  --zj-shadow-lg: 0 8px 24px rgb(23 23 21 / 0.06);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --zj-surface-sidebar: #0f0f0e;
+  --zj-surface-page: #151514;
+  --zj-surface-card: #1b1b1a;
+  --zj-surface-raised: #242422;
+  --zj-surface-inverse: #ededec;
+  --zj-surface-overlay: rgb(0 0 0 / 0.56);
+  --zj-text-primary: #ededec;
+  --zj-text-secondary: #a1a1a0;
+  --zj-text-muted: #8b8b85;
+  --zj-text-inverse: #171715;
+  --zj-line-hairline: rgb(237 237 236 / 0.08);
+  --zj-line-strong: rgb(237 237 236 / 0.16);
+  --zj-accent-primary: #db6848;
+  --zj-accent-fill: #c0462c;
+  --zj-accent-on-fill: #ffffff;
+  --zj-accent-subtle: rgb(219 104 72 / 0.08);
+  --zj-status-success: #4cc38a;
+  --zj-status-success-subtle: rgb(76 195 138 / 0.08);
+  --zj-status-warning: #e0a23b;
+  --zj-status-warning-subtle: rgb(224 162 59 / 0.08);
+  --zj-status-danger: #e85a6d;
+  --zj-status-danger-subtle: rgb(232 90 109 / 0.08);
+  --zj-status-danger-fill: #c62f48;
+  --zj-status-on-danger-fill: #ffffff;
+  --zj-focus-ring: #ededec;
+  --zj-shadow-sm: none;
+  --zj-shadow-lg: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --zj-surface-sidebar: #0f0f0e;
+    --zj-surface-page: #151514;
+    --zj-surface-card: #1b1b1a;
+    --zj-surface-raised: #242422;
+    --zj-surface-inverse: #ededec;
+    --zj-surface-overlay: rgb(0 0 0 / 0.56);
+    --zj-text-primary: #ededec;
+    --zj-text-secondary: #a1a1a0;
+    --zj-text-muted: #8b8b85;
+    --zj-text-inverse: #171715;
+    --zj-line-hairline: rgb(237 237 236 / 0.08);
+    --zj-line-strong: rgb(237 237 236 / 0.16);
+    --zj-accent-primary: #db6848;
+    --zj-accent-fill: #c0462c;
+    --zj-accent-on-fill: #ffffff;
+    --zj-accent-subtle: rgb(219 104 72 / 0.08);
+    --zj-status-success: #4cc38a;
+    --zj-status-success-subtle: rgb(76 195 138 / 0.08);
+    --zj-status-warning: #e0a23b;
+    --zj-status-warning-subtle: rgb(224 162 59 / 0.08);
+    --zj-status-danger: #e85a6d;
+    --zj-status-danger-subtle: rgb(232 90 109 / 0.08);
+    --zj-status-danger-fill: #c62f48;
+    --zj-status-on-danger-fill: #ffffff;
+    --zj-focus-ring: #ededec;
+    --zj-shadow-sm: none;
+    --zj-shadow-lg: none;
+  }
+}
+
+/* 组件层：只引用语义变量 */
+:root,
+[data-theme] {
+  --zj-button-primary-bg: var(--zj-surface-inverse);
+  --zj-button-primary-fg: var(--zj-text-inverse);
+  --zj-button-primary-radius: var(--zj-radius-control);
+  --zj-button-publish-bg: var(--zj-accent-fill);
+  --zj-button-publish-fg: var(--zj-accent-on-fill);
+  --zj-button-publish-radius: var(--zj-radius-control);
+  --zj-button-secondary-bg: var(--zj-surface-raised);
+  --zj-button-secondary-fg: var(--zj-text-primary);
+  --zj-button-secondary-border: var(--zj-line-hairline);
+  --zj-button-secondary-radius: var(--zj-radius-control);
+  --zj-button-danger-bg: var(--zj-status-danger-fill);
+  --zj-button-danger-fg: var(--zj-status-on-danger-fill);
+  --zj-button-danger-radius: var(--zj-radius-control);
+  --zj-input-bg: var(--zj-surface-raised);
+  --zj-input-fg: var(--zj-text-primary);
+  --zj-input-placeholder: var(--zj-text-muted);
+  --zj-input-border: var(--zj-line-hairline);
+  --zj-input-radius: var(--zj-radius-control);
+  --zj-card-bg: var(--zj-surface-card);
+  --zj-card-border: var(--zj-line-hairline);
+  --zj-card-shadow: var(--zj-shadow-sm);
+  --zj-card-radius: var(--zj-radius-card);
+  --zj-nav-bg: var(--zj-surface-sidebar);
+  --zj-nav-item-fg: var(--zj-text-secondary);
+  --zj-nav-item-selected-bg: var(--zj-surface-raised);
+  --zj-nav-item-selected-fg: var(--zj-text-primary);
+  --zj-nav-item-selected-indicator: var(--zj-accent-primary);
+  --zj-popover-bg: var(--zj-surface-card);
+  --zj-popover-border: var(--zj-line-hairline);
+  --zj-popover-shadow: var(--zj-shadow-lg);
+  --zj-popover-radius: var(--zj-radius-panel);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --zj-duration-menu: 160ms;
+    --zj-duration-exit: 160ms;
+    --zj-duration-enter: 160ms;
+    --zj-duration-layout: 160ms;
+    --zj-distance-enter-sm: 0px;
+    --zj-distance-enter: 0px;
+    --zj-distance-enter-lg: 0px;
+    --zj-scale-press: 1;
+    --zj-scale-press-lg: 1;
+    --zj-stagger-interval: 0ms;
+  }
+}
+
+[data-motion="reduce"] {
+  --zj-duration-menu: 160ms;
+  --zj-duration-exit: 160ms;
+  --zj-duration-enter: 160ms;
+  --zj-duration-layout: 160ms;
+  --zj-distance-enter-sm: 0px;
+  --zj-distance-enter: 0px;
+  --zj-distance-enter-lg: 0px;
+  --zj-scale-press: 1;
+  --zj-scale-press-lg: 1;
+  --zj-stagger-interval: 0ms;
+}

@@ -1,0 +1,31 @@
+{
+  "name": "@zhijing/fonts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "知径字体：Geist / Geist Mono（OFL）+ 思源黑体常用汉字子集（OFL），woff2 与 @font-face",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    "./fonts.css": "./fonts.css",
+    "./files/*": "./files/*"
+  },
+  "files": [
+    "fonts.css",
+    "files",
+    "licenses"
+  ],
+  "scripts": {
+    "subset": "python3 scripts/subset.py",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "@zhijing/tokens": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

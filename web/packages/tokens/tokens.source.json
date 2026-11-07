@@ -1,0 +1,396 @@
+{
+  "$description": "墨白 MONO 设计 token 唯一源文件。三层：primitive（原始值）→ semantic（语义，浅/深两套）→ component（组件，只引用语义层）。改完在 web/ 下运行 pnpm gen 并提交生成物。引用写法 {层.路径}，透明度写 {层.路径 / 0.08}。",
+  "primitive": {
+    "color": {
+      "gray": {
+        "0": "#FFFFFF",
+        "25": "#FAFAF9",
+        "50": "#F4F4F2",
+        "75": "#F0F0EE",
+        "100": "#EDEDEC",
+        "400": "#A1A1A0",
+        "500": "#8B8B85",
+        "600": "#6D6D68",
+        "700": "#52524F",
+        "800": "#242422",
+        "850": "#1B1B1A",
+        "900": "#171715",
+        "925": "#151514",
+        "950": "#0F0F0E",
+        "1000": "#000000"
+      },
+      "cinnabar": {
+        "400": "#DB6848",
+        "500": "#C0462C",
+        "600": "#B4412A"
+      },
+      "green": {
+        "400": "#4CC38A",
+        "700": "#157D47"
+      },
+      "amber": {
+        "400": "#E0A23B",
+        "700": "#9D5E00"
+      },
+      "crimson": {
+        "400": "#E85A6D",
+        "700": "#C62F48"
+      }
+    },
+    "space": {
+      "0": 0,
+      "1": 4,
+      "2": 8,
+      "3": 12,
+      "4": 16,
+      "6": 24,
+      "8": 32,
+      "12": 48,
+      "16": 64,
+      "24": 96
+    },
+    "radius": {
+      "sm": 6,
+      "md": 8,
+      "lg": 12,
+      "xl": 16,
+      "full": 9999
+    },
+    "fontFamily": {
+      "sans": [
+        "Geist",
+        "ZJ Noto Sans SC",
+        "HarmonyOS Sans SC",
+        "PingFang SC",
+        "Microsoft YaHei",
+        "system-ui",
+        "sans-serif"
+      ],
+      "mono": [
+        "Geist Mono",
+        "ZJ Noto Sans SC",
+        "HarmonyOS Sans SC",
+        "ui-monospace",
+        "SFMono-Regular",
+        "Menlo",
+        "monospace"
+      ]
+    },
+    "fontSize": {
+      "12": 12,
+      "13": 13,
+      "14": 14,
+      "16": 16,
+      "20": 20,
+      "24": 24,
+      "32": 32,
+      "44": 44,
+      "48": 48,
+      "72": 72,
+      "120": 120
+    },
+    "lineHeight": {
+      "18": 18,
+      "20": 20,
+      "22": 22,
+      "24": 24,
+      "28": 28,
+      "32": 32,
+      "40": 40,
+      "52": 52,
+      "56": 56,
+      "80": 80,
+      "120": 120
+    },
+    "letterSpacing": {
+      "normal": 0,
+      "tight": -0.01,
+      "tighter": -0.02
+    },
+    "fontWeight": {
+      "regular": 400,
+      "medium": 500
+    },
+    "breakpoint": {
+      "tablet": 768,
+      "desktop": 1280
+    },
+    "touchTarget": {
+      "admin": 44,
+      "terminal": 64
+    },
+    "controlHeight": {
+      "sm": 32,
+      "md": 36,
+      "lg": 44
+    },
+    "zIndex": {
+      "base": 0,
+      "raised": 10,
+      "sticky": 100,
+      "nav": 200,
+      "dropdown": 1000,
+      "overlay": 1100,
+      "modal": 1200,
+      "popover": 1300,
+      "toast": 1400,
+      "tooltip": 1500
+    },
+    "duration": {
+      "press": 120,
+      "hover": 160,
+      "menu": 200,
+      "exit": 200,
+      "enter": 320,
+      "layout": 320,
+      "max": 350,
+      "reduced": 160
+    },
+    "easing": {
+      "standard": [0.22, 1, 0.36, 1]
+    },
+    "distance": {
+      "enterSm": 6,
+      "enter": 8,
+      "enterLg": 12
+    },
+    "scale": {
+      "press": 0.98,
+      "pressLg": 0.97
+    },
+    "spring": {
+      "stiffness": 380,
+      "damping": 34,
+      "mass": 1
+    },
+    "stagger": {
+      "interval": 40,
+      "maxItems": 6
+    }
+  },
+  "semantic": {
+    "color": {
+      "light": {
+        "surface": {
+          "sidebar": "{primitive.color.gray.50}",
+          "page": "{primitive.color.gray.25}",
+          "card": "{primitive.color.gray.0}",
+          "raised": "{primitive.color.gray.75}",
+          "inverse": "{primitive.color.gray.900}",
+          "overlay": "{primitive.color.gray.900 / 0.32}"
+        },
+        "text": {
+          "primary": "{primitive.color.gray.900}",
+          "secondary": "{primitive.color.gray.700}",
+          "muted": "{primitive.color.gray.600}",
+          "inverse": "{primitive.color.gray.25}"
+        },
+        "line": {
+          "hairline": "{primitive.color.gray.900 / 0.08}",
+          "strong": "{primitive.color.gray.900 / 0.16}"
+        },
+        "accent": {
+          "primary": "{primitive.color.cinnabar.600}",
+          "fill": "{primitive.color.cinnabar.600}",
+          "onFill": "{primitive.color.gray.0}",
+          "subtle": "{primitive.color.cinnabar.600 / 0.08}"
+        },
+        "status": {
+          "success": "{primitive.color.green.700}",
+          "successSubtle": "{primitive.color.green.700 / 0.08}",
+          "warning": "{primitive.color.amber.700}",
+          "warningSubtle": "{primitive.color.amber.700 / 0.08}",
+          "danger": "{primitive.color.crimson.700}",
+          "dangerSubtle": "{primitive.color.crimson.700 / 0.08}",
+          "dangerFill": "{primitive.color.crimson.700}",
+          "onDangerFill": "{primitive.color.gray.0}"
+        },
+        "focus": {
+          "ring": "{primitive.color.gray.900}"
+        }
+      },
+      "dark": {
+        "surface": {
+          "sidebar": "{primitive.color.gray.950}",
+          "page": "{primitive.color.gray.925}",
+          "card": "{primitive.color.gray.850}",
+          "raised": "{primitive.color.gray.800}",
+          "inverse": "{primitive.color.gray.100}",
+          "overlay": "{primitive.color.gray.1000 / 0.56}"
+        },
+        "text": {
+          "primary": "{primitive.color.gray.100}",
+          "secondary": "{primitive.color.gray.400}",
+          "muted": "{primitive.color.gray.500}",
+          "inverse": "{primitive.color.gray.900}"
+        },
+        "line": {
+          "hairline": "{primitive.color.gray.100 / 0.08}",
+          "strong": "{primitive.color.gray.100 / 0.16}"
+        },
+        "accent": {
+          "primary": "{primitive.color.cinnabar.400}",
+          "fill": "{primitive.color.cinnabar.500}",
+          "onFill": "{primitive.color.gray.0}",
+          "subtle": "{primitive.color.cinnabar.400 / 0.08}"
+        },
+        "status": {
+          "success": "{primitive.color.green.400}",
+          "successSubtle": "{primitive.color.green.400 / 0.08}",
+          "warning": "{primitive.color.amber.400}",
+          "warningSubtle": "{primitive.color.amber.400 / 0.08}",
+          "danger": "{primitive.color.crimson.400}",
+          "dangerSubtle": "{primitive.color.crimson.400 / 0.08}",
+          "dangerFill": "{primitive.color.crimson.700}",
+          "onDangerFill": "{primitive.color.gray.0}"
+        },
+        "focus": {
+          "ring": "{primitive.color.gray.100}"
+        }
+      }
+    },
+    "shadow": {
+      "light": {
+        "sm": [
+          { "x": 0, "y": 1, "blur": 2, "spread": 0, "color": "{primitive.color.gray.900 / 0.05}" }
+        ],
+        "lg": [
+          { "x": 0, "y": 8, "blur": 24, "spread": 0, "color": "{primitive.color.gray.900 / 0.06}" }
+        ]
+      },
+      "dark": {
+        "sm": [],
+        "lg": []
+      }
+    },
+    "radius": {
+      "tag": "{primitive.radius.sm}",
+      "control": "{primitive.radius.md}",
+      "card": "{primitive.radius.lg}",
+      "panel": "{primitive.radius.xl}",
+      "round": "{primitive.radius.full}"
+    },
+    "focus": {
+      "ringWidth": 2,
+      "ringOffset": 2
+    },
+    "typography": {
+      "caption": {
+        "fontSize": "{primitive.fontSize.12}",
+        "lineHeight": "{primitive.lineHeight.18}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "small": {
+        "fontSize": "{primitive.fontSize.13}",
+        "lineHeight": "{primitive.lineHeight.20}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "body": {
+        "fontSize": "{primitive.fontSize.14}",
+        "lineHeight": "{primitive.lineHeight.22}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "bodyLarge": {
+        "fontSize": "{primitive.fontSize.16}",
+        "lineHeight": "{primitive.lineHeight.24}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "title": {
+        "fontSize": "{primitive.fontSize.20}",
+        "lineHeight": "{primitive.lineHeight.28}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "headline": {
+        "fontSize": "{primitive.fontSize.24}",
+        "lineHeight": "{primitive.lineHeight.32}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "display": {
+        "fontSize": "{primitive.fontSize.32}",
+        "lineHeight": "{primitive.lineHeight.40}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "hero": {
+        "fontSize": "{primitive.fontSize.44}",
+        "lineHeight": "{primitive.lineHeight.52}",
+        "letterSpacing": "{primitive.letterSpacing.tight}"
+      },
+      "terminalBody": {
+        "fontSize": "{primitive.fontSize.24}",
+        "lineHeight": "{primitive.lineHeight.32}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "terminalTitle": {
+        "fontSize": "{primitive.fontSize.32}",
+        "lineHeight": "{primitive.lineHeight.40}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "terminalHeadline": {
+        "fontSize": "{primitive.fontSize.48}",
+        "lineHeight": "{primitive.lineHeight.56}",
+        "letterSpacing": "{primitive.letterSpacing.normal}"
+      },
+      "terminalDisplay": {
+        "fontSize": "{primitive.fontSize.72}",
+        "lineHeight": "{primitive.lineHeight.80}",
+        "letterSpacing": "{primitive.letterSpacing.tight}"
+      },
+      "terminalCode": {
+        "fontSize": "{primitive.fontSize.120}",
+        "lineHeight": "{primitive.lineHeight.120}",
+        "letterSpacing": "{primitive.letterSpacing.tighter}"
+      }
+    }
+  },
+  "component": {
+    "button": {
+      "primary": {
+        "bg": "{semantic.color.surface.inverse}",
+        "fg": "{semantic.color.text.inverse}",
+        "radius": "{semantic.radius.control}"
+      },
+      "publish": {
+        "bg": "{semantic.color.accent.fill}",
+        "fg": "{semantic.color.accent.onFill}",
+        "radius": "{semantic.radius.control}"
+      },
+      "secondary": {
+        "bg": "{semantic.color.surface.raised}",
+        "fg": "{semantic.color.text.primary}",
+        "border": "{semantic.color.line.hairline}",
+        "radius": "{semantic.radius.control}"
+      },
+      "danger": {
+        "bg": "{semantic.color.status.dangerFill}",
+        "fg": "{semantic.color.status.onDangerFill}",
+        "radius": "{semantic.radius.control}"
+      }
+    },
+    "input": {
+      "bg": "{semantic.color.surface.raised}",
+      "fg": "{semantic.color.text.primary}",
+      "placeholder": "{semantic.color.text.muted}",
+      "border": "{semantic.color.line.hairline}",
+      "radius": "{semantic.radius.control}"
+    },
+    "card": {
+      "bg": "{semantic.color.surface.card}",
+      "border": "{semantic.color.line.hairline}",
+      "shadow": "{semantic.shadow.sm}",
+      "radius": "{semantic.radius.card}"
+    },
+    "nav": {
+      "bg": "{semantic.color.surface.sidebar}",
+      "itemFg": "{semantic.color.text.secondary}",
+      "itemSelectedBg": "{semantic.color.surface.raised}",
+      "itemSelectedFg": "{semantic.color.text.primary}",
+      "itemSelectedIndicator": "{semantic.color.accent.primary}"
+    },
+    "popover": {
+      "bg": "{semantic.color.surface.card}",
+      "border": "{semantic.color.line.hairline}",
+      "shadow": "{semantic.shadow.lg}",
+      "radius": "{semantic.radius.panel}"
+    }
+  }
+}

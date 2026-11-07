@@ -81,13 +81,13 @@ jobs:
       - name: 单元与集成测试（含 RLS 隔离、Outbox、仓储、幂等）
         run: pnpm test
 
-      - name: 契约漂移检查（pnpm gen 后不得有差异）
+      - name: 生成物漂移检查（契约与设计 token：pnpm gen 后 web/ 与 android/ 都不得有差异）
         run: |
           pnpm gen
-          if [ -n "$(git status --porcelain -- .)" ]; then
-            echo "::error::契约生成物与提交不一致：请在 web/ 下运行 pnpm gen 并提交生成物"
-            git status --porcelain -- .
-            git --no-pager diff --stat -- .
+          if [ -n "$(git status --porcelain -- . ../android)" ]; then
+            echo "::error::生成物与提交不一致：请在 web/ 下运行 pnpm gen 并提交生成物（含 android/core/.../generated/）"
+            git status --porcelain -- . ../android
+            git --no-pager diff --stat -- . ../android
             exit 1
           fi
 
