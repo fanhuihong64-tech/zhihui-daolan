@@ -8,6 +8,7 @@ catalog:
   "@biomejs/biome": ^2.6.6
   "@orpc/client": ^1.16.2
   "@orpc/contract": ^1.16.2
+  "@orpc/json-schema": ^1.16.2
   "@orpc/openapi": ^1.16.2
   "@orpc/openapi-client": ^1.16.2
   "@orpc/server": ^1.16.2
@@ -32,3 +33,7 @@ minimumReleaseAgeExclude:
   - "@biomejs/cli-linux-x64@2.6.6"
   - "@biomejs/cli-win32-arm64@2.6.6"
   - "@biomejs/cli-win32-x64@2.6.6"
+
+# 只允许下列依赖执行安装脚本（供应链安全）
+allowBuilds:
+  esbuild: true
