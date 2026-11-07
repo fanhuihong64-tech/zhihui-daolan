@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { Logo, LogoMark } from '@zhijing/icons'
 import {
   Avatar,
   Button,
@@ -150,18 +151,6 @@ function SideItem({ def, current, rail }: { def: NavDef; current: boolean; rail:
   )
 }
 
-/** 品牌标：一枚方印，取"印章"意象，与朱砂同源但只用墨色 */
-function Mark() {
-  return (
-    <span
-      aria-hidden
-      className="inline-flex size-6 items-center justify-center rounded-tag bg-surface-inverse text-caption font-medium text-text-inverse"
-    >
-      径
-    </span>
-  )
-}
-
 function Sidebar({ current, rail }: { current: PreviewModule; rail: boolean }) {
   const session = useSession()
   const showSettings =
@@ -182,8 +171,11 @@ function Sidebar({ current, rail }: { current: PreviewModule; rail: boolean }) {
           rail ? 'justify-center' : 'px-6',
         )}
       >
-        <Mark />
-        {!rail && <span className="text-body-large font-medium text-text-primary">知径</span>}
+        {rail ? (
+          <LogoMark title="知径" className="size-7" />
+        ) : (
+          <Logo variant="inline" title="知径" className="h-7 w-auto" />
+        )}
       </div>
       <div className={cx('flex flex-1 flex-col gap-1', rail ? 'items-center px-2' : 'px-3')}>
         {NAV.map((d) => (
@@ -428,7 +420,7 @@ export function PreviewShell({
       {!mobile && <Sidebar current={current} rail={bp === 'tablet'} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-(--zj-layout-topbar) shrink-0 items-center gap-2 border-b border-line-hairline px-4 tablet:gap-3 tablet:px-6">
-          {mobile && <Mark />}
+          {mobile && <LogoMark title="知径" className="size-6 shrink-0" />}
           <ProjectSwitcher compact={mobile} />
           {!mobile && (
             <button

@@ -1,0 +1,39 @@
+{
+  "name": "@zhijing/icons",
+  "version": "0.1.0",
+  "private": true,
+  "description": "知径品牌标「径印」（图形标、横版/单行组合，React 组件 + 静态 SVG）与图标资产生成（favicon、PWA、安卓自适应图标、启动页）",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./brand/*": "./brand/*"
+  },
+  "files": [
+    "dist",
+    "brand"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "gen": "node scripts/gen.ts"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "@zhijing/tokens": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

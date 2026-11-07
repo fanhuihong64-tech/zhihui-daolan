@@ -19,6 +19,7 @@
     "@tanstack/react-router": "catalog:",
     "@zhijing/contract": "workspace:*",
     "@zhijing/fonts": "workspace:*",
+    "@zhijing/icons": "workspace:*",
     "@zhijing/motion": "workspace:*",
     "@zhijing/sdk": "workspace:*",
     "@zhijing/tokens": "workspace:*",
