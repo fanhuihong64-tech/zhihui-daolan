@@ -37,6 +37,11 @@ if (DESIGN_ENABLED) {
     }) as unknown as typeof homeRoute,
     createRoute({
       getParentRoute: () => rootRoute,
+      path: '/_preview/space',
+      component: lazyRouteComponent(() => import('./preview/space.tsx'), 'PreviewSpace'),
+    }) as unknown as typeof homeRoute,
+    createRoute({
+      getParentRoute: () => rootRoute,
       path: '/_preview/devices',
       component: lazyRouteComponent(() => import('./preview/devices.tsx'), 'PreviewDevices'),
     }) as unknown as typeof homeRoute,

@@ -1,0 +1,26 @@
+import { QueryClient } from '@tanstack/react-query'
+import { createZhijingClient } from '@zhijing/sdk'
+
+/**
+ * API 根地址：默认同源（开发与预览构建由 Vite 把 /v1 代理到 API，见 vite.config.ts）；
+ * 部署到独立域名时用 VITE_API_URL 指定。
+ */
+const baseUrl = import.meta.env.VITE_API_URL || window.location.origin
+
+export const api = createZhijingClient({ baseUrl })
+
+/** 资源文件（底图、图标）的地址；资源不可变，浏览器按长期缓存处理 */
+export function assetUrl(assetId: string): string {
+  return new URL(`/v1/assets/${assetId}`, baseUrl).toString()
+}
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // 后台数据以"打开页面时拉最新"为主；实时推送（D8）接入后改为按事件精确失效
+      staleTime: 30_000,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+})

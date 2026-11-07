@@ -2,7 +2,7 @@
   "name": "@zhijing/admin",
   "version": "0.1.0",
   "private": true,
-  "description": "知径后台网站（Vite 8 + React 19 + TanStack Router）。M0 D5–D6：最小壳 + /_design 组件预览页",
+  "description": "知径后台网站（Vite 8 + React 19 + TanStack Router / Query）。/_design 组件预览页、/_preview 后台样张（读真实 API）",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,9 +15,12 @@
     "test:e2e:update": "playwright test --update-snapshots=all"
   },
   "dependencies": {
+    "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
+    "@zhijing/contract": "workspace:*",
     "@zhijing/fonts": "workspace:*",
     "@zhijing/motion": "workspace:*",
+    "@zhijing/sdk": "workspace:*",
     "@zhijing/tokens": "workspace:*",
     "@zhijing/ui": "workspace:*",
     "lucide-react": "catalog:",

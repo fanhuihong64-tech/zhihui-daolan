@@ -1,4 +1,5 @@
-import { Link } from '@tanstack/react-router'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
 import {
   Avatar,
   type Command,
@@ -31,8 +32,11 @@ import {
   Sun,
 } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
+import { queryClient } from '../api/client.ts'
+import { useDevices } from '../api/queries.ts'
 import { updateSettings } from '../settings.ts'
-import { devices, projects } from './data.ts'
+import { useCurrentProject } from './current-project.ts'
+import { setCurrentProjectId } from './project-store.ts'
 
 export type PreviewModule =
   | 'home'
@@ -49,23 +53,22 @@ interface NavDef {
   label: string
   short?: string
   icon: typeof LayoutDashboard
-  to?: '/_preview' | '/_preview/devices'
-  count?: number
+  to?: '/_preview' | '/_preview/devices' | '/_preview/space'
 }
 
 const NAV: readonly NavDef[] = [
   { id: 'home', label: '工作台', icon: LayoutDashboard, to: '/_preview' },
   { id: 'project', label: '项目', icon: FolderKanban },
-  { id: 'space', label: '空间与点位', short: '空间', icon: MapPinned },
+  { id: 'space', label: '空间与点位', short: '空间', icon: MapPinned, to: '/_preview/space' },
   { id: 'content', label: '内容', icon: FileText },
   { id: 'device', label: '设备', icon: Cpu, to: '/_preview/devices' },
-  { id: 'release', label: '发布', icon: Send, count: 3 },
+  { id: 'release', label: '发布', icon: Send },
   { id: 'insight', label: '数据', icon: ChartLine },
 ]
 const SETTINGS: NavDef = { id: 'settings', label: '设置', icon: Settings }
 
 /** 手机底部：5 个常用入口 + 更多 */
-const MOBILE: readonly PreviewModule[] = ['home', 'project', 'device', 'content', 'release']
+const MOBILE: readonly PreviewModule[] = ['home', 'space', 'device', 'content', 'release']
 
 function NavLink({
   def,
@@ -120,9 +123,6 @@ function SideItem({ def, current, rail }: { def: NavDef; current: boolean; rail:
       )}
       <Icon {...(rail ? iconLg : icon)} aria-hidden className="shrink-0" />
       {!rail && <span className="min-w-0 flex-1 truncate text-left">{def.label}</span>}
-      {!rail && def.count !== undefined && (
-        <span className="text-caption tabular-nums text-text-muted">{def.count}</span>
-      )}
     </NavLink>
   )
   return rail ? (
@@ -179,9 +179,7 @@ function Sidebar({ current, rail }: { current: PreviewModule; rail: boolean }) {
         {!rail && (
           <div className="flex flex-col gap-1 px-3 pb-1">
             <p className="truncate text-small text-text-secondary">演示租户</p>
-            <p className="text-caption text-text-muted">
-              设备授权 <span className="tabular-nums">134 / 200</span>
-            </p>
+            <p className="text-caption text-text-muted">开发身份 · 登录在 D7 接入</p>
           </div>
         )}
       </div>
@@ -230,14 +228,14 @@ function BottomNav({ current }: { current: PreviewModule }) {
 }
 
 function ProjectSwitcher({ compact }: { compact: boolean }) {
-  const [value, setValue] = useState('全部项目')
+  const { project, projects, isPending } = useCurrentProject()
+  const label = project?.name ?? (isPending ? '加载项目…' : '还没有项目')
   return (
     <Menu
       aria-label="切换项目"
       items={[
-        { type: 'label', label: '项目' },
-        { label: '全部项目', onSelect: () => setValue('全部项目') },
-        ...projects.map((p) => ({ label: p.name, onSelect: () => setValue(p.name) })),
+        { type: 'label', label: projects.length ? `项目 ${projects.length}` : '项目' },
+        ...projects.map((p) => ({ label: p.name, onSelect: () => setCurrentProjectId(p.id) })),
       ]}
       trigger={
         <button
@@ -247,8 +245,10 @@ function ProjectSwitcher({ compact }: { compact: boolean }) {
             'inline-flex h-(--zj-control-sm) min-w-0 items-center gap-2 rounded-control px-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-hover',
           )}
         >
-          <span className="truncate">{value}</span>
-          {!compact && <span className="text-small tabular-nums text-text-muted">134</span>}
+          <span className="truncate">{label}</span>
+          {!compact && project && (
+            <span className="font-mono text-small text-text-muted">{project.code}</span>
+          )}
           <ChevronsUpDown {...icon} aria-hidden className="shrink-0 text-text-muted" />
         </button>
       }
@@ -256,6 +256,18 @@ function ProjectSwitcher({ compact }: { compact: boolean }) {
   )
 }
 
+/** 样张页的数据层：数据全部来自知径 API，TanStack Query 缓存是模块级单例，跨页面共享 */
+export function withPreviewData(Page: () => ReactNode) {
+  return function PreviewPage() {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <Page />
+      </QueryClientProvider>
+    )
+  }
+}
+
+/** 后台样张外壳（页面须经 withPreviewData 包裹） */
 export function PreviewShell({
   current,
   children,
@@ -264,6 +276,9 @@ export function PreviewShell({
   children: ReactNode
 }) {
   const bp = useBreakpoint()
+  const navigate = useNavigate()
+  const { project, projects } = useCurrentProject()
+  const devices = useDevices(project?.id).data
   const [palette, setPalette] = useState(false)
   useCommandPaletteHotkey(() => setPalette((o) => !o))
 
@@ -274,17 +289,19 @@ export function PreviewShell({
         group: '项目',
         label: p.name,
         icon: <FolderKanban {...icon} aria-hidden />,
-        meta: `${p.devices} 台设备`,
-        onSelect: () => {},
+        meta: p.code,
+        onSelect: () => setCurrentProjectId(p.id),
       })),
-      ...devices.slice(0, 4).map((d) => ({
-        id: d.id,
+      ...(devices ?? []).map((d) => ({
+        id: `d-${d.id}`,
         group: '设备',
-        label: d.spot,
+        label: d.name,
         icon: <Cpu {...icon} aria-hidden />,
-        keywords: [d.code, d.project],
-        meta: d.code,
-        onSelect: () => {},
+        keywords: [d.assetTag ?? '', d.serialNumber ?? ''],
+        meta: d.assetTag ?? undefined,
+        // 开发期路由是条件注册的，不在类型化路由树里，这里按 '/' 收窄类型
+        onSelect: () =>
+          void navigate({ to: '/_preview/devices' as '/', search: { device: d.id } as never }),
       })),
       {
         id: 's-light',
@@ -301,7 +318,7 @@ export function PreviewShell({
         onSelect: () => updateSettings({ theme: 'dark' }),
       },
     ],
-    [],
+    [projects, devices, navigate],
   )
 
   const mobile = bp === 'mobile'
@@ -323,7 +340,7 @@ export function PreviewShell({
               )}
             >
               <Search {...icon} aria-hidden />
-              <span className="flex-1 text-left">搜索项目、设备、内容</span>
+              <span className="flex-1 text-left">搜索项目、设备</span>
               <Kbd keys={['mod', 'K']} />
             </button>
           )}
@@ -333,20 +350,14 @@ export function PreviewShell({
                 <Search {...icon} aria-hidden />
               </IconButton>
             )}
-            <span className="relative inline-flex">
-              <IconButton label="通知，6 条未读" size="sm">
-                <Bell {...icon} aria-hidden />
-              </IconButton>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute top-1 right-1 size-2 rounded-round border-2 border-surface-page bg-accent-primary"
-              />
-            </span>
+            <IconButton label="通知" size="sm">
+              <Bell {...icon} aria-hidden />
+            </IconButton>
             <Menu
               aria-label="账户"
               align="end"
               items={[
-                { type: 'label', label: '范辉鸿 · 平台管理员' },
+                { type: 'label', label: '开发身份 · 全部权限' },
                 {
                   label: '浅色主题',
                   icon: <Sun {...icon} aria-hidden />,
@@ -366,7 +377,7 @@ export function PreviewShell({
                   aria-label="账户菜单"
                   className={cx(focusRing, 'ml-1 rounded-round')}
                 >
-                  <Avatar name="范辉鸿" size="md" />
+                  <Avatar name="开发" size="md" />
                 </button>
               }
             />
