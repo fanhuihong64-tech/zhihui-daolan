@@ -24,7 +24,8 @@
     "db:rollback": "pnpm --filter @zhijing/db db:rollback",
     "db:status": "pnpm --filter @zhijing/db db:status",
     "db:seed": "pnpm --filter @zhijing/db db:seed",
-    "db:check-rollback": "pnpm --filter @zhijing/db db:check-rollback"
+    "db:check-rollback": "pnpm --filter @zhijing/db db:check-rollback",
+    "dataset:import": "pnpm --filter @zhijing/dataset-import start"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

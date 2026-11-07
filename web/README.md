@@ -14,7 +14,8 @@
 pnpm install
 cp .env.example .env    # 可选：默认值已与 compose 一致，不建 .env 也能跑
 pnpm dev:infra          # 起 PostgreSQL 18(PostGIS+pgvector)、Redis 8、对象存储(S3)、Mailpit，等到健康检查通过
-pnpm db:setup           # 建应用账号 → 迁移到最新 → 演示租户 + 25 个示例项目（可重复执行）
+pnpm db:setup           # 建应用账号 → 迁移到最新 → 演示租户（可重复执行；不写任何占位数据）
+pnpm dataset:import <数据集目录>  # 把真实项目（空间、底图、点位、道路、设备）导入演示租户，可重复执行
 pnpm --filter @zhijing/api dev   # API：http://localhost:3000（/readyz 应返回 postgres、redis 都 ok）
 ```
 
@@ -41,7 +42,8 @@ pnpm lint:styles   # 样式守门（pnpm lint 已包含）：禁 Tailwind 任意
 pnpm db:migrate         # 迁移到最新（--to <tag>）
 pnpm db:rollback        # 回退最近一条（--steps N / --to <tag> / --all）
 pnpm db:status          # 迁移状态
-pnpm db:seed            # 只写演示数据
+pnpm db:seed            # 只确保演示租户存在
+pnpm dataset:import <目录>  # 导入知径数据集（格式见 tools/dataset-import/README.md）
 pnpm db:check-rollback  # 临时库上验证"升级 → 回退 → 再升级"（CI 必跑）
 ```
 
@@ -86,10 +88,11 @@ pnpm test:e2e --grep @visual   # 视觉回归：375 / 820 / 1440 × 浅 / 深，
 - `apps/` 可运行的应用：api（已启用）、admin（D5–D6 最小壳 + `/_design` 组件预览页，外壳于 D8）、gateway（M1）、mobile（M5）、vision（M2）
 - `packages/` 共享包
   - `config` 共享 tsconfig 与 Vitest 配置
-  - `core` UUIDv7、Result、游标分页、幂等键
+  - `core` UUIDv7、Result、游标分页、幂等键、坐标系转换（BD-09 / GCJ-02 → WGS-84）与底图两角配准
   - `contract` 单一契约源（Zod 4 + oRPC）：实体、接口、错误目录、事件、权限点、设备协议
   - `sdk` 类型安全客户端 + 生成的 OpenAPI 3.1 / JSON Schema
-  - `db` Drizzle schema、可回退迁移、RLS 多租户、Outbox、pg-boss 队列、种子数据
+  - `db` Drizzle schema、可回退迁移、RLS 多租户、Outbox、pg-boss 队列、演示租户与测试夹具
+  - `storage` 对象存储抽象：文件系统驱动（本地开发，默认 `web/.data/objects`）与 S3 兼容驱动（SigV4，无第三方依赖），同一接口
   - `tokens` 墨白设计 token 唯一源（三层：原始值 → 语义 → 组件）→ CSS 变量（浅/深/跟随系统/减弱动效）、Tailwind 4 @theme、TS、JSON、Kotlin
   - `fonts` Geist / Geist Mono + 思源黑体常用汉字子集（woff2 与 @font-face，子集化脚本需 Python + fonttools）
   - `motion` 动效预设（Motion 14 的 transition / variants，含减弱动效降级）
@@ -97,6 +100,7 @@ pnpm test:e2e --grep @visual   # 视觉回归：375 / 820 / 1440 × 浅 / 深，
   - icons、i18n、renderer 按计划陆续加入
 - `infra/` 部署：`docker/postgres`（PG18 + PostGIS + pgvector 镜像）、`compose/dev.yml`（本地依赖）；私有化 compose 与安装/备份/升级/回滚脚本于 D9 加入
 - `tools/codegen` 契约 → OpenAPI / JSON Schema（Go / Kotlin 于 M1 接入）
+- `tools/dataset-import` 数据集导入：读数据集目录，幂等导入到指定租户，资源写入对象存储
 
 设计系统的决策与配色定稿见 [ADR-004](../docs/adr/ADR-004-墨白设计系统与token三层.md)；改色值的步骤见 [tokens README](packages/tokens/README.md)。
 
