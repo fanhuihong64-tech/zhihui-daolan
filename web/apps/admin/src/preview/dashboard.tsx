@@ -28,7 +28,7 @@ function Stat({
   return (
     <div className="flex min-w-0 flex-col gap-2 p-4 tablet:p-6">
       <p className="text-small text-text-secondary">{label}</p>
-      <p className="flex items-baseline gap-1 font-sans tabular-nums">
+      <p className="flex items-baseline gap-1 font-mono tabular-nums">
         <span className="text-headline text-text-primary tablet:text-display">{value}</span>
         {unit && <span className="text-body text-text-muted tablet:text-title">{unit}</span>}
       </p>
@@ -294,10 +294,16 @@ function Dashboard() {
       <main className="mx-auto flex max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-headline text-text-primary">工作台</h1>
-          <p className="truncate text-small text-text-muted">
+          <p className="text-small text-text-muted tablet:truncate">
             {current.project?.name ?? '—'}
-            {detail.data?.address ? ` · ${detail.data.address}` : ''} · {formatToday()}
-            {updatedAt > 0 && ` · ${formatClock(updatedAt)} 更新`}
+            {detail.data?.address ? ` · ${detail.data.address}` : ''} ·{' '}
+            <span className="font-mono">{formatToday()}</span>
+            {updatedAt > 0 && (
+              <>
+                {' · '}
+                <span className="font-mono tabular-nums">{formatClock(updatedAt)}</span> 更新
+              </>
+            )}
           </p>
         </div>
 
@@ -349,7 +355,14 @@ function Dashboard() {
             <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-5">
               <Card
                 title={space ? space.name.zh : '空间'}
-                meta={space ? `点位 ${space.poiCount} · 道路 ${space.routeCount}` : undefined}
+                meta={
+                  space ? (
+                    <>
+                      点位 <span className="font-mono tabular-nums">{space.poiCount}</span> · 道路{' '}
+                      <span className="font-mono tabular-nums">{space.routeCount}</span>
+                    </>
+                  ) : undefined
+                }
                 className="desktop:col-span-3"
                 action={<TextLink to={toSpace}>空间与点位</TextLink>}
               >
@@ -367,7 +380,11 @@ function Dashboard() {
               </Card>
               <Card
                 title="需要处理"
-                meta={devices.data && pois.data ? todos.length : undefined}
+                meta={
+                  devices.data && pois.data ? (
+                    <span className="font-mono tabular-nums">{todos.length}</span>
+                  ) : undefined
+                }
                 className="desktop:col-span-2"
               >
                 {devices.data && pois.data ? <TodoList todos={todos} /> : <RowsSkeleton />}

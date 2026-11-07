@@ -197,7 +197,7 @@ function Filters({
                   )}
                 >
                   {t.name.zh}
-                  <span className="tabular-nums text-text-muted">{t.poiCount}</span>
+                  <span className="font-mono tabular-nums text-text-muted">{t.poiCount}</span>
                 </button>
               )
             })}
@@ -258,13 +258,13 @@ function Panel({
       <header className="flex flex-col gap-1 px-6 pt-6 pb-4">
         <h2 className="text-title text-text-primary">{space.name.zh}</h2>
         <p className="text-small text-text-muted">
-          点位 <span className="tabular-nums">{space.poiCount}</span> · 道路{' '}
-          <span className="tabular-nums">{space.routeCount}</span>
+          点位 <span className="font-mono tabular-nums">{space.poiCount}</span> · 道路{' '}
+          <span className="font-mono tabular-nums">{space.routeCount}</span>
           {space.basemap && (
             <>
               {' '}
               · 底图{' '}
-              <span className="tabular-nums">
+              <span className="font-mono tabular-nums">
                 {space.basemap.width}×{space.basemap.height}
               </span>
             </>
@@ -535,9 +535,11 @@ function SpacePage() {
             {space && (
               <>
                 {' '}
-                · 点位 <span className="tabular-nums">{formatNumber(space.poiCount)}</span> · 道路{' '}
-                <span className="tabular-nums">{formatNumber(space.routeCount)}</span> · 设备{' '}
-                <span className="tabular-nums">{devices.data?.length ?? 0}</span>
+                · 点位{' '}
+                <span className="font-mono tabular-nums">{formatNumber(space.poiCount)}</span> ·
+                道路{' '}
+                <span className="font-mono tabular-nums">{formatNumber(space.routeCount)}</span> ·
+                设备 <span className="font-mono tabular-nums">{devices.data?.length ?? 0}</span>
               </>
             )}
           </p>

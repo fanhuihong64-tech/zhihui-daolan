@@ -566,7 +566,7 @@ function Feedback() {
       </Specimen>
       <Specimen label="关键数字与键帽">
         <div className="flex items-baseline gap-2">
-          <span className="font-sans text-display tabular-nums text-accent-primary">96.4%</span>
+          <span className="font-mono text-display tabular-nums text-accent-primary">96.4%</span>
           <span className="text-small text-text-muted">在线率，较上周 +1.2%</span>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-small text-text-secondary">

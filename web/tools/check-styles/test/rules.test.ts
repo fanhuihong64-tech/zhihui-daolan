@@ -46,6 +46,23 @@ describe('样式守门', () => {
     expect(rulesOf(`<span>新功能 ✨</span>`)).toEqual(['emoji'])
   })
 
+  it('数字用 Geist Mono：tabular-nums 必须和 font-mono 一起写', () => {
+    expect(rulesOf(`<span className="tabular-nums">{n}</span>`)).toEqual(['numeric-mono'])
+    expect(rulesOf(`<span className="font-mono tabular-nums">{n}</span>`)).toEqual([])
+  })
+
+  it('间距数字必须在 token 阶梯上', () => {
+    expect(rulesOf(`<svg className="size-5 h-7 gap-1.5 mt-0.5" />`)).toEqual([
+      'off-scale-spacing',
+      'off-scale-spacing',
+      'off-scale-spacing',
+      'off-scale-spacing',
+    ])
+    expect(
+      rulesOf(`<div className="size-12 h-6 px-4 -translate-y-1/2 top-24 grid-cols-4 z-10" />`),
+    ).toEqual([])
+  })
+
   it('行尾注释可豁免', () => {
     expect(rulesOf(`.a { color: #fff; } /* check-styles-ignore: 第三方要求 */`)).toEqual([])
   })

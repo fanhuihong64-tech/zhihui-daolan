@@ -117,6 +117,15 @@ export const RULES: Rule[] = [
     ),
   },
   {
+    id: 'numeric-mono',
+    message:
+      '时间、计数、版本这类数字用 font-mono tabular-nums（Geist Mono）；只写 tabular-nums 会落在 Geist 上',
+    find: (line: string) =>
+      /\btabular-nums\b/.test(line) && !/\bfont-mono\b/.test(line)
+        ? all(/\btabular-nums\b/g)(line)
+        : [],
+  },
+  {
     id: 'emoji',
     message: '界面不用 emoji 与 ✨：图标用 lucide（16/18px，stroke 1.5）',
     find: all(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2728}]/gu),

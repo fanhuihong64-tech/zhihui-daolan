@@ -119,7 +119,7 @@ function RoleDetail({ role }: { role: Role }) {
         <p className="text-small text-text-secondary">{role.description}</p>
         <p className="text-small text-text-muted">
           默认数据范围：{SCOPE_LABELS[role.defaultScope]} · 成员{' '}
-          <span className="tabular-nums">{role.memberCount}</span> 人
+          <span className="font-mono tabular-nums">{role.memberCount}</span> 人
         </p>
       </div>
       {groups.map(([module, permissions]) => (
