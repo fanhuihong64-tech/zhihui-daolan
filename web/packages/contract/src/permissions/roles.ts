@@ -116,7 +116,9 @@ export const ROLE_TEMPLATES = [
     permissions: [
       ...READ_CONTENT,
       'project.project.update',
+      'space.poi.create',
       'content.asset.upload',
+      'release.version.read',
       'release.version.submit',
     ],
     defaultScope: 'projects',
@@ -126,7 +128,12 @@ export const ROLE_TEMPLATES = [
     name: '审核发布',
     level: 'tenant',
     description: '审批并发布',
-    permissions: [...READ_CONTENT, 'release.version.submit', 'release.version.publish'],
+    permissions: [
+      ...READ_CONTENT,
+      'release.version.read',
+      'release.version.submit',
+      'release.version.publish',
+    ],
     defaultScope: 'projects',
   }),
   template({

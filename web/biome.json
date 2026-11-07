@@ -37,7 +37,8 @@
       "includes": [
         "packages/ui/src/table.tsx",
         "packages/ui/src/combobox.tsx",
-        "packages/ui/src/command-palette.tsx"
+        "packages/ui/src/command-palette.tsx",
+        "apps/admin/src/shell/palette/intent-palette.tsx"
       ],
       "linter": {
         "rules": {

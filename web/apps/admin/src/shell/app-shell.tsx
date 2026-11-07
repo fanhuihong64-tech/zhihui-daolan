@@ -1,0 +1,772 @@
+import { Link, Outlet, useMatches, useNavigate, useRouterState } from '@tanstack/react-router'
+import type { Intent, Session } from '@zhijing/contract'
+import { Logo, LogoMark } from '@zhijing/icons'
+import type { FrecencyStore } from '@zhijing/intent'
+import {
+  Avatar,
+  Button,
+  cx,
+  focusRing,
+  IconButton,
+  icon,
+  iconLg,
+  Kbd,
+  Menu,
+  Sheet,
+  Tooltip,
+  useBreakpoint,
+  useCommandPaletteHotkey,
+  usePresets,
+  useToast,
+} from '@zhijing/ui'
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronRight,
+  ChevronsUpDown,
+  Ellipsis,
+  LogOut,
+  Moon,
+  RotateCw,
+  Search,
+  Sun,
+} from 'lucide-react'
+import { motion } from 'motion/react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import {
+  RequireSession,
+  useLogout,
+  usePreview,
+  useSession,
+  useSwitchTenant,
+} from '../auth/session.tsx'
+import { updateSettings, useSettings } from '../settings.ts'
+import {
+  type Access,
+  accessOf,
+  MOBILE_PRIMARY,
+  type ModuleId,
+  NAV,
+  type NavDef,
+  SETTINGS_NAV,
+  settingsEntry,
+} from './nav.ts'
+import { NotificationBell, NotificationDrawer, useMarkRead } from './notifications.tsx'
+import { useIntentContext } from './palette/context.ts'
+import { execute } from './palette/execute.ts'
+import { IntentPalette, loadIntentEngine } from './palette/intent-palette.tsx'
+import {
+  orderProjects,
+  pushRecent,
+  setProjectScope,
+  useCurrentProject,
+  useRecentProjects,
+  useSwitchProject,
+} from './project.ts'
+import { useRealtime } from './realtime.ts'
+
+declare module '@tanstack/react-router' {
+  interface StaticDataRouteOption {
+    /** 面包屑：模块名 + 页面名 */
+    crumbs?: readonly string[]
+    module?: ModuleId
+  }
+}
+
+/** 当前路由的模块与面包屑（来自路由的 staticData） */
+function useRouteMeta(): { module: ModuleId; crumbs: readonly string[] } {
+  const matches = useMatches()
+  const leaf = [...matches].reverse().find((m) => m.staticData?.module)
+  return { module: leaf?.staticData.module ?? 'home', crumbs: leaf?.staticData.crumbs ?? [] }
+}
+
+/** 站内跳转：保留当前项目 p */
+function NavLink({
+  def,
+  current,
+  className,
+  children,
+  label,
+  access,
+}: {
+  def: NavDef
+  current: boolean
+  className: string
+  children: ReactNode
+  label?: string | undefined
+  access: Access
+}) {
+  if (access.state === 'denied') {
+    return (
+      <Tooltip content={access.reason} side="right">
+        <button
+          type="button"
+          aria-disabled
+          aria-label={label ? `${label}（无权限）` : undefined}
+          className={cx(focusRing, className, 'cursor-not-allowed opacity-50')}
+        >
+          {children}
+        </button>
+      </Tooltip>
+    )
+  }
+  return (
+    <Link
+      to={def.to as never}
+      search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
+      aria-current={current ? 'page' : undefined}
+      aria-label={label}
+      className={cx(focusRing, className)}
+    >
+      {children}
+    </Link>
+  )
+}
+
+function SideItem({
+  def,
+  current,
+  rail,
+  access,
+}: {
+  def: NavDef
+  current: boolean
+  rail: boolean
+  access: Access
+}) {
+  const Icon = def.icon
+  const link = (
+    <NavLink
+      def={def}
+      current={current}
+      access={access}
+      label={rail ? def.label : undefined}
+      className={cx(
+        'relative flex items-center gap-3 rounded-control text-body transition-colors',
+        rail ? 'size-(--zj-control-lg) justify-center' : 'h-(--zj-control-sm) w-full px-3',
+        current
+          ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
+          : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
+      )}
+    >
+      {current && (
+        <span
+          aria-hidden
+          className="absolute inset-y-2 left-0 border-l-2 border-(--zj-nav-item-selected-indicator)"
+        />
+      )}
+      <Icon {...(rail ? iconLg : icon)} aria-hidden className="shrink-0" />
+      {!rail && <span className="min-w-0 flex-1 truncate text-left">{def.label}</span>}
+    </NavLink>
+  )
+  return rail && access.state === 'ok' ? (
+    <Tooltip content={def.label} side="right">
+      {link}
+    </Tooltip>
+  ) : (
+    link
+  )
+}
+
+function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
+  const session = useSession()
+  const settings = settingsEntry(session)
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  return (
+    <nav
+      aria-label="主导航"
+      className={cx(
+        'flex shrink-0 flex-col border-r border-line-hairline bg-(--zj-nav-bg)',
+        rail ? 'w-(--zj-layout-rail) items-center' : 'w-(--zj-layout-sidebar)',
+      )}
+    >
+      <div
+        className={cx(
+          'flex h-(--zj-layout-topbar) shrink-0 items-center gap-2',
+          rail ? 'justify-center' : 'px-6',
+        )}
+      >
+        {rail ? (
+          <LogoMark title="知径" className="size-8" />
+        ) : (
+          <Logo variant="inline" title="知径" className="h-6 w-auto" />
+        )}
+      </div>
+      <div className={cx('flex flex-1 flex-col gap-1', rail ? 'items-center px-2' : 'px-3')}>
+        {NAV.map((d) => {
+          const access = accessOf(session, d)
+          if (access.state === 'hidden') return null
+          return (
+            <SideItem key={d.id} def={d} current={d.id === module} rail={rail} access={access} />
+          )
+        })}
+      </div>
+      <div
+        className={cx(
+          'flex flex-col gap-1 border-t border-line-hairline py-3',
+          rail ? 'items-center px-2' : 'px-3',
+        )}
+      >
+        <SideItem
+          def={settings.def}
+          current={module === 'settings' && rail}
+          rail={rail}
+          access={settings.access}
+        />
+        {!rail && module === 'settings' && (
+          <div className="flex flex-col gap-1 pb-2 pl-6">
+            {SETTINGS_NAV.map((d) => {
+              const access = accessOf(session, d)
+              if (access.state === 'hidden') return null
+              const current = path.startsWith(d.to)
+              return (
+                <NavLink
+                  key={d.id}
+                  def={d}
+                  current={current}
+                  access={access}
+                  className={cx(
+                    'flex h-(--zj-control-sm) items-center rounded-control px-3 text-body transition-colors',
+                    current
+                      ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
+                      : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
+                  )}
+                >
+                  {d.label}
+                </NavLink>
+              )
+            })}
+          </div>
+        )}
+        {!rail && (
+          <div className="flex flex-col gap-1 px-3 pt-2">
+            <p className="truncate text-small text-text-secondary">{session.tenant.name}</p>
+            <p className="truncate text-caption text-text-muted">{session.role.name}</p>
+          </div>
+        )}
+      </div>
+    </nav>
+  )
+}
+
+/** 手机底部：5 个常用入口 + 更多（其余模块、设置、主题） */
+function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void }) {
+  const session = useSession()
+  const primary = MOBILE_PRIMARY.map((id) => NAV.find((n) => n.id === id)).filter(
+    (d): d is NavDef => Boolean(d) && accessOf(session, d as NavDef).state !== 'hidden',
+  )
+  return (
+    <nav
+      aria-label="主导航"
+      data-testid="zj-bottom-nav"
+      className="grid min-h-(--zj-layout-bottom-nav) shrink-0 border-t border-line-hairline bg-(--zj-nav-bg)"
+      // 列数随可见入口变化；底部留出全面屏手势条的安全区
+      style={{
+        gridTemplateColumns: `repeat(${primary.length + 1}, minmax(0, 1fr))`,
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      {primary.map((def) => {
+        const Icon = def.icon
+        const selected = def.id === module
+        return (
+          <NavLink
+            key={def.id}
+            def={def}
+            current={selected}
+            access={accessOf(session, def)}
+            className={cx(
+              'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
+              selected ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary',
+            )}
+          >
+            <Icon {...iconLg} aria-hidden />
+            {def.short ?? def.label}
+          </NavLink>
+        )
+      })}
+      <button
+        type="button"
+        onClick={onMore}
+        className={cx(
+          focusRing,
+          'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
+          !MOBILE_PRIMARY.includes(module)
+            ? 'text-accent-primary'
+            : 'text-text-muted hover:text-text-primary',
+        )}
+      >
+        <Ellipsis {...iconLg} aria-hidden />
+        更多
+      </button>
+    </nav>
+  )
+}
+
+function MoreSheet({
+  open,
+  onOpenChange,
+  module,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  module: ModuleId
+}) {
+  const session = useSession()
+  const settings = useSettings()
+  const rest = [
+    ...NAV.filter((d) => !MOBILE_PRIMARY.includes(d.id as ModuleId)),
+    ...SETTINGS_NAV,
+  ].filter((d) => accessOf(session, d).state !== 'hidden')
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title="更多">
+      <ul className="flex flex-col gap-1" aria-label="更多入口">
+        {rest.map((d) => {
+          const Icon = d.icon
+          const access = accessOf(session, d)
+          return (
+            // 点进入口后收起面板（导航本身由链接完成）；置灰项点了不关，便于读原因
+            // biome-ignore lint/a11y/useKeyWithClickEvents: 只是冒泡收起，键盘激活链接同样触发 click
+            <li key={d.id} onClick={() => access.state === 'ok' && onOpenChange(false)}>
+              <NavLink
+                def={d}
+                current={d.id === module}
+                access={access}
+                className="flex min-h-(--zj-control-lg) w-full items-center gap-3 rounded-control px-3 text-body text-text-primary transition-colors hover:bg-surface-hover"
+              >
+                <Icon {...icon} aria-hidden className="text-text-muted" />
+                <span className="flex-1 text-left">{d.label}</span>
+                {access.state === 'denied' && (
+                  <span className="text-small text-text-muted">无权限</span>
+                )}
+              </NavLink>
+            </li>
+          )
+        })}
+      </ul>
+      <div className="mt-4 flex gap-2 border-t border-line-hairline pt-4">
+        <Button
+          size="sm"
+          variant="secondary"
+          leading={
+            settings.theme === 'dark' ? (
+              <Sun {...icon} aria-hidden />
+            ) : (
+              <Moon {...icon} aria-hidden />
+            )
+          }
+          onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
+        >
+          {settings.theme === 'dark' ? '浅色主题' : '深色主题'}
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
+function ProjectSwitcher({ compact }: { compact: boolean }) {
+  const session = useSession()
+  const scope = `${session.user.id}.${session.tenant.id}`
+  const { project, projects, isPending, error, refetch } = useCurrentProject(scope)
+  const recent = useRecentProjects(scope)
+  const switchProject = useSwitchProject(scope)
+  const navigate = useNavigate()
+  const ordered = orderProjects(projects, recent)
+  const recentCount = ordered.filter((p) => recent.includes(p.id)).length
+  const label = project?.name ?? (isPending ? '加载项目…' : error ? '项目加载失败' : '还没有项目')
+  const items = isPending
+    ? [{ label: '正在加载项目…', disabled: true, onSelect: () => {} }]
+    : error
+      ? [
+          { type: 'label' as const, label: '项目列表没加载出来' },
+          { label: '重新加载', icon: <RotateCw {...icon} aria-hidden />, onSelect: refetch },
+        ]
+      : projects.length === 0
+        ? [
+            { type: 'label' as const, label: '这个单位还没有项目' },
+            { label: '去项目页', onSelect: () => void navigate({ to: '/projects' } as never) },
+          ]
+        : [
+            ...(recentCount ? [{ type: 'label' as const, label: '最近使用' }] : []),
+            ...ordered.flatMap((p, i) => [
+              ...(i === recentCount && recentCount > 0 && i < ordered.length
+                ? [{ type: 'separator' as const }, { type: 'label' as const, label: '全部项目' }]
+                : []),
+              {
+                label: p.name,
+                icon:
+                  p.id === project?.id ? (
+                    <Check {...icon} aria-hidden className="text-accent-primary" />
+                  ) : (
+                    <span aria-hidden className="size-4" />
+                  ),
+                onSelect: () => switchProject(p.id),
+              },
+            ]),
+          ]
+  return (
+    <Menu
+      aria-label="切换项目"
+      items={items}
+      trigger={
+        <button
+          type="button"
+          data-testid="zj-project-switcher"
+          className={cx(
+            focusRing,
+            'inline-flex h-(--zj-control-sm) min-w-0 items-center gap-2 rounded-control px-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-hover',
+          )}
+        >
+          <span className="truncate">{label}</span>
+          {!compact && project && (
+            <span className="font-mono text-small text-text-muted">{project.code}</span>
+          )}
+          <ChevronsUpDown {...icon} aria-hidden className="shrink-0 text-text-muted" />
+        </button>
+      }
+    />
+  )
+}
+
+function Breadcrumbs({ crumbs }: { crumbs: readonly string[] }) {
+  if (crumbs.length === 0) return null
+  return (
+    <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1 text-small text-text-muted">
+      <ChevronRight {...icon} aria-hidden className="shrink-0" />
+      <ol className="flex min-w-0 items-center gap-1">
+        {crumbs.map((c, i) => (
+          <li key={c} className="flex min-w-0 items-center gap-1">
+            {i > 0 && <ChevronRight {...icon} aria-hidden className="shrink-0" />}
+            <span
+              aria-current={i === crumbs.length - 1 ? 'page' : undefined}
+              className={cx('truncate', i === crumbs.length - 1 && 'text-text-secondary')}
+            >
+              {c}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  )
+}
+
+function AccountMenu() {
+  const session = useSession()
+  const logout = useLogout()
+  const switchTenant = useSwitchTenant()
+  const settings = useSettings()
+  const others = session.tenants.filter((t) => t.id !== session.tenant.id)
+  return (
+    <Menu
+      aria-label="账户"
+      align="end"
+      items={[
+        { type: 'label', label: session.user.displayName },
+        { type: 'label', label: `${session.tenant.name} · ${session.role.name}` },
+        ...(others.length
+          ? [
+              { type: 'separator' as const },
+              { type: 'label' as const, label: '切换单位' },
+              ...others.map((t) => ({
+                label: t.name,
+                icon: <ArrowLeftRight {...icon} aria-hidden />,
+                onSelect: () => switchTenant.mutate(t.id),
+              })),
+            ]
+          : []),
+        { type: 'separator' },
+        {
+          type: 'checkbox',
+          label: '深色主题',
+          checked: settings.theme === 'dark',
+          onCheckedChange: (v) => updateSettings({ theme: v ? 'dark' : 'light' }),
+        },
+        {
+          type: 'checkbox',
+          label: '减弱动效',
+          checked: settings.motion === 'reduce',
+          onCheckedChange: (v) => updateSettings({ motion: v ? 'reduce' : 'system' }),
+        },
+        { type: 'separator' },
+        {
+          label: '退出登录',
+          icon: <LogOut {...icon} aria-hidden />,
+          onSelect: () => logout.mutate(),
+        },
+      ]}
+      trigger={
+        <button
+          type="button"
+          aria-label={`账户菜单：${session.user.displayName}`}
+          className={cx(focusRing, 'ml-1 rounded-round')}
+        >
+          <Avatar name={session.user.displayName} size="md" />
+        </button>
+      }
+    />
+  )
+}
+
+/** 角色视角预览中：顶部一条说明与退出入口 */
+function PreviewBanner() {
+  const session = useSession()
+  const { stop } = usePreview()
+  if (!session.preview) return null
+  return (
+    <div
+      role="status"
+      className="flex shrink-0 items-center gap-3 border-b border-line-hairline bg-surface-raised px-4 py-2 text-small text-text-secondary tablet:px-6"
+    >
+      <span className="min-w-0 flex-1 truncate">
+        正在以「{session.preview.name}」的视角查看，只读
+      </span>
+      <Button size="sm" variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>
+        退出预览
+      </Button>
+    </div>
+  )
+}
+
+/** 按账号 + 单位存 frecency */
+function useFrecency(session: Session): FrecencyStore | undefined {
+  const [store, setStore] = useState<FrecencyStore>()
+  const key = `zj.frecency.${session.user.id}.${session.tenant.id}`
+  useEffect(() => {
+    let alive = true
+    void loadIntentEngine().then(({ mod }) => {
+      if (!alive) return
+      setStore(
+        new mod.FrecencyStore({
+          load: () => {
+            try {
+              return JSON.parse(localStorage.getItem(key) ?? '[]')
+            } catch {
+              return []
+            }
+          },
+          save: (entries) => {
+            try {
+              localStorage.setItem(key, JSON.stringify(entries))
+            } catch {}
+          },
+        }),
+      )
+    })
+    return () => {
+      alive = false
+    }
+  }, [key])
+  return store
+}
+
+/** 空输入时的建议：可进的页面 + 常用设置 */
+function useSuggestions(session: Session, projectName: string | undefined): Intent[] {
+  return useMemo(() => {
+    const out: Intent[] = []
+    const nav = (action: string, object: Intent['object'], explanation: string) =>
+      out.push({
+        action,
+        verb: 'open',
+        object,
+        slots: {},
+        confidence: 1,
+        explanation,
+        sources: ['rules'],
+      })
+    for (const d of NAV) {
+      if (accessOf(session, d).state !== 'ok') continue
+      const map: Record<string, [string, Intent['object']]> = {
+        home: ['home.open', 'home'],
+        project: ['project.list', 'project'],
+        space: ['space.open', 'space'],
+        content: ['content.open', 'content'],
+        device: ['device.list', 'device'],
+        release: ['release.list', 'release'],
+        insight: ['insight.open', 'insight'],
+      }
+      const m = map[d.id]
+      if (m)
+        nav(
+          m[0],
+          m[1],
+          projectName && d.id !== 'home' && d.id !== 'project'
+            ? `${d.label} · ${projectName}`
+            : d.label,
+        )
+    }
+    for (const d of SETTINGS_NAV) {
+      if (accessOf(session, d).state !== 'ok') continue
+      const map: Record<string, [string, Intent['object']]> = {
+        members: ['member.list', 'member'],
+        roles: ['role.list', 'role'],
+        audit: ['audit.list', 'audit'],
+        org: ['org.open', 'org'],
+      }
+      const m = map[d.id]
+      if (m) nav(m[0], m[1], `设置 · ${d.label}`)
+    }
+    out.push(
+      {
+        action: 'theme.set',
+        verb: 'set',
+        object: 'theme',
+        slots: { value: 'dark' },
+        confidence: 1,
+        explanation: '切换到深色主题',
+        sources: ['rules'],
+      },
+      {
+        action: 'theme.set',
+        verb: 'set',
+        object: 'theme',
+        slots: { value: 'light' },
+        confidence: 1,
+        explanation: '切换到浅色主题',
+        sources: ['rules'],
+      },
+      {
+        action: 'motion.set',
+        verb: 'set',
+        object: 'motion',
+        slots: { value: 'reduce' },
+        confidence: 1,
+        explanation: '减弱动效',
+        sources: ['rules'],
+      },
+    )
+    return out
+  }, [session, projectName])
+}
+
+function Shell() {
+  const session = useSession()
+  const scope = `${session.user.id}.${session.tenant.id}`
+  setProjectScope(scope)
+  const bp = useBreakpoint()
+  const mobile = bp === 'mobile'
+  const p = usePresets()
+  const navigate = useNavigate()
+  const { toast } = useToast()
+  const { module, crumbs } = useRouteMeta()
+  const current = useCurrentProject(scope)
+  const switchProject = useSwitchProject(scope)
+  const markRead = useMarkRead()
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const [palette, setPalette] = useState(false)
+  const [drawer, setDrawer] = useState(false)
+  const [more, setMore] = useState(false)
+  useCommandPaletteHotkey(() => setPalette((o) => !o))
+  useRealtime()
+  const frecency = useFrecency(session)
+  const ctx = useIntentContext(session, current, frecency, palette)
+  const suggestions = useSuggestions(session, current.project?.name)
+
+  // 当前项目记进"最近使用"
+  useEffect(() => {
+    if (current.project) pushRecent(scope, current.project.id)
+  }, [current.project, scope])
+
+  // 外壳空闲时预取意图引擎，第一次按 ⌘K 不用等
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1500))
+    idle(() => void loadIntentEngine())
+  }, [])
+
+  const run = (intent: Intent) =>
+    execute(intent, {
+      go: (to, search = {}, projectId) =>
+        void navigate({
+          to,
+          search: ((prev: Record<string, unknown>) => ({
+            p: projectId ?? prev.p,
+            ...Object.fromEntries(Object.entries(search).filter(([, v]) => v !== undefined)),
+          })) as never,
+        } as never),
+      switchProject,
+      openNotifications: () => setDrawer(true),
+      markAllRead: () =>
+        markRead.mutate(
+          {},
+          {
+            onSuccess: (r) =>
+              toast({ title: r.updated ? `已把 ${r.updated} 条通知标为已读` : '没有未读通知' }),
+          },
+        ),
+      setTheme: (theme) => updateSettings({ theme }),
+      setMotion: (motion) => updateSettings({ motion }),
+    })
+
+  return (
+    <div data-testid="zj-shell" className="flex h-dvh overflow-hidden bg-surface-page">
+      {!mobile && <Sidebar module={module} rail={bp === 'tablet'} />}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-(--zj-layout-topbar) shrink-0 items-center gap-2 border-b border-line-hairline px-4 tablet:gap-3 tablet:px-6">
+          {mobile && <LogoMark title="知径" className="size-6 shrink-0" />}
+          <ProjectSwitcher compact={mobile} />
+          {bp === 'desktop' && <Breadcrumbs crumbs={crumbs} />}
+          <div className="ml-auto flex items-center gap-1">
+            {mobile ? (
+              <IconButton label="搜索与命令" size="sm" onClick={() => setPalette(true)}>
+                <Search {...icon} aria-hidden />
+              </IconButton>
+            ) : (
+              <button
+                type="button"
+                data-testid="zj-palette-trigger"
+                onClick={() => setPalette(true)}
+                className={cx(
+                  focusRing,
+                  'mr-2 inline-flex h-(--zj-control-sm) items-center gap-2 rounded-control border border-line-hairline bg-surface-card px-3 text-small text-text-muted transition-colors hover:border-line-strong',
+                  bp === 'desktop' ? 'w-(--zj-layout-popover)' : '',
+                )}
+              >
+                <Search {...icon} aria-hidden />
+                <span className="flex-1 text-left">搜索或说一句话</span>
+                {/* mod：苹果设备显示 ⌘，Windows / Linux 显示 Ctrl */}
+                <Kbd keys={['mod', 'K']} />
+              </button>
+            )}
+            <NotificationBell onOpen={() => setDrawer(true)} />
+            <AccountMenu />
+          </div>
+        </header>
+        <PreviewBanner />
+        <div className="relative min-h-0 flex-1 overflow-auto" data-testid="zj-main">
+          {/* 页面切换：新页面淡入并上移几像素（token 曲线，减弱动效时只淡入）；不做退场，避免两段等待 */}
+          <motion.div
+            key={path}
+            variants={p.rise}
+            initial="hidden"
+            animate="visible"
+            className="h-full"
+          >
+            <Outlet />
+          </motion.div>
+        </div>
+        {mobile && <BottomNav module={module} onMore={() => setMore(true)} />}
+      </div>
+      <IntentPalette
+        open={palette}
+        onOpenChange={setPalette}
+        ctx={ctx}
+        frecency={frecency}
+        suggestions={suggestions}
+        onExecute={run}
+      />
+      <NotificationDrawer open={drawer} onOpenChange={setDrawer} />
+      {mobile && <MoreSheet open={more} onOpenChange={setMore} module={module} />}
+      <span className="sr-only" aria-live="polite">
+        {current.project ? `当前项目：${current.project.name}` : ''}
+      </span>
+    </div>
+  )
+}
+
+/** 已登录的后台外壳（路由布局）：未登录跳登录页 */
+export function AppShell() {
+  return (
+    <RequireSession>
+      <Shell />
+    </RequireSession>
+  )
+}

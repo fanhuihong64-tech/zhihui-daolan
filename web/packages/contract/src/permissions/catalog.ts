@@ -35,6 +35,8 @@ export const permissionCatalog = {
   'space.space.read': '查看空间与底图',
   'space.poi.read': '查看点位与点位类型',
   'space.route.read': '查看道路与游线',
+  'space.poi.create': '在底图上新建、编辑点位',
+  'space.poi.delete': '删除点位',
   // device：设备（总纲 ⑥）
   'device.unit.read': '查看设备与在线状态',
   'device.unit.activate': '激活设备与配网',
@@ -44,6 +46,7 @@ export const permissionCatalog = {
   'content.asset.read': '读取资源文件（底图、图标等）',
   'content.asset.upload': '上传资源文件与安装照片',
   // release：发布（总纲 ⑦）
+  'release.version.read': '查看发布记录',
   'release.version.submit': '提交发布申请',
   'release.version.publish': '审批并发布',
   // ops：运维（总纲 ⑧）

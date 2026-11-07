@@ -3,90 +3,184 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
-  Outlet,
+  redirect,
 } from '@tanstack/react-router'
-import { LoginPage, ResetPasswordPage } from './auth/login-page.tsx'
-import { HomePage } from './routes/home.tsx'
 
 /**
- * 组件预览页 /_design 与后台样张 /_preview 只在开发环境与 --mode design 的预览构建里注册；
- * 生产构建会把这段连同页面一起摇掉（scripts/check-prod-bundle.ts 校验）
+ * 路由（TanStack Router，类型化）：
+ * - 根：Providers（组件库 + 数据层），按需加载
+ * - /login、/reset-password：公开
+ * - app 布局：后台外壳（未登录跳登录页），当前项目在 ?p=
+ * - /_design：组件预览页，只在开发环境与 --mode design 的预览构建里有页面；生产构建这条路由显示"不存在"，
+ *   页面代码被摇掉（scripts/check-prod-bundle.ts 校验）
+ * 每个页面单独成包（lazyRouteComponent），主包只有 React、路由与入口。
  */
 export const DESIGN_ENABLED = import.meta.env.DEV || import.meta.env.MODE === 'design'
 
-const rootRoute = createRootRoute({ component: Outlet })
+const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : undefined)
+/** 只保留有值的键：类型上都是可选参数，链接不必每个都带 */
+function pick<K extends string>(s: Record<string, unknown>, keys: readonly K[]) {
+  const out: Partial<Record<K, string>> = {}
+  for (const k of keys) {
+    const v = str(s[k])
+    if (v !== undefined) out[k] = v
+  }
+  return out
+}
 
-const homeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/',
-  component: HomePage,
+const notFound = lazyRouteComponent(() => import('./pages/not-found.tsx'), 'NotFoundPage')
+
+const rootRoute = createRootRoute({
+  component: lazyRouteComponent(() => import('./providers.tsx'), 'Providers'),
+  notFoundComponent: notFound,
 })
 
-/** 查询参数直接从地址读：这两页没有别的状态，不必进类型化路由树的 search 校验 */
-const queryParam = (name: string) =>
-  new URLSearchParams(window.location.search).get(name) ?? undefined
-
-/** 登录与找回密码：生产构建也有（其余后台页面在 D8 外壳接入后迁出 /_preview） */
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
-  component: () => <LoginPage next={queryParam('next')} />,
+  validateSearch: (s: Record<string, unknown>) => pick(s, ['next'] as const),
+  component: lazyRouteComponent(() => import('./auth/login-route.tsx'), 'LoginRoute'),
 })
 
 const resetRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/reset-password',
-  component: () => <ResetPasswordPage token={queryParam('token')} />,
+  validateSearch: (s: Record<string, unknown>) => pick(s, ['token'] as const),
+  component: lazyRouteComponent(() => import('./auth/login-route.tsx'), 'ResetRoute'),
 })
 
-const routes = [homeRoute, loginRoute, resetRoute] as unknown as (typeof homeRoute)[]
+const designRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/_design',
+  component: DESIGN_ENABLED
+    ? lazyRouteComponent(() => import('./design/design-page.tsx'), 'DesignPage')
+    : notFound,
+})
 
-if (DESIGN_ENABLED) {
-  routes.push(
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/_design',
-      component: lazyRouteComponent(() => import('./design/design-page.tsx'), 'DesignPage'),
-    }) as unknown as typeof homeRoute,
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/_preview',
-      component: lazyRouteComponent(() => import('./preview/dashboard.tsx'), 'PreviewDashboard'),
-    }) as unknown as typeof homeRoute,
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/_preview/space',
-      component: lazyRouteComponent(() => import('./preview/space.tsx'), 'PreviewSpace'),
-    }) as unknown as typeof homeRoute,
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/_preview/devices',
-      component: lazyRouteComponent(() => import('./preview/devices.tsx'), 'PreviewDevices'),
-    }) as unknown as typeof homeRoute,
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/_preview/settings/members',
-      component: lazyRouteComponent(
-        () => import('./preview/settings/members.tsx'),
-        'SettingsMembers',
-      ),
-    }) as unknown as typeof homeRoute,
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/_preview/settings/roles',
-      component: lazyRouteComponent(() => import('./preview/settings/roles.tsx'), 'SettingsRoles'),
-    }) as unknown as typeof homeRoute,
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/_preview/settings/audit',
-      component: lazyRouteComponent(() => import('./preview/settings/audit.tsx'), 'SettingsAudit'),
-    }) as unknown as typeof homeRoute,
-  )
-}
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'app',
+  validateSearch: (s: Record<string, unknown>) => pick(s, ['p'] as const),
+  component: lazyRouteComponent(() => import('./shell/app-shell.tsx'), 'AppShell'),
+})
+
+const page = <const P extends string>(
+  path: P,
+  load: () => Promise<Record<string, unknown>>,
+  name: string,
+  meta: {
+    module: NonNullable<import('@tanstack/react-router').StaticDataRouteOption['module']>
+    crumbs: readonly string[]
+  },
+  searchKeys: readonly string[] = [],
+) =>
+  createRoute({
+    getParentRoute: () => appRoute,
+    path,
+    staticData: meta,
+    validateSearch: (s: Record<string, unknown>) => pick(s, searchKeys),
+    component: lazyRouteComponent(load as never, name as never),
+  })
+
+const RANGE = ['range', 'from', 'to'] as const
+
+const homeRoute = page('/', () => import('./pages/workbench.tsx'), 'WorkbenchPage', {
+  module: 'home',
+  crumbs: ['工作台'],
+})
+const projectsRoute = page('/projects', () => import('./pages/projects.tsx'), 'ProjectsPage', {
+  module: 'project',
+  crumbs: ['项目'],
+})
+const spaceRoute = page(
+  '/space',
+  () => import('./pages/space.tsx'),
+  'SpacePage',
+  { module: 'space', crumbs: ['空间与点位'] },
+  ['poi', 'create'],
+)
+const contentRoute = page('/content', () => import('./pages/content.tsx'), 'ContentPage', {
+  module: 'content',
+  crumbs: ['内容'],
+})
+const devicesRoute = page(
+  '/devices',
+  () => import('./pages/devices.tsx'),
+  'DevicesPage',
+  { module: 'device', crumbs: ['设备'] },
+  ['device', 'status'],
+)
+const releaseRoute = page(
+  '/release',
+  () => import('./pages/release.tsx'),
+  'ReleasePage',
+  { module: 'release', crumbs: ['发布'] },
+  RANGE,
+)
+const insightRoute = page(
+  '/insight',
+  () => import('./pages/insight.tsx'),
+  'InsightPage',
+  { module: 'insight', crumbs: ['数据'] },
+  RANGE,
+)
+const settingsIndexRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings',
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: '/settings/members', search: search as never })
+  },
+})
+const membersRoute = page(
+  '/settings/members',
+  () => import('./pages/settings/members.tsx'),
+  'SettingsMembers',
+  { module: 'settings', crumbs: ['设置', '成员'] },
+  ['member', 'role', 'invite', 'action'],
+)
+const rolesRoute = page(
+  '/settings/roles',
+  () => import('./pages/settings/roles.tsx'),
+  'SettingsRoles',
+  { module: 'settings', crumbs: ['设置', '角色与权限'] },
+)
+const auditRoute = page(
+  '/settings/audit',
+  () => import('./pages/settings/audit.tsx'),
+  'SettingsAudit',
+  { module: 'settings', crumbs: ['设置', '审计日志'] },
+  RANGE,
+)
+const orgRoute = page('/settings/org', () => import('./pages/settings/org.tsx'), 'SettingsOrg', {
+  module: 'settings',
+  crumbs: ['设置', '单位信息'],
+})
+
+export const routeTree = rootRoute.addChildren([
+  loginRoute,
+  resetRoute,
+  designRoute,
+  appRoute.addChildren([
+    homeRoute,
+    projectsRoute,
+    spaceRoute,
+    contentRoute,
+    devicesRoute,
+    releaseRoute,
+    insightRoute,
+    settingsIndexRoute,
+    membersRoute,
+    rolesRoute,
+    auditRoute,
+    orgRoute,
+  ]),
+])
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren(routes),
+  routeTree,
   defaultPreload: 'intent',
+  // 页面包加载超过 300ms 才显示骨架，避免快速切换时闪一下
+  defaultPendingMs: 300,
 })
 
 declare module '@tanstack/react-router' {
