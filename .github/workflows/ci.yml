@@ -18,11 +18,25 @@ defaults:
 
 jobs:
   web:
-    name: web（lint · typecheck · test · 契约漂移 · build）
+    name: web（lint · typecheck · test · 契约漂移 · 迁移回滚 · build）
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      # 与 infra/compose/dev.yml 一致：CI 用同一个 compose 起 PostgreSQL 18（PostGIS + pgvector）与 Redis 8
+      DATABASE_ADMIN_URL: postgres://zhijing:zhijing@localhost:5432/zhijing
+      DATABASE_URL: postgres://zhijing_app:zhijing_app@localhost:5432/zhijing
+      DATABASE_RELAY_URL: postgres://zhijing_relay:zhijing_relay@localhost:5432/zhijing
+      TEST_DATABASE_ADMIN_URL: postgres://zhijing:zhijing@localhost:5432/zhijing
+      TEST_REDIS_URL: redis://localhost:6379
+      REDIS_URL: redis://localhost:6379
+      # 数据库集成测试缺配置时直接失败，不许静默跳过
+      REQUIRE_DB_TESTS: '1'
     steps:
       - uses: actions/checkout@v7
+
+      # 与本地同一份 compose：顺带验证 dev.yml 与 PG 镜像能构建、能通过健康检查
+      - name: 启动 PostgreSQL 18（PostGIS + pgvector）与 Redis 8
+        run: docker compose -f infra/compose/dev.yml up -d --build --wait postgres redis
 
       - name: 安装 pnpm（版本取 web/package.json 的 packageManager）
         uses: pnpm/action-setup@v6
@@ -45,7 +59,26 @@ jobs:
       - name: 类型检查
         run: pnpm typecheck
 
-      - name: 单元与集成测试
+      - name: 迁移可回滚检查（临时库上逐条与整体"升级 → 回退 → 再升级"）
+        run: pnpm db:check-rollback
+
+      - name: 迁移与种子数据（db:setup，可重复执行）
+        run: |
+          pnpm db:setup
+          pnpm db:setup
+          pnpm db:status
+
+      - name: schema 与迁移漂移检查（drizzle-kit generate 后不得产生新迁移）
+        working-directory: web/packages/db
+        run: |
+          pnpm exec drizzle-kit generate --name=ci_drift_check
+          if [ -n "$(git status --porcelain -- .)" ]; then
+            echo "::error::src/schema.ts 有未生成迁移的改动：请在 packages/db 下运行 pnpm db:generate，补写 down 脚本后提交"
+            git status --porcelain -- .
+            exit 1
+          fi
+
+      - name: 单元与集成测试（含 RLS 隔离、Outbox、仓储、幂等）
         run: pnpm test
 
       - name: 契约漂移检查（pnpm gen 后不得有差异）
@@ -60,3 +93,7 @@ jobs:
 
       - name: 构建
         run: pnpm build
+
+      - name: 失败时输出数据库日志
+        if: failure()
+        run: docker compose -f infra/compose/dev.yml logs --tail=200 postgres redis

@@ -1,3 +1,5 @@
+import { type DatabaseEnv, loadDatabaseEnv } from '@zhijing/db'
+
 /** 运行配置，全部来自环境变量（十二要素）。 */
 export interface ApiConfig {
   host: string
@@ -6,11 +8,21 @@ export interface ApiConfig {
   env: 'development' | 'test' | 'production'
   serviceName: string
   version: string
+  /** 数据库连接（应用 / 投递 / 管理三个账号）。开发环境有默认值；生产必须显式配置。 */
+  database: DatabaseEnv
+  redisUrl: string
+  /** 是否在本进程运行 Outbox 投递器与 pg-boss 消费者（多实例时可只让部分实例跑） */
+  runWorkers: boolean
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const nodeEnv =
     env.NODE_ENV === 'production' || env.NODE_ENV === 'test' ? env.NODE_ENV : 'development'
+  if (nodeEnv === 'production') {
+    for (const name of ['DATABASE_URL', 'DATABASE_RELAY_URL', 'REDIS_URL'] as const) {
+      if (!env[name]) throw new Error(`生产环境必须配置 ${name}`)
+    }
+  }
   return {
     host: env.HOST ?? '0.0.0.0',
     port: Number.parseInt(env.PORT ?? '3000', 10),
@@ -18,5 +30,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     env: nodeEnv,
     serviceName: 'zhijing-api',
     version: env.APP_VERSION ?? '0.1.0',
+    database: loadDatabaseEnv(env),
+    redisUrl: env.REDIS_URL || 'redis://localhost:6379',
+    runWorkers: env.RUN_WORKERS !== 'false',
   }
 }

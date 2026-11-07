@@ -14,8 +14,14 @@ catalog:
   "@orpc/server": ^1.16.2
   "@orpc/zod": ^1.16.2
   "@types/node": ^26.6.6
+  "@types/pg": ^8.23.1
+  drizzle-kit: ^0.31.11
+  drizzle-orm: ^0.45.4
   fastify: ^5.12.8
+  pg: ^8.23.1
+  pg-boss: ^12.38.1
   pino: ^10.4.0
+  redis: ^6.3.1
   tsx: ^4.23.15
   typescript: ^7.0.2
   vitest: ^5.1.0

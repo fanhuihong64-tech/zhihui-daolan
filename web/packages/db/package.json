@@ -1,0 +1,47 @@
+{
+  "name": "@zhijing/db",
+  "version": "0.1.0",
+  "private": true,
+  "description": "数据库基座：Drizzle schema、可回退迁移、RLS 多租户、Outbox、pg-boss 队列、种子数据",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=../../.env src/cli.ts up",
+    "db:rollback": "node --env-file-if-exists=../../.env src/cli.ts down",
+    "db:status": "node --env-file-if-exists=../../.env src/cli.ts status",
+    "db:seed": "node --env-file-if-exists=../../.env src/cli.ts seed",
+    "db:setup": "node --env-file-if-exists=../../.env src/cli.ts setup",
+    "db:check-rollback": "node --env-file-if-exists=../../.env src/cli.ts check-rollback"
+  },
+  "dependencies": {
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
+    "pg-boss": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "drizzle-kit": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

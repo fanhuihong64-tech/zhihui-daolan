@@ -76,6 +76,11 @@ export const errorCatalog = {
     reason: '同一个操作标识被用于不同的提交内容',
     action: '刷新页面后重新发起操作',
   },
+  IDEMPOTENCY_IN_PROGRESS: {
+    status: 409,
+    reason: '同一个操作正在处理中',
+    action: '稍等几秒再刷新查看结果，不要重复提交',
+  },
   RATE_LIMITED: {
     status: 429,
     reason: '操作太频繁了',

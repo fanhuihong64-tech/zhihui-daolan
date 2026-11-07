@@ -1,0 +1,108 @@
+import type { Project } from '@zhijing/contract'
+import { buildCursorPage, err, ok } from '@zhijing/core'
+import {
+  and,
+  appendToOutbox,
+  type Database,
+  desc,
+  eq,
+  isNull,
+  lt,
+  type ProjectRow,
+  projects,
+  type SQL,
+  withTenant,
+} from '@zhijing/db'
+import { buildEvent } from '../../events.js'
+import {
+  type CreateProjectInput,
+  type ListProjectsQuery,
+  type ProjectRepository,
+  parseProjectCursor,
+} from './repository.js'
+
+/** PG 唯一约束冲突 */
+const UNIQUE_VIOLATION = '23505'
+
+function toProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    name: row.name,
+    code: row.code,
+    timeZone: row.timeZone,
+    status: row.status as Project['status'],
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    version: row.version,
+  }
+}
+
+function pgCode(error: unknown): string | undefined {
+  for (let e: unknown = error; e instanceof Error; e = e.cause) {
+    const code = (e as { code?: unknown }).code
+    if (typeof code === 'string') return code
+  }
+  return undefined
+}
+
+/**
+ * PostgreSQL 实现。每个操作都在 withTenant 事务里执行（RLS 生效）；
+ * 查询仍显式带 tenant_id 条件，命中 (tenant_id, id desc) 索引，RLS 只做兜底。
+ */
+export class PgProjectRepository implements ProjectRepository {
+  readonly #db: Database
+
+  constructor(db: Database) {
+    this.#db = db
+  }
+
+  async list(query: ListProjectsQuery) {
+    const cursor = parseProjectCursor(query.cursor)
+    if (!cursor.ok) return cursor
+    const conditions: SQL[] = [eq(projects.tenantId, query.tenantId), isNull(projects.deletedAt)]
+    if (query.status) conditions.push(eq(projects.status, query.status))
+    if (cursor.value) conditions.push(lt(projects.id, cursor.value))
+
+    const rows = await withTenant(this.#db, query.tenantId, (tx) =>
+      tx
+        .select()
+        .from(projects)
+        .where(and(...conditions))
+        .orderBy(desc(projects.id))
+        .limit(query.limit + 1),
+    )
+    return ok(buildCursorPage(rows.map(toProject), query.limit, (last) => ({ id: last.id })))
+  }
+
+  async create(input: CreateProjectInput) {
+    try {
+      const project = await withTenant(this.#db, input.tenantId, async (tx) => {
+        const [row] = await tx
+          .insert(projects)
+          .values({
+            tenantId: input.tenantId,
+            name: input.name,
+            code: input.code,
+            ...(input.timeZone ? { timeZone: input.timeZone } : {}),
+            ...(input.status ? { status: input.status } : {}),
+          })
+          .returning()
+        const created = toProject(row as ProjectRow)
+        // 与业务写入同一事务：项目建成则事件一定在，失败则一起回滚
+        await appendToOutbox(tx, [
+          buildEvent('project.project.created', {
+            tenantId: input.tenantId,
+            traceId: input.traceId,
+            payload: { projectId: created.id, name: created.name },
+          }),
+        ])
+        return created
+      })
+      return ok(project)
+    } catch (error) {
+      if (pgCode(error) === UNIQUE_VIOLATION) return err('PROJECT_CODE_TAKEN' as const)
+      throw error
+    }
+  }
+}
