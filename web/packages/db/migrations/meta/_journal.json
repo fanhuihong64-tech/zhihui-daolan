@@ -22,6 +22,13 @@
       "when": 1794059867801,
       "tag": "0002_spaces_pois_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794065380404,
+      "tag": "0003_identity_and_audit",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ packages:
 
 # 全仓统一的依赖版本（各包写 "catalog:" 引用），升级只改这里
 catalog:
+  "@better-auth/utils": 0.5.1
   "@biomejs/biome": ^2.6.6
   "@orpc/client": ^1.16.2
   "@orpc/contract": ^1.16.2
@@ -26,6 +27,8 @@ catalog:
   "@types/react-dom": ^19.3.0
   "@types/react": ^19.3.0
   "@vitejs/plugin-react": ^6.2.0
+  # 认证原语（scrypt、TOTP、对称加密）；锁定补丁版本，升级需复核 crypto 行为
+  better-auth: 1.7.18
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   fastify: ^5.12.8

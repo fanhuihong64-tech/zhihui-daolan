@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm'
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   check,
   customType,
   doublePrecision,
@@ -74,10 +75,15 @@ export const tenants = pgTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     status: text('status').notNull().default('active'),
+    /** 平台方 / 代理商 / 客户：决定可用的内置角色模板 */
+    kind: text('kind').notNull().default('customer'),
+    /** 已开通的套餐功能包（core 恒开通，不必写） */
+    features: text('features').array().notNull().default(sql`'{}'::text[]`),
   },
   (t) => [
     uniqueIndex('tenants_slug_key').on(t.slug),
     check('tenants_status_check', sql`${t.status} in ('active', 'suspended')`),
+    check('tenants_kind_check', sql`${t.kind} in ('platform', 'agent', 'customer')`),
   ],
 )
 
@@ -97,6 +103,10 @@ export const projects = pgTable(
     address: text('address'),
     center: geoPoint('center'),
     languages: text('languages').array().notNull().default(sql`'{zh}'::text[]`),
+    /** 所属区域（行政区划代码或自定义区域名），数据范围"指定区域"按它过滤 */
+    region: text('region'),
+    /** 创建人，数据范围"仅自己创建的"按它过滤 */
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
   },
   (t) => [
     // 同一租户内项目短码唯一（软删除的不占用）
@@ -359,7 +369,176 @@ export const idempotencyKeys = pgTable(
   ],
 )
 
+/**
+ * 账号（全局，不属于任何租户）：同一个人可以是多个租户的成员。
+ * 只有认证服务读写；不带 tenant_id，所以不启用 RLS，详见 ADR-005 补充。
+ */
+export const users = pgTable(
+  'users',
+  {
+    ...entityColumns(),
+    email: text('email'),
+    phone: text('phone'),
+    displayName: text('display_name').notNull(),
+    /** Better Auth scrypt 哈希；被邀请但还没设密码的账号为空 */
+    passwordHash: text('password_hash'),
+    status: text('status').notNull().default('active'),
+    failedLoginCount: integer('failed_login_count').notNull().default(0),
+    lockedUntil: timestamptz('locked_until'),
+    lastLoginAt: timestamptz('last_login_at'),
+    /** TOTP 密钥（对称加密后存储） */
+    totpSecret: text('totp_secret'),
+    /** 正在绑定、尚未验证的 TOTP 密钥（对称加密） */
+    totpPendingSecret: text('totp_pending_secret'),
+    totpEnabledAt: timestamptz('totp_enabled_at'),
+    /** 恢复码的 SHA-256，用掉一个删一个 */
+    recoveryCodes: text('recovery_codes').array().notNull().default(sql`'{}'::text[]`),
+  },
+  (t) => [
+    uniqueIndex('users_email_key').on(t.email).where(sql`${t.email} is not null`),
+    uniqueIndex('users_phone_key').on(t.phone).where(sql`${t.phone} is not null`),
+    check('users_identifier_check', sql`${t.email} is not null or ${t.phone} is not null`),
+    check('users_email_lower_check', sql`${t.email} = lower(${t.email})`),
+    check('users_status_check', sql`${t.status} in ('active', 'disabled')`),
+    check('users_display_name_check', sql`char_length(${t.displayName}) between 1 and 50`),
+  ],
+)
+
+/**
+ * 会话（全局）：库里只存令牌的 SHA-256。stage = two_factor 表示密码已过、等动态验证码。
+ * active_tenant_id 是当前租户，切换租户改这一列；接口里的租户一律取自这里，不信任入参。
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    stage: text('stage').notNull().default('active'),
+    /** 当前租户（会话不属于任何租户，所以不叫 tenant_id、不受 RLS 约束） */
+    activeTenantId: uuid('active_tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    previewRoleKey: text('preview_role_key'),
+    stepUpAt: timestamptz('step_up_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    lastSeenAt: timestamptz('last_seen_at').notNull().defaultNow(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    absoluteExpiresAt: timestamptz('absolute_expires_at').notNull(),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+  },
+  (t) => [
+    uniqueIndex('sessions_token_hash_key').on(t.tokenHash),
+    index('sessions_user_idx').on(t.userId),
+    index('sessions_expires_at_idx').on(t.expiresAt),
+    check('sessions_stage_check', sql`${t.stage} in ('two_factor', 'active')`),
+  ],
+)
+
+/** 找回密码令牌（全局）：只存 SHA-256，一次性。 */
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    usedAt: timestamptz('used_at'),
+  },
+  (t) => [uniqueIndex('password_reset_tokens_token_hash_key').on(t.tokenHash)],
+)
+
+/**
+ * 成员资格（租户级，RLS）：一个账号在一个租户里的角色与数据范围。
+ * role_key 是内置模板键（tenant.admin……）或自定义角色的 UUID。
+ */
+export const memberships = pgTable(
+  'memberships',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    roleKey: text('role_key').notNull(),
+    dataScope: jsonb('data_scope')
+      .notNull()
+      .default(sql`'{"kind":"all","projectIds":[],"regions":[]}'::jsonb`),
+    status: text('status').notNull().default('active'),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('memberships_tenant_user_key').on(t.tenantId, t.userId),
+    index('memberships_tenant_id_idx').on(t.tenantId, t.id.desc()),
+    index('memberships_user_idx').on(t.userId),
+    check('memberships_status_check', sql`${t.status} in ('active', 'invited', 'disabled')`),
+  ],
+)
+
+/** 自定义角色（租户级，RLS）。内置角色模板写在契约里，不进库。 */
+export const roles = pgTable(
+  'roles',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    permissions: text('permissions').array().notNull(),
+    defaultScope: text('default_scope').notNull().default('all'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('roles_tenant_name_key').on(t.tenantId, t.name).where(sql`${t.deletedAt} is null`),
+    check('roles_name_check', sql`char_length(${t.name}) between 1 and 30`),
+    check(
+      'roles_default_scope_check',
+      sql`${t.defaultScope} in ('all', 'projects', 'regions', 'own')`,
+    ),
+  ],
+)
+
+/**
+ * 审计事件（RLS，只追加）：应用账号只有 INSERT 与 SELECT，触发器再拦一道 UPDATE / DELETE。
+ * tenant_id 为空表示账号级事件（如未识别账号的登录失败），租户内查询看不到。
+ */
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'restrict' }),
+    occurredAt: timestamptz('occurred_at').notNull().defaultNow(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    targetLabel: text('target_label'),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    onBehalf: boolean('on_behalf').notNull().default(false),
+    traceId: text('trace_id'),
+  },
+  (t) => [
+    index('audit_events_tenant_id_idx').on(t.tenantId, t.id.desc()),
+    index('audit_events_actor_idx').on(t.tenantId, t.actorUserId),
+  ],
+)
+
 export type TenantRow = typeof tenants.$inferSelect
+export type UserRow = typeof users.$inferSelect
+export type SessionRow = typeof sessions.$inferSelect
+export type MembershipRow = typeof memberships.$inferSelect
+export type RoleRow = typeof roles.$inferSelect
+export type AuditEventRow = typeof auditEvents.$inferSelect
 export type AssetRow = typeof assets.$inferSelect
 export type SpaceRow = typeof spaces.$inferSelect
 export type PoiTypeRow = typeof poiTypes.$inferSelect

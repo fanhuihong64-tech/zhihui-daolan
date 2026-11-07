@@ -21,38 +21,50 @@ export * from './boss.ts'
 export * from './client.ts'
 export * from './env.ts'
 export * from './idempotency.ts'
+export * from './identity.ts'
 export * from './migrator.ts'
 export * from './outbox.ts'
 export * from './roles.ts'
 export * from './rollback-check.ts'
 export type {
   AssetRow,
+  AuditEventRow,
   DeviceRow,
   IdempotencyKeyRow,
   LngLatValue,
+  MembershipRow,
   NewProjectRow,
   OutboxRow,
   PoiRow,
   PoiTypeRow,
   ProjectRow,
+  RoleRow,
   RouteRow,
+  SessionRow,
   SpaceRow,
   TenantRow,
+  UserRow,
 } from './schema.ts'
 export * as schema from './schema.ts'
 export {
   assets,
+  auditEvents,
   devices,
   geoPoint,
   idempotencyKeys,
+  memberships,
   outbox,
   parseEwkbPoint,
+  passwordResetTokens,
   pois,
   poiTypes,
   projects,
+  roles,
   routes,
+  sessions,
   spaces,
   tenants,
+  users,
 } from './schema.ts'
 export * from './seed.ts'
 export * from './setup.ts'
