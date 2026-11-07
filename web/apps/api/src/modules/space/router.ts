@@ -5,6 +5,7 @@ import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
 import type { PoiEditor } from './poi-editor.pg.js'
+import type { RouteNetworkEditor } from './route-network.pg.js'
 import type { SpaceRepository } from './repository.js'
 
 function actorOf(context: RequestContext): SpaceActor {
@@ -39,7 +40,12 @@ export function createSpaceRouters(
   projects: ProjectRepository,
   editor?: SpaceEditor,
   poiEditor?: PoiEditor,
+  routeNetwork?: RouteNetworkEditor,
 ) {
+  const routesNeed = () => {
+    if (!routeNetwork) throw contractError('SERVICE_UNAVAILABLE')
+    return routeNetwork
+  }
   const poiNeed = () => {
     if (!poiEditor) throw contractError('SERVICE_UNAVAILABLE')
     return poiEditor
@@ -178,6 +184,20 @@ export function createSpaceRouters(
         if (!result.ok) throw errors.INVALID_CURSOR()
         return result.value
       }),
+    },
+    routeNetwork: {
+      get: guarded.routeNetwork.get.handler(({ input, context }) =>
+        routesNeed().get(actorOf(context), input.spaceId),
+      ),
+      save: guarded.routeNetwork.save.handler(({ input, context }) =>
+        routesNeed().save(actorOf(context), input),
+      ),
+      check: guarded.routeNetwork.check.handler(({ input, context }) =>
+        routesNeed().check(actorOf(context), input.spaceId),
+      ),
+      plan: guarded.routeNetwork.plan.handler(({ input, context }) =>
+        routesNeed().plan(actorOf(context), input),
+      ),
     },
   }
 }

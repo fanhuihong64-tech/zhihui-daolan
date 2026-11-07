@@ -22,6 +22,7 @@ import { InMemoryProjectRepository, type ProjectRepository } from './modules/pro
 import { seedProjects } from './modules/project/seed.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
+import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
@@ -53,6 +54,8 @@ export interface BuildAppOptions {
   spaceEditor?: SpaceEditor
   /** 点位编辑（M2）；不传时点位写接口返回 SERVICE_UNAVAILABLE（仅单测） */
   poiEditor?: PoiEditor
+  /** 路网（M2 I3）；不传时路网接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  routeNetwork?: RouteNetworkEditor
   /** 设备仓储：生产为 PgDeviceRepository；不传时为空（仅单测） */
   devices?: DeviceRepository
   /** 设备闭环服务（设备位、激活、指令、匿名期接口）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -154,6 +157,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     spaces: options.spaces ?? new InMemorySpaceRepository(),
     spaceEditor: options.spaceEditor,
     poiEditor: options.poiEditor,
+    routeNetwork: options.routeNetwork,
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
