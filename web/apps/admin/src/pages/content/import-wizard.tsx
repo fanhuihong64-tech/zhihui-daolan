@@ -66,7 +66,7 @@ function Stepper({ step }: { step: Step }) {
           >
             <span
               className={cx(
-                'inline-flex size-5 items-center justify-center rounded-round border font-mono text-caption',
+                'inline-flex size-6 items-center justify-center rounded-round border font-mono text-caption',
                 i === at ? 'border-text-primary' : 'border-line-hairline',
               )}
             >
@@ -215,7 +215,7 @@ export function ImportWizard({
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           className={cx(
-            'flex min-h-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-card border border-dashed px-6 text-center transition-colors',
+            'flex cursor-pointer flex-col items-center justify-center gap-3 rounded-card border border-dashed px-6 py-16 text-center transition-colors',
             dragging ? 'border-text-primary bg-surface-hover' : 'border-line-strong',
           )}
         >
@@ -223,7 +223,7 @@ export function ImportWizard({
           <span className="text-body-large text-text-primary">
             {upload.isPending ? '正在解析…' : '把介绍表拖到这里，或点击选择文件'}
           </span>
-          <span className="max-w-120 text-small text-text-muted">
+          <span className="max-w-(--zj-layout-dialog) text-small text-text-muted">
             xlsx 或 csv，不超过 20 MB。宽表、长表、每种语言一张工作表都能认；中文 Excel 另存的 GBK
             csv 也行。语种在本地识别，表不会发给任何外部服务
           </span>
@@ -255,7 +255,10 @@ export function ImportWizard({
               </Notice>
             ))}
           <div className="overflow-auto">
-            <table className="w-full min-w-180 border-collapse text-left" aria-label="列映射">
+            <table
+              className="w-full min-w-(--zj-layout-dialog-wide) border-collapse text-left"
+              aria-label="列映射"
+            >
               <thead>
                 <tr className="border-b border-line-hairline text-small text-text-muted">
                   <th className="px-2 py-2 font-normal">表头</th>
@@ -280,7 +283,7 @@ export function ImportWizard({
                           <span className="block text-caption text-text-muted">{c.sheet}</span>
                         )}
                       </td>
-                      <td className="w-40 px-2 py-2">
+                      <td className="w-1/5 px-2 py-2">
                         <Select
                           size="sm"
                           options={fieldOptions}
@@ -295,7 +298,7 @@ export function ImportWizard({
                           }
                         />
                       </td>
-                      <td className="w-36 px-2 py-2">
+                      <td className="w-1/6 px-2 py-2">
                         {textField ? (
                           <Select
                             size="sm"
@@ -314,7 +317,7 @@ export function ImportWizard({
                           <span className="text-small text-text-muted">—</span>
                         )}
                       </td>
-                      <td className="w-32 px-2 py-2 text-small">
+                      <td className="w-1/6 px-2 py-2 text-small">
                         {textField ? (
                           <span
                             className={cx(
@@ -335,7 +338,7 @@ export function ImportWizard({
                           <span className="text-text-muted">—</span>
                         )}
                       </td>
-                      <td className="max-w-80 px-2 py-2 text-small text-text-secondary">
+                      <td className="max-w-(--zj-layout-popover) px-2 py-2 text-small text-text-secondary">
                         <span className="line-clamp-2">{c.samples.join(' · ')}</span>
                       </td>
                     </tr>
@@ -369,7 +372,7 @@ export function ImportWizard({
                 options={spaces.map((s) => ({ value: s.id, label: s.name }))}
                 value={spaceId}
                 onValueChange={setSpaceId}
-                className="w-40"
+                className="w-(--zj-layout-menu)"
               />
               <Button
                 size="sm"
@@ -433,7 +436,7 @@ export function ImportWizard({
                   {r.langBand === 'low' && r.langDecidedBy === 'auto' && (
                     <Select
                       size="sm"
-                      className="w-28"
+                      className="w-24"
                       options={langOptions.slice(1)}
                       value={r.lang ?? ''}
                       placeholder="选语种"
@@ -520,7 +523,7 @@ export function ImportWizard({
             />
           </div>
           <ul
-            className="flex max-h-120 flex-col divide-y divide-line-hairline overflow-auto"
+            className="flex max-h-(--zj-layout-dialog) flex-col divide-y divide-line-hairline overflow-auto"
             aria-label="差异"
           >
             {rowsQuery.data?.items

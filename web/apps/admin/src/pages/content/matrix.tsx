@@ -224,7 +224,7 @@ export function ContentMatrixView({
               <tr className="border-b border-line-hairline">
                 <th
                   scope="col"
-                  className="sticky left-0 z-10 min-w-48 bg-surface-card px-4 py-3 text-small font-normal text-text-muted"
+                  className="sticky left-0 z-10 min-w-(--zj-layout-menu) bg-surface-card px-4 py-3 text-small font-normal text-text-muted"
                 >
                   点位
                 </th>
@@ -232,7 +232,7 @@ export function ContentMatrixView({
                   <th
                     key={l.lang}
                     scope="col"
-                    className="min-w-56 px-3 py-3 text-small font-normal text-text-muted"
+                    className="min-w-(--zj-layout-tooltip) px-3 py-3 text-small font-normal text-text-muted"
                   >
                     {langName(l.lang, l.displayName)}
                     {l.isDefault && (

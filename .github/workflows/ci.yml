@@ -221,6 +221,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @routes
 
+      - name: 内容冒烟（@content：启用中英日韩 → 上传介绍表 → 对列 → 差异 → 导入 → 撤销；语音面板未配置态，1440）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @content
+
       - name: 失败时输出 API 与网关日志
         if: failure()
         run: |

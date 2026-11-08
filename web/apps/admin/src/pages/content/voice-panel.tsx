@@ -80,10 +80,10 @@ export function VoicePanel({
   const e = estimate.data
   const ratio = azure ? Math.min(1, azure.usage.ratio) : 0
   return (
-    <div className="grid grid-cols-1 gap-4 desktop:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+    <div className="flex flex-col gap-4 desktop:flex-row desktop:items-start">
       <section
         aria-label="生成讲解音频"
-        className="flex flex-col gap-6 rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6"
+        className="flex min-w-0 flex-1 flex-col gap-6 rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6"
       >
         <div className="flex flex-col gap-2">
           <span className="text-small text-text-muted">语种</span>
@@ -123,7 +123,7 @@ export function VoicePanel({
             options={MODES.map((m) => ({ ...m }))}
             value={mode}
             onValueChange={(v) => setMode(v as typeof mode)}
-            className="w-60"
+            className="w-(--zj-layout-tooltip)"
           />
         </Field>
         <div className="grid grid-cols-2 gap-4 tablet:grid-cols-4">
@@ -145,9 +145,9 @@ export function VoicePanel({
           <div className="flex flex-col gap-2" aria-live="polite">
             <div className="h-1 overflow-hidden rounded-round bg-surface-raised">
               <div
-                className="h-full bg-text-primary transition-[width]"
+                className="h-full origin-left bg-text-primary transition-transform"
                 style={{
-                  width: `${job.total ? ((job.done + job.skipped + job.failed) / job.total) * 100 : 0}%`,
+                  transform: `scaleX(${job.total ? (job.done + job.skipped + job.failed) / job.total : 0})`,
                 }}
               />
             </div>
@@ -176,7 +176,7 @@ export function VoicePanel({
 
       <aside
         aria-label="语音提供方"
-        className="flex flex-col gap-4 rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6"
+        className="flex flex-col gap-4 desktop:w-(--zj-layout-sheet) desktop:shrink-0 rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6"
       >
         <div className="flex items-center justify-between">
           <span className="text-title text-text-primary">语音提供方</span>
@@ -209,7 +209,7 @@ export function VoicePanel({
             </div>
           </div>
         ) : (
-          <ol className="flex list-decimal flex-col gap-2 pl-5 text-small text-text-secondary">
+          <ol className="flex list-decimal flex-col gap-2 pl-6 text-small text-text-secondary">
             <li>
               在 Azure 门户创建「语音服务」资源，定价层选免费 F0（每月 50 万字符神经网络语音合成）
             </li>

@@ -74,7 +74,7 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
             </button>
           ))}
         </div>
-        <div className="relative w-full tablet:w-60">
+        <div className="relative w-full tablet:w-(--zj-layout-tooltip)">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-muted"
             aria-hidden
@@ -84,7 +84,7 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
             placeholder="搜索标题"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            className="pl-9"
+            className="pl-8"
           />
         </div>
         <Button
@@ -262,19 +262,19 @@ function MediaDetail({
               </audio>
             )}
           </div>
-          <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-2 text-small">
+          <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-small">
             <dt className="text-text-muted">尺寸</dt>
-            <dd className="font-mono text-text-primary tabular-nums">
+            <dd className="col-span-2 font-mono text-text-primary tabular-nums">
               {m.width && m.height ? `${m.width}×${m.height}` : '—'}
             </dd>
             <dt className="text-text-muted">时长</dt>
-            <dd className="font-mono text-text-primary tabular-nums">
+            <dd className="col-span-2 font-mono text-text-primary tabular-nums">
               {formatDuration(m.durationMs)}
             </dd>
             {m.videoCodec && (
               <>
                 <dt className="text-text-muted">编码</dt>
-                <dd className="text-text-primary">
+                <dd className="col-span-2 text-text-primary">
                   {m.videoCodec === 'hevc'
                     ? 'H.265（终端需支持 HEVC 硬解）'
                     : m.videoCodec === 'h264'
@@ -284,13 +284,13 @@ function MediaDetail({
               </>
             )}
             <dt className="text-text-muted">缩略图</dt>
-            <dd className="font-mono text-text-primary">
+            <dd className="col-span-2 font-mono text-text-primary">
               {m.variants.length
                 ? m.variants.map((v) => `${v.format.toUpperCase()} ${v.width}`).join(' · ')
                 : '—'}
             </dd>
             <dt className="text-text-muted">引用处</dt>
-            <dd className="text-text-primary">
+            <dd className="col-span-2 text-text-primary">
               {m.refs.length
                 ? m.refs
                     .map(
