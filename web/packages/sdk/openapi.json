@@ -59025,6 +59025,239 @@
                                         "offline"
                                       ],
                                       "title": "空间 AI 向导"
+                                    },
+                                    "standby": {
+                                      "type": "object",
+                                      "properties": {
+                                        "idleSeconds": {
+                                          "type": "integer",
+                                          "minimum": 10,
+                                          "maximum": 3600
+                                        },
+                                        "caption": {
+                                          "type": "string",
+                                          "maxLength": 60
+                                        },
+                                        "items": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "enum": [
+                                                  "image",
+                                                  "video",
+                                                  "poi"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "mediaId": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "poiId": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "file": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string",
+                                                    "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                    "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "posterFile": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string",
+                                                    "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                    "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": 3000,
+                                                    "maximum": 600000
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "transition": {
+                                                "enum": [
+                                                  "fade",
+                                                  "none"
+                                                ],
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "mediaId",
+                                              "poiId",
+                                              "durationMs",
+                                              "transition"
+                                            ],
+                                            "title": "待机播放的一项"
+                                          }
+                                        },
+                                        "periods": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "from": {
+                                                "type": "string",
+                                                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                              },
+                                              "to": {
+                                                "type": "string",
+                                                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                              },
+                                              "weekdays": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 7
+                                                }
+                                              },
+                                              "items": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "kind": {
+                                                      "enum": [
+                                                        "image",
+                                                        "video",
+                                                        "poi"
+                                                      ],
+                                                      "type": "string"
+                                                    },
+                                                    "mediaId": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "poiId": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "file": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string",
+                                                          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "posterFile": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string",
+                                                          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "integer",
+                                                          "minimum": 3000,
+                                                          "maximum": 600000
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "transition": {
+                                                      "enum": [
+                                                        "fade",
+                                                        "none"
+                                                      ],
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "kind",
+                                                    "mediaId",
+                                                    "poiId",
+                                                    "durationMs",
+                                                    "transition"
+                                                  ],
+                                                  "title": "待机播放的一项"
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "to",
+                                              "weekdays",
+                                              "items"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "idleSeconds",
+                                        "items",
+                                        "periods"
+                                      ],
+                                      "title": "待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页）"
+                                    },
+                                    "attractCaption": {
+                                      "type": "string",
+                                      "maxLength": 60
+                                    },
+                                    "idleRecenterSeconds": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 3600
                                     }
                                   },
                                   "required": [
@@ -59164,6 +59397,248 @@
                                     ],
                                     "title": "设备层引用（v1.1）"
                                   }
+                                },
+                                "brand": {
+                                  "type": "object",
+                                  "properties": {
+                                    "logos": {
+                                      "type": "object",
+                                      "properties": {
+                                        "horizontalLight": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "file": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "width": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "height": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "topbarFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "screensaverFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                }
+                                              },
+                                              "required": [
+                                                "file",
+                                                "width",
+                                                "height",
+                                                "topbarFile",
+                                                "screensaverFile"
+                                              ],
+                                              "title": "项目 Logo 一种"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "horizontalDark": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "file": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "width": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "height": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "topbarFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "screensaverFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                }
+                                              },
+                                              "required": [
+                                                "file",
+                                                "width",
+                                                "height",
+                                                "topbarFile",
+                                                "screensaverFile"
+                                              ],
+                                              "title": "项目 Logo 一种"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "squareLight": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "file": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "width": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "height": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "topbarFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "screensaverFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                }
+                                              },
+                                              "required": [
+                                                "file",
+                                                "width",
+                                                "height",
+                                                "topbarFile",
+                                                "screensaverFile"
+                                              ],
+                                              "title": "项目 Logo 一种"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "squareDark": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "file": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "width": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "height": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991,
+                                                  "exclusiveMinimum": 0
+                                                },
+                                                "topbarFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                },
+                                                "screensaverFile": {
+                                                  "type": "string",
+                                                  "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                  "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                }
+                                              },
+                                              "required": [
+                                                "file",
+                                                "width",
+                                                "height",
+                                                "topbarFile",
+                                                "screensaverFile"
+                                              ],
+                                              "title": "项目 Logo 一种"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "horizontalLight",
+                                        "horizontalDark",
+                                        "squareLight",
+                                        "squareDark"
+                                      ]
+                                    },
+                                    "brandColor": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^#[0-9A-Fa-f]{6}$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "welcome": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "lang": {
+                                            "type": "string",
+                                            "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                            "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                          },
+                                          "text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "lang",
+                                          "text"
+                                        ],
+                                        "title": "一段多语言短文本"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "logos",
+                                    "brandColor",
+                                    "welcome"
+                                  ],
+                                  "title": "项目品牌（Logo、品牌色、欢迎语）"
                                 }
                               },
                               "required": [
@@ -60646,6 +61121,239 @@
                                             "offline"
                                           ],
                                           "title": "空间 AI 向导"
+                                        },
+                                        "standby": {
+                                          "type": "object",
+                                          "properties": {
+                                            "idleSeconds": {
+                                              "type": "integer",
+                                              "minimum": 10,
+                                              "maximum": 3600
+                                            },
+                                            "caption": {
+                                              "type": "string",
+                                              "maxLength": 60
+                                            },
+                                            "items": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "kind": {
+                                                    "enum": [
+                                                      "image",
+                                                      "video",
+                                                      "poi"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  "mediaId": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "poiId": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "file": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string",
+                                                        "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                        "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "posterFile": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string",
+                                                        "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                        "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "durationMs": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "integer",
+                                                        "minimum": 3000,
+                                                        "maximum": 600000
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "transition": {
+                                                    "enum": [
+                                                      "fade",
+                                                      "none"
+                                                    ],
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "mediaId",
+                                                  "poiId",
+                                                  "durationMs",
+                                                  "transition"
+                                                ],
+                                                "title": "待机播放的一项"
+                                              }
+                                            },
+                                            "periods": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "from": {
+                                                    "type": "string",
+                                                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                  },
+                                                  "to": {
+                                                    "type": "string",
+                                                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                  },
+                                                  "weekdays": {
+                                                    "type": "array",
+                                                    "items": {
+                                                      "type": "integer",
+                                                      "minimum": 1,
+                                                      "maximum": 7
+                                                    }
+                                                  },
+                                                  "items": {
+                                                    "type": "array",
+                                                    "items": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "kind": {
+                                                          "enum": [
+                                                            "image",
+                                                            "video",
+                                                            "poi"
+                                                          ],
+                                                          "type": "string"
+                                                        },
+                                                        "mediaId": {
+                                                          "anyOf": [
+                                                            {
+                                                              "type": "string"
+                                                            },
+                                                            {
+                                                              "type": "null"
+                                                            }
+                                                          ]
+                                                        },
+                                                        "poiId": {
+                                                          "anyOf": [
+                                                            {
+                                                              "type": "string"
+                                                            },
+                                                            {
+                                                              "type": "null"
+                                                            }
+                                                          ]
+                                                        },
+                                                        "file": {
+                                                          "anyOf": [
+                                                            {
+                                                              "type": "string",
+                                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                            },
+                                                            {
+                                                              "type": "null"
+                                                            }
+                                                          ]
+                                                        },
+                                                        "posterFile": {
+                                                          "anyOf": [
+                                                            {
+                                                              "type": "string",
+                                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                                            },
+                                                            {
+                                                              "type": "null"
+                                                            }
+                                                          ]
+                                                        },
+                                                        "durationMs": {
+                                                          "anyOf": [
+                                                            {
+                                                              "type": "integer",
+                                                              "minimum": 3000,
+                                                              "maximum": 600000
+                                                            },
+                                                            {
+                                                              "type": "null"
+                                                            }
+                                                          ]
+                                                        },
+                                                        "transition": {
+                                                          "enum": [
+                                                            "fade",
+                                                            "none"
+                                                          ],
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "kind",
+                                                        "mediaId",
+                                                        "poiId",
+                                                        "durationMs",
+                                                        "transition"
+                                                      ],
+                                                      "title": "待机播放的一项"
+                                                    }
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "to",
+                                                  "weekdays",
+                                                  "items"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "idleSeconds",
+                                            "items",
+                                            "periods"
+                                          ],
+                                          "title": "待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页）"
+                                        },
+                                        "attractCaption": {
+                                          "type": "string",
+                                          "maxLength": 60
+                                        },
+                                        "idleRecenterSeconds": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 3600
                                         }
                                       },
                                       "required": [
