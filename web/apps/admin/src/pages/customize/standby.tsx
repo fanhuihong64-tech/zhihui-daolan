@@ -134,6 +134,13 @@ export function Timeline({
   const at = items.findIndex((i) => i.id === sel)
   const cur = at >= 0 ? (items[at] as StandbyItem) : null
   const put = (next: StandbyItem) => onChange(items.map((i) => (i.id === next.id ? next : i)))
+  const [secDraft, setSecDraft] = useState<string | null>(null)
+  const commitSeconds = () => {
+    if (secDraft === null || !cur) return
+    const n = Number.parseInt(secDraft, 10)
+    if (Number.isFinite(n)) put({ ...cur, seconds: Math.min(600, Math.max(3, n)) })
+    setSecDraft(null)
+  }
   const move = (d: -1 | 1) => {
     const j = at + d
     if (at < 0 || j < 0 || j >= items.length) return
@@ -180,7 +187,10 @@ export function Timeline({
                 selected={i.id === sel}
                 seconds={lengthOf(i)}
                 total={total}
-                onSelect={() => setSel(i.id === sel ? null : i.id)}
+                onSelect={() => {
+                  setSecDraft(null)
+                  setSel(i.id === sel ? null : i.id)
+                }}
               />
             ))}
           </ol>
@@ -201,14 +211,17 @@ export function Timeline({
         >
           <span className="w-24 shrink-0">
             <Input
+              key={cur.id}
               aria-label="停留秒数"
               inputMode="numeric"
               disabled={cur.seconds === null}
-              value={cur.seconds === null ? '' : String(cur.seconds)}
+              value={secDraft ?? (cur.seconds === null ? '' : String(cur.seconds))}
               placeholder="播完"
-              onChange={(e) => {
-                const n = Number.parseInt(e.target.value.replace(/[^\d]/g, ''), 10)
-                put({ ...cur, seconds: Number.isFinite(n) ? Math.min(600, Math.max(3, n)) : 3 })
+              // 边打边记草稿，离开或回车时再按 3–600 秒收拢（不然打「12」会先被收成 3）
+              onChange={(e) => setSecDraft(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
+              onBlur={() => commitSeconds()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitSeconds()
               }}
               trailing={<span className="text-small text-text-muted">秒</span>}
             />
