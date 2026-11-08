@@ -65014,7 +65014,7 @@
                                     "idleRecenterSeconds": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 3600
+                                      "maximum": 600
                                     }
                                   },
                                   "required": [
@@ -67227,7 +67227,7 @@
                                         "idleRecenterSeconds": {
                                           "type": "integer",
                                           "minimum": 0,
-                                          "maximum": 3600
+                                          "maximum": 600
                                         }
                                       },
                                       "required": [
@@ -144441,7 +144441,7 @@
                         "idle.recenterSeconds": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 3600
+                          "maximum": 600
                         },
                         "idle.attractSeconds": {
                           "type": "integer",
@@ -145018,7 +145018,7 @@
                               "idle.recenterSeconds": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 3600
+                                "maximum": 600
                               },
                               "idle.attractSeconds": {
                                 "type": "integer",
@@ -145643,7 +145643,7 @@
                               "idle.recenterSeconds": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 3600
+                                "maximum": 600
                               },
                               "idle.attractSeconds": {
                                 "type": "integer",
@@ -146218,7 +146218,7 @@
                                   "idle.recenterSeconds": {
                                     "type": "integer",
                                     "minimum": 0,
-                                    "maximum": 3600
+                                    "maximum": 600
                                   },
                                   "idle.attractSeconds": {
                                     "type": "integer",
@@ -147792,7 +147792,7 @@
                         "idle.recenterSeconds": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 3600
+                          "maximum": 600
                         },
                         "idle.attractSeconds": {
                           "type": "integer",
@@ -148367,7 +148367,7 @@
                             "idle.recenterSeconds": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 3600
+                              "maximum": 600
                             },
                             "idle.attractSeconds": {
                               "type": "integer",
@@ -149949,7 +149949,7 @@
                         "idle.recenterSeconds": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 3600
+                          "maximum": 600
                         },
                         "idle.attractSeconds": {
                           "type": "integer",
@@ -150524,7 +150524,7 @@
                             "idle.recenterSeconds": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 3600
+                              "maximum": 600
                             },
                             "idle.attractSeconds": {
                               "type": "integer",
@@ -151809,7 +151809,7 @@
                             "idle.recenterSeconds": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 3600
+                              "maximum": 600
                             },
                             "idle.attractSeconds": {
                               "type": "integer",
@@ -152384,7 +152384,7 @@
                                 "idle.recenterSeconds": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 3600
+                                  "maximum": 600
                                 },
                                 "idle.attractSeconds": {
                                   "type": "integer",
@@ -154424,7 +154424,7 @@
                               "idle.recenterSeconds": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 3600
+                                "maximum": 600
                               },
                               "idle.attractSeconds": {
                                 "type": "integer",
@@ -154999,7 +154999,7 @@
                                   "idle.recenterSeconds": {
                                     "type": "integer",
                                     "minimum": 0,
-                                    "maximum": 3600
+                                    "maximum": 600
                                   },
                                   "idle.attractSeconds": {
                                     "type": "integer",
@@ -157023,7 +157023,7 @@
                               "idle.recenterSeconds": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 3600
+                                "maximum": 600
                               },
                               "idle.attractSeconds": {
                                 "type": "integer",
