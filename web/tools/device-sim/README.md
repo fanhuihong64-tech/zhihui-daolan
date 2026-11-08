@@ -19,9 +19,23 @@ node --env-file=.env tools/device-sim/main.ts --code ABCD-2345-EFGH --serve   # 
 node --env-file=.env tools/device-sim/main.ts --path wait --serve              # 打印 DEVICE_CODE=…，等后台「认领设备码」
 ```
 
-`--serve` 常驻心跳并回执全部指令：音量、亮度、开关屏照做并在心跳里回报；截屏如实回 `rejected`（测试客户端没有屏幕）。CPU、温度、存储等读不到的量一律报 `null`，不编数值。
+`--serve` 常驻心跳并回执全部指令：音量、亮度、开关屏照做并在心跳里回报；凭据轮换、刷新内容真实执行；截屏如实回 `rejected`（测试客户端没有屏幕）。CPU、温度、存储等读不到的量一律报 `null`，不编数值。
 
 协议按文档独立实现（不 import 契约包），同时检验文档与实现一致。退出码 0 表示闭环通过。
+
+## 设备侧加固（凭据轮换、刷新内容、离线补报）
+
+不带 `--serve` 跑完闭环后，接着验收设备侧加固（每步都等后台看到最终状态，任一步不通过退出码非 0）：
+
+1. **批量指令**：`POST /v1/device-commands/batch` 下发调亮度，终端收到并回执。
+2. **凭据轮换**：后台下发 `rotateCredentials` → 终端生成新 P-256 密钥对，旧新私钥各签同一原文调 `device-auth/rotate` →
+   新私钥换令牌 → 长连接上 `auth.refresh` 续期；连接不断，紧接着的一条指令照常送达。
+3. **刷新内容**：后台下发 `refreshContent` → 终端调 `device-auth/content`（`trigger: command`）按期望内容版本对账，
+   回执带对账结果（`none / current / update / waiting`）；需要更新时 api 已（重新）下发 `updateContent`，由网关推送。
+4. **离线心跳补报**：主动断开 3.5 秒，离线期每秒记一条心跳样本（真实终端按心跳周期记），重连后发 `offlineSummary` 事件，
+   后台心跳历史里能看到同样条数的 `backfilled` 记录。
+
+`--serve` 常驻时同样执行 `rotateCredentials` 与 `refreshContent`（不再回 `rejected`）。
 
 ## 内容更新（M3 I1）
 
