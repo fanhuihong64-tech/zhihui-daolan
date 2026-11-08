@@ -36,7 +36,7 @@ import {
 } from '@zhijing/ui'
 import { Palette, Save, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { api, assetUrl } from '../api/client.ts'
+import { api, thumbUrl } from '../api/client.ts'
 import { usePois, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
@@ -372,7 +372,8 @@ export function CustomizePage() {
   const space = spaces.data?.find((s) => s.basemap) ?? null
   const basemap = space?.basemap
     ? {
-        url: assetUrl(space.basemap.assetId),
+        // 预览只需要屏幕大小的图：用 1600 宽缩略，不拉几十 MB 的原图
+        url: thumbUrl(space.basemap.assetId, 1600),
         width: space.basemap.width,
         height: space.basemap.height,
       }

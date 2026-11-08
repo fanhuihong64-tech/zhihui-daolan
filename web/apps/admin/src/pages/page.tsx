@@ -62,7 +62,7 @@ export function RequirePermission({
           search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
           className={buttonClass('secondary', 'sm')}
         >
-          回到工作台
+          回到概览
         </Link>
       }
     />

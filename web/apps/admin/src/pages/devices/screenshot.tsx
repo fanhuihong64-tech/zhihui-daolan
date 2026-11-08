@@ -5,6 +5,7 @@ import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../../api/client.ts'
 import { formatBytes } from '../content/shared.tsx'
+import { Thumb } from '../thumb.tsx'
 
 /**
  * 截屏原图：终端经签名地址上传的 JPEG。查看地址 10 分钟有效，所以每次打开都重新取，不缓存。
@@ -73,18 +74,19 @@ export function ScreenshotDialog({
       ) : shot.error ? (
         <p className="text-small text-status-danger">{toUserFacingError(shot.error).reason}</p>
       ) : data?.url ? (
-        <div className="overflow-hidden rounded-control border border-line-hairline bg-surface-page">
-          <img
-            src={data.url}
-            alt={title}
-            data-testid="screenshot-original"
-            className="mx-auto block w-auto max-w-full"
-            style={{ maxHeight: '70vh' }}
-            onLoad={(e) =>
-              setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
-            }
-          />
-        </div>
+        // 原图大、走签名地址：统一的加载中 / 加载慢 / 失败重试（重试重新取一次签名地址）
+        <Thumb
+          src={data.url}
+          alt={title}
+          width={16}
+          height={9}
+          fit="contain"
+          label="截屏原图"
+          testId="screenshot-original"
+          className="w-full rounded-control border border-line-hairline bg-surface-page"
+          onRetry={() => void shot.refetch()}
+          onLoaded={(img) => setSize({ w: img.naturalWidth, h: img.naturalHeight })}
+        />
       ) : (
         <p className="text-small text-text-muted">
           这条截屏没有原图：终端版本较旧只回了小图，或上传没成功。可以重新截一次
