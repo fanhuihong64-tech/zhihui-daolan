@@ -15,9 +15,10 @@ export type RealtimeStatus = 'connecting' | 'live' | 'retrying' | 'paused'
  * - 收到事件按类型精确失效缓存；收到通知刷新铃铛与抽屉；
  * - 连上（含重连）时全量失效一次，补上断线期间错过的变化；
  * - 页面隐藏时断开，改为每 60 秒拉一次未读数（降频），回到前台立即重连；
- * - 会话失效（被踢、登出）不重连，回登录页。
+ * - 会话失效（被踢、登出）不重连，回登录页；
+ * - 通道按会话所在单位订阅，切换单位（tenantKey 变化）时断开旧通道、按新会话重连。
  */
-export function useRealtime(enabled = true): RealtimeStatus {
+export function useRealtime(enabled = true, tenantKey?: string): RealtimeStatus {
   const client = useQueryClient()
   const [status, setStatus] = useState<RealtimeStatus>('connecting')
 
@@ -88,7 +89,8 @@ export function useRealtime(enabled = true): RealtimeStatus {
       if (poll) clearInterval(poll)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [client, enabled])
+    // tenantKey 只用来在切换单位时重建通道
+  }, [client, enabled, tenantKey])
 
   return status
 }

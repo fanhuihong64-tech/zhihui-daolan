@@ -238,6 +238,14 @@ export const packageBrandSchema = z
   })
   .meta({ id: 'PackageBrand', title: '项目品牌（Logo、品牌色、欢迎语）' })
 
+/** 地图自动回中秒数的取值：0（关闭）或 5–600。终端（core / 安卓 recenterSecondsOf）对其余值一律回落 15，所以后台与契约只收这两种 */
+export const IDLE_RECENTER_SECONDS_HINT = '填 0 表示关闭，或填 5–600 之间的秒数'
+export const idleRecenterSecondsSchema = z
+  .int(IDLE_RECENTER_SECONDS_HINT)
+  .min(0, IDLE_RECENTER_SECONDS_HINT)
+  .max(600, IDLE_RECENTER_SECONDS_HINT)
+  .refine((v) => v === 0 || v >= 5, IDLE_RECENTER_SECONDS_HINT)
+
 export const packageTerminalConfigSchema = z
   .object({
     theme: packageThemeModeSchema,
@@ -282,8 +290,8 @@ export const packageTerminalConfigSchema = z
     standby: packageStandbySchema.optional(),
     /** 屏保 / 待机的说明文字（0018；缺省 = 项目名下的默认引导语） */
     attractCaption: z.string().max(60).optional(),
-    /** 无人操作多少秒后地图自动回到「您在这里」（0 = 关闭；缺省 15，终端逻辑见 feat/map-recenter） */
-    idleRecenterSeconds: z.int().min(0).max(3600).optional(),
+    /** 无人操作多少秒后地图自动回到「您在这里」（0 = 关闭，否则 5–600；缺省 15，与终端 recenterSecondsOf 一致） */
+    idleRecenterSeconds: idleRecenterSecondsSchema.optional(),
   })
   .meta({ id: 'PackageTerminalConfig', title: '终端定制（主题、布局、模块、屏保、闲置）' })
 

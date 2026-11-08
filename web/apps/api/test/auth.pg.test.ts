@@ -144,6 +144,14 @@ describe.skipIf(!hasTestDatabase())(
         [TENANT_B],
       )
       await addUser('support@p.test', TENANT_P, 'platform.support')
+      // 平台客服同时是 B、C 两个客户单位的成员（登录落地：上次使用的客户单位）
+      await addUser('dual@p.test', TENANT_P, 'platform.support')
+      for (const tenantId of [TENANT_B, TENANT_C])
+        await admin.query(
+          `insert into memberships (tenant_id, user_id, role_key)
+             select $1, id, 'tenant.viewer' from users where email = 'dual@p.test'`,
+          [tenantId],
+        )
       // 两个客户单位的成员、没有上次记录：落到第一个客户单位
       await addUser('both@a.test', TENANT_B, 'tenant.viewer')
       await addUser('scoped@a.test', TENANT_A, 'tenant.viewer', {
@@ -364,23 +372,59 @@ describe.skipIf(!hasTestDatabase())(
       ])
     })
 
-    it('登录落地：平台成员 → 平台总控；没有上次记录 → 第一个客户单位', async () => {
+    it('登录落地：只有平台身份 → 平台总控；同时属于客户单位 → 上次使用的客户单位，没有记录 → 第一个客户单位', async () => {
+      // 只有平台身份（不属于任何客户单位）：落到平台总控
+      const support = await login('support@p.test')
+      const onlyPlatform = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, support)).body,
+      )
+      expect(onlyPlatform.tenant.id).toBe(TENANT_P)
+      expect(onlyPlatform.tenant.kind).toBe('platform')
+      // 代客户进入过某个单位（不是成员）也不改落地：下次仍回平台总控
+      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, support)).status).toBe(
+        200,
+      )
+      expect(
+        sessionSchema.parse(
+          (await call('GET', '/v1/auth/session', undefined, await login('support@p.test'))).body,
+        ).tenant.id,
+      ).toBe(TENANT_P)
+
+      // 平台超管同时是 B 的成员、没有上次记录：落到 B（客户单位），平台身份还在，可「返回总控」
       const owner = await login('owner@p.test')
       const session = sessionSchema.parse(
         (await call('GET', '/v1/auth/session', undefined, owner)).body,
       )
-      expect(session.tenant.id).toBe(TENANT_P)
+      expect(session.tenant.id).toBe(TENANT_B)
+      expect(session.tenant.kind).toBe('customer')
       expect(session.platform?.role.key).toBe('platform.superadmin')
       expect(session.onBehalf).toBe(false)
-      // 平台成员即使切去过客户单位，下次登录仍回平台总控
-      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_B }, owner)).status).toBe(
+      // 回过平台总控也不记：下次登录仍进 B
+      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_P }, owner)).status).toBe(
         200,
       )
-      const back = await login('owner@p.test')
       expect(
-        sessionSchema.parse((await call('GET', '/v1/auth/session', undefined, back)).body).tenant
-          .id,
-      ).toBe(TENANT_P)
+        sessionSchema.parse(
+          (await call('GET', '/v1/auth/session', undefined, await login('owner@p.test'))).body,
+        ).tenant.id,
+      ).toBe(TENANT_B)
+
+      // 平台身份 + 两个客户单位：第一次落第一个客户单位；切到另一个后，再登录落到上次用的那个
+      const dual = await login('dual@p.test')
+      const first = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, dual)).body,
+      )
+      expect(first.tenant.kind).toBe('customer')
+      expect(first.platform?.role.key).toBe('platform.support')
+      expect([TENANT_B, TENANT_C]).toContain(first.tenant.id)
+      const other = first.tenant.id === TENANT_B ? TENANT_C : TENANT_B
+      expect((await call('POST', '/v1/auth/tenant', { tenantId: other }, dual)).status).toBe(200)
+      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_P }, dual)).status).toBe(200)
+      const again = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, await login('dual@p.test'))).body,
+      )
+      expect(again.tenant.id).toBe(other)
+      expect(again.onBehalf).toBe(false)
 
       const both = await login('both@a.test')
       const firstCustomer = sessionSchema.parse(

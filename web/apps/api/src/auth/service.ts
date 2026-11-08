@@ -507,16 +507,16 @@ export class AuthService {
   }
 
   /**
-   * 登录落地：有平台角色 → 平台总控；否则 → 上次使用的单位（还是成员时）；再否则第一个客户单位。
+   * 登录落地：属于客户单位的账号（含同时有平台身份的）→ 上次使用的客户单位（还是成员时），没有记录则第一个客户单位；
+   * 只有平台身份（不属于任何客户单位）→ 平台总控。上次记录指向代客户进入的单位（不是成员）时不算，按没有记录处理。
    */
   #landingTenant(user: UserRow, tenants: MembershipTenant[]): MembershipTenant {
-    const platform = tenants.find((t) => t.tenantKind === 'platform')
-    if (platform) return platform
-    const last = user.lastTenantId
-      ? tenants.find((t) => t.tenantId === user.lastTenantId)
-      : undefined
+    const own = tenants.filter((t) => t.tenantKind !== 'platform')
+    const last = user.lastTenantId ? own.find((t) => t.tenantId === user.lastTenantId) : undefined
     if (last) return last
-    return (tenants.find((t) => t.tenantKind === 'customer') ?? tenants[0]) as MembershipTenant
+    const customer = own.find((t) => t.tenantKind === 'customer') ?? own[0]
+    if (customer) return customer
+    return tenants.find((t) => t.tenantKind === 'platform') ?? (tenants[0] as MembershipTenant)
   }
 
   /** 账号在平台方租户里的有效角色（SECURITY DEFINER 函数 app_user_platform_role）；不是平台成员为 null */

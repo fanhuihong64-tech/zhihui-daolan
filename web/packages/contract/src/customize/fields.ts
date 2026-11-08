@@ -7,6 +7,7 @@
  */
 import { contrastRatio, darkenToContrast, isHexColor } from '@zhijing/core'
 import { z } from 'zod'
+import { idleRecenterSecondsSchema } from '../package/index.js'
 
 const hhmm = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, '时刻写成 HH:MM（24 小时制）')
 
@@ -227,7 +228,7 @@ export const CUSTOMIZE_FIELDS = {
   'idle.recenterSeconds': {
     group: 'schedule',
     label: '地图自动回中',
-    schema: z.int().min(0).max(3600),
+    schema: idleRecenterSecondsSchema,
   },
   'idle.attractSeconds': {
     group: 'schedule',

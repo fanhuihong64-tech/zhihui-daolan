@@ -254,7 +254,7 @@
         "idleRecenterSeconds": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3600
+          "maximum": 600
         }
       },
       "required": [

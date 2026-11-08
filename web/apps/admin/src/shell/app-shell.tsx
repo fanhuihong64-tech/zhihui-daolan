@@ -680,7 +680,8 @@ function Shell() {
   const [drawer, setDrawer] = useState(false)
   const [more, setMore] = useState(false)
   useCommandPaletteHotkey(() => setPalette((o) => !o))
-  useRealtime()
+  // 实时通道按单位订阅：切换单位后要换一条（旧的那条服务端 30 秒内复核会话时会以「未登录」结束，客户端就跳去登录页）
+  useRealtime(true, session.tenant.id)
   const frecency = useFrecency(session)
   const ctx = useIntentContext(session, current, frecency, palette)
   const suggestions = useSuggestions(session, current.project?.name)

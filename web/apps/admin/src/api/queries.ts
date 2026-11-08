@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Device, DeviceCommand, DeviceSlot, Poi, Route } from '@zhijing/contract'
+import { platformOnly } from '../auth/apply-session.ts'
 import { api } from './client.ts'
 
 /** 游标分页一路翻到底（点位、道路、设备的数量在一个项目内有限，页面需要全量画在地图上） */
@@ -250,35 +251,64 @@ export const platformKeys = {
   progress: (projectId: string) => ['project', 'progress', projectId] as const,
 }
 
+/** 平台总控的查询只在平台方会话里发（见 platformOnly） */
+function usePlatformEnabled() {
+  return platformOnly(useQueryClient())
+}
+
 export function usePlatformOverview() {
-  return useQuery({ queryKey: platformKeys.overview, queryFn: () => api.platform.overview() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.overview,
+    queryFn: () => api.platform.overview(),
+    enabled,
+  })
 }
 
 export function usePlatformCustomers() {
-  return useQuery({ queryKey: platformKeys.customers, queryFn: () => api.platform.customers() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.customers,
+    queryFn: () => api.platform.customers(),
+    enabled,
+  })
 }
 
 export function usePlatformProjects() {
+  const enabled = usePlatformEnabled()
   return useQuery({
     queryKey: platformKeys.projects,
     queryFn: () => api.platform.projects(),
     refetchInterval: 60_000,
+    enabled,
   })
 }
 
 export function usePlatformDevices() {
+  const enabled = usePlatformEnabled()
   return useQuery({
     queryKey: platformKeys.devices,
     queryFn: () => api.platform.devices({ limit: 500 }),
+    enabled,
   })
 }
 
 export function usePlatformTemplates() {
-  return useQuery({ queryKey: platformKeys.templates, queryFn: () => api.platform.templates() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.templates,
+    queryFn: () => api.platform.templates(),
+    enabled,
+  })
 }
 
 export function usePlatformSystem() {
-  return useQuery({ queryKey: platformKeys.system, queryFn: () => api.platform.system() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.system,
+    queryFn: () => api.platform.system(),
+    enabled,
+  })
 }
 
 /** 设备类型（平台目录）：带 projectId 时标出本项目隐藏的；includeDisabled 只对平台方生效 */
