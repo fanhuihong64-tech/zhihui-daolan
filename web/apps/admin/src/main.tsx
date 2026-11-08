@@ -4,10 +4,13 @@ import { createRoot } from 'react-dom/client'
 import { installErrorReporter, reportClientError } from './api/error-reporter.ts'
 import { router } from './router.tsx'
 import { applySettings } from './settings.ts'
+import { installStaleBuildReload } from './shell/stale-build.ts'
 import './styles.css'
 
 applySettings()
 installErrorReporter()
+// 发版后旧标签页要的页面包已不存在：自动刷新一次载入新版本
+installStaleBuildReload()
 
 const reportReact = (error: unknown, componentStack?: string) =>
   reportClientError('react', error, componentStack)
