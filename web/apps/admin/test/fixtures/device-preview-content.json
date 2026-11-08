@@ -1,0 +1,462 @@
+{
+  "manifest": {
+    "format": "zhijing.package",
+    "formatVersion": 1,
+    "projectId": "01a1bb7f-b746-72dd-b5e6-33ba6ac26e3b",
+    "projectNames": [
+      {
+        "lang": "zh-Hans",
+        "text": "韶山市旅游区"
+      }
+    ],
+    "releaseSeq": 1,
+    "contentHash": "9d20dffa62162b4cc8bdfc090b2ceae698fd6734a9fb46cfdcc22aed6393383d",
+    "generatedAt": "2026-11-08T14:31:47.654Z",
+    "keyId": "fafafaf895cb6a86",
+    "languages": ["zh-Hans", "en"],
+    "defaultLanguage": "zh-Hans",
+    "fallbackLanguages": ["en", "zh-Hans"],
+    "timeZone": "Asia/Shanghai",
+    "terminal": {
+      "theme": "dark",
+      "brandColor": null,
+      "layoutPortrait": "map",
+      "layoutLandscape": "map",
+      "modules": {
+        "search": true,
+        "categories": true,
+        "nearby": true,
+        "routes": false,
+        "time": true,
+        "weather": false,
+        "notices": false
+      },
+      "categories": [
+        {
+          "key": "scenic",
+          "iconKey": "ic_poi_scenic",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "景点"
+            },
+            {
+              "lang": "en",
+              "text": "Sights"
+            },
+            {
+              "lang": "ja",
+              "text": "見どころ"
+            },
+            {
+              "lang": "ko",
+              "text": "명소"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+        },
+        {
+          "key": "venue",
+          "iconKey": "ic_poi_exhibition",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "场馆"
+            },
+            {
+              "lang": "en",
+              "text": "Venues"
+            },
+            {
+              "lang": "ja",
+              "text": "施設"
+            },
+            {
+              "lang": "ko",
+              "text": "전시관"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+        },
+        {
+          "key": "service",
+          "iconKey": "ic_poi_visitor_center",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "服务"
+            },
+            {
+              "lang": "en",
+              "text": "Services"
+            },
+            {
+              "lang": "ja",
+              "text": "サービス"
+            },
+            {
+              "lang": "ko",
+              "text": "서비스"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_visitor_center", "ic_poi_info", "ic_poi_ticket", "ic_poi_medical"]
+        },
+        {
+          "key": "toilet",
+          "iconKey": "ic_poi_toilet",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "厕所"
+            },
+            {
+              "lang": "en",
+              "text": "Toilets"
+            },
+            {
+              "lang": "ja",
+              "text": "トイレ"
+            },
+            {
+              "lang": "ko",
+              "text": "화장실"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+        },
+        {
+          "key": "food",
+          "iconKey": "ic_poi_food",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "餐饮购物"
+            },
+            {
+              "lang": "en",
+              "text": "Food & Shops"
+            },
+            {
+              "lang": "ja",
+              "text": "飲食・買い物"
+            },
+            {
+              "lang": "ko",
+              "text": "식당·쇼핑"
+            }
+          ],
+          "poiIconKeys": [
+            "ic_poi_food",
+            "ic_poi_shop",
+            "ic_poi_water",
+            "ic_poi_rest",
+            "ic_poi_charging"
+          ]
+        },
+        {
+          "key": "transport",
+          "iconKey": "ic_poi_entrance",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "出入口交通"
+            },
+            {
+              "lang": "en",
+              "text": "Gates & Transport"
+            },
+            {
+              "lang": "ja",
+              "text": "出入口・交通"
+            },
+            {
+              "lang": "ko",
+              "text": "출입구·교통"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+        }
+      ],
+      "attractMode": "drift",
+      "attractDriftMs": 50000,
+      "idleHomeSeconds": 60,
+      "idleAttractSeconds": 180,
+      "themeSchedule": null,
+      "fontScale": "standard",
+      "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+      "attractHighlights": false,
+      "attractCarouselMs": 8000,
+      "accessibility": {
+        "largeText": false,
+        "voice": false,
+        "highContrast": false,
+        "reachBand": true
+      },
+      "sound": {
+        "keySound": true,
+        "otherPercent": 60,
+        "periods": []
+      },
+      "power": null,
+      "guide": {
+        "enabled": false,
+        "persona": "导览员",
+        "tone": "warm",
+        "offline": "local"
+      }
+    },
+    "files": [],
+    "formatRevision": 3,
+    "languageSettings": [
+      {
+        "lang": "zh-Hans",
+        "displayName": "简体中文",
+        "fallbackLang": null
+      },
+      {
+        "lang": "en",
+        "displayName": "English",
+        "fallbackLang": null
+      }
+    ],
+    "mediaTier": "standard",
+    "deviceLayers": []
+  },
+  "spaces": {
+    "spaces": [
+      {
+        "id": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+        "names": [
+          {
+            "lang": "zh-Hans",
+            "text": "韶山市旅游区"
+          }
+        ],
+        "basemap": {
+          "file": "blobs/aef11e8f43cb8ff14479c2fa2f5d6964e89a2ae13e506e71c4444161fe82794f.pmtiles",
+          "sha256": "aef11e8f43cb8ff14479c2fa2f5d6964e89a2ae13e506e71c4444161fe82794f",
+          "width": 3840,
+          "height": 2160,
+          "maxLevel": 3,
+          "zoomOffset": 10,
+          "tileSize": 512,
+          "minZoom": 10,
+          "maxZoom": 14
+        },
+        "georef": null
+      }
+    ]
+  },
+  "pois": [
+    {
+      "id": "01a1bb8f-7c4c-7afe-a00b-f43f511fba48",
+      "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+      "code": null,
+      "iconKey": "ic_poi_entrance",
+      "x": 1613,
+      "y": 1339,
+      "displayLevel": "far",
+      "labelPrinted": true,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：预览入口",
+          "summary": "测试文本：这是一段中性占位介绍，用来查看详情排版。",
+          "body": null,
+          "script": null
+        },
+        {
+          "lang": "en",
+          "title": "Test text: entrance",
+          "summary": null,
+          "body": null,
+          "script": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": ["ceshiwenbenyulanrukou", "cswbylrk", "testtextentrance", "t", "tte"],
+      "openHours": [],
+      "images": [],
+      "audio": [],
+      "videos": []
+    },
+    {
+      "id": "01a1bb8f-7ce5-7de6-ad52-d82fcecdbd83",
+      "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+      "code": null,
+      "iconKey": "ic_poi_exhibition",
+      "x": 2150,
+      "y": 1037,
+      "displayLevel": "far",
+      "labelPrinted": true,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：预览展馆",
+          "summary": "测试文本：这是一段中性占位介绍，用来查看详情排版。",
+          "body": null,
+          "script": null
+        },
+        {
+          "lang": "en",
+          "title": "Test text: exhibition",
+          "summary": null,
+          "body": null,
+          "script": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": ["ceshiwenbenyulanzhanguan", "cswbylzg", "testtextexhibition", "t", "tte"],
+      "openHours": [],
+      "images": [],
+      "audio": [],
+      "videos": []
+    },
+    {
+      "id": "01a1bb8f-7d41-7b26-9afe-d13d720972cf",
+      "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+      "code": null,
+      "iconKey": "ic_poi_toilet",
+      "x": 1382,
+      "y": 950,
+      "displayLevel": "far",
+      "labelPrinted": true,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：预览洗手间 i39p",
+          "summary": "测试文本：这是一段中性占位介绍，用来查看详情排版。",
+          "body": null,
+          "script": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": ["ceshiwenbenyulanxishoujiani39p", "cswbylxsji"],
+      "openHours": [],
+      "images": [],
+      "audio": [],
+      "videos": []
+    }
+  ],
+  "routes": {
+    "nodes": [
+      {
+        "id": "01a1bb90-607d-7997-9994-06a94cb412d1",
+        "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+        "x": 1766,
+        "y": 1426,
+        "lng": 0.15157699584960938,
+        "lat": -0.12239446868050949,
+        "poiId": null,
+        "slotId": "01a1bb8f-7e1b-7bcb-8f6e-4ad594f3a568"
+      },
+      {
+        "id": "01a1bb90-6080-7c4b-ae9a-beb60c1813c1",
+        "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+        "x": 1728,
+        "y": 1188,
+        "lng": 0.1483154296875,
+        "lat": -0.10196680408562561,
+        "poiId": null,
+        "slotId": null
+      },
+      {
+        "id": "01a1bb90-6081-7c3b-a7cc-36f1797be005",
+        "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+        "x": 1613,
+        "y": 1339,
+        "lng": 0.1384449005126953,
+        "lat": -0.11492721480238714,
+        "poiId": "01a1bb8f-7c4c-7afe-a00b-f43f511fba48",
+        "slotId": null
+      },
+      {
+        "id": "01a1bb90-6082-7842-b5ce-3515621d9087",
+        "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+        "x": 2150,
+        "y": 1037,
+        "lng": 0.18453598022460938,
+        "lat": -0.0890063881514933,
+        "poiId": "01a1bb8f-7ce5-7de6-ad52-d82fcecdbd83",
+        "slotId": null
+      },
+      {
+        "id": "01a1bb90-6083-7940-a0b7-7608d6ef852e",
+        "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+        "x": 1382,
+        "y": 950,
+        "lng": 0.11861801147460938,
+        "lat": -0.08153912652934786,
+        "poiId": "01a1bb8f-7d41-7b26-9afe-d13d720972cf",
+        "slotId": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "01a1bb90-6084-7e7c-a357-ebb67444fe7f",
+        "from": "01a1bb90-607d-7997-9994-06a94cb412d1",
+        "to": "01a1bb90-6081-7c3b-a7cc-36f1797be005",
+        "path": [1766, 1426, 1613, 1339],
+        "lengthMeters": 331.946,
+        "accessible": true,
+        "kind": "walkway",
+        "oneway": false,
+        "openHours": null
+      },
+      {
+        "id": "01a1bb90-6085-73d3-92a2-de24b03ea323",
+        "from": "01a1bb90-607d-7997-9994-06a94cb412d1",
+        "to": "01a1bb90-6080-7c4b-ae9a-beb60c1813c1",
+        "path": [1766, 1426, 1728, 1188],
+        "lengthMeters": 733.59,
+        "accessible": true,
+        "kind": "walkway",
+        "oneway": false,
+        "openHours": null
+      },
+      {
+        "id": "01a1bb90-6086-73a7-9b42-8b9289514d16",
+        "from": "01a1bb90-6080-7c4b-ae9a-beb60c1813c1",
+        "to": "01a1bb90-6082-7842-b5ce-3515621d9087",
+        "path": [1728, 1188, 2150, 1037],
+        "lengthMeters": 713.642,
+        "accessible": true,
+        "kind": "walkway",
+        "oneway": false,
+        "openHours": null
+      },
+      {
+        "id": "01a1bb90-6087-71f4-b7a5-84d93fee1982",
+        "from": "01a1bb90-6080-7c4b-ae9a-beb60c1813c1",
+        "to": "01a1bb90-6083-7940-a0b7-7608d6ef852e",
+        "path": [1728, 1188, 1382, 950],
+        "lengthMeters": 856.246,
+        "accessible": true,
+        "kind": "walkway",
+        "oneway": false,
+        "openHours": null
+      }
+    ],
+    "networks": [
+      {
+        "spaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+        "walkSpeed": 1.1,
+        "accessibleSpeed": 0.8,
+        "stairsPenalty": 3,
+        "unit": "m"
+      }
+    ]
+  },
+  "device": {
+    "deviceId": null,
+    "slotName": "E2E 预览机",
+    "hereSpaceId": "01a1bb7f-b749-7241-ad46-10a461bd6a5a",
+    "hereX": 1766,
+    "hereY": 1426,
+    "headingDeg": 0,
+    "diagonalInches": 43,
+    "bottomHeightMm": null,
+    "slotId": "01a1bb8f-7e1b-7bcb-8f6e-4ad594f3a568",
+    "orientation": "portrait"
+  }
+}

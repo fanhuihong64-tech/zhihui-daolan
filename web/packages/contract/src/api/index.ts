@@ -7,6 +7,7 @@ import { basemap } from './basemap.js'
 import { contentImport, glossary, language, lexicon, poiText, voice } from './content.js'
 import { device } from './device.js'
 import { deviceAuth, deviceCommand, deviceSlot } from './device-fleet.js'
+import { devicePreview } from './device-preview.js'
 import { knowledge } from './knowledge.js'
 import { media } from './media.js'
 import { member } from './member.js'
@@ -29,6 +30,7 @@ export * from './basemap.js'
 export * from './content.js'
 export * from './device.js'
 export * from './device-fleet.js'
+export * from './device-preview.js'
 export * from './knowledge.js'
 export * from './media.js'
 export * from './member.js'
@@ -61,6 +63,7 @@ export const contract = {
   routeNetwork,
   device,
   deviceSlot,
+  devicePreview,
   deviceCommand,
   deviceAuth,
   asset,

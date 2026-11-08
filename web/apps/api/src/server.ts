@@ -21,6 +21,7 @@ import { PgDeviceRepository } from './modules/device/repository.pg.js'
 import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
 import { UploadSigner } from './modules/device/uploads.js'
+import { DevicePreviewService } from './modules/device-preview/service.pg.js'
 import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
 import { KnowledgeService } from './modules/knowledge/service.pg.js'
 import { MediaLibrary } from './modules/media/library.pg.js'
@@ -262,6 +263,11 @@ const app = await buildApp({
     storage: infra.storage,
     signer,
     h5BaseUrl: config.h5PublicUrl,
+  }),
+  devicePreview: new DevicePreviewService({
+    db: infra.db,
+    storage: infra.storage,
+    secret: config.authSecret,
   }),
   deviceGuards: new RedisDeviceGuards(infra.redis),
   assets,
