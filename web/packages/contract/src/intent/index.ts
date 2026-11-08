@@ -26,6 +26,7 @@ export const INTENT_VERBS = [
   'move',
   'import',
   'generate',
+  'ask',
 ] as const
 export type IntentVerb = (typeof INTENT_VERBS)[number]
 
@@ -49,6 +50,7 @@ export const INTENT_OBJECTS = [
   'deviceSlot',
   'introSheet',
   'voice',
+  'knowledge',
 ] as const
 export type IntentObject = (typeof INTENT_OBJECTS)[number]
 
