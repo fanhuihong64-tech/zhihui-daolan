@@ -16,10 +16,22 @@ import {
   Textarea,
   useToast,
 } from '@zhijing/ui'
-import { AudioLines, Check, Languages, Maximize2, Pause, Play, RefreshCw } from 'lucide-react'
+import {
+  AudioLines,
+  Check,
+  ClipboardPaste,
+  Columns3,
+  Languages,
+  Maximize2,
+  Pause,
+  Play,
+  RefreshCw,
+  WandSparkles,
+} from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { ProjectLanguagesSheet } from '../content/languages-sheet.tsx'
 import {
   AUDIO_META,
   type Cell,
@@ -40,6 +52,7 @@ import {
   voiceShortName,
 } from '../content/voice-jobs.ts'
 import { LoadError, toUserMessage } from '../states.tsx'
+import { CompareDialog, PasteSplitSheet, useFillMissing } from './narration-tools.tsx'
 
 type Fields = Pick<PoiText, 'title' | 'summary' | 'body' | 'script'>
 const EMPTY: Fields = { title: '', summary: '', body: '', script: '' }
@@ -76,6 +89,8 @@ export function NarrationPanel({
   const [editing, setEditing] = useState<string | null>(focusLang ?? null)
   const audio = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState<string | null>(null)
+  const [tool, setTool] = useState<'languages' | 'paste' | 'compare' | null>(null)
+  const fill = useFillMissing(projectId, poiId)
   useEffect(() => {
     if (focusLang) setEditing(focusLang)
   }, [focusLang])
@@ -137,6 +152,8 @@ export function NarrationPanel({
     const c = row.cells[l.lang]
     return c?.text && c.text.units > 0 && c.audio.status !== 'ready' && c.audio.status !== 'locked'
   })
+  const missing = langs.filter((l) => !row.cells[l.lang]?.text).map((l) => l.lang)
+  const canEditText = can(session, 'content.translation.edit')
   const mine = running && job ? job : null
   const play = (lang: string, assetId: string) => {
     const el = audio.current
@@ -163,6 +180,51 @@ export function NarrationPanel({
           {langs.length} 种语言有介绍 · 音频{' '}
           <span className="font-mono tabular-nums text-text-primary">{withAudio.length}</span> 条
         </p>
+        <div className="flex flex-wrap gap-1" role="toolbar" aria-label="多语言工具">
+          {can(session, 'project.language.update') && (
+            <Button
+              size="sm"
+              variant="ghost"
+              leading={<Languages {...icon} aria-hidden />}
+              onClick={() => setTool('languages')}
+            >
+              语种
+            </Button>
+          )}
+          {canEditText && (
+            <Button
+              size="sm"
+              variant="ghost"
+              leading={<ClipboardPaste {...icon} aria-hidden />}
+              onClick={() => setTool('paste')}
+            >
+              整段粘贴
+            </Button>
+          )}
+          {canEditText && langs.length > 1 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              leading={<Columns3 {...icon} aria-hidden />}
+              onClick={() => setTool('compare')}
+            >
+              多语对照
+            </Button>
+          )}
+          {missing.length > 0 &&
+            withText.length > 0 &&
+            can(session, 'content.translation.machine') && (
+              <Button
+                size="sm"
+                variant="ghost"
+                leading={<WandSparkles {...icon} aria-hidden />}
+                loading={fill.busy}
+                onClick={() => void fill.run(missing)}
+              >
+                补全缺的 <span className="font-mono tabular-nums">{missing.length}</span> 种
+              </Button>
+            )}
+        </div>
         {canGenerate && (
           <Button
             variant={needs.length ? 'primary' : 'secondary'}
@@ -214,6 +276,26 @@ export function NarrationPanel({
         人写的文字保存即为已审，发布时进内容包；机器译稿点「通过」后才发布。音频由 Edge
         朗读免费生成，终端下载到本地离线播放
       </p>
+      <ProjectLanguagesSheet
+        projectId={projectId}
+        open={tool === 'languages'}
+        onOpenChange={(o) => setTool(o ? 'languages' : null)}
+      />
+      <PasteSplitSheet
+        poiId={poiId}
+        row={row}
+        languages={langs}
+        open={tool === 'paste'}
+        onOpenChange={(o) => setTool(o ? 'paste' : null)}
+      />
+      <CompareDialog
+        poiId={poiId}
+        poiName={row.name}
+        row={row}
+        languages={langs}
+        open={tool === 'compare'}
+        onOpenChange={(o) => setTool(o ? 'compare' : null)}
+      />
       {editing && (
         <TextSheet
           row={row}

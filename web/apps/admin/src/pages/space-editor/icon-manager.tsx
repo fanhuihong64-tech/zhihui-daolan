@@ -180,7 +180,7 @@ export function IconManager({
         ) : undefined
       }
     >
-      <div className="flex flex-col gap-5" data-testid="icon-manager">
+      <div className="flex flex-col gap-6" data-testid="icon-manager">
         <input
           ref={input}
           type="file"
@@ -248,7 +248,7 @@ export function IconManager({
                   </span>
                   <Select
                     size="sm"
-                    className="w-32"
+                    className="w-24 shrink-0"
                     aria-label={`${p.name}用作`}
                     options={options}
                     value={p.iconKey ?? SKIP}
@@ -302,7 +302,7 @@ export function IconManager({
                   data-custom={c ? 'true' : 'false'}
                   className="flex flex-col items-center gap-1 rounded-control border border-line-hairline px-2 py-3"
                 >
-                  <IconGlyph name={k} className="size-7 text-text-primary" />
+                  <IconGlyph name={k} className="size-6 text-text-primary" />
                   <span className="text-caption text-text-primary">{POI_ICON_LABELS[k]}</span>
                   {c ? (
                     <button

@@ -284,7 +284,7 @@ export function PoiForm({
                 {poi.searchTerms.map((t) => (
                   <span
                     key={t}
-                    className="rounded-round bg-surface-hover px-2 py-0.5 text-text-secondary"
+                    className="rounded-round bg-surface-hover px-2 py-1 text-text-secondary"
                   >
                     {t}
                   </span>

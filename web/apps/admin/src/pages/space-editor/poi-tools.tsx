@@ -27,7 +27,7 @@ export function CategoryFilter({
   const chip = (on: boolean, disabled: boolean) =>
     cx(
       focusRing,
-      'inline-flex h-(--zj-control-sm) items-center gap-1.5 rounded-round border px-2.5 text-small transition-colors',
+      'inline-flex h-(--zj-control-sm) items-center gap-2 rounded-round border px-3 text-small transition-colors',
       on
         ? 'border-accent-secondary text-accent-secondary'
         : 'border-line-hairline text-text-secondary hover:bg-surface-hover hover:text-text-primary',
@@ -35,7 +35,7 @@ export function CategoryFilter({
     )
   return (
     <fieldset
-      className="m-0 flex flex-wrap gap-1.5 border-0 p-0"
+      className="m-0 flex flex-wrap gap-2 border-0 p-0"
       aria-label="按分类看"
       data-testid="category-filter"
     >
