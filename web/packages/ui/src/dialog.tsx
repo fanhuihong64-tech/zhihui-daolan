@@ -47,13 +47,15 @@ export function Dialog({
       <AnimatePresence>
         {open && (
           <D.Portal forceMount>
+            {/* will-change-transform：遮罩单独成合成层统一混合。否则淡入结束后遮罩被并回页面瓦片，
+                重绘过和没重绘的瓦片混合精度不同，会出现按 256px 瓦片分块的深浅色带 */}
             <D.Overlay asChild forceMount>
               <motion.div
                 variants={p.overlay}
                 initial="hidden"
                 animate="visible"
                 exit="exit"
-                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay"
+                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay will-change-transform"
               />
             </D.Overlay>
             <div className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex items-end justify-center p-4 tablet:items-center">
