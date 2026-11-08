@@ -28,7 +28,7 @@ const idem = () => ({ 'idempotency-key': crypto.randomUUID() })
 
 const svg = (d: string) =>
   Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5"><path d="${d}"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="${d}"/></svg>`,
   )
 
 async function setup(page: Page, width = 1440) {

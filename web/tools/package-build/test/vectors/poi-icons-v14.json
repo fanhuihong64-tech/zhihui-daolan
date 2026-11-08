@@ -91,12 +91,8 @@
           "rasterSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
         }
       ],
-      "files": [
-        "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
-      ],
-      "present": [
-        "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
-      ],
+      "files": ["blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"],
+      "present": ["blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"],
       "expected": {
         "ic_poi_bus": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
       }
@@ -123,9 +119,7 @@
           "rasterSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
         }
       ],
-      "files": [
-        "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png"
-      ],
+      "files": ["blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png"],
       "present": [],
       "expected": {}
     },
