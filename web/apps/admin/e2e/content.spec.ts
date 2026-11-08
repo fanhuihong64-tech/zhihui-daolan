@@ -4,17 +4,17 @@ import { type APIRequestContext, expect, type Page, test } from '@playwright/tes
  * 内容冒烟（@content）：启用中英日韩四种语言 → 上传一张中英日韩宽表（csv）→ 对列页认出四种语言 → 看差异 →
  * 导入 → 内容表里有日语、韩语 → 撤销这次导入 → 内容回到导入前；语音面板未配置时说明开通步骤、生成按钮不可用。
  *
- * 点位名用韶山旅游区底图上印着的地名（只当名字，不带坐标含义）；各语种的介绍一律是中性的「测试文本」，
+ * 点位名用中性的示例名（与任何真实景区无关）；各语种的介绍一律是中性的「测试文本」，
  * 不是景点的真实介绍。点位由本测试经接口建在 CI 导入的测试项目里，可重复执行。
  */
 const identifier = process.env.DEV_ADMIN_IDENTIFIER
 const password = process.env.DEV_ADMIN_PASSWORD
 
-// 韶山旅游区底图上印着的地名（中文名 / 英文名），只作点位名
+// 中性示例点位名（中文名 / 英文名），只作测试用
 const PLACES = [
-  { zh: '毛泽东广场', en: 'Mao Zedong Square', pixel: { x: 200, y: 200 } },
-  { zh: '南岸私塾', en: "Nan'an Private School", pixel: { x: 400, y: 260 } },
-  { zh: '韶峰寺', en: 'Shaofeng Temple', pixel: { x: 600, y: 320 } },
+  { zh: '示例入口', en: 'Sample Gate', pixel: { x: 200, y: 200 } },
+  { zh: '示例展馆', en: 'Sample Hall', pixel: { x: 400, y: 260 } },
+  { zh: '示例观景台', en: 'Sample Viewpoint', pixel: { x: 600, y: 320 } },
 ] as const
 
 // 测试文本：中性句子，四种语言各一句，不描述任何真实景点
