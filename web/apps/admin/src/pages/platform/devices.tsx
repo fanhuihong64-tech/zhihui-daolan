@@ -54,7 +54,7 @@ export function PlatformDevicesPage() {
           aria-label="设备总表"
           rows={items}
           getRowId={(d) => d.id}
-          viewportClassName="h-[calc(100dvh-260px)] min-h-80"
+          viewportClassName="max-h-(--zj-layout-dialog-wide)"
           onRowOpen={(d) => enter(d.tenantId, { projectId: d.projectId })}
           columns={[
             { key: 'name', header: '设备', cell: (d) => d.name, grow: 2, mobile: 'title' },

@@ -149,7 +149,7 @@ function SideItem({
         'relative flex items-center gap-3 rounded-control text-body transition-colors',
         rail
           ? 'size-(--zj-control-lg) justify-center'
-          : cx('h-(--zj-control-sm) w-full px-3', child && 'pl-10 text-small'),
+          : cx('h-(--zj-control-sm) w-full px-3', child && 'pl-12 text-small'),
         current
           ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
           : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',

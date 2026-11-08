@@ -103,7 +103,7 @@ export function Panel({
 /** 一行「名称 — 值」 */
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-4 border-t border-line-hairline px-4 py-2 tablet:px-6">
+    <div className="flex min-h-(--zj-control-lg) items-center justify-between gap-4 border-t border-line-hairline px-4 py-2 tablet:px-6">
       <span className="shrink-0 text-small text-text-secondary">{label}</span>
       <span className="min-w-0 text-right text-body text-text-primary">{children}</span>
     </div>

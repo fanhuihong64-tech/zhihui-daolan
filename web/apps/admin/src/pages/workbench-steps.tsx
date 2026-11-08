@@ -139,7 +139,7 @@ export function NextSteps({ progress }: { progress: ProjectProgress }) {
               )}
             >
               {isCurrent && (
-                <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 bg-accent-primary" />
+                <span aria-hidden className="absolute inset-y-2 left-0 w-1 bg-accent-primary" />
               )}
               <span
                 aria-hidden
@@ -152,9 +152,9 @@ export function NextSteps({ progress }: { progress: ProjectProgress }) {
                       : 'border-line-hairline text-text-muted',
                 )}
               >
-                {s.done ? <Check className="size-3.5" strokeWidth={2} /> : i + 1}
+                {s.done ? <Check className="size-3" strokeWidth={2} /> : i + 1}
               </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p
                   className={cx(
                     'text-body',

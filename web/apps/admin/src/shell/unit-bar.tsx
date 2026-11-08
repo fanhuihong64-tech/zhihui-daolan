@@ -112,13 +112,13 @@ export function UnitBar({ compact }: { compact: boolean }) {
                 'inline-flex h-(--zj-control-sm) min-w-0 items-center gap-1 rounded-control px-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-hover',
               )}
             >
-              <span className="max-w-48 truncate">{session.tenant.name}</span>
+              <span className="max-w-(--zj-layout-menu) truncate">{session.tenant.name}</span>
               <ChevronsUpDown {...icon} aria-hidden className="shrink-0 text-text-muted" />
             </button>
           }
         />
       ) : (
-        <span className="max-w-48 truncate px-2 text-body font-medium text-text-primary">
+        <span className="max-w-(--zj-layout-menu) truncate px-2 text-body font-medium text-text-primary">
           {session.tenant.name}
         </span>
       )}

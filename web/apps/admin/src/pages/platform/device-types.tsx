@@ -72,7 +72,7 @@ export function PlatformDeviceTypesPage() {
                     </Button>
                   )}
                 </div>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-small">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-small">
                   <dt className="text-text-muted">默认规格</dt>
                   <dd className="font-mono text-text-secondary">
                     {screenText(t.screen, t.orientation)}
@@ -103,8 +103,8 @@ function ScreenGlyph({ orientation }: { orientation: 'portrait' | 'landscape' })
     <span aria-hidden className="flex size-12 shrink-0 items-center justify-center">
       <span
         className={cx(
-          'rounded-[3px] border-2 border-line-strong',
-          orientation === 'portrait' ? 'h-11 w-6' : 'h-6 w-11',
+          'rounded-tag border-2 border-line-strong',
+          orientation === 'portrait' ? 'h-12 w-6' : 'h-6 w-12',
         )}
       />
     </span>

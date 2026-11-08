@@ -490,7 +490,7 @@ function Devices() {
       )}
       <div className="flex gap-2 tablet:w-auto">
         {typeOptions.length > 2 && (
-          <div className="w-36 shrink-0">
+          <div className="w-(--zj-layout-menu) shrink-0">
             <Select
               aria-label="按类型筛选"
               value={typeFilter}

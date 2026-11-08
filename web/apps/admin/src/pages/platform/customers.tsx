@@ -151,7 +151,7 @@ function CustomerCard({
           {projects.map((p) => (
             <li
               key={p.id}
-              className="flex min-h-14 items-center gap-3 border-t border-line-hairline px-4 py-2 tablet:px-6"
+              className="flex min-h-(--zj-layout-topbar) items-center gap-3 border-t border-line-hairline px-4 py-2 tablet:px-6"
             >
               <div className="flex min-w-0 flex-1 flex-col">
                 <p className="flex min-w-0 items-center gap-2">
