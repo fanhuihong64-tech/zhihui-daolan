@@ -5,6 +5,10 @@ import {
   attachToNearest,
   checkGraph,
   DEFAULT_EDGE_ATTRS,
+  danglingEnds,
+  defaultMaxSnapPx,
+  diffGraph,
+  diffSize,
   type EdgeAttrs,
   moveNode,
   type Pt,
@@ -15,9 +19,15 @@ import {
   type RoutePlan,
   type RouteScale,
   removeEdges,
+  removeNodeHealing,
   removeNodes,
+  reportChanged,
   resolveAnchor,
+  routesFromOrigin,
   type SnapTarget,
+  type TopologyReport,
+  topologize,
+  UndoHistory,
   updateEdges,
   uuidv7,
 } from '@zhijing/core'
@@ -43,8 +53,9 @@ function toGraph(n: RouteNetwork): RouteGraph {
 }
 
 /**
- * 路网编辑状态：整张图放在本地，画路、改属性、删除、挂接都只改本地并入撤销栈（快照），
- * 「保存」时整张提交（version 乐观锁）。检查与试走用 @zhijing/core 的同一套函数实时算。
+ * 路网编辑状态：整张图放在本地，画路、改属性、删除、挂接都只改本地并入撤销栈（快照，最多 200 步），
+ * 「保存」时先结束正在画的线、自动成网（拓扑化，可撤销），再只把改动发给服务端（version 乐观锁）。
+ * 检查、试走、路线检查都用 @zhijing/core 的同一套函数实时算（与发布时写进内容包的一致）。
  */
 export function useNetwork(
   space: Space | undefined,
@@ -59,8 +70,7 @@ export function useNetwork(
     enabled: Boolean(spaceId),
   })
   const [local, setLocal] = useState<{ spaceId: string; graph: RouteGraph } | null>(null)
-  const past = useRef<{ label: string; graph: RouteGraph }[]>([])
-  const future = useRef<{ label: string; graph: RouteGraph }[]>([])
+  const history = useRef(new UndoHistory<RouteGraph>(200))
   const [drawFrom, setDrawFrom] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [, bump] = useState(0)
@@ -76,8 +86,7 @@ export function useNetwork(
       const before = latest.current
       const next = fn(before)
       if (next === before) return before
-      past.current.push({ label, graph: before })
-      future.current = []
+      history.current.push(label, before)
       latest.current = next
       setLocal({ spaceId, graph: next })
       bump((n) => n + 1)
@@ -87,19 +96,22 @@ export function useNetwork(
   )
 
   const undo = () => {
-    const step = past.current.pop()
-    if (!step || !spaceId) return null
-    future.current.push({ label: step.label, graph: latest.current })
-    setLocal({ spaceId, graph: step.graph })
-    setDrawFrom(null)
+    if (!spaceId) return null
+    const step = history.current.undo(latest.current)
+    if (!step) return null
+    latest.current = step.state
+    setLocal({ spaceId, graph: step.state })
+    // 撤销画路时，接着从上一段的终点画（起点被撤掉了就结束这条线）
+    setDrawFrom((from) => (from && step.state.nodes.some((n) => n.id === from) ? from : null))
     bump((n) => n + 1)
     return step.label
   }
   const redo = () => {
-    const step = future.current.pop()
-    if (!step || !spaceId) return null
-    past.current.push({ label: step.label, graph: latest.current })
-    setLocal({ spaceId, graph: step.graph })
+    if (!spaceId) return null
+    const step = history.current.redo(latest.current)
+    if (!step) return null
+    latest.current = step.state
+    setLocal({ spaceId, graph: step.state })
     bump((n) => n + 1)
     return step.label
   }
@@ -112,7 +124,7 @@ export function useNetwork(
         return
       }
       let end = drawFrom
-      apply('画路', (g) => {
+      apply('加点', (g) => {
         const r = addSegment(g, drawFrom, target, attrs, uuidv7)
         end = r.nodeId
         return r.graph
@@ -120,7 +132,7 @@ export function useNetwork(
       setDrawFrom(end)
     } else {
       let start = ''
-      apply('画路起点', (g) => {
+      apply('加点（起点）', (g) => {
         const r = resolveAnchor(g, target, uuidv7)
         start = r.nodeId
         return r.graph
@@ -135,7 +147,7 @@ export function useNetwork(
       const used = latest.current.edges.some((e) => e.from === drawFrom || e.to === drawFrom)
       const node = latest.current.nodes.find((n) => n.id === drawFrom)
       if (!used && node && !node.poiId && !node.slotId) {
-        past.current.pop()
+        history.current.drop()
         if (spaceId) {
           const g = {
             ...latest.current,
@@ -149,9 +161,29 @@ export function useNetwork(
     setDrawFrom(null)
   }
 
-  const removeSelected = (edgeIds: ReadonlySet<string>, nodeIds: ReadonlySet<string> = new Set()) =>
-    apply(edgeIds.size + nodeIds.size === 1 ? '删除路段' : `删除 ${edgeIds.size} 段路`, (g) =>
-      removeNodes(removeEdges(g, edgeIds), nodeIds),
+  /**
+   * 删除：只删一个点时，度为 2 的点把两段接成一段（路不断）；其余连同路段一起删。
+   * label 由调用方给（删段 / 删整条 / 框选删除），撤销提示里看得懂。
+   */
+  const removeSelected = (
+    edgeIds: ReadonlySet<string>,
+    nodeIds: ReadonlySet<string> = new Set(),
+    label?: string,
+  ) =>
+    apply(
+      label ??
+        (nodeIds.size && !edgeIds.size
+          ? nodeIds.size === 1
+            ? '删点'
+            : `删除 ${nodeIds.size} 个点`
+          : edgeIds.size === 1
+            ? '删段'
+            : `删除 ${edgeIds.size} 段路`),
+      (g) => {
+        if (!edgeIds.size && nodeIds.size === 1)
+          return removeNodeHealing(g, [...nodeIds][0] as string)
+        return removeNodes(removeEdges(g, edgeIds), nodeIds)
+      },
     )
 
   const setEdgeAttrs = (ids: ReadonlySet<string>, patch: Partial<EdgeAttrs>) =>
@@ -159,7 +191,7 @@ export function useNetwork(
       updateEdges(g, ids, patch.kind === 'stairs' ? { ...patch, accessible: false } : patch),
     )
 
-  const dragNode = (id: string, to: Pt) => apply('移动节点', (g) => moveNode(g, id, to))
+  const dragNode = (id: string, to: Pt) => apply('移点', (g) => moveNode(g, id, to))
 
   const placed = useMemo(
     () => slots.filter((s) => s.spaceId === spaceId && s.position),
@@ -218,28 +250,53 @@ export function useNetwork(
       stairsPenalty: settings?.stairsPenalty,
     })
 
-  const save = async () => {
+  /**
+   * 保存：① 结束正在画的线（不让橡皮筋线跟着鼠标或连到别处）② 自动成网（合并重合点、打断交叉与 T 形、
+   * 去重、合并共线），作为一步可撤销的「自动成网」③ 只把和服务端不同的部分发过去。
+   * 保存过程中继续编辑不会丢：只有画面还是发出去的那张时才清掉本地副本。
+   */
+  const save = async (): Promise<{ changed: number; report: TopologyReport } | undefined> => {
     if (!spaceId) return
+    endDraw()
+    const topo = topologize(latest.current, {
+      tolerancePx: Math.max(2, Math.round(nearPx / 2)),
+      newId: uuidv7,
+    })
+    if (reportChanged(topo.report)) apply('自动成网', () => topo.graph)
+    const target = latest.current
+    const base = remote.data ? toGraph(remote.data) : EMPTY
+    const diff = diffGraph(base, target)
+    const changed = diffSize(diff)
+    if (!changed && remote.data?.version) {
+      setLocal(null)
+      return { changed, report: topo.report }
+    }
     setSaving(true)
     try {
-      const saved = await api.routeNetwork.save(
+      const node = (n: RouteGraph['nodes'][number]) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        poiId: n.poiId ?? null,
+        slotId: n.slotId ?? null,
+      })
+      const saved = await api.routeNetwork.patch(
         {
           spaceId,
           expectedVersion: remote.data?.version ?? 0,
-          nodes: latest.current.nodes.map((n) => ({
-            id: n.id,
-            x: Math.round(n.x * 10) / 10,
-            y: Math.round(n.y * 10) / 10,
-            poiId: n.poiId ?? null,
-            slotId: n.slotId ?? null,
+          upsertNodes: diff.upsertNodes.map(node),
+          upsertEdges: diff.upsertEdges.map(({ lengthM: _m, ...e }) => ({
+            ...e,
+            openHours: e.openHours ?? null,
           })),
-          edges: latest.current.edges.map((e) => ({ ...e, openHours: e.openHours ?? null })),
+          deleteNodeIds: diff.deleteNodeIds,
+          deleteEdgeIds: diff.deleteEdgeIds,
         },
         { context: { idempotencyKey: uuidv7() } },
       )
       qc.setQueryData(networkKeys.get(spaceId), saved)
-      setLocal(null)
-      return saved
+      if (latest.current === target) setLocal(null)
+      return { changed, report: topo.report }
     } finally {
       setSaving(false)
     }
@@ -247,10 +304,37 @@ export function useNetwork(
 
   const discard = () => {
     setLocal(null)
-    past.current = []
-    future.current = []
+    history.current.clear()
     setDrawFrom(null)
   }
+
+  /** 路线检查：一台设备到全部（启用的）点位，与发布写进内容包的同一个函数（含未保存的修改） */
+  const slotRoutes = (slotId: string) => {
+    const s = placed.find((x) => x.id === slotId)
+    const at = s?.position?.pixel
+    if (!s || !at) return null
+    return routesFromOrigin(
+      graph,
+      { slotId: s.id, x: at.x, y: at.y },
+      activePois.map((p) => ({ poiId: p.id, ...p.pixel })),
+      scale,
+      {
+        walkSpeed: settings?.walkSpeed,
+        accessibleSpeed: settings?.accessibleSpeed,
+        stairsPenalty: settings?.stairsPenalty,
+        maxSnapPx: defaultMaxSnapPx(space?.basemap?.width ?? 0, space?.basemap?.height ?? 0),
+      },
+    )
+  }
+
+  /** 地图上的提醒：悬空端点（离别的路很近却没连上）、孤立段 */
+  const marks = useMemo(
+    () => ({
+      danglingNodeIds: danglingEnds(graph, nearPx * 3),
+      isolatedEdgeIds: issues.flatMap((i) => (i.kind === 'isolated' ? i.edgeIds : [])),
+    }),
+    [graph, issues, nearPx],
+  )
 
   return {
     loading: remote.isPending,
@@ -264,10 +348,12 @@ export function useNetwork(
     nearPx,
     scaleKind: remote.data?.scale ?? 'none',
     scale,
-    canUndo: past.current.length > 0,
-    canRedo: future.current.length > 0,
-    undoLabel: past.current.at(-1)?.label,
-    redoLabel: future.current.at(-1)?.label,
+    canUndo: history.current.canUndo,
+    canRedo: history.current.canRedo,
+    undoLabel: history.current.undoLabel,
+    redoLabel: history.current.redoLabel,
+    marks,
+    slotRoutes,
     undo,
     redo,
     drawTo,
