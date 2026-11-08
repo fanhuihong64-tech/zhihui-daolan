@@ -204,7 +204,28 @@ func (c *session) handle(ctx context.Context, data []byte) (int, string) {
 			}
 			time.Sleep(time.Duration(100*(i+1)) * time.Millisecond)
 		}
+	case protocol.DeviceMessageTypeAssistRaise:
+		// 现场求助：只校验最少字段（完整校验在 api，按契约），必须写进去——与回执一样重试 3 次。
+		// 写失败时终端收不到 assist.ack，会留在本地排队里重发（同一本地去重键，api 只建一次单）。
+		var raise protocol.AssistRaisePayload
+		if err := json.Unmarshal(env.Payload, &raise); err != nil || raise.LocalID == "" || raise.Reason == "" || raise.RaisedAt == "" {
+			return closeProtocol, "bad_assist"
+		}
+		for i := 0; i < 3; i++ {
+			if h.Uplink(ctx, "assist", d.DeviceID, d.TenantID, env.Payload) == nil {
+				break
+			}
+			time.Sleep(time.Duration(100*(i+1)) * time.Millisecond)
+		}
+	case protocol.DeviceMessageTypeAssistSignal:
+		// 通话信令（阶段 2 接 WebRTC）：本阶段原样写上行，api 只记日志
+		var sig protocol.AssistSignalPayload
+		if err := json.Unmarshal(env.Payload, &sig); err != nil || sig.RequestID == "" {
+			return closeProtocol, "bad_signal"
+		}
+		_ = h.Uplink(ctx, "signal", d.DeviceID, d.TenantID, env.Payload)
 	default:
+		// assist.ack / assist.reply 只有下行，终端发上来按未知类型处理
 		return closeProtocol, "unknown_type"
 	}
 	return 0, ""
