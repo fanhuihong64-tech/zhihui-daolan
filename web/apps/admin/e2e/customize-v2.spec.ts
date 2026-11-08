@@ -14,6 +14,8 @@ const identifier = process.env.DEV_ADMIN_IDENTIFIER
 const password = process.env.DEV_ADMIN_PASSWORD
 const SCREENS = process.env.SCREENS_DIR
 const TAG = '测试素材'
+/** 取色器里填的品牌色（测试输入值，不是界面样式） */
+const BRAND_HEX = '#1F4E79' // check-styles-ignore 测试输入的颜色值
 const SLOT_A = 'E2E 待机 A'
 const SLOT_B = 'E2E 待机 B'
 const SLOT_C = 'E2E 待机 C'
@@ -203,7 +205,10 @@ test.describe('终端定制 v2 @customize-v2', () => {
     await form.getByTestId('standby-mode').getByRole('radio', { name: '这里单独一套' }).click()
     await form.getByRole('button', { name: '从素材库添加' }).click()
     const picker = page.getByTestId('media-picker')
-    await picker.getByRole('button', { name: `${TAG} 待机一（图片）` }).first().click()
+    await picker
+      .getByRole('button', { name: `${TAG} 待机一（图片）` })
+      .first()
+      .click()
     await page.getByTestId('picker-confirm').click()
     await expect(form.getByTestId('standby-timeline').getByRole('listitem')).toHaveCount(1)
     await shoot(page, 'slot-standby')
@@ -288,7 +293,7 @@ test.describe('终端定制 v2 @customize-v2', () => {
     const sv = picker.getByTestId('color-sv')
     const box = await sv.boundingBox()
     if (box) await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.7)
-    await picker.getByTestId('color-hex').fill('#1F4E79')
+    await picker.getByTestId('color-hex').fill(BRAND_HEX)
     await expect(picker.getByTestId('color-contrast')).toBeVisible()
     await shoot(page, 'color-picker')
     await picker.getByTestId('color-apply').click()
@@ -298,7 +303,7 @@ test.describe('终端定制 v2 @customize-v2', () => {
         async () =>
           (await (await page.request.get(`/v1/projects/${ctx.projectId}/brand`)).json()).brandColor,
       )
-      .toBe('#1F4E79')
+      .toBe(BRAND_HEX)
     await shoot(page, 'brand')
   })
 
