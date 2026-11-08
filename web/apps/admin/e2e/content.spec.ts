@@ -22,7 +22,7 @@ const TEXTS = {
   zh: (i: number) => `测试文本：这是第 ${i} 个点位的简介，用于检查导入流程。`,
   en: (i: number) =>
     `Test text: this is the summary of stop number ${i}, used to check the import.`,
-  ja: (i: number) => `テスト用の文章です。${i} 番目の地点の紹介で、取り込みの確認に使います。`,
+  ja: (i: number) => `テスト用の文章です。これは ${i} 番目の地点の文章です。`,
   ko: (i: number) => `테스트용 문장입니다. ${i}번째 지점의 소개이며 가져오기 확인에 사용합니다.`,
 }
 
