@@ -154,7 +154,7 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
   }
 
   return (
-    <section aria-label="图片与视频" className="flex flex-col gap-5" data-testid="poi-media-panel">
+    <section aria-label="图片与视频" className="flex flex-col gap-6" data-testid="poi-media-panel">
       <p className="text-small text-text-secondary">
         终端打开这个点位时，按下面的顺序播放图片和视频
         {items.length > 0 && (
@@ -187,11 +187,6 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
                 ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
             }}
           />
-          <PlaybackSettings
-            playback={playback}
-            disabled={!canEdit}
-            onChange={(input) => playbackMut.mutate(input)}
-          />
           <section aria-labelledby="poi-media-order" className="flex flex-col gap-2">
             <h3 id="poi-media-order" className="text-small font-medium text-text-primary">
               播放顺序
@@ -218,6 +213,11 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
               ))}
             </ol>
           </section>
+          <PlaybackSettings
+            playback={playback}
+            disabled={!canEdit}
+            onChange={(input) => playbackMut.mutate(input)}
+          />
         </>
       )}
       {items.length === 0 && !canEdit && (
@@ -374,10 +374,10 @@ function Timeline({
               >
                 <span className="flex items-center gap-1 text-caption text-text-secondary">
                   <span className="font-mono tabular-nums">{i + 1}</span>
-                  {item.kind === 'video' && <Film className="size-3" aria-hidden />}
+                  {item.kind === 'video' && <Film className="size-4" aria-hidden />}
                   {item.kind === 'video' &&
                     item.videoEnd === 'loop' &&
-                    playback.advance === 'auto' && <Repeat className="size-3" aria-hidden />}
+                    playback.advance === 'auto' && <Repeat className="size-4" aria-hidden />}
                 </span>
                 <span className="truncate font-mono text-caption text-text-muted tabular-nums">
                   {len != null ? seconds(len) : '—'}
@@ -478,7 +478,10 @@ function PlaybackSettings({
     if (n !== playback.imageMs) onChange({ imageMs: n })
   }
   return (
-    <section aria-label="播放设置" className="grid gap-4">
+    <section aria-labelledby="poi-media-settings" className="flex flex-col gap-4">
+      <h3 id="poi-media-settings" className="text-small font-medium text-text-primary">
+        播放方式
+      </h3>
       <div className="flex flex-col gap-2">
         <span id={`${id}-advance`} className="text-small text-text-secondary">
           翻页方式
@@ -500,22 +503,23 @@ function PlaybackSettings({
           每张图片默认停留
         </label>
         <div className="flex items-center gap-2">
-          <Input
-            id={`${id}-secs`}
-            data-testid="poi-media-default-secs"
-            type="number"
-            inputMode="decimal"
-            min={1}
-            max={120}
-            step={1}
-            className="w-24"
-            disabled={disabled}
-            value={secs}
-            onChange={(e) => setSecs(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === 'Enter' && commit()}
-          />
-          <span className="text-small text-text-secondary">秒，单张可以在下面另设</span>
+          <div className="w-24 shrink-0">
+            <Input
+              id={`${id}-secs`}
+              data-testid="poi-media-default-secs"
+              type="number"
+              inputMode="decimal"
+              min={1}
+              max={120}
+              step={1}
+              disabled={disabled}
+              value={secs}
+              onChange={(e) => setSecs(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => e.key === 'Enter' && commit()}
+            />
+          </div>
+          <span className="text-small text-text-secondary">秒，单张可以在播放顺序里另设</span>
         </div>
       </div>
       <div className="flex flex-col gap-2">
@@ -626,7 +630,7 @@ function ItemRow({
             e.dataTransfer.effectAllowed = 'move'
           }}
           className={cx(
-            'flex h-12 w-5 shrink-0 items-center justify-center text-text-muted',
+            'flex h-12 w-6 shrink-0 items-center justify-center text-text-muted',
             !disabled && 'cursor-grab active:cursor-grabbing',
           )}
           role="img"
@@ -713,22 +717,23 @@ function ItemRow({
           <>
             <div className="flex items-center gap-2 text-small text-text-secondary">
               停留
-              <Input
-                aria-label={`第 ${index + 1} 张停留秒数`}
-                data-testid="poi-media-item-secs"
-                type="number"
-                inputMode="decimal"
-                min={1}
-                max={120}
-                step={1}
-                className="w-20"
-                placeholder={String(playback.imageMs / 1000)}
-                disabled={disabled}
-                value={secs}
-                onChange={(e) => setSecs(e.target.value)}
-                onBlur={commitSecs}
-                onKeyDown={(e) => e.key === 'Enter' && commitSecs()}
-              />
+              <div className="w-24 shrink-0">
+                <Input
+                  aria-label={`第 ${index + 1} 张停留秒数`}
+                  data-testid="poi-media-item-secs"
+                  type="number"
+                  inputMode="decimal"
+                  min={1}
+                  max={120}
+                  step={1}
+                  placeholder={String(playback.imageMs / 1000)}
+                  disabled={disabled}
+                  value={secs}
+                  onChange={(e) => setSecs(e.target.value)}
+                  onBlur={commitSecs}
+                  onKeyDown={(e) => e.key === 'Enter' && commitSecs()}
+                />
+              </div>
               秒
             </div>
             {item.role !== 'cover' && (
@@ -741,7 +746,6 @@ function ItemRow({
           <>
             <Segmented
               aria-label={`第 ${index + 1} 段视频播完后`}
-              className="w-56"
               disabled={disabled}
               value={item.videoEnd}
               onChange={(videoEnd) => onPatch({ videoEnd })}
