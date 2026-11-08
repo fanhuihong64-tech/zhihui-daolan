@@ -4,8 +4,9 @@ import { toUserFacingError } from '@zhijing/sdk'
 import { Skeleton } from '@zhijing/ui'
 import { createContext, type ReactNode, useContext, useEffect } from 'react'
 import { api } from '../api/client.ts'
+import { applySession, sessionKey } from './apply-session.ts'
 
-export const sessionKey = ['auth', 'session'] as const
+export { sessionKey }
 
 /** 当前会话；未登录（401）时为 null，其他错误照常抛出。 */
 export function useSessionQuery() {
@@ -61,13 +62,10 @@ export function RequireSession({ children }: { children: ReactNode }) {
   return <SessionContext.Provider value={data}>{children}</SessionContext.Provider>
 }
 
-/** 会话变化（切换租户、预览、登出）后：写入新会话并让其余查询重新拉取。 */
+/** 会话变化（切换租户、预览、登出）后：写入新会话并让其余查询重新拉取（规则见 applySession）。 */
 function useApplySession() {
   const client = useQueryClient()
-  return (session: Session | null) => {
-    client.setQueryData(sessionKey, session)
-    void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'auth' })
-  }
+  return (session: Session | null) => void applySession(client, session)
 }
 
 export function useSwitchTenant() {
