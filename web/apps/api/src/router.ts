@@ -18,6 +18,8 @@ import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
 import type { NotificationRepository } from './modules/notification/repository.js'
 import { createNotificationRouter } from './modules/notification/router.js'
+import { createPhrasebookRouter } from './modules/phrasebook/router.js'
+import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import { createReleaseRouters } from './modules/release/router.js'
@@ -65,6 +67,8 @@ export interface RouterDeps {
   knowledge?: KnowledgeService | undefined
   /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   takeaways?: TakeawayService | undefined
+  /** 常用短语库（实时语音翻译第一期）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  phrasebook?: PhrasebookService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -101,6 +105,7 @@ export function createRouter(deps: RouterDeps) {
     asset: createAssetRouter(deps.assets, deps.storage),
     ...content,
     knowledge: createKnowledgeRouter(deps.knowledge),
+    phrasebook: createPhrasebookRouter(deps.phrasebook),
     release: publishing.release,
     rollout: publishing.rollout,
     deviceGroup: publishing.deviceGroup,

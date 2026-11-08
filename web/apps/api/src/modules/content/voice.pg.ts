@@ -37,6 +37,7 @@ import {
   billedChars,
   buildSsml,
   EdgeProvider,
+  type ProcessedAudio,
   postprocess,
   synthHash,
   TtsError,
@@ -112,6 +113,34 @@ const CIRCUIT_FAILURES = 5
 const CIRCUIT_OPEN_MS = 5 * 60_000
 
 const period = (d = new Date()) => d.toISOString().slice(0, 7)
+
+type LangRow = Awaited<ReturnType<ContentService['languagesOf']>>[number]
+
+/** textPlan 的结果：项目语种设置、读音词典、提供方种类（去重键含它） */
+export interface TextPlan {
+  providerKind: ProviderKind
+  langs: LangRow[]
+  lexicon: (typeof lexiconEntries.$inferSelect)[]
+}
+
+/** 一段文字的合成目标（与讲解音频 targets 的单条同构） */
+export interface TextTarget {
+  lang: string
+  synth: string
+  ssml: string
+  chars: number
+  voice: ReturnType<typeof voiceSettingsFor>
+  loudness: number
+  formats: string[]
+}
+
+export interface SynthesisResult {
+  kind: string
+  opus: { id: string; sha256: string; byteSize: number }
+  mp3: { id: string; sha256: string; byteSize: number }
+  processed: ProcessedAudio
+  billed: number
+}
 
 export class VoiceService {
   readonly #db: Database
@@ -287,6 +316,121 @@ export class VoiceService {
   async #activeKind(tenantId: string): Promise<ProviderKind | null> {
     const active = await this.#active(tenantId)
     return active.kind ?? (this.#testTone ? 'azure-speech' : null)
+  }
+
+  /** 生成会用的提供方种类（短语库等其他调用方用来算去重键与展示）；没有可用提供方时 null */
+  async activeKind(tenantId: string): Promise<ProviderKind | null> {
+    return this.#activeKind(tenantId)
+  }
+
+  /**
+   * 任意一段文字（常用短语等）的合成计划：项目语种设置、读音词典、提供方种类各取一次，之后逐条用 textTarget 现算。
+   * 与讲解音频同一套 SSML、读音词典与去重键，所以同样的话、同样的音色在两边只合成一次的规则一致。
+   */
+  async textPlan(actor: ContentActor, projectId: string): Promise<TextPlan> {
+    const project = await this.#content.project(actor, projectId)
+    const langs = await this.#content.languagesOf(actor.tenantId, projectId, project.languages)
+    // 未配置时按 Edge（默认提供方）算，与讲解音频的估算口径一致
+    const providerKind = (await this.#activeKind(actor.tenantId)) ?? 'edge-readaloud'
+    const lexicon = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(lexiconEntries)
+        .where(and(eq(lexiconEntries.projectId, projectId), isNull(lexiconEntries.deletedAt))),
+    )
+    return { providerKind, langs, lexicon }
+  }
+
+  textTarget(plan: TextPlan, lang: string, text: string): TextTarget | null {
+    const settings = plan.langs.find((l) => l.lang === lang)
+    if (!settings || !text.trim()) return null
+    const voice = voiceSettingsFor(settings)
+    const built = buildSsml(text, voice, plan.lexicon.filter((e) => e.lang === lang) as never)
+    return {
+      lang,
+      synth: synthHash(plan.providerKind, voice, built.ssmlHash, settings.loudnessTarget),
+      ssml: built.ssml,
+      chars: billedChars(built.ssml),
+      voice,
+      loudness: settings.loudnessTarget,
+      formats: settings.formats,
+    }
+  }
+
+  /**
+   * 合成一条并落存储：熔断检查 → 限速 → 合成 → ffmpeg 后处理（修边、响度归一、opus + mp3）→ 对象存储 → 用量与 80% 预警
+   * → 清熔断计数。提供方或后处理失败时累加熔断计数并抛 TtsError（调用方决定重试还是记失败）。没有可用提供方返回 null。
+   * 讲解音频的队列 worker（processItem）与常用短语库共用这一段。
+   */
+  async synthesize(
+    tenantId: string,
+    target: { ssml: string; loudness: number; lang: string },
+  ): Promise<SynthesisResult | null> {
+    const p = await this.#provider(tenantId)
+    if (!p) return null
+    return this.#synthesizeWith(tenantId, p, target)
+  }
+
+  async #synthesizeWith(
+    tenantId: string,
+    p: { provider: TtsProvider; config: typeof speechProviderConfigs.$inferSelect },
+    target: { ssml: string; loudness: number; lang: string },
+  ): Promise<SynthesisResult> {
+    const circuit = p.config.circuit
+    if (circuit.openUntil && new Date(circuit.openUntil) > new Date())
+      throw new TtsError('TTS_PROVIDER_DOWN', '熔断中')
+    try {
+      await this.#limiter.acquire(`${tenantId}:${p.provider.id}`, p.config.rateLimit.rps)
+      const result = await p.provider.synthesize({ ssml: target.ssml })
+      const processed = await postprocess(result.audio, target.loudness, result.container ?? 'wav')
+      const opus = await storeAsset(
+        this.#db,
+        this.#storage,
+        tenantId,
+        processed.opus,
+        'audio/ogg',
+        '.opus',
+        `${target.lang}.opus`,
+      )
+      const mp3 = await storeAsset(
+        this.#db,
+        this.#storage,
+        tenantId,
+        processed.mp3,
+        'audio/mpeg',
+        '.mp3',
+        `${target.lang}.mp3`,
+      )
+      await this.#usage(tenantId, p.config, result.billedChars)
+      await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .update(speechProviderConfigs)
+          .set({ circuit: { failures: 0, openUntil: null } })
+          .where(eq(speechProviderConfigs.id, p.config.id)),
+      )
+      return { kind: p.config.kind, opus, mp3, processed, billed: result.billedChars }
+    } catch (error) {
+      const tts =
+        error instanceof TtsError
+          ? error
+          : new TtsError('TTS_PROVIDER_DOWN', (error as Error).message)
+      const failures = circuit.failures + 1
+      await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .update(speechProviderConfigs)
+          .set({
+            circuit: {
+              failures,
+              openUntil:
+                failures >= CIRCUIT_FAILURES
+                  ? new Date(Date.now() + CIRCUIT_OPEN_MS).toISOString()
+                  : null,
+            },
+          })
+          .where(eq(speechProviderConfigs.id, p.config.id)),
+      )
+      throw tts
+    }
   }
 
   async status(actor: ContentActor) {
@@ -806,79 +950,18 @@ export class VoiceService {
         .set({ status: 'running', attempts: attempt, updatedAt: new Date() })
         .where(eq(ttsJobItems.id, itemId)),
     )
+    let synthesized: SynthesisResult
     try {
-      await this.#limiter.acquire(`${tenantId}:${p.provider.id}`, p.config.rateLimit.rps)
-      const result = await p.provider.synthesize({ ssml: target.ssml })
-      const processed = await postprocess(result.audio, target.loudness, result.container ?? 'wav')
-      const opus = await storeAsset(
-        this.#db,
-        this.#storage,
-        tenantId,
-        processed.opus,
-        'audio/ogg',
-        '.opus',
-        `${text.lang}.opus`,
-      )
-      const mp3 = await storeAsset(
-        this.#db,
-        this.#storage,
-        tenantId,
-        processed.mp3,
-        'audio/mpeg',
-        '.mp3',
-        `${text.lang}.mp3`,
-      )
-      const produced = [
-        { format: 'opus', assetId: opus.id },
-        { format: 'mp3', assetId: mp3.id },
-      ].filter((f) => target.formats.includes(f.format))
-      const ids = await this.#setAudio(
-        tenantId,
-        job,
-        text.id,
-        text.lang,
-        target,
-        produced.map((f) => ({
-          ...f,
-          durationMs: processed.durationMs,
-          loudnessLufs: processed.loudnessLufs,
-          truePeakDb: processed.truePeakDb,
-          peaks: processed.peaks,
-        })),
-        p.config.kind,
-      )
-      await this.#usage(tenantId, p.config, result.billedChars)
-      await withTenant(this.#db, tenantId, (tx) =>
-        tx
-          .update(speechProviderConfigs)
-          .set({ circuit: { failures: 0, openUntil: null } })
-          .where(eq(speechProviderConfigs.id, p.config.id)),
-      )
-      await this.#finishItem(tenantId, itemId, job.id, 'done', {
-        audioAssetId: ids[0] ?? null,
-        billed: result.billedChars,
+      synthesized = await this.#synthesizeWith(tenantId, p, {
+        ssml: target.ssml,
+        loudness: target.loudness,
+        lang: text.lang,
       })
-      return 'done'
     } catch (error) {
       const tts =
         error instanceof TtsError
           ? error
           : new TtsError('TTS_PROVIDER_DOWN', (error as Error).message)
-      const failures = circuit.failures + 1
-      await withTenant(this.#db, tenantId, (tx) =>
-        tx
-          .update(speechProviderConfigs)
-          .set({
-            circuit: {
-              failures,
-              openUntil:
-                failures >= CIRCUIT_FAILURES
-                  ? new Date(Date.now() + CIRCUIT_OPEN_MS).toISOString()
-                  : null,
-            },
-          })
-          .where(eq(speechProviderConfigs.id, p.config.id)),
-      )
       if (tts.key === 'TTS_QUOTA_EXCEEDED') {
         await withTenant(this.#db, tenantId, async (tx) => {
           await tx
@@ -901,6 +984,31 @@ export class VoiceService {
       await this.#finishItem(tenantId, itemId, job.id, 'failed', { errorKey: tts.key })
       return 'failed'
     }
+    const { processed } = synthesized
+    const produced = [
+      { format: 'opus', assetId: synthesized.opus.id },
+      { format: 'mp3', assetId: synthesized.mp3.id },
+    ].filter((f) => target.formats.includes(f.format))
+    const ids = await this.#setAudio(
+      tenantId,
+      job,
+      text.id,
+      text.lang,
+      target,
+      produced.map((f) => ({
+        ...f,
+        durationMs: processed.durationMs,
+        loudnessLufs: processed.loudnessLufs,
+        truePeakDb: processed.truePeakDb,
+        peaks: processed.peaks,
+      })),
+      synthesized.kind,
+    )
+    await this.#finishItem(tenantId, itemId, job.id, 'done', {
+      audioAssetId: ids[0] ?? null,
+      billed: synthesized.billed,
+    })
+    return 'done'
   }
 
   async #setAudio(

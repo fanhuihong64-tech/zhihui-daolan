@@ -23,6 +23,7 @@ import {
   InMemoryNotificationRepository,
   type NotificationRepository,
 } from './modules/notification/repository.js'
+import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
@@ -102,6 +103,8 @@ export interface BuildAppOptions {
   media?: MediaLibrary
   /** 知识库与导览问答（M2 I5） */
   knowledge?: KnowledgeService
+  /** 常用短语库（实时语音翻译第一期） */
+  phrasebook?: PhrasebookService
   version?: string
 }
 
@@ -196,6 +199,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     voice: options.voice,
     media: options.media,
     knowledge: options.knowledge,
+    phrasebook: options.phrasebook,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),
