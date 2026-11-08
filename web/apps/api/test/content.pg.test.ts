@@ -23,6 +23,7 @@ import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 import { SpaceEditor } from '../src/modules/space/editor.pg.js'
 import { PoiEditor } from '../src/modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from '../src/modules/space/repository.pg.js'
+import { startFakeTtsEdge } from './fake-tts-edge.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000c1'
 const OTHER = '019a5d00-0000-7000-8000-0000000000c2'
@@ -77,6 +78,7 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
   let client: ZhijingClient
   let other: ZhijingClient
   let voice: VoiceService
+  let deps: Pick<ConstructorParameters<typeof VoiceService>[0], 'db' | 'storage' | 'content'>
   const sine = new SineProvider()
   const ids = {} as Record<'project' | 'space' | 'gate' | 'hall' | 'view', string>
 
@@ -116,6 +118,7 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
       secret: 'test-secret-0123456789abcdef0123456789',
       factory: () => sine,
     })
+    deps = { db, storage, content }
     const make = async (tenantId: string) => {
       const instance = await buildApp({
         logger: false,
@@ -438,9 +441,12 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
   it('语音：未配置时不报错，返回 unconfigured 并给出估算', async () => {
     const status = await client.voice.status({})
     expect(status.ready).toBe(false)
+    expect(status.active).toBeNull()
     expect(status.providers.find((p) => p.kind === 'edge-readaloud')).toMatchObject({
-      experimental: true,
+      configured: false,
       enabled: false,
+      official: false,
+      free: true,
     })
     const r = await client.voice.generate({
       projectId: ids.project,
@@ -515,6 +521,69 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
       `select count(*)::int as n from outbox where type = 'content.voice.quota_warning'`,
     )
     expect(events[0].n).toBe(1)
+  }, 120_000)
+
+  it('语音：部署了 Edge 朗读边车就默认用 Edge（免费、不计额度、出 opus + mp3）；Azure 有密钥时可在后台切换', async () => {
+    const fake = await startFakeTtsEdge()
+    try {
+      const edgeVoice = new VoiceService({
+        ...deps,
+        secret: 'test-secret-0123456789abcdef0123456789',
+        edgeUrl: fake.url,
+      })
+      const actor = { tenantId: TENANT, userId: null, scope: undefined }
+      const status = await edgeVoice.status(actor)
+      expect(status.ready).toBe(true)
+      expect(status.active).toBe('edge-readaloud')
+      expect(status.providers.find((p) => p.kind === 'edge-readaloud')).toMatchObject({
+        configured: true,
+        enabled: true,
+        official: false,
+        free: true,
+        endpoint: null,
+      })
+      const scope = { projectId: ids.project, mode: 'all' as const, langs: ['en'] }
+      // 换了提供方：上一条用例的 Azure 音频按去重键算过期，要重合成
+      const estimate = await edgeVoice.estimate(actor, scope)
+      expect(estimate).toMatchObject({
+        provider: 'edge-readaloud',
+        freeChars: 0,
+        wouldExceed: false,
+      })
+      expect(estimate.toSynthesize).toBeGreaterThan(0)
+      const r = await edgeVoice.generate(actor, scope)
+      expect(r.outcome).toBe('queued')
+      await edgeVoice.drain(TENANT, r.job?.id as string)
+      const job = await edgeVoice.job(actor, r.job?.id as string)
+      expect(job).toMatchObject({ status: 'done', failed: 0 })
+      expect(fake.requests.length).toBe(job.done)
+      expect(fake.requests[0]).toMatchObject({ format: 'mp3', rate: '+0%' })
+      expect(fake.requests[0]?.voice).toMatch(/^en-[A-Z]{2}-\w+Neural$/)
+      const { rows: current } = await admin.query(
+        `select provider, format from audio_assets where lang = 'en' and is_current and deleted_at is null and status = 'ready' order by format`,
+      )
+      expect(new Set(current.map((c) => c.provider))).toEqual(new Set(['edge-readaloud']))
+      expect(new Set(current.map((c) => c.format))).toEqual(new Set(['mp3', 'opus']))
+      const { rows: usage } = await admin.query(
+        `select chars from tts_usage where provider = 'edge-readaloud'`,
+      )
+      expect(usage[0]?.chars).toBeGreaterThan(0)
+      // 切到 Azure（上一条用例配了密钥）再切回来；审计留痕
+      expect((await edgeVoice.select(actor, 'azure-speech')).active).toBe('azure-speech')
+      expect((await edgeVoice.estimate(actor, scope)).provider).toBe('azure-speech')
+      expect((await edgeVoice.select(actor, 'edge-readaloud')).active).toBe('edge-readaloud')
+      const { rows: audit } = await admin.query(
+        `select count(*)::int as n from audit_events where action = 'voice.provider_selected'`,
+      )
+      expect(audit[0].n).toBe(2)
+      // 部署没配边车：不能选 Edge，仍用 Azure
+      await expect(voice.select(actor, 'edge-readaloud')).rejects.toMatchObject({
+        code: 'TTS_NOT_CONFIGURED',
+      })
+      expect((await voice.status(actor)).active).toBe('azure-speech')
+    } finally {
+      await fake.close()
+    }
   }, 120_000)
 
   it('媒体库：图片多尺寸缩略、按哈希去重、关联点位、被引用时拒删、替换文件 ID 不变；视频读编码与封面帧', async () => {

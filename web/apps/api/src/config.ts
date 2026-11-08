@@ -40,6 +40,8 @@ export interface ApiConfig {
   apiPublicUrl: string
   /** 扫码带走 H5 的公网地址（H5_PUBLIC_URL），二维码里是 <它>/t/<token>；默认与 API_PUBLIC_URL 相同（同域部署，/t/ 由 h5 静态服务承接） */
   h5PublicUrl: string
+  /** Edge 朗读边车地址（TTS_EDGE_URL，如 http://tts-edge:8790）；配置了就默认用 Edge 朗读合成讲解音频（免费 · 非官方接口） */
+  ttsEdgeUrl: string | null
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -87,5 +89,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     packageSigningKeyFile: env.ZJ_PACKAGE_SIGNING_KEY_FILE || undefined,
     apiPublicUrl: env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
     h5PublicUrl: env.H5_PUBLIC_URL || env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
+    ttsEdgeUrl: env.TTS_EDGE_URL?.trim() || null,
   }
 }

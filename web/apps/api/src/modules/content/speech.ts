@@ -1,15 +1,21 @@
 /**
- * 语音合成（多语言与语音 §4）：提供方接口、Azure Speech（REST）、SSML 构造与读音词典、去重哈希、
- * ffmpeg 后处理（EBU R128 两遍响度归一到 −16 LUFS，转 Ogg Opus + MP3，测时长与波形峰值）。
+ * 语音合成（多语言与语音 §4）：提供方接口、Edge 朗读（默认，经边车）、Azure Speech（REST，可选）、
+ * SSML 构造与读音词典、去重哈希、ffmpeg 后处理（EBU R128 两遍响度归一到 −16 LUFS，转 Ogg Opus + MP3，测时长与波形峰值）。
  *
- * Azure REST 请求格式依据微软官方文档（2026-11-08 查阅）：
- * - 合成：POST https://{region}.tts.speech.microsoft.com/cognitiveservices/v1
- *   请求头 Ocp-Apim-Subscription-Key、Content-Type: application/ssml+xml、X-Microsoft-OutputFormat、User-Agent
- *   https://learn.microsoft.com/azure/ai-services/speech-service/rest-text-to-speech
- * - 音色列表：GET https://{region}.tts.speech.microsoft.com/cognitiveservices/voices/list
- * - Azure 中国（世纪互联）：https://{region}.tts.speech.azure.cn/cognitiveservices/v1
- *   https://docs.azure.cn/zh-cn/ai-services/speech-service/regions
- * 不实现 Edge 在线朗读（非官方接口）：只在提供方状态里留实验开关位，默认关闭。
+ * 提供方选型（docs/多语言与语音.md §4）：
+ * - Edge 朗读（edge-readaloud）：免费 · 非官方接口。部署配置了 TTS_EDGE_URL 就默认用它。协议由社区 Python 库
+ *   edge-tts 实现，跑在独立边车 web/services/tts-edge 里（微软改鉴权时只需升级边车，api 不用发版）；
+ *   这里只经 HTTP 调边车。边车只收纯文本，所以 SSML 先降成文本：读音词典的 sub 别名照读，phoneme 只能读原词，
+ *   停顿变成换行；语速按百分比、音高按半音近似换成 Hz。只出 MP3，后处理照常转 Opus + MP3。
+ * - Azure Speech（azure-speech）：官方接口，要 Azure 账号与密钥（需外币卡注册）；有密钥时可在后台切换。
+ *   REST 请求格式依据微软官方文档（2026-11-08 查阅）：
+ *   - 合成：POST https://{region}.tts.speech.microsoft.com/cognitiveservices/v1
+ *     请求头 Ocp-Apim-Subscription-Key、Content-Type: application/ssml+xml、X-Microsoft-OutputFormat、User-Agent
+ *     https://learn.microsoft.com/azure/ai-services/speech-service/rest-text-to-speech
+ *   - 音色列表：GET https://{region}.tts.speech.microsoft.com/cognitiveservices/voices/list
+ *   - Azure 中国（世纪互联）：https://{region}.tts.speech.azure.cn/cognitiveservices/v1
+ *     https://docs.azure.cn/zh-cn/ai-services/speech-service/regions
+ * 两者的声音名相同（如 zh-CN-XiaoxiaoNeural），所以语种默认音色共用 DEFAULT_VOICES。
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -50,11 +56,11 @@ export interface TtsProvider {
   readonly id: string
   capabilities(): { formats: ('pcm' | 'opus' | 'mp3')[]; maxCharsPerRequest: number; ssml: 'full' }
   listVoices(locale?: string): Promise<VoiceInfo[]>
-  /** 返回 16 bit 单声道 WAV（后处理统一转码，所以只要 PCM） */
+  /** 返回音频（Azure 是 16 bit 单声道 WAV，Edge 是 MP3；container 缺省为 wav），后处理统一转码 */
   synthesize(req: {
     ssml: string
     signal?: AbortSignal
-  }): Promise<{ audio: Uint8Array; billedChars: number }>
+  }): Promise<{ audio: Uint8Array; billedChars: number; container?: 'wav' | 'mp3' }>
 }
 
 /** 计费字符估算：SSML 里的可读文本（去掉标签，实体按一个字计） */
@@ -172,7 +178,128 @@ export class AzureSpeechProvider implements TtsProvider {
   }
 }
 
-/** 各语种默认音色（Azure 神经网络预置音色名，见官方语言与音色支持列表；可在项目语种里改） */
+// ───────────────────────── Edge 朗读（边车） ─────────────────────────
+
+const unxml = (s: string) =>
+  s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+
+/** 半音换成 Hz 的近似系数：Edge 的 pitch 只收 Hz；常见神经网络声音基频约 200 Hz，1 半音 ≈ 6% ≈ 12 Hz */
+export const EDGE_HZ_PER_SEMITONE = 12
+
+/**
+ * 把 buildSsml 的 SSML 降成边车要的参数：声音名、纯文本、语速（+N%）、音高（+N Hz）。
+ * sub 别名照读；phoneme 读原词（Edge 不收 SSML，音标无法传达）；段落 / 句末停顿与「[停顿]」变成换行。
+ */
+export function ssmlToEdgeRequest(ssml: string) {
+  const voice = /<voice name="([^"]+)"/.exec(ssml)?.[1]
+  if (!voice) throw new TtsError('TTS_BAD_SSML', 'SSML 里没有 voice')
+  const rate = Number(/<prosody rate="([^"]+)"/.exec(ssml)?.[1] ?? '1')
+  const st = Number((/pitch="([+-]?[\d.]+)st"/.exec(ssml)?.[1] ?? '0').replace('+', ''))
+  const text = unxml(
+    ssml
+      .replace(/<sub alias="([^"]*)">[^<]*<\/sub>/g, '$1')
+      .replace(/<break[^>]*\/>/g, '\n')
+      .replace(/<[^>]+>/g, ''),
+  )
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n')
+  const pct = Math.round(((Number.isFinite(rate) ? rate : 1) - 1) * 100)
+  const hz = Math.round((Number.isFinite(st) ? st : 0) * EDGE_HZ_PER_SEMITONE)
+  return {
+    voice: unxml(voice),
+    text,
+    rate: `${pct >= 0 ? '+' : ''}${pct}%`,
+    pitch: `${hz >= 0 ? '+' : ''}${hz}Hz`,
+  }
+}
+
+/**
+ * Edge 朗读：经 HTTP 调边车（web/services/tts-edge），边车里是社区库 edge-tts。
+ * 边车自己对 403 / 网络错误重试 2 次；仍失败回 502，这里按「服务暂时不可用」交给队列退避重试与熔断。
+ */
+export class EdgeProvider implements TtsProvider {
+  readonly id = 'edge-readaloud'
+  readonly #url: string
+  readonly #fetch: typeof fetch
+
+  constructor(config: { url: string }, fetchImpl: typeof fetch = fetch) {
+    this.#url = config.url.replace(/\/$/, '')
+    this.#fetch = fetchImpl
+  }
+
+  capabilities() {
+    return { formats: ['mp3' as const], maxCharsPerRequest: 5000, ssml: 'full' as const }
+  }
+
+  #fail(status: number, retryAfter: string | null): never {
+    if (status === 400 || status === 413 || status === 422)
+      throw new TtsError('TTS_BAD_SSML', `HTTP ${status}`)
+    if (status === 429) {
+      const seconds = Number(retryAfter)
+      throw new TtsError(
+        'TTS_RATE_LIMITED',
+        'HTTP 429',
+        Number.isFinite(seconds) && retryAfter ? seconds : undefined,
+      )
+    }
+    throw new TtsError('TTS_PROVIDER_DOWN', `Edge 朗读边车 HTTP ${status}`)
+  }
+
+  async listVoices(locale?: string): Promise<VoiceInfo[]> {
+    let res: Response
+    try {
+      res = await this.#fetch(
+        `${this.#url}/voices${locale ? `?locale=${encodeURIComponent(locale)}` : ''}`,
+      )
+    } catch (error) {
+      throw new TtsError('TTS_PROVIDER_DOWN', (error as Error).message)
+    }
+    if (!res.ok) this.#fail(res.status, res.headers.get('retry-after'))
+    const list = (await res.json()) as {
+      name: string
+      locale: string
+      displayName?: string | null
+      gender?: string | null
+    }[]
+    return list
+      .filter((v) => !locale || v.locale === locale)
+      .map((v) => ({
+        name: v.name,
+        locale: v.locale,
+        displayName: v.displayName || v.name,
+        gender:
+          v.gender === 'female' || v.gender === 'male' || v.gender === 'neutral' ? v.gender : null,
+      }))
+  }
+
+  async synthesize(req: { ssml: string; signal?: AbortSignal }) {
+    const body = { ...ssmlToEdgeRequest(req.ssml), format: 'mp3' }
+    let res: Response
+    try {
+      res = await this.#fetch(`${this.#url}/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'zhijing-tts' },
+        body: JSON.stringify(body),
+        ...(req.signal ? { signal: req.signal } : {}),
+      })
+    } catch (error) {
+      throw new TtsError('TTS_PROVIDER_DOWN', (error as Error).message)
+    }
+    if (!res.ok) this.#fail(res.status, res.headers.get('retry-after'))
+    const audio = new Uint8Array(await res.arrayBuffer())
+    if (!audio.byteLength) throw new TtsError('TTS_PROVIDER_DOWN', 'Edge 朗读没有返回音频')
+    return { audio, billedChars: billedChars(req.ssml), container: 'mp3' as const }
+  }
+}
+
+/** 各语种默认音色（神经网络预置音色名，Azure 与 Edge 通用，见官方语言与音色支持列表；可在项目语种里改） */
 export const DEFAULT_VOICES: Record<string, string> = {
   'zh-CN': 'zh-CN-XiaoxiaoNeural',
   'zh-TW': 'zh-TW-HsiaoChenNeural',
@@ -348,14 +475,18 @@ export interface ProcessedAudio {
 }
 
 /**
- * 修边（去首尾静音再统一补 200 ms）→ EBU R128 两遍 loudnorm 到目标响度（真峰值 ≤ −1.5 dBTP）→
+ * 输入 WAV（Azure）或 MP3（Edge）。修边（去首尾静音再统一补 200 ms）→ EBU R128 两遍 loudnorm 到目标响度（真峰值 ≤ −1.5 dBTP）→
  * Ogg Opus（单声道 48 kHz 40 kbps）与 MP3（单声道 64 kbps）→ ffprobe 时长、复测响度、算 200 个波形峰值。
  */
-export async function postprocess(wav: Uint8Array, target = -16): Promise<ProcessedAudio> {
+export async function postprocess(
+  audio: Uint8Array,
+  target = -16,
+  container: 'wav' | 'mp3' = 'wav',
+): Promise<ProcessedAudio> {
   const dir = await mkdtemp(join(tmpdir(), 'zj-tts-'))
   try {
-    const input = join(dir, 'in.wav')
-    await writeFile(input, wav)
+    const input = join(dir, `in.${container}`)
+    await writeFile(input, audio)
     const trim =
       'silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,adelay=200|200,apad=pad_dur=0.2'
     const first = await run('ffmpeg', [

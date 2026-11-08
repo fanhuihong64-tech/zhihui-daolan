@@ -6,6 +6,7 @@ SaaS 首个节点与客户私有化共用这一个目录，差别只在 `.env`�
 ```
 compose.yml        admin（Caddy + 后台静态站点）· h5（扫码带走手机页）· api · postgres（PostGIS + pgvector）· redis · storage（Silo，S3 协议）
                    · gateway（--profile gateway，M1 启用）· tools（rclone，脚本内部用）
+                   · tts-edge（--profile tts-edge，可选：Edge 朗读边车，免费 · 非官方接口；.env 设 TTS_EDGE_URL=http://tts-edge:8790）
 .env.example       环境变量模板（不含任何真实密钥）
 scripts/
   install.sh       首次安装（可重复执行）：生成密钥 → 迁移 → 建首个客户与管理员 →（可选）导入数据集 → 启动
@@ -22,3 +23,11 @@ cp .env.example .env            # 填 ZJ_VERSION、ADMIN_URL、BOOTSTRAP_*；私
 mkdir -p license && cp /path/to/license.json license/   # 私有化
 scripts/install.sh              # 留空的密钥会自动生成
 ```
+
+## 讲解音频：Edge 朗读边车（可选）
+
+```bash
+docker compose --profile tts-edge up -d tts-edge   # .env 里 TTS_EDGE_URL=http://tts-edge:8790，再重启 api
+```
+
+它用的是非官方接口，微软改协议时合成会失败：重建镜像 `docker compose build --no-cache tts-edge`（源码仓库里）或升级到新版本的 `zhijing-tts-edge` 镜像即可，api 不用动。详见 `web/services/tts-edge/README.md`。

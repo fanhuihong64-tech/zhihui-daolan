@@ -422,7 +422,8 @@ export const errorCatalog = {
   TTS_NOT_CONFIGURED: {
     status: 409,
     reason: '还没有配置语音提供方',
-    action: '在「设置 → 语音提供方」填入 Azure 语音服务的密钥与区域后再生成',
+    action:
+      '部署时启用 Edge 朗读边车（TTS_EDGE_URL），或在「语音提供方」填入 Azure 语音服务的密钥与区域后再生成',
   },
   TTS_AUTH_FAILED: {
     status: 502,
@@ -447,7 +448,8 @@ export const errorCatalog = {
   TTS_PROVIDER_DOWN: {
     status: 503,
     reason: '语音提供方暂时不可用',
-    action: '系统会自动重试；持续失败时稍后在语音面板里点「重试」',
+    action:
+      '系统会自动重试；持续失败时稍后在语音面板里点「重试」。用 Edge 朗读时多半是微软改了接口：升级边车（pip install -U edge-tts 或重建 tts-edge 镜像），或切到 Azure 语音',
   },
   MT_NOT_CONFIGURED: {
     status: 409,
