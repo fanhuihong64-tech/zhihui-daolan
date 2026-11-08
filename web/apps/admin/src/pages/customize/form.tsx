@@ -215,7 +215,7 @@ function IntInput({
     setTextState(next)
     onDraft?.(next)
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在外部值变化时回填
+  // 外部值变化（提交、恢复继承、切换层）时回填输入框
   useEffect(() => setText(String(value)), [value])
   const commit = () => {
     const n = Number.parseInt(text, 10)

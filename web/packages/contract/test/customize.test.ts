@@ -1,4 +1,4 @@
-import { contrastRatio } from '@zhijing/core'
+import { contrastRatio, recenterSecondsOf } from '@zhijing/core'
 import { describe, expect, it } from 'vitest'
 import {
   CUSTOMIZE_FIELD_KEYS,
@@ -15,7 +15,6 @@ import {
   toPackageTerminal,
   validatePatch,
 } from '../src/customize/index.js'
-import { recenterSecondsOf } from '@zhijing/core'
 import { IDLE_RECENTER_SECONDS_HINT, packageTerminalConfigSchema } from '../src/package/index.js'
 
 const CATEGORIES = [

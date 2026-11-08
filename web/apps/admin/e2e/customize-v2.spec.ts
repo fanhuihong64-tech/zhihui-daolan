@@ -8,7 +8,8 @@ import { expect, type Page, test } from '@playwright/test'
  * 1. 还没激活的设备位单独设一套待机内容 → 发布 → 下发结果写「还没激活，激活后直接生效」→ 列表标「单独设置」→ 复制到另一台；
  * 2. 按设备类型筛选、全选，统一改待机说明并下发；
  * 3. 品牌与素材：上传 Logo，用取色器选品牌色并保存；
- * 4. 375 宽手机下两页都不横向溢出。
+ * 4. 「地图自动回中」边输边校验（0 或 5–600）；
+ * 5. 375 宽手机下两页都不横向溢出。
  * 素材经接口上传（标题与分类都标「测试素材」，图片由代码生成纯色 PNG）；设备位用中性名「E2E 待机 A/B/C」，可重复执行。
  * 发布要求空间已有底图：库里还没切片时上传 ZJ_BASEMAP_FILE（本地用韶山底图），没设时用 fixtures/space-basemap.png。
  * 设了 SCREENS_DIR 时截图 r3-customize2-*.png。
@@ -391,6 +392,32 @@ test.describe('终端定制 v2 @customize-v2', () => {
       )
       .toBe(BRAND_HEX)
     await shoot(page, 'brand')
+  })
+
+  test('地图自动回中：边输边提示「0 关闭，或 5–600 秒」，与终端同一范围', async ({ page }) => {
+    test.setTimeout(60_000)
+    await login(page, 1440, 900)
+    await page.goto('/customize?group=schedule')
+    await expect(page.getByTestId('form-schedule')).toBeVisible()
+    const row = page.locator('[data-field="idle.recenterSeconds"]')
+    const input = row.getByRole('textbox')
+    // 不提交（不失焦、不回车）也立刻提示；改成合法值提示消失
+    for (const bad of ['3', '601']) {
+      await input.fill(bad)
+      await expect(input).toHaveAttribute('aria-invalid', 'true')
+      await expect(row.getByRole('alert')).toHaveText(
+        '地图自动回中：填 0 表示关闭，或填 5–600 之间的秒数',
+      )
+    }
+    if (SCREENS) {
+      await settle(page)
+      await row.screenshot({ path: `${SCREENS}/r3-r3polish-recenter-invalid.png` })
+    }
+    for (const ok of ['0', '5', '600']) {
+      await input.fill(ok)
+      await expect(input).not.toHaveAttribute('aria-invalid', 'true')
+      await expect(row.getByRole('alert')).toHaveCount(0)
+    }
   })
 
   test('375 宽手机：设备位与品牌页都不横向溢出', async ({ page }) => {
