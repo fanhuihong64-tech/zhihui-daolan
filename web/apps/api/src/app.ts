@@ -174,8 +174,22 @@ export async function buildApp(options: BuildAppOptions = {}) {
     }
     return reply.type(metrics.registry.contentType).send(await metrics.registry.metrics())
   })
+  // SSE 连接的底层套接字：结束推送后 1 秒还没断开的直接销毁（客户端已走、生成器卡在 yield 等情况），
+  // 保证 app.close() 不会被长连接一直挡住；其他请求仍按 Fastify 默认的优雅关闭处理
+  const streamSockets = new Set<import('node:net').Socket>()
+  app.addHook('onRequest', async (request) => {
+    if (!request.url.startsWith('/v1/realtime/stream')) return
+    const socket = request.raw.socket
+    streamSockets.add(socket)
+    socket.once('close', () => streamSockets.delete(socket))
+  })
   app.addHook('preClose', async () => {
     for (const end of [...openStreams]) end()
+    const until = Date.now() + 1000
+    while (streamSockets.size > 0 && Date.now() < until)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    for (const socket of streamSockets) socket.destroy()
+    streamSockets.clear()
   })
 
   const router = createRouter({

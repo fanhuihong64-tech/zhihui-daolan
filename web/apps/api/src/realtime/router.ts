@@ -85,7 +85,21 @@ export function createRealtimeRouter(hub: RealtimeHub | undefined, options: Real
           }
         })()
       }, revalidateMs)
-      const onAbort = () => queue.close()
+      // 清理不依赖生成器走到 finally：客户端断开时生成器可能停在 yield 上永远不再被取值，
+      // 那样复核定时器会一直跑（每个周期查一次库）、订阅也不释放
+      let cleaned = false
+      const cleanup = async () => {
+        if (cleaned) return
+        cleaned = true
+        clearInterval(timer)
+        signal?.removeEventListener('abort', onAbort)
+        options.open?.delete(onAbort)
+        await unsubscribe()
+      }
+      const onAbort = () => {
+        queue.close()
+        void cleanup()
+      }
       signal?.addEventListener('abort', onAbort)
       options.open?.add(onAbort)
       try {
@@ -98,10 +112,7 @@ export function createRealtimeRouter(hub: RealtimeHub | undefined, options: Real
         // 会话失效：以错误结束，客户端据此跳登录页而不是重连
         if (revoked) throw contractError('UNAUTHENTICATED')
       } finally {
-        clearInterval(timer)
-        signal?.removeEventListener('abort', onAbort)
-        options.open?.delete(onAbort)
-        await unsubscribe()
+        await cleanup()
       }
     }),
   }
