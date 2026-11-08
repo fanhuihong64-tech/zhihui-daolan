@@ -95,7 +95,7 @@ export function ProjectCard({
       aria-label={p.name}
       data-testid="zj-project-card"
       className={cx(
-        'group relative flex min-w-0 flex-col overflow-hidden rounded-card border border-line-hairline bg-surface-card',
+        'group relative flex w-full min-w-0 flex-col overflow-hidden rounded-card border border-line-hairline bg-surface-card',
         'transition duration-(--zj-duration-fast) ease-standard',
         'hover:border-line-strong active:scale-(--zj-scale-press)',
         'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus-ring',
@@ -106,7 +106,7 @@ export function ProjectCard({
         src={coverSrc(p, platform)}
         width={COVER_W}
         height={COVER_H}
-        label="底图缩略图"
+        label="底图"
         className="border-b border-line-hairline"
         imgClassName="saturate-50 transition group-hover:saturate-100"
       />
@@ -247,7 +247,7 @@ export function SummaryStrip({
           <p className={cx('text-headline', c.alert ? 'text-status-danger' : 'text-text-primary')}>
             {c.value}
           </p>
-          <p className="truncate text-caption text-text-muted">{c.note}</p>
+          <p className="text-caption text-pretty text-text-muted">{c.note}</p>
         </div>
       ))}
     </section>

@@ -92,7 +92,7 @@ const homeRoute = page('/', () => import('./pages/overview/project-overview.tsx'
 })
 const projectsRoute = page('/projects', () => import('./pages/projects.tsx'), 'ProjectsPage', {
   module: 'project',
-  crumbs: ['项目'],
+  crumbs: ['项目一览'],
 })
 const spaceRoute = page(
   '/space',
@@ -179,7 +179,7 @@ const platformRoute = page(
   '/platform',
   () => import('./pages/platform/overview.tsx'),
   'PlatformOverviewPage',
-  { module: 'platform', crumbs: ['总览'] },
+  { module: 'platform', crumbs: ['项目一览'] },
 )
 const platformCustomersRoute = page(
   '/platform/customers',

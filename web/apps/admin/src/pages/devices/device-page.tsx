@@ -77,9 +77,12 @@ function Block({
 /** 名称 — 值：PC/平板两列网格，手机单列；值可等宽 */
 function Facts({ children }: { children: ReactNode }) {
   return (
-    <dl className="grid grid-cols-1 border-t border-line-hairline tablet:grid-cols-2 [&>*]:border-b [&>*]:border-line-hairline tablet:[&>*:nth-child(odd)]:pr-6">
-      {children}
-    </dl>
+    // 按所在卡片的宽度分栏（不是按屏宽）：PC 右侧窄栏里也是一列，不会挤成竖排字
+    <div className="@container">
+      <dl className="grid grid-cols-1 border-t border-line-hairline @lg:grid-cols-2 [&>*]:border-b [&>*]:border-line-hairline @lg:[&>*:nth-child(odd)]:pr-6">
+        {children}
+      </dl>
+    </div>
   )
 }
 
@@ -95,7 +98,7 @@ function Fact({
   wide?: boolean
 }) {
   return (
-    <div className={cx('flex min-w-0 items-baseline gap-3 py-3', wide && 'tablet:col-span-2')}>
+    <div className={cx('flex min-w-0 items-baseline gap-3 py-3', wide && '@lg:col-span-2')}>
       <dt className="w-24 shrink-0 text-small text-text-muted">{label}</dt>
       <dd
         className={cx(
