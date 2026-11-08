@@ -5,6 +5,17 @@
 
 ## [未发布]
 
+**实时语音翻译第一期**（`feat/voice-translate`，进行中）
+
+### 新增
+- 常用短语库（无模型降级，多语言与语音 §6.4）：迁移 0014（`phrase_categories`、`phrases`、`phrase_texts`，RLS）；权限点 `ai.livetranslate.use` / `ai.livetranslate.configure`（归 `voice` 功能包）；接口 `phrasebook.*`、审计 `phrasebook.*`；平台预置 7 类 30 条景区常用问答（中英日韩，按预置键幂等导入）。
+- 短语音频复用讲解音频 TTS 管线（去重、限速、熔断、响度归一、opus + mp3）；没有提供方时返回 `unconfigured` 不报错。
+- 内容包 v1.3（`formatRevision` 3，向后兼容）：`phrases.json`（分类、短语、各语种文字与音频引用）；Node `pickText` / `pickPhraseAudio` 与 Kotlin `PhraseSelect` 共用测试向量 `phrases-v13.json`。
+- 后台「实时翻译 → 常用短语」页：分类、各语种文字与试听、编辑抽屉、导入预置、生成音频；PC / 平板 / 手机三档。Playwright `@voice-translate` 冒烟。
+
+### 已知问题
+- 后台实时翻译测试台、会话元数据表、安卓终端对话界面未做（第 3 步与第二期）。
+
 **M3 终端定制**（`feat/m3-customize`）
 
 ### 新增
