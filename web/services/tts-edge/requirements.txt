@@ -1,0 +1,2 @@
+# Edge 在线朗读社区库（非官方接口）。微软改协议后升级它即可：pip install -U edge-tts，或重建本镜像
+edge-tts>=7.3.1

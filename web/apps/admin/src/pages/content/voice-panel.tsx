@@ -49,7 +49,7 @@ export function VoicePanel({
       if (r.outcome === 'unconfigured')
         toast({
           title: '还没有配置语音提供方',
-          description: '按下面的步骤填好 Azure 语音密钥后再生成',
+          description: '启用 Edge 朗读边车，或按右侧步骤填好 Azure 语音密钥后再生成',
         })
       else if (r.outcome === 'nothing') toast({ title: '这个范围里没有要生成的' })
       else setJob(r.job)
@@ -76,9 +76,22 @@ export function VoicePanel({
   }, [job?.id, job?.status, job, projectId, qc])
 
   const azure = status.data?.providers.find((p) => p.kind === 'azure-speech')
+  const edge = status.data?.providers.find((p) => p.kind === 'edge-readaloud')
+  const active = status.data?.active ?? null
   const ready = status.data?.ready ?? false
   const e = estimate.data
   const ratio = azure ? Math.min(1, azure.usage.ratio) : 0
+  const metered = Boolean(e && e.freeChars > 0)
+  const select = useMutation({
+    mutationFn: (kind: 'azure-speech' | 'edge-readaloud') => api.voice.select({ kind }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['voice'] })
+      toast({ title: '已切换语音提供方', description: '已生成的音频照常可用，会显示为可更新' })
+    },
+    onError: (err) =>
+      toast({ tone: 'danger', title: '没切换成功', description: toUserMessage(err) }),
+  })
+  const canProvider = can(session, 'content.voice.provider')
   return (
     <div className="flex flex-col gap-4 desktop:flex-row desktop:items-start">
       <section
@@ -134,12 +147,16 @@ export function VoicePanel({
             hint={e ? `去重复用 ${e.deduped} 条` : undefined}
           />
           <Figure label="预计字符" value={e ? e.chars.toLocaleString('zh-CN') : '—'} />
-          <Figure
-            label="本月免费额度剩余"
-            value={e ? Math.max(0, e.freeChars - e.usedChars).toLocaleString('zh-CN') : '—'}
-            tone={e?.wouldExceed ? 'text-status-warning' : undefined}
-            hint={e?.wouldExceed ? '这一批会超出免费额度' : undefined}
-          />
+          {metered || !e ? (
+            <Figure
+              label="本月免费额度剩余"
+              value={e ? Math.max(0, e.freeChars - e.usedChars).toLocaleString('zh-CN') : '—'}
+              tone={e?.wouldExceed ? 'text-status-warning' : undefined}
+              hint={e?.wouldExceed ? '这一批会超出免费额度' : undefined}
+            />
+          ) : (
+            <Figure label="费用" value="免费" hint="Edge 朗读不计额度" />
+          )}
         </div>
         {job && (
           <div className="flex flex-col gap-2" aria-live="polite">
@@ -181,9 +198,52 @@ export function VoicePanel({
         <div className="flex items-center justify-between">
           <span className="text-title text-text-primary">语音提供方</span>
           <span className={cx('text-small', ready ? 'text-status-success' : 'text-text-muted')}>
-            {ready ? '已接入 Azure 语音' : '未配置'}
+            {active === 'edge-readaloud'
+              ? '正在用 Edge 朗读'
+              : active === 'azure-speech'
+                ? '正在用 Azure 语音'
+                : '未配置'}
           </span>
         </div>
+        <div className="flex flex-col gap-2 rounded-control border border-line-hairline p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-small text-text-primary">Edge 朗读</span>
+            <span className="text-caption text-text-muted">免费 · 非官方接口</span>
+          </div>
+          <span className="text-caption text-text-muted">
+            {edge?.configured
+              ? '声音与 Azure 同名，不用注册账号。微软改接口时可能临时失效，升级边车即可恢复'
+              : '部署时未启用 Edge 朗读边车（TTS_EDGE_URL）'}
+          </span>
+          {edge?.configured && edge.usage.requests > 0 && (
+            <span className="font-mono text-caption text-text-muted tabular-nums">
+              {edge.usage.period} 已合成 {edge.usage.chars.toLocaleString('zh-CN')} 字符
+            </span>
+          )}
+          {edge?.configured && azure?.configured && canProvider && (
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant={active === 'edge-readaloud' ? 'primary' : 'secondary'}
+                disabled={active === 'edge-readaloud'}
+                loading={select.isPending && select.variables === 'edge-readaloud'}
+                onClick={() => select.mutate('edge-readaloud')}
+              >
+                {active === 'edge-readaloud' ? '使用中' : '改用 Edge 朗读'}
+              </Button>
+              <Button
+                size="sm"
+                variant={active === 'azure-speech' ? 'primary' : 'secondary'}
+                disabled={active === 'azure-speech'}
+                loading={select.isPending && select.variables === 'azure-speech'}
+                onClick={() => select.mutate('azure-speech')}
+              >
+                {active === 'azure-speech' ? '使用中' : '改用 Azure 语音'}
+              </Button>
+            </div>
+          )}
+        </div>
+        <span className="text-small text-text-primary">Azure 语音（可选 · 官方接口）</span>
         {azure?.configured ? (
           <div className="flex flex-col gap-3">
             <span className="text-small text-text-secondary">
@@ -221,13 +281,14 @@ export function VoicePanel({
             <li>填到下面。密钥只存密文，之后只显示末 4 位</li>
           </ol>
         )}
-        {can(session, 'content.voice.provider') ? (
+        {canProvider ? (
           <ProviderForm configured={Boolean(azure?.configured)} />
         ) : (
           <Notice tone="info">配置提供方需要「客户管理员」角色</Notice>
         )}
         <p className="text-caption text-text-muted">
-          Edge 在线朗读是非官方接口，可能随时失效，默认关闭，不建议用于正式项目
+          部署了 Edge 朗读边车时默认用 Edge；Azure 需要 Azure
+          账号（注册要外币卡），配置后可在上面切换
         </p>
       </aside>
     </div>
