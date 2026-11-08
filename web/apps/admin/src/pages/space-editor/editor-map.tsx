@@ -136,9 +136,9 @@ export function EditorMap(props: EditorMapProps) {
   const [attempt, setAttempt] = useState(0)
   /** 重建地图（重试、显卡恢复失败）时保持原来的视角，画面不跳 */
   const camera = useRef<{ key: string; center: [number, number]; zoom: number } | null>(null)
-  const basemapKey = `${props.basemap.tiles?.url ?? ''}|${props.basemap.imageUrl ?? ''}|${frame.width}x${frame.height}`
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const { frame } = props.basemap
+  const basemapKey = `${props.basemap.tiles?.url ?? ''}|${props.basemap.imageUrl ?? ''}|${frame.width}x${frame.height}`
   const minZoom = props.basemap.tiles?.minZoom ?? 10
   const maxZoom = props.basemap.tiles?.maxZoom ?? 10 + frame.maxLevel
   const tiers = zoomTiers(minZoom, maxZoom)
