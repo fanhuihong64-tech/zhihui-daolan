@@ -1,0 +1,32 @@
+{
+  "name": "@zhijing/guide",
+  "version": "0.1.0",
+  "private": true,
+  "description": "导览问答与知识检索的共用逻辑：检索切词（汉字二元 + 拼音）、BM25、文档切块、命中高亮、规则版导览问答引擎（找设施 / 去某地 / 开放时间与介绍 / 兜底），预留嵌入与大模型适配位；后台、服务端与终端（Kotlin 移植）同一套规则",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhijing/core": "workspace:*",
+    "pinyin-pro": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
