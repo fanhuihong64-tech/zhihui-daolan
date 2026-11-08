@@ -64,4 +64,19 @@ object NarrationSelect {
         if (PhraseBoard.isPhraseKey(currentKey)) return !phrasesOpen
         return detailPoiId == null || !isFor(currentKey, detailPoiId)
     }
+
+    /**
+     * 点位轮播轮到有声视频、播放编排选了「播视频时暂停讲解」（[PlaybackPlan] 的 pauseNarration）：
+     * 讲解正在放就先暂停。常用语不归视频管（它只在常用语页放，详情页里不会出现）。
+     */
+    fun pauseForVideo(currentKey: String?, playing: Boolean, pauseNarration: Boolean): Boolean =
+        pauseNarration && playing && currentKey != null && !PhraseBoard.isPhraseKey(currentKey)
+
+    /**
+     * 这段视频换下（轮到下一项、被游客翻走）后，被它暂停的讲解要不要接着放：还是同一条、停在原处没放完才接。
+     * 游客中途自己点了讲解（已在放）、换了语种（key 变了）、放完了，都不动。
+     * [leaving] = 整个轮播撤掉（离开详情、闲置回首页、进屏保）：不接，交给 [shouldStop] 停掉，免得先响一下再停。
+     */
+    fun resumeAfterVideo(pausedKey: String?, currentKey: String?, playing: Boolean, ended: Boolean, leaving: Boolean): Boolean =
+        !leaving && pausedKey != null && currentKey == pausedKey && !playing && !ended
 }

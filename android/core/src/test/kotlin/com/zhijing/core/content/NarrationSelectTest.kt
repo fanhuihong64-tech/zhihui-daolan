@@ -143,4 +143,25 @@ class NarrationSelectTest {
         assertTrue(NarrationSelect.shouldStop(phrase, null, phrasesOpen = false))
         assertTrue(NarrationSelect.shouldStop(key, null, phrasesOpen = true))
     }
+
+    @Test
+    fun videoPausesNarrationAndHandsItBack() {
+        val k = NarrationSelect.key("p1", "en")
+        // 轮到有声视频且编排要求让路：在放的讲解先停；没在放、编排是「视频静音」、或是常用语，都不动
+        assertTrue(NarrationSelect.pauseForVideo(k, playing = true, pauseNarration = true))
+        assertFalse(NarrationSelect.pauseForVideo(k, playing = false, pauseNarration = true))
+        assertFalse(NarrationSelect.pauseForVideo(k, playing = true, pauseNarration = false))
+        assertFalse(NarrationSelect.pauseForVideo(null, playing = true, pauseNarration = true))
+        assertFalse(NarrationSelect.pauseForVideo(PhraseBoard.KEY_PREFIX + "x|en", playing = true, pauseNarration = true))
+        // 视频换下：同一条、停在原处 → 接着放
+        assertTrue(NarrationSelect.resumeAfterVideo(k, k, playing = false, ended = false, leaving = false))
+        // 游客中途自己点了讲解、换了语种、已放完、没暂停过：不动
+        assertFalse(NarrationSelect.resumeAfterVideo(k, k, playing = true, ended = false, leaving = false))
+        assertFalse(NarrationSelect.resumeAfterVideo(k, NarrationSelect.key("p1", "ja"), playing = false, ended = false, leaving = false))
+        assertFalse(NarrationSelect.resumeAfterVideo(k, k, playing = false, ended = true, leaving = false))
+        assertFalse(NarrationSelect.resumeAfterVideo(null, k, playing = false, ended = false, leaving = false))
+        // 离开详情（轮播整个撤掉）：不接着放，交给停止规则
+        assertFalse(NarrationSelect.resumeAfterVideo(k, k, playing = false, ended = false, leaving = true))
+        assertTrue(NarrationSelect.shouldStop(k, detailPoiId = null))
+    }
 }
