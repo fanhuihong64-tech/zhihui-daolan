@@ -499,6 +499,19 @@ export const errorCatalog = {
     action: '分类键与短语意图键在项目内不能重复，换一个英文小写键',
     data: z.object({ key: z.string() }),
   },
+  // ── 语音翻译提供方（实时语音翻译第一期第 2 步） ──
+  TRANSLATE_PROVIDER_UNKNOWN: {
+    status: 400,
+    reason: '当前部署没有这个语音翻译提供方',
+    action: '刷新页面，从列表里重新选择；没有可选的提供方时翻译会自动使用常用短语库',
+    data: z.object({ provider: z.string() }),
+  },
+  TRANSLATE_PROVIDER_INCOMPLETE: {
+    status: 400,
+    reason: '语音翻译提供方的设置没填完整',
+    action: '补上标出的必填项后再保存',
+    data: z.object({ fields: z.array(z.string()) }),
+  },
   // ── 知识库（M2 I5） ──
   KNOWLEDGE_ENTRY_NOT_FOUND: {
     status: 404,

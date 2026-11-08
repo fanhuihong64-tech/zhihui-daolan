@@ -34,6 +34,8 @@ import { createSpaceRouters } from './modules/space/router.js'
 import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
 import { createTakeawayRouter } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
+import { createSpeechTranslateRouter } from './modules/translate/router.js'
+import type { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { os } from './orpc/implementer.js'
 import type { RealtimeHub } from './realtime/hub.js'
 import { createRealtimeRouter, type RealtimeOptions } from './realtime/router.js'
@@ -73,6 +75,8 @@ export interface RouterDeps {
   customize?: CustomizeService | undefined
   /** 常用短语库（实时语音翻译第一期）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   phrasebook?: PhrasebookService | undefined
+  /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  speechTranslate?: SpeechTranslateService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -110,6 +114,7 @@ export function createRouter(deps: RouterDeps) {
     ...content,
     knowledge: createKnowledgeRouter(deps.knowledge),
     phrasebook: createPhrasebookRouter(deps.phrasebook),
+    speechTranslate: createSpeechTranslateRouter(deps.speechTranslate),
     release: publishing.release,
     rollout: publishing.rollout,
     deviceGroup: publishing.deviceGroup,

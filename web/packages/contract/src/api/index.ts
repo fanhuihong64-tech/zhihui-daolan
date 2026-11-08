@@ -16,6 +16,7 @@ import { project } from './project.js'
 import { realtime } from './realtime.js'
 import { role } from './role.js'
 import { poi, route, routeNetwork, space } from './space.js'
+import { speechTranslate } from './speech-translate.js'
 import { system } from './system.js'
 import { takeaway } from './takeaway.js'
 
@@ -36,6 +37,7 @@ export * from './project.js'
 export * from './realtime.js'
 export * from './role.js'
 export * from './space.js'
+export * from './speech-translate.js'
 export * from './system.js'
 export * from './takeaway.js'
 
@@ -68,6 +70,7 @@ export const contract = {
   media,
   knowledge,
   phrasebook,
+  speechTranslate,
   release,
   rollout,
   deviceGroup,

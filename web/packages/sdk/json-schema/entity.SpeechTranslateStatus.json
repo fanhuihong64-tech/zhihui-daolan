@@ -1,0 +1,269 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.SpeechTranslateStatus.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/SpeechTranslateStatus",
+  "$defs": {
+    "SpeechTranslateStatus": {
+      "type": "object",
+      "properties": {
+        "ready": {
+          "type": "boolean",
+          "description": "有可用的识别 / 翻译提供方（否则一律走常用短语库）"
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["cloud", "phrasebook"],
+          "description": "当前会走哪一档：cloud 识别与翻译走提供方；phrasebook 点选与匹配常用短语库"
+        },
+        "active": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "capabilities": {
+                  "$ref": "#/$defs/SpeechTranslateCapabilities"
+                }
+              },
+              "required": ["provider", "label", "capabilities"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "synthesizer": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["provider"],
+          "additionalProperties": false
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpeechTranslateProviderOption"
+          }
+        },
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpeechTranslateConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["ready", "tier", "active", "synthesizer", "providers", "config"],
+      "additionalProperties": false,
+      "title": "语音翻译能力状态"
+    },
+    "SpeechTranslateCapabilities": {
+      "type": "object",
+      "properties": {
+        "recognize": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "langs": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ContentLanguage"
+                  }
+                },
+                "autoDetect": {
+                  "type": "boolean"
+                },
+                "streaming": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["langs", "autoDetect", "streaming"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "translate": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "langs": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ContentLanguage"
+                  }
+                },
+                "glossary": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["langs", "glossary"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "synthesize": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "langs": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ContentLanguage"
+                  }
+                },
+                "source": {
+                  "type": "string",
+                  "enum": ["pipeline", "own"]
+                }
+              },
+              "required": ["langs", "source"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["recognize", "translate", "synthesize"],
+      "additionalProperties": false,
+      "title": "语音翻译能力声明"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
+    },
+    "SpeechTranslateProviderOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,39}$"
+        },
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "official": {
+          "type": "boolean"
+        },
+        "free": {
+          "type": "boolean"
+        },
+        "local": {
+          "type": "boolean"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/SpeechTranslateCapabilities"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpeechTranslateField"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "description",
+        "official",
+        "free",
+        "local",
+        "capabilities",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "title": "可选的语音翻译提供方"
+    },
+    "SpeechTranslateField": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$"
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["url", "text", "secret"]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": ["string", "null"]
+        },
+        "hint": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["key", "label", "kind", "required", "placeholder", "hint"],
+      "additionalProperties": false,
+      "title": "语音翻译提供方的一项设置"
+    },
+    "SpeechTranslateConfig": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "keyLast4": {
+          "type": ["string", "null"]
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        }
+      },
+      "required": ["provider", "enabled", "options", "keyLast4", "available", "updatedAt"],
+      "additionalProperties": false,
+      "title": "本租户的语音翻译提供方配置"
+    }
+  }
+}

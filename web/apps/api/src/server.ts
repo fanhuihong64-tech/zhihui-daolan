@@ -35,6 +35,7 @@ import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { TakeawayService } from './modules/takeaway/service.pg.js'
+import { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()
@@ -182,6 +183,14 @@ phrasebook.enqueue = async (items) => {
 infra.events.on('ai.phrasebook.audio_queued', async (event) => {
   await phrasebook.dispatch(event.tenantId, (event.payload as { textIds: string[] }).textIds)
 })
+// 语音翻译（第 2 步 提供方抽象）：生产登记表为空时一律走常用短语库；密钥与语音提供方同一把部署密钥
+const speechTranslate = new SpeechTranslateService({
+  db: infra.db,
+  content,
+  voice,
+  phrasebook,
+  secret: config.authSecret,
+})
 // 底图上传（Outbox 事件，与版本行同事务）→ 切片队列；切片在 worker 里串行跑
 infra.events.on('space.basemap.uploaded', async (event) => {
   const payload = event.payload as { basemapId: string }
@@ -222,6 +231,7 @@ const app = await buildApp({
   media,
   knowledge,
   phrasebook,
+  speechTranslate,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   releases: releaseService,

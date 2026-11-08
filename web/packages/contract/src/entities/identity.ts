@@ -177,6 +177,8 @@ export const AUDIT_ACTIONS = [
   'phrasebook.phrase_deleted',
   'phrasebook.presets_imported',
   'phrasebook.audio_requested',
+  'translate.provider_configured',
+  'translate.provider_removed',
   'space.moved',
   'space.deleted',
   'space.georef_set',

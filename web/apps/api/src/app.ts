@@ -35,6 +35,7 @@ import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/r
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { registerTakeawayFiles } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
+import type { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
 import { createOpenApiHandler } from './orpc/handler.js'
@@ -108,6 +109,8 @@ export interface BuildAppOptions {
   customize?: CustomizeService
   /** 常用短语库（实时语音翻译第一期） */
   phrasebook?: PhrasebookService
+  /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步） */
+  speechTranslate?: SpeechTranslateService
   version?: string
 }
 
@@ -204,6 +207,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     knowledge: options.knowledge,
     customize: options.customize,
     phrasebook: options.phrasebook,
+    speechTranslate: options.speechTranslate,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),
