@@ -39,7 +39,7 @@ import {
 } from '@zhijing/ui'
 import { Copy, Palette, Save, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { api, thumbUrl } from '../api/client.ts'
+import { api, assetUrl, thumbUrl } from '../api/client.ts'
 import { usePois, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
