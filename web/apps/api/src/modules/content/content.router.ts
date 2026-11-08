@@ -192,15 +192,20 @@ export function createContentRouters(deps: {
       remove: guarded.media.remove.handler(async ({ input, context }) => ({
         removed: await m().remove(a(context), input.id),
       })),
-      attach: guarded.media.attach.handler(async ({ input, context }) => ({
-        items: await m().attach(a(context), input),
-      })),
-      detach: guarded.media.detach.handler(async ({ input, context }) => ({
-        items: await m().detach(a(context), input),
-      })),
-      ofPoi: guarded.media.ofPoi.handler(async ({ input, context }) => ({
-        items: await m().ofPoi(a(context), input.poiId),
-      })),
+      attach: guarded.media.attach.handler(({ input, context }) => m().attach(a(context), input)),
+      detach: guarded.media.detach.handler(({ input, context }) => m().detach(a(context), input)),
+      ofPoi: guarded.media.ofPoi.handler(({ input, context }) =>
+        m().ofPoi(a(context), input.poiId),
+      ),
+      updatePoiItem: guarded.media.updatePoiItem.handler(({ input, context }) =>
+        m().updatePoiItem(a(context), input),
+      ),
+      reorderPoi: guarded.media.reorderPoi.handler(({ input, context }) =>
+        m().reorderPoi(a(context), input),
+      ),
+      setPlayback: guarded.media.setPlayback.handler(({ input, context }) =>
+        m().setPlayback(a(context), input),
+      ),
     },
   }
 }

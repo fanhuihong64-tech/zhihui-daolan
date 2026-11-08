@@ -779,6 +779,125 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     await expect(other.media.get({ id: m.id })).rejects.toMatchObject({ code: 'MEDIA_NOT_FOUND' })
   }, 60_000)
 
+  it('点位图片与视频：按顺序排、设封面不丢旧封面、说明按语种、停留秒数、播放设置；非 H.264 视频后台转码带进度', async () => {
+    const solid = (r: number, g: number, b: number, name: string) =>
+      sharp({ create: { width: 800, height: 600, channels: 3, background: { r, g, b } } })
+        .png()
+        .toBuffer()
+        .then((buf) => new File([new Uint8Array(buf)], name, { type: 'image/png' }))
+    const a = await client.media.upload({
+      projectId: ids.project,
+      file: await solid(200, 200, 200, '测试素材一.png'),
+    })
+    const b = await client.media.upload({
+      projectId: ids.project,
+      file: await solid(120, 120, 120, '测试素材二.png'),
+    })
+    // MPEG-4 Part 2（不是 H.264）：上传后要转码
+    const mpeg4 = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=gray:size=320x240:rate=10:duration=2',
+        '-c:v',
+        'mpeg4',
+        '-f',
+        'avi',
+        '-',
+      ],
+      { maxBuffer: 1 << 24 },
+    )
+    const v = await client.media.upload({
+      projectId: ids.project,
+      file: new File([new Uint8Array(mpeg4.stdout)], '测试素材.avi', { type: 'video/x-msvideo' }),
+    })
+    expect(v.kind).toBe('video')
+    expect(['pending', 'running', 'ready']).toContain(v.transcode.status)
+
+    await client.media.attach({ poiId: ids.view, mediaId: a.id, role: 'gallery' })
+    await client.media.attach({ poiId: ids.view, mediaId: b.id, role: 'gallery' })
+    let state = await client.media.attach({ poiId: ids.view, mediaId: v.id, role: 'video' })
+    expect(state.items.map((i) => i.id)).toEqual([a.id, b.id, v.id])
+    expect(state.playback).toEqual({
+      advance: 'auto',
+      imageMs: 6000,
+      narration: 'pause_narration',
+      version: 0,
+    })
+
+    // 设封面：b 当封面，a 再当封面时 b 退回图集，仍在列表里
+    await client.media.attach({ poiId: ids.view, mediaId: b.id, role: 'cover' })
+    state = await client.media.attach({ poiId: ids.view, mediaId: a.id, role: 'cover' })
+    expect(state.items.map((i) => [i.id, i.role])).toEqual([
+      [a.id, 'cover'],
+      [b.id, 'gallery'],
+      [v.id, 'video'],
+    ])
+
+    state = await client.media.reorderPoi({ poiId: ids.view, mediaIds: [v.id, b.id, a.id] })
+    expect(state.items.map((i) => i.id)).toEqual([v.id, b.id, a.id])
+    expect(state.items.map((i) => i.sort)).toEqual([1, 2, 3])
+    await expect(
+      client.media.reorderPoi({ poiId: ids.view, mediaIds: [v.id, b.id] }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+
+    state = await client.media.updatePoiItem({
+      poiId: ids.view,
+      mediaId: b.id,
+      dwellMs: 9000,
+      caption: { 'zh-Hans': '测试文本：第二张', en: '' },
+    })
+    expect(state.items.find((i) => i.id === b.id)).toMatchObject({
+      dwellMs: 9000,
+      caption: { 'zh-Hans': '测试文本：第二张' },
+    })
+    state = await client.media.updatePoiItem({
+      poiId: ids.view,
+      mediaId: v.id,
+      videoEnd: 'loop',
+      muted: true,
+    })
+    expect(state.items[0]).toMatchObject({ videoEnd: 'loop', muted: true })
+    await expect(
+      client.media.updatePoiItem({ poiId: ids.view, mediaId: v.id, dwellMs: 5000 }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+    await expect(
+      client.media.updatePoiItem({ poiId: ids.view, mediaId: a.id, muted: true }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+
+    state = await client.media.setPlayback({
+      poiId: ids.view,
+      advance: 'manual',
+      imageMs: 8000,
+      narration: 'mute_video',
+    })
+    expect(state.playback).toEqual({
+      advance: 'manual',
+      imageMs: 8000,
+      narration: 'mute_video',
+      version: 0,
+    })
+    state = await client.media.setPlayback({ poiId: ids.view, advance: 'auto' })
+    expect(state.playback).toMatchObject({ advance: 'auto', imageMs: 8000, version: 1 })
+
+    // 转码在本进程后台跑：等它转好
+    let video = state.items.find((i) => i.id === v.id)
+    for (let i = 0; i < 60 && video?.transcode.status !== 'ready'; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      video = (await client.media.ofPoi({ poiId: ids.view })).items.find((x) => x.id === v.id)
+    }
+    expect(video?.transcode).toEqual({ status: 'ready', progress: 100, error: null })
+
+    state = await client.media.detach({ poiId: ids.view, mediaId: b.id })
+    expect(state.items.map((i) => i.id)).toEqual([v.id, a.id])
+    await expect(other.media.ofPoi({ poiId: ids.view })).rejects.toMatchObject({
+      code: 'POI_NOT_FOUND',
+    })
+  }, 90_000)
+
   it('质检与缺语种；机器翻译未配置时说明原因', async () => {
     const q = await client.poiText.quality({ projectId: ids.project })
     expect(q.missing.find((m) => m.lang === 'ko')?.poiIds).toContain(ids.view)

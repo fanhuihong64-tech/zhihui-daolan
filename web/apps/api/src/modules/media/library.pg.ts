@@ -6,7 +6,13 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Media } from '@zhijing/contract'
+import {
+  type Media,
+  POI_MEDIA_DEFAULT_IMAGE_MS,
+  type PoiMediaItem,
+  type PoiMediaState,
+  type PoiPlayback,
+} from '@zhijing/contract'
 import { uuidv7 } from '@zhijing/core'
 import {
   and,
@@ -21,6 +27,7 @@ import {
   type MediaVariantValue,
   mediaAssets,
   poiMedia,
+  poiPlayback,
   pois,
   sql,
   type Transaction,
@@ -63,6 +70,92 @@ function run(cmd: string, args: string[]): Promise<Buffer> {
   })
 }
 
+/** ffmpeg 跑转码，-progress pipe:1 每行 key=value，out_time_us 是已处理到的时长（微秒） */
+function runWithProgress(args: string[], onTime: (ms: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let err = ''
+    let buf = ''
+    child.stdout.on('data', (d: Buffer) => {
+      buf += d.toString()
+      const lines = buf.split('\n')
+      buf = lines.pop() ?? ''
+      for (const line of lines) {
+        const m = /^out_time_(?:us|ms)=(\d+)/.exec(line)
+        if (m) onTime(Math.round(Number(m[1]) / 1000))
+      }
+    })
+    child.stderr.on('data', (d: Buffer) => {
+      err = (err + d.toString()).slice(-2000)
+    })
+    child.on('error', reject)
+    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.slice(-300)))))
+  })
+}
+
+/**
+ * 终端只保证硬解 H.264 ≤ 1080p（长边 1920、短边 1080）的 MP4。别的（H.265、4K、webm、mov 里的 ProRes……）都要转。
+ */
+export function needsTranscode(probe: {
+  kind: string
+  contentType: string
+  width: number | null
+  height: number | null
+  videoCodec: string | null
+}) {
+  if (probe.kind !== 'video') return false
+  const long = Math.max(probe.width ?? 0, probe.height ?? 0)
+  const short = Math.min(probe.width ?? 0, probe.height ?? 0)
+  return (
+    probe.videoCodec !== 'h264' || probe.contentType !== 'video/mp4' || long > 1920 || short > 1080
+  )
+}
+
+/** 转码目标框：横的 1920×1080、竖的 1080×1920，只缩不放，宽高取偶数 */
+export function transcodeArgs(input: string, output: string, portrait: boolean) {
+  const [w, h] = portrait ? [1080, 1920] : [1920, 1080]
+  return [
+    '-hide_banner',
+    '-y',
+    '-i',
+    input,
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0?',
+    '-vf',
+    `scale=w='min(${w},iw)':h='min(${h},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '23',
+    '-profile:v',
+    'high',
+    '-level',
+    '4.1',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-movflags',
+    '+faststart',
+    '-progress',
+    'pipe:1',
+    '-nostats',
+    output,
+  ]
+}
+
+const DEFAULT_PLAYBACK: Omit<PoiPlayback, 'version'> = {
+  advance: 'auto',
+  imageMs: POI_MEDIA_DEFAULT_IMAGE_MS,
+  narration: 'pause_narration',
+}
+
 interface Probe {
   kind: 'image' | 'video' | 'audio'
   contentType: string
@@ -78,11 +171,92 @@ export class MediaLibrary {
   readonly #db: Database
   readonly #storage: ObjectStorage
   readonly #content: ContentService
+  /**
+   * 视频转码入队（server.ts 接到 pg-boss 的 media-transcode 队列）。没接时在本进程后台直接转（开发、测试）。
+   */
+  enqueueTranscode?: (job: { tenantId: string; mediaId: string }) => Promise<void>
 
   constructor(deps: { db: Database; storage: ObjectStorage; content: ContentService }) {
     this.#db = deps.db
     this.#storage = deps.storage
     this.#content = deps.content
+  }
+
+  async #scheduleTranscode(tenantId: string, mediaId: string) {
+    if (this.enqueueTranscode) {
+      await this.enqueueTranscode({ tenantId, mediaId })
+      return
+    }
+    setImmediate(() => {
+      this.transcode(tenantId, mediaId).catch(() => {})
+    })
+  }
+
+  /**
+   * 把一条视频转成 H.264 1080p MP4（队列 worker 调用）。进度大约每秒写一次库，后台面板轮询显示。
+   * 失败记原因（给人看的），终端仍用原文件；不抛出（重试也是同样的结果）。
+   */
+  async transcode(tenantId: string, mediaId: string): Promise<'ready' | 'failed' | 'skipped'> {
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ media: mediaAssets, key: assets.storageKey, contentType: assets.contentType })
+        .from(mediaAssets)
+        .innerJoin(assets, eq(assets.id, mediaAssets.assetId))
+        .where(and(eq(mediaAssets.id, mediaId), isNull(mediaAssets.deletedAt))),
+    )
+    if (!row || !['pending', 'running', 'failed'].includes(row.media.transcodeStatus))
+      return 'skipped'
+    const assetId = row.media.assetId
+    const set = (values: Partial<typeof mediaAssets.$inferInsert>) =>
+      withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .update(mediaAssets)
+          .set(values)
+          .where(and(eq(mediaAssets.id, mediaId), eq(mediaAssets.assetId, assetId))),
+      )
+    await set({ transcodeStatus: 'running', transcodeProgress: 0, transcodeError: null })
+    const dir = await mkdtemp(join(tmpdir(), 'zj-transcode-'))
+    try {
+      const object = await this.#storage.get(row.key)
+      if (!object) throw new Error('原文件不见了')
+      const input = join(dir, 'in')
+      const output = join(dir, 'out.mp4')
+      await writeFile(input, object.body)
+      const total = row.media.durationMs ?? 0
+      let last = 0
+      let pending: Promise<unknown> = Promise.resolve()
+      await runWithProgress(
+        transcodeArgs(input, output, (row.media.height ?? 0) > (row.media.width ?? 0)),
+        (ms) => {
+          if (!total || Date.now() - last < 1000) return
+          last = Date.now()
+          const progress = Math.max(1, Math.min(99, Math.floor((ms / total) * 100)))
+          pending = pending.then(() => set({ transcodeProgress: progress })).catch(() => {})
+        },
+      )
+      await pending
+      const bytes = new Uint8Array(await readFile(output))
+      const stored = await storeAsset(
+        this.#db,
+        this.#storage,
+        tenantId,
+        bytes,
+        'video/mp4',
+        '.mp4',
+        'playback.mp4',
+      )
+      await set({ transcodeStatus: 'ready', transcodeProgress: 100, playbackAssetId: stored.id })
+      return 'ready'
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      await set({
+        transcodeStatus: 'failed',
+        transcodeError: `转码失败：${reason.split('\n').filter(Boolean).pop()?.slice(0, 120) ?? '未知原因'}`,
+      })
+      return 'failed'
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   }
 
   async #probe(bytes: Uint8Array, name: string): Promise<Probe> {
@@ -289,6 +463,11 @@ export class MediaLibrary {
         thumbAssetId: thumb?.assetId ?? r.posterAssetId ?? null,
         variants: r.variants,
         refCount: r.refCount,
+        transcode: {
+          status: r.transcodeStatus as Media['transcode']['status'],
+          progress: r.transcodeProgress,
+          error: r.transcodeError,
+        },
         version: r.version,
         createdAt: r.createdAt.toISOString(),
         updatedAt: r.updatedAt.toISOString(),
@@ -354,6 +533,7 @@ export class MediaLibrary {
           needsHevc: probe.videoCodec === 'hevc' || probe.videoCodec === 'h265',
           posterAssetId: derived.posterAssetId,
           variants: derived.variants,
+          transcodeStatus: needsTranscode(probe) ? 'pending' : 'none',
           createdBy: actor.userId,
         })
         .returning()
@@ -368,6 +548,7 @@ export class MediaLibrary {
       })
       return inserted
     })
+    if (needsTranscode(probe)) await this.#scheduleTranscode(actor.tenantId, id)
     return (await this.#toMedia([row as MediaAssetRow]))[0] as Media
   }
 
@@ -506,9 +687,13 @@ export class MediaLibrary {
           durationMs: probe.durationMs,
           videoCodec: probe.videoCodec,
           audioCodec: probe.audioCodec,
-          needsHevc: probe.videoCodec === 'hevc',
+          needsHevc: probe.videoCodec === 'hevc' || probe.videoCodec === 'h265',
           posterAssetId: derived.posterAssetId,
           variants: derived.variants,
+          transcodeStatus: needsTranscode(probe) ? 'pending' : 'none',
+          transcodeProgress: 0,
+          transcodeError: null,
+          playbackAssetId: null,
           version: row.version + 1,
         })
         .where(eq(mediaAssets.id, row.id))
@@ -525,6 +710,7 @@ export class MediaLibrary {
       })
       return out
     })
+    if (needsTranscode(probe)) await this.#scheduleTranscode(actor.tenantId, row.id)
     return (await this.#toMedia([updated as MediaAssetRow]))[0] as Media
   }
 
@@ -570,24 +756,47 @@ export class MediaLibrary {
     return poi
   }
 
-  async ofPoi(actor: ContentActor, poiId: string) {
+  /** 点位的图片视频（按播放顺序）与播放设置 */
+  async ofPoi(actor: ContentActor, poiId: string): Promise<PoiMediaState> {
     await this.#poi(actor, poiId)
-    return withTenant(this.#db, actor.tenantId, async (tx) => {
-      const links = await tx
-        .select({ link: poiMedia, media: mediaAssets })
-        .from(poiMedia)
-        .innerJoin(mediaAssets, eq(mediaAssets.id, poiMedia.mediaId))
-        .where(and(eq(poiMedia.poiId, poiId), isNull(mediaAssets.deletedAt)))
-        .orderBy(poiMedia.role, poiMedia.sort)
-      const media = await this.#toMedia(
-        links.map((l) => l.media),
-        tx,
-      )
-      return media.map((m, i) => ({
+    return withTenant(this.#db, actor.tenantId, (tx) => this.#state(tx, poiId))
+  }
+
+  async #state(tx: Transaction, poiId: string): Promise<PoiMediaState> {
+    const links = await tx
+      .select({ link: poiMedia, media: mediaAssets })
+      .from(poiMedia)
+      .innerJoin(mediaAssets, eq(mediaAssets.id, poiMedia.mediaId))
+      .where(and(eq(poiMedia.poiId, poiId), isNull(mediaAssets.deletedAt)))
+      .orderBy(poiMedia.sort, poiMedia.createdAt, poiMedia.id)
+    const media = await this.#toMedia(
+      links.map((l) => l.media),
+      tx,
+    )
+    const [settings] = await tx.select().from(poiPlayback).where(eq(poiPlayback.poiId, poiId))
+    const items: PoiMediaItem[] = media.map((m, i) => {
+      const link = links[i]?.link as typeof poiMedia.$inferSelect
+      return {
         ...m,
-        role: links[i]?.link.role as 'cover' | 'gallery' | 'video',
-      }))
+        role: link.role as PoiMediaItem['role'],
+        sort: i + 1,
+        caption: link.caption ?? {},
+        dwellMs: link.dwellMs,
+        videoEnd: link.videoEnd as PoiMediaItem['videoEnd'],
+        muted: link.muted,
+      }
     })
+    return {
+      items,
+      playback: settings
+        ? {
+            advance: settings.advance as PoiPlayback['advance'],
+            imageMs: settings.imageMs,
+            narration: settings.narration as PoiPlayback['narration'],
+            version: settings.version,
+          }
+        : { ...DEFAULT_PLAYBACK, version: 0 },
+    }
   }
 
   async attach(
@@ -601,9 +810,13 @@ export class MediaLibrary {
       throw contractError('MEDIA_INVALID', {
         detail: input.role === 'video' ? '这里要放视频' : '封面和图集要用图片',
       })
-    await withTenant(this.#db, actor.tenantId, async (tx) => {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      // 新封面上位：旧封面退回图集（还在播放顺序里），不再整条删掉
       if (input.role === 'cover')
-        await tx.delete(poiMedia).where(and(eq(poiMedia.poiId, poi.id), eq(poiMedia.role, 'cover')))
+        await tx
+          .update(poiMedia)
+          .set({ role: 'gallery' })
+          .where(and(eq(poiMedia.poiId, poi.id), eq(poiMedia.role, 'cover')))
       const [{ max } = { max: 0 }] = await tx
         .select({ max: sql<number>`coalesce(max(${poiMedia.sort}), 0)::int` })
         .from(poiMedia)
@@ -623,19 +836,132 @@ export class MediaLibrary {
           set: { role: input.role },
         })
       await this.#recount(tx, [media.id])
+      return this.#state(tx, poi.id)
     })
-    return this.ofPoi(actor, poi.id)
   }
 
   async detach(actor: ContentActor, input: { poiId: string; mediaId: string }) {
     await this.#poi(actor, input.poiId)
-    await withTenant(this.#db, actor.tenantId, async (tx) => {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
       await tx
         .delete(poiMedia)
         .where(and(eq(poiMedia.poiId, input.poiId), eq(poiMedia.mediaId, input.mediaId)))
       await this.#recount(tx, [input.mediaId])
+      return this.#state(tx, input.poiId)
     })
-    return this.ofPoi(actor, input.poiId)
+  }
+
+  /** 改一项的说明、停留、视频播完动作与静音 */
+  async updatePoiItem(
+    actor: ContentActor,
+    input: {
+      poiId: string
+      mediaId: string
+      caption?: Record<string, string> | undefined
+      dwellMs?: number | null | undefined
+      videoEnd?: 'next' | 'loop' | undefined
+      muted?: boolean | undefined
+    },
+  ) {
+    await this.#poi(actor, input.poiId)
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [link] = await tx
+        .select({ link: poiMedia, kind: mediaAssets.kind })
+        .from(poiMedia)
+        .innerJoin(mediaAssets, eq(mediaAssets.id, poiMedia.mediaId))
+        .where(and(eq(poiMedia.poiId, input.poiId), eq(poiMedia.mediaId, input.mediaId)))
+      if (!link) throw contractError('MEDIA_NOT_FOUND')
+      const isVideo = link.kind === 'video'
+      if (input.dwellMs !== undefined && isVideo)
+        throw contractError('VALIDATION_FAILED', {
+          issues: [{ path: ['dwellMs'], message: '视频按片长播放，不用设停留秒数' }],
+        })
+      if ((input.videoEnd !== undefined || input.muted !== undefined) && !isVideo)
+        throw contractError('VALIDATION_FAILED', {
+          issues: [{ path: ['videoEnd'], message: '播完动作和静音只对视频有效' }],
+        })
+      let caption: Record<string, string> | undefined
+      if (input.caption) {
+        caption = { ...(link.link.caption ?? {}) }
+        for (const [lang, text] of Object.entries(input.caption)) {
+          const t = text.trim()
+          if (t) caption[lang] = t
+          else delete caption[lang]
+        }
+      }
+      await tx
+        .update(poiMedia)
+        .set({
+          ...(caption ? { caption } : {}),
+          ...(input.dwellMs !== undefined ? { dwellMs: input.dwellMs } : {}),
+          ...(input.videoEnd !== undefined ? { videoEnd: input.videoEnd } : {}),
+          ...(input.muted !== undefined ? { muted: input.muted } : {}),
+        })
+        .where(eq(poiMedia.id, link.link.id))
+      return this.#state(tx, input.poiId)
+    })
+  }
+
+  /** 拖拽排序：mediaIds 必须正好是当前关联的全部媒体 */
+  async reorderPoi(actor: ContentActor, input: { poiId: string; mediaIds: string[] }) {
+    await this.#poi(actor, input.poiId)
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const links = await tx
+        .select({ id: poiMedia.id, mediaId: poiMedia.mediaId })
+        .from(poiMedia)
+        .where(eq(poiMedia.poiId, input.poiId))
+      const current = new Map(links.map((l) => [l.mediaId, l.id]))
+      const wanted = new Set(input.mediaIds)
+      if (
+        wanted.size !== input.mediaIds.length ||
+        wanted.size !== current.size ||
+        input.mediaIds.some((id) => !current.has(id))
+      )
+        throw contractError('VALIDATION_FAILED', {
+          issues: [{ path: ['mediaIds'], message: '列表和点位当前的图片视频对不上，请刷新后再排' }],
+        })
+      for (const [i, mediaId] of input.mediaIds.entries())
+        await tx
+          .update(poiMedia)
+          .set({ sort: i + 1 })
+          .where(eq(poiMedia.id, current.get(mediaId) as string))
+      return this.#state(tx, input.poiId)
+    })
+  }
+
+  /** 播放设置：自动轮播 / 手动翻页、图片默认停留、讲解与视频声音的关系 */
+  async setPlayback(
+    actor: ContentActor,
+    input: {
+      poiId: string
+      advance?: PoiPlayback['advance'] | undefined
+      imageMs?: number | undefined
+      narration?: PoiPlayback['narration'] | undefined
+    },
+  ) {
+    const poi = await this.#poi(actor, input.poiId)
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const patch = {
+        ...(input.advance ? { advance: input.advance } : {}),
+        ...(input.imageMs ? { imageMs: input.imageMs } : {}),
+        ...(input.narration ? { narration: input.narration } : {}),
+      }
+      await tx
+        .insert(poiPlayback)
+        .values({
+          tenantId: actor.tenantId,
+          projectId: poi.projectId,
+          poiId: poi.id,
+          ...DEFAULT_PLAYBACK,
+          ...patch,
+          updatedBy: actor.userId,
+        })
+        .onConflictDoUpdate({
+          target: [poiPlayback.poiId],
+          set: { ...patch, updatedBy: actor.userId, version: sql`${poiPlayback.version} + 1` },
+        })
+      return this.#state(tx, poi.id)
+    })
   }
 
   async #recount(tx: Transaction, ids: string[]) {

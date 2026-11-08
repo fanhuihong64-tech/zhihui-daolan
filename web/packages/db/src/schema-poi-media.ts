@@ -40,10 +40,7 @@ export const poiPlayback = pgTable(
     uniqueIndex('poi_playback_poi_key').on(t.poiId),
     check('poi_playback_advance_check', sql`${t.advance} in ('auto', 'manual')`),
     check('poi_playback_image_ms_check', sql`${t.imageMs} between 1000 and 120000`),
-    check(
-      'poi_playback_narration_check',
-      sql`${t.narration} in ('pause_narration', 'mute_video')`,
-    ),
+    check('poi_playback_narration_check', sql`${t.narration} in ('pause_narration', 'mute_video')`),
   ],
 )
 
