@@ -160,7 +160,6 @@ export function ProjectGrid({ label, children }: { label: string; children: Reac
       className="grid grid-cols-1 gap-4 tablet:grid-cols-2 tablet:gap-6 desktop:grid-cols-3"
     >
       {children.map((child, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: children 本身已带 key，这里只是包一层列表项
         <motion.li key={i} variants={p.listItem} className="flex min-w-0">
           {child}
         </motion.li>

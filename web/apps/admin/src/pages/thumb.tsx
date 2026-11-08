@@ -57,7 +57,6 @@ export function Thumb({
   const img = useRef<HTMLImageElement>(null)
 
   // 换图或重试：回到加载中；浏览器缓存命中时 onLoad 可能早于挂载，补查一次 complete
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt 变化就是要重来
   useEffect(() => {
     if (!src) {
       setState('error')

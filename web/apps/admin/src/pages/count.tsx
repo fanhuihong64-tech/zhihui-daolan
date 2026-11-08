@@ -35,12 +35,11 @@ export function Count({ value, className }: { value: number; className?: string 
   }, [value, reduce])
 
   return (
-    <span
-      ref={ref}
-      aria-label={fmt.format(value)}
-      className={cx('font-mono tabular-nums', className)}
-    >
-      {fmt.format(shown.current)}
+    <span className={cx('font-mono tabular-nums', className)}>
+      <span ref={ref} aria-hidden="true">
+        {fmt.format(shown.current)}
+      </span>
+      <span className="sr-only">{fmt.format(value)}</span>
     </span>
   )
 }
