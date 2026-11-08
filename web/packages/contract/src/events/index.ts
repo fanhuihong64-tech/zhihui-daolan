@@ -206,6 +206,35 @@ export const routeNetworkChangedEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'RouteNetworkChangedEvent', title: '路网已保存' })
 
+export const contentImportAppliedEvent = eventEnvelopeSchema(
+  'content.import.applied',
+  z.object({
+    batchId: idSchema,
+    projectId: idSchema,
+    created: z.int(),
+    updated: z.int(),
+    newPois: z.int(),
+    undone: z.boolean(),
+    actorUserId: actor,
+  }),
+).meta({ id: 'ContentImportAppliedEvent', title: '介绍表已导入 / 已撤销' })
+
+export const voiceJobCreatedEvent = eventEnvelopeSchema(
+  'content.voice.job_created',
+  z.object({ jobId: idSchema, projectId: idSchema, items: z.int() }),
+).meta({ id: 'VoiceJobCreatedEvent', title: '语音生成批次已创建（待入队）' })
+
+export const voiceQuotaWarningEvent = eventEnvelopeSchema(
+  'content.voice.quota_warning',
+  z.object({
+    provider: z.string(),
+    period: z.string(),
+    chars: z.int(),
+    freeChars: z.int(),
+    ratio: z.number(),
+  }),
+).meta({ id: 'VoiceQuotaWarningEvent', title: '语音合成额度用量达到预警线' })
+
 // ── release：发布与下发（M3 I1）。进度事件按设备节流（终端每 5% 或 2 秒最多一次）──
 export const releaseVersionUpdatedEvent = eventEnvelopeSchema(
   'release.version.updated',
@@ -234,6 +263,9 @@ export const releaseRolloutUpdatedEvent = eventEnvelopeSchema(
 ).meta({ id: 'ReleaseRolloutUpdatedEvent', title: '下发进度变化' })
 
 export const eventSchemas = {
+  'content.import.applied': contentImportAppliedEvent,
+  'content.voice.job_created': voiceJobCreatedEvent,
+  'content.voice.quota_warning': voiceQuotaWarningEvent,
   'release.version.updated': releaseVersionUpdatedEvent,
   'release.rollout.updated': releaseRolloutUpdatedEvent,
   'space.route.changed': routeNetworkChangedEvent,
@@ -263,6 +295,9 @@ export const eventSchemas = {
  * 实时推送时谁能收到这类事件：订阅者必须有对应的读权限点（事件载荷虽只有 ID，也不该让无权者知道"发生了什么"）。
  */
 export const eventReadPermission: Record<EventTypeKey, string> = {
+  'content.import.applied': 'content.translation.read',
+  'content.voice.job_created': 'content.voice.read',
+  'content.voice.quota_warning': 'content.voice.read',
   'release.version.updated': 'release.version.read',
   'release.rollout.updated': 'release.rollout.read',
   'space.space.changed': 'space.space.read',

@@ -1,0 +1,1100 @@
+/**
+ * 介绍表导入（多语言与语音 §3）：上传 → 解析与分析（import-parse.ts）→ 点位匹配（编号 → 外部键 → 名称 → 别名 → 模糊）→
+ * 差异（新增 / 更新 / 无变化 / 冲突 / 未匹配）→ 核对 → 应用（单事务 + Outbox）→ 撤销最近一次。
+ * 解析在请求里同步完成（100 点位 × 4 语种的表在 1 秒内），见 M2 计划「实施偏离」。
+ */
+import type { ImportBatch, ImportColumn, ImportRow } from '@zhijing/contract'
+import { IMPORT_MAX_BYTES } from '@zhijing/contract'
+import {
+  confidenceBand,
+  foldHan,
+  fuzzyScore,
+  type ImportField,
+  MATCH_AUTO,
+  MATCH_MIN,
+  matchKey,
+  uuidv7,
+} from '@zhijing/core'
+import {
+  and,
+  appendToOutbox,
+  asc,
+  assets,
+  audioAssets,
+  type Database,
+  desc,
+  eq,
+  type ImportBatchRow,
+  type ImportRowRow,
+  importBatches,
+  importRows,
+  importTemplates,
+  inArray,
+  isNotNull,
+  isNull,
+  type PoiTextRow,
+  poiAliases,
+  pois,
+  poiTextRevisions,
+  poiTexts,
+  spaces,
+  sql,
+  type Transaction,
+  withTenant,
+} from '@zhijing/db'
+import type { ObjectStorage } from '@zhijing/storage'
+import { appendAudit } from '../../auth/access.js'
+import { contractError } from '../../auth/errors.js'
+import { buildEvent } from '../../events.js'
+import {
+  type Analysis,
+  analyze,
+  ImportParseError,
+  type ImportUnit,
+  parseWorkbook,
+} from './import-parse.js'
+import { storeAsset } from './store.js'
+import {
+  type ContentActor,
+  type ContentService,
+  hashesOf,
+  normalizeFields,
+  refreshPoiCache,
+  sha256,
+  writeText,
+} from './texts.pg.js'
+
+const fold = (t: string) => matchKey(t, foldHan)
+
+type Override = {
+  sheet: string
+  index: number
+  field: ImportField | null
+  lang: string | null
+  decidedBy: 'template' | 'user'
+}
+
+interface Match {
+  poiId: string | null
+  method: ImportRowRow['matchMethod']
+  score: number
+  candidates: { poiId: string; title: string; score: number }[]
+  ambiguous: boolean
+}
+
+export class ContentImporter {
+  readonly #db: Database
+  readonly #storage: ObjectStorage
+  readonly #content: ContentService
+
+  constructor(deps: { db: Database; storage: ObjectStorage; content: ContentService }) {
+    this.#db = deps.db
+    this.#storage = deps.storage
+    this.#content = deps.content
+  }
+
+  async #langs(actor: ContentActor, projectId: string) {
+    const project = await this.#content.project(actor, projectId)
+    const rows = await this.#content.languagesOf(actor.tenantId, projectId, project.languages)
+    return {
+      enabled: rows.filter((r) => r.enabled).map((r) => r.lang),
+      defaultLang: rows.find((r) => r.isDefault)?.lang ?? 'zh-Hans',
+    }
+  }
+
+  async #batch(actor: ContentActor, id: string): Promise<ImportBatchRow> {
+    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx.select().from(importBatches).where(eq(importBatches.id, id)),
+    )
+    if (!row) throw contractError('IMPORT_NOT_FOUND')
+    await this.#content.project(actor, row.projectId)
+    return row
+  }
+
+  async #readFile(actor: ContentActor, batch: ImportBatchRow) {
+    if (!batch.fileAssetId)
+      throw contractError('IMPORT_FILE_INVALID', { detail: '原文件已不可用，请重新上传' })
+    const [asset] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(assets)
+        .where(eq(assets.id, batch.fileAssetId as string)),
+    )
+    const object = asset ? await this.#storage.get(asset.storageKey) : null
+    if (!object)
+      throw contractError('IMPORT_FILE_INVALID', { detail: '原文件已不可用，请重新上传' })
+    return object.body as Uint8Array
+  }
+
+  async #parse(bytes: Uint8Array, fileName: string, encoding: 'auto' | 'utf-8' | 'gb18030') {
+    try {
+      return await parseWorkbook(bytes, fileName, encoding)
+    } catch (error) {
+      if (error instanceof ImportParseError)
+        throw contractError('IMPORT_FILE_INVALID', { detail: error.message })
+      throw contractError('IMPORT_FILE_INVALID', { detail: (error as Error).message.slice(0, 200) })
+    }
+  }
+
+  async upload(
+    actor: ContentActor,
+    input: { projectId: string; file: File; encoding: 'auto' | 'utf-8' | 'gb18030' },
+  ): Promise<ImportBatch> {
+    const { enabled, defaultLang } = await this.#langs(actor, input.projectId)
+    if (input.file.size > IMPORT_MAX_BYTES)
+      throw contractError('IMPORT_FILE_INVALID', { detail: '超过 20 MB，请拆分后分批导入' })
+    const bytes = new Uint8Array(await input.file.arrayBuffer())
+    const fileName = input.file.name || 'import.xlsx'
+    const parsed = await this.#parse(bytes, fileName, input.encoding)
+    let analysis = analyze(parsed.sheets, enabled, defaultLang)
+    if (!analysis.units.length && !analysis.columns.some((c) => c.field))
+      throw contractError('IMPORT_FILE_INVALID', {
+        detail: '没有认出任何列（编号、名称、简介、正文、讲解稿……）',
+      })
+    const signature = sha256(analysis.signature)
+    const [template] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(importTemplates)
+        .where(
+          and(
+            eq(importTemplates.projectId, input.projectId),
+            eq(importTemplates.signature, signature),
+          ),
+        ),
+    )
+    if (template) {
+      const overrides = ((template.mapping.columns as Override[] | undefined) ?? []).map((c) => ({
+        ...c,
+        decidedBy: 'template' as const,
+      }))
+      analysis = analyze(parsed.sheets, enabled, defaultLang, overrides)
+    }
+    const isXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b
+    const file = await storeAsset(
+      this.#db,
+      this.#storage,
+      actor.tenantId,
+      bytes,
+      isXlsx ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv',
+      isXlsx ? '.xlsx' : '.csv',
+      fileName,
+    )
+    const id = uuidv7()
+    await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx.insert(importBatches).values({
+        id,
+        tenantId: actor.tenantId,
+        projectId: input.projectId,
+        fileAssetId: file.id,
+        fileName: fileName.slice(0, 200),
+        encoding: parsed.encoding,
+        layout: analysis.layout,
+        createdBy: actor.userId,
+      }),
+    )
+    await this.#compute(actor, id, input.projectId, analysis, enabled, signature, Boolean(template))
+    return this.get(actor, id)
+  }
+
+  /** 按分析结果重建导入单元：匹配点位、算差异、写 import_rows，更新批次的映射与计数 */
+  async #compute(
+    actor: ContentActor,
+    batchId: string,
+    projectId: string,
+    analysis: Analysis,
+    enabled: readonly string[],
+    signature: string,
+    templateApplied: boolean,
+  ) {
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await tx.delete(importRows).where(eq(importRows.batchId, batchId))
+      const index = await this.buildIndex(tx, projectId)
+      // 每个分组（点位）匹配一次：名称取该组全部语种的标题
+      const groups = new Map<string, ImportUnit[]>()
+      for (const u of analysis.units) groups.set(u.group, [...(groups.get(u.group) ?? []), u])
+      const matches = new Map<string, Match>()
+      for (const [group, units] of groups) matches.set(group, this.#match(index, units))
+      // 文件内同一点位同一语种出现多次
+      const seen = new Map<string, number>()
+      const keyOf = (u: ImportUnit, m: Match) => (m.poiId && u.lang ? `${m.poiId}|${u.lang}` : null)
+      for (const u of analysis.units) {
+        const k = keyOf(u, matches.get(u.group) as Match)
+        if (k) seen.set(k, (seen.get(k) ?? 0) + 1)
+      }
+      const used = new Map<string, number>()
+      const values: (typeof importRows.$inferInsert)[] = []
+      for (const u of analysis.units) {
+        const m = matches.get(u.group) as Match
+        const k = keyOf(u, m)
+        const occurrence = k ? (used.get(k) ?? 0) + 1 : 0
+        if (k) used.set(k, occurrence)
+        const dup = k ? (seen.get(k) ?? 0) > 1 : false
+        const existing =
+          m.poiId && u.lang ? (index.texts.get(`${m.poiId}|${u.lang}`) ?? null) : null
+        const d = this.#diff(
+          u,
+          m,
+          existing,
+          index.importedTexts,
+          dup,
+          dup && occurrence === seen.get(k as string),
+        )
+        values.push({
+          tenantId: actor.tenantId,
+          batchId,
+          sheet: u.sheet,
+          rowNo: u.rowNo,
+          raw: {
+            group: u.group,
+            key: u.code ?? u.names[0] ?? '',
+            code: u.code ?? '',
+            aliases: u.aliases.join('、'),
+            names: u.names.join('\u001f'),
+            ...u.fields,
+            conflictReason: d.conflictReason ?? '',
+          },
+          lang: u.lang,
+          langConfidence: u.langConfidence,
+          langDecidedBy: 'auto',
+          matchPoiId: m.poiId,
+          matchMethod: m.poiId ? m.method : null,
+          matchScore: m.score,
+          candidates: m.candidates,
+          diff: d.diff,
+          resolution: d.resolution,
+        })
+      }
+      for (let i = 0; i < values.length; i += 500)
+        await tx.insert(importRows).values(values.slice(i, i + 500))
+      const counts = await this.#stats(tx, batchId)
+      const langCounts = new Map<string, number>()
+      for (const u of analysis.units)
+        if (u.lang) langCounts.set(u.lang, (langCounts.get(u.lang) ?? 0) + 1)
+      await tx
+        .update(importBatches)
+        .set({
+          status: 'ready',
+          layout: analysis.layout,
+          mapping: {
+            columns: analysis.columns,
+            sheets: analysis.sheets,
+            signature,
+            templateApplied,
+            detectedLangs: [...langCounts].map(([lang, cells]) => ({
+              lang,
+              cells,
+              enabled: enabled.includes(lang),
+            })),
+          },
+          stats: counts,
+        })
+        .where(eq(importBatches.id, batchId))
+    })
+  }
+
+  async buildIndex(tx: Transaction, projectId: string) {
+    const poiRows = await tx
+      .select({
+        id: pois.id,
+        code: pois.code,
+        importKey: pois.importKey,
+        name: pois.name,
+        aliases: pois.aliases,
+      })
+      .from(pois)
+      .where(and(eq(pois.projectId, projectId), isNull(pois.deletedAt)))
+    const textRows = await tx
+      .select()
+      .from(poiTexts)
+      .where(and(eq(poiTexts.projectId, projectId), isNull(poiTexts.deletedAt)))
+    const aliasRows = await tx
+      .select({ poiId: poiAliases.poiId, alias: poiAliases.alias })
+      .from(poiAliases)
+      .where(and(eq(poiAliases.projectId, projectId), isNull(poiAliases.deletedAt)))
+    const imported = textRows.length
+      ? await tx
+          .selectDistinct({ id: poiTextRevisions.poiTextId })
+          .from(poiTextRevisions)
+          .where(
+            and(
+              inArray(
+                poiTextRevisions.poiTextId,
+                textRows.map((t) => t.id),
+              ),
+              isNotNull(poiTextRevisions.importBatchId),
+            ),
+          )
+      : []
+    const add = (map: Map<string, Set<string>>, key: string, id: string) => {
+      if (!key) return
+      map.set(key, (map.get(key) ?? new Set()).add(id))
+    }
+    const codes = new Map<string, Set<string>>()
+    const keys = new Map<string, Set<string>>()
+    const names = new Map<string, Set<string>>()
+    const aliases = new Map<string, Set<string>>()
+    const titles = new Map<string, string>()
+    const fuzzy: { key: string; poiId: string }[] = []
+    for (const p of poiRows) {
+      if (p.code) add(codes, p.code.trim().toLowerCase(), p.id)
+      if (p.importKey) add(keys, p.importKey.trim().toLowerCase(), p.id)
+      titles.set(p.id, p.name.zh)
+      for (const n of Object.values(p.name)) if (n) add(names, fold(n), p.id)
+      for (const a of p.aliases) add(aliases, fold(a), p.id)
+    }
+    for (const t of textRows) if (t.title) add(names, fold(t.title), t.poiId)
+    for (const a of aliasRows) add(aliases, fold(a.alias), a.poiId)
+    for (const [key, ids] of names) for (const id of ids) fuzzy.push({ key, poiId: id })
+    return {
+      codes,
+      keys,
+      names,
+      aliases,
+      titles,
+      fuzzy,
+      texts: new Map(textRows.map((t) => [`${t.poiId}|${t.lang}`, t])),
+      importedTexts: new Set(imported.map((r) => r.id)),
+    }
+  }
+
+  #match(index: Awaited<ReturnType<ContentImporter['buildIndex']>>, units: ImportUnit[]): Match {
+    const one = (set: Set<string> | undefined, method: Match['method']): Match | null => {
+      if (!set?.size) return null
+      if (set.size === 1)
+        return { poiId: [...set][0] as string, method, score: 1, candidates: [], ambiguous: false }
+      return {
+        poiId: null,
+        method,
+        score: 1,
+        candidates: [...set].map((id) => ({
+          poiId: id,
+          title: index.titles.get(id) ?? '',
+          score: 1,
+        })),
+        ambiguous: true,
+      }
+    }
+    const code = units
+      .find((u) => u.code)
+      ?.code?.trim()
+      .toLowerCase()
+    if (code) {
+      const hit = one(index.codes.get(code), 'code') ?? one(index.keys.get(code), 'import_key')
+      if (hit) return hit
+    }
+    const names = [
+      ...new Set(
+        units
+          .flatMap((u) => u.names)
+          .map(fold)
+          .filter(Boolean),
+      ),
+    ]
+    for (const n of names) {
+      const hit = one(index.names.get(n), 'name')
+      if (hit) return hit
+    }
+    const aliasKeys = [...new Set([...names, ...units.flatMap((u) => u.aliases).map(fold)])]
+    for (const n of aliasKeys) {
+      const hit = one(index.aliases.get(n), 'alias')
+      if (hit) return hit
+    }
+    // 模糊：每个点位取最高分，前 5 个候选
+    const best = new Map<string, number>()
+    for (const n of names)
+      for (const f of index.fuzzy) {
+        const s = fuzzyScore(n, f.key)
+        if (s > (best.get(f.poiId) ?? 0)) best.set(f.poiId, s)
+      }
+    const ranked = [...best].sort((a, b) => b[1] - a[1]).slice(0, 5)
+    const candidates = ranked
+      .filter(([, s]) => s >= MATCH_MIN)
+      .map(([poiId, score]) => ({ poiId, title: index.titles.get(poiId) ?? '', score }))
+    const top = candidates[0]
+    if (top && top.score >= MATCH_AUTO && (candidates[1]?.score ?? 0) < MATCH_AUTO)
+      return { poiId: top.poiId, method: 'fuzzy', score: top.score, candidates, ambiguous: false }
+    if (top) return { poiId: null, method: 'fuzzy', score: top.score, candidates, ambiguous: true }
+    return { poiId: null, method: null, score: 0, candidates: [], ambiguous: false }
+  }
+
+  #diff(
+    u: { fields: ImportUnit['fields']; lang: string | null },
+    m: Pick<Match, 'poiId' | 'ambiguous'>,
+    existing: PoiTextRow | null,
+    imported: ReadonlySet<string>,
+    duplicate: boolean,
+    lastDuplicate: boolean,
+  ): {
+    diff: NonNullable<ImportRowRow['diff']>
+    resolution: ImportRowRow['resolution']
+    conflictReason: string | null
+  } {
+    if (!m.poiId)
+      return m.ambiguous
+        ? { diff: 'conflict', resolution: null, conflictReason: 'ambiguous_match' }
+        : { diff: 'unmatched', resolution: null, conflictReason: null }
+    if (duplicate)
+      return {
+        diff: 'conflict',
+        resolution: lastDuplicate ? 'apply' : 'skip',
+        conflictReason: 'duplicate_in_file',
+      }
+    if (!existing) return { diff: 'new', resolution: 'apply', conflictReason: null }
+    const { contentHash } = hashesOf(normalizeFields({ ...existing, ...nonEmpty(u.fields) }))
+    if (contentHash === existing.contentHash)
+      return { diff: 'unchanged', resolution: null, conflictReason: null }
+    if (existing.status === 'locked')
+      return { diff: 'conflict', resolution: 'keep', conflictReason: 'locked' }
+    if (existing.status === 'approved')
+      return { diff: 'conflict', resolution: 'keep', conflictReason: 'approved' }
+    if (existing.source === 'manual' && imported.has(existing.id))
+      return { diff: 'conflict', resolution: 'keep', conflictReason: 'edited_after_import' }
+    return { diff: 'update', resolution: 'apply', conflictReason: null }
+  }
+
+  async #stats(tx: Transaction, batchId: string) {
+    const rows = await tx
+      .select({
+        diff: importRows.diff,
+        lang: importRows.lang,
+        conf: importRows.langConfidence,
+        by: importRows.langDecidedBy,
+      })
+      .from(importRows)
+      .where(eq(importRows.batchId, batchId))
+    const stats = {
+      new: 0,
+      update: 0,
+      unchanged: 0,
+      conflict: 0,
+      unmatched: 0,
+      lowLang: 0,
+      rows: rows.length,
+    }
+    for (const r of rows) {
+      if (r.diff) stats[r.diff as 'new'] += 1
+      if (r.by === 'auto' && (!r.lang || confidenceBand(r.conf ?? 0) === 'low')) stats.lowLang += 1
+    }
+    return stats
+  }
+
+  #view(row: ImportBatchRow, canUndo: boolean): ImportBatch {
+    const mapping = row.mapping as {
+      columns?: ImportColumn[]
+      sheets?: ImportBatch['sheets']
+      detectedLangs?: ImportBatch['detectedLangs']
+      templateApplied?: boolean
+    }
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      fileName: row.fileName,
+      encoding: row.encoding,
+      layout: row.layout as ImportBatch['layout'],
+      status: row.status as ImportBatch['status'],
+      error: row.error,
+      columns: (mapping.columns ?? []).map((c) => ({
+        ...c,
+        band: confidenceBand(c.langConfidence),
+      })),
+      sheets: mapping.sheets ?? [],
+      detectedLangs: mapping.detectedLangs ?? [],
+      templateApplied: mapping.templateApplied ?? false,
+      stats: {
+        new: 0,
+        update: 0,
+        unchanged: 0,
+        conflict: 0,
+        unmatched: 0,
+        lowLang: 0,
+        rows: 0,
+        ...(row.stats as object),
+      },
+      createdAt: row.createdAt.toISOString(),
+      appliedAt: row.appliedAt?.toISOString() ?? null,
+      undoneAt: row.undoneAt?.toISOString() ?? null,
+      canUndo,
+    }
+  }
+
+  async #latestApplied(tx: Transaction, projectId: string) {
+    const [row] = await tx
+      .select({ id: importBatches.id })
+      .from(importBatches)
+      .where(and(eq(importBatches.projectId, projectId), eq(importBatches.status, 'applied')))
+      .orderBy(desc(importBatches.appliedAt))
+      .limit(1)
+    return row?.id ?? null
+  }
+
+  async get(actor: ContentActor, id: string): Promise<ImportBatch> {
+    const row = await this.#batch(actor, id)
+    const latest = await withTenant(this.#db, actor.tenantId, (tx) =>
+      this.#latestApplied(tx, row.projectId),
+    )
+    return this.#view(row, row.status === 'applied' && latest === row.id)
+  }
+
+  async latest(actor: ContentActor, projectId: string) {
+    await this.#content.project(actor, projectId)
+    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select({ id: importBatches.id })
+        .from(importBatches)
+        .where(eq(importBatches.projectId, projectId))
+        .orderBy(desc(importBatches.id))
+        .limit(1),
+    )
+    return row ? this.get(actor, row.id) : null
+  }
+
+  async remap(
+    actor: ContentActor,
+    input: {
+      id: string
+      columns: { sheet: string; index: number; field: ImportField | null; lang: string | null }[]
+      encoding?: 'utf-8' | 'gb18030' | undefined
+    },
+  ) {
+    const batch = await this.#batch(actor, input.id)
+    if (batch.status !== 'ready') throw contractError('IMPORT_NOT_READY', { status: batch.status })
+    const { enabled, defaultLang } = await this.#langs(actor, batch.projectId)
+    const bytes = await this.#readFile(actor, batch)
+    const parsed = await this.#parse(
+      bytes,
+      batch.fileName,
+      input.encoding ?? (batch.encoding as 'utf-8' | 'gb18030' | null) ?? 'auto',
+    )
+    const previous = ((batch.mapping.columns as ImportColumn[] | undefined) ?? []).filter(
+      (c) => c.decidedBy !== 'auto',
+    )
+    const overrides: Override[] = [
+      ...previous
+        .filter((c) => !input.columns.some((n) => n.sheet === c.sheet && n.index === c.index))
+        .map((c) => ({
+          sheet: c.sheet,
+          index: c.index,
+          field: c.field,
+          lang: c.lang,
+          decidedBy: c.decidedBy as 'template' | 'user',
+        })),
+      ...input.columns.map((c) => ({ ...c, decidedBy: 'user' as const })),
+    ]
+    const analysis = analyze(parsed.sheets, enabled, defaultLang, overrides)
+    if (parsed.encoding)
+      await withTenant(this.#db, actor.tenantId, (tx) =>
+        tx
+          .update(importBatches)
+          .set({ encoding: parsed.encoding })
+          .where(eq(importBatches.id, batch.id)),
+      )
+    await this.#compute(
+      actor,
+      batch.id,
+      batch.projectId,
+      analysis,
+      enabled,
+      sha256(analysis.signature),
+      Boolean(batch.mapping.templateApplied),
+    )
+    return this.get(actor, batch.id)
+  }
+
+  async rows(
+    actor: ContentActor,
+    input: {
+      id: string
+      diff?: ImportRow['diff'] | undefined
+      needsDecision?: boolean | undefined
+    },
+  ): Promise<ImportRow[]> {
+    const batch = await this.#batch(actor, input.id)
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const rows = await tx
+        .select()
+        .from(importRows)
+        .where(
+          and(
+            eq(importRows.batchId, batch.id),
+            input.diff ? eq(importRows.diff, input.diff) : undefined,
+          ),
+        )
+        .orderBy(asc(importRows.sheet), asc(importRows.rowNo), asc(importRows.lang))
+      const poiIds = [
+        ...new Set(rows.map((r) => r.matchPoiId).filter((x): x is string => Boolean(x))),
+      ]
+      const texts = poiIds.length
+        ? await tx
+            .select()
+            .from(poiTexts)
+            .where(and(inArray(poiTexts.poiId, poiIds), isNull(poiTexts.deletedAt)))
+        : []
+      const byKey = new Map(texts.map((t) => [`${t.poiId}|${t.lang}`, t]))
+      const names = poiIds.length
+        ? new Map(
+            (
+              await tx
+                .select({ id: pois.id, name: pois.name })
+                .from(pois)
+                .where(inArray(pois.id, poiIds))
+            ).map((p) => [p.id, p.name.zh]),
+          )
+        : new Map<string, string>()
+      return rows
+        .map((r): ImportRow => {
+          const band = r.lang ? confidenceBand(r.langConfidence ?? 0) : 'low'
+          const existing =
+            r.matchPoiId && r.lang ? byKey.get(`${r.matchPoiId}|${r.lang}`) : undefined
+          const raw = r.raw
+          return {
+            id: r.id,
+            sheet: r.sheet,
+            rowNo: r.rowNo,
+            key: raw.key ?? '',
+            lang: r.lang,
+            langConfidence: r.langConfidence,
+            langBand: r.langDecidedBy === 'user' ? 'high' : band,
+            langDecidedBy: r.langDecidedBy as 'auto' | 'user',
+            match: r.matchPoiId
+              ? {
+                  poiId: r.matchPoiId,
+                  title: names.get(r.matchPoiId) ?? '',
+                  method: (r.matchMethod ?? 'user') as NonNullable<ImportRow['match']>['method'],
+                  score: r.matchScore ?? 1,
+                }
+              : null,
+            candidates: r.candidates ?? [],
+            diff: (r.diff ?? 'unmatched') as ImportRow['diff'],
+            conflictReason: (raw.conflictReason || null) as ImportRow['conflictReason'],
+            resolution: r.resolution as ImportRow['resolution'],
+            before: existing
+              ? {
+                  title: existing.title,
+                  summary: existing.summary,
+                  body: existing.body,
+                  script: existing.script,
+                }
+              : null,
+            after: {
+              title: raw.title ?? '',
+              summary: raw.summary ?? '',
+              body: raw.body ?? '',
+              script: raw.script ?? '',
+            },
+          }
+        })
+        .filter((r) =>
+          input.needsDecision
+            ? r.diff === 'conflict' ||
+              r.diff === 'unmatched' ||
+              (r.langDecidedBy === 'auto' && r.langBand === 'low')
+            : true,
+        )
+    })
+  }
+
+  async resolve(
+    actor: ContentActor,
+    input: {
+      id: string
+      items: {
+        rowId: string
+        resolution?: ImportRow['resolution'] | undefined
+        poiId?: string | undefined
+        lang?: string | undefined
+      }[]
+    },
+  ) {
+    const batch = await this.#batch(actor, input.id)
+    if (batch.status !== 'ready') throw contractError('IMPORT_NOT_READY', { status: batch.status })
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const index = await this.buildIndex(tx, batch.projectId)
+      const ids = input.items.map((i) => i.rowId)
+      const rows = ids.length
+        ? await tx
+            .select()
+            .from(importRows)
+            .where(and(eq(importRows.batchId, batch.id), inArray(importRows.id, ids)))
+        : []
+      const byId = new Map(rows.map((r) => [r.id, r]))
+      for (const item of input.items) {
+        const row = byId.get(item.rowId)
+        if (!row) continue
+        const lang = item.lang ?? row.lang
+        let poiId = row.matchPoiId
+        let method = row.matchMethod
+        if (item.poiId) {
+          if (!index.titles.has(item.poiId))
+            throw contractError('POI_NOT_FOUND', { poiId: item.poiId })
+          poiId = item.poiId
+          method = 'user'
+        }
+        const patch: Partial<typeof importRows.$inferInsert> = {}
+        if (item.lang)
+          Object.assign(patch, { lang: item.lang, langDecidedBy: 'user', langConfidence: 1 })
+        if (item.poiId || item.lang) {
+          const existing = poiId && lang ? (index.texts.get(`${poiId}|${lang}`) ?? null) : null
+          const fields = {
+            title: row.raw.title ?? '',
+            summary: row.raw.summary ?? '',
+            body: row.raw.body ?? '',
+            script: row.raw.script ?? '',
+          }
+          const d = this.#diff(
+            { fields, lang },
+            { poiId, ambiguous: false },
+            existing,
+            index.importedTexts,
+            false,
+            false,
+          )
+          Object.assign(patch, {
+            matchPoiId: poiId,
+            matchMethod: poiId ? method : null,
+            diff: d.diff,
+            resolution: d.resolution,
+            raw: { ...row.raw, conflictReason: d.conflictReason ?? '' },
+          })
+        }
+        if (item.resolution !== undefined) patch.resolution = item.resolution
+        await tx.update(importRows).set(patch).where(eq(importRows.id, row.id))
+      }
+      await tx
+        .update(importBatches)
+        .set({ stats: await this.#stats(tx, batch.id) })
+        .where(eq(importBatches.id, batch.id))
+    })
+    return this.get(actor, batch.id)
+  }
+
+  async apply(actor: ContentActor, input: { id: string; spaceId?: string | undefined }) {
+    const batch = await this.#batch(actor, input.id)
+    if (batch.status !== 'ready') throw contractError('IMPORT_NOT_READY', { status: batch.status })
+    const result = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      // 同一项目的导入串行应用
+      await tx
+        .select({ id: importBatches.id })
+        .from(importBatches)
+        .where(eq(importBatches.id, batch.id))
+        .for('update')
+      const rows = await tx
+        .select()
+        .from(importRows)
+        .where(eq(importRows.batchId, batch.id))
+        .orderBy(asc(importRows.rowNo))
+      const out = { created: 0, updated: 0, unchanged: 0, skipped: 0, newPois: 0, staleAudio: 0 }
+      // 未匹配 + 选了新建：每个分组建一个待落位点位
+      const creating = rows.filter((r) => r.resolution === 'create' && !r.matchPoiId)
+      const newPoi = new Map<string, string>()
+      if (creating.length) {
+        let spaceId = input.spaceId
+        if (spaceId) {
+          const [s] = await tx
+            .select({ id: spaces.id })
+            .from(spaces)
+            .where(
+              and(
+                eq(spaces.id, spaceId),
+                eq(spaces.projectId, batch.projectId),
+                isNull(spaces.deletedAt),
+              ),
+            )
+          if (!s) throw contractError('SPACE_NOT_FOUND', { spaceId })
+        } else {
+          const [s] = await tx
+            .select({ id: spaces.id })
+            .from(spaces)
+            .where(and(eq(spaces.projectId, batch.projectId), isNull(spaces.deletedAt)))
+            .orderBy(asc(spaces.sort))
+            .limit(1)
+          if (!s) throw contractError('SPACE_NOT_FOUND', { spaceId: batch.projectId })
+          spaceId = s.id
+        }
+        const groups = new Map<string, ImportRowRow[]>()
+        for (const r of creating)
+          groups.set(r.raw.group ?? r.id, [...(groups.get(r.raw.group ?? r.id) ?? []), r])
+        for (const [group, members] of groups) {
+          const zh = members.find((m) => m.lang === 'zh-Hans')?.raw.title
+          const title =
+            zh ||
+            members.map((m) => m.raw.title).find(Boolean) ||
+            members[0]?.raw.key ||
+            '未命名点位'
+          const code = members[0]?.raw.code || null
+          const id = uuidv7()
+          const [taken] = code
+            ? await tx
+                .select({ id: pois.id })
+                .from(pois)
+                .where(and(eq(pois.spaceId, spaceId), eq(pois.code, code), isNull(pois.deletedAt)))
+            : []
+          await tx.insert(pois).values({
+            id,
+            tenantId: actor.tenantId,
+            projectId: batch.projectId,
+            spaceId,
+            name: { zh: title.slice(0, 2000) },
+            x: 0,
+            y: 0,
+            placed: false,
+            code: taken ? null : code,
+          })
+          const aliasList = (members[0]?.raw.aliases ?? '').split('、').filter(Boolean)
+          for (const alias of aliasList)
+            await tx
+              .insert(poiAliases)
+              .values({
+                tenantId: actor.tenantId,
+                projectId: batch.projectId,
+                poiId: id,
+                alias,
+                aliasNorm: fold(alias),
+              })
+              .onConflictDoNothing()
+          newPoi.set(group, id)
+          out.newPois += 1
+        }
+      }
+      const touched = new Set<string>()
+      for (const r of rows) {
+        const poiId =
+          r.matchPoiId ?? (r.resolution === 'create' ? newPoi.get(r.raw.group ?? r.id) : undefined)
+        const lowLang =
+          r.langDecidedBy === 'auto' && (!r.lang || confidenceBand(r.langConfidence ?? 0) === 'low')
+        const go =
+          r.resolution === 'apply' || r.resolution === 'overwrite' || r.resolution === 'create'
+        if (r.diff === 'unchanged') {
+          out.unchanged += 1
+          continue
+        }
+        if (!go || !poiId || !r.lang || lowLang) {
+          out.skipped += 1
+          continue
+        }
+        const fields = nonEmpty({
+          title: r.raw.title ?? '',
+          summary: r.raw.summary ?? '',
+          body: r.raw.body ?? '',
+          script: r.raw.script ?? '',
+        })
+        const written = await writeText(tx, {
+          tenantId: actor.tenantId,
+          projectId: batch.projectId,
+          poiId,
+          lang: r.lang,
+          fields,
+          status: 'review',
+          source: 'import',
+          sourceRef: batch.id,
+          detectedLang: r.lang,
+          detectConfidence: r.langConfidence,
+          importBatchId: batch.id,
+          userId: actor.userId,
+        })
+        if (written.created) out.created += 1
+        else if (written.changed) out.updated += 1
+        else out.unchanged += 1
+        if (written.scriptChanged && !written.created) {
+          const [a] = await tx
+            .select({ id: audioAssets.id })
+            .from(audioAssets)
+            .where(and(eq(audioAssets.poiTextId, written.row.id), eq(audioAssets.isCurrent, true)))
+            .limit(1)
+          if (a) out.staleAudio += 1
+        }
+        await tx
+          .update(importRows)
+          .set({
+            appliedPoiId: poiId,
+            appliedTextId: written.row.id,
+            ...(!r.matchPoiId && r.resolution === 'create' ? { matchMethod: 'new' as const } : {}),
+          })
+          .where(eq(importRows.id, r.id))
+        touched.add(poiId)
+      }
+      await refreshPoiCache(tx, [...touched])
+      await tx
+        .update(importBatches)
+        .set({ status: 'applied', appliedAt: new Date(), appliedBy: actor.userId })
+        .where(eq(importBatches.id, batch.id))
+      // 记住列映射（同样表头下次直接套用）
+      const mapping = batch.mapping as { signature?: string; columns?: ImportColumn[] }
+      if (mapping.signature)
+        await tx
+          .insert(importTemplates)
+          .values({
+            tenantId: actor.tenantId,
+            projectId: batch.projectId,
+            signature: mapping.signature,
+            mapping: {
+              columns: (mapping.columns ?? []).map((c) => ({
+                sheet: c.sheet,
+                index: c.index,
+                field: c.field,
+                lang: c.lang,
+              })),
+            },
+          })
+          .onConflictDoUpdate({
+            target: [importTemplates.projectId, importTemplates.signature],
+            set: {
+              mapping: {
+                columns: (mapping.columns ?? []).map((c) => ({
+                  sheet: c.sheet,
+                  index: c.index,
+                  field: c.field,
+                  lang: c.lang,
+                })),
+              },
+              usedCount: sql`${importTemplates.usedCount} + 1`,
+            },
+          })
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'content.import_applied',
+        targetType: 'project',
+        targetId: batch.projectId,
+        targetLabel: batch.fileName,
+        after: { batchId: batch.id, ...out },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      await appendToOutbox(tx, [
+        buildEvent('content.import.applied', {
+          tenantId: actor.tenantId,
+          traceId: actor.traceId,
+          payload: {
+            batchId: batch.id,
+            projectId: batch.projectId,
+            created: out.created,
+            updated: out.updated,
+            newPois: out.newPois,
+            undone: false,
+            actorUserId: actor.userId,
+          },
+        }),
+      ])
+      return out
+    })
+    return result
+  }
+
+  async undo(actor: ContentActor, id: string) {
+    const batch = await this.#batch(actor, id)
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const latest = await this.#latestApplied(tx, batch.projectId)
+      if (batch.status !== 'applied' || latest !== batch.id)
+        throw contractError('IMPORT_UNDO_UNAVAILABLE')
+      const revisions = await tx
+        .select({ rev: poiTextRevisions, text: poiTexts })
+        .from(poiTextRevisions)
+        .innerJoin(poiTexts, eq(poiTexts.id, poiTextRevisions.poiTextId))
+        .where(eq(poiTextRevisions.importBatchId, batch.id))
+      const out = {
+        restored: 0,
+        removed: 0,
+        removedPois: 0,
+        kept: [] as { poiId: string; lang: string; title: string }[],
+      }
+      const touched = new Set<string>()
+      for (const { rev, text } of revisions) {
+        if (text.deletedAt) continue
+        if (text.contentHash !== rev.snapshot.afterHash) {
+          out.kept.push({ poiId: text.poiId, lang: text.lang, title: text.title })
+          continue
+        }
+        if (rev.snapshot.created) {
+          await tx
+            .update(poiTexts)
+            .set({ deletedAt: new Date(), version: text.version + 1 })
+            .where(eq(poiTexts.id, text.id))
+          out.removed += 1
+        } else {
+          await writeText(tx, {
+            tenantId: actor.tenantId,
+            projectId: text.projectId,
+            poiId: text.poiId,
+            lang: text.lang,
+            fields: {
+              title: rev.snapshot.title,
+              summary: rev.snapshot.summary,
+              body: rev.snapshot.body,
+              script: rev.snapshot.script,
+            },
+            status: rev.snapshot.status as PoiTextRow['status'],
+            source: rev.snapshot.source as PoiTextRow['source'],
+            userId: actor.userId,
+            existing: text,
+          })
+          out.restored += 1
+        }
+        touched.add(text.poiId)
+      }
+      // 这次导入新建的待落位点位：内容都撤掉了就一并软删除
+      const created = await tx
+        .selectDistinct({ poiId: importRows.appliedPoiId })
+        .from(importRows)
+        .where(and(eq(importRows.batchId, batch.id), eq(importRows.matchMethod, 'new')))
+      for (const { poiId } of created) {
+        if (!poiId) continue
+        const [left] = await tx
+          .select({ id: poiTexts.id })
+          .from(poiTexts)
+          .where(and(eq(poiTexts.poiId, poiId), isNull(poiTexts.deletedAt)))
+          .limit(1)
+        if (!left) {
+          await tx
+            .update(pois)
+            .set({ deletedAt: new Date() })
+            .where(and(eq(pois.id, poiId), eq(pois.placed, false)))
+          out.removedPois += 1
+          touched.delete(poiId)
+        }
+      }
+      await refreshPoiCache(tx, [...touched])
+      await tx
+        .update(importBatches)
+        .set({ status: 'undone', undoneAt: new Date() })
+        .where(eq(importBatches.id, batch.id))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'content.import_undone',
+        targetType: 'project',
+        targetId: batch.projectId,
+        targetLabel: batch.fileName,
+        after: {
+          batchId: batch.id,
+          restored: out.restored,
+          removed: out.removed,
+          kept: out.kept.length,
+        },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      await appendToOutbox(tx, [
+        buildEvent('content.import.applied', {
+          tenantId: actor.tenantId,
+          traceId: actor.traceId,
+          payload: {
+            batchId: batch.id,
+            projectId: batch.projectId,
+            created: 0,
+            updated: out.restored,
+            newPois: 0,
+            undone: true,
+            actorUserId: actor.userId,
+          },
+        }),
+      ])
+      return out
+    })
+  }
+}
+
+/** 导入只覆盖表里有值的字段（空单元格不清空已有内容） */
+function nonEmpty(fields: { title: string; summary: string; body: string; script: string }) {
+  const out: Partial<typeof fields> = {}
+  for (const [k, v] of Object.entries(fields) as [keyof typeof fields, string][]) if (v) out[k] = v
+  return out
+}

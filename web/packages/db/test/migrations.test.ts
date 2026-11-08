@@ -20,6 +20,7 @@ describe('迁移文件', () => {
       '0005_device_core',
       '0006_space_editing',
       '0007_route_network',
+      '0008_i18n_media_voice',
       '0009_release_sync',
     ])
     for (const migration of migrations) {
@@ -86,7 +87,7 @@ describe.skipIf(!dbAvailable)(
 
     it('"升级 → 回退 → 再升级"检查通过', async () => {
       const result = await checkRollback({ adminUrl: testAdminUrl() as string })
-      expect(result.migrations).toHaveLength(9)
+      expect(result.migrations).toHaveLength(10)
     }, 60_000)
 
     it('回退脚本漏删对象时，检查能发现', async () => {

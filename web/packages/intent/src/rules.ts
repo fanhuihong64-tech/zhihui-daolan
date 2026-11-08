@@ -77,6 +77,8 @@ const VERB_IMPLIES: Partial<Record<IntentVerb, IntentObject>> = {
   invite: 'member',
   markRead: 'notification',
   disable: 'member',
+  import: 'introSheet',
+  generate: 'voice',
 }
 
 interface LexEntry {

@@ -17,6 +17,10 @@ ARG APP_VERSION=0.0.0-dev
 ARG GIT_SHA=unknown
 ENV NODE_ENV=production APP_VERSION=${APP_VERSION} HOST=0.0.0.0 PORT=3000
 WORKDIR /app
+# 媒体库与语音管线：ffmpeg/ffprobe 转码、读时长
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 # 整个工作区（含 node_modules）：db 命令行与数据集导入直接用 Node 运行 TS 源码，需要源码与依赖
 COPY --from=build --chown=node:node /app /app
 USER node
