@@ -4,11 +4,11 @@
 
 ## 接口（只在内网暴露，不做鉴权）
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/synthesize` | JSON `{text, voice, rate?, pitch?, volume?, format: "mp3"}` → `audio/mpeg` 字节。`rate`/`volume` 写 `+10%`、`-5%`，`pitch` 写 `+0Hz` |
-| GET | `/voices?locale=zh-CN` | 声音列表 `[{name, locale, displayName, gender}]`（缓存 1 小时） |
-| GET | `/healthz` | `{ok: true, edgeTts: "<版本>"}` |
+| 方法 | 路径                   | 说明                                                                                                                                 |
+| ---- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| POST | `/synthesize`          | JSON `{text, voice, rate?, pitch?, volume?, format: "mp3"}` → `audio/mpeg` 字节。`rate`/`volume` 写 `+10%`、`-5%`，`pitch` 写 `+0Hz` |
+| GET  | `/voices?locale=zh-CN` | 声音列表 `[{name, locale, displayName, gender}]`（缓存 1 小时）                                                                      |
+| GET  | `/healthz`             | `{ok: true, edgeTts: "<版本>"}`                                                                                                      |
 
 参数不对回 400；上游拒绝（403、限流）或网络错误先重试 2 次，仍失败回 502 `{error: "UPSTREAM_FAILED", detail}`。
 
@@ -34,8 +34,10 @@ python -m unittest -v test_server      # 单测（假的 edge-tts，不连网）
 1. 先看社区库有没有新版：<https://pypi.org/project/edge-tts/>。
 2. 本机运行：`pip install -U edge-tts` 后重启 `server.py`。
 3. 容器部署：重建镜像（`--no-cache` 才会拉到最新库）：
+
    ```bash
    docker compose build --no-cache tts-edge && docker compose --profile tts-edge up -d tts-edge
    ```
+
    或等下一个版本的 `zhijing-tts-edge` 镜像（每次发版都会用当时最新的 edge-tts 重建）。
 4. 一时修不好：在后台「语音提供方」切到 Azure 语音（需要 Azure 密钥），已生成的音频不受影响。

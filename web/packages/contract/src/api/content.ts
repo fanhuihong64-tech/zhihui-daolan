@@ -441,7 +441,8 @@ export const voice = {
       method: 'GET',
       path: `${API_PREFIX}/voice/status`,
       summary: '语音提供方与额度',
-      description: '未配置时 ready = false，界面显示开通说明，其余功能不受影响。',
+      description:
+        '未配置时 ready = false，界面显示开通说明，其余功能不受影响。active 是生成时实际用的提供方（默认 Edge 朗读）。',
       tags: ['voice'],
     })
     .input(z.object({}))
@@ -468,6 +469,20 @@ export const voice = {
         alertRatio: z.number().gt(0).max(1).default(0.8),
       }),
     )
+    .output(voiceStatusSchema),
+
+  select: base
+    .meta({ permission: 'content.voice.provider', idempotent: true })
+    .route({
+      method: 'PUT',
+      path: `${API_PREFIX}/voice/provider`,
+      summary: '选择语音提供方',
+      description:
+        'Edge 朗读（免费 · 非官方接口，需部署配置边车）或 Azure 语音（需先配置密钥）。所选提供方不可用时返回 TTS_NOT_CONFIGURED。换提供方后已生成的音频照常可用，但会显示为过期（去重键含提供方）。',
+      tags: ['voice'],
+    })
+    .errors(errorsFor('TTS_NOT_CONFIGURED'))
+    .input(z.object({ kind: z.enum(['azure-speech', 'edge-readaloud']) }))
     .output(voiceStatusSchema),
 
   voices: base
