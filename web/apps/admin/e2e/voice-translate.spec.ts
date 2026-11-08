@@ -112,7 +112,9 @@ test.describe('实时翻译 @voice-translate', () => {
     await expect(page.getByText(/Azure/)).toHaveCount(0)
 
     await page.goto(`/content?p=${projectId}&tab=voice`)
-    await expect(page.getByRole('region', { name: 'Edge 朗读' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('complementary', { name: 'Edge 朗读' })).toBeVisible({
+      timeout: 15_000,
+    })
     await expect(page.getByRole('region', { name: /语音翻译/ })).toHaveCount(0)
 
     const status = await (await page.request.get('/v1/speech-translate/status')).json()
