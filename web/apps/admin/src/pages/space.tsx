@@ -1,6 +1,12 @@
 import type { Poi } from '@zhijing/contract'
 import type { Pt } from '@zhijing/core'
-import { basemapMaxLevel, categoryOfIcon, chainOf, effectiveIconKey, selectInBox } from '@zhijing/core'
+import {
+  basemapMaxLevel,
+  categoryOfIcon,
+  chainOf,
+  effectiveIconKey,
+  selectInBox,
+} from '@zhijing/core'
 import {
   Button,
   cx,
