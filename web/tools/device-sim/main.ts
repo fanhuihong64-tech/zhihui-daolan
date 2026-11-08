@@ -13,10 +13,13 @@
  *            updateContent 真实下载（Range 分段续传）、验签、校验哈希、差分拼装、切换（见 content.ts）
  *   --name：新建设备位用的名称（默认「协议测试 SIM-xxxx」）
  *   --throttle：下载限速（字节/秒），模拟慢网络（覆盖下发里的限速）
+ *   --screenshot <JPEG 文件>：收到截屏指令时把这个文件当作「屏幕画面」PUT 到 uploadUrl（验收后台原图查看；
+ *            不给则如实回 rejected）。文件由调用方提供，例如终端界面的渲染截图
  * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
  * 退出码 0 = 闭环通过。
  */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { SimContentStore, SyncError, trustedKeys, type UpdateParams } from './content.ts'
 
@@ -28,6 +31,7 @@ const { values: args } = parseArgs({
     serve: { type: 'boolean', default: false },
     name: { type: 'string' },
     throttle: { type: 'string' },
+    screenshot: { type: 'string' },
   },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
@@ -424,6 +428,46 @@ async function dropAndReconnect(offlineMs: number) {
   return summary.samples.length
 }
 
+/** JPEG 的宽高：找第一个 SOF 段 */
+function jpegSize(b: Buffer): { width: number; height: number } | null {
+  let i = 2
+  while (i + 9 < b.length && b[i] === 0xff) {
+    const marker = b[i + 1] as number
+    const len = b.readUInt16BE(i + 2)
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+      return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) }
+    i += 2 + len
+  }
+  return null
+}
+
+/** 截屏：把给定 JPEG 当屏幕画面 PUT 到签名地址；回执带字节数与宽高（与安卓端一致） */
+async function uploadScreenshot(file: string, uploadUrl: unknown) {
+  if (typeof uploadUrl !== 'string' || !uploadUrl)
+    return {
+      phase: 'failed',
+      error: { code: 'no_upload_url', message: '指令没带上传地址' },
+      result: null,
+    }
+  const body = readFileSync(file)
+  const res = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'content-type': 'image/jpeg' },
+    body,
+  })
+  if (!res.ok)
+    return {
+      phase: 'failed',
+      error: { code: 'upload_failed', message: `上传失败 HTTP ${res.status}` },
+      result: null,
+    }
+  return {
+    phase: 'succeeded',
+    error: null,
+    result: { uploaded: true, bytes: body.length, ...jpegSize(body) },
+  }
+}
+
 if (args.serve) {
   // 常驻：收到指令先回 received，再按种类执行并回执
   step('常驻中：等指令（Ctrl+C 退出）')
@@ -484,11 +528,13 @@ if (args.serve) {
         }
         break
       case 'screenshot':
-        ack = {
-          phase: 'rejected',
-          error: { code: 'unsupported', message: '协议测试客户端没有屏幕，无法截屏' },
-          result: null,
-        }
+        ack = args.screenshot
+          ? await uploadScreenshot(args.screenshot, p.params.uploadUrl)
+          : {
+              phase: 'rejected',
+              error: { code: 'unsupported', message: '协议测试客户端没有屏幕，无法截屏' },
+              result: null,
+            }
         break
       default:
         ack = { phase: 'succeeded', error: null, result: null }
