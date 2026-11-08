@@ -14,14 +14,14 @@ import java.io.File
  * 加平台预置常用问答；中文 opus + mp3、英文 opus 是测试音调，日文与韩文没有短语音频）走完整导入后：
  * 讲解与常用语都只读本地内容包，文件被回收时按规则回落或不播。
  *
- * 签名：开发密钥种子不在本沙箱，夹具用沙箱生成的测试密钥签名，这里信任它的公钥（keyId d09f981bb4160236，只用于测试）。
+ * 签名：与其他夹具一样用开发密钥（web/.env 的 ZJ_PACKAGE_SIGNING_SEED，keyId ef2bfba6b870c56f），这里信任 [DEV_KEY]。
  */
 class PhraseFixtureTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
     private fun content(): Pair<PackageStore, GuideContent> {
-        val s = PackageStore(File(tmp.root, "content"), PackageTrust.parse(FIXTURE_V13_KEY))
+        val s = PackageStore(File(tmp.root, "content"), PackageTrust.parse(DEV_KEY))
         val f = File(tmp.root, "v13.zip").apply {
             writeBytes(PhraseFixtureTest::class.java.classLoader!!.getResourceAsStream("fixture-v13.zip")!!.readBytes())
         }
@@ -69,9 +69,5 @@ class PhraseFixtureTest {
         val zh = c.audio(hall, "en")!!
         assertEquals("zh-Hans", zh.lang)
         assertTrue(zh.fallback)
-    }
-
-    private companion object {
-        const val FIXTURE_V13_KEY = "o38PMNCw+bc0jg431Z+tBZC+IbhIzvErkNbTPKNynws="
     }
 }

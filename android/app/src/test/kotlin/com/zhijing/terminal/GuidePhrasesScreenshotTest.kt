@@ -35,7 +35,7 @@ import java.io.File
  *
  * 夹具 fixture-v13.zip 由 web/tools/package-build/src/fixture-v11.ts --phrases 生成：底图、点位（底图上印着的地名）与讲解同 fixture-v12，
  * 短语是平台预置的景区常用问答；中文 opus + mp3、英文 opus 是测试音调，日文与韩文没有短语音频。
- * 开发密钥种子不在生成夹具的沙箱里，夹具用测试密钥签名，这里信任它的公钥（只用于测试）。
+ * 夹具与其他夹具一样用开发密钥签名（keyId ef2bfba6b870c56f），这里信任开发密钥公钥。
  * 播放器换成固定状态（Robolectric 里不出声），其余与真机同一套界面。
  */
 @RunWith(AndroidJUnit4::class)
@@ -53,7 +53,7 @@ class GuidePhrasesScreenshotTest {
     private fun content(): GuideContent {
         val zip = File(tmp.root, "fixture-v13.zip")
         zip.writeBytes(javaClass.classLoader!!.getResourceAsStream("fixture-v13.zip")!!.readBytes())
-        val store = PackageStore(File(tmp.root, "content"), PackageTrust.parse(FIXTURE_V13_KEY))
+        val store = PackageStore(File(tmp.root, "content"), PackageTrust.parse(DEV_KEY))
         val result = store.importPackage(FilePackageSource(zip))
         assertTrue(result.toString(), result is ImportResult.Activated)
         return GuideContent(store.active()!!)
@@ -119,6 +119,7 @@ class GuidePhrasesScreenshotTest {
     private companion object {
         const val PORTRAIT = "w360dp-h640dp-port-xxhdpi"
         const val LANDSCAPE = "w640dp-h360dp-land-xxhdpi"
-        const val FIXTURE_V13_KEY = "o38PMNCw+bc0jg431Z+tBZC+IbhIzvErkNbTPKNynws="
+        /** 开发密钥公钥（夹具 fixture-v13 与其他夹具同用开发密钥签名，keyId ef2bfba6b870c56f） */
+        const val DEV_KEY = "Nv263ZmDyXq+3XfBgUkbYoSnKZaj3T8JGvNJZxUPJ+A="
     }
 }
