@@ -62,7 +62,7 @@ export function trustedKeys(env = process.env): Buffer[] {
   return []
 }
 
-function readStoredZip(zip: Buffer) {
+export function readStoredZip(zip: Buffer) {
   const files = new Map<string, Buffer>()
   let at = 0
   while (at + 30 <= zip.length && zip.readUInt32LE(at) === 0x04034b50) {
@@ -80,6 +80,26 @@ function readStoredZip(zip: Buffer) {
   }
   return files
 }
+
+/** 下载细进度（与终端 ContentSyncProgress 同口径：5 秒滑动窗口算速度，样本不足为 null） */
+export interface DownloadTick {
+  bytes: number
+  total: number
+  bytesPerSecond: number | null
+  remainingSeconds: number | null
+}
+
+export interface DownloadHooks {
+  onTick?: (t: DownloadTick) => void
+  onRetry?: (attempt: number, delayMs: number, reason: string) => void
+  /** 测试注入：等待（默认 setTimeout） */
+  sleep?: (ms: number) => Promise<void>
+}
+
+/** 失败重试的退避：1 s 起翻倍，单次不超过 30 s；连续 3 次没有进展放弃（同终端 RetryPolicy） */
+export const RETRY = { maxFailures: 3, baseMs: 1000, maxMs: 30_000 }
+export const retryDelay = (failures: number) =>
+  failures <= 0 ? 0 : Math.min(RETRY.maxMs, RETRY.baseMs * 2 ** (failures - 1))
 
 export class SimContentStore {
   contentHash: string | null = null
@@ -105,8 +125,17 @@ export class SimContentStore {
     return true
   }
 
-  /** 分段下载（每段一个 Range 请求，失败从已下载处续传，最多重试 3 次）。onProgress 节流到 5% 或 2 秒 */
-  async download(offer: Offer, onProgress: (bytes: number) => void, maxBps: number | null) {
+  /**
+   * 分段下载（每段一个 Range 请求，失败从已下载处续传，指数退避，连续 3 次没有进展放弃）。onProgress 节流到 5% 或 2 秒；
+   * hooks.onTick 每段报一次已下字节、速度与剩余时间，hooks.onRetry 在每次退避前报。
+   */
+  async download(
+    offer: Offer,
+    onProgress: (bytes: number) => void,
+    maxBps: number | null,
+    hooks: DownloadHooks = {},
+  ) {
+    const sleep = hooks.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
     // 每段约 5%；限速时每段不超过 1/4 秒的量，进度更平滑
     let chunk = Math.max(64 * 1024, Math.ceil(offer.size / 20))
     if (maxBps) chunk = Math.max(1024, Math.min(chunk, Math.floor(maxBps / 4)))
@@ -115,6 +144,18 @@ export class SimContentStore {
     let failures = 0
     let lastPct = -1
     let lastAt = 0
+    const samples: Array<[number, number]> = []
+    const tick = () => {
+      const now = Date.now()
+      samples.push([now, have])
+      while (samples.length > 2 && now - (samples[0]?.[0] ?? now) > 5000) samples.shift()
+      const [t0, b0] = samples[0] ?? [now, have]
+      const span = now - t0
+      const bps =
+        samples.length >= 2 && span >= 500 ? Math.floor(((have - b0) * 1000) / span) : null
+      const eta = bps && bps > 0 ? Math.ceil((offer.size - have) / bps) : null
+      hooks.onTick?.({ bytes: have, total: offer.size, bytesPerSecond: bps, remainingSeconds: eta })
+    }
     while (have < offer.size) {
       const end = Math.min(offer.size, have + chunk) - 1
       const started = Date.now()
@@ -130,11 +171,18 @@ export class SimContentStore {
         parts.push(body)
         have += body.length
         failures = 0
+        tick()
       } catch (error) {
         failures += 1
-        if (failures > 3)
-          throw new SyncError('DOWNLOAD_FAILED', `下载失败：${(error as Error).message}`)
-        await new Promise((r) => setTimeout(r, 300 * failures))
+        const reason = (error as Error).message
+        if (failures > RETRY.maxFailures)
+          throw new SyncError(
+            'DOWNLOAD_FAILED',
+            `下载失败：${reason}（已重试 ${RETRY.maxFailures} 次）`,
+          )
+        samples.length = 0
+        hooks.onRetry?.(failures, retryDelay(failures), reason)
+        await sleep(retryDelay(failures))
         continue
       }
       if (maxBps) {
