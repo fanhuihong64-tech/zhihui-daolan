@@ -120,7 +120,7 @@ private object TestPackages {
     /** 差分包：只带变化的 pois.json；[claimedBase] 可以故意写错 */
     fun delta(base: Built, target: Built, claimedBase: String = base.contentHash): ByteArray {
         val changed = target.entries.filter { (k, v) -> k.endsWith(".json") && k != "manifest.json" && !(base.entries[k]?.contentEquals(v) ?: false) }
-        val added = changed.entries.joinToString(",") { (k, v) -> """{"path":"$k","sha256":"${ContentFormat.sha256Hex(v)}","size":${v.size}}""" }
+        val added = changed.entries.joinToString(",") { (k, v) -> """{"path":"$k","sha256":"${ContentFormat.sha256Hex(v)}","size":${v.size},"role":"${k.removeSuffix(".json")}"}""" }
         val d = """{"format":"zhijing.package.delta","formatVersion":1,"projectId":"p","baseContentHash":"$claimedBase","targetContentHash":"${target.contentHash}","added":[$added],"removed":[]}"""
         return zip(
             linkedMapOf(
@@ -255,6 +255,7 @@ class ContentUpdaterTest {
         val ok = r.updater.update(
             params(v2, 2, offer("/v2.zip", v2.zip), listOf(PackageDeltaOffer(url("/d-good.zip"), good.size.toLong(), ContentFormat.sha256Hex(good), v1.contentHash))),
         ) {}
+        assertTrue(ok.toString(), ok is UpdateOutcome.Succeeded)
         assertEquals(UpdateContentResultVia.DELTA, (ok as UpdateOutcome.Succeeded).result.via)
         assertEquals(listOf("/d-good.zip"), files.requests.map { it.first }.distinct())
         assertEquals(v2.contentHash, r.store.activeContentHash())
@@ -268,6 +269,7 @@ class ContentUpdaterTest {
         val fell = r2.updater.update(
             params(v2, 2, offer("/v2.zip", v2.zip), listOf(PackageDeltaOffer(url("/d-bad.zip"), bad.size.toLong(), ContentFormat.sha256Hex(bad), v1.contentHash))),
         ) {}
+        assertTrue(fell.toString(), fell is UpdateOutcome.Succeeded)
         assertEquals(UpdateContentResultVia.FULL, (fell as UpdateOutcome.Succeeded).result.via)
         assertEquals(listOf("/d-bad.zip", "/v2.zip"), files.requests.map { it.first }.distinct())
         assertEquals(v2.contentHash, r2.store.activeContentHash())
