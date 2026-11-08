@@ -177,6 +177,20 @@ async function ensurePoi(page: Page, projectId: string) {
   expect(r.ok(), `建点位：${r.status()} ${await r.text()}`).toBe(true)
 }
 
+/** 一个项目同时只能生成一个内容包：等上一个版本生成完（ready / failed）再发下一次 */
+async function waitReleasesIdle(page: Page, projectId: string) {
+  await expect
+    .poll(
+      async () =>
+        (
+          (await (await page.request.get(`/v1/releases?projectId=${projectId}&limit=5`)).json())
+            .items as { status: string }[]
+        ).some((r) => r.status === 'building'),
+      { timeout: 90_000, message: '上一个内容包一直在生成' },
+    )
+    .toBe(false)
+}
+
 /** 准备三台还没激活的设备位（A、B 同一类型，C 另一类型）、两张素材，并清掉它们上次留下的单台设置 */
 async function prepare(page: Page, projectId: string): Promise<Ctx> {
   await ensureBasemap(page, projectId)
@@ -229,6 +243,7 @@ async function prepare(page: Page, projectId: string): Promise<Ctx> {
       })
   await ensureMedia(page, projectId, `${TAG} 待机一`, [43, 95, 146], [320, 180])
   await ensureMedia(page, projectId, `${TAG} Logo`, [31, 78, 121], [240, 80])
+  await waitReleasesIdle(page, projectId)
   return { projectId, slots, typeA }
 }
 
@@ -292,6 +307,7 @@ test.describe('终端定制 v2 @customize-v2', () => {
     await scope.getByRole('button', { name: '待机内容复制到其他台' }).click()
     const copy = page.getByRole('dialog')
     await copy.getByRole('checkbox', { name: SLOT_B }).click()
+    await waitReleasesIdle(page, ctx.projectId)
     await page.getByTestId('copy-confirm').click()
     await expect(page.getByTestId('delivery')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByRole('dialog').getByText('已把待机内容复制到 1 台')).toBeVisible()
@@ -319,6 +335,7 @@ test.describe('终端定制 v2 @customize-v2', () => {
     await caption.fill('测试文本：统一待机说明')
     await caption.blur()
     await shoot(page, 'batch')
+    await waitReleasesIdle(page, ctx.projectId)
     await page.getByRole('button', { name: `应用到 ${n} 台并下发` }).click()
     await page.getByRole('dialog').getByRole('button', { name: '发布', exact: true }).click()
     await expect(page.getByTestId('delivery')).toBeVisible({ timeout: 60_000 })
