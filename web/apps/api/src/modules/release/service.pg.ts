@@ -1015,9 +1015,13 @@ export class ReleaseService {
       await this.#dispatch(tenantId, item.rollout, item.targetId, item.deviceId)
   }
 
-  async #dispatch(tenantId: string, rollout: RolloutRow, targetId: string, deviceId: string) {
-    const ttlSeconds = 7 * 86_400
-    const expiresAt = new Date(this.#now().getTime() + ttlSeconds * 1000)
+  /** 按某次下发给某台设备生成 updateContent 参数（签名下载地址绑定这台设备）；缺完整包时为 null */
+  async #paramsFor(
+    tenantId: string,
+    rollout: RolloutRow,
+    deviceId: string,
+    expiresAt: Date,
+  ): Promise<{ release: ReleaseRow; params: UpdateContentParams } | null> {
     const { release, artifacts } = await withTenant(this.#db, tenantId, async (tx) => {
       const [release] = await tx.select().from(releases).where(eq(releases.id, rollout.releaseId))
       const artifacts = await tx
@@ -1027,7 +1031,7 @@ export class ReleaseService {
       return { release: release as ReleaseRow, artifacts }
     })
     const full = artifacts.find((a) => a.kind === 'full')
-    if (!full || !release.contentHash) return
+    if (!full || !release.contentHash) return null
     const baseHashes = await withTenant(this.#db, tenantId, async (tx) => {
       const ids = artifacts.map((a) => a.baseReleaseId).filter((x): x is string => !!x)
       if (!ids.length) return new Map<string, string>()
@@ -1037,7 +1041,7 @@ export class ReleaseService {
         .where(inArray(releases.id, ids))
       return new Map(rows.map((r) => [r.id, r.hash ?? '']))
     })
-    // 设备层（内容包 v1.1）：按下发这一刻的绑定选设备位，终端据此读 devices/<slotId>.json
+    // 设备层（内容包 v1.1）：按此刻的绑定选设备位，终端据此读 devices/<slotId>.json
     const slotId = await withTenant(this.#db, tenantId, async (tx) => {
       const [d] = await tx
         .select({ slotId: devices.slotId })
@@ -1067,6 +1071,99 @@ export class ReleaseService {
       maxBytesPerSecond: rollout.maxBytesPerSecond,
       slotId,
     }
+    return { release, params }
+  }
+
+  /**
+   * 面向这台设备的最新一次下发（进行中、已暂停或已完成；回滚也是一次下发）。计划中的还没开始、已取消的不算；
+   * 被后来的下发接替的目标（superseded）自然排在后面。
+   */
+  async #latestTarget(tx: Tx, deviceId: string) {
+    const [row] = await tx
+      .select({ rollout: rollouts, target: rolloutTargets })
+      .from(rolloutTargets)
+      .innerJoin(rollouts, eq(rollouts.id, rolloutTargets.rolloutId))
+      .where(
+        and(
+          eq(rolloutTargets.deviceId, deviceId),
+          inArray(rollouts.status, ['running', 'paused', 'completed']),
+          sql`${rolloutTargets.status} not in ('cancelled', 'superseded')`,
+        ),
+      )
+      .orderBy(desc(rollouts.createdAt))
+      .limit(1)
+    return row ?? null
+  }
+
+  /**
+   * 终端查自己应有的内容版本（「刷新内容」、开机、重连后对一次）：与当前哈希一致回 current，
+   * 不一致回 update 与 updateContent 参数（下载地址 24 小时有效，终端立即开始下载）。
+   */
+  async desiredFor(tenantId: string, deviceId: string, currentHash: string | null) {
+    const none = {
+      state: 'none' as const,
+      releaseId: null,
+      releaseSeq: null,
+      contentHash: null,
+      rolloutId: null,
+      params: null,
+    }
+    const latest = await withTenant(this.#db, tenantId, (tx) => this.#latestTarget(tx, deviceId))
+    if (!latest) return none
+    const [release] = await withTenant(this.#db, tenantId, (tx) =>
+      tx.select().from(releases).where(eq(releases.id, latest.rollout.releaseId)),
+    )
+    if (!release?.contentHash) return none
+    const base = {
+      releaseId: release.id,
+      releaseSeq: release.seq,
+      contentHash: release.contentHash,
+      rolloutId: latest.rollout.id,
+    }
+    if (currentHash && currentHash === release.contentHash)
+      return { ...base, state: 'current' as const, params: null }
+    const built = await this.#paramsFor(
+      tenantId,
+      latest.rollout,
+      deviceId,
+      new Date(this.#now().getTime() + 86_400_000),
+    )
+    if (!built) return none
+    return { ...base, state: 'update' as const, params: built.params as Record<string, unknown> }
+  }
+
+  /** 后台设备详情：当前内容版本（心跳）与期望版本（最新下发） */
+  async contentStatus(tenantId: string, deviceId: string, current: string | null) {
+    const latest = await withTenant(this.#db, tenantId, (tx) => this.#latestTarget(tx, deviceId))
+    const [release] = latest
+      ? await withTenant(this.#db, tenantId, (tx) =>
+          tx.select().from(releases).where(eq(releases.id, latest.rollout.releaseId)),
+        )
+      : []
+    const m = current ? /^v(\d+)\s+([0-9a-f]{6,64})/.exec(current) : null
+    const currentSeq = m ? Number(m[1]) : null
+    const desired =
+      latest && release?.contentHash
+        ? {
+            releaseId: release.id,
+            releaseSeq: release.seq,
+            contentHash: release.contentHash,
+            rolloutId: latest.rollout.id,
+            rolloutStatus: latest.rollout.status,
+            targetStatus: latest.target.status,
+          }
+        : null
+    const upToDate =
+      desired && m ? desired.contentHash.startsWith(m[2] as string) : null
+    return { current, currentSeq, desired, upToDate }
+  }
+
+  async #dispatch(tenantId: string, rollout: RolloutRow, targetId: string, deviceId: string) {
+    const ttlSeconds = 7 * 86_400
+    const expiresAt = new Date(this.#now().getTime() + ttlSeconds * 1000)
+    const built = await this.#paramsFor(tenantId, rollout, deviceId, expiresAt)
+    if (!built) return
+    const { params } = built
     let commandId: string
     try {
       const command = await this.#fleet.createCommand(

@@ -17,6 +17,7 @@ import {
   type DeviceHeartbeat,
   type DeviceHeartbeatPayload,
   type DeviceSlot,
+  deviceRotateSigningInput,
   deviceTokenSigningInput,
   type EventType,
   formatActivationCode,
@@ -68,6 +69,7 @@ import { randomCode, randomToken, sameHash, sha256Hex } from './codes.js'
 import { assessHealthByRules, type HealthAssessor, type HealthHistory } from './health.js'
 import { toDevice } from './repository.pg.js'
 import { type DeviceTokenSigner, isP256Spki, verifyDeviceSignature } from './tokens.js'
+import { screenshotKey, type UploadSigner } from './uploads.js'
 
 /** 后台调用者（来自会话；匿名期接口为 null） */
 export interface Actor {
@@ -90,6 +92,8 @@ export interface DeviceFleetOptions {
   /** 后台地址，用于设备码二维码直达认领页 */
   adminUrl?: string | null
   health?: HealthAssessor
+  /** 截屏签名上传地址；不传时截屏指令 uploadUrl 为 null（终端内联小图） */
+  uploads?: UploadSigner
   now?: () => Date
 }
 
@@ -139,6 +143,7 @@ export class DeviceFleetService {
   readonly #gatewayUrl: string | null
   readonly #adminUrl: string | null
   readonly #assess: HealthAssessor
+  readonly #uploads: UploadSigner | null
   readonly #now: () => Date
 
   constructor(options: DeviceFleetOptions) {
@@ -149,6 +154,7 @@ export class DeviceFleetService {
     this.#gatewayUrl = options.gatewayUrl ?? null
     this.#adminUrl = options.adminUrl ?? null
     this.#assess = options.health ?? assessHealthByRules
+    this.#uploads = options.uploads ?? null
     this.#now = options.now ?? (() => new Date())
   }
 
@@ -321,29 +327,12 @@ export class DeviceFleetService {
     signature: string
   }) {
     const now = this.#now()
-    if (
-      Math.abs(new Date(input.timestamp).getTime() - now.getTime()) >
-      DEVICE_TOKEN_CLOCK_SKEW_SECONDS * 1000
+    const cred = await this.#verifiedCredential(
+      input,
+      deviceTokenSigningInput(input),
+      input.signature,
+      now,
     )
-      // 时钟偏差单独给错误码并带服务器时间：终端据此校准后重试，不会误当成吊销清凭据
-      throw contractError('DEVICE_CLOCK_SKEW', { serverTime: now.toISOString() })
-    const found = await this.#db.execute<{
-      tenant_id: string
-      device_id: string
-      project_id: string
-      slot_id: string | null
-      public_key: string
-      status: string
-      lifecycle: string
-    }>(sql`select * from app_device_credential(${input.credentialId}::uuid)`)
-    const cred = found.rows[0]
-    if (!cred || cred.device_id !== input.deviceId) throw contractError('DEVICE_AUTH_FAILED')
-    if (!verifyDeviceSignature(cred.public_key, deviceTokenSigningInput(input), input.signature))
-      throw contractError('DEVICE_AUTH_FAILED')
-    // 签名通过（确是这台终端）才告诉它凭据的真实状态，免得拿凭据 ID 就能探测吊销情况；
-    // 终端据此清凭据回设备码页（离线期间被吊销的终端也能自愈）
-    if (cred.lifecycle !== 'active') throw contractError('DEVICE_RETIRED')
-    if (cred.status !== 'active') throw contractError('DEVICE_CREDENTIAL_REVOKED')
     const { token, claims } = this.#signer.sign(
       {
         sub: cred.device_id,
@@ -361,6 +350,107 @@ export class DeviceFleetService {
       gatewayUrl: this.#gatewayUrl,
       serverTime: now.toISOString(),
     }
+  }
+
+  /**
+   * 终端签名校验（换令牌与轮换共用）：时钟偏差单独给错误码并带服务器时间（终端据此校准后重试，不会误当成吊销清凭据）；
+   * 签名通过（确是这台终端）才告诉它凭据的真实状态，免得拿凭据 ID 就能探测吊销情况。
+   */
+  async #verifiedCredential(
+    input: { deviceId: string; credentialId: string; timestamp: string },
+    message: string,
+    signature: string,
+    now: Date,
+  ) {
+    if (
+      Math.abs(new Date(input.timestamp).getTime() - now.getTime()) >
+      DEVICE_TOKEN_CLOCK_SKEW_SECONDS * 1000
+    )
+      throw contractError('DEVICE_CLOCK_SKEW', { serverTime: now.toISOString() })
+    const found = await this.#db.execute<{
+      tenant_id: string
+      device_id: string
+      project_id: string
+      slot_id: string | null
+      algorithm: string
+      public_key: string
+      status: string
+      lifecycle: string
+    }>(sql`select * from app_device_credential(${input.credentialId}::uuid)`)
+    const cred = found.rows[0]
+    if (!cred || cred.device_id !== input.deviceId) throw contractError('DEVICE_AUTH_FAILED')
+    if (!verifyDeviceSignature(cred.public_key, message, signature))
+      throw contractError('DEVICE_AUTH_FAILED')
+    if (cred.lifecycle !== 'active') throw contractError('DEVICE_RETIRED')
+    if (cred.status !== 'active') throw contractError('DEVICE_CREDENTIAL_REVOKED')
+    return cred
+  }
+
+  /**
+   * 凭据轮换（device-auth/rotate）：旧私钥签名 + 新私钥签名都通过后，同一事务里把旧凭据标为 rotated、登记新凭据；
+   * 并发的两次轮换只有一次能把旧凭据从 active 改掉，另一次回 DEVICE_CREDENTIAL_REVOKED。
+   * 提交后把旧凭据写进网关吊销表：旧凭据签的令牌不能再连网关或续期；在线会话由终端用新令牌 auth.refresh 续上，不断线。
+   */
+  async rotateCredential(input: {
+    deviceId: string
+    credentialId: string
+    timestamp: string
+    nonce: string
+    newPublicKey: { algorithm: 'ES256'; spki: string }
+    signature: string
+    newSignature: string
+  }) {
+    const now = this.#now()
+    const message = deviceRotateSigningInput(input)
+    const cred = await this.#verifiedCredential(input, message, input.signature, now)
+    if (
+      !isP256Spki(input.newPublicKey.spki) ||
+      input.newPublicKey.spki === cred.public_key ||
+      !verifyDeviceSignature(input.newPublicKey.spki, message, input.newSignature)
+    )
+      throw contractError('DEVICE_AUTH_FAILED')
+    const created = await withTenant(this.#db, cred.tenant_id, async (tx) => {
+      const [old] = await tx
+        .update(deviceCredentials)
+        .set({ status: 'rotated', revokedAt: now })
+        .where(
+          and(
+            eq(deviceCredentials.id, input.credentialId),
+            eq(deviceCredentials.deviceId, input.deviceId),
+            eq(deviceCredentials.status, 'active'),
+          ),
+        )
+        .returning({ id: deviceCredentials.id })
+      if (!old) throw contractError('DEVICE_CREDENTIAL_REVOKED')
+      const [next] = await tx
+        .insert(deviceCredentials)
+        .values({
+          tenantId: cred.tenant_id,
+          deviceId: input.deviceId,
+          algorithm: input.newPublicKey.algorithm,
+          publicKey: input.newPublicKey.spki,
+          issuedAt: now,
+        })
+        .returning({ id: deviceCredentials.id })
+      return next as { id: string }
+    })
+    try {
+      await this.bus.markRevoked([input.credentialId])
+    } catch {
+      /* 尽力而为：吊销已落库，旧凭据换不到令牌；已签出的旧令牌最多再活一个令牌周期 */
+    }
+    return {
+      credentialId: created.id,
+      rotatedAt: now.toISOString(),
+      serverTime: now.toISOString(),
+    }
+  }
+
+  /** 校验设备访问令牌（终端调 api 的设备侧接口用：查期望内容版本等） */
+  verifyAccessToken(accessToken: string) {
+    const claims = this.#signer.verify(accessToken, this.#now())
+    if (!claims) throw contractError('DEVICE_AUTH_FAILED')
+    return claims
   }
 
   // ── 后台：设备码认领（路径 A）─────────────────────────────
@@ -1298,22 +1388,33 @@ export class DeviceFleetService {
         issues: parsed.error.issues.map((i) => `${i.path.join('.') || '(参数)'}：${i.message}`),
       })
     const now = this.#now()
+    const commandId = uuidv7(now.getTime())
+    const expiresAt = new Date(
+      now.getTime() + (input.ttlSeconds ?? COMMAND_DEFAULT_TTL_SECONDS[input.kind]) * 1000,
+    )
+    // 截屏：签名上传地址（绑定这条指令，与指令同时过期）；终端 PUT 原图，回执带对象 key
+    if (input.kind === 'screenshot' && this.#uploads && !(parsed.data as { uploadUrl?: unknown }).uploadUrl)
+      (parsed.data as { uploadUrl: string | null }).uploadUrl = this.#uploads.url(
+        'put',
+        actor.tenantId,
+        input.deviceId,
+        commandId,
+        expiresAt,
+      )
     const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const device = await this.#deviceRow(tx, actor, input.deviceId)
       if (device.lifecycle !== 'active') throw contractError('DEVICE_RETIRED')
       const [created] = await tx
         .insert(deviceCommands)
         .values({
-          id: uuidv7(now.getTime()),
+          id: commandId,
           tenantId: actor.tenantId,
           deviceId: input.deviceId,
           kind: input.kind,
           params: parsed.data as Record<string, unknown>,
           createdAt: now,
           createdBy: actor.userId,
-          expiresAt: new Date(
-            now.getTime() + (input.ttlSeconds ?? COMMAND_DEFAULT_TTL_SECONDS[input.kind]) * 1000,
-          ),
+          expiresAt,
         })
         .returning()
       const command = created as DeviceCommandRow
@@ -1345,6 +1446,68 @@ export class DeviceFleetService {
     // 提交后立即尝试下发（在线秒达）；不在线就留在队列里，上线补发
     const delivered = await this.dispatch(actor.tenantId, row)
     return toCommand(delivered ?? row)
+  }
+
+  /**
+   * 批量下发：一次请求给多台设备各建一条指令，按设备分别返回（某台失败不影响其他台）。
+   * 参数先统一校验一次，坏参数整批拒绝；每台的回执照常记在各自的指令上。
+   */
+  async createCommands(
+    actor: Actor,
+    input: {
+      deviceIds: string[]
+      kind: DeviceCommandKind
+      params: Record<string, unknown>
+      ttlSeconds?: number | undefined
+    },
+  ) {
+    const parsed = commandParamsSchemas[input.kind].safeParse(input.params)
+    if (!parsed.success)
+      throw contractError('INVALID_COMMAND_PARAMS', {
+        kind: input.kind,
+        issues: parsed.error.issues.map((i) => `${i.path.join('.') || '(参数)'}：${i.message}`),
+      })
+    const items: Array<{
+      deviceId: string
+      command: DeviceCommand | null
+      error: { code: string; message: string } | null
+    }> = []
+    for (const deviceId of [...new Set(input.deviceIds)]) {
+      try {
+        const command = await this.createCommand(actor, {
+          deviceId,
+          kind: input.kind,
+          params: input.params,
+          ttlSeconds: input.ttlSeconds,
+        })
+        items.push({ deviceId, command, error: null })
+      } catch (error) {
+        const e = error as { code?: string; message?: string }
+        items.push({
+          deviceId,
+          command: null,
+          error: { code: e.code ?? 'INTERNAL', message: e.message ?? '没能创建指令' },
+        })
+      }
+    }
+    return { items }
+  }
+
+  /** 截屏原图的查看地址（10 分钟）；没有上传过原图为 null */
+  async screenshot(actor: Actor, commandId: string, storage: { head(key: string): Promise<{ byteSize: number } | null> }) {
+    const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#commandRow(tx, actor, commandId))
+    const none = { url: null, expiresAt: null, objectKey: null, bytes: null }
+    if (row.kind !== 'screenshot' || !this.#uploads) return none
+    const key = screenshotKey(actor.tenantId, row.deviceId, row.id)
+    const head = await storage.head(key)
+    if (!head) return none
+    const expiresAt = new Date(this.#now().getTime() + 600_000)
+    return {
+      url: this.#uploads.url('get', actor.tenantId, row.deviceId, row.id, expiresAt),
+      expiresAt: expiresAt.toISOString(),
+      objectKey: key,
+      bytes: head.byteSize,
+    }
   }
 
   /** 把一条未完结指令推给设备所在网关节点；推成功则 queued → delivered。返回更新后的行。 */

@@ -10,10 +10,14 @@ import {
 import {
   deviceActivateRequestSchema,
   deviceCommandKindSchema,
+  deviceContentDesiredRequestSchema,
+  deviceContentDesiredResponseSchema,
   devicePollRequestSchema,
   devicePollResponseSchema,
   deviceRegisterRequestSchema,
   deviceRegisterResponseSchema,
+  deviceRotateRequestSchema,
+  deviceRotateResponseSchema,
   deviceScreenSchema,
   deviceTokenRequestSchema,
   deviceTokenResponseSchema,
@@ -332,6 +336,68 @@ export const deviceCommand = {
     .input(z.object({ id: idSchema }))
     .output(deviceCommandSchema),
 
+  createBatch: base
+    .meta({ permission: 'device.command.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-commands/batch`,
+      summary: '批量下发指令',
+      description:
+        '一次请求给多台设备各建一条指令，按设备分别返回结果（某台失败不影响其他台）；权限要求同单台下发。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('INVALID_COMMAND_PARAMS'))
+    .input(
+      z.object({
+        deviceIds: z.array(idSchema).min(1).max(200),
+        kind: deviceCommandKindSchema,
+        params: z.record(z.string(), z.unknown()).default({}),
+        ttlSeconds: z
+          .int()
+          .min(10)
+          .max(7 * 86_400)
+          .optional(),
+      }),
+    )
+    .output(
+      z
+        .object({
+          items: z.array(
+            z
+              .object({
+                deviceId: idSchema,
+                command: deviceCommandSchema.nullable(),
+                error: z.object({ code: z.string(), message: z.string() }).nullable(),
+              })
+              .meta({ id: 'DeviceCommandBatchItem', title: '一台设备的下发结果' }),
+          ),
+        })
+        .meta({ id: 'DeviceCommandBatch', title: '批量下发结果' }),
+    ),
+
+  screenshot: base
+    .meta({ permission: 'device.command.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/device-commands/{id}/screenshot`,
+      summary: '截屏原图地址',
+      description:
+        '终端经签名地址上传的原图，返回 10 分钟有效的查看地址；没有原图（旧终端内联小图、上传失败）时 url 为 null。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('COMMAND_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(
+      z
+        .object({
+          url: z.string().nullable(),
+          expiresAt: timestampSchema.nullable(),
+          objectKey: z.string().nullable(),
+          bytes: z.int().nonnegative().nullable(),
+        })
+        .meta({ id: 'DeviceScreenshot', title: '截屏原图' }),
+    ),
+
   cancel: base
     .meta({ permission: 'device.command.create', idempotent: true })
     .route({
@@ -403,6 +469,41 @@ export const deviceAuth = {
     )
     .input(deviceTokenRequestSchema)
     .output(deviceTokenResponseSchema),
+
+  rotate: base
+    .meta({ public: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-auth/rotate`,
+      summary: '轮换设备凭据',
+      description:
+        '旧私钥签名证明身份、新私钥签名证明持有新密钥；成功后原子换成新凭据，旧凭据立即吊销并通知网关（在线会话用新令牌续期即可，不断线）。',
+      tags: ['device-auth'],
+    })
+    .errors(
+      errorsFor(
+        'DEVICE_AUTH_FAILED',
+        'DEVICE_CLOCK_SKEW',
+        'DEVICE_CREDENTIAL_REVOKED',
+        'DEVICE_RETIRED',
+      ),
+    )
+    .input(deviceRotateRequestSchema)
+    .output(deviceRotateResponseSchema),
+
+  content: base
+    .meta({ public: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-auth/content`,
+      summary: '本机应有的内容版本',
+      description:
+        '按面向本机的最新一次下发（进行中、已暂停或已完成；回滚也是一次下发）算期望版本；与终端当前内容不一致时返回 updateContent 参数。终端收到「刷新内容」、开机与重连后调用。',
+      tags: ['device-auth'],
+    })
+    .errors(errorsFor('DEVICE_AUTH_FAILED'))
+    .input(deviceContentDesiredRequestSchema)
+    .output(deviceContentDesiredResponseSchema),
 }
 
 /** 设备详情页的附加接口（吊销、退役、心跳、会话）。 */
@@ -450,6 +551,43 @@ export const deviceOps = {
       }),
     )
     .output(z.object({ items: z.array(deviceHeartbeatSchema) })),
+
+  content: base
+    .meta({ permission: 'device.unit.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/devices/{id}/content`,
+      summary: '当前内容版本与期望版本',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(
+      z
+        .object({
+          current: z
+            .string()
+            .nullable()
+            .meta({ description: '终端心跳报的内容版本（v<序号> <哈希前 12 位>）；没有内容为 null' }),
+          currentSeq: z.int().positive().nullable(),
+          desired: z
+            .object({
+              releaseId: idSchema,
+              releaseSeq: z.int().positive(),
+              contentHash: z.string(),
+              rolloutId: idSchema,
+              rolloutStatus: z.string(),
+              targetStatus: z.string(),
+            })
+            .nullable()
+            .meta({ description: '面向本机的最新一次下发；从没下发过为 null' }),
+          upToDate: z
+            .boolean()
+            .nullable()
+            .meta({ description: '当前与期望一致；任一方未知时为 null' }),
+        })
+        .meta({ id: 'DeviceContentStatus', title: '设备内容版本' }),
+    ),
 
   session: base
     .meta({ permission: 'device.unit.read' })

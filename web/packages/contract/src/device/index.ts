@@ -36,6 +36,12 @@ export const DEVICE_POLL_MAX_WAIT_SECONDS = 25
 /** 换令牌签名原文的前缀（域分隔，防止签名被挪作他用）。 */
 export const DEVICE_TOKEN_SIGNING_PREFIX = 'zhijing-device-token'
 
+/** 凭据轮换签名原文的前缀（与换令牌分开，签名不能互相挪用）。 */
+export const DEVICE_ROTATE_SIGNING_PREFIX = 'zhijing-device-rotate'
+
+/** 终端定期轮换凭据的周期（天）；收到 rotateCredentials 指令时立即轮换。 */
+export const DEVICE_CREDENTIAL_ROTATE_DAYS = 30
+
 /** 规范化用户输入的码：去空格与连字符、转大写。 */
 export function normalizeDeviceCode(input: string): string {
   return input.replace(/[\s-]/g, '').toUpperCase()
@@ -50,6 +56,27 @@ export function isWellFormedCode(code: string, length: number): boolean {
   if (code.length !== length) return false
   for (const ch of code) if (!DEVICE_CODE_ALPHABET.includes(ch)) return false
   return true
+}
+
+/**
+ * 凭据轮换签名原文（UTF-8）：旧私钥与新私钥各签一次同一原文——旧签名证明是这台终端，新签名证明终端确实持有新私钥。
+ */
+export function deviceRotateSigningInput(input: {
+  deviceId: string
+  credentialId: string
+  timestamp: string
+  nonce: string
+  newPublicKey: { algorithm: string; spki: string }
+}): string {
+  return [
+    DEVICE_ROTATE_SIGNING_PREFIX,
+    input.deviceId,
+    input.credentialId,
+    input.timestamp,
+    input.nonce,
+    input.newPublicKey.algorithm,
+    input.newPublicKey.spki,
+  ].join('\n')
 }
 
 /** 换令牌签名原文（UTF-8）。终端用设备私钥（ES256）签名，api 用登记的公钥验签。 */
@@ -215,6 +242,70 @@ export const deviceTokenResponseSchema = z
   })
   .meta({ id: 'DeviceTokenResponse', title: '访问令牌' })
 
+export const deviceRotateRequestSchema = z
+  .object({
+    deviceId: idSchema,
+    credentialId: idSchema.meta({ description: '当前（旧）凭据 ID' }),
+    timestamp: timestampSchema.meta({
+      description: '终端当前 UTC 时间，与服务器偏差不得超过 300 秒',
+    }),
+    nonce: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{16,64}$/)
+      .meta({ description: '一次性随机串，10 分钟内不得重复' }),
+    newPublicKey: devicePublicKeySchema,
+    signature: z
+      .string()
+      .min(40)
+      .max(200)
+      .meta({ description: '旧私钥对轮换签名原文的 ES256 签名（DER）的 base64' }),
+    newSignature: z
+      .string()
+      .min(40)
+      .max(200)
+      .meta({ description: '新私钥对同一原文的签名（证明持有新私钥）' }),
+  })
+  .meta({ id: 'DeviceRotateRequest', title: '轮换设备凭据' })
+
+export const deviceRotateResponseSchema = z
+  .object({
+    credentialId: idSchema.meta({ description: '新凭据 ID；旧凭据已吊销' }),
+    rotatedAt: timestampSchema,
+    serverTime: timestampSchema,
+  })
+  .meta({ id: 'DeviceRotateResponse', title: '新凭据' })
+
+export const deviceContentStateSchema = z
+  .enum(['none', 'current', 'update'])
+  .meta({
+    id: 'DeviceContentState',
+    title: '内容是否最新',
+    description: 'none：没有面向本机的下发；current：已是期望版本；update：应更新，params 为更新参数',
+  })
+
+export const deviceContentDesiredRequestSchema = z
+  .object({
+    /** 设备访问令牌（与连网关用的同一个） */
+    accessToken: z.string().min(16).max(4096),
+    /** 终端当前内容哈希；还没有内容为 null */
+    contentHash: z.string().max(128).nullable(),
+  })
+  .meta({ id: 'DeviceContentDesiredRequest', title: '查询本机应有的内容版本' })
+
+export const deviceContentDesiredResponseSchema = z
+  .object({
+    state: deviceContentStateSchema,
+    releaseId: idSchema.nullable(),
+    releaseSeq: z.int().positive().nullable(),
+    contentHash: z.string().nullable(),
+    rolloutId: idSchema.nullable(),
+    params: z
+      .record(z.string(), z.unknown())
+      .nullable()
+      .meta({ description: 'state = update 时为 updateContent 参数（签名下载地址按本机生成）' }),
+  })
+  .meta({ id: 'DeviceContentDesiredResponse', title: '本机应有的内容版本' })
+
 // ── 长连接消息 ─────────────────────────────────────────────
 
 export const deviceMessageTypeSchema = z
@@ -289,6 +380,7 @@ export const deviceCommandKindSchema = z
     'updateContent',
     'screenOff',
     'screenOn',
+    'rotateCredentials',
   ])
   .meta({ id: 'DeviceCommandKind', title: '指令种类' })
 
@@ -349,6 +441,7 @@ export const commandParamsSchemas = {
   updateContent: updateContentParamsSchema,
   screenOff: emptyParams('ScreenOffParams', '关屏'),
   screenOn: emptyParams('ScreenOnParams', '开屏'),
+  rotateCredentials: emptyParams('RotateCredentialsParams', '轮换凭据'),
 } as const satisfies Record<DeviceCommandKind, z.ZodType>
 
 /** 指令默认有效期（秒）：超时未完结即 expired。 */
@@ -363,6 +456,7 @@ export const COMMAND_DEFAULT_TTL_SECONDS: Record<DeviceCommandKind, number> = {
   updateContent: 7 * 86_400,
   screenOff: 600,
   screenOn: 600,
+  rotateCredentials: 86_400,
 }
 
 export const deviceCommandPayloadSchema = z
@@ -402,7 +496,7 @@ export const deviceAuthRefreshSchema = z
   .meta({ id: 'DeviceAuthRefresh', title: '在线续期令牌' })
 
 export const deviceEventKindSchema = z
-  .enum(['log', 'crash', 'peripheral'])
+  .enum(['log', 'crash', 'peripheral', 'offlineSummary'])
   .meta({ id: 'DeviceEventKind', title: '终端事件种类' })
 
 export const deviceEventPayloadSchema = z
@@ -454,6 +548,11 @@ export const deviceSchemas = {
   ActivateRequest: deviceActivateRequestSchema,
   TokenRequest: deviceTokenRequestSchema,
   TokenResponse: deviceTokenResponseSchema,
+  RotateRequest: deviceRotateRequestSchema,
+  RotateResponse: deviceRotateResponseSchema,
+  ContentState: deviceContentStateSchema,
+  ContentDesiredRequest: deviceContentDesiredRequestSchema,
+  ContentDesiredResponse: deviceContentDesiredResponseSchema,
 } as const
 
 // ── 网关 ⇄ api 内部消息（Redis），不进生成物，但两端按同一结构读写 ──
