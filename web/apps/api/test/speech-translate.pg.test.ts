@@ -109,7 +109,8 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
       phrasebook,
       secret,
       providers: [fake],
-      timeoutMs: 2_000,
+      // 每段限时用生产默认（8 s）。朗读段走真实 TTS 管线（两遍 loudnorm + 编码，各起一次 ffmpeg），
+      // 全量并发跑测试时 CPU 被占满会超过 2 s，曾因此偶发 synthesize_failed；超时行为在单测里用假提供方测
     })
     // 生产默认：登记表为空
     const production = new SpeechTranslateService({ db, content, voice, phrasebook, secret })
