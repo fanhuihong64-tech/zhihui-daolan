@@ -62,6 +62,8 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'phrasebook.phrase_deleted': '删除常用短语',
   'phrasebook.presets_imported': '导入预置常用短语',
   'phrasebook.audio_requested': '生成短语音频',
+  'translate.provider_configured': '配置语音翻译提供方',
+  'translate.provider_removed': '移除语音翻译提供方',
   'release.version.created': '发布版本',
   'release.customize.saved': '保存终端外观草稿',
   'release.customize.published': '发布终端外观',

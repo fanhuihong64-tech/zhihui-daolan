@@ -9,6 +9,7 @@ import { can, useSession } from '../../auth/session.tsx'
 import { toUserMessage } from '../states.tsx'
 import { contentKeys } from './matrix.tsx'
 import { Figure } from './shared.tsx'
+import { SpeechTranslateCard } from './speech-translate-card.tsx'
 
 const MODES = [
   { value: 'missing', label: '缺音频的' },
@@ -290,6 +291,7 @@ export function VoicePanel({
           部署了 Edge 朗读边车时默认用 Edge；Azure 需要 Azure
           账号（注册要外币卡），配置后可在上面切换
         </p>
+        <SpeechTranslateCard />
       </aside>
     </div>
   )
