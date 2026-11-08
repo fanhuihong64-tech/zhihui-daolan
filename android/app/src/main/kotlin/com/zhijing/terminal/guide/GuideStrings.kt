@@ -44,9 +44,23 @@ class GuideStrings(
     val narrationFallback: (String, String) -> String,
     /** 导航（M3，终端体验设计 §6） */
     val nav: NavStrings,
+    /** 常用语（「对话」最小版，多语言与语音 §6.4） */
+    val phrases: PhraseStrings,
 ) {
     companion object {
         private val ZH = GuideStrings(
+            phrases = PhraseStrings(
+                title = "常用语",
+                visitor = "游客说",
+                staff = "工作人员说",
+                hint = "点一句，屏幕显示并朗读",
+                forStaff = "给工作人员看",
+                forVisitor = "给游客看",
+                playAgain = "再听一遍",
+                pause = "暂停",
+                noAudio = { "这句暂无${it}语音，请看屏幕" },
+                close = "关闭常用语",
+            ),
             guide = "导览",
             searchHint = "搜索地点 · 拼音或首字母",
             nearby = "附近",
@@ -123,6 +137,18 @@ class GuideStrings(
             ),
         )
         private val EN = GuideStrings(
+            phrases = PhraseStrings(
+                title = "Phrases",
+                visitor = "Visitor",
+                staff = "Staff",
+                hint = "Tap a phrase to show it and read it aloud",
+                forStaff = "For staff",
+                forVisitor = "For the visitor",
+                playAgain = "Play again",
+                pause = "Pause",
+                noAudio = { "No $it audio for this phrase. Please read the screen." },
+                close = "Close phrases",
+            ),
             guide = "Guide",
             searchHint = "Search places",
             nearby = "Nearby",
@@ -199,6 +225,18 @@ class GuideStrings(
             ),
         )
         private val JA = GuideStrings(
+            phrases = PhraseStrings(
+                title = "指さし会話",
+                visitor = "来場者",
+                staff = "スタッフ",
+                hint = "フレーズをタップすると表示して読み上げます",
+                forStaff = "スタッフの方へ",
+                forVisitor = "お客様へ",
+                playAgain = "もう一度聞く",
+                pause = "一時停止",
+                noAudio = { "${it}の音声はありません。画面をご覧ください" },
+                close = "指さし会話を閉じる",
+            ),
             guide = "ガイド",
             searchHint = "場所を検索",
             nearby = "近くのスポット",
@@ -275,6 +313,18 @@ class GuideStrings(
             ),
         )
         private val KO = GuideStrings(
+            phrases = PhraseStrings(
+                title = "자주 쓰는 말",
+                visitor = "방문객",
+                staff = "직원",
+                hint = "문장을 누르면 화면에 보여 주고 읽어 줍니다",
+                forStaff = "직원에게",
+                forVisitor = "방문객에게",
+                playAgain = "다시 듣기",
+                pause = "일시 정지",
+                noAudio = { "$it 음성이 없습니다. 화면을 봐 주세요" },
+                close = "자주 쓰는 말 닫기",
+            ),
             guide = "안내",
             searchHint = "장소 검색",
             nearby = "주변",
@@ -420,4 +470,22 @@ class NavStrings(
     val arriveNote: String,
     val clearTrip: String,
     val flowOff: String,
+)
+
+/** 常用语页的界面文字（四语，随会话语种切换） */
+class PhraseStrings(
+    /** 顶栏入口与页标题 */
+    val title: String,
+    /** 方向切换：游客说（列表用游客语种，朗读默认语种）/ 工作人员说（列表用默认语种，朗读游客语种） */
+    val visitor: String,
+    val staff: String,
+    val hint: String,
+    /** 大字上方的说明：这句是给谁看的 */
+    val forStaff: String,
+    val forVisitor: String,
+    val playAgain: String,
+    val pause: String,
+    /** (语种名) → 「这句暂无英文语音，请看屏幕」 */
+    val noAudio: (String) -> String,
+    val close: String,
 )
