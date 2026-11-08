@@ -208,6 +208,7 @@ function Records({ search }: { search: Search }) {
           columns={columns(now)}
           getRowId={(r) => r.id}
           onRowOpen={(r) => set({ request: r.id })}
+          viewportClassName="max-h-(--zj-layout-dialog)"
           empty={
             <EmptyState
               icon={<LifeBuoy {...icon} aria-hidden />}

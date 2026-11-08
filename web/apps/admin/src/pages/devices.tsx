@@ -140,14 +140,14 @@ function makeColumns(
     {
       key: 'status',
       header: '状态',
-      grow: 1.6,
+      grow: 2,
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
     {
       key: 'health',
       header: '健康',
-      grow: 1.8,
+      grow: 1.4,
       cell: (r) =>
         !r.device ? (
           <span className="text-text-muted">
