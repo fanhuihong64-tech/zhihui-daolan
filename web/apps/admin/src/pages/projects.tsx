@@ -1,96 +1,96 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import type { Project } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
-  Badge,
   Button,
   Checkbox,
-  type Column,
-  DataTable,
   EmptyState,
   Field,
+  IconButton,
   Input,
   icon,
   Sheet,
-  textLink,
   useToast,
 } from '@zhijing/ui'
-import { FolderKanban } from 'lucide-react'
+import { LayoutGrid, Settings2 } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { api } from '../api/client.ts'
-import { useDeviceTypes } from '../api/queries.ts'
+import { useDeviceTypes, useProjectSummaries } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
-import { orderProjects, useCurrentProject, useRecentProjects } from '../shell/project.ts'
+import { useCurrentProject, useRecentProjects } from '../shell/project.ts'
+import {
+  ProjectCard,
+  ProjectGrid,
+  ProjectGridSkeleton,
+  SummaryStrip,
+} from './overview/project-card.tsx'
 import { Page, RequirePermission } from './page.tsx'
-import { LoadError, RowsSkeleton } from './states.tsx'
-
-const STATUS: Record<string, string> = { active: '进行中', archived: '已归档', draft: '筹备中' }
+import { LoadError } from './states.tsx'
 
 function ProjectList() {
   const session = useSession()
   const scope = `${session.user.id}.${session.tenant.id}`
   const current = useCurrentProject(scope)
   const recent = useRecentProjects(scope)
-  const rows = orderProjects(current.projects, recent)
+  const summaries = useProjectSummaries()
   const [editing, setEditing] = useState<Project | null>(null)
+  const canEdit = can(session, 'project.project.update')
+  const now = new Date()
 
-  const columns: Column<Project>[] = [
-    {
-      key: 'name',
-      header: '项目',
-      grow: 2,
-      mobile: 'title',
-      cell: (p) => (
-        <Link
-          to="/"
-          search={{ p: p.id } as never}
-          className={textLink}
-          aria-current={p.id === current.project?.id ? 'true' : undefined}
-        >
-          {p.name}
-        </Link>
-      ),
-    },
-    { key: 'code', header: '代码', mono: true, mobile: 'meta', cell: (p) => p.code },
-    {
-      key: 'short',
-      header: '简称',
-      mobile: 'meta',
-      cell: (p) => p.shortName ?? <span className="text-text-muted">未设置</span>,
-    },
-    {
-      key: 'status',
-      header: '状态',
-      mobile: 'trailing',
-      cell: (p) => <Badge>{STATUS[p.status] ?? p.status}</Badge>,
-    },
-  ]
-
-  if (current.isPending) return <RowsSkeleton rows={2} />
-  if (current.error) return <LoadError error={current.error} onRetry={current.refetch} />
-  if (rows.length === 0)
+  if (summaries.error)
+    return <LoadError error={summaries.error} onRetry={() => void summaries.refetch()} />
+  if (!summaries.data) return <ProjectGridSkeleton count={2} />
+  // 最近用过的在前，其余按名称
+  const rank = (id: string) => {
+    const i = recent.indexOf(id)
+    return i === -1 ? Number.POSITIVE_INFINITY : i
+  }
+  const items = [...summaries.data.items].sort(
+    (a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name, 'zh-CN'),
+  )
+  if (items.length === 0)
     return (
       <EmptyState
-        icon={<FolderKanban {...icon} aria-hidden />}
+        icon={<LayoutGrid {...icon} aria-hidden />}
         title="这个单位还没有项目"
-        description="项目由平台开通客户时一起建，或用数据集导入工具导入"
+        description="项目由平台开通客户时一起建；建好后会以卡片出现在这里，点卡片进入项目"
       />
     )
   return (
     <>
-      <DataTable
-        aria-label="项目"
-        rows={rows}
-        columns={columns}
-        getRowId={(p) => p.id}
-        {...(can(session, 'project.project.update') ? { onRowOpen: setEditing } : {})}
-      />
+      <SummaryStrip items={items} />
+      <ProjectGrid label="本单位的项目">
+        {items.map((p) => {
+          const full = current.projects.find((x) => x.id === p.id)
+          return (
+            <ProjectCard
+              key={p.id}
+              project={p}
+              now={now}
+              action={
+                canEdit && full ? (
+                  <IconButton
+                    label={`项目设置：${p.name}`}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditing(full)}
+                  >
+                    <Settings2 {...icon} aria-hidden />
+                  </IconButton>
+                ) : undefined
+              }
+            />
+          )
+        })}
+      </ProjectGrid>
       {editing && (
         <ProjectSheet
           project={editing}
           onClose={() => setEditing(null)}
-          onSaved={() => current.refetch()}
+          onSaved={() => {
+            current.refetch()
+            void summaries.refetch()
+          }}
         />
       )}
     </>
@@ -202,8 +202,8 @@ export function ProjectsPage() {
   const session = useSession()
   return (
     <Page
-      title="项目"
-      description={`${session.tenant.name} · 点名称进入工作台，点行修改简称与设备类型`}
+      title="项目一览"
+      description={`${session.tenant.name} · 点卡片进入项目，右下角齿轮改名称、简称与设备类型`}
     >
       <RequirePermission permission="project.project.read">
         <ProjectList />

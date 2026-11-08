@@ -55,7 +55,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** 测试用内容包：拿夹具包的真实文件，改点位名、换版本号，用测试密钥（JDK Ed25519）重新签名 */
-private object TestPackages {
+internal object TestPackages {
     private val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
     val publicKey: ByteArray = pair.public.encoded.takeLast(32).toByteArray()
     val trust = PackageTrust(listOf(publicKey))
@@ -90,10 +90,11 @@ private object TestPackages {
     private fun sign(message: ByteArray): String =
         Base64.getEncoder().encodeToString(Signature.getInstance("Ed25519").run { initSign(pair.private); update(message); sign() })
 
-    /** 版本 [seq]：pois.json 里的 GATE A 改名为 GATE A<seq>（seq = 1 时内容同夹具） */
-    fun version(seq: Int): Built {
+    /** 版本 [seq]：pois.json 里的 GATE A 改名为 GATE A<seq>（seq = 1 时内容同夹具）；[edit] 在签名前再改包内文件 */
+    fun version(seq: Int, edit: (MutableMap<String, ByteArray>) -> Unit = {}): Built {
         val entries = unzip(fixture)
         if (seq > 1) entries["pois.json"] = entries["pois.json"]!!.toString(Charsets.UTF_8).replace("GATE A", "GATE A$seq").toByteArray()
+        edit(entries)
         val manifest = Json.parseToJsonElement(entries["manifest.json"]!!.toString(Charsets.UTF_8)).jsonObject
         val files = manifest["files"]!!.jsonArray.map { f ->
             val path = f.jsonObject["path"]!!.jsonPrimitive.content
@@ -132,18 +133,25 @@ private object TestPackages {
     }
 }
 
-/** 按路径给字节的下载服务：认单段 Range（回 206 + Content-Range）；[cap] 限制每次最多回多少字节（模拟断线） */
-private class FileServer : Dispatcher() {
+/** 按路径给字节的下载服务：认单段 Range（回 206 + Content-Range）；[cap] 限制每次最多回多少字节（模拟断线）；[failNext] 次请求回 503 */
+internal class FileServer : Dispatcher() {
     val files = mutableMapOf<String, ByteArray>()
     val requests: MutableList<Pair<String, String?>> = Collections.synchronizedList(mutableListOf())
 
     @Volatile
     var cap = Int.MAX_VALUE
 
+    @Volatile
+    var failNext = 0
+
     override fun dispatch(request: RecordedRequest): MockResponse {
         val path = request.url.encodedPath
         val range = request.headers["Range"]
         requests += path to range
+        if (failNext > 0) {
+            failNext--
+            return MockResponse.Builder().code(503).build()
+        }
         val data = files[path] ?: return MockResponse.Builder().code(404).build()
         val start = range?.let { Regex("""bytes=(\d+)-""").find(it)?.groupValues?.get(1)?.toInt() } ?: 0
         if (start >= data.size) return MockResponse.Builder().code(416).build()

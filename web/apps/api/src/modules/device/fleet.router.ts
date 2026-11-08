@@ -193,6 +193,9 @@ export function createDeviceFleetRouters(
     heartbeats: guarded.device.heartbeats.handler(async ({ input, context }) => ({
       items: await need(fleet).heartbeats(actorOf(context), input.id, input.since, input.limit),
     })),
+    hardware: guarded.device.hardware.handler(({ input, context }) =>
+      need(fleet).hardware(actorOf(context), input.id),
+    ),
     session: guarded.device.session.handler(({ input, context }) =>
       need(fleet).session(actorOf(context), input.id),
     ),

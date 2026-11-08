@@ -27,6 +27,8 @@ import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.NarrationSelect
+import com.zhijing.core.content.PhraseBoard
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import kotlinx.coroutines.delay
@@ -85,21 +87,25 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
     LaunchedEffect(atRest) { GuideIdle.set(atRest) }
     DisposableEffect(Unit) { onDispose { GuideIdle.set(true) } }
     LaunchedEffect(session.selectedId, session.mode) {
-        if (session.mode != GuideMode.DETAIL || session.selectedId == null) {
-            narration.stop()
-            return@LaunchedEffect
-        }
+        // 讲解只在这个点位的详情页放，常用语只在常用语页放；离开、换点位、回首页（含闲置清理）、进屏保都停（规则在 :core NarrationSelect）
+        val detailId = if (session.mode == GuideMode.DETAIL) session.selectedId else null
+        if (NarrationSelect.shouldStop(narration.state.value.key, detailId, session.mode == GuideMode.PHRASES)) narration.stop()
         // 语音播报（无障碍默认或游客打开）：打开详情就自动放讲解
-        val poi = session.selected ?: return@LaunchedEffect
-        if (session.voice) content.audio(poi, session.lang)?.let { narration.play(it.file, "${poi.id}|${it.lang}", it.durationMs) }
+        val poi = (if (detailId != null) session.selected else null) ?: return@LaunchedEffect
+        if (session.voice) content.audio(poi, session.lang)?.let { narration.play(it.file, NarrationSelect.key(poi.id, it.lang), it.durationMs) }
+    }
+    // 常用语页换了语言或方向：刚点的那条已不对应列表，在放的常用语停掉
+    LaunchedEffect(session.lang, session.phraseDirection) {
+        if (PhraseBoard.isPhraseKey(narration.state.value.key)) narration.stop()
+        session.phraseSpokenId = null
     }
     LaunchedEffect(session.lang) {
         val poi = session.selected ?: return@LaunchedEffect
         val audio = content.audio(poi, session.lang)
-        val next = NarrationPlayback.switchedKey(narration.state.value, poi.id, audio?.let { "${poi.id}|${it.lang}" })
+        val next = NarrationPlayback.switchedKey(narration.state.value, poi.id, audio?.let { NarrationSelect.key(poi.id, it.lang) })
         when {
             next != null && audio != null -> narration.play(audio.file, next, audio.durationMs)
-            audio == null && narration.state.value.key?.startsWith("${poi.id}|") == true -> narration.stop()
+            audio == null && NarrationSelect.isFor(narration.state.value.key, poi.id) -> narration.stop()
         }
     }
     LaunchedEffect(idle) {
