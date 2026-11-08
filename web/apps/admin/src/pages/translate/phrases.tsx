@@ -124,7 +124,14 @@ function PhrasebookView({ projectId }: { projectId: string }) {
   const b = book.data
   const defaultLang = b.languages[0] ?? 'zh-Hans'
   const todo = audioTodo(b)
-  const visible = b.phrases.filter((p) => category === ALL || p.categoryId === category)
+  // 按分类顺序、再按短语顺序排（与终端上的显示顺序一致）
+  const catOrder = new Map(b.categories.map((c, i) => [c.id, i]))
+  const visible = b.phrases
+    .filter((p) => category === ALL || p.categoryId === category)
+    .toSorted(
+      (x, y) =>
+        (catOrder.get(x.categoryId) ?? 0) - (catOrder.get(y.categoryId) ?? 0) || x.sort - y.sort,
+    )
   const selectedCategory = category === ALL ? undefined : category
 
   const actions = canEdit && (
@@ -152,11 +159,15 @@ function PhrasebookView({ projectId }: { projectId: string }) {
         <Button
           variant="primary"
           leading={<AudioLines className="size-4" aria-hidden />}
-          disabled={!b.provider || todo === 0}
-          loading={generate.isPending}
+          disabled={!b.provider || todo === 0 || b.audio.pending > 0}
+          loading={generate.isPending || b.audio.pending > 0}
           onClick={() => generate.mutate()}
         >
-          {todo ? `生成音频（${todo} 段）` : '音频已是最新'}
+          {b.audio.pending
+            ? `生成中，还剩 ${b.audio.pending} 段`
+            : todo
+              ? `生成音频（${todo} 段）`
+              : '音频已是最新'}
         </Button>
       )}
     </div>
@@ -383,6 +394,7 @@ function PhraseRow({
 }) {
   const cat = book.categories.find((c) => c.id === phrase.categoryId)
   const title = phraseTitle(phrase, defaultLang)
+  const defaultText = phrase.texts.find((t) => t.lang === defaultLang)
   return (
     <li
       className="flex flex-col gap-3 border-b border-line-hairline px-4 py-4 last:border-b-0 tablet:px-6"
@@ -402,6 +414,10 @@ function PhraseRow({
             {!phrase.enabled && <Badge>已停用</Badge>}
           </span>
         </div>
+        <span className="flex shrink-0 items-center gap-1">
+          {defaultText?.text && <AudioState state={defaultText.audio.state} compact />}
+          <PreviewButton preview={preview} phrase={phrase} lang={defaultLang} />
+        </span>
         <IconButton
           size="sm"
           label={canEdit ? `编辑「${title}」` : `查看「${title}」`}
@@ -411,7 +427,7 @@ function PhraseRow({
         </IconButton>
       </div>
       <dl className="flex flex-col gap-1">
-        {book.languages.map((lang) => {
+        {book.languages.slice(1).map((lang) => {
           const t = phrase.texts.find((x) => x.lang === lang)
           return (
             <div
@@ -433,6 +449,8 @@ function PhraseRow({
               <dd className="flex shrink-0 items-center gap-1">
                 {t?.text && <AudioState state={t.audio.state} compact />}
                 <PreviewButton preview={preview} phrase={phrase} lang={lang} />
+                {/* 与标题行的编辑按钮同宽，让试听按钮上下对齐 */}
+                <span aria-hidden className="ml-2 size-(--zj-control-sm)" />
               </dd>
             </div>
           )

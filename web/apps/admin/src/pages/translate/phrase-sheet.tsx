@@ -142,7 +142,7 @@ export function PhraseSheet({
         phrase ? <span className="font-mono">{phrase.intent}</span> : '游客与工作人员常说的一句话'
       }
       footer={
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex w-full items-center gap-2">
           {phrase && canEdit ? (
             <Button
               variant="ghost"
