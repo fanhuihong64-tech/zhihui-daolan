@@ -5,6 +5,23 @@
 
 ## [未发布]
 
+**安卓终端「内容到听」阶段 B、C：讲解离线播放、常用语对话**（`feat/terminal-content`：安卓 core、安卓 app、打包工具夹具；无迁移）
+
+### 新增
+- 安卓 `:core` `NarrationSelect`：讲解音频沿回退链（所选 → 逐语种回退 → 清单回退链 → 默认语种）逐语种、逐格式（opus → mp3）只取本地在的文件，回退时标注；讲解 / 常用语共用播放器的 key、换轨与停止规则。
+- 安卓 `:core` `PhraseBoard`：`phrases.json` 按分类分组；「游客说」列表用游客语种、朗读默认语种，「工作人员说」反过来；音频跟大字实际显示的语种走、不跨语种，只放本地文件。`GuideContent` 新增 `phraseSections`、`phraseSpeak`、`isLocal`。
+- 安卓 `:app` 常用语页（「对话」最小版，多语言与语音 §6.4）：顶栏「常用语」入口（内容包带短语库才出现）、方向切换（非默认语种时加一行默认语种）、分类标签、短语列表、大字 + 原文小字 + 播放 / 暂停；没有该语种本地音频时写明「请看屏幕」。四语界面文字。
+- 打包工具夹具 `fixture-v11.ts --phrases` → `fixture-v13.zip`（v1.3，带平台预置问答与测试音调）；`:core` `PhraseFixtureTest`（真实导入后的常用语与讲解回落）、`NarrationSelectTest`、`PhraseBoardTest`，`:core` 共 140 例；`:app` `GuidePhrasesScreenshotTest`（产物 `android-m3-phrases-*`）。
+
+### 变更
+- 讲解音频首选格式的本地文件不在时，不再整条不出播放条：改放同语种另一种格式，再不行按回退链落到下一个语种直到默认语种。
+- 播放器停止规则统一：讲解只在该点位详情页放（换点位也停），常用语只在常用语页放；回首页（含闲置清理）、进屏保都停。闲置清理一并清掉常用语页状态。
+
+### 已知问题
+- `GuidePhrasesScreenshotTest` 与其余 Robolectric 截图在 aarch64 沙箱跑不了，交 CI；APK 与真机未验证。
+- `fixture-v13.zip` 用测试密钥签名（开发密钥种子不在生成它的沙箱），测试里信任该测试公钥；用开发密钥重生成后需把测试里的公钥换回 `DEV_KEY`。
+- 没有音频时的本地 TTS 现场合成（§4.8）、按住说话与双语字幕（§6.1–6.2）未做。
+
 **安卓终端「内容到听」阶段 A：下载 / 刷新内容**（`feat/terminal-content`：安卓 core、安卓 app、device-sim；无迁移）
 
 ### 新增
@@ -18,7 +35,7 @@
 
 ### 已知问题
 - 进度页 Robolectric 截图（`ContentProgressScreenshotTest`）在 aarch64 沙箱跑不了（Robolectric 原生图形不支持 Linux aarch64），交给 CI；APK 与真机未验证。
-- 讲解离线播放、实时翻译终端常用短语对话是本分支阶段 B / C，尚未开始。
+- 讲解离线播放、实时翻译终端常用短语对话见上方阶段 B、C。
 
 **实时语音翻译第一期**（`feat/voice-translate`：后台、api、内容包、安卓 core）
 
