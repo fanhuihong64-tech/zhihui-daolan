@@ -17,6 +17,7 @@ import type { VoiceService } from './modules/content/voice.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
 import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
+import { registerScreenshotUploads, type UploadSigner } from './modules/device/uploads.js'
 import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
 import {
@@ -75,6 +76,8 @@ export interface BuildAppOptions {
   releases?: ReleaseService
   /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
   artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
+  /** 截屏原图上传与查看（签名链接，不经 oRPC）；与 deviceFleet 的 uploads 用同一个签名器 */
+  screenshotUploads?: { storage: ObjectStorage; signer: UploadSigner }
   /** 扫码带走（M3 I4）：短链生成与公开读取，以及带走文件路由 */
   takeaways?: TakeawayService
   /** 资源元数据仓储：生产为 PgAssetRepository；不传时为空（仅单测） */
@@ -214,6 +217,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   // 终端下载内容包：签名链接 + Range 续传，流式输出（不经 oRPC、不要会话）
   if (options.artifactDownloads) registerArtifactDownloads(app, options.artifactDownloads)
+  // 终端截屏原图：签名 PUT 上传、后台签名 GET 查看
+  if (options.screenshotUploads) registerScreenshotUploads(app, options.screenshotUploads)
   // 扫码带走的文件（mp3、封面、底图 PMTiles）：按短链放行、Range、流式（不经 oRPC、不要会话）
   if (options.takeaways)
     registerTakeawayFiles(app, {

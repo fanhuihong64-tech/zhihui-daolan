@@ -1,0 +1,13 @@
+{
+  "$id": "https://zhijing.dev/schema/device.ContentState.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceContentState",
+  "$defs": {
+    "DeviceContentState": {
+      "type": "string",
+      "enum": ["none", "current", "update", "waiting"],
+      "title": "内容是否最新",
+      "description": "none：没有面向本机的下发；current：已是期望版本；update：应更新，commandId 是为本机（重新）下发的 updateContent 指令、params 是它的参数；waiting：有面向本机的下发但还没轮到本机（排队批次、下发已暂停，或上次失败需后台重试）"
+    }
+  }
+}

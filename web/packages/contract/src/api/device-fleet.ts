@@ -565,10 +565,9 @@ export const deviceOps = {
     .output(
       z
         .object({
-          current: z
-            .string()
-            .nullable()
-            .meta({ description: '终端心跳报的内容版本（v<序号> <哈希前 12 位>）；没有内容为 null' }),
+          current: z.string().nullable().meta({
+            description: '终端心跳报的内容版本（v<序号> <哈希前 12 位>）；没有内容为 null',
+          }),
           currentSeq: z.int().positive().nullable(),
           desired: z
             .object({

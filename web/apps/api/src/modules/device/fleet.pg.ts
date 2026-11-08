@@ -1357,11 +1357,18 @@ export class DeviceFleetService {
         .orderBy(desc(deviceHeartbeats.receivedAt))
         .limit(limit)
     })
-    return rows.map((r) => ({
-      deviceId: r.deviceId,
-      receivedAt: r.receivedAt.toISOString(),
-      payload: r.payload as DeviceHeartbeatPayload,
-    }))
+    return rows.map((r) => {
+      // 补报的样本在 payload 里带 backfilled 标记（不另开列），读出时拆出来
+      const { backfilled, ...payload } = r.payload as DeviceHeartbeatPayload & {
+        backfilled?: boolean
+      }
+      return {
+        deviceId: r.deviceId,
+        receivedAt: r.receivedAt.toISOString(),
+        payload,
+        backfilled: backfilled === true,
+      }
+    })
   }
 
   async session(actor: Actor, id: string) {
@@ -1393,7 +1400,11 @@ export class DeviceFleetService {
       now.getTime() + (input.ttlSeconds ?? COMMAND_DEFAULT_TTL_SECONDS[input.kind]) * 1000,
     )
     // 截屏：签名上传地址（绑定这条指令，与指令同时过期）；终端 PUT 原图，回执带对象 key
-    if (input.kind === 'screenshot' && this.#uploads && !(parsed.data as { uploadUrl?: unknown }).uploadUrl)
+    if (
+      input.kind === 'screenshot' &&
+      this.#uploads &&
+      !(parsed.data as { uploadUrl?: unknown }).uploadUrl
+    )
       (parsed.data as { uploadUrl: string | null }).uploadUrl = this.#uploads.url(
         'put',
         actor.tenantId,
@@ -1494,8 +1505,14 @@ export class DeviceFleetService {
   }
 
   /** 截屏原图的查看地址（10 分钟）；没有上传过原图为 null */
-  async screenshot(actor: Actor, commandId: string, storage: { head(key: string): Promise<{ byteSize: number } | null> }) {
-    const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#commandRow(tx, actor, commandId))
+  async screenshot(
+    actor: Actor,
+    commandId: string,
+    storage: { head(key: string): Promise<{ byteSize: number } | null> },
+  ) {
+    const row = await withTenant(this.#db, actor.tenantId, (tx) =>
+      this.#commandRow(tx, actor, commandId),
+    )
     const none = { url: null, expiresAt: null, objectKey: null, bytes: null }
     if (row.kind !== 'screenshot' || !this.#uploads) return none
     const key = screenshotKey(actor.tenantId, row.deviceId, row.id)

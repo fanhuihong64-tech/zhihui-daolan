@@ -238,6 +238,7 @@ export const COMMAND_LABEL: Record<DeviceCommandKind, string> = {
   updateContent: '更新内容',
   screenOff: '关屏',
   screenOn: '开屏',
+  rotateCredentials: '轮换凭据',
 }
 
 export const COMMAND_STATUS_LABEL: Record<DeviceCommandStatus, string> = {

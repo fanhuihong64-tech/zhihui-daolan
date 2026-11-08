@@ -30,10 +30,18 @@ export class UploadSigner {
   }
 
   #mac(method: UploadMethod, t: string, d: string, c: string, exp: number) {
-    return createHmac('sha256', this.#key).update(`${method}.${t}.${d}.${c}.${exp}`).digest('base64url')
+    return createHmac('sha256', this.#key)
+      .update(`${method}.${t}.${d}.${c}.${exp}`)
+      .digest('base64url')
   }
 
-  url(method: UploadMethod, tenantId: string, deviceId: string, commandId: string, expiresAt: Date) {
+  url(
+    method: UploadMethod,
+    tenantId: string,
+    deviceId: string,
+    commandId: string,
+    expiresAt: Date,
+  ) {
     const exp = Math.floor(expiresAt.getTime() / 1000)
     const q = new URLSearchParams({
       m: method,
@@ -83,8 +91,7 @@ export function registerScreenshotUploads(
         const who = deps.signer.verify('put', request.params.commandId, request.query)
         if (!who) return reply.code(403).send({ code: 'UPLOAD_LINK_INVALID' })
         const body = request.body as Buffer | undefined
-        if (!body?.length || !isJpeg(body))
-          return reply.code(400).send({ code: 'UPLOAD_NOT_JPEG' })
+        if (!body?.length || !isJpeg(body)) return reply.code(400).send({ code: 'UPLOAD_NOT_JPEG' })
         const key = screenshotKey(who.tenantId, who.deviceId, request.params.commandId)
         const info = await deps.storage.put(key, new Uint8Array(body), {
           contentType: 'image/jpeg',

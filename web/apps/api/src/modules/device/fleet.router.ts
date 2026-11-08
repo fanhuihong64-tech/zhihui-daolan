@@ -1,6 +1,7 @@
 import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
+import type { ReleaseService } from '../release/service.pg.js'
 import type { Actor, DeviceFleetService } from './fleet.pg.js'
 import { DEVICE_LIMITS, type DeviceGuards } from './limits.js'
 
@@ -41,9 +42,19 @@ const KIND_PERMISSION = {
   updateContent: 'release.rollout.manage',
 } as const
 
+function permitKind(context: RequestContext, kind: string) {
+  const extra = KIND_PERMISSION[kind as keyof typeof KIND_PERMISSION]
+  if (extra && !context.principal?.permissions.has(extra))
+    throw contractError('PERMISSION_DENIED', { permission: extra })
+}
+
 export function createDeviceFleetRouters(
   fleet: DeviceFleetService | undefined,
   guards: DeviceGuards,
+  deps: {
+    releases?: ReleaseService | undefined
+    storage?: { head(key: string): Promise<{ byteSize: number } | null> } | undefined
+  } = {},
 ) {
   const deviceSlot = {
     list: guarded.deviceSlot.list.handler(({ input, context }) =>
@@ -86,10 +97,16 @@ export function createDeviceFleetRouters(
 
   const deviceCommand = {
     create: guarded.deviceCommand.create.handler(({ input, context }) => {
-      const extra = KIND_PERMISSION[input.kind as keyof typeof KIND_PERMISSION]
-      if (extra && !context.principal?.permissions.has(extra))
-        throw contractError('PERMISSION_DENIED', { permission: extra })
+      permitKind(context, input.kind)
       return need(fleet).createCommand(actorOf(context), input)
+    }),
+    createBatch: guarded.deviceCommand.createBatch.handler(({ input, context }) => {
+      permitKind(context, input.kind)
+      return need(fleet).createCommands(actorOf(context), input)
+    }),
+    screenshot: guarded.deviceCommand.screenshot.handler(({ input, context }) => {
+      if (!deps.storage) throw contractError('SERVICE_UNAVAILABLE')
+      return need(fleet).screenshot(actorOf(context), input.id, deps.storage)
     }),
     list: guarded.deviceCommand.list.handler(({ input, context }) =>
       need(fleet).listCommands(actorOf(context), input),
@@ -134,6 +151,33 @@ export function createDeviceFleetRouters(
         throw contractError('DEVICE_AUTH_FAILED')
       return need(fleet).issueToken(input)
     }),
+    rotate: guarded.deviceAuth.rotate.handler(async ({ input, context }) => {
+      await limit(guards, `rot:ip:${context.ip}`, DEVICE_LIMITS.tokenPerIp)
+      await limit(guards, `rot:cred:${input.credentialId}`, DEVICE_LIMITS.rotatePerCredential)
+      if (
+        !(await guards.claimNonce(
+          `rot:${input.credentialId}:${input.nonce}`,
+          DEVICE_LIMITS.nonceTtlSeconds,
+        ))
+      )
+        throw contractError('DEVICE_AUTH_FAILED')
+      return need(fleet).rotateCredential(input)
+    }),
+    content: guarded.deviceAuth.content.handler(async ({ input }) => {
+      const claims = need(fleet).verifyAccessToken(input.accessToken)
+      await limit(guards, `content:${claims.sub}`, DEVICE_LIMITS.contentPerDevice)
+      if (!deps.releases)
+        return {
+          state: 'none' as const,
+          releaseId: null,
+          releaseSeq: null,
+          contentHash: null,
+          rolloutId: null,
+          commandId: null,
+          params: null,
+        }
+      return deps.releases.desiredFor(claims.tid, claims.sub, input.contentHash, input.trigger)
+    }),
   }
 
   const deviceOps = {
@@ -149,6 +193,12 @@ export function createDeviceFleetRouters(
     session: guarded.device.session.handler(({ input, context }) =>
       need(fleet).session(actorOf(context), input.id),
     ),
+    content: guarded.device.content.handler(async ({ input, context }) => {
+      const device = await need(fleet).getDevice(actorOf(context), input.id)
+      if (!deps.releases)
+        return { current: device.contentVersion, currentSeq: null, desired: null, upToDate: null }
+      return deps.releases.contentStatus(actorOf(context).tenantId, input.id, device.contentVersion)
+    }),
   }
 
   return { deviceSlot, deviceCommand, deviceAuth, deviceOps }

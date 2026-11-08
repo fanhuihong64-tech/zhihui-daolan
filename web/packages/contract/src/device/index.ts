@@ -275,13 +275,19 @@ export const deviceRotateResponseSchema = z
   })
   .meta({ id: 'DeviceRotateResponse', title: '新凭据' })
 
-export const deviceContentStateSchema = z
-  .enum(['none', 'current', 'update'])
-  .meta({
-    id: 'DeviceContentState',
-    title: '内容是否最新',
-    description: 'none：没有面向本机的下发；current：已是期望版本；update：应更新，params 为更新参数',
-  })
+export const deviceContentStateSchema = z.enum(['none', 'current', 'update', 'waiting']).meta({
+  id: 'DeviceContentState',
+  title: '内容是否最新',
+  description:
+    'none：没有面向本机的下发；current：已是期望版本；update：应更新，commandId 是为本机（重新）下发的 updateContent 指令、params 是它的参数；waiting：有面向本机的下发但还没轮到本机（排队批次、下发已暂停，或上次失败需后台重试）',
+})
+
+export const deviceContentTriggerSchema = z.enum(['command', 'boot', 'reconnect']).meta({
+  id: 'DeviceContentTrigger',
+  title: '查询期望版本的起因',
+  description:
+    'command：收到「刷新内容」指令（会把上次失败的本机目标重新下发）；boot / reconnect：开机、重连后的例行对账（只补发进行中且指令已失效的、或本机内容与已完成版本不一致的）',
+})
 
 export const deviceContentDesiredRequestSchema = z
   .object({
@@ -289,6 +295,7 @@ export const deviceContentDesiredRequestSchema = z
     accessToken: z.string().min(16).max(4096),
     /** 终端当前内容哈希；还没有内容为 null */
     contentHash: z.string().max(128).nullable(),
+    trigger: deviceContentTriggerSchema.default('reconnect'),
   })
   .meta({ id: 'DeviceContentDesiredRequest', title: '查询本机应有的内容版本' })
 
@@ -299,6 +306,10 @@ export const deviceContentDesiredResponseSchema = z
     releaseSeq: z.int().positive().nullable(),
     contentHash: z.string().nullable(),
     rolloutId: idSchema.nullable(),
+    commandId: idSchema.nullable().meta({
+      description:
+        'state = update 时为承载这次更新的 updateContent 指令 ID：网关也会推同一条指令，终端按指令 ID 去重，回执都记在这条指令上',
+    }),
     params: z
       .record(z.string(), z.unknown())
       .nullable()
@@ -508,6 +519,40 @@ export const deviceEventPayloadSchema = z
   })
   .meta({ id: 'DeviceEventPayload', title: '终端事件' })
 
+/** 离线心跳补报单次最多带的样本数（按 5 分钟一条约 24 小时；更早的终端自行丢弃并计入 dropped）。 */
+export const DEVICE_OFFLINE_SAMPLES_MAX = 288
+
+export const deviceOfflineSampleSchema = z
+  .object({
+    at: timestampSchema.meta({ description: '终端记录这条样本的时间（终端时钟）' }),
+    heartbeat: deviceHeartbeatPayloadSchema,
+  })
+  .meta({ id: 'DeviceOfflineSample', title: '离线期心跳样本' })
+
+export const deviceOfflineSummarySchema = z
+  .object({
+    offlineFrom: timestampSchema.meta({ description: '与服务器失联的开始时间（终端时钟）' }),
+    offlineTo: timestampSchema.meta({ description: '重连成功的时间（终端时钟）' }),
+    samples: z.array(deviceOfflineSampleSchema).max(DEVICE_OFFLINE_SAMPLES_MAX),
+    dropped: z
+      .int()
+      .nonnegative()
+      .meta({ description: '超出上限被终端丢弃的样本数（从最旧的丢）' }),
+    reboots: z
+      .int()
+      .nonnegative()
+      .nullable()
+      .meta({ description: '离线期间重启次数；不知道为 null' }),
+  })
+  .meta({
+    id: 'DeviceOfflineSummary',
+    title: '离线心跳补报',
+    description:
+      '终端重连后以事件（kind = offlineSummary，data 为本结构）补交离线期的心跳摘要；只入历史，不触发健康规则、不改在线状态',
+  })
+
+export type DeviceOfflineSummary = z.infer<typeof deviceOfflineSummarySchema>
+
 export const deviceErrorPayloadSchema = deviceErrorInfoSchema
   .extend({ closeCode: z.int().nullable() })
   .meta({ id: 'DeviceErrorPayload', title: '网关错误' })
@@ -553,6 +598,9 @@ export const deviceSchemas = {
   ContentState: deviceContentStateSchema,
   ContentDesiredRequest: deviceContentDesiredRequestSchema,
   ContentDesiredResponse: deviceContentDesiredResponseSchema,
+  ContentTrigger: deviceContentTriggerSchema,
+  OfflineSample: deviceOfflineSampleSchema,
+  OfflineSummary: deviceOfflineSummarySchema,
 } as const
 
 // ── 网关 ⇄ api 内部消息（Redis），不进生成物，但两端按同一结构读写 ──

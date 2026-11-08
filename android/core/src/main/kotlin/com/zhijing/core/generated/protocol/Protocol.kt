@@ -73,6 +73,8 @@ enum class DeviceCommandKind {
     SCREEN_OFF,
     @SerialName("screenOn")
     SCREEN_ON,
+    @SerialName("rotateCredentials")
+    ROTATE_CREDENTIALS,
 }
 
 /** 指令 */
@@ -101,6 +103,52 @@ enum class DeviceCommandPhase {
     FAILED,
     @SerialName("rejected")
     REJECTED,
+}
+
+/** 查询本机应有的内容版本 */
+@Serializable
+data class DeviceContentDesiredRequest(
+    val accessToken: String,
+    val contentHash: String? = null,
+    val trigger: DeviceContentTrigger,
+)
+
+/** 本机应有的内容版本 */
+@Serializable
+data class DeviceContentDesiredResponse(
+    val state: DeviceContentState,
+    val releaseId: String? = null,
+    val releaseSeq: Long? = null,
+    val contentHash: String? = null,
+    val rolloutId: String? = null,
+    /** state = update 时为承载这次更新的 updateContent 指令 ID：网关也会推同一条指令，终端按指令 ID 去重，回执都记在这条指令上 */
+    val commandId: String? = null,
+    /** state = update 时为 updateContent 参数（签名下载地址按本机生成） */
+    val params: JsonObject? = null,
+)
+
+/** 内容是否最新 */
+@Serializable
+enum class DeviceContentState {
+    @SerialName("none")
+    NONE,
+    @SerialName("current")
+    CURRENT,
+    @SerialName("update")
+    UPDATE,
+    @SerialName("waiting")
+    WAITING,
+}
+
+/** 查询期望版本的起因 */
+@Serializable
+enum class DeviceContentTrigger {
+    @SerialName("command")
+    COMMAND,
+    @SerialName("boot")
+    BOOT,
+    @SerialName("reconnect")
+    RECONNECT,
 }
 
 /** 长连接消息信封 */
@@ -140,6 +188,8 @@ enum class DeviceEventKind {
     CRASH,
     @SerialName("peripheral")
     PERIPHERAL,
+    @SerialName("offlineSummary")
+    OFFLINE_SUMMARY,
 }
 
 /** 终端事件 */
@@ -250,6 +300,28 @@ enum class DeviceNetworkType {
     UNKNOWN,
 }
 
+/** 离线期心跳样本 */
+@Serializable
+data class DeviceOfflineSample(
+    /** 终端记录这条样本的时间（终端时钟） */
+    val at: String,
+    val heartbeat: DeviceHeartbeatPayload,
+)
+
+/** 离线心跳补报 */
+@Serializable
+data class DeviceOfflineSummary(
+    /** 与服务器失联的开始时间（终端时钟） */
+    val offlineFrom: String,
+    /** 重连成功的时间（终端时钟） */
+    val offlineTo: String,
+    val samples: List<DeviceOfflineSample>,
+    /** 超出上限被终端丢弃的样本数（从最旧的丢） */
+    val dropped: Long,
+    /** 离线期间重启次数；不知道为 null */
+    val reboots: Long? = null,
+)
+
 /** 轮询激活状态 */
 @Serializable
 data class DevicePollRequest(
@@ -318,6 +390,35 @@ data class DeviceRegisterResponse(
     val claimUrl: String? = null,
     /** 建议的长轮询等待秒数 */
     val pollWaitSeconds: Long,
+)
+
+/** 轮换设备凭据 */
+@Serializable
+data class DeviceRotateRequest(
+    /** UUIDv7 标识 */
+    val deviceId: String,
+    /** 当前（旧）凭据 ID */
+    val credentialId: String,
+    /** 终端当前 UTC 时间，与服务器偏差不得超过 300 秒 */
+    val timestamp: String,
+    /** 一次性随机串，10 分钟内不得重复 */
+    val nonce: String,
+    val newPublicKey: DevicePublicKey,
+    /** 旧私钥对轮换签名原文的 ES256 签名（DER）的 base64 */
+    val signature: String,
+    /** 新私钥对同一原文的签名（证明持有新私钥） */
+    val newSignature: String,
+)
+
+/** 新凭据 */
+@Serializable
+data class DeviceRotateResponse(
+    /** 新凭据 ID；旧凭据已吊销 */
+    val credentialId: String,
+    /** UTC ISO 8601 时间 */
+    val rotatedAt: String,
+    /** UTC ISO 8601 时间 */
+    val serverTime: String,
 )
 
 /** 屏幕规格 */
