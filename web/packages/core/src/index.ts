@@ -1,5 +1,6 @@
 export * from './base64url.js'
 export * from './basemap.js'
+export * from './color.js'
 export * from './content/lang.js'
 export * from './content/text.js'
 export * from './geo.js'

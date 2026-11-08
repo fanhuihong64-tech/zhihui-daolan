@@ -78,6 +78,7 @@ export const permissionCatalog = {
   'release.rollout.read': '查看下发进度与每台设备的同步状态',
   'release.rollout.manage': '下发版本到设备、暂停 / 继续 / 重试下发、管理设备组',
   'release.rollout.rollback': '一键回滚到上一版',
+  'release.customize.edit': '编辑终端外观定制草稿（主题、布局、模块、屏保、计划）',
   // ops：运维（总纲 ⑧）
   'ops.alert.read': '查看告警',
   'ops.ticket.manage': '处理工单',

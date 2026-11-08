@@ -187,6 +187,9 @@ export const AUDIT_ACTIONS = [
   'release.rollout.resumed',
   'release.rollout.cancelled',
   'release.rollout.retried',
+  'release.customize.saved',
+  'release.customize.published',
+  'release.customize.discarded',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })
