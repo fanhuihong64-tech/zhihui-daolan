@@ -1,15 +1,8 @@
 name: android
 
+# 默认不自动运行，节省 Actions 时长；需要时在 Actions 页手动触发。
 on:
-  push:
-    branches: ['**']
-    paths:
-      - 'android/**'
-      - '.github/workflows/android.yml'
-  pull_request:
-    paths:
-      - 'android/**'
-      - '.github/workflows/android.yml'
+  workflow_dispatch:
 
 concurrency:
   group: android-${{ github.ref }}
