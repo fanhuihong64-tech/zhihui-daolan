@@ -58,6 +58,9 @@ export function createContentRouters(deps: {
       matrix: guarded.poiText.matrix.handler(({ input, context }) =>
         c().matrix(a(context), input.projectId),
       ),
+      ofPoi: guarded.poiText.ofPoi.handler(({ input, context }) =>
+        c().ofPoi(a(context), input.poiId),
+      ),
       upsert: guarded.poiText.upsert.handler(({ input, context }) =>
         c().upsertText(a(context), input),
       ),
@@ -131,6 +134,10 @@ export function createContentRouters(deps: {
       select: guarded.voice.select.handler(({ input, context }) =>
         v().select(a(context), input.kind),
       ),
+      health: guarded.voice.health.handler(({ context }) => v().health(a(context))),
+      jobs: guarded.voice.jobs.handler(async ({ input, context }) => ({
+        items: await v().jobs(a(context), input.projectId, input.poiId),
+      })),
       voices: guarded.voice.voices.handler(async ({ input, context }) => ({
         items: await v().voices(a(context), input.locale),
       })),

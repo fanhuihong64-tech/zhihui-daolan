@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ImportBatch, ImportColumn, ImportRow, ProjectLanguage } from '@zhijing/contract'
 import { languageLabel } from '@zhijing/core'
 import { Button, cx, focusRing, Notice, Select, useToast } from '@zhijing/ui'
-import { ArrowRight, Check, FileUp, Undo2 } from 'lucide-react'
+import { ArrowRight, AudioLines, Check, FileUp, Undo2 } from 'lucide-react'
 import { type DragEvent, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { toUserMessage } from '../states.tsx'
@@ -99,11 +99,14 @@ export function ImportWizard({
   languages,
   spaces,
   onDone,
+  onVoice,
 }: {
   projectId: string
   languages: readonly ProjectLanguage[]
   spaces: readonly { id: string; name: string }[]
   onDone: () => void
+  /** 导入后下一步：去讲解语音页一键生成 */
+  onVoice?: (() => void) | undefined
 }) {
   const [step, setStep] = useState<Step>('upload')
   const [batch, setBatch] = useState<ImportBatch | null>(null)
@@ -559,13 +562,23 @@ export function ImportWizard({
             已导入 {result.created + result.updated} 条
             {result.newPois ? `，新建 ${result.newPois} 个待落位点位` : ''}
           </p>
-          {result.staleAudio > 0 && (
-            <Notice tone="info">
-              其中 {result.staleAudio} 条讲解稿有变化，对应的音频已标为过期，可以去语音面板重新生成
-            </Notice>
-          )}
-          <div className="flex gap-2">
-            <Button onClick={onDone}>看内容表</Button>
+          <p className="text-small text-text-secondary">
+            介绍表是你们自己写的文字，导入即为已审，不用逐条审核。下一步：一键生成讲解音频，然后发布，终端下载到本地离线播放
+            {result.staleAudio > 0 && `。其中 ${result.staleAudio} 条讲解稿有变化，音频会一并更新`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {onVoice && (
+              <Button
+                variant="primary"
+                leading={<AudioLines className="size-4" aria-hidden />}
+                onClick={onVoice}
+              >
+                生成讲解音频
+              </Button>
+            )}
+            <Button variant={onVoice ? 'secondary' : 'primary'} onClick={onDone}>
+              看内容表
+            </Button>
             <Button
               variant="secondary"
               leading={<Undo2 className="size-4" aria-hidden />}

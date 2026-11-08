@@ -22,10 +22,12 @@ import { MapPinned, MapPinPlus, MousePointer2, Redo2, Route, Search, Undo2 } fro
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { assetUrl } from '../api/client.ts'
 import { useDeviceSlots, usePois, useSpaces } from '../api/queries.ts'
+import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
 import { formatNumber } from './format.ts'
 import { type BasemapSource, EditorMap, type Pixel } from './space-editor/editor-map.tsx'
+import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
 import { BasemapPanel, MultiPanel, PoiForm, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
 import { useEditorActions } from './space-editor/use-editor.ts'
@@ -36,7 +38,8 @@ import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
  * 空间编辑器（M2 I2）：MapLibre GL JS 读该空间生效版本的瓦片（与终端同一份 PMTiles、同一套样式规范）。
  * 1440：地图 + 右侧面板（点位 / 空间 / 底图）；820：地图在上、面板在下，属性在抽屉里；375：只读浏览 + 简化编辑。
  * 地址参数：?space= 指定空间，?poi= 选中点位，?create=1&name= 进入落点模式（⌘K「新建点位叫 X」），
- * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」）。
+ * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」），?panel=narration&lang=ja 打开点位的「介绍与讲解」并编辑该语种
+ * （内容表单元格跳过来）。
  */
 function params() {
   return new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
@@ -170,6 +173,12 @@ function SpacePage() {
   const [collision, setCollision] = useState(false)
   const [showRoutes, setShowRoutes] = useState(true)
   const [tab, setTab] = useState('pois')
+  const session = useSession()
+  const canNarration = can(session, 'content.translation.read')
+  const [poiTab, setPoiTab] = useState(() =>
+    params().get('panel') === 'narration' ? 'narration' : 'props',
+  )
+  const [focusLang] = useState(() => ({ poi: params().get('poi'), lang: params().get('lang') }))
   const [tier, setTier] = useState<'far' | 'mid' | 'near'>('far')
   const [showLabels, setShowLabels] = useState(true)
   const [edgeSel, setEdgeSel] = useState<Set<string>>(new Set())
@@ -411,7 +420,7 @@ function SpacePage() {
       />
     )
   } else if (space && one) {
-    panel = (
+    const form = (
       <PoiForm
         key={`${one.id}-${one.version}`}
         spaceId={space.id}
@@ -422,6 +431,30 @@ function SpacePage() {
         onDone={() => setSelected(new Set())}
       />
     )
+    panel =
+      canNarration && projectId ? (
+        <Tabs
+          aria-label="点位面板"
+          value={poiTab}
+          onValueChange={setPoiTab}
+          items={[
+            { value: 'props', label: '属性', content: form },
+            {
+              value: 'narration',
+              label: '介绍与讲解',
+              content: (
+                <NarrationPanel
+                  projectId={projectId}
+                  poiId={one.id}
+                  focusLang={focusLang.poi === one.id ? (focusLang.lang ?? undefined) : undefined}
+                />
+              ),
+            },
+          ]}
+        />
+      ) : (
+        form
+      )
   } else if (selected.size > 1) {
     panel = (
       <MultiPanel ids={[...selected]} actions={actions} onClear={() => setSelected(new Set())} />

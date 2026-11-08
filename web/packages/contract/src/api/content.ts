@@ -8,6 +8,7 @@ import { languageSchema } from '../entities/common.js'
 import {
   audioAssetSchema,
   contentMatrixSchema,
+  contentRowSchema,
   generateResultSchema,
   glossaryTermSchema,
   importApplyResultSchema,
@@ -25,6 +26,7 @@ import {
   qualityIssueSchema,
   ttsJobSchema,
   voiceEstimateSchema,
+  voiceHealthSchema,
   voiceOptionSchema,
   voiceScopeSchema,
   voiceStatusSchema,
@@ -100,6 +102,20 @@ export const poiText = {
     .input(projectInput)
     .output(contentMatrixSchema),
 
+  ofPoi: base
+    .meta({ permission: 'content.translation.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/pois/{poiId}/content`,
+      summary: '一个点位的各语种内容与讲解音频',
+      description:
+        '点位面板「介绍与讲解」用：与内容表同一套格子（文字状态、当前音频、过期判断、当前声音），只取这一个点位。',
+      tags: ['content'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND'))
+    .input(z.object({ poiId: idSchema }))
+    .output(z.object({ languages: z.array(projectLanguageSchema), row: contentRowSchema })),
+
   upsert: base
     .meta({ permission: 'content.translation.edit', idempotent: true })
     .route({
@@ -107,7 +123,7 @@ export const poiText = {
       path: `${API_PREFIX}/pois/{poiId}/texts/{lang}`,
       summary: '保存一个语种的内容',
       description:
-        '没有则新建，有则更新（带 expectedVersion 做乐观并发）。内容哈希没变时不增加修订号；讲解稿变了，该条音频标为过期。已锁定的内容要先解锁。',
+        '没有则新建，有则更新（带 expectedVersion 做乐观并发）。内容哈希没变时不增加修订号；讲解稿变了，该条音频标为过期。已锁定的内容要先解锁。人写的文字保存即为已审（可发布）；机器译稿改了仍是机器译稿，要点「通过」才算已审。',
       tags: ['content'],
     })
     .errors(errorsFor('POI_NOT_FOUND', 'VERSION_CONFLICT', 'LANGUAGE_INVALID'))
@@ -485,6 +501,33 @@ export const voice = {
     .input(z.object({ kind: z.enum(['azure-speech', 'edge-readaloud']) }))
     .output(voiceStatusSchema),
 
+  health: base
+    .meta({ permission: 'content.voice.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/voice/health`,
+      summary: 'Edge 朗读是否可用',
+      description:
+        '探一次朗读边车（3 秒超时）并看熔断状态：可用，或不可用的原因（部署没启用 / 连不上 / 连续失败暂停中）。',
+      tags: ['voice'],
+    })
+    .input(z.object({}))
+    .output(voiceHealthSchema),
+
+  jobs: base
+    .meta({ permission: 'content.voice.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/projects/{projectId}/voice/jobs`,
+      summary: '最近的生成批次',
+      description:
+        '新的在前，最多 10 个；给 poiId 只看包含这个点位的批次。离开页面再回来时据此接上进度。',
+      tags: ['voice'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema, poiId: idSchema.optional() }))
+    .output(z.object({ items: z.array(ttsJobSchema) })),
+
   voices: base
     .meta({ permission: 'content.voice.read' })
     .route({
@@ -518,7 +561,7 @@ export const voice = {
       path: `${API_PREFIX}/voice/generate`,
       summary: '批量生成讲解音频',
       description:
-        '按去重哈希只合成变化的；已有同样稿子与音色参数的音频直接复用。没有配置提供方时不报错，返回 outcome = unconfigured。进度经 /v1/voice/jobs/{id}/progress（SSE）推送。',
+        '按去重哈希只合成变化的；已有同样稿子与音色参数的音频直接复用（force = true 时重新合成）。给了 voice 且不是语种默认声音时，这些条目记住单独选的声音，之后批量生成沿用；给语种默认声音即恢复跟随默认。没有配置提供方时不报错，返回 outcome = unconfigured。进度经 /v1/voice/jobs/{id}/progress（SSE）推送。',
       tags: ['voice'],
     })
     .errors(errorsFor('PROJECT_NOT_FOUND'))

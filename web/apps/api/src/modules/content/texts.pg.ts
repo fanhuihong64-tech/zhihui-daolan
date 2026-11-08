@@ -39,6 +39,7 @@ import {
   projects,
   sql,
   type Transaction,
+  ttsJobs,
   withTenant,
 } from '@zhijing/db'
 import { appendAudit } from '../../auth/access.js'
@@ -55,6 +56,8 @@ export interface ContentActor {
   userAgent?: string | undefined
   traceId?: string | undefined
 }
+
+const ZERO_ID = '00000000-0000-0000-0000-000000000000'
 
 export const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 
@@ -212,6 +215,48 @@ export async function writeText(
     created: false,
     scriptChanged: existing.scriptHash !== scriptHash,
   }
+}
+
+/** 单条单独选的声音：生成它的批次给了 voice（且不是语种默认声音）时，之后批量生成与过期判断都沿用 */
+export interface VoiceOverride {
+  voice: string
+  rate: number | null
+}
+
+/** 生成批次 scope 里与声音有关的字段（scope 是 jsonb） */
+export interface JobVoiceScope {
+  voice?: string | null
+  rate?: number | null
+  voiceIsDefault?: boolean
+}
+
+export function overrideOfScope(scope: unknown): VoiceOverride | null {
+  const s = (scope ?? {}) as JobVoiceScope
+  if (!s.voice || s.voiceIsDefault) return null
+  return { voice: s.voice, rate: s.rate ?? null }
+}
+
+/** 当前音频 → 单独选的声音（按内容 ID）。音频的 job_id 指向生成它的批次 */
+export async function overridesOf(
+  tx: Transaction,
+  audio: readonly { poiTextId: string; jobId: string | null; isCurrent: boolean }[],
+): Promise<Map<string, VoiceOverride>> {
+  const jobIds = [
+    ...new Set(audio.filter((a) => a.isCurrent && a.jobId).map((a) => a.jobId as string)),
+  ]
+  const out = new Map<string, VoiceOverride>()
+  if (!jobIds.length) return out
+  const jobs = await tx
+    .select({ id: ttsJobs.id, scope: ttsJobs.scope })
+    .from(ttsJobs)
+    .where(inArray(ttsJobs.id, jobIds))
+  const byJob = new Map(jobs.map((j) => [j.id, overrideOfScope(j.scope)]))
+  for (const a of audio) {
+    if (!a.isCurrent || !a.jobId) continue
+    const o = byJob.get(a.jobId)
+    if (o) out.set(a.poiTextId, o)
+  }
+  return out
 }
 
 /** 刷新 pois.name / pois.intro 派生缓存（M0 接口继续可用）：zh 取 zh-Hans、en 取 en 的标题与简介 */
@@ -457,10 +502,16 @@ export class ContentService {
 
   // ───────────────────────── 内容表 ─────────────────────────
 
-  async matrix(actor: ContentActor, projectId: string): Promise<ContentMatrix> {
+  async matrix(
+    actor: ContentActor,
+    projectId: string,
+    only?: { poiId: string },
+  ): Promise<ContentMatrix> {
     const project = await this.project(actor, projectId)
     const langs = await this.languagesOf(actor.tenantId, projectId, project.languages)
     return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const poiFilter = only ? eq(pois.id, only.poiId) : undefined
+      const textFilter = only ? eq(poiTexts.poiId, only.poiId) : undefined
       const poiRows = await tx
         .select({
           id: pois.id,
@@ -470,12 +521,12 @@ export class ContentService {
           placed: pois.placed,
         })
         .from(pois)
-        .where(and(eq(pois.projectId, projectId), isNull(pois.deletedAt)))
+        .where(and(eq(pois.projectId, projectId), isNull(pois.deletedAt), poiFilter))
         .orderBy(asc(pois.code), asc(pois.id))
       const texts = await tx
         .select()
         .from(poiTexts)
-        .where(and(eq(poiTexts.projectId, projectId), isNull(poiTexts.deletedAt)))
+        .where(and(eq(poiTexts.projectId, projectId), isNull(poiTexts.deletedAt), textFilter))
       const audio = await tx
         .select()
         .from(audioAssets)
@@ -484,8 +535,12 @@ export class ContentService {
             eq(audioAssets.projectId, projectId),
             isNull(audioAssets.deletedAt),
             eq(audioAssets.isCurrent, true),
+            only
+              ? inArray(audioAssets.poiTextId, texts.length ? texts.map((t) => t.id) : [ZERO_ID])
+              : undefined,
           ),
         )
+      const overrides = await overridesOf(tx, audio)
       const lexicon = await tx
         .select()
         .from(lexiconEntries)
@@ -529,7 +584,14 @@ export class ContentService {
             else if (mp3.locked) status = 'locked'
             else {
               const settings = langMap.get(t.lang)
-              const voice = settings ? voiceSettingsFor(settings) : null
+              const override = overrides.get(t.id)
+              const voice = settings
+                ? voiceSettingsFor({
+                    ...settings,
+                    voice: override?.voice ?? settings.voice,
+                    rate: override?.rate ?? settings.rate,
+                  })
+                : null
               const expected = voice
                 ? synthHash(
                     mp3.provider,
@@ -561,6 +623,8 @@ export class ContentService {
               assetId: mp3?.assetId ?? null,
               durationMs: mp3?.durationMs ?? null,
               errorKey: mp3?.errorKey ?? null,
+              voice: mp3?.voice ?? null,
+              voiceOverride: t ? overrides.has(t.id) : false,
             },
           }
         }
@@ -575,6 +639,15 @@ export class ContentService {
       })
       return { languages: langs.map(toProjectLanguage), rows, coverage }
     })
+  }
+
+  /** 点位面板「介绍与讲解」：只取一个点位的那一行 */
+  async ofPoi(actor: ContentActor, poiId: string) {
+    const poi = await this.#poi(actor, poiId)
+    const m = await this.matrix(actor, poi.projectId, { poiId: poi.id })
+    const row = m.rows[0]
+    if (!row) throw contractError('POI_NOT_FOUND', { poiId })
+    return { languages: m.languages, row }
   }
 
   async #poi(actor: ContentActor, poiId: string) {
@@ -631,8 +704,8 @@ export class ContentService {
         poiId: poi.id,
         lang,
         fields,
-        // 人工改过的内容回到草稿（机器译稿 / 待审保持原状态，审核后才算已审）
-        ...(existing && existing.status === 'approved' ? { status: 'review' as const } : {}),
+        // 人写的文字保存即为已审（可发布）；机器译稿改了仍是机器译稿，点「通过」才算已审
+        ...(existing?.status === 'machine' ? {} : { status: 'approved' as const }),
         source: 'manual',
         userId: actor.userId,
         existing: existing ?? null,
