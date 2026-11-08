@@ -10,7 +10,14 @@ import { checkSource, type Violation } from './rules.ts'
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 
 /** 受检目录：组件库与所有前端应用的 src（tokens 生成物本身就是色值来源，不在此列） */
-const TARGETS = ['packages/ui/src', 'packages/icons/src', 'apps/admin/src', 'apps/admin/e2e']
+const TARGETS = [
+  'packages/ui/src',
+  'packages/icons/src',
+  'apps/admin/src',
+  'apps/admin/e2e',
+  'apps/h5/src',
+  'apps/h5/e2e',
+]
 const EXT = /\.(?:tsx?|css)$/
 
 function walk(dir: string, out: string[]): void {

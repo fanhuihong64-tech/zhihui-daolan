@@ -8,6 +8,7 @@ import { addProtocol, Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl'
 // MapLibre 的 worker 默认按自己模块的相对路径找，打包后不存在；交给 Vite 单独打成 worker 文件（与后台同一做法）
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { Protocol } from 'pmtiles'
+import { startPoint } from './map-svg.ts'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -23,7 +24,11 @@ function pixelToPseudo(view: TakeawayView, x: number, y: number): [number, numbe
   return [lng, lat]
 }
 
-export function showBasemap(container: HTMLElement, view: TakeawayView, fileUrl: (name: string) => string) {
+export function showBasemap(
+  container: HTMLElement,
+  view: TakeawayView,
+  fileUrl: (name: string) => string,
+) {
   if (!registered) {
     addProtocol('pmtiles', new Protocol().tile)
     registered = true
@@ -35,27 +40,38 @@ export function showBasemap(container: HTMLElement, view: TakeawayView, fileUrl:
     const coords: Array<[number, number]> = []
     for (let i = 0; i + 1 < l.points.length; i += 2)
       coords.push(pixelToPseudo(view, l.points[i] as number, l.points[i + 1] as number))
-    return { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: coords } }
+    return {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: { type: 'LineString' as const, coordinates: coords },
+    }
   })
+  const here = startPoint(view)
   const points = [
     ...view.stops.map((s) => ({
       type: 'Feature' as const,
       properties: { kind: 'stop' },
       geometry: { type: 'Point' as const, coordinates: pixelToPseudo(view, s.x, s.y) },
     })),
-    ...(view.here
+    ...(here
       ? [
           {
             type: 'Feature' as const,
             properties: { kind: 'here' },
-            geometry: { type: 'Point' as const, coordinates: pixelToPseudo(view, view.here.x, view.here.y) },
+            geometry: {
+              type: 'Point' as const,
+              coordinates: pixelToPseudo(view, here.x, here.y),
+            },
           },
         ]
       : []),
   ]
   const [west, north] = pixelToPseudo(view, 0, 0)
   const [east, south] = pixelToPseudo(view, b.width, b.height)
-  const all = [...legs.flatMap((l) => l.geometry.coordinates), ...points.map((p) => p.geometry.coordinates)]
+  const all = [
+    ...legs.flatMap((l) => l.geometry.coordinates),
+    ...points.map((p) => p.geometry.coordinates),
+  ]
   const map = new MapLibreMap({
     container,
     attributionControl: false,
@@ -97,7 +113,13 @@ export function showBasemap(container: HTMLElement, view: TakeawayView, fileUrl:
           source: 'points',
           paint: {
             'circle-radius': ['match', ['get', 'kind'], 'here', 8, 9],
-            'circle-color': ['match', ['get', 'kind'], 'here', color('--zj-map-you-are-here'), color('--zj-map-selected')],
+            'circle-color': [
+              'match',
+              ['get', 'kind'],
+              'here',
+              color('--zj-map-you-are-here'),
+              color('--zj-map-selected'),
+            ],
             'circle-stroke-color': color('--zj-map-poi-ring'),
             'circle-stroke-width': 3,
           },

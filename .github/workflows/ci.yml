@@ -238,6 +238,21 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @release
 
+      - name: 扫码带走 H5 冒烟（@h5：终端身份生成短链 → 375 宽打开 /t/<token> → 路线图与讲解播放条，依赖 @routes / @devices / @release 的数据）
+        working-directory: web/apps/h5
+        env:
+          ZJ_H5_SHOTS: ${{ github.workspace }}/web/apps/h5/test-results/shots
+        run: pnpm exec playwright test --grep @h5
+
+      - name: 上传 H5 截图
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: h5-screens
+          path: web/apps/h5/test-results/shots
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: 失败时输出 API 与网关日志
         if: failure()
         run: |
@@ -252,6 +267,8 @@ jobs:
           path: |
             web/apps/admin/playwright-report
             web/apps/admin/test-results
+            web/apps/h5/playwright-report
+            web/apps/h5/test-results
           retention-days: 7
 
   gateway:

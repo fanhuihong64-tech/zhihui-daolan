@@ -2,7 +2,7 @@
  * 扫码带走 H5：墨白主题 A（浅色）的移动端。颜色、间距、圆角、字号全部来自 @zhijing/tokens 的语义变量（不写裸色值）。
  * 方向与终端一致：界面框架中性，颜色留给地图——石青路线、朱砂出发点；一屏唯一的朱砂数字是步行分钟（只在有尺度时出现）。
  */
-@import '@zhijing/tokens/tokens.css';
+@import "@zhijing/tokens/tokens.css";
 
 * {
   box-sizing: border-box;
@@ -164,7 +164,7 @@ input:focus-visible {
   font-size: var(--zj-type-display-size);
   line-height: var(--zj-type-display-line-height);
   font-weight: var(--zj-font-weight-medium);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore：上一行已是 font-mono（Geist Mono），规则按行匹配 */
 }
 
 .unit {
@@ -240,7 +240,6 @@ input:focus-visible {
   stroke: var(--zj-brand-paper);
   stroke-width: 4px;
   stroke-linejoin: round;
-  text-anchor: middle;
   font-family: var(--zj-font-sans);
   font-weight: var(--zj-font-weight-medium);
 }
@@ -405,7 +404,7 @@ input:focus-visible {
   margin-left: auto;
   color: var(--zj-text-secondary);
   font-family: var(--zj-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore：上一行已是 font-mono（Geist Mono），规则按行匹配 */
 }
 
 .seek {

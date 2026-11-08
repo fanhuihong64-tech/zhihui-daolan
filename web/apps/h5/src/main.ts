@@ -71,7 +71,8 @@ function projectName(v: TakeawayView) {
 }
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-const roundMeters = (m: number) => (m < 100 ? Math.max(5, Math.round(m / 5) * 5) : Math.round(m / 10) * 10)
+const roundMeters = (m: number) =>
+  m < 100 ? Math.max(5, Math.round(m / 5) * 5) : Math.round(m / 10) * 10
 
 function offlineBanner(s: Strings) {
   return h('p', { class: 'offline', role: 'status', hidden: '' }, s.offline)
@@ -134,9 +135,18 @@ function player(v: TakeawayView, stop: TakeawayStop, s: Strings) {
   )
   const note =
     a.lang !== lang
-      ? h('p', { class: 'note' }, s.audioFallback(languageName(lang, lang), languageName(a.lang, lang)))
+      ? h(
+          'p',
+          { class: 'note' },
+          s.audioFallback(languageName(lang, lang), languageName(a.lang, lang)),
+        )
       : null
-  return h('div', { class: 'player', 'data-testid': 'player' }, button, h('div', { class: 'player-body' }, head, seek, note))
+  return h(
+    'div',
+    { class: 'player', 'data-testid': 'player' },
+    button,
+    h('div', { class: 'player-body' }, head, seek, note),
+  )
 }
 
 function stopCard(v: TakeawayView, stop: TakeawayStop, index: number, count: number, s: Strings) {
@@ -146,7 +156,9 @@ function stopCard(v: TakeawayView, stop: TakeawayStop, index: number, count: num
   return h(
     'article',
     { class: 'stop-card' },
-    stop.image ? h('img', { class: 'cover', src: fileUrl(stop.image), alt: '', loading: 'lazy' }) : null,
+    stop.image
+      ? h('img', { class: 'cover', src: fileUrl(stop.image), alt: '', loading: 'lazy' })
+      : null,
     h(
       'div',
       { class: 'stop-head' },
@@ -182,7 +194,15 @@ function render() {
     'div',
     { class: 'langs', role: 'group', 'aria-label': s.language },
     ...v.languages.map((l) => {
-      const b = h('button', { type: 'button', class: l.lang === lang ? 'lang on' : 'lang', 'aria-pressed': String(l.lang === lang) }, l.displayName)
+      const b = h(
+        'button',
+        {
+          type: 'button',
+          class: l.lang === lang ? 'lang on' : 'lang',
+          'aria-pressed': String(l.lang === lang),
+        },
+        l.displayName,
+      )
       b.addEventListener('click', () => {
         lang = l.lang
         render()
@@ -193,7 +213,12 @@ function render() {
   const header = h(
     'header',
     { class: 'top' },
-    h('div', { class: 'brand' }, h('span', { class: 'seal', 'aria-hidden': 'true' }), h('span', {}, projectName(v))),
+    h(
+      'div',
+      { class: 'brand' },
+      h('span', { class: 'seal', 'aria-hidden': 'true' }),
+      h('span', {}, projectName(v)),
+    ),
     langs,
   )
 
@@ -206,7 +231,11 @@ function render() {
       ? h(
           'p',
           { class: 'figure' },
-          h('span', { class: 'minutes' }, String(Math.max(1, Math.ceil((r.seconds as number) / 60)))),
+          h(
+            'span',
+            { class: 'minutes' },
+            String(Math.max(1, Math.ceil((r.seconds as number) / 60))),
+          ),
           h('span', { class: 'unit' }, s.minutes),
         )
       : null
@@ -231,7 +260,12 @@ function render() {
     routeBlock = h(
       'section',
       { class: 'route', 'aria-label': title },
-      h('div', { class: 'route-head' }, h('div', {}, h('h1', {}, title), h('p', { class: 'muted' }, sub)), figure),
+      h(
+        'div',
+        { class: 'route-head' },
+        h('div', {}, h('h1', {}, title), h('p', { class: 'muted' }, sub)),
+        figure,
+      ),
       h(
         'p',
         { class: 'tags' },
@@ -243,7 +277,11 @@ function render() {
     )
   }
 
-  const stops = h('section', { class: 'stops' }, ...ordered.map((st, i) => stopCard(v, st, i, ordered.length, s)))
+  const stops = h(
+    'section',
+    { class: 'stops' },
+    ...ordered.map((st, i) => stopCard(v, st, i, ordered.length, s)),
+  )
   const expires = new Date(v.expiresAt).toLocaleDateString(lang, { month: 'long', day: 'numeric' })
   const footer = h(
     'footer',
@@ -257,7 +295,12 @@ function render() {
 
 function message(text: string, retry: boolean) {
   const s = strings(lang)
-  const box = h('div', { class: 'message' }, h('span', { class: 'seal', 'aria-hidden': 'true' }), h('p', {}, text))
+  const box = h(
+    'div',
+    { class: 'message' },
+    h('span', { class: 'seal', 'aria-hidden': 'true' }),
+    h('p', {}, text),
+  )
   if (retry) {
     const b = h('button', { type: 'button', class: 'secondary' }, s.retry)
     b.addEventListener('click', () => void load())
@@ -272,7 +315,10 @@ async function load() {
   app.replaceChildren(h('p', { class: 'loading muted' }, s.loading))
   let res: Response
   try {
-    res = await fetch(`/v1/takeaways/${token}`, { headers: { accept: 'application/json' }, credentials: 'omit' })
+    res = await fetch(`/v1/takeaways/${token}`, {
+      headers: { accept: 'application/json' },
+      credentials: 'omit',
+    })
   } catch {
     return message(navigator.onLine ? s.failed : s.offlineFirst, true)
   }

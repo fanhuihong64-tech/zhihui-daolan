@@ -10,7 +10,7 @@ const api = {
 }
 
 export default defineConfig({
-  server: { port: 4473, proxy: api },
-  preview: { port: 4473, proxy: api },
+  server: { host: '127.0.0.1', port: 4473, proxy: api },
+  preview: { host: '127.0.0.1', port: 4473, proxy: api },
   build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 1200 },
 })
