@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import com.zhijing.core.customize.Standbys
 import com.zhijing.core.customize.ThemeTone
 import com.zhijing.core.design.TerminalScale
 import com.zhijing.core.design.TerminalTokens
@@ -33,7 +34,7 @@ import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import kotlinx.coroutines.delay
 
 /**
- * 导览宿主：持有会话与相机，跑闲置计时（无操作 60 秒回首页并清空、再 3 分钟进屏保，时长取内容包定制），并按终端定制套主题、品牌色、字体档与按键音，
+ * 导览宿主：持有会话与相机，跑闲置计时（无操作 60 秒回首页并清空、再 3 分钟进屏保，时长取内容包定制；有待机播放时按它的秒数进待机画面），并按终端定制套主题、品牌色、字体档与按键音，
  * 旁听所有按下事件记「有人」；屏保里的第一下只唤醒，不当作点击（终端体验设计 §3.2）。
  */
 @Composable
@@ -73,10 +74,14 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
     val custom = content.custom
     val keySound = remember { KeySound() }
     DisposableEffect(Unit) { onDispose { keySound.release() } }
+    // 待机播放（§12.4）：包里有能放的就用它代替地图漂移屏保；进入时刻按「从最后一次触摸算 standby.idleSeconds」，
+    // 屏保等待 = 待机秒数 − 回首页秒数（最小 0）。缺文件的项已跳过，一项都放不了时为 null，退回原屏保
+    val standby = remember(content) { Standbys.of(content.manifest, content.pkg.device, content.pois) { content.pkg.file(it).isFile } }
+    val attractSeconds = standby?.let { maxOf(0, it.idleSeconds - custom.idleHomeSeconds) } ?: custom.idleAttractSeconds
     val idle = if (session.mode == GuideMode.ATTRACT) {
         IdlePhase.Active
     } else {
-        IdlePolicy.phase(now - session.lastTouchMs, custom.idleHomeSeconds, custom.idleAttractSeconds, session.isClean)
+        IdlePolicy.phase(now - session.lastTouchMs, custom.idleHomeSeconds, attractSeconds, session.isClean)
     }
     val atRest = session.mode == GuideMode.ATTRACT || (session.isClean && now - session.lastTouchMs >= GuideIdle.QUIET_MS)
     LaunchedEffect(atRest) { GuideIdle.set(atRest) }
@@ -144,7 +149,11 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
                 },
         ) {
             CompositionLocalProvider(LocalNarration provides narration) {
-                GuideScreen(content, session, camera, now, idle)
+                if (session.mode == GuideMode.ATTRACT && standby != null) {
+                    StandbyScreen(content, standby, now, dark = tone == ThemeTone.DARK)
+                } else {
+                    GuideScreen(content, session, camera, now, idle)
+                }
             }
         }
     }

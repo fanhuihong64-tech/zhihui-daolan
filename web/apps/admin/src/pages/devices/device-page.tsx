@@ -5,6 +5,7 @@ import {
   CUSTOMIZE_FIELDS,
   CUSTOMIZE_GROUPS,
   type CustomizeOverview,
+  type CustomizeScopeKind,
   customizeLayers,
   type Device,
   type DeviceSlot,
@@ -191,6 +192,8 @@ function EffectiveCustomization({ device, projectId }: { device: Device; project
     templates: new Map(o.templates.map((t) => [t.id, t.name])),
     groups: new Map(o.groups.map((g) => [g.id, g.name])),
     devices: new Map(o.devices.map((d) => [d.id, d.name])),
+    deviceTypes: new Map(o.deviceTypes.map((t) => [t.id, t.name])),
+    slots: new Map(o.slots.map((x) => [x.id, x.name])),
   }
   const own = CUSTOMIZE_FIELD_KEYS.filter((k) => resolved.sources[k].layer !== 'platform')
   const chain = [...new Set(CUSTOMIZE_FIELD_KEYS.map((k) => resolved.sources[k].layer))].sort(
@@ -203,7 +206,9 @@ function EffectiveCustomization({ device, projectId }: { device: Device; project
         {chain.map((l, i) => (
           <span key={l} className="flex items-center gap-2">
             {i > 0 && <span className="text-text-muted">→</span>}
-            <Badge tone={l === 'device' ? 'accent' : 'neutral'}>{LAYER_LABEL[l]}</Badge>
+            <Badge tone={l === 'device' || l === 'slot' ? 'accent' : 'neutral'}>
+              {LAYER_LABEL[l]}
+            </Badge>
           </span>
         ))}
       </p>
@@ -252,19 +257,26 @@ function EffectiveCustomization({ device, projectId }: { device: Device; project
   )
 }
 
-const ORDER = ['platform', 'template', 'project', 'group', 'device'] as const
+const ORDER = ['platform', 'template', 'project', 'device_type', 'group', 'device', 'slot'] as const
 
+/** 这台设备正在用的定制：模板 → 项目 → 设备类型 → 设备组 → 单台（按设备）→ 单台（设备位），只取已发布的 */
 function layersFor(o: CustomizeOverview, deviceId: string) {
-  const scheme = (kind: 'project' | 'group' | 'device', ref: string | null) =>
+  const scheme = (kind: CustomizeScopeKind, ref: string | null) =>
     o.schemes.find((s) => s.scopeKind === kind && (s.scopeId ?? null) === ref)
   const project = scheme('project', null)
+  const slot = o.slots.find((x) => x.deviceId === deviceId)
+  const typeId = slot?.deviceTypeId ?? null
   return customizeLayers({
     templateId: project?.publishedTemplateId ?? null,
     project: project?.published ?? null,
+    deviceType: typeId
+      ? { id: typeId, patch: scheme('device_type', typeId)?.published ?? null }
+      : null,
     groups: o.groups
       .filter((g) => g.deviceIds.includes(deviceId))
       .map((g) => ({ id: g.id, patch: scheme('group', g.id)?.published ?? null })),
     device: { id: deviceId, patch: scheme('device', deviceId)?.published ?? null },
+    slot: slot ? { id: slot.id, patch: scheme('slot', slot.id)?.published ?? null } : null,
   })
 }
 

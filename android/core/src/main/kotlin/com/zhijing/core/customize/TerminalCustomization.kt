@@ -80,8 +80,8 @@ data class TerminalCustomization(
     /** 项目时区（时段类配置都按它算） */
     val timeZone: String,
     /**
-     * 地图无操作多少秒后自动回中（0 = 关闭；缺省 15，合法 5…600）。定制字段 idleRecenterSeconds 由 feat/customize-v2
-     * 加进契约后在 [TerminalCustomizations.from] 传入；规整规则见 [MapViewport.recenterSecondsOf]（与 TS 同一套）。
+     * 地图无操作多少秒后自动回中（0 = 关闭；缺省 15，合法 5…600）。来自契约 terminal.idleRecenterSeconds
+     * （单台覆盖优先，见 [TerminalCustomizations.of]）；规整规则见 [MapViewport.recenterSecondsOf]（与 TS 同一套）。
      */
     val idleRecenterSeconds: Int = MapViewport.DEFAULT_RECENTER_SECONDS,
 ) {
@@ -164,8 +164,10 @@ object TerminalCustomizations {
 
     fun pick(manifest: PackageManifest, device: PackageDevice?): PackageTerminalConfig = device?.terminal ?: manifest.terminal
 
-    fun of(manifest: PackageManifest, device: PackageDevice?): TerminalCustomization =
-        from(pick(manifest, device), manifest.languages, manifest.defaultLanguage, manifest.timeZone)
+    fun of(manifest: PackageManifest, device: PackageDevice?): TerminalCustomization {
+        val t = pick(manifest, device)
+        return from(t, manifest.languages, manifest.defaultLanguage, manifest.timeZone, t.idleRecenterSeconds)
+    }
 
     fun validTime(v: String?): Boolean = v != null && HHMM.matches(v)
 
@@ -223,13 +225,13 @@ object TerminalCustomizations {
     private fun intIn(v: Long?, min: Int, max: Int, fallback: Int): Int =
         if (v != null && v >= min && v <= max) v.toInt() else fallback
 
-    /** [recenterSeconds]：定制里的「地图无操作自动回中秒数」原值（可空，契约加字段前为 null → 15） */
+    /** [recenterSeconds]：定制里的「地图无操作自动回中秒数」原值，缺省读 [PackageTerminalConfig.idleRecenterSeconds]（null → 15） */
     fun from(
         t: PackageTerminalConfig,
         projectLanguages: List<String>,
         projectDefault: String,
         timeZone: String,
-        recenterSeconds: Number? = null,
+        recenterSeconds: Number? = t.idleRecenterSeconds,
     ): TerminalCustomization {
         val s = t.themeSchedule
         val timed = s != null && validTime(s.lightFrom) && validTime(s.darkFrom) && s.lightFrom != s.darkFrom

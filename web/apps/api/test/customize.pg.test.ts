@@ -12,10 +12,13 @@ import { createZhijingClient, toUserFacingError, type ZhijingClient } from '@zhi
 import { MemoryObjectStorage } from '@zhijing/storage'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
+import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { createPrincipal } from '../src/context.js'
+import { BrandService } from '../src/modules/customize/brand.pg.js'
 import { CustomizeService } from '../src/modules/customize/service.pg.js'
+import { mediaUsages } from '../src/modules/customize/usages.pg.js'
 import { DeviceFleetService } from '../src/modules/device/fleet.pg.js'
 import { DeviceTokenSigner } from '../src/modules/device/tokens.js'
 import { DownloadSigner } from '../src/modules/release/downloads.js'
@@ -42,9 +45,10 @@ describe.skipIf(!hasTestDatabase())('终端定制（PostgreSQL）', () => {
   let db: ReturnType<typeof createDatabase>
   const storage = new MemoryObjectStorage()
   const ids = {} as Record<
-    'project' | 'space' | 'slot1' | 'slot2' | 'dev1' | 'dev2' | 'group',
+    'project' | 'space' | 'slot1' | 'slot2' | 'slot3' | 'dev1' | 'dev2' | 'group' | 'logo',
     string
   >
+  let releases: ReleaseService
 
   beforeAll(async () => {
     database = await createTestDatabase()
@@ -103,12 +107,57 @@ describe.skipIf(!hasTestDatabase())('终端定制（PostgreSQL）', () => {
       `insert into device_groups (tenant_id, project_id, name, device_ids) values ($1, $2, '室内组', $3) returning id`,
       [TENANT, ids.project, [ids.dev2]],
     )
+    // 待安装的设备位：还没有设备
+    ids.slot3 = await one(
+      `insert into device_slots (tenant_id, project_id, space_id, name, orientation, status)
+       values ($1, $2, $3, '测试位 03', 'landscape', 'pending') returning id`,
+      [TENANT, ids.project, ids.space],
+    )
+    // 素材库里一张图：左半赭石、右半石青（测试取色）
+    const png = await sharp({
+      create: {
+        width: 400,
+        height: 200,
+        channels: 4,
+        background: { r: 138, g: 90, b: 46, alpha: 1 },
+      },
+    })
+      .composite([
+        {
+          input: await sharp({
+            create: {
+              width: 200,
+              height: 200,
+              channels: 4,
+              background: { r: 47, g: 91, b: 136, alpha: 1 },
+            },
+          })
+            .png()
+            .toBuffer(),
+          left: 200,
+          top: 0,
+        },
+      ])
+      .png()
+      .toBuffer()
+    const pngSha = sha256Hex(png)
+    const pngKey = `t/${TENANT}/sha256/${pngSha.slice(0, 2)}/${pngSha}.png`
+    await storage.put(pngKey, png, { contentType: 'image/png' })
+    const pngAsset = await one(
+      `insert into assets (tenant_id, sha256, storage_key, content_type, byte_size) values ($1, $2, $3, 'image/png', $4) returning id`,
+      [TENANT, pngSha, pngKey, png.length],
+    )
+    ids.logo = await one(
+      `insert into media_assets (tenant_id, project_id, kind, asset_id, sha256, title, width, height)
+       values ($1, $2, 'image', $3, $4, '测试文本：标志', 400, 200) returning id`,
+      [TENANT, ids.project, pngAsset, pngSha],
+    )
 
     pool = createPool({ url: database.appUrl })
     db = createDatabase(pool)
     const fleet = new DeviceFleetService({ db, signer: DeviceTokenSigner.ephemeral('t1') })
     const downloads = new DownloadSigner('test-secret', 'http://placeholder')
-    const releases: ReleaseService = new ReleaseService({
+    releases = new ReleaseService({
       db,
       storage,
       fleet,
@@ -117,12 +166,14 @@ describe.skipIf(!hasTestDatabase())('终端定制（PostgreSQL）', () => {
       enqueueBuild: (job) => releases.build(job.tenantId, job.releaseId),
     })
     const customize = new CustomizeService({ db, releases })
+    const brand = new BrandService({ db, storage })
     const make = async (tenantId: string) => {
       const instance = await buildApp({
         logger: false,
         deviceFleet: fleet,
         releases,
         customize,
+        brand,
         artifactDownloads: { db, storage, signer: downloads },
         storage,
         resolvePrincipal: () => createPrincipal({ userId: null as never, tenantId }),
@@ -310,5 +361,152 @@ describe.skipIf(!hasTestDatabase())('终端定制（PostgreSQL）', () => {
       tx.select({ n: sql<number>`count(*)::int` }).from(terminalCustomizations),
     )
     expect(mine[0]?.n).toBe(2)
+  })
+
+  it('总览列出全部设备位：待安装的也在，带设备类型与状态', async () => {
+    const o = await client.customize.overview({ projectId: ids.project })
+    expect(o.slots.map((x) => [x.name, x.state, x.deviceName])).toEqual([
+      ['测试位 01', 'offline', '测试终端 01'],
+      ['测试位 02', 'offline', '测试终端 02'],
+      ['测试位 03', 'pending', null],
+    ])
+    expect(o.slots[1]?.groupIds).toEqual([ids.group])
+    expect(o.deviceTypes).toHaveLength(1)
+    expect(o.deviceTypes[0]?.slotCount).toBe(3)
+  })
+
+  it('未激活的设备位也能定制：只进它的设备层，激活后对账就拿到（自动加入全部设备下发）', async () => {
+    const s3 = await client.customize.save({
+      projectId: ids.project,
+      scopeKind: 'slot',
+      scopeId: ids.slot3,
+      patch: { 'layout.landscape': 'list' },
+    })
+    expect(s3).toMatchObject({ scopeKind: 'slot', scopeId: ids.slot3, scopeLabel: '测试位 03' })
+    const result = await client.customize.publish({ id: s3.id })
+    expect(result.delivery).toEqual([
+      { slotId: ids.slot3, slotName: '测试位 03', state: 'on_activate' },
+    ])
+    const { layer } = await packageOf(result.release?.id as string)
+    expect(layer(ids.slot3).terminal?.layoutLandscape).toBe('list')
+    expect(layer(ids.slot1).terminal).toBeUndefined()
+    const rollouts = await client.rollout.list({
+      projectId: ids.project,
+      releaseId: result.release?.id as string,
+    })
+    expect(rollouts.items.map((r) => r.targetKind)).toEqual(['all'])
+    // 激活：设备位上装了一台新设备，第一次对账就加入这次下发
+    const dev3 = (
+      await admin.query<{ id: string }>(
+        `insert into devices (tenant_id, project_id, name, slot_id) values ($1, $2, '测试终端 03', $3) returning id`,
+        [TENANT, ids.project, ids.slot3],
+      )
+    ).rows[0]?.id as string
+    const desired = await releases.desiredFor(TENANT, dev3, null, 'boot')
+    expect(desired.releaseId).toBe(result.release?.id)
+    await admin.query('delete from devices where id = $1', [dev3])
+  })
+
+  it('设备类型层：同类型的设备位都继承，单台再覆盖', async () => {
+    const o = await client.customize.overview({ projectId: ids.project })
+    const typeId = o.deviceTypes[0]?.id as string
+    const t = await client.customize.save({
+      projectId: ids.project,
+      scopeKind: 'device_type',
+      scopeId: typeId,
+      patch: { 'theme.fontScale': 'large' },
+    })
+    const result = await client.customize.publish({ id: t.id })
+    expect(result.release?.notes).toMatch(/^终端外观（设备类型「.+」）v1$/)
+    expect(result.delivery.map((d) => d.state)).toEqual([
+      'on_reconnect',
+      'on_reconnect',
+      'on_activate',
+    ])
+    const { layer } = await packageOf(result.release?.id as string)
+    expect(layer(ids.slot1).terminal?.fontScale).toBe('large')
+    expect(layer(ids.slot3).terminal).toMatchObject({ fontScale: 'large', layoutLandscape: 'list' })
+  })
+
+  it('批量应用到多台设备位：只生成一个版本，待机播放带上素材文件', async () => {
+    const playlist = {
+      items: [
+        {
+          id: 'img1',
+          kind: 'image',
+          mediaId: ids.logo,
+          poiId: null,
+          seconds: 6,
+          transition: 'fade',
+        },
+      ],
+      periods: [],
+    }
+    const before = (await client.release.list({ projectId: ids.project })).items.length
+    const r = await client.customize.applyToSlots({
+      projectId: ids.project,
+      slotIds: [ids.slot1, ids.slot3],
+      patch: { 'standby.enabled': true, 'standby.idleSeconds': 30, 'standby.playlist': playlist },
+      notes: '测试文本：待机',
+    })
+    expect(r.problem).toBeNull()
+    expect(r.schemes.map((x) => x.scopeLabel)).toEqual(['测试位 01', '测试位 03'])
+    expect(r.schemes.every((x) => x.publishedVersion >= 1 && !x.dirty)).toBe(true)
+    expect(r.delivery.map((d) => d.state)).toEqual(['on_reconnect', 'on_activate'])
+    expect((await client.release.list({ projectId: ids.project })).items.length).toBe(before + 1)
+    const { layer } = await packageOf(r.release?.id as string)
+    const standby = layer(ids.slot1).terminal?.standby
+    expect(standby?.idleSeconds).toBe(30)
+    expect(standby?.items[0]).toMatchObject({ kind: 'image', durationMs: 6000 })
+    expect(standby?.items[0]?.file).toMatch(/^blobs\/[0-9a-f]{64}\.png$/)
+    // 设备位 03 自己的单台覆盖保留
+    expect(layer(ids.slot3).terminal?.layoutLandscape).toBe('list')
+    expect(layer(ids.slot2).terminal?.standby).toBeUndefined()
+
+    const empty = await client.customize
+      .applyToSlots({
+        projectId: ids.project,
+        slotIds: [ids.slot2],
+        patch: { 'standby.enabled': true },
+      })
+      .catch((e) => e)
+    expect(toUserFacingError(empty).key).toBe('CUSTOMIZE_INVALID')
+    expect((empty.data as { issues: { message: string }[] }).issues[0]?.message).toContain(
+      '测试位 02',
+    )
+  })
+
+  it('项目品牌：Logo 自动生成顶栏与屏保尺寸、取色；品牌色对比度不够拒收；随清单 brand 下发；素材显示引用处', async () => {
+    const b = await client.brand.setLogo({
+      projectId: ids.project,
+      variant: 'horizontalLight',
+      mediaId: ids.logo,
+    })
+    expect(b.logos.horizontalLight).toMatchObject({ width: 400, height: 200 })
+    expect(b.logos.horizontalLight?.topbar).toMatchObject({ height: 96, width: 192 })
+    expect(b.logos.horizontalLight?.screensaver).toMatchObject({ width: 400, height: 200 })
+    expect(b.logoColors).toEqual(expect.arrayContaining(['#8A5A2E', '#2F5B88']))
+    const low = await client.brand
+      .save({ projectId: ids.project, brandColor: '#E8A33D', welcome: [] })
+      .catch((e) => e)
+    expect(toUserFacingError(low).key).toBe('CUSTOMIZE_INVALID')
+    const saved = await client.brand.save({
+      projectId: ids.project,
+      brandColor: '#2f5b88',
+      welcome: [{ lang: 'zh-Hans', text: '测试文本：欢迎' }],
+      expectedVersion: b.version,
+    })
+    expect(saved.brandColor).toBe('#2F5B88')
+    const release = await client.release.create({ projectId: ids.project, notes: '' })
+    const { manifest } = await packageOf(release.id)
+    expect(manifest.brand?.logos.horizontalLight?.topbarFile).toMatch(/^blobs\//)
+    expect(manifest.brand?.logos.squareDark).toBeNull()
+    expect(manifest.brand?.welcome).toEqual([{ lang: 'zh-Hans', text: '测试文本：欢迎' }])
+    const usages = await withTenant(db, TENANT, (tx) => mediaUsages(tx, ids.logo))
+    expect(usages).toEqual([
+      { kind: 'brand', label: '横版 Logo · 浅底' },
+      { kind: 'standby', label: '待机播放 · 测试位 01' },
+      { kind: 'standby', label: '待机播放 · 测试位 03' },
+    ])
   })
 })

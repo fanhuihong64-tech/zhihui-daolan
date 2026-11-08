@@ -36,10 +36,13 @@ export function PreviewDevicePicker({
   projectId,
   source,
   deviceId,
+  slotId,
 }: {
   projectId: string | undefined
   source: 'published' | 'draft'
   deviceId?: string | undefined
+  /** 正在看的设备位（终端定制按设备位）：直接预览这一台 */
+  slotId?: string | undefined
 }) {
   const navigate = useNavigate()
   const slots = useQuery({
@@ -50,7 +53,11 @@ export function PreviewDevicePicker({
   const items = (slots.data?.items ?? []).filter((s) => s.status !== 'retired')
   const open = (slot: string) =>
     void navigate({ to: '/devices/preview', search: { p: projectId, slot, source } as never })
-  const mine = deviceId ? items.find((s) => s.currentDeviceId === deviceId) : undefined
+  const mine = slotId
+    ? items.find((s) => s.id === slotId)
+    : deviceId
+      ? items.find((s) => s.currentDeviceId === deviceId)
+      : undefined
   if (mine) return <PreviewDeviceLink projectId={projectId} slotId={mine.id} source={source} />
   if (!items.length) return null
   if (items.length === 1)
