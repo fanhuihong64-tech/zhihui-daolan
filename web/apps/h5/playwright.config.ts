@@ -39,7 +39,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'pnpm build && pnpm preview',
-    url: 'http://127.0.0.1:4473/',
+    url: 'http://127.0.0.1:4473/t/',
     reuseExistingServer: !CI,
     timeout: 180_000,
   },

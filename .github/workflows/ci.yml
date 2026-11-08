@@ -344,11 +344,15 @@ jobs:
           for f in scripts/*.sh; do bash -n "$f"; done
           shellcheck -x -e SC1091 scripts/*.sh
 
-      - name: 构建 api、admin、gateway 镜像（只构建不推送，验证 Dockerfile）
+      - name: 构建 api、admin、h5、gateway 镜像（只构建不推送，验证 Dockerfile）
         working-directory: web
         run: |
           docker build -f infra/docker/api/Dockerfile -t zhijing-api:ci --build-arg APP_VERSION=ci .
           docker build -f infra/docker/admin/Dockerfile -t zhijing-admin:ci --build-arg APP_VERSION=ci .
+          docker build -f infra/docker/h5/Dockerfile -t zhijing-h5:ci --build-arg APP_VERSION=ci .
+          docker run --rm zhijing-h5:ci sh -c 'test -f /srv/h5/index.html && ls /srv/h5/assets/*.js > /dev/null'
+          docker run --rm zhijing-h5:ci caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm zhijing-admin:ci caddy validate --config /etc/caddy/Caddyfile
           docker build -f infra/docker/gateway/Dockerfile -t zhijing-gateway:ci --build-arg APP_VERSION=ci .
 
       - name: api 镜像冒烟（服务产物、数据库命令行与数据集导入都在）
