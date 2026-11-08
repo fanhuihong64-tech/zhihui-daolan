@@ -23,6 +23,7 @@ export const keys = {
   spaces: (projectId: string) => ['space', 'list', projectId] as const,
   poiTypes: (projectId: string) => ['poi', 'types', projectId] as const,
   pois: (projectId: string) => ['poi', 'list', projectId] as const,
+  poiIcons: (projectId: string) => ['poiIcon', 'list', projectId] as const,
   routes: (spaceId: string) => ['route', 'list', spaceId] as const,
   devices: (projectId: string | undefined) => ['device', 'list', projectId ?? 'all'] as const,
   device: (id: string) => ['device', 'get', id] as const,
@@ -110,6 +111,15 @@ export function usePoiTypes(projectId: string | undefined) {
   return useQuery({
     queryKey: keys.poiTypes(projectId ?? ''),
     queryFn: async () => (await api.poi.types({ projectId: projectId as string })).items,
+    enabled: Boolean(projectId),
+  })
+}
+
+/** 项目换过的点位图标（没换的用内置墨白线性图标） */
+export function usePoiIcons(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.poiIcons(projectId ?? ''),
+    queryFn: async () => (await api.poiIcon.list({ projectId: projectId as string })).items,
     enabled: Boolean(projectId),
   })
 }
