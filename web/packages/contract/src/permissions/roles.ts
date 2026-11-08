@@ -35,6 +35,7 @@ const READ_CONTENT: Permission[] = [
   'project.language.read',
   'content.translation.read',
   'content.voice.read',
+  'content.knowledge.read',
   'media.asset.read',
 ]
 const TENANT_ALL = PERMISSIONS.filter((p) => !p.startsWith('platform.') && !p.startsWith('agent.'))
@@ -132,6 +133,7 @@ export const ROLE_TEMPLATES = [
       'content.glossary.manage',
       'content.voice.generate',
       'content.voice.lexicon',
+      'content.knowledge.manage',
       'media.asset.upload',
       'media.asset.manage',
       'release.version.read',

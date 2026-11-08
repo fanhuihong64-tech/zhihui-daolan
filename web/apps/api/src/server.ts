@@ -18,6 +18,8 @@ import { RedisDeviceGuards } from './modules/device/limits.js'
 import { PgDeviceRepository } from './modules/device/repository.pg.js'
 import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
+import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
+import { KnowledgeService } from './modules/knowledge/service.pg.js'
 import { MediaLibrary } from './modules/media/library.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
@@ -130,6 +132,15 @@ const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor 
 const content = new ContentService({ db: infra.db, projects })
 const importer = new ContentImporter({ db: infra.db, storage: infra.storage, content })
 const media = new MediaLibrary({ db: infra.db, storage: infra.storage, content })
+// 知识库（M2 I5）：没配置 EMBEDDING_BASE_URL / EMBEDDING_MODEL 时只用关键词检索
+const knowledge = new KnowledgeService({
+  db: infra.db,
+  storage: infra.storage,
+  projects,
+  routes: routeNetwork,
+  embedding: createEmbeddingProvider(),
+  log: logger,
+})
 const voice = new VoiceService({
   db: infra.db,
   storage: infra.storage,
@@ -186,6 +197,7 @@ const app = await buildApp({
   importer,
   voice,
   media,
+  knowledge,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   releases: releaseService,
