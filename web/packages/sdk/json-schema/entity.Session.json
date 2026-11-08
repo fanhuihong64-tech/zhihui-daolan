@@ -88,6 +88,8 @@
               "release.rollout.read",
               "release.rollout.manage",
               "release.rollout.rollback",
+              "ai.livetranslate.use",
+              "ai.livetranslate.configure",
               "ops.alert.read",
               "ops.ticket.manage"
             ],

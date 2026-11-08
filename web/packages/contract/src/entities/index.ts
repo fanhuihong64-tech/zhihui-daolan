@@ -4,6 +4,7 @@ export * from './device.js'
 export * from './identity.js'
 export * from './knowledge.js'
 export * from './notification.js'
+export * from './phrasebook.js'
 export * from './poi.js'
 export * from './project.js'
 export * from './route.js'
@@ -29,6 +30,7 @@ import {
 import { auditEventSchema, memberSchema, roleSchema, sessionSchema } from './identity.js'
 import { guideAnswerSchema, knowledgeEntrySchema } from './knowledge.js'
 import { notificationSchema } from './notification.js'
+import { phrasebookSchema, phraseCategorySchema, phraseSchema } from './phrasebook.js'
 import { poiSchema, poiTypeSchema } from './poi.js'
 import { projectDetailSchema, projectSchema } from './project.js'
 import { routeNetworkSchema, routeSchema } from './route.js'
@@ -52,6 +54,9 @@ export const entitySchemas = {
   Media: mediaSchema,
   Member: memberSchema,
   Notification: notificationSchema,
+  Phrase: phraseSchema,
+  PhraseCategory: phraseCategorySchema,
+  Phrasebook: phrasebookSchema,
   Poi: poiSchema,
   PoiText: poiTextSchema,
   PoiType: poiTypeSchema,

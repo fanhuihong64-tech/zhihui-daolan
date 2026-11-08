@@ -235,6 +235,11 @@ export const voiceQuotaWarningEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'VoiceQuotaWarningEvent', title: '语音合成额度用量达到预警线' })
 
+export const phrasebookAudioQueuedEvent = eventEnvelopeSchema(
+  'ai.phrasebook.audio_queued',
+  z.object({ projectId: idSchema, textIds: z.array(idSchema) }),
+).meta({ id: 'PhrasebookAudioQueuedEvent', title: '短语音频已排队（待入队合成）' })
+
 // ── release：发布与下发（M3 I1）。进度事件按设备节流（终端每 5% 或 2 秒最多一次）──
 export const releaseVersionUpdatedEvent = eventEnvelopeSchema(
   'release.version.updated',
@@ -266,6 +271,7 @@ export const eventSchemas = {
   'content.import.applied': contentImportAppliedEvent,
   'content.voice.job_created': voiceJobCreatedEvent,
   'content.voice.quota_warning': voiceQuotaWarningEvent,
+  'ai.phrasebook.audio_queued': phrasebookAudioQueuedEvent,
   'release.version.updated': releaseVersionUpdatedEvent,
   'release.rollout.updated': releaseRolloutUpdatedEvent,
   'space.route.changed': routeNetworkChangedEvent,
@@ -298,6 +304,7 @@ export const eventReadPermission: Record<EventTypeKey, string> = {
   'content.import.applied': 'content.translation.read',
   'content.voice.job_created': 'content.voice.read',
   'content.voice.quota_warning': 'content.voice.read',
+  'ai.phrasebook.audio_queued': 'ai.livetranslate.use',
   'release.version.updated': 'release.version.read',
   'release.rollout.updated': 'release.rollout.read',
   'space.space.changed': 'space.space.read',

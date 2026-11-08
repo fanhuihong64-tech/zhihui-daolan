@@ -1,0 +1,182 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.Phrase.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/Phrase",
+  "$defs": {
+    "Phrase": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "categoryId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "intent": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "description": "英文小写键（字母开头，字母、数字、下划线，≤ 32 位）",
+          "examples": ["toilet"]
+        },
+        "sort": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "presetKey": {
+          "type": ["string", "null"]
+        },
+        "texts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhraseText"
+          }
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "乐观并发版本号，每次修改 +1"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "categoryId",
+        "intent",
+        "sort",
+        "enabled",
+        "presetKey",
+        "texts",
+        "version",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "title": "常用短语"
+    },
+    "PhraseText": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "$ref": "#/$defs/ContentLanguage"
+        },
+        "text": {
+          "type": "string"
+        },
+        "audio": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": ["none", "pending", "ready", "stale", "failed"],
+              "description": "none 未生成 · pending 排队或合成中 · ready 可播放 · stale 文字或音色变了、音频未更新 · failed 失败（errorKey 说原因）"
+            },
+            "opusAssetId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mp3AssetId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "provider": {
+              "type": ["string", "null"]
+            },
+            "voice": {
+              "type": ["string", "null"]
+            },
+            "errorKey": {
+              "type": ["string", "null"]
+            },
+            "generatedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "description": "UTC ISO 8601 时间",
+                  "example": "2026-11-07T09:00:00.000Z"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "opusAssetId",
+            "mp3AssetId",
+            "durationMs",
+            "provider",
+            "voice",
+            "errorKey",
+            "generatedAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["lang", "text", "audio"],
+      "additionalProperties": false,
+      "title": "短语在一种语言下的文字与音频"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
+    }
+  }
+}

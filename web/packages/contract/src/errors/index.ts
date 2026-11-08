@@ -461,6 +461,29 @@ export const errorCatalog = {
     reason: '找不到这条讲解音频',
     action: '刷新语音面板后重试',
   },
+  // ── 常用短语库（实时语音翻译第一期） ──
+  PHRASE_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条短语',
+    action: '刷新短语库后重试；它可能已被删除',
+  },
+  PHRASE_CATEGORY_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这个短语分类',
+    action: '刷新短语库后重试；它可能已被删除',
+  },
+  PHRASE_CATEGORY_NOT_EMPTY: {
+    status: 409,
+    reason: '分类里还有短语',
+    action: '先把这些短语移到别的分类或删除，再删分类',
+    data: z.object({ phrases: z.int().nonnegative() }),
+  },
+  PHRASE_KEY_TAKEN: {
+    status: 409,
+    reason: '这个键在项目里已经有了',
+    action: '分类键与短语意图键在项目内不能重复，换一个英文小写键',
+    data: z.object({ key: z.string() }),
+  },
   // ── 知识库（M2 I5） ──
   KNOWLEDGE_ENTRY_NOT_FOUND: {
     status: 404,

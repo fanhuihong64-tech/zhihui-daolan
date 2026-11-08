@@ -265,6 +265,30 @@ data class PackageModules(
     val notices: Boolean,
 )
 
+/** 常用短语（v1.3） */
+@Serializable
+data class PackagePhrase(
+    val id: String,
+    val categoryKey: String,
+    val intent: String,
+    val texts: List<PackageText>,
+    val audio: List<PackageMediaRef>,
+)
+
+/** 短语分类（v1.3，数组顺序即显示顺序） */
+@Serializable
+data class PackagePhraseCategory(
+    val key: String,
+    val names: List<PackageText>,
+)
+
+/** phrases.json（常用短语库，v1.3） */
+@Serializable
+data class PackagePhrasebook(
+    val categories: List<PackagePhraseCategory>,
+    val phrases: List<PackagePhrase>,
+)
+
 /** 点位 */
 @Serializable
 data class PackagePoi(
