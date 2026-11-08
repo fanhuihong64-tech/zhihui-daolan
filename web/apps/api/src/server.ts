@@ -36,6 +36,7 @@ import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import { DevicePreviewService } from './modules/device-preview/service.pg.js'
 import { TakeawayService } from './modules/takeaway/service.pg.js'
 import { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
@@ -254,6 +255,11 @@ const app = await buildApp({
     storage: infra.storage,
     signer,
     h5BaseUrl: config.h5PublicUrl,
+  }),
+  devicePreview: new DevicePreviewService({
+    db: infra.db,
+    storage: infra.storage,
+    secret: config.authSecret,
   }),
   deviceGuards: new RedisDeviceGuards(infra.redis),
   assets,

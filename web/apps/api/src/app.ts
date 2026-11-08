@@ -36,6 +36,8 @@ import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import { registerDevicePreviewFiles } from './modules/device-preview/router.js'
+import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
 import { registerTakeawayFiles } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import type { SpeechTranslateService } from './modules/translate/service.pg.js'
@@ -85,6 +87,8 @@ export interface BuildAppOptions {
   screenshotUploads?: { storage: ObjectStorage; signer: UploadSigner }
   /** 扫码带走（M3 I4）：短链生成与公开读取，以及带走文件路由 */
   takeaways?: TakeawayService
+  /** 终端网页预览：按设备位读已发布 / 草稿内容，以及预览文件路由 */
+  devicePreview?: DevicePreviewService
   /** 资源元数据仓储：生产为 PgAssetRepository；不传时为空（仅单测） */
   assets?: AssetRepository
   /** 对象存储：生产按 STORAGE_DRIVER 选 fs / s3；不传时用内存驱动（仅单测） */
@@ -214,6 +218,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     deviceFleet: options.deviceFleet,
     releases: options.releases,
     takeaways: options.takeaways,
+    devicePreview: options.devicePreview,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
     assets: options.assets ?? new InMemoryAssetRepository(),
     storage: options.storage ?? new MemoryObjectStorage(),
@@ -257,6 +262,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
       storage: options.storage ?? new MemoryObjectStorage(),
       guards: options.deviceGuards ?? new MemoryDeviceGuards(),
     })
+
+  // 终端网页预览的文件（底图、讲解、图片）：签名放行、Range（不经 oRPC）
+  if (options.devicePreview) registerDevicePreviewFiles(app, options.devicePreview)
 
   // oRPC 自己解析请求体（支持 JSON、表单、文件），在这个作用域里关闭 Fastify 的解析器
   await app.register(async (scope) => {

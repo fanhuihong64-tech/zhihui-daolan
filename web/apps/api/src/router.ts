@@ -34,6 +34,8 @@ import type { SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { createSpaceRouters } from './modules/space/router.js'
 import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
+import { createDevicePreviewRouter } from './modules/device-preview/router.js'
+import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
 import { createTakeawayRouter } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import { createSpeechTranslateRouter } from './modules/translate/router.js'
@@ -73,6 +75,7 @@ export interface RouterDeps {
   knowledge?: KnowledgeService | undefined
   /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   takeaways?: TakeawayService | undefined
+  devicePreview?: DevicePreviewService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
   /** 常用短语库（实时语音翻译第一期）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -119,6 +122,7 @@ export function createRouter(deps: RouterDeps) {
     routeNetwork: spatial.routeNetwork,
     device: { ...createDeviceRouter(deps.devices, deps.deviceFleet), ...fleet.deviceOps },
     deviceSlot: fleet.deviceSlot,
+    devicePreview: createDevicePreviewRouter(deps.devicePreview),
     deviceCommand: fleet.deviceCommand,
     deviceAuth: fleet.deviceAuth,
     asset: createAssetRouter(deps.assets, deps.storage),
