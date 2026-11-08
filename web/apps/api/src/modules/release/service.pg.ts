@@ -78,6 +78,8 @@ export interface ReleaseServiceOptions {
 
 type Tx = Transaction
 type PoiDigest = Record<string, [name: string, hash: string]>
+/** 键 `点位|语种`（文本）或 `点位|语种|格式`（音频）→ [哈希, 字节数] */
+type SizedDigest = Record<string, [hash: string, bytes: number]>
 interface StoredStats {
   spaces: number
   pois: number
@@ -85,6 +87,10 @@ interface StoredStats {
   bytes: number
   languages: string[]
   poiDigest?: PoiDigest
+  /** 内容包 v1.1 起记录：变更摘要按它算文本与音频的增删改与大小 */
+  textDigest?: SizedDigest
+  audioDigest?: SizedDigest
+  devices?: number
 }
 
 const FINAL_TARGET: readonly RolloutTargetStatus[] = ['active', 'failed', 'cancelled', 'superseded']
@@ -226,7 +232,9 @@ export class ReleaseService {
               languages: stats.languages,
             }
           : null,
-        changes: (r.changes as ReleaseChanges | null) ?? null,
+        changes: r.changes
+          ? { texts: null, audio: null, ...(r.changes as Omit<ReleaseChanges, 'texts' | 'audio'>) }
+          : null,
         warnings: (r.warnings as ReleaseCheckIssue[]) ?? [],
         artifacts: artifacts
           .filter((a) => a.releaseId === r.id)
@@ -385,6 +393,7 @@ export class ReleaseService {
           privateKey: this.#key,
           releaseSeq: release.seq,
           labelPrinted: 'all',
+          deviceLayers: true,
           generatedAt: release.createdAt.toISOString(),
         })
         await client.query('commit')
@@ -417,6 +426,22 @@ export class ReleaseService {
           (p.texts.find((t) => t.lang === lang) ?? p.texts[0])?.title ?? p.id,
           sha256Hex(JSON.stringify(p)).slice(0, 16),
         ]
+      const textDigest: SizedDigest = {}
+      const audioDigest: SizedDigest = {}
+      for (const p of pkg.pois) {
+        for (const t of p.texts) {
+          const raw = JSON.stringify(t)
+          textDigest[`${p.id}|${t.lang}`] = [
+            sha256Hex(raw).slice(0, 16),
+            Buffer.byteLength(
+              [t.title, t.summary ?? '', t.body ?? '', t.script ?? ''].join(''),
+              'utf8',
+            ),
+          ]
+        }
+        for (const a of p.audio)
+          audioDigest[`${p.id}|${a.lang}|${a.format ?? 'audio'}`] = [a.sha256, a.size ?? 0]
+      }
       const stats: StoredStats = {
         spaces: pkg.spaces,
         pois: pkg.pois.length,
@@ -424,6 +449,9 @@ export class ReleaseService {
         bytes: pkg.manifest.files.reduce((n, f) => n + f.size, 0),
         languages: pkg.manifest.languages,
         poiDigest,
+        textDigest,
+        audioDigest,
+        devices: pkg.devices,
       }
 
       // 差分基线：上一版 + 当前有设备在跑的版本（最多 4 个，新的优先）
@@ -1009,6 +1037,14 @@ export class ReleaseService {
         .where(inArray(releases.id, ids))
       return new Map(rows.map((r) => [r.id, r.hash ?? '']))
     })
+    // 设备层（内容包 v1.1）：按下发这一刻的绑定选设备位，终端据此读 devices/<slotId>.json
+    const slotId = await withTenant(this.#db, tenantId, async (tx) => {
+      const [d] = await tx
+        .select({ slotId: devices.slotId })
+        .from(devices)
+        .where(eq(devices.id, deviceId))
+      return d?.slotId ?? null
+    })
     const params: UpdateContentParams = {
       releaseId: release.id,
       rolloutId: rollout.id,
@@ -1029,6 +1065,7 @@ export class ReleaseService {
         })),
       switchWhen: rollout.switchWhen as 'immediate' | 'idle',
       maxBytesPerSecond: rollout.maxBytesPerSecond,
+      slotId,
     }
     let commandId: string
     try {
@@ -1419,5 +1456,35 @@ function summarizeChanges(
     filesRemoved: [...prevFiles.keys()].filter((p) => !nextFiles.has(p)).length,
     bytesBefore: prevStats ? prevStats.bytes : null,
     bytesAfter: stats.bytes,
+    texts: sizedChanges(stats.textDigest, prevStats?.textDigest, !!previous),
+    audio: (() => {
+      const base = sizedChanges(stats.audioDigest, prevStats?.audioDigest, !!previous)
+      if (!base) return null
+      const known = new Set(Object.values(prevStats?.audioDigest ?? {}).map(([h]) => h))
+      const fresh = new Map<string, number>()
+      for (const [hash, bytes] of Object.values(stats.audioDigest ?? {}))
+        if (!known.has(hash)) fresh.set(hash, bytes)
+      return { ...base, bytesNew: [...fresh.values()].reduce((n, b) => n + b, 0) }
+    })(),
+  }
+}
+
+/** 文本 / 音频的增删改计数与大小；本版没有摘要（v1.1 之前生成的）时为 null。上一版没有摘要时全算新增、bytesBefore 为 null */
+function sizedChanges(
+  after: SizedDigest | undefined,
+  before: SizedDigest | undefined,
+  hasPrevious: boolean,
+) {
+  if (!after) return null
+  const prev = before ?? {}
+  const keys = Object.keys(after)
+  const sum = (d: SizedDigest) => Object.values(d).reduce((n, [, b]) => n + b, 0)
+  return {
+    entries: keys.length,
+    added: keys.filter((k) => !prev[k]).length,
+    changed: keys.filter((k) => prev[k] && prev[k][0] !== after[k]?.[0]).length,
+    removed: Object.keys(prev).filter((k) => !after[k]).length,
+    bytes: sum(after),
+    bytesBefore: hasPrevious && before ? sum(before) : null,
   }
 }

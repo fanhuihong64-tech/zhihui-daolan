@@ -29,6 +29,8 @@ export const releaseCheckCodeSchema = z
     'poi_unplaced',
     'poi_missing_default_text',
     'poi_missing_language',
+    'poi_missing_script',
+    'audio_stale',
   ])
   .meta({ id: 'ReleaseCheckCode', title: '发布前检查项' })
 
@@ -63,6 +65,31 @@ export const releaseChangeItemSchema = z
   .object({ id: z.string(), name: z.string() })
   .meta({ id: 'ReleaseChangeItem', title: '变更条目' })
 
+export const releaseTextChangesSchema = z
+  .object({
+    entries: z.int().meta({ description: '本版共有多少条「点位 × 语种」文本' }),
+    added: z.int(),
+    changed: z.int(),
+    removed: z.int(),
+    /** 文本条目的 UTF-8 字节数（标题、简介、正文、讲解稿） */
+    bytes: z.int(),
+    bytesBefore: z.int().nullable(),
+  })
+  .meta({ id: 'ReleaseTextChanges', title: '文本变化计数与大小' })
+
+export const releaseAudioChangesSchema = z
+  .object({
+    entries: z.int().meta({ description: '本版共有多少条讲解音频（点位 × 语种 × 格式）' }),
+    added: z.int(),
+    changed: z.int(),
+    removed: z.int(),
+    bytes: z.int().meta({ description: '本版全部音频文件字节数' }),
+    bytesBefore: z.int().nullable(),
+    /** 相对上一版要新下载的音频字节数（哈希没变的不重下） */
+    bytesNew: z.int(),
+  })
+  .meta({ id: 'ReleaseAudioChanges', title: '音频变化计数与大小' })
+
 export const releaseChangesSchema = z
   .object({
     previousSeq: z.int().nullable().meta({ description: '对比的上一版；首个版本为 null' }),
@@ -74,6 +101,12 @@ export const releaseChangesSchema = z
     filesRemoved: z.int(),
     bytesBefore: z.int().nullable(),
     bytesAfter: z.int(),
+    texts: releaseTextChangesSchema
+      .nullable()
+      .meta({ description: '多语言文本（点位 × 语种）的变化；内容包 v1.1 之前的版本为 null' }),
+    audio: releaseAudioChangesSchema
+      .nullable()
+      .meta({ description: '讲解音频（点位 × 语种 × 格式）的变化；v1.1 之前的版本为 null' }),
   })
   .meta({ id: 'ReleaseChanges', title: '相对上一版的变更摘要' })
 

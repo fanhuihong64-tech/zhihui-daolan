@@ -33,6 +33,13 @@ class GuideStrings(
     val locate: String,
     val searchTitle: String,
     val all: String,
+    /** 讲解音频（内容包 v1.1） */
+    val narration: String,
+    val play: String,
+    val pause: String,
+    val speed: String,
+    /** (缺的语种名, 正在放的语种名) → 「暂无韩文讲解，播放英文」 */
+    val narrationFallback: (String, String) -> String,
 ) {
     companion object {
         private val ZH = GuideStrings(
@@ -64,6 +71,11 @@ class GuideStrings(
             locate = "回到您在这里",
             searchTitle = "搜索",
             all = "全部",
+            narration = "讲解",
+            play = "播放讲解",
+            pause = "暂停讲解",
+            speed = "播放速度",
+            narrationFallback = { missing, playing -> "暂无${missing}讲解，播放$playing" },
         )
         private val EN = GuideStrings(
             guide = "Guide",
@@ -94,6 +106,11 @@ class GuideStrings(
             locate = "Back to You are here",
             searchTitle = "Search",
             all = "All",
+            narration = "Audio guide",
+            play = "Play audio guide",
+            pause = "Pause audio guide",
+            speed = "Playback speed",
+            narrationFallback = { missing, playing -> "No $missing audio. Playing $playing" },
         )
         private val JA = GuideStrings(
             guide = "ガイド",
@@ -124,6 +141,11 @@ class GuideStrings(
             locate = "現在地に戻る",
             searchTitle = "検索",
             all = "すべて",
+            narration = "音声ガイド",
+            play = "音声ガイドを再生",
+            pause = "音声ガイドを一時停止",
+            speed = "再生速度",
+            narrationFallback = { missing, playing -> "${missing}の音声はありません。${playing}で再生" },
         )
         private val KO = GuideStrings(
             guide = "안내",
@@ -154,6 +176,11 @@ class GuideStrings(
             locate = "현재 위치로",
             searchTitle = "검색",
             all = "전체",
+            narration = "음성 안내",
+            play = "음성 안내 재생",
+            pause = "음성 안내 일시정지",
+            speed = "재생 속도",
+            narrationFallback = { missing, playing -> "$missing 음성이 없어 $playing(으)로 재생" },
         )
 
         fun of(lang: String): GuideStrings = when (lang.substringBefore('-')) {

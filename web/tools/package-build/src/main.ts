@@ -6,6 +6,7 @@
  *   pnpm --filter @zhijing/package-build start build --project <ID> --out <目录> [--zip <文件>]
  *       [--seq 1] [--languages zh-Hans,en,ja,ko] [--here <空间ID>:<x>,<y>] [--slot <设备位名>]
  *       [--label-printed all|<点位ID,…>] [--generated-at <毫秒时间戳或 ISO>]
+ *       [--device-layers] [--media-tier compact|standard|full] [--audio-formats opus,mp3]
  *   pnpm --filter @zhijing/package-build start delta --base <旧包目录> --target <新包目录> --out <差分 zip>
  *
  * 连接：DATABASE_URL（应用账号，RLS 生效，按项目所属租户设置 app.tenant_id）、DATABASE_ADMIN_URL（只用来查项目所属租户）；
@@ -81,6 +82,9 @@ async function main() {
         here: { type: 'string' },
         slot: { type: 'string' },
         'label-printed': { type: 'string' },
+        'device-layers': { type: 'boolean' },
+        'media-tier': { type: 'string' },
+        'audio-formats': { type: 'string' },
         'generated-at': { type: 'string' },
       },
     })
@@ -123,6 +127,12 @@ async function main() {
         languages: values.languages?.split(',').map((s) => s.trim()),
         device,
         labelPrinted: printed === 'all' ? 'all' : printed?.split(','),
+        deviceLayers: values['device-layers'] ?? false,
+        mediaTier: values['media-tier'] as 'compact' | 'standard' | 'full' | undefined,
+        audioFormats: values['audio-formats']
+          ?.split(',')
+          .map((s) => s.trim())
+          .filter((s): s is 'opus' | 'mp3' => s === 'opus' || s === 'mp3'),
         generatedAt: generatedAt(values['generated-at']),
       })
       console.log(

@@ -74,6 +74,26 @@
           "items": {
             "$ref": "#/$defs/PackageFile"
           }
+        },
+        "formatRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "languageSettings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageLanguage"
+          }
+        },
+        "mediaTier": {
+          "$ref": "#/$defs/PackageMediaTier"
+        },
+        "deviceLayers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageDeviceLayer"
+          }
         }
       },
       "required": [
@@ -280,6 +300,62 @@
       "type": "string",
       "enum": ["spaces", "pois", "routes", "device", "basemap", "image", "audio", "video"],
       "title": "包内文件用途"
+    },
+    "PackageLanguage": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "fallbackLang": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+              "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["lang", "displayName", "fallbackLang"],
+      "additionalProperties": false,
+      "title": "语种设置（v1.1）"
+    },
+    "PackageMediaTier": {
+      "type": "string",
+      "enum": ["compact", "standard", "full"],
+      "title": "媒体档位",
+      "description": "compact：只带 960 宽 WebP，不带视频；standard：1920 宽 WebP + 320 缩略图 + 视频；full：原图 + 320 缩略图 + 视频"
+    },
+    "PackageDeviceLayer": {
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "deviceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["slotId", "file", "deviceIds"],
+      "additionalProperties": false,
+      "title": "设备层引用（v1.1）"
     }
   }
 }

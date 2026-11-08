@@ -10,6 +10,7 @@ import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js
 import { loadPublicKey, readLicenseFile } from './license/license.js'
 import { ContentImporter } from './modules/content/importer.pg.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
+import { TestToneProvider } from './modules/content/test-tone.js'
 import { ContentService } from './modules/content/texts.pg.js'
 import { RedisRateLimiter, VoiceService } from './modules/content/voice.pg.js'
 import { RedisDeviceBus } from './modules/device/bus.js'
@@ -136,6 +137,10 @@ const voice = new VoiceService({
   content,
   secret: config.authSecret,
   limiter: new RedisRateLimiter(infra.redis as never),
+  // 端到端冒烟（CI 的 @release）：ZJ_TTS_TEST_TONE=1 时用 ffmpeg 测试音调代替 Azure；生产环境忽略
+  ...(process.env.ZJ_TTS_TEST_TONE === '1' && config.env !== 'production'
+    ? { testTone: true, factory: () => new TestToneProvider() }
+    : {}),
 })
 voice.enqueue = async (items) => {
   for (const item of items)

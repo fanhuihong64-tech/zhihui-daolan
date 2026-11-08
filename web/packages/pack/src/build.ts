@@ -9,12 +9,18 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   PACKAGE_FORMAT,
+  PACKAGE_FORMAT_REVISION,
   PACKAGE_FORMAT_VERSION,
   type PackageCategory,
   type PackageDevice,
+  type PackageDeviceLayer,
   type PackageFile,
+  type PackageLanguage,
   type PackageManifest,
+  type PackageMediaRef,
+  type PackageMediaTier,
   type PackagePoi,
+  type PackagePoiText,
   type PackageRoutes,
   type PackageSpaces,
   type PackageTerminalConfig,
@@ -31,6 +37,7 @@ import {
   writeZip,
   type ZipEntry,
 } from './format.ts'
+import { deviceLayerPath } from './select.ts'
 
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
 
@@ -144,8 +151,14 @@ export interface CollectOptions {
   releaseSeq: number
   /** 终端语种（未给时取项目语种）；回退链默认 = 其余语种按项目默认在最后 */
   languages?: string[] | undefined
-  /** 设备专属：「您在这里」 */
+  /** 单设备打包（工具 --here）：包根的 device.json */
   device?: PackageDevice | undefined
+  /** v1.1 设备层：为项目里每个设备位生成 devices/<设备位>.json（发布服务用；默认 false） */
+  deviceLayers?: boolean | undefined
+  /** 讲解音频带哪些格式（默认 opus + mp3：终端用 opus，扫码带走的 H5 用 mp3） */
+  audioFormats?: ReadonlyArray<'opus' | 'mp3'> | undefined
+  /** 图片与视频档位（默认 standard） */
+  mediaTier?: PackageMediaTier | undefined
   /** 底图上已印有名称的点位：all = 全部（点位名取自底图地名时），或点位 ID 列表 */
   labelPrinted?: 'all' | string[] | undefined
   generatedAt?: string | undefined
@@ -165,6 +178,8 @@ export interface CollectedPackage {
   entries: ZipEntry[]
   pois: PackagePoi[]
   spaces: number
+  /** 设备层个数 */
+  devices: number
 }
 
 interface ProjectRow {
@@ -196,7 +211,12 @@ export async function buildPackage(db: Queryable, storage: ObjectStorage, opts: 
     await mkdir(dirname(opts.zipPath), { recursive: true })
     await writeFile(opts.zipPath, writeZip(pkg.entries))
   }
-  return { manifest: pkg.manifest, pois: pkg.pois.length, spaces: pkg.spaces }
+  return {
+    manifest: pkg.manifest,
+    pois: pkg.pois.length,
+    spaces: pkg.spaces,
+    devices: pkg.devices,
+  }
 }
 
 /** 收集一个完整包（不落盘）。调用方已在事务里设好 app.tenant_id。同样的数据与 generatedAt 产出同样的字节。 */
@@ -212,13 +232,43 @@ export async function collectPackage(
     )
   ).rows[0]
   if (!project) throw new Error(`找不到项目 ${opts.projectId}`)
-  const projectLangs = project.languages.map(normalizeLang)
-  const languages = opts.languages ?? projectLangs
+  // 语言设置：project_languages（M2 I1）优先；没有时用 projects.languages（第一个为默认）
+  const langRows = (
+    await db.query<{
+      lang: string
+      is_default: boolean
+      fallback_lang: string | null
+      display_name: string
+    }>(
+      `select lang, is_default, fallback_lang, display_name
+         from project_languages
+        where project_id = $1 and deleted_at is null and enabled
+        order by is_default desc, sort, lang`,
+      [opts.projectId],
+    )
+  ).rows
+  const projectLangs = langRows.length
+    ? langRows.map((r) => normalizeLang(r.lang))
+    : project.languages.map(normalizeLang)
+  const languages = [...new Set(opts.languages ?? projectLangs)]
   const defaultLanguage = projectLangs[0] ?? 'zh-Hans'
   const fallbackLanguages = [
     ...languages.filter((l) => l !== defaultLanguage && l === 'en'),
     defaultLanguage,
   ]
+  const settingsByLang = new Map(langRows.map((r) => [normalizeLang(r.lang), r]))
+  const languageSettings: PackageLanguage[] = languages.map((lang) => {
+    const row = settingsByLang.get(lang)
+    const fb = row?.fallback_lang ? normalizeLang(row.fallback_lang) : null
+    return {
+      lang,
+      displayName: row?.display_name ?? DISPLAY_NAMES[lang] ?? lang,
+      fallbackLang: fb && fb !== lang && languages.includes(fb) ? fb : null,
+    }
+  })
+  const enabled = new Set(languages)
+  const audioFormats = new Set(opts.audioFormats ?? ['opus', 'mp3'])
+  const mediaTier: PackageMediaTier = opts.mediaTier ?? 'standard'
 
   const blobs = new Map<string, { path: string; data: Uint8Array; role: PackageFile['role'] }>()
   const addBlob = (data: Uint8Array, ext: string, role: PackageFile['role']) => {
@@ -226,6 +276,18 @@ export async function collectPackage(
     const path = `blobs/${sha}.${ext}`
     blobs.set(path, { path, data, role })
     return { path, sha }
+  }
+  /** 同一个对象存储文件只读一次（同一张图被多个点位引用、同一段音频跨点位复用） */
+  const loaded = new Map<string, { path: string; sha: string; size: number }>()
+  const blobFromStorage = async (key: string, ext: string, role: PackageFile['role']) => {
+    const hit = loaded.get(key)
+    if (hit) return hit
+    const object = await storage.get(key)
+    if (!object) throw new Error(`对象存储里缺文件 ${key}`)
+    const { path, sha } = addBlob(object.body, ext, role)
+    const out = { path, sha, size: object.body.length }
+    loaded.set(key, out)
+    return out
   }
 
   const spaceRows = (
@@ -310,35 +372,258 @@ export async function collectPackage(
     )
   ).rows
   const spaceIds = new Set(spaces.spaces.map((s) => s.id))
-  const pois: PackagePoi[] = poiRows
-    .filter((p) => spaceIds.has(p.space_id))
-    .map((p) => {
-      const titles = i18n(p.name)
-      const intros = p.intro ? i18n(p.intro) : []
+  const included = poiRows.filter((p) => spaceIds.has(p.space_id))
+  const poiIds = included.map((p) => p.id)
+
+  // 多语言文本：poi_texts 里已发布的（approved / locked）；没有的语种用 pois.name / intro 派生缓存（M0 数据）
+  const textRows = poiIds.length
+    ? (
+        await db.query<{
+          id: string
+          poi_id: string
+          lang: string
+          title: string
+          summary: string
+          body: string
+          script: string
+        }>(
+          `select id, poi_id, lang, title, summary, body, script
+             from poi_texts
+            where project_id = $1 and deleted_at is null and status in ('approved', 'locked')
+              and poi_id = any($2::uuid[])
+            order by poi_id, lang`,
+          [opts.projectId, poiIds],
+        )
+      ).rows
+    : []
+  const textsByPoi = new Map<string, Map<string, (typeof textRows)[number]>>()
+  for (const t of textRows) {
+    const lang = normalizeLang(t.lang)
+    if (!enabled.has(lang)) continue
+    const m = textsByPoi.get(t.poi_id) ?? new Map()
+    m.set(lang, t)
+    textsByPoi.set(t.poi_id, m)
+  }
+
+  // 讲解音频：已发布文本的当前音频（is_current、ready），按格式筛
+  const audioRows = poiIds.length
+    ? (
+        await db.query<{
+          poi_id: string
+          lang: string
+          format: 'opus' | 'mp3'
+          duration_ms: number | null
+          storage_key: string
+        }>(
+          `select t.poi_id, a.lang, a.format, a.duration_ms, s.storage_key
+             from audio_assets a
+             join poi_texts t on t.id = a.poi_text_id and t.deleted_at is null
+                             and t.status in ('approved', 'locked')
+             join assets s on s.id = a.asset_id
+            where a.project_id = $1 and a.deleted_at is null and a.is_current
+              and a.status = 'ready' and t.poi_id = any($2::uuid[])
+            order by t.poi_id, a.lang, a.format`,
+          [opts.projectId, poiIds],
+        )
+      ).rows
+    : []
+  const audioByPoi = new Map<string, PackageMediaRef[]>()
+  for (const a of audioRows) {
+    const lang = normalizeLang(a.lang)
+    if (!enabled.has(lang) || !audioFormats.has(a.format)) continue
+    const blob = await blobFromStorage(a.storage_key, a.format, 'audio')
+    const list = audioByPoi.get(a.poi_id) ?? []
+    list.push({
+      lang,
+      file: blob.path,
+      sha256: blob.sha,
+      durationMs: a.duration_ms,
+      format: a.format,
+      size: blob.size,
+    })
+    audioByPoi.set(a.poi_id, list)
+  }
+
+  // 图片与视频：poi_media → media_assets（缩略 WebP 按档位挑；视频带封面帧）
+  const mediaRows = poiIds.length
+    ? (
+        await db.query<{
+          poi_id: string
+          role: 'cover' | 'gallery' | 'video'
+          kind: 'image' | 'video' | 'audio'
+          width: number | null
+          height: number | null
+          duration_ms: number | null
+          variants: Array<{ format: string; width: number; height: number; assetId: string }>
+          storage_key: string
+          content_type: string
+          poster_key: string | null
+        }>(
+          `select pm.poi_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
+                  a.storage_key, a.content_type, pa.storage_key as poster_key
+             from poi_media pm
+             join media_assets m on m.id = pm.media_id and m.deleted_at is null
+             join assets a on a.id = m.asset_id
+             left join assets pa on pa.id = m.poster_asset_id
+            where pm.project_id = $1 and pm.poi_id = any($2::uuid[])
+            order by pm.poi_id, case pm.role when 'cover' then 0 when 'gallery' then 1 else 2 end,
+                     pm.sort, pm.created_at, pm.id`,
+          [opts.projectId, poiIds],
+        )
+      ).rows
+    : []
+  const variantIds = [
+    ...new Set(mediaRows.flatMap((m) => (m.variants ?? []).map((v) => v.assetId))),
+  ]
+  const variantKeys = new Map(
+    variantIds.length
+      ? (
+          await db.query<{ id: string; storage_key: string }>(
+            'select id, storage_key from assets where id = any($1::uuid[])',
+            [variantIds],
+          )
+        ).rows.map((r) => [r.id, r.storage_key])
+      : [],
+  )
+  const imagesByPoi = new Map<string, PackageMediaRef[]>()
+  const videosByPoi = new Map<string, PackageMediaRef[]>()
+  for (const m of mediaRows) {
+    const webp = (m.variants ?? [])
+      .filter((v) => v.format === 'webp' && variantKeys.has(v.assetId))
+      .sort((a, b) => a.width - b.width)
+    const thumbVariant = webp[0]
+    const thumb =
+      mediaTier !== 'compact' && thumbVariant && thumbVariant.width <= 480
+        ? await blobFromStorage(variantKeys.get(thumbVariant.assetId) as string, 'webp', 'image')
+        : null
+    if (m.kind === 'image' && m.role !== 'video') {
+      const limit = mediaTier === 'compact' ? 960 : 1920
+      const chosen =
+        mediaTier === 'full' || webp.length === 0
+          ? null
+          : ([...webp].reverse().find((v) => v.width <= limit) ?? webp[0])
+      const main = chosen
+        ? await blobFromStorage(variantKeys.get(chosen.assetId) as string, 'webp', 'image')
+        : await blobFromStorage(m.storage_key, extOf(m.content_type, 'jpg'), 'image')
+      const list = imagesByPoi.get(m.poi_id) ?? []
+      list.push({
+        lang: null,
+        file: main.path,
+        sha256: main.sha,
+        durationMs: null,
+        format: chosen ? 'webp' : extOf(m.content_type, 'jpg'),
+        size: main.size,
+        width: chosen?.width ?? m.width,
+        height: chosen?.height ?? m.height,
+        role: m.role === 'cover' ? 'cover' : 'gallery',
+        thumbFile: thumb && thumb.path !== main.path ? thumb.path : null,
+        posterFile: null,
+      })
+      imagesByPoi.set(m.poi_id, list)
+    } else if (m.kind === 'video' && mediaTier !== 'compact') {
+      const video = await blobFromStorage(m.storage_key, extOf(m.content_type, 'mp4'), 'video')
+      const poster = m.poster_key ? await blobFromStorage(m.poster_key, 'webp', 'image') : null
+      const list = videosByPoi.get(m.poi_id) ?? []
+      list.push({
+        lang: null,
+        file: video.path,
+        sha256: video.sha,
+        durationMs: m.duration_ms,
+        format: extOf(m.content_type, 'mp4'),
+        size: video.size,
+        width: m.width,
+        height: m.height,
+        role: 'video',
+        thumbFile: poster?.path ?? null,
+        posterFile: poster?.path ?? null,
+      })
+      videosByPoi.set(m.poi_id, list)
+    }
+  }
+
+  const pois: PackagePoi[] = included.map((p) => {
+    const titles = i18n(p.name).filter((t) => enabled.has(t.lang))
+    const intros = p.intro ? i18n(p.intro) : []
+    const published = textsByPoi.get(p.id) ?? new Map()
+    const langs = languages.filter((l) => published.has(l) || titles.some((t) => t.lang === l))
+    const texts: PackagePoiText[] = langs.map((lang) => {
+      const row = published.get(lang)
+      const legacyTitle = titles.find((t) => t.lang === lang)?.text ?? ''
+      const legacySummary = intros.find((i) => i.lang === lang)?.text ?? null
       return {
-        id: p.id,
-        spaceId: p.space_id,
-        code: p.code,
-        iconKey: p.icon_key ?? 'ic_poi_scenic',
-        x: p.x as number,
-        y: p.y as number,
-        displayLevel: p.display_level,
-        labelPrinted:
-          opts.labelPrinted === 'all' ||
-          (Array.isArray(opts.labelPrinted) && opts.labelPrinted.includes(p.id)),
-        texts: titles.map((t) => ({
-          lang: t.lang,
-          title: t.text,
-          summary: intros.find((i) => i.lang === t.lang)?.text ?? null,
-          body: null,
-        })),
-        aliases: p.aliases,
-        searchKeys: searchKeysOf([...titles.map((t) => t.text), ...p.aliases]),
-        openHours: [],
-        images: [],
-        audio: [],
+        lang,
+        title: row?.title.trim() || legacyTitle,
+        summary: (row ? row.summary.trim() || null : null) ?? legacySummary,
+        body: row ? row.body.trim() || null : null,
+        script: row ? row.script.trim() || null : null,
       }
     })
+    return {
+      id: p.id,
+      spaceId: p.space_id,
+      code: p.code,
+      iconKey: p.icon_key ?? 'ic_poi_scenic',
+      x: p.x as number,
+      y: p.y as number,
+      displayLevel: p.display_level,
+      labelPrinted:
+        opts.labelPrinted === 'all' ||
+        (Array.isArray(opts.labelPrinted) && opts.labelPrinted.includes(p.id)),
+      texts,
+      aliases: p.aliases,
+      searchKeys: searchKeysOf([...texts.map((t) => t.title), ...p.aliases]),
+      openHours: [],
+      images: imagesByPoi.get(p.id) ?? [],
+      audio: audioByPoi.get(p.id) ?? [],
+      videos: videosByPoi.get(p.id) ?? [],
+    }
+  })
+
+  // 设备层：每个设备位一份（未设定位置的也发：屏幕方向与尺寸照样有用）
+  const layers: Array<{ layer: PackageDeviceLayer; data: Uint8Array }> = []
+  if (opts.deviceLayers) {
+    const slots = (
+      await db.query<{
+        id: string
+        name: string
+        space_id: string | null
+        x: number | null
+        y: number | null
+        heading: number | null
+        orientation: 'portrait' | 'landscape' | 'auto'
+        screen: { diagonalInches?: number | null; bottomHeightMm?: number | null } | null
+        device_ids: string[] | null
+      }>(
+        `select s.id, s.name, s.space_id, s.x, s.y, s.heading, s.orientation, s.screen,
+                array(select d.id::text from devices d
+                       where d.slot_id = s.id and d.deleted_at is null order by d.id) as device_ids
+           from device_slots s
+          where s.project_id = $1 and s.deleted_at is null and s.status <> 'retired'
+          order by s.id`,
+        [opts.projectId],
+      )
+    ).rows
+    for (const s of slots) {
+      const placed = s.x != null && s.y != null && !!s.space_id && spaceIds.has(s.space_id)
+      const device: PackageDevice = {
+        deviceId: null,
+        slotName: s.name,
+        hereSpaceId: placed ? s.space_id : null,
+        hereX: placed ? s.x : null,
+        hereY: placed ? s.y : null,
+        headingDeg: s.heading,
+        diagonalInches: s.screen?.diagonalInches ?? null,
+        bottomHeightMm:
+          typeof s.screen?.bottomHeightMm === 'number' ? Math.round(s.screen.bottomHeightMm) : null,
+        slotId: s.id,
+        orientation: s.orientation,
+      }
+      layers.push({
+        layer: { slotId: s.id, file: deviceLayerPath(s.id), deviceIds: s.device_ids ?? [] },
+        data: json(device),
+      })
+    }
+  }
 
   const routes: PackageRoutes = { nodes: [], edges: [] }
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
@@ -348,6 +633,7 @@ export async function collectPackage(
     ...(opts.device
       ? [{ path: 'device.json', data: json(opts.device), role: 'device' as const }]
       : []),
+    ...layers.map((l) => ({ path: l.layer.file, data: l.data, role: 'device' as const })),
     ...[...blobs.values()],
   ]
   const files: PackageFile[] = entries
@@ -372,6 +658,10 @@ export async function collectPackage(
     timeZone: project.time_zone,
     terminal: DEFAULT_TERMINAL,
     files,
+    formatRevision: PACKAGE_FORMAT_REVISION,
+    languageSettings,
+    mediaTier,
+    ...(layers.length ? { deviceLayers: layers.map((l) => l.layer) } : {}),
   })
   const manifestBytes = json(manifest)
   const signature = signManifest(manifestBytes, opts.privateKey)
@@ -380,8 +670,38 @@ export async function collectPackage(
     { path: 'manifest.sig', data: Buffer.from(signature) },
     ...entries.map((e) => ({ path: e.path, data: e.data })),
   ]
-  return { manifest, manifestBytes, signature, entries: all, pois, spaces: spaces.spaces.length }
+  return {
+    manifest,
+    manifestBytes,
+    signature,
+    entries: all,
+    pois,
+    spaces: spaces.spaces.length,
+    devices: layers.length,
+  }
 }
+
+/** 语种自称（project_languages 缺行时的兜底，与迁移 0008 的默认值一致） */
+const DISPLAY_NAMES: Record<string, string> = {
+  'zh-Hans': '简体中文',
+  'zh-Hant': '繁體中文',
+  en: 'English',
+  ja: '日本語',
+  ko: '한국어',
+}
+
+const EXT_BY_TYPE: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+}
+const extOf = (contentType: string, fallback: string) =>
+  EXT_BY_TYPE[contentType.split(';')[0]?.trim().toLowerCase() ?? ''] ?? fallback
 
 function i18n(value: Record<string, string>) {
   return Object.entries(value)

@@ -47,6 +47,10 @@ class FilePackageSource(private val file: File) : PackageSource {
 @Serializable
 private data class SlotState(val active: String? = null, val previous: String? = null)
 
+/** 下发指令指定的设备位（内容包 v1.1 设备层）；U 盘导入沿用最后一次收到的 */
+@Serializable
+private data class DeviceSelection(val slotId: String? = null)
+
 /**
  * 终端内容存储（docs/内容包格式.md §6）：
  *
@@ -66,6 +70,29 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
     private val blobDir = File(root, "blobs")
     private val stagingDir = File(root, "staging")
     private val stateFile = File(root, "state.json")
+    private val selectionFile = File(root, "device-layer.json")
+
+    /** 本机设备 ID（激活后才有）：没有下发指定设备位时，按清单里登记的设备认领设备层 */
+    @Volatile
+    var deviceId: String? = null
+
+    /** 当前选用的设备位（下发指令 updateContent.slotId，持久化，断电重启后照用） */
+    fun selectedSlot(): String? =
+        runCatching { ContentFormat.json.decodeFromString(DeviceSelection.serializer(), selectionFile.readText()).slotId }.getOrNull()
+
+    /** 记下设备位；返回是否有变化（变了而内容没变时调用方重新读一次当前版本即可换「您在这里」） */
+    @Synchronized
+    fun selectSlot(slotId: String?): Boolean {
+        if (selectedSlot() == slotId) return false
+        root.mkdirs()
+        val tmp = File(root, "device-layer.json.tmp")
+        tmp.writeText(ContentFormat.json.encodeToString(DeviceSelection.serializer(), DeviceSelection(slotId)))
+        if (!tmp.renameTo(selectionFile)) {
+            selectionFile.delete()
+            tmp.renameTo(selectionFile)
+        }
+        return true
+    }
 
     @Synchronized
     fun active(): LoadedPackage? = state().active?.let { load(it) }
@@ -268,7 +295,9 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
         val spaces = ContentFormat.parseSpaces(read("spaces.json"))
         val pois = if ("pois.json" in paths) ContentFormat.parsePois(read("pois.json")) else PackagePois(emptyList())
         val routes = if ("routes.json" in paths) ContentFormat.parseRoutes(read("routes.json")) else PackageRoutes(emptyList(), emptyList())
-        val device = if ("device.json" in paths) ContentFormat.parseDevice(read("device.json")) else null
+        // 设备层（v1.1）：按选用的设备位 / 本机 ID 取 devices/<设备位>.json；v1.0 包只有包根 device.json
+        val device = ContentSelect.deviceLayerPath(manifest.deviceLayers, paths, selectedSlot(), deviceId)
+            ?.let { ContentFormat.parseDevice(read(it)) }
         val pkg = LoadedPackage(slot, manifest, spaces, pois, routes, device, dir, blobDir)
         for (space in spaces.spaces) {
             if (!pkg.file(space.basemap.file).isFile) error("缺底图 ${space.basemap.file}")

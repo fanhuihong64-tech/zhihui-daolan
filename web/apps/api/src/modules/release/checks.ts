@@ -1,6 +1,8 @@
 import type { ReleaseCheckIssue, ReleaseCheckReport } from '@zhijing/contract'
+import { scriptSource } from '@zhijing/core'
 import { sql, type Transaction } from '@zhijing/db'
 import type { ObjectStorage } from '@zhijing/storage'
+import { buildSsml, type LexiconItem, synthHash, voiceSettingsFor } from '../content/speech.js'
 
 const LANG_NAMES: Record<string, string> = {
   'zh-Hans': '中文',
@@ -171,6 +173,9 @@ export async function checkProject(
         }),
       )
   }
+  if (included.length > 0)
+    issues.push(...(await audioChecks(tx, project.id, included, defaultLang)))
+
   if (readySpaces.size > 0 && included.length === 0)
     issues.push(
       issue({
@@ -191,4 +196,135 @@ export async function checkProject(
     issues,
     summary: { spaces: readySpaces.size, pois: included.length, languages },
   }
+}
+
+/**
+ * 讲解稿与音频（内容包 v1.1）：
+ * - 默认语种缺讲解稿（讲解稿与正文都空，或文本还没审核通过）：终端上这个点位没有讲解音频可放；
+ * - 音频过期：当前音频的合成哈希与「现在的讲解稿 + 音色 + 读音词典」算出来的不一致（稿子改了没重生成），终端会放旧录音。
+ */
+async function audioChecks(
+  tx: Transaction,
+  projectId: string,
+  included: ReadonlyArray<{ id: string; name: Record<string, string> }>,
+  defaultLang: string,
+): Promise<ReleaseCheckIssue[]> {
+  const out: ReleaseCheckIssue[] = []
+  const ids = included.map((p) => p.id)
+  const nameOf = new Map(
+    included.map((p) => [p.id, textOf(p.name, defaultLang) || displayName(p.name)]),
+  )
+  const idList = sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+  const texts = (
+    await tx.execute(sql`
+      select id, poi_id, lang, body, script
+        from poi_texts
+       where project_id = ${projectId} and deleted_at is null and status in ('approved', 'locked')
+         and poi_id in (${idList})`)
+  ).rows as Array<{ id: string; poi_id: string; lang: string; body: string; script: string }>
+  const withScript = new Set(
+    texts
+      .filter((t) => normalizeLang(t.lang) === defaultLang && scriptSource(t).trim() !== '')
+      .map((t) => t.poi_id),
+  )
+  const missing = included.filter((p) => !withScript.has(p.id))
+  if (missing.length > 0)
+    out.push(
+      issue({
+        code: 'poi_missing_script',
+        severity: 'warning',
+        message: `${missing.length} 个点位没有已审核的${langName(defaultLang)}讲解稿（项目默认语种），终端详情页不出讲解音频${
+          missing.length <= 3 ? `：${missing.map((p) => `「${nameOf.get(p.id)}」`).join('')}` : ''
+        }`,
+        ...(missing.length === 1
+          ? {
+              targetType: 'poi' as const,
+              targetId: missing[0]?.id ?? null,
+              targetName: nameOf.get(missing[0]?.id ?? '') ?? null,
+            }
+          : { targetType: 'project' as const, targetId: projectId }),
+      }),
+    )
+  if (!texts.length) return out
+
+  const audio = (
+    await tx.execute(sql`
+      select a.poi_text_id, a.provider, a.synth_hash, a.format
+        from audio_assets a
+       where a.project_id = ${projectId} and a.deleted_at is null and a.is_current
+         and a.status = 'ready'
+         and a.poi_text_id in (${sql.join(
+           texts.map((t) => sql`${t.id}::uuid`),
+           sql`, `,
+         )})`)
+  ).rows as Array<{ poi_text_id: string; provider: string; synth_hash: string; format: string }>
+  if (!audio.length) return out
+  const langs = (
+    await tx.execute(sql`
+      select lang, voice, voice_locale, rate, pitch, loudness_target
+        from project_languages
+       where project_id = ${projectId} and deleted_at is null`)
+  ).rows as Array<{
+    lang: string
+    voice: string | null
+    voice_locale: string | null
+    rate: number
+    pitch: number
+    loudness_target: number
+  }>
+  const lexicon = (
+    await tx.execute(sql`
+      select lang, grapheme, kind, value, alphabet
+        from lexicon_entries
+       where project_id = ${projectId} and deleted_at is null`)
+  ).rows as unknown as Array<LexiconItem & { lang: string }>
+  const langMap = new Map(langs.map((l) => [l.lang, l]))
+  const textById = new Map(texts.map((t) => [t.id, t]))
+  const stale = new Map<string, Set<string>>()
+  for (const a of audio) {
+    const t = textById.get(a.poi_text_id)
+    const settings = t ? langMap.get(t.lang) : undefined
+    if (!t || !settings) continue
+    const voice = voiceSettingsFor({
+      lang: settings.lang,
+      voice: settings.voice,
+      voiceLocale: settings.voice_locale,
+      rate: settings.rate,
+      pitch: settings.pitch,
+    })
+    const { ssmlHash } = buildSsml(
+      scriptSource(t),
+      voice,
+      lexicon.filter((e) => e.lang === t.lang),
+    )
+    const expected = synthHash(a.provider, voice, ssmlHash, settings.loudness_target ?? -16)
+    if (expected === a.synth_hash) continue
+    const lang = normalizeLang(t.lang)
+    const set = stale.get(lang) ?? new Set()
+    set.add(t.poi_id)
+    stale.set(lang, set)
+  }
+  for (const [lang, poiIds] of stale) {
+    const list = [...poiIds]
+    out.push(
+      issue({
+        code: 'audio_stale',
+        severity: 'warning',
+        message: `${list.length} 个点位的${langName(lang)}讲解稿改过但音频没重新生成，终端会放旧录音${
+          list.length <= 3 ? `：${list.map((id) => `「${nameOf.get(id)}」`).join('')}` : ''
+        }。在「多语言内容」里点「重新生成过期的」`,
+        ...(list.length === 1
+          ? {
+              targetType: 'poi' as const,
+              targetId: list[0] ?? null,
+              targetName: nameOf.get(list[0] ?? '') ?? null,
+            }
+          : { targetType: 'project' as const, targetId: projectId }),
+      }),
+    )
+  }
+  return out
 }

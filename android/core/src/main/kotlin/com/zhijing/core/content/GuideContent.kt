@@ -2,7 +2,9 @@ package com.zhijing.core.content
 
 import com.zhijing.core.generated.pkg.PackageBasemap
 import com.zhijing.core.generated.pkg.PackageCategory
+import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import com.zhijing.core.generated.pkg.PackageGeoref
+import com.zhijing.core.generated.pkg.PackageMediaRef
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.core.generated.pkg.PackageSpace
 import com.zhijing.core.generated.pkg.PackageText
@@ -69,6 +71,14 @@ data class Localized(val text: String, val lang: String) {
 /** 搜索命中：点位 + 匹配到的标题区间（高亮用，可为空） */
 data class SearchHit(val poi: PackagePoi, val title: Localized, val highlight: IntRange?, val score: Int)
 
+/** 讲解音频：本地文件 + 实际语种（回退时 [fallback] 为真，界面标注「本条暂无韩文讲解」） */
+data class GuideAudio(val file: File, val ref: PackageMediaRef, val lang: String, val fallback: Boolean) {
+    val durationMs: Long? get() = ref.durationMs
+}
+
+/** 点位图片：主图与列表小图（没有小图时用主图） */
+data class GuideImage(val file: File, val thumb: File, val ref: PackageMediaRef)
+
 /** 离「您在这里」的远近（底图像素；有配准时附带米） */
 data class Nearby(val poi: PackagePoi, val pixels: Double, val meters: Double?)
 
@@ -94,8 +104,18 @@ class GuideContent(val pkg: LoadedPackage) {
         if (x != null && y != null && (d.hereSpaceId == null || d.hereSpaceId == space.id)) x to y else null
     }
 
-    /** 回退链：请求语种 → 清单回退链 → 默认语种 → 任何有的 */
-    fun chain(lang: String): List<String> = (listOf(lang) + manifest.fallbackLanguages + defaultLanguage).distinct()
+    /** 回退链（v1.1 带逐语种回退）：请求语种 → 它的回退语种 → 清单回退链 → 默认语种；都没有时调用方取任何有的 */
+    fun chain(lang: String): List<String> =
+        ContentSelect.languageChain(defaultLanguage, manifest.fallbackLanguages, manifest.languageSettings, lang)
+
+    /** 语种选择器上的自称（项目语言设置的 displayName；v1.0 包为 null，由界面兜底） */
+    fun displayName(lang: String): String? = manifest.languageSettings?.firstOrNull { it.lang == lang }?.displayName
+
+    /** 屏幕方向（设备层）；没有设定或 auto 时为 null，跟随系统 */
+    val orientation: PackageDeviceOrientation? = pkg.device?.orientation?.takeIf { it != PackageDeviceOrientation.AUTO }
+
+    /** 屏幕朝向（度，顺时针，0 = 底图上方）；只用于说明文字，地图不旋转 */
+    val headingDeg: Double? = pkg.device?.headingDeg
 
     fun pick(texts: List<PackageText>, lang: String): Localized? {
         for (l in chain(lang)) texts.firstOrNull { it.lang == l && it.text.isNotBlank() }?.let { return Localized(it.text, it.lang) }
@@ -115,6 +135,30 @@ class GuideContent(val pkg: LoadedPackage) {
     fun body(poi: PackagePoi, lang: String): Localized? {
         for (l in chain(lang)) poi.texts.firstOrNull { it.lang == l && !it.body.isNullOrBlank() }?.let { return Localized(it.body!!, it.lang) }
         return null
+    }
+
+    /** 讲解稿（朗读文本，v1.1）；没有时为 null（音频按正文生成，界面不单独显示讲解稿） */
+    fun script(poi: PackagePoi, lang: String): Localized? {
+        for (l in chain(lang)) poi.texts.firstOrNull { it.lang == l && !it.script.isNullOrBlank() }?.let { return Localized(it.script!!, it.lang) }
+        return null
+    }
+
+    /** 讲解音频（终端取 opus，缺时 mp3）；文件不在本地（被回收或损坏）当作没有 */
+    fun audio(poi: PackagePoi, lang: String): GuideAudio? {
+        val picked = ContentSelect.pickAudio(chain(lang), poi.audio, lang) ?: return null
+        val file = pkg.file(picked.ref.file)
+        return if (file.isFile) GuideAudio(file, picked.ref, picked.lang, picked.fallback) else null
+    }
+
+    /** 有没有任何语种的讲解音频（详情页决定是否留出播放条） */
+    fun hasAudio(poi: PackagePoi): Boolean = poi.audio.isNotEmpty()
+
+    /** 点位图片：封面在前；本地缺文件的跳过 */
+    fun images(poi: PackagePoi): List<GuideImage> = poi.images.mapNotNull { ref ->
+        val file = pkg.file(ref.file)
+        if (!file.isFile) return@mapNotNull null
+        val thumb = ref.thumbFile?.let(pkg::file)?.takeIf { it.isFile } ?: file
+        GuideImage(file, thumb, ref)
     }
 
     fun projectName(lang: String): String = pick(manifest.projectNames, lang)?.text ?: ""

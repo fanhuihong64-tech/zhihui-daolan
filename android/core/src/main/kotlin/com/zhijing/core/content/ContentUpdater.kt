@@ -208,6 +208,9 @@ interface ContentSlots {
 
     /** 切回上一槽；没有可切回的返回 null */
     suspend fun switchBack(): LoadedPackage?
+
+    /** 内容包 v1.1 设备层：记下下发指定的设备位（变了时界面换「您在这里」） */
+    suspend fun selectDevice(slotId: String?) {}
 }
 
 /** [PackageStore] 直接当 [ContentSlots]（没有界面要通知时用） */
@@ -221,6 +224,10 @@ class StoreSlots(private val store: PackageStore) : ContentSlots {
         if (delta) store.importDelta(FilePackageSource(file)) else store.importPackage(FilePackageSource(file))
 
     override suspend fun switchBack() = store.rollback()
+
+    override suspend fun selectDevice(slotId: String?) {
+        store.selectSlot(slotId)
+    }
 }
 
 /** 一次更新的结局 */
@@ -265,6 +272,8 @@ class ContentUpdater(
         superseded: () -> Boolean,
     ): UpdateOutcome {
         if (superseded()) throw SyncFailure(RangeDownloader.SUPERSEDED, "有新的下发要求，本次已放弃")
+        // 先记设备位：设备换了位置而内容没变时，也要换「您在这里」
+        slots.selectDevice(p.slotId)
         val current = slots.activeContentHash()
         if (current == p.contentHash) return done(p, UpdateContentResultVia.NONE)
 
