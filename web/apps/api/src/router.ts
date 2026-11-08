@@ -14,6 +14,8 @@ import { createDeviceFleetRouters } from './modules/device/fleet.router.js'
 import type { DeviceGuards } from './modules/device/limits.js'
 import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
+import { createDevicePreviewRouter } from './modules/device-preview/router.js'
+import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
 import { createIdentityRouters } from './modules/identity/router.js'
 import { createKnowledgeRouter } from './modules/knowledge/router.js'
 import type { KnowledgeService } from './modules/knowledge/service.pg.js'
@@ -73,6 +75,7 @@ export interface RouterDeps {
   knowledge?: KnowledgeService | undefined
   /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   takeaways?: TakeawayService | undefined
+  devicePreview?: DevicePreviewService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
   /** 常用短语库（实时语音翻译第一期）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -119,6 +122,7 @@ export function createRouter(deps: RouterDeps) {
     routeNetwork: spatial.routeNetwork,
     device: { ...createDeviceRouter(deps.devices, deps.deviceFleet), ...fleet.deviceOps },
     deviceSlot: fleet.deviceSlot,
+    devicePreview: createDevicePreviewRouter(deps.devicePreview),
     deviceCommand: fleet.deviceCommand,
     deviceAuth: fleet.deviceAuth,
     asset: createAssetRouter(deps.assets, deps.storage),

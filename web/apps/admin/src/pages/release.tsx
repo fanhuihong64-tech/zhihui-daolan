@@ -22,6 +22,7 @@ import { api } from '../api/client.ts'
 import { useReleases, useRollout, useRollouts } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
+import { PreviewDevicePicker } from './device-preview/entry.tsx'
 import { formatMoment } from './format.ts'
 import { Page, RequirePermission } from './page.tsx'
 import { DeployDialog, PublishDialog, RollbackDialog } from './release/dialogs.tsx'
@@ -567,6 +568,7 @@ export function ReleasePage() {
       description={project?.name ?? '—'}
       actions={
         <>
+          <PreviewDevicePicker projectId={project?.id} source="published" />
           {canRollback && rollbackTo && (
             <Button
               variant="secondary"
