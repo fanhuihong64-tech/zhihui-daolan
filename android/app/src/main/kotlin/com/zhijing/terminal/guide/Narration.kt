@@ -10,12 +10,16 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.zhijing.core.content.NarrationSelect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
-/** 讲解播放状态。[key] = 「点位|实际语种」，详情页据此判断播放条是不是在放这一条 */
+/**
+ * 讲解与常用语共用的播放状态。[key] = 讲解「点位|实际语种」或常用语「phrase|短语|实际语种」，
+ * 详情页与常用语页据此判断播放条是不是在放这一条。
+ */
 data class NarrationState(
     val key: String? = null,
     val playing: Boolean = false,
@@ -25,7 +29,7 @@ data class NarrationState(
     val ended: Boolean = false,
 )
 
-/** 讲解播放器（离线：只放内容包里的本地文件）。界面只认这个接口，截图测试换成固定状态的实现。 */
+/** 讲解与常用语播放器（离线：只放内容包里的本地文件）。界面只认这个接口，截图测试换成固定状态的实现。 */
 interface NarrationPlayback {
     val state: StateFlow<NarrationState>
     fun play(file: File, key: String, durationHintMs: Long? = null)
@@ -41,12 +45,9 @@ interface NarrationPlayback {
 
         fun nextSpeed(current: Float): Float = SPEEDS[(SPEEDS.indexOfFirst { it == current } + 1).mod(SPEEDS.size)]
 
-        /** 换语言时：在放（或暂停在）这个点位的讲解，就换成新语种的音轨；返回要放的新 key，不用换时 null */
-        fun switchedKey(state: NarrationState, poiId: String, newKey: String?): String? {
-            val current = state.key ?: return null
-            if (!current.startsWith("$poiId|") || newKey == null || newKey == current) return null
-            return newKey
-        }
+        /** 换语言时：在放（或暂停在）这个点位的讲解，就换成新语种的音轨；返回要放的新 key，不用换时 null（规则在 :core，有单测） */
+        fun switchedKey(state: NarrationState, poiId: String, newKey: String?): String? =
+            NarrationSelect.switchedKey(state.key, poiId, newKey)
     }
 }
 

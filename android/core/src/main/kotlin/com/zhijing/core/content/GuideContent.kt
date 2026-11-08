@@ -177,11 +177,32 @@ class GuideContent(val pkg: LoadedPackage) {
     /** 短语文字：游客端传游客语种，给工作人员看传默认语种 */
     fun phraseText(phrase: PackagePhrase, lang: String): PhraseSelect.PickedText? = PhraseSelect.pickText(chain(lang), phrase.texts, lang)
 
-    /** 短语音频（跟着显示的文字语种走，不跨语种）；本地文件不在时为 null */
-    fun phraseAudio(phrase: PackagePhrase, lang: String): GuideAudio? =
-        PhraseSelect.pickAudio(chain(lang), phrase, lang)
-            ?.let { GuideAudio(pkg.file(it.ref.file), it.ref, it.lang, it.fallback) }
-            ?.takeIf { it.file.isFile }
+    /** 短语音频（跟着显示的文字语种走，不跨语种；同语种首选格式的文件不在时试另一种）；本地一个都没有时为 null */
+    fun phraseAudio(phrase: PackagePhrase, lang: String): GuideAudio? {
+        val shown = PhraseSelect.pickText(chain(lang), phrase.texts, lang) ?: return null
+        val ref = NarrationSelect.ranked(phrase.audio.filter { it.lang == shown.lang }).firstOrNull(::isLocal) ?: return null
+        return GuideAudio(pkg.file(ref.file), ref, shown.lang, shown.fallback)
+    }
+
+    /** 终端「对话」：按分类分组的短语，[direction] 决定列表用游客语种还是默认语种（见 [PhraseBoard]）；没有短语库时为空 */
+    fun phraseSections(direction: PhraseBoard.Direction, visitorLang: String): List<PhraseBoard.Section> {
+        val book = phrasebook ?: return emptyList()
+        val lang = PhraseBoard.listLang(direction, visitorLang, defaultLanguage)
+        return PhraseBoard.sections(book, chain(lang), lang)
+    }
+
+    /** 终端「对话」：点一条后显示与朗读的内容（音频只取本地在的文件） */
+    fun phraseSpeak(phrase: PackagePhrase, direction: PhraseBoard.Direction, visitorLang: String): PhraseBoard.Spoken? {
+        val speak = PhraseBoard.speakLang(direction, visitorLang, defaultLanguage)
+        val list = PhraseBoard.listLang(direction, visitorLang, defaultLanguage)
+        return PhraseBoard.speak(phrase, chain(speak), speak, chain(list), list, ::isLocal)
+    }
+
+    /** 包里引用的媒体文件在本地（离线可放）；被回收或损坏的当作没有 */
+    fun isLocal(ref: PackageMediaRef): Boolean = pkg.file(ref.file).isFile
+
+    /** 媒体在本地的文件 */
+    fun localFile(ref: PackageMediaRef): File = pkg.file(ref.file)
 
     /** 屏幕方向（设备层）；没有设定或 auto 时为 null，跟随系统 */
     val orientation: PackageDeviceOrientation? = pkg.device?.orientation?.takeIf { it != PackageDeviceOrientation.AUTO }
@@ -232,11 +253,13 @@ class GuideContent(val pkg: LoadedPackage) {
         return null
     }
 
-    /** 讲解音频（终端取 opus，缺时 mp3）；文件不在本地（被回收或损坏）当作没有 */
+    /**
+     * 讲解音频（[NarrationSelect]）：沿回退链到默认语种，终端取 opus、缺时 mp3；文件不在本地（被回收或损坏）的跳过，
+     * 接着试同语种另一种格式、再试链上下一个语种。都没有为 null，详情页不出播放条。
+     */
     fun audio(poi: PackagePoi, lang: String): GuideAudio? {
-        val picked = ContentSelect.pickAudio(chain(lang), poi.audio, lang) ?: return null
-        val file = pkg.file(picked.ref.file)
-        return if (file.isFile) GuideAudio(file, picked.ref, picked.lang, picked.fallback) else null
+        val picked = NarrationSelect.pick(chain(lang), poi.audio, lang, ::isLocal) ?: return null
+        return GuideAudio(pkg.file(picked.ref.file), picked.ref, picked.lang, picked.fallback)
     }
 
     /** 有没有任何语种的讲解音频（详情页决定是否留出播放条） */
