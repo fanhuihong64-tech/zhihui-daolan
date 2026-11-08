@@ -15,6 +15,7 @@ import { useCurrentProject } from '../../shell/project.ts'
 import { Segmented } from '../customize/segmented.tsx'
 import { Page, RequirePermission } from '../page.tsx'
 import { fitScreen, fontCoefficient, GuideModel, idlePhase, type NavResult } from './model.ts'
+import { recenterSecondsOf } from './recenter.ts'
 import { isClean, useGuideSession } from './session.ts'
 import { languageName } from './strings.ts'
 import { TerminalScreen } from './terminal.tsx'
@@ -312,11 +313,15 @@ function Previewer({
     fontCoefficient(screen?.diagonalInches) *
     (session.largeText ? Math.max(tierMul, 1.25) : tierMul)
 
+  const standby = model.standbyAt(now)
+  const standbyIdle = standby?.idleSeconds ?? null
+  const recenter = recenterSecondsOf(model.terminal)
   // 闲置：无操作 idleHome 秒回首页（前 10 秒倒计时），干净首页再 idleAttract 秒进屏保
   const phase = idlePhase(
     now - session.lastTouch,
     rt.idle.homeSeconds,
-    rt.idle.attractSeconds,
+    // 开了待机播放时，它的秒数从最后一次触摸算起，换算成「回首页之后再等多久」
+    standbyIdle != null ? standbyIdle - rt.idle.homeSeconds : rt.idle.attractSeconds,
     isClean(session, model),
   )
   useEffect(() => {
@@ -509,7 +514,24 @@ function Previewer({
             />
             <DebugRow
               k="闲置"
-              v={`${rt.idle.homeSeconds} 秒回首页 · 再 ${rt.idle.attractSeconds} 秒屏保`}
+              v={
+                standby
+                  ? `${rt.idle.homeSeconds} 秒回首页 · 没人碰 ${standby.idleSeconds ?? rt.idle.homeSeconds + rt.idle.attractSeconds} 秒开始待机播放`
+                  : `${rt.idle.homeSeconds} 秒回首页 · 再 ${rt.idle.attractSeconds} 秒屏保`
+              }
+            />
+            <DebugRow
+              k="待机播放"
+              testId="debug-standby"
+              v={
+                standby
+                  ? `${standby.items.length} 项${standby.periodLabel ? ` · 当前时段 ${standby.periodLabel}` : ' · 默认列表'}`
+                  : '没开，用地图屏保'
+              }
+            />
+            <DebugRow
+              k="地图回中"
+              v={recenter > 0 ? `没人碰 ${recenter} 秒回到默认位置` : '关闭'}
             />
             <DebugRow k="定制来源" v={device?.terminal ? '这台设备单独的' : '项目通用'} />
           </DebugGroup>

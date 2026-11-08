@@ -33,6 +33,7 @@ import {
   layoutFor,
   type NavResult,
   roundMeters,
+  type StandbyEntry,
   walkMinutes,
 } from './model.ts'
 import { recenterSecondsOf, shouldRecenter } from './recenter.ts'
@@ -245,7 +246,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
         data-mode="attract"
       >
         <div className="zj-dp-attract-map">{map}</div>
-        <Attract model={model} u={u} now={now} />
+        <Attract model={model} u={u} now={now} theme={theme} />
       </div>
     )
 
@@ -293,7 +294,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
       data-testid="term-screen"
       data-mode={s.mode}
     >
-      <TopBar model={model} s={s} act={act} t={t} u={u} now={now} />
+      <TopBar model={model} s={s} act={act} t={t} u={u} now={now} theme={theme} />
       {portrait ? (
         <div className="zj-dp-body is-portrait">
           <div
@@ -337,8 +338,16 @@ interface PartProps {
   u: number
 }
 
-function TopBar({ model, s, act, t, u, now }: PartProps & { now: number }) {
-  const logo = model.extrasLogo()
+function TopBar({
+  model,
+  s,
+  act,
+  t,
+  u,
+  now,
+  theme,
+}: PartProps & { now: number; theme: 'light' | 'dark' }) {
+  const logo = model.brandLogo(theme, 'topbar')
   return (
     <header className="zj-term-top">
       <Press
@@ -957,23 +966,63 @@ function NavPanel({
   )
 }
 
-function Attract({ model, u, now }: { model: GuideModel; u: number; now: number }) {
+function Attract({
+  model,
+  u,
+  now,
+  theme,
+}: {
+  model: GuideModel
+  u: number
+  now: number
+  theme: 'light' | 'dark'
+}) {
   const ui = model.uiDefaultLanguage
   const t = stringsOf(ui)
-  const standby = model.extrasStandby()
-  const highlights = model.runtime.attract.highlights ? model.highlights() : []
-  const step = standby.length ? (standby[0]?.ms ?? 8000) : model.runtime.attract.carouselMs
-  const idx = Math.floor(now / step)
-  const playing = standby.length ? standby[idx % standby.length] : null
-  const hl = highlights.length ? highlights[idx % highlights.length] : null
+  // 待机播放：按这台设备最终生效的定制（单台覆盖优先）和当前时段挑列表
+  const standby = model.standbyAt(now)
+  const items = standby?.items ?? []
+  let playing: StandbyEntry | null = null
+  if (items.length) {
+    const cycle = items.reduce((sum, it) => sum + it.ms, 0)
+    let at = now % cycle
+    for (const it of items) {
+      if (at < it.ms) {
+        playing = it
+        break
+      }
+      at -= it.ms
+    }
+  }
+  // 没开待机播放时，照旧轮播点位亮点
+  const highlights = !standby && model.runtime.attract.highlights ? model.highlights() : []
+  const hl =
+    playing?.kind === 'poi'
+      ? playing.poi
+      : highlights.length
+        ? highlights[Math.floor(now / model.runtime.attract.carouselMs) % highlights.length]
+        : null
   const img = hl ? model.images(hl)[0] : null
+  const media = playing && playing.kind !== 'poi' ? playing : null
+  const logo = model.brandLogo(theme, 'screensaver')
+  const caption = model.attractCaption()
+  const welcome = model.welcome(ui)
   return (
-    <div className="zj-dp-attract" data-testid="term-attract">
-      {playing &&
-        (playing.kind === 'image' ? (
-          <img className="zj-dp-standby" src={playing.url} alt="" />
+    <div className="zj-dp-attract" data-testid="term-attract" data-standby={standby ? 'on' : 'off'}>
+      {media &&
+        (media.kind === 'image' ? (
+          <img key={media.url} className="zj-dp-standby" src={media.url} alt="" />
         ) : (
-          <video className="zj-dp-standby" src={playing.url} muted autoPlay loop playsInline />
+          <video
+            key={media.url}
+            className="zj-dp-standby"
+            src={media.url}
+            poster={media.poster ?? undefined}
+            muted
+            autoPlay
+            loop
+            playsInline
+          />
         ))}
       {hl && (
         <div className="zj-dp-highlight">
@@ -985,14 +1034,18 @@ function Attract({ model, u, now }: { model: GuideModel; u: number; now: number 
         </div>
       )}
       <div className="zj-dp-touch">
+        {logo && <img className="zj-dp-attract-logo" src={logo} alt="" />}
         <b>{model.projectName(ui)}</b>
-        <span>{t.touchToStart}</span>
-        <em>
-          {model.languages
-            .filter((l) => l !== ui)
-            .map((l) => stringsOf(l).touchToStart)
-            .join('  ·  ')}
-        </em>
+        {welcome && <span>{welcome.text}</span>}
+        <span>{caption ?? t.touchToStart}</span>
+        {!caption && (
+          <em>
+            {model.languages
+              .filter((l) => l !== ui)
+              .map((l) => stringsOf(l).touchToStart)
+              .join('  ·  ')}
+          </em>
+        )}
       </div>
     </div>
   )

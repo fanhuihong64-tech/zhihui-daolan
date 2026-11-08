@@ -2,7 +2,8 @@
  * 终端网页预览的内容模型：照抄安卓 core/content/GuideContent.kt 与 guide/GuideState.kt 的读法与规则，
  * 规则本身尽量直接用 @zhijing/pack/runtime（语种回退、讲解选择、定制运行规则、寻路），两端读同一份内容包。
  *
- * 其他分支会往内容包里加可选字段（设备层预计算路线、点位媒体轮播、待机播放与 Logo），这里用 extras* 读：有就用，没有就跳过。
+ * 其他分支会往内容包里加可选字段（设备层预计算路线、点位媒体轮播、待机播放与 Logo）：这里按它们的字段形状读，有就用，没有就跳过，
+ * 不依赖那些分支先合入（字段形状照 feat/customize-v2 的 PackageStandby / PackageBrand）。
  */
 import type {
   DevicePreviewContent,
@@ -66,6 +67,74 @@ export interface NavResult {
 const TURN_DEGREES = 35
 /** 屏保亮点最多几个（GuideContent.HIGHLIGHT_MAX） */
 const HIGHLIGHT_MAX = 12
+
+interface LogoLike {
+  file?: string
+  topbarFile?: string
+  screensaverFile?: string
+}
+interface BrandLike {
+  logos?: {
+    horizontalLight?: LogoLike | null
+    horizontalDark?: LogoLike | null
+    squareLight?: LogoLike | null
+    squareDark?: LogoLike | null
+  }
+  welcome?: PackageText[]
+}
+interface StandbyItemLike {
+  kind: 'image' | 'video' | 'poi'
+  poiId?: string | null
+  file?: string | null
+  posterFile?: string | null
+  durationMs?: number | null
+}
+interface StandbyLike {
+  idleSeconds?: number
+  caption?: string
+  items?: StandbyItemLike[]
+  periods?: { from: string; to: string; weekdays?: number[]; items: StandbyItemLike[] }[]
+}
+
+export type StandbyEntry =
+  | { kind: 'image' | 'video'; url: string; poster: string | null; ms: number }
+  | { kind: 'poi'; poi: PackagePoi; ms: number }
+
+export interface StandbyNow {
+  /** 无人操作多少秒后进入待机（从最后一次触摸算起）；null = 按闲置设置 */
+  idleSeconds: number | null
+  /** 命中的时段（如 18:00–22:00）；null = 默认列表 */
+  periodLabel: string | null
+  items: StandbyEntry[]
+}
+
+const hhmmToMinutes = (v: string) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+/** 项目时区下的「当天第几分钟」与星期（1 = 周一 … 7 = 周日） */
+export function zonedClock(
+  epochMs: number,
+  timeZone: string,
+): { minutes: number; weekday: number } {
+  let parts: Intl.DateTimeFormatPart[]
+  try {
+    parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      weekday: 'short',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(epochMs))
+  } catch {
+    const d = new Date(epochMs)
+    return { minutes: d.getHours() * 60 + d.getMinutes(), weekday: d.getDay() || 7 }
+  }
+  const get = (k: string) => parts.find((p) => p.type === k)?.value ?? ''
+  const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(get('weekday')) + 1
+  return { minutes: Number(get('hour')) * 60 + Number(get('minute')), weekday: wd || 7 }
+}
 
 export const normalizeQuery = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
@@ -276,28 +345,78 @@ export class GuideModel {
       .slice(0, HIGHLIGHT_MAX)
   }
 
-  /** 可选扩展：项目 Logo（feat/customize-v2） */
-  extrasLogo(): string | null {
-    const t = this.terminal as unknown as Record<string, unknown>
-    const logo = (t.logo ?? null) as { file?: string } | string | null
-    if (typeof logo === 'string') return this.fileUrl(logo)
-    return logo?.file ? this.fileUrl(logo.file) : null
+  /**
+   * 项目 Logo（feat/customize-v2 的 manifest.brand）：顶栏用 topbarFile，屏保角标用 screensaverFile。
+   * 深色主题优先深底版，缺了退到另一种；横版优先，没有再用方版。没设品牌返回 null（顶栏只显示项目名）。
+   */
+  brandLogo(theme: 'light' | 'dark', use: 'topbar' | 'screensaver'): string | null {
+    const brand = (this.manifest as unknown as { brand?: BrandLike }).brand
+    const l = brand?.logos
+    if (!l) return null
+    const order =
+      theme === 'dark'
+        ? [l.horizontalDark, l.horizontalLight, l.squareDark, l.squareLight]
+        : [l.horizontalLight, l.horizontalDark, l.squareLight, l.squareDark]
+    const logo = order.find((x) => x?.file)
+    if (!logo) return null
+    return this.fileUrl(
+      use === 'topbar' ? (logo.topbarFile ?? logo.file) : (logo.screensaverFile ?? logo.file),
+    )
   }
 
-  /** 可选扩展：无人待机播放清单（feat/customize-v2）；元素是包内图片 / 视频文件 */
-  extrasStandby(): { url: string; kind: 'image' | 'video'; ms: number }[] {
-    const t = this.terminal as unknown as Record<string, unknown>
-    const raw = (t.standby ?? t.standbyPlaylist ?? null) as { items?: unknown[] } | unknown[] | null
-    const items = Array.isArray(raw) ? raw : (raw?.items ?? [])
-    const out: { url: string; kind: 'image' | 'video'; ms: number }[] = []
-    for (const it of items) {
-      const r = it as { file?: string; kind?: string; format?: string; durationMs?: number }
-      const url = this.fileUrl(r.file)
+  /** 项目欢迎语（manifest.brand.welcome，多语种；没有返回 null） */
+  welcome(lang: string): Localized | null {
+    const brand = (this.manifest as unknown as { brand?: BrandLike }).brand
+    return brand?.welcome?.length ? this.pick(brand.welcome, lang) : null
+  }
+
+  /** 屏保 / 待机画面上的说明文字（定制里填的；没有返回 null，用默认的「触摸屏幕开始」） */
+  attractCaption(): string | null {
+    const t = this.terminal as unknown as { standby?: StandbyLike; attractCaption?: string }
+    return t.standby?.caption?.trim() || t.attractCaption?.trim() || null
+  }
+
+  /**
+   * 待机播放（feat/customize-v2 的 terminal.standby）。读的是 pickTerminal 之后的配置：
+   * 这台设备在 devices/<设备位>.json 里有单台覆盖就用覆盖（整份替换 / 增减几项后的最终结果，打包时已合好），
+   * 没有就用项目的。按项目时区的当前时刻挑时段列表，第一个命中的生效，都不命中用默认列表。
+   * 没开待机播放返回 null（走原来的地图漂移屏保）。
+   */
+  standbyAt(epochMs: number): StandbyNow | null {
+    const t = this.terminal as unknown as { standby?: StandbyLike }
+    const sb = t.standby
+    if (!sb) return null
+    const { minutes, weekday } = zonedClock(epochMs, this.manifest.timeZone)
+    const period = (sb.periods ?? []).find((p) => {
+      if (p.weekdays?.length && !p.weekdays.includes(weekday)) return false
+      const from = hhmmToMinutes(p.from)
+      const to = hhmmToMinutes(p.to)
+      if (from == null || to == null) return false
+      return from <= to ? minutes >= from && minutes < to : minutes >= from || minutes < to
+    })
+    const items: StandbyEntry[] = []
+    for (const it of period?.items ?? sb.items ?? []) {
+      if (it.kind === 'poi') {
+        const poi = this.pois.find((p) => p.id === it.poiId)
+        if (poi) items.push({ kind: 'poi', poi, ms: it.durationMs ?? 8000 })
+        continue
+      }
+      // 缺文件的媒体项终端跳过，预览也跳过
+      const url = this.fileUrl(it.file)
       if (!url) continue
-      const video = r.kind === 'video' || /^(mp4|webm)$/.test(r.format ?? '')
-      out.push({ url, kind: video ? 'video' : 'image', ms: r.durationMs ?? 8000 })
+      items.push({
+        kind: it.kind === 'video' ? 'video' : 'image',
+        url,
+        poster: this.fileUrl(it.posterFile),
+        // 视频「播完为止」：预览不等真实时长，按 15 秒轮换（与真机差异，见文档）
+        ms: it.durationMs ?? (it.kind === 'video' ? 15000 : 8000),
+      })
     }
-    return out
+    return {
+      idleSeconds: typeof sb.idleSeconds === 'number' ? sb.idleSeconds : null,
+      periodLabel: period ? `${period.from}–${period.to}` : null,
+      items,
+    }
   }
 
   /** 导航起点：设备位挂在路网上就用它；否则取离「您在这里」最近的节点（≤ 底图长边 2.5%、至少 60 像素） */

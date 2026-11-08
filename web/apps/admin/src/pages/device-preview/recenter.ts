@@ -8,12 +8,18 @@ import type { PackageTerminalConfig } from '@zhijing/contract'
 
 export const DEFAULT_RECENTER_SECONDS = 15
 
-/** 定制里的回中秒数（feat/map-recenter 加的 idle.recenterSeconds；没有时 15 秒，0 = 关闭） */
+/**
+ * 定制里的回中秒数：feat/customize-v2 的 terminal.idleRecenterSeconds，或 feat/map-recenter 的 idle.recenterSeconds。
+ * 读的是 pickTerminal 之后的配置，所以单台设备的覆盖值优先。规整规则与 map-recenter 的 recenterSecondsOf 相同：
+ * 缺省 15；0 = 关闭；合法 5…600 的整数，其余回落 15。
+ */
 export function recenterSecondsOf(terminal: PackageTerminalConfig): number {
   const t = terminal as unknown as Record<string, unknown>
   const idle = t.idle as { recenterSeconds?: unknown } | undefined
-  const v = idle?.recenterSeconds ?? t.recenterSeconds
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : DEFAULT_RECENTER_SECONDS
+  const raw = t.idleRecenterSeconds ?? idle?.recenterSeconds ?? t.recenterSeconds
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) return DEFAULT_RECENTER_SECONDS
+  if (raw === 0) return 0
+  return raw >= 5 && raw <= 600 ? raw : DEFAULT_RECENTER_SECONDS
 }
 
 /** 该不该回中：开着、首页、没选中点位、距上次触摸到了秒数、这次闲置里还没回过 */

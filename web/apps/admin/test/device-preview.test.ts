@@ -79,18 +79,85 @@ describe('GuideModel', () => {
     expect(model().fileUrl('blobs/abc.webp')).toBe('/files/abc.webp')
   })
 
-  it('可选扩展：待机播放与 Logo 读设备层的最终生效值', () => {
+  it('待机播放读这台设备最终生效的定制：单台覆盖优先，按项目时区挑时段', () => {
     const c = structuredClone(fixture)
+    const poiId = c.pois[0]?.id ?? ''
+    const item = (file: string, durationMs: number | null, kind: 'image' | 'video' = 'image') => ({
+      kind,
+      mediaId: 'm',
+      poiId: null,
+      file,
+      posterFile: null,
+      durationMs,
+      transition: 'fade',
+    })
+    // 项目通用的待机列表
+    c.manifest.terminal = {
+      ...c.manifest.terminal,
+      standby: { idleSeconds: 60, items: [item('blobs/project.webp', 8000)], periods: [] },
+    } as never
+    expect(new GuideModel(structuredClone(c), '/f/').standbyAt(0)?.items).toEqual([
+      { kind: 'image', url: '/f/project.webp', poster: null, ms: 8000 },
+    ])
+    // 设备层 devices/<设备位>.json 的单台覆盖：整份配置替换项目的
     const terminal = {
       ...c.manifest.terminal,
-      logo: { file: 'blobs/logo.png' },
-      standby: { items: [{ file: 'blobs/a.mp4', format: 'mp4', durationMs: 5000 }] },
+      idleRecenterSeconds: 30,
+      standby: {
+        idleSeconds: 45,
+        caption: '测试文本：触摸屏幕看看',
+        items: [
+          item('blobs/a.mp4', null, 'video'),
+          { ...item('', 6000), kind: 'poi', mediaId: null, poiId, file: null },
+          item('', 5000), // 缺文件跳过
+        ],
+        periods: [
+          { from: '18:00', to: '06:00', weekdays: [], items: [item('blobs/night.webp', 9000)] },
+        ],
+      },
     }
     c.device = { ...(c.device as NonNullable<typeof c.device>), terminal } as never
     const m = new GuideModel(c, '/f/')
-    expect(m.extrasLogo()).toBe('/f/logo.png')
-    expect(m.extrasStandby()).toEqual([{ url: '/f/a.mp4', kind: 'video', ms: 5000 }])
-    expect(model().extrasStandby()).toEqual([])
+    const day = Date.UTC(2026, 10, 9, 4, 0) // 北京时间 12:00
+    const night = Date.UTC(2026, 10, 9, 14, 30) // 北京时间 22:30，跨午夜时段
+    const d = m.standbyAt(day)
+    expect(d?.idleSeconds).toBe(45)
+    expect(d?.periodLabel).toBeNull()
+    expect(d?.items.map((i) => i.kind)).toEqual(['video', 'poi'])
+    expect(d?.items[0]).toMatchObject({ url: '/f/a.mp4', ms: 15000 })
+    expect(m.standbyAt(night)?.items).toEqual([
+      { kind: 'image', url: '/f/night.webp', poster: null, ms: 9000 },
+    ])
+    expect(m.standbyAt(night)?.periodLabel).toBe('18:00–06:00')
+    expect(m.attractCaption()).toBe('测试文本：触摸屏幕看看')
+    expect(recenterSecondsOf(m.terminal)).toBe(30)
+    expect(model().standbyAt(day)).toBeNull()
+  })
+
+  it('项目 Logo：深色主题优先深底版，顶栏与屏保用各自尺寸', () => {
+    const c = structuredClone(fixture)
+    const logo = (n: string) => ({
+      file: `blobs/${n}.png`,
+      width: 400,
+      height: 100,
+      topbarFile: `blobs/${n}-top.png`,
+      screensaverFile: `blobs/${n}-ss.png`,
+    })
+    ;(c.manifest as unknown as { brand: unknown }).brand = {
+      logos: {
+        horizontalLight: logo('hl'),
+        horizontalDark: null,
+        squareLight: null,
+        squareDark: logo('sd'),
+      },
+      brandColor: null,
+      welcome: [{ lang: 'zh-Hans', text: '测试文本：欢迎' }],
+    }
+    const m = new GuideModel(c, '/f/')
+    expect(m.brandLogo('light', 'topbar')).toBe('/f/hl-top.png')
+    expect(m.brandLogo('dark', 'screensaver')).toBe('/f/hl-ss.png')
+    expect(m.welcome('en')?.text).toBe('测试文本：欢迎')
+    expect(model().brandLogo('light', 'topbar')).toBeNull()
   })
 })
 
@@ -164,6 +231,12 @@ describe('规则', () => {
     expect(
       recenterSecondsOf({ ...fixture.manifest.terminal, idle: { recenterSeconds: 30 } } as never),
     ).toBe(30)
+    expect(
+      recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 0 } as never),
+    ).toBe(0)
+    expect(
+      recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 2 } as never),
+    ).toBe(15)
     expect(shouldRecenter({ seconds: 15, idleMs: 16_000, home: true, alreadyDone: false })).toBe(
       true,
     )

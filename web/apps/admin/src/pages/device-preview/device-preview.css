@@ -927,3 +927,9 @@ fieldset.zj-dp-keys {
     width: 320px;
   }
 }
+
+.zj-dp-attract-logo {
+  height: calc(72 * var(--u));
+  max-width: 60%;
+  object-fit: contain;
+}
