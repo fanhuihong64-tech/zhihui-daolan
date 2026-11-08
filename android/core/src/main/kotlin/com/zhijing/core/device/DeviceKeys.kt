@@ -100,3 +100,48 @@ class KeystoreDeviceSigner(private val alias: String = ALIAS) : DeviceSigner {
         const val ALIAS = "zj_device_es256_v1"
     }
 }
+
+/** 按别名取签名器：Keystore 里一个别名一对密钥 */
+fun interface SignerFactory {
+    fun forAlias(alias: String): DeviceSigner
+}
+
+/** Keystore 实现：同一别名复用同一个实例 */
+class KeystoreSignerFactory : SignerFactory {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, DeviceSigner>()
+
+    override fun forAlias(alias: String): DeviceSigner = cache.getOrPut(alias) { KeystoreDeviceSigner(alias) }
+}
+
+/**
+ * 当前设备密钥：别名跟着凭据走（激活时用默认别名，每次轮换换成新别名，旧别名的密钥随即删除）。
+ * 注册、换令牌都经它签名；凭据加载或轮换成功后由调用方 [use] 切到凭据记录的别名。
+ */
+class KeyringSigner(
+    private val factory: SignerFactory,
+    private val defaultAlias: String = KeystoreDeviceSigner.ALIAS,
+) : DeviceSigner {
+    @Volatile
+    var alias: String = defaultAlias
+        private set
+
+    /** 切到凭据记录的别名；null 为默认别名 */
+    fun use(alias: String?) {
+        this.alias = alias ?: defaultAlias
+    }
+
+    private fun current(): DeviceSigner = factory.forAlias(alias)
+
+    override fun publicKeySpki(): ByteArray = current().publicKeySpki()
+
+    override fun sign(data: ByteArray): ByteArray = current().sign(data)
+
+    override fun backing(): String = current().backing()
+
+    /** 吊销后重新激活：删掉当前密钥，回到默认别名（下次注册生成新密钥） */
+    override fun reset() {
+        current().reset()
+        if (alias != defaultAlias) factory.forAlias(defaultAlias).reset()
+        alias = defaultAlias
+    }
+}

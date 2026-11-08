@@ -38,6 +38,10 @@ data class DeviceCredentials(
     val apiBase: String,
     /** UTC ISO 8601 */
     val activatedAt: String,
+    /** 当前私钥在 Keystore 里的别名；null 为激活时的默认别名（轮换后换成新别名） */
+    val keyAlias: String? = null,
+    /** 上次轮换凭据的时间（UTC ISO 8601）；没轮换过为 null，按 [activatedAt] 算周期 */
+    val credentialRotatedAt: String? = null,
 )
 
 @Serializable

@@ -6,6 +6,7 @@ import com.zhijing.core.activation.ActivationFlow
 import com.zhijing.core.credentials.DeviceCredentials
 import com.zhijing.core.gateway.GatewayClient
 import com.zhijing.core.gateway.GatewayState
+import com.zhijing.core.gateway.OfflineHeartbeats
 import com.zhijing.core.generated.protocol.DeviceActivation
 import com.zhijing.core.network.HttpClients
 import com.zhijing.core.protocol.DeviceProtocol
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -110,7 +112,8 @@ class TerminalController(private val context: Context, private val graph: AppGra
             graph.serverConfig.load()
             while (true) {
                 runCatching {
-                    graph.credentialStore.credentials.collectLatest { creds ->
+                    // 凭据轮换只换凭据 ID 与密钥别名，不重启长连接（在线续期即可），所以按设备与服务器地址去重
+                    graph.credentialStore.credentials.distinctUntilChangedBy { it?.let { c -> c.deviceId to c.apiBase } }.collectLatest { creds ->
                         graph.contentSync.setDeviceId(creds?.deviceId)
                         if (creds == null) {
                             _credentials.value = CredentialsState.None
@@ -181,8 +184,11 @@ class TerminalController(private val context: Context, private val graph: AppGra
         )
     }
 
-    private suspend fun runGateway(creds: DeviceCredentials) {
+    private suspend fun runGateway(initial: DeviceCredentials) {
+        // 以存储里最新的为准（collect 按设备去重，拿到的可能是轮换前的那份）
+        val creds = graph.credentialStore.current() ?: initial
         graph.activatedApiBase = creds.apiBase
+        graph.signer.use(creds.keyAlias)
         val client = GatewayClient(
             http = HttpClients.shared,
             tokens = graph.tokenProvider,
@@ -197,19 +203,45 @@ class TerminalController(private val context: Context, private val graph: AppGra
                 graph.credentialStore.clear()
             },
             log = { Log.i(TAG, it) },
+            offline = OfflineHeartbeats(),
+            onOnline = { reconcileContent(graph.contentReconciler.nextOnlineTrigger()) },
         )
         currentGateway = client
+        graph.onCredentialsRotated = { client.reauthenticate() }
         val mirror = graph.scope.launch { client.state.collect { _gateway.value = it } }
+        val rotation = graph.scope.launch { rotateWhenDue() }
         try {
             client.run()
         } finally {
             mirror.cancel()
+            rotation.cancel()
+            graph.onCredentialsRotated = null
             currentGateway = null
+        }
+    }
+
+    /** 开机、重连后的例行内容对账：需要更新时 api 下发 updateContent，网关推过来按指令执行 */
+    private suspend fun reconcileContent(trigger: com.zhijing.core.generated.protocol.DeviceContentTrigger) {
+        runCatching { graph.contentReconciler.reconcile(trigger) }
+            .onSuccess { Log.i(TAG, "内容对账（${trigger.name.lowercase()}）：${it.state.name.lowercase()}") }
+            .onFailure { Log.w(TAG, "内容对账失败：${it.javaClass.simpleName}") }
+    }
+
+    /** 凭据 30 天定期轮换：连上后 1 分钟查一次，之后每小时查；没到期不发请求，失败下个周期再试 */
+    private suspend fun rotateWhenDue() {
+        delay(ROTATION_FIRST_CHECK_MS)
+        while (true) {
+            runCatching { graph.rotator.rotateIfDue() }
+                .onSuccess { r -> if (r != null) Log.i(TAG, "凭据已按周期轮换") }
+                .onFailure { Log.w(TAG, "凭据定期轮换失败，稍后再试：${it.javaClass.simpleName}") }
+            delay(ROTATION_CHECK_MS)
         }
     }
 
     private companion object {
         const val TAG = "Zhijing"
         const val USB_POLL_MS = 5_000L
+        const val ROTATION_FIRST_CHECK_MS = 60_000L
+        const val ROTATION_CHECK_MS = 3_600_000L
     }
 }
