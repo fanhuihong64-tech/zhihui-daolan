@@ -246,22 +246,23 @@ export function IconManager({
                           : '按文件名对上'}
                     </span>
                   </span>
-                  <Select
-                    size="sm"
-                    className="w-24 shrink-0"
-                    aria-label={`${p.name}用作`}
-                    options={options}
-                    value={p.iconKey ?? SKIP}
-                    onValueChange={(v) =>
-                      setPending((prev) =>
-                        prev.map((x) =>
-                          x.id === p.id
-                            ? { ...x, iconKey: v === SKIP ? null : (v as PoiIconKey) }
-                            : x,
-                        ),
-                      )
-                    }
-                  />
+                  <span className="flex shrink-0">
+                    <Select
+                      size="sm"
+                      aria-label={`${p.name}用作`}
+                      options={options}
+                      value={p.iconKey ?? SKIP}
+                      onValueChange={(v) =>
+                        setPending((prev) =>
+                          prev.map((x) =>
+                            x.id === p.id
+                              ? { ...x, iconKey: v === SKIP ? null : (v as PoiIconKey) }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                  </span>
                 </li>
               ))}
             </ul>

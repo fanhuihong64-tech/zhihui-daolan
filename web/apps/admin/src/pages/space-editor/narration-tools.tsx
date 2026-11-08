@@ -196,22 +196,23 @@ export function PasteSplitSheet({
                               ? '判不准，请选'
                               : '自动识别'}
                       </span>
-                      <Select
-                        size="sm"
-                        className="w-24 shrink-0"
-                        aria-label={`第 ${i + 1} 段的语种`}
-                        options={options}
-                        value={value}
-                        onValueChange={(v) =>
-                          setSegments((prev) =>
-                            prev.map((x, j) =>
-                              j === i
-                                ? { ...x, lang: v === SKIP ? null : v, needsReview: false }
-                                : x,
-                            ),
-                          )
-                        }
-                      />
+                      <span className="flex shrink-0">
+                        <Select
+                          size="sm"
+                          aria-label={`第 ${i + 1} 段的语种`}
+                          options={options}
+                          value={value}
+                          onValueChange={(v) =>
+                            setSegments((prev) =>
+                              prev.map((x, j) =>
+                                j === i
+                                  ? { ...x, lang: v === SKIP ? null : v, needsReview: false }
+                                  : x,
+                              ),
+                            )
+                          }
+                        />
+                      </span>
                     </div>
                     <p className="line-clamp-4 whitespace-pre-wrap text-small text-text-primary">
                       {s.text}

@@ -153,16 +153,17 @@ export function ProjectLanguagesSheet({
               <h3 className="text-small text-text-secondary">
                 已选 <span className="font-mono tabular-nums">{chosen.length}</span> 种
               </h3>
-              <span className="flex items-center gap-2 text-small text-text-secondary">
+              <span className="flex items-center gap-2 whitespace-nowrap text-small text-text-secondary">
                 默认语种
-                <Select
-                  size="sm"
-                  className="w-24 shrink-0"
-                  aria-label="默认语种"
-                  value={defaultLang}
-                  onValueChange={setDefaultLang}
-                  options={chosen.map((l) => ({ value: l, label: nameOf(l) }))}
-                />
+                <span className="flex shrink-0">
+                  <Select
+                    size="sm"
+                    aria-label="默认语种"
+                    value={defaultLang}
+                    onValueChange={setDefaultLang}
+                    options={chosen.map((l) => ({ value: l, label: nameOf(l) }))}
+                  />
+                </span>
               </span>
             </div>
             <ul className="flex flex-wrap gap-2" data-testid="chosen-languages">
@@ -208,9 +209,9 @@ export function ProjectLanguagesSheet({
                 <li key={l.lang}>
                   <Checkbox
                     label={
-                      <span className="flex items-baseline gap-2">
-                        {l.zhName}
-                        <span className="text-caption text-text-muted">{l.endonym}</span>
+                      <span className="flex min-w-0 items-baseline gap-2">
+                        <span className="shrink-0 whitespace-nowrap">{l.zhName}</span>
+                        <span className="truncate text-caption text-text-muted">{l.endonym}</span>
                       </span>
                     }
                     checked={chosen.includes(l.lang)}
