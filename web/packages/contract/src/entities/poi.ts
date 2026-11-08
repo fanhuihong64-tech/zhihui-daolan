@@ -83,19 +83,14 @@ export const poiSchema = z
     geoSource: geoSourceSchema.nullable(),
     icon: assetRefSchema.nullable().meta({ description: '点位自己的图标；为空时用类型图标' }),
     iconKey: poiIconKeySchema.nullable().meta({ description: '图标集图标；为空时用类型的图标' }),
-    code: z
-      .string()
-      .nullable()
-      .meta({
-        description:
-          '编号（同一空间内唯一）；新建时不给就按名称拼音首字母自动生成，如 韶山广场 → SSGC',
-      }),
-    aliases: z
-      .array(z.string())
-      .meta({
-        description:
-          '搜索别名（用户填的俗称、旧称、简称）；名称、编号、拼音由系统自动加，见 searchTerms',
-      }),
+    code: z.string().nullable().meta({
+      description:
+        '编号（同一空间内唯一）；新建时不给就按名称拼音首字母自动生成，如 韶山广场 → SSGC',
+    }),
+    aliases: z.array(z.string()).meta({
+      description:
+        '搜索别名（用户填的俗称、旧称、简称）；名称、编号、拼音由系统自动加，见 searchTerms',
+    }),
     searchTerms: z.array(z.string()).meta({
       description:
         '系统自动带上的搜索词（只读）：名称、编号、名称拼音全拼与首字母。终端搜索与后台查找都用，不用用户填',
@@ -110,3 +105,16 @@ export const poiSchema = z
   .meta({ id: 'Poi', title: '点位' })
 
 export type Poi = z.infer<typeof poiSchema>
+
+/** 项目自定义点位图标：某个图标位换成项目自己上传的 SVG / PNG（没有就用内置墨白线性图标） */
+export const projectPoiIconSchema = z
+  .object({
+    iconKey: poiIconKeySchema,
+    asset: assetRefSchema,
+    format: z.enum(['svg', 'png']),
+    fileName: z.string().meta({ description: '上传时的文件名' }),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: 'ProjectPoiIcon', title: '项目自定义点位图标' })
+
+export type ProjectPoiIcon = z.infer<typeof projectPoiIconSchema>

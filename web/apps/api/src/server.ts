@@ -34,6 +34,7 @@ import { ReleaseService } from './modules/release/service.pg.js'
 import { loadSigningKey } from './modules/release/signing.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
+import { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { TakeawayService } from './modules/takeaway/service.pg.js'
@@ -137,6 +138,12 @@ const spaceEditor = new SpaceEditor({
   projects,
 })
 const poiEditor = new PoiEditor({ db: infra.db, assets, spaces: spaceEditor })
+const poiIcons = new PoiIconLibrary({
+  db: infra.db,
+  storage: infra.storage,
+  assets,
+  spaces: spaceEditor,
+})
 const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
 // 多语言内容、介绍表导入、语音、媒体库（M2 I4）
 const content = new ContentService({ db: infra.db, projects })
@@ -229,6 +236,7 @@ const app = await buildApp({
   spaces: spaceRepository,
   spaceEditor,
   poiEditor,
+  poiIcons,
   routeNetwork,
   content,
   importer,

@@ -30,6 +30,7 @@ import { createReleaseRouters } from './modules/release/router.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
+import type { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import type { SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { createSpaceRouters } from './modules/space/router.js'
@@ -50,6 +51,7 @@ export interface RouterDeps {
   /** 空间编辑与底图（M2）；不传时写接口返回 SERVICE_UNAVAILABLE（仅单测） */
   spaceEditor?: SpaceEditor | undefined
   poiEditor?: PoiEditor | undefined
+  poiIcons?: PoiIconLibrary | undefined
   routeNetwork?: RouteNetworkEditor | undefined
   devices: DeviceRepository
   /** 设备闭环（M1）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -91,6 +93,7 @@ export function createRouter(deps: RouterDeps) {
     deps.spaceEditor,
     deps.poiEditor,
     deps.routeNetwork,
+    deps.poiIcons,
   )
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards, {
@@ -115,6 +118,7 @@ export function createRouter(deps: RouterDeps) {
     space: spatial.space,
     basemap: spatial.basemap,
     poi: spatial.poi,
+    poiIcon: spatial.poiIcon,
     route: spatial.route,
     routeNetwork: spatial.routeNetwork,
     device: { ...createDeviceRouter(deps.devices, deps.deviceFleet), ...fleet.deviceOps },

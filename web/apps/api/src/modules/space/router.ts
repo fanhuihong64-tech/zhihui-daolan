@@ -5,6 +5,7 @@ import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
 import type { PoiEditor } from './poi-editor.pg.js'
+import type { PoiIconLibrary } from './poi-icons.pg.js'
 import type { SpaceRepository } from './repository.js'
 import type { RouteNetworkEditor } from './route-network.pg.js'
 
@@ -41,7 +42,12 @@ export function createSpaceRouters(
   editor?: SpaceEditor,
   poiEditor?: PoiEditor,
   routeNetwork?: RouteNetworkEditor,
+  poiIcons?: PoiIconLibrary,
 ) {
+  const iconsNeed = () => {
+    if (!poiIcons) throw contractError('SERVICE_UNAVAILABLE')
+    return poiIcons
+  }
   const routesNeed = () => {
     if (!routeNetwork) throw contractError('SERVICE_UNAVAILABLE')
     return routeNetwork
@@ -175,6 +181,17 @@ export function createSpaceRouters(
       ),
       check: guarded.poi.check.handler(({ input, context }) =>
         poiNeed().check(actorOf(context), input),
+      ),
+    },
+    poiIcon: {
+      list: guarded.poiIcon.list.handler(async ({ input, context }) => ({
+        items: await iconsNeed().list(actorOf(context), input.projectId),
+      })),
+      upload: guarded.poiIcon.upload.handler(({ input, context }) =>
+        iconsNeed().upload(actorOf(context), input),
+      ),
+      remove: guarded.poiIcon.remove.handler(({ input, context }) =>
+        iconsNeed().remove(actorOf(context), input),
       ),
     },
     route: {

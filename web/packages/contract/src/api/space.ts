@@ -13,6 +13,7 @@ import {
   poiSchema,
   poiStatusSchema,
   poiTypeSchema,
+  projectPoiIconSchema,
 } from '../entities/poi.js'
 import {
   routeEdgeSchema,
@@ -498,4 +499,49 @@ export const routeNetwork = {
       }),
     )
     .output(routePlanSchema),
+}
+
+/** 单个图标文件上限 512 KB */
+export const POI_ICON_MAX_BYTES = 512 * 1024
+
+export const poiIcon = {
+  list: base
+    .meta({ permission: 'space.poi.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons`,
+      summary: '项目自定义点位图标',
+      description: '换过的图标位；没列出的图标位用内置墨白线性图标。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema }))
+    .output(z.object({ items: z.array(projectPoiIconSchema) })),
+
+  upload: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons/{iconKey}`,
+      summary: '换一个图标位的图标',
+      description:
+        'multipart 上传 SVG 或 PNG（≤ 512 KB）。SVG 去掉注释与元数据，含脚本、事件属性或外链的拒收；PNG 至少 48×48。同一图标位再传就替换。批量导入在后台按文件名匹配好图标位后逐个调用。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_ICON_INVALID'))
+    .input(z.object({ projectId: idSchema, iconKey: poiIconKeySchema, file: z.file() }))
+    .output(projectPoiIconSchema),
+
+  remove: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons/{iconKey}`,
+      summary: '恢复内置图标',
+      description: '这个图标位不再用上传的图，回到内置墨白线性图标。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema, iconKey: poiIconKeySchema }))
+    .output(z.object({ iconKey: poiIconKeySchema })),
 }

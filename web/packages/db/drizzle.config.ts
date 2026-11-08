@@ -13,6 +13,7 @@ export default defineConfig({
     './src/schema-customize.ts',
     './src/schema-phrasebook.ts',
     './src/schema-platform.ts',
+    './src/schema-poi-content.ts',
   ],
   out: './migrations',
   strict: true,

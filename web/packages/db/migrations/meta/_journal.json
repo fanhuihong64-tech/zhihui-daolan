@@ -106,6 +106,13 @@
       "when": 1794200000000,
       "tag": "0015_platform_console",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794210000000,
+      "tag": "0016_poi_content",
+      "breakpoints": true
     }
   ]
 }
