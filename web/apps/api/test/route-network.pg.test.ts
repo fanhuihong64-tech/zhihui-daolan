@@ -272,6 +272,76 @@ describe.skipIf(!hasTestDatabase())('路网（PostgreSQL + SDK）', () => {
     expect(unreachable).toMatchObject({ reachable: false, reason: 'stop_not_on_network', stop: 0 })
   })
 
+  it('增量保存：只交改动（移点重算相连路段米数、删一段、加一段），旧行不重写', async () => {
+    const cur = await client.routeNetwork.get({ spaceId: ids.space })
+    const extra = uuidv7()
+    const extraEdge = uuidv7()
+    const xmin = async (id: string) =>
+      (
+        await admin.query<{ xmin: string }>('select xmin::text from route_edges where id = $1', [
+          id,
+        ])
+      ).rows[0]?.xmin
+    const bdBefore = await xmin(e.BD)
+    const acBefore = await xmin(e.AC)
+    const saved = await client.routeNetwork.patch({
+      spaceId: ids.space,
+      expectedVersion: cur.version,
+      upsertNodes: [
+        { id: n.A, x: 100, y: 50, poiId: null, slotId: null },
+        { id: extra, x: 400, y: 0, poiId: null, slotId: null },
+      ],
+      upsertEdges: [{ id: extraEdge, from: n.P1, to: extra, ...walk }],
+      deleteNodeIds: [],
+      deleteEdgeIds: [e.CD],
+    })
+    expect(saved.version).toBe(cur.version + 1)
+    expect(saved.edges.some((x) => x.id === e.CD)).toBe(false)
+    expect(saved.edges.find((x) => x.id === extraEdge)?.lengthPx).toBe(100)
+    // A 挪到 (100,50)：S—A 变成 √(100²+50²)
+    expect(saved.edges.find((x) => x.id === e.SA)?.lengthPx).toBeCloseTo(Math.hypot(100, 50), 5)
+    // 没动的路段不重写（行版本不变）
+    expect(await xmin(e.BD)).toBe(bdBefore)
+    // A 动了，A—C 重算
+    expect(await xmin(e.AC)).not.toBe(acBefore)
+    // 删掉仍被路段引用的节点 → 整张图不完整，拒绝
+    await expect(
+      client.routeNetwork.patch({
+        spaceId: ids.space,
+        expectedVersion: saved.version,
+        upsertNodes: [],
+        upsertEdges: [],
+        deleteNodeIds: [n.B],
+        deleteEdgeIds: [],
+      }),
+    ).rejects.toMatchObject({ code: 'ROUTE_NETWORK_INVALID' })
+    // 恢复成原图（整张保存同样走差量）
+    const restored = await client.routeNetwork.save({
+      spaceId: ids.space,
+      expectedVersion: saved.version,
+      nodes: nodes(),
+      edges: edges(),
+    })
+    expect(restored.edges).toHaveLength(7)
+    expect(restored.nodes.find((x) => x.id === n.A)).toMatchObject({ x: 100, y: 0 })
+  })
+
+  it('设备位到全部点位：路线、米数、分钟；离路太远的点位报到不了', async () => {
+    const r = await client.routeNetwork.slotRoutes({ spaceId: ids.space, slotId: ids.slot })
+    expect(r).toMatchObject({ slotId: ids.slot, unit: 'm', originOnNetwork: true })
+    const p1 = r.routes.find((x) => x.poiId === ids.p1)
+    expect(p1?.reachable).toBe(true)
+    expect(p1?.meters).toBeGreaterThan(295)
+    expect(p1?.meters).toBeLessThan(305)
+    expect(p1?.minutes).toBe(5)
+    expect(p1?.path.slice(0, 2)).toEqual([0, 0])
+    expect(p1?.path.slice(-2)).toEqual([300, 0])
+    expect(r.routes.find((x) => x.poiId === ids.p3)).toMatchObject({
+      reachable: false,
+      reason: 'target_off_network',
+    })
+  })
+
   it('越租户：别的客户读不到空间，RLS 下也查不到路段行', async () => {
     const theirs = await other.routeNetwork.get({ spaceId: ids.space }).catch((x) => x)
     expect(toUserFacingError(theirs).key).toBe('SPACE_NOT_FOUND')

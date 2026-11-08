@@ -265,4 +265,19 @@ describe('设备位到全部点位（A* + 垂足吸附）', () => {
       lengthPx: 200,
     })
   })
+  it('内容包路段自带米数：拆边与接路按每像素米数分摊（不照抄整段）', () => {
+    const withM: RouteGraph = {
+      nodes: g.nodes,
+      edges: g.edges.map((x) => ({ ...x, lengthM: (x.id === 'iso' ? 20 : 100) * 0.5 })),
+    }
+    const r = routesFromOrigin(
+      withM,
+      { slotId: 's', x: 20, y: 10 },
+      [{ poiId: 'p1', x: 110, y: 80 }],
+      { edgeMeters: true },
+      { maxSnapPx: 60 },
+    )
+    expect(r.unit).toBe('m')
+    expect(r.routes[0]?.meters).toBeCloseTo(90, 1)
+  })
 })

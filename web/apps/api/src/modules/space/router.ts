@@ -192,6 +192,12 @@ export function createSpaceRouters(
       save: guarded.routeNetwork.save.handler(({ input, context }) =>
         routesNeed().save(actorOf(context), input),
       ),
+      patch: guarded.routeNetwork.patch.handler(({ input, context }) =>
+        routesNeed().patch(actorOf(context), input),
+      ),
+      slotRoutes: guarded.routeNetwork.slotRoutes.handler(({ input, context }) =>
+        routesNeed().slotRoutes(actorOf(context), input.spaceId, input.slotId),
+      ),
       check: guarded.routeNetwork.check.handler(({ input, context }) =>
         routesNeed().check(actorOf(context), input.spaceId),
       ),

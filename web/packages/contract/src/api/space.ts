@@ -23,6 +23,7 @@ import {
   routeNodeSchema,
   routePlanSchema,
   routeSchema,
+  slotRoutesSchema,
 } from '../entities/route.js'
 import { georefControlPointSchema, spaceKindSchema, spaceSchema } from '../entities/space.js'
 import { errorsFor } from '../errors/index.js'
@@ -421,6 +422,44 @@ export const routeNetwork = {
       }),
     )
     .output(routeNetworkSchema),
+
+  patch: base
+    .meta({ permission: 'space.route.manage', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network`,
+      summary: '保存路网（只发改动）',
+      description:
+        '编辑器只交上新增 / 改动的节点与路段和要删的 ID；服务端在同一事务里按 ID 增删改，只重算受影响路段的米数，校验整张图仍然完整（路段两端都在、点位与设备位一处一挂）。expectedVersion 对不上返回 VERSION_CONFLICT。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'VERSION_CONFLICT', 'ROUTE_NETWORK_INVALID'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        expectedVersion: expectedVersionSchema,
+        upsertNodes: z.array(routeNodeSchema).max(20_000),
+        upsertEdges: z.array(routeEdgeSchema).max(40_000),
+        deleteNodeIds: z.array(idSchema).max(20_000),
+        deleteEdgeIds: z.array(idSchema).max(40_000),
+        settings: routeNetworkSettingsSchema.partial().optional(),
+      }),
+    )
+    .output(routeNetworkSchema),
+
+  slotRoutes: base
+    .meta({ permission: 'space.route.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network/slot-routes/{slotId}`,
+      summary: '设备位到全部点位的路线（路线检查）',
+      description:
+        '与发布时写进内容包设备层的是同一套计算：没挂上路网的设备位与点位按垂足临时吸附到最近的路（不入库），A* 求最短路线，按配准或比例尺换成米与步行分钟。到不了的点位给出原因。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'DEVICE_SLOT_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema, slotId: idSchema }))
+    .output(slotRoutesSchema),
 
   check: base
     .meta({ permission: 'space.route.read' })

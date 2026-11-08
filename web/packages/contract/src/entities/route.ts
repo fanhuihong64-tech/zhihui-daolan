@@ -175,3 +175,34 @@ export const routePlanSchema = z
   .meta({ id: 'RoutePlan', title: '路线规划结果' })
 
 export type RoutePlanResult = z.infer<typeof routePlanSchema>
+
+// ───────────────────────── 设备位 → 全部点位（第三轮 route-engine） ─────────────────────────
+
+export const precomputedRouteSchema = z
+  .object({
+    poiId: idSchema,
+    reachable: z.boolean(),
+    reason: z
+      .enum(['origin_off_network', 'target_off_network', 'no_path'])
+      .optional()
+      .meta({ description: '到不了的原因：设备位离路太远 / 点位离路太远 / 路不通' }),
+    path: z
+      .array(z.number())
+      .meta({ description: '折线 [x0, y0, x1, y1, …]（底图像素，含起终点）' }),
+    meters: z.number().nullable(),
+    minutes: z.int().nullable().meta({ description: '步行分钟（向上取整，至少 1）' }),
+    lengthPx: z.number(),
+    hasStairs: z.boolean(),
+  })
+  .meta({ id: 'PrecomputedRoute', title: '设备位到一个点位的路线' })
+
+export const slotRoutesSchema = z
+  .object({
+    slotId: idSchema,
+    unit: z.enum(['m', 'px']),
+    originOnNetwork: z.boolean().meta({ description: '设备位是否接上了路网（挂接或垂足吸附）' }),
+    routes: z.array(precomputedRouteSchema),
+  })
+  .meta({ id: 'SlotRoutes', title: '设备位到全部点位的路线' })
+
+export type SlotRoutes = z.infer<typeof slotRoutesSchema>

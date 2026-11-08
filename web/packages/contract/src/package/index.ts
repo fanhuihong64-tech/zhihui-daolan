@@ -30,8 +30,9 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  * 2 = v1.2：routes.json 填入路网（节点伪经纬度、点位 / 设备位挂接、路段类型 / 单向 / 通行时段、米制长度、每个空间的速度与台阶惩罚）。
  * 3 = v1.3：phrases.json 常用短语库（实时翻译的无模型降级）。files[].role 是 v1.0 定下的封闭枚举，旧终端遇到不认识的值会整包拒收，
  *     所以 phrases.json 登记为 role = pois（文本类 JSON，终端按路径识别），短语音频登记为 role = audio。
+ * 4 = v1.4：设备层 devices/<设备位>.json 加 routes：发布时预计算的「这台设备到每个点位」的路线（折线、米数、步行分钟）。
  */
-export const PACKAGE_FORMAT_REVISION = 3 as const
+export const PACKAGE_FORMAT_REVISION = 4 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -448,6 +449,20 @@ export const packageRoutesSchema = z
   })
   .meta({ id: 'PackageRoutes', title: 'routes.json（路网，v1.2 起填写）' })
 
+export const packageDeviceRouteSchema = z
+  .object({
+    poiId: z.string(),
+    reachable: z.boolean(),
+    /** 折线（底图像素，含起点与终点）：[x0, y0, x1, y1, …]；到不了时为空 */
+    path: z.array(z.number()),
+    /** 米；这张网没有尺度时为空 */
+    meters: z.number().nullable(),
+    /** 步行分钟（向上取整，至少 1）；没有尺度时为空 */
+    minutes: z.int().nullable(),
+    hasStairs: z.boolean(),
+  })
+  .meta({ id: 'PackageDeviceRoute', title: '设备到一个点位的预计算路线（v1.4）' })
+
 export const packageDeviceSchema = z
   .object({
     deviceId: z.string().nullable(),
@@ -464,6 +479,11 @@ export const packageDeviceSchema = z
     slotId: z.string().nullable().optional(),
     /** v1.1：屏幕方向（auto = 跟随传感器 / 系统设置） */
     orientation: z.enum(['portrait', 'landscape', 'auto']).nullable().optional(),
+    /**
+     * v1.4：发布时预计算的「从这台设备到每个点位」的最短路线（A*，没挂上路网的按垂足吸附）。终端直接画；
+     * 缺省（旧包）或路网改过时终端用本地寻路。path 为底图像素折线 [x0, y0, x1, y1, …]。
+     */
+    routes: z.array(packageDeviceRouteSchema).optional(),
     /** 终端定制的设备层覆盖：这台设备（设备组 / 单台层合并后）与清单 terminal 不同时才有，是完整配置，整体替换清单的 */
     terminal: packageTerminalConfigSchema.optional(),
   })
@@ -603,6 +623,7 @@ export type PackageRouteNode = z.infer<typeof packageRouteNodeSchema>
 export type PackageRouteEdge = z.infer<typeof packageRouteEdgeSchema>
 export type PackageRouteNetwork = z.infer<typeof packageRouteNetworkSchema>
 export type PackageDevice = z.infer<typeof packageDeviceSchema>
+export type PackageDeviceRoute = z.infer<typeof packageDeviceRouteSchema>
 export type PackageDelta = z.infer<typeof packageDeltaSchema>
 export type PackageTerminalConfig = z.infer<typeof packageTerminalConfigSchema>
 export type PackageCategory = z.infer<typeof packageCategorySchema>

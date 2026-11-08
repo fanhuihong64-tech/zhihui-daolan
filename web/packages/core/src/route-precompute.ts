@@ -10,8 +10,11 @@ import {
   attachToNearest,
   DEFAULT_ACCESSIBLE_SPEED,
   DEFAULT_WALK_SPEED,
+  edgeLengthPx,
   findPath,
+  indexNodes,
   prepareRouting,
+  type RouteEdge,
   type RouteGraph,
   type RouteOptions,
   type RouteScale,
@@ -46,6 +49,7 @@ export interface PrecomputeResult {
 }
 
 const VIRTUAL = 'v~'
+const RATIO = Symbol('metersPerPixel')
 const round1 = (v: number) => Math.round(v * 10) / 10
 
 /**
@@ -62,8 +66,27 @@ export function routesFromOrigin(
 ): PrecomputeResult {
   let seq = 0
   const vid = () => `${VIRTUAL}${++seq}`
-  const virt = attachToNearest(
-    graph,
+  // 内容包的路段自带米数（edgeMeters）：拆边与接路的小段要按「每像素米数」重新分摊，不能照抄整段的米数
+  const perEdge = scale.edgeMeters && graph.edges.every((e) => typeof e.lengthM === 'number')
+  let base = graph
+  let global = 0
+  if (perEdge) {
+    const nodes = indexNodes(graph)
+    let m = 0
+    let px = 0
+    base = {
+      nodes: graph.nodes,
+      edges: graph.edges.map((e) => {
+        const l = edgeLengthPx(e, nodes)
+        m += e.lengthM as number
+        px += l
+        return { ...e, [RATIO]: l > 0 ? (e.lengthM as number) / l : 0 }
+      }),
+    }
+    global = px > 0 ? m / px : 0
+  }
+  const attachedGraph = attachToNearest(
+    base,
     [
       { id: origin.slotId, kind: 'slot', x: origin.x, y: origin.y },
       ...targets.map((t) => ({ id: t.poiId, kind: 'poi' as const, x: t.x, y: t.y })),
@@ -71,6 +94,17 @@ export function routesFromOrigin(
     options.maxSnapPx,
     vid,
   ).graph
+  let virt = attachedGraph
+  if (perEdge) {
+    const nodes = indexNodes(attachedGraph)
+    virt = {
+      nodes: attachedGraph.nodes,
+      edges: attachedGraph.edges.map((e) => {
+        const r = (e as RouteEdge & { [RATIO]?: number })[RATIO] ?? global
+        return { ...e, lengthM: r * edgeLengthPx(e, nodes) }
+      }),
+    }
+  }
   const nodeOf = new Map<string, string>()
   let start: string | null = null
   for (const n of virt.nodes) {

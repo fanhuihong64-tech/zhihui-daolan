@@ -317,7 +317,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(3)
+    expect(m.formatRevision).toBe(4)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -468,6 +468,13 @@ describe('内容包 v1.1：设备层', () => {
       Buffer.from(fileOf(pkg, `devices/${SLOT_2}.json`) ?? []).toString(),
     ) as PackageDevice
     expect([d2.hereX, d2.hereY, d2.orientation]).toEqual([null, null, 'landscape'])
+    // v1.4：发布时预计算这台设备到每个点位的路线（与终端本地寻路同一规则：入口机 → 展厅要下台阶）
+    const toB = d1.routes?.find((r) => r.poiId === POI_B)
+    expect(toB).toMatchObject({ reachable: true, hasStairs: true, minutes: 3 })
+    expect(toB?.meters).toBeCloseTo(150.5)
+    expect(d1.routes?.map((r) => r.poiId).sort()).toEqual([POI_A, POI_B].sort())
+    // 没放到地图上的设备位没有「从这里出发」的路线
+    expect(d2.routes).toBeUndefined()
     expect(pkg.manifest.files.find((f) => f.path === `devices/${SLOT_1}.json`)?.role).toBe('device')
   })
 
@@ -621,9 +628,9 @@ describe('内容包 v1.3：常用短语库 phrases.json', () => {
       JSON.parse(Buffer.from(fileOf(pkg, 'phrases.json') ?? []).toString()),
     )
 
-  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 3', async () => {
+  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 4', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(3)
+    expect(pkg.manifest.formatRevision).toBe(4)
     expect(pkg.manifest.files.some((f) => f.path === 'phrases.json')).toBe(false)
   })
 
