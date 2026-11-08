@@ -1326,6 +1326,10 @@ export const speechProviderConfigs = pgTable(
     region: text('region'),
     endpoint: text('endpoint'),
     secretId: uuid('secret_id').references(() => tenantSecrets.id, { onDelete: 'set null' }),
+    /** speech-translate 行：选用的实现（api 里登记的语音翻译提供方 id）；其他种类为空 */
+    provider: text('provider'),
+    /** speech-translate 行：提供方声明的非密设置（密钥只进 tenant_secrets） */
+    options: jsonb('options').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     enabled: boolean('enabled').notNull().default(true),
     monthlyFreeChars: integer('monthly_free_chars').notNull().default(500_000),
     alertRatio: doublePrecision('alert_ratio').notNull().default(0.8),
@@ -1344,7 +1348,11 @@ export const speechProviderConfigs = pgTable(
       .where(sql`${t.deletedAt} is null`),
     check(
       'speech_provider_configs_kind_check',
-      sql`${t.kind} in ('azure-speech', 'edge-readaloud', 'mt')`,
+      sql`${t.kind} in ('azure-speech', 'edge-readaloud', 'mt', 'speech-translate')`,
+    ),
+    check(
+      'speech_provider_configs_provider_check',
+      sql`${t.kind} <> 'speech-translate' or ${t.provider} ~ '^[a-z][a-z0-9-]{1,39}$'`,
     ),
     check('speech_provider_configs_cloud_check', sql`${t.cloud} in ('global', 'china')`),
     check('speech_provider_configs_alert_check', sql`${t.alertRatio} > 0 and ${t.alertRatio} <= 1`),

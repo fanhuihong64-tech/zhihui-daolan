@@ -115,3 +115,11 @@ CREATE POLICY tenant_isolation ON "phrase_texts"
 --> statement-breakpoint
 -- 应用账号：增删改查（删除走软删除，硬删除只随项目级联）；不给 TRUNCATE
 GRANT SELECT, INSERT, UPDATE, DELETE ON "phrase_categories", "phrases", "phrase_texts" TO zhijing_app;
+--> statement-breakpoint
+-- 语音翻译提供方配置（第 2 步 提供方抽象，§6.3）：沿用 speech_provider_configs，新增种类 speech-translate；
+-- provider = 选用的实现（api 里登记的提供方 id），options = 提供方声明的非密设置；密钥照旧只进 tenant_secrets（密文）
+ALTER TABLE "speech_provider_configs" DROP CONSTRAINT "speech_provider_configs_kind_check";--> statement-breakpoint
+ALTER TABLE "speech_provider_configs" ADD COLUMN "provider" text;--> statement-breakpoint
+ALTER TABLE "speech_provider_configs" ADD COLUMN "options" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "speech_provider_configs" ADD CONSTRAINT "speech_provider_configs_provider_check" CHECK ("speech_provider_configs"."kind" <> 'speech-translate' or "speech_provider_configs"."provider" ~ '^[a-z][a-z0-9-]{1,39}$');--> statement-breakpoint
+ALTER TABLE "speech_provider_configs" ADD CONSTRAINT "speech_provider_configs_kind_check" CHECK ("speech_provider_configs"."kind" in ('azure-speech', 'edge-readaloud', 'mt', 'speech-translate'));

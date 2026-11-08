@@ -7364,6 +7364,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "options": {
+          "name": "options",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "enabled": {
           "name": "enabled",
           "type": "boolean",
@@ -7458,7 +7471,11 @@
       "checkConstraints": {
         "speech_provider_configs_kind_check": {
           "name": "speech_provider_configs_kind_check",
-          "value": "\"speech_provider_configs\".\"kind\" in ('azure-speech', 'edge-readaloud', 'mt')"
+          "value": "\"speech_provider_configs\".\"kind\" in ('azure-speech', 'edge-readaloud', 'mt', 'speech-translate')"
+        },
+        "speech_provider_configs_provider_check": {
+          "name": "speech_provider_configs_provider_check",
+          "value": "\"speech_provider_configs\".\"kind\" <> 'speech-translate' or \"speech_provider_configs\".\"provider\" ~ '^[a-z][a-z0-9-]{1,39}$'"
         },
         "speech_provider_configs_cloud_check": {
           "name": "speech_provider_configs_cloud_check",
