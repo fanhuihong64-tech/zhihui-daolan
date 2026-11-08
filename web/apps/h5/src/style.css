@@ -305,6 +305,51 @@ input:focus-visible {
   background: var(--zj-surface-raised);
 }
 
+.gallery {
+  display: flex;
+  gap: var(--zj-space-2);
+  margin: 0 0 var(--zj-space-4);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.gallery-item {
+  position: relative;
+  flex: 0 0 100%;
+  margin: 0;
+  scroll-snap-align: start;
+}
+
+.gallery-item img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--zj-radius-card);
+  object-fit: cover;
+  background: var(--zj-surface-raised);
+}
+
+.gallery-item figcaption {
+  margin-top: var(--zj-space-2);
+  color: var(--zj-text-secondary);
+  font-size: var(--zj-type-small-size);
+  line-height: var(--zj-type-small-line-height);
+}
+
+.gallery-count {
+  position: absolute;
+  top: var(--zj-space-2);
+  right: var(--zj-space-2);
+  padding: 0 var(--zj-space-2);
+  border-radius: var(--zj-radius-tag);
+  background: var(--zj-surface-card);
+  color: var(--zj-text-secondary);
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  line-height: 20px;
+}
+
 .stop-head {
   display: flex;
   gap: var(--zj-space-3);
