@@ -30,6 +30,7 @@ import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import { TakeawayService } from './modules/takeaway/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()
@@ -195,6 +196,12 @@ const app = await buildApp({
   deviceFleet,
   releases: releaseService,
   artifactDownloads: { db: infra.db, storage: infra.storage, signer: downloads },
+  takeaways: new TakeawayService({
+    db: infra.db,
+    storage: infra.storage,
+    signer,
+    h5BaseUrl: config.h5PublicUrl,
+  }),
   deviceGuards: new RedisDeviceGuards(infra.redis),
   assets,
   notifications,

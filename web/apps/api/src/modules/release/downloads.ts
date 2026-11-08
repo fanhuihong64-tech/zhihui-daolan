@@ -76,7 +76,7 @@ export function parseRange(header: string | undefined, size: number) {
   return { start, end }
 }
 
-async function* chunks(storage: ObjectStorage, key: string, start: number, end: number) {
+export async function* chunks(storage: ObjectStorage, key: string, start: number, end: number) {
   let at = start
   while (at <= end) {
     const length = Math.min(CHUNK, end - at + 1)

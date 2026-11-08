@@ -26,6 +26,8 @@ import type { SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { createSpaceRouters } from './modules/space/router.js'
 import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
+import { createTakeawayRouter } from './modules/takeaway/router.js'
+import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import { os } from './orpc/implementer.js'
 import type { RealtimeHub } from './realtime/hub.js'
 import { createRealtimeRouter, type RealtimeOptions } from './realtime/router.js'
@@ -57,6 +59,8 @@ export interface RouterDeps {
   media?: MediaLibrary | undefined
   /** 发布与下发（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   releases?: ReleaseService | undefined
+  /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  takeaways?: TakeawayService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -95,6 +99,7 @@ export function createRouter(deps: RouterDeps) {
     release: publishing.release,
     rollout: publishing.rollout,
     deviceGroup: publishing.deviceGroup,
+    takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
   })
 }
 
