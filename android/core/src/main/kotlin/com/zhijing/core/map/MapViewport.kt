@@ -287,7 +287,7 @@ object MapViewport {
         for (y in 0 until height) for (x in 0 until width) {
             if (!(x < b || y < b || x >= width - b || y >= height - b)) continue
             val p = argb[y * width + x]
-            if ((p ushr 24) and 0xff < 128) continue
+            if (((p ushr 24) and 0xff) < 128) continue
             val r = (p shr 16) and 0xff
             val g = (p shr 8) and 0xff
             val bl = p and 0xff

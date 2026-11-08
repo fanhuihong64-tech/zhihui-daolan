@@ -15,8 +15,6 @@ import com.zhijing.core.map.ViewportInput
 import com.zhijing.core.map.ViewportOptions
 import com.zhijing.core.map.ViewportResult
 import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
 
 /** 导览界面的状态（终端体验设计 §3.2；NAV = 导航，§6） */
 enum class GuideMode { HOME, SEARCH, DETAIL, NAV, ATTRACT }
