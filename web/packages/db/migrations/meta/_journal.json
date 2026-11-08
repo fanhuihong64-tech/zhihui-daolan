@@ -113,6 +113,13 @@
       "when": 1794300000000,
       "tag": "0017_poi_media",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794400000000,
+      "tag": "0020_assist_call",
+      "breakpoints": true
     }
   ]
 }
