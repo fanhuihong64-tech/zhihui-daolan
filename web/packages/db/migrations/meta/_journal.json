@@ -85,6 +85,13 @@
       "when": 1794101952782,
       "tag": "0011_takeaway",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1794125432233,
+      "tag": "0014_live_translation",
+      "breakpoints": true
     }
   ]
 }

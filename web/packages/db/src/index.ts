@@ -130,6 +130,13 @@ export {
   vectorAny,
 } from './schema-knowledge.ts'
 export type {
+  PhraseAudioStatus,
+  PhraseCategoryRow,
+  PhraseRow,
+  PhraseTextRow,
+} from './schema-phrasebook.ts'
+export { phraseCategories, phrases, phraseTexts } from './schema-phrasebook.ts'
+export type {
   DeviceGroupRow,
   ReleaseArtifactRow,
   ReleaseRow,
