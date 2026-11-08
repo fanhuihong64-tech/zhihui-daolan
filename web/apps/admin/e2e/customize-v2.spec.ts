@@ -150,9 +150,37 @@ async function ensureBasemap(page: Page, projectId: string) {
     .toBe(true)
 }
 
+/** 发布前检查还要至少一个点位：新库没有就放一个中性占位点位（「测试文本：」开头，可重复执行） */
+async function ensurePoi(page: Page, projectId: string) {
+  const check = await (await page.request.get(`/v1/release-checks?projectId=${projectId}`)).json()
+  if (!(check.issues as { code: string }[]).some((i) => i.code === 'no_pois')) return
+  const space = (
+    (await (await page.request.get(`/v1/spaces?projectId=${projectId}`)).json()).items as {
+      id: string
+      basemap: { width: number; height: number } | null
+    }[]
+  )[0]
+  if (!space?.basemap) throw new Error('空间没有底图')
+  const r = await page.request.post('/v1/pois', {
+    headers: idem(),
+    data: {
+      spaceId: space.id,
+      name: { zh: '测试文本：定制入口', en: 'Test text: entrance' },
+      pixel: {
+        x: Math.round(space.basemap.width * 0.42),
+        y: Math.round(space.basemap.height * 0.62),
+      },
+      iconKey: 'ic_poi_entrance',
+      intro: { zh: '测试文本：中性占位介绍。' },
+    },
+  })
+  expect(r.ok(), `建点位：${r.status()} ${await r.text()}`).toBe(true)
+}
+
 /** 准备三台还没激活的设备位（A、B 同一类型，C 另一类型）、两张素材，并清掉它们上次留下的单台设置 */
 async function prepare(page: Page, projectId: string): Promise<Ctx> {
   await ensureBasemap(page, projectId)
+  await ensurePoi(page, projectId)
   const types = (await (await page.request.get(`/v1/device-types?projectId=${projectId}`)).json())
     .items as { id: string; name: string; enabled?: boolean; hidden?: boolean }[]
   const usable = types.filter((t) => t.enabled !== false && !t.hidden)
