@@ -11,6 +11,7 @@ import {
   Languages,
   LayoutDashboard,
   LayoutTemplate,
+  LifeBuoy,
   MapPinned,
   MonitorSmartphone,
   Palette,
@@ -30,6 +31,7 @@ export type ModuleId =
   | 'knowledge'
   | 'translate'
   | 'device'
+  | 'assist'
   | 'release'
   | 'customize'
   | 'insight'
@@ -49,6 +51,7 @@ export type AppPath =
   | '/knowledge'
   | '/translate/phrases'
   | '/devices'
+  | '/assist'
   | '/release'
   | '/customize'
   | '/insight'
@@ -122,6 +125,15 @@ export const NAV: readonly NavDef[] = [
     parent: 'content',
   },
   { id: 'device', label: '设备', icon: Cpu, to: '/devices', anyOf: ['device.unit.read'] },
+  // 现场求助（feat/assist-call）：求助记录与项目求助设置；告警弹窗在外壳里，任何页面都会弹
+  {
+    id: 'assist',
+    label: '求助记录',
+    short: '求助',
+    icon: LifeBuoy,
+    to: '/assist',
+    anyOf: ['assist.request.handle'],
+  },
   {
     id: 'customize',
     label: '终端定制',
@@ -279,6 +291,7 @@ export const NAV_INTENTS: Record<
   knowledge: ['knowledge.open', 'knowledge'],
   translate: ['phrasebook.open', 'phrasebook'],
   device: ['device.list', 'device'],
+  assist: ['assist.list', 'assist'],
   release: ['release.list', 'release'],
   customize: ['terminal.open', 'terminal'],
   insight: ['insight.open', 'insight'],

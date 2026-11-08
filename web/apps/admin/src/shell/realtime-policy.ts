@@ -15,6 +15,8 @@ export function keysForEvent(type: string): (readonly unknown[])[] {
   if (type.startsWith('device.command.')) return [['deviceCommand']]
   if (type === 'device.slot.updated') return [['deviceSlot']]
   if (type.startsWith('device.unit.')) return [['device'], ['deviceSlot'], ['rollout', 'get']]
+  // 现场求助：弹窗（进行中列表）、求助记录与统计
+  if (type.startsWith('assist.')) return [['assist']]
   // 发布：版本生成阶段、下发每台设备的进度
   if (type === 'release.version.updated') return [['release']]
   if (type === 'release.rollout.updated') return [['rollout'], ['release', 'list']]
