@@ -385,7 +385,7 @@ fun highlighted(text: String, range: IntRange?, on: Color, off: Color): Annotate
     withStyle(SpanStyle(color = off)) { append(text.substring(range.last + 1)) }
 }
 
-/** 附近：按离「您在这里」的地图直线远近（路网发布后改为步行距离） */
+/** 附近：有预计算路线时按步行路线远近，否则按离「您在这里」的地图直线远近 */
 @Composable
 fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
@@ -395,7 +395,7 @@ fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier:
         Row(verticalAlignment = Alignment.Bottom) {
             Txt(s.nearby, TerminalType.item, c.textPrimary)
             Spacer(Modifier.width(16.dp))
-            Txt(s.nearbyNote, TerminalType.label, c.textMuted, maxLines = 1)
+            Txt(if (content.nearbyByRoute) s.nearbyNoteRoute else s.nearbyNote, TerminalType.label, c.textMuted, maxLines = 1)
         }
         Spacer(Modifier.height(8.dp))
         for ((i, n) in items.withIndex()) {

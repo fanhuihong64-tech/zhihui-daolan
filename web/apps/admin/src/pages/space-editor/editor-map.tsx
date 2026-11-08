@@ -135,7 +135,8 @@ export function EditorMap(props: EditorMapProps) {
   const [status, setStatus] = useState<MapStatus>('loading')
   const [attempt, setAttempt] = useState(0)
   /** 重建地图（重试、显卡恢复失败）时保持原来的视角，画面不跳 */
-  const camera = useRef<{ center: [number, number]; zoom: number } | null>(null)
+  const camera = useRef<{ key: string; center: [number, number]; zoom: number } | null>(null)
+  const basemapKey = `${props.basemap.tiles?.url ?? ''}|${props.basemap.imageUrl ?? ''}|${frame.width}x${frame.height}`
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const { frame } = props.basemap
   const minZoom = props.basemap.tiles?.minZoom ?? 10
@@ -191,7 +192,8 @@ export function EditorMap(props: EditorMapProps) {
     }
     const pad = (bounds[1][0] - bounds[0][0]) * 0.15
     setStatus('loading')
-    const kept = camera.current
+    // 只有同一张底图重建（重试、显卡恢复）才沿用旧视角；换了底图回到全图
+    const kept = camera.current?.key === basemapKey ? camera.current : null
     const map = new MapLibreMap({
       container: container.current,
       style,
@@ -224,9 +226,14 @@ export function EditorMap(props: EditorMapProps) {
     let tileOk = !props.basemap.tiles
     let tileErrors = 0
     let lostTimer: ReturnType<typeof setTimeout> | undefined
+    let loadedOnce = false
+    // 20 秒一块瓦片都没出来（或样式都没加载完）才算失败；之后瓦片再慢也只是在加载，不挡操作
     const slowTimer = setTimeout(() => {
-      if (!tileOk || !map.isStyleLoaded()) setStatus('error')
+      if (!tileOk || !loadedOnce) setStatus('error')
     }, 20_000)
+    map.once('load', () => {
+      loadedOnce = true
+    })
     map.on('data', (e) => {
       if ((e as { sourceId?: string }).sourceId === 'basemap' && (e as { tile?: unknown }).tile) {
         tileOk = true
@@ -258,6 +265,14 @@ export function EditorMap(props: EditorMapProps) {
       (window as unknown as { __zjEditorMap?: unknown }).__zjEditorMap = {
         project: (x: number, y: number) => map.project(toLngLat({ x, y })),
         status: () => statusRef.current,
+        /** 某个 GeoJSON 源里有几个要素（draw = 橡皮筋线，check = 路线检查） */
+        featureCount: (id: string) =>
+          (
+            (map.getSource(id) as GeoJSONSource | undefined)?.serialize() as
+              | { data?: { features?: unknown[] } }
+              | undefined
+          )?.data?.features?.length ?? 0,
+        camera: () => ({ ...map.getCenter(), zoom: map.getZoom() }),
         /** 测试用：模拟显卡上下文丢失 */
         loseContext: () =>
           (map.getCanvas().getContext('webgl2') ?? map.getCanvas().getContext('webgl'))
@@ -921,18 +936,13 @@ export function EditorMap(props: EditorMapProps) {
       clearTimeout(slowTimer)
       clearTimeout(lostTimer)
       const c = map.getCenter()
-      camera.current = { center: [c.lng, c.lat], zoom: map.getZoom() }
+      camera.current = { key: basemapKey, center: [c.lng, c.lat], zoom: map.getZoom() }
       map.remove()
       mapRef.current = null
       setReady(false)
     }
   }, [props.basemap.tiles?.url, props.basemap.imageUrl, frame.width, frame.height, attempt])
 
-  // 换了一张底图：视角回到全图（只有重试 / 显卡恢复重建时才沿用旧视角）
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在底图本身变化时清
-  useEffect(() => {
-    camera.current = null
-  }, [props.basemap.tiles?.url, props.basemap.imageUrl])
   const statusRef = useRef(status)
   statusRef.current = status
 

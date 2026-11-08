@@ -260,6 +260,8 @@ export function useNetwork(
     endDraw()
     const topo = topologize(latest.current, {
       tolerancePx: Math.max(2, Math.round(nearPx / 2)),
+      // 手点出来的折线很少正好共线：1° 以内才并，免得把有意的轻微转折抹平
+      collinearDeg: 1,
       newId: uuidv7,
     })
     if (reportChanged(topo.report)) apply('自动成网', () => topo.graph)
