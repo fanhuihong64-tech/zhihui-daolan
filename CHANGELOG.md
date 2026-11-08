@@ -5,6 +5,21 @@
 
 ## [未发布]
 
+**安卓终端「内容到听」阶段 A：下载 / 刷新内容**（`feat/terminal-content`：安卓 core、安卓 app、device-sim；无迁移）
+
+### 新增
+- 安卓 `:core` 下载 / 刷新内容进度模型：`ContentSyncProgress` / `ContentSyncMonitor`（检查、下载、重试、校验、等空闲、切换、成功、失败；总进度按下载 80% / 逐文件校验 15% / 切换 5% 单调推进），`SpeedMeter`（5 秒滑动窗口算速度与剩余时间），`RefreshResult`（刷新内容对账结论）；`ContentReconciler.refresh` 把对账过程报给进度页，updateContent 先到时不回退。
+- 下载失败按 `RetryPolicy` 指数退避（1 s 起翻倍，单次不超过 30 s，连续 3 次无进展放弃、有进展清零），断点续传不变；`PackageStore` 报逐文件校验进度。
+- 安卓 `:app` 下载 / 刷新进度页 `ContentProgressScreen`（墨白，竖横屏）：总进度、当前文件、已下载、速度、剩余时间、逐文件校验计数、重试与失败原因。首个版本下载时代替「已激活」页；维护页新增「刷新内容」打开本页并对账，结束 10 秒后回导览；已有内容时后台更新照旧静默进行、空闲时热切换。
+- device-sim：下载改为同口径指数退避并报速度与剩余时间；新增离线场景 `tools/device-sim/download-check.ts`（真实内容包：断点续传 + 退避 → 逐文件校验 → 切换，逐文件哈希不符拒收、连续无进展放弃，失败都保留当前版本）。
+
+### 修复
+- 安卓 `PackageStore` 写 `state.json` 改为原子替换，不再先删旧指针（改名失败时会丢掉指向旧槽的指针）；指针写不进回 `SWITCH_FAILED`，当前槽不动。
+
+### 已知问题
+- 进度页 Robolectric 截图（`ContentProgressScreenshotTest`）在 aarch64 沙箱跑不了（Robolectric 原生图形不支持 Linux aarch64），交给 CI；APK 与真机未验证。
+- 讲解离线播放、实时翻译终端常用短语对话是本分支阶段 B / C，尚未开始。
+
 **实时语音翻译第一期**（`feat/voice-translate`：后台、api、内容包、安卓 core）
 
 ### 新增
