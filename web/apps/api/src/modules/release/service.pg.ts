@@ -1058,9 +1058,13 @@ export class ReleaseService {
       await this.#dispatch(tenantId, item.rollout, item.targetId, item.deviceId)
   }
 
-  async #dispatch(tenantId: string, rollout: RolloutRow, targetId: string, deviceId: string) {
-    const ttlSeconds = 7 * 86_400
-    const expiresAt = new Date(this.#now().getTime() + ttlSeconds * 1000)
+  /** 按某次下发给某台设备生成 updateContent 参数（签名下载地址绑定这台设备）；缺完整包时为 null */
+  async #paramsFor(
+    tenantId: string,
+    rollout: RolloutRow,
+    deviceId: string,
+    expiresAt: Date,
+  ): Promise<{ release: ReleaseRow; params: UpdateContentParams } | null> {
     const { release, artifacts } = await withTenant(this.#db, tenantId, async (tx) => {
       const [release] = await tx.select().from(releases).where(eq(releases.id, rollout.releaseId))
       const artifacts = await tx
@@ -1070,7 +1074,7 @@ export class ReleaseService {
       return { release: release as ReleaseRow, artifacts }
     })
     const full = artifacts.find((a) => a.kind === 'full')
-    if (!full || !release.contentHash) return
+    if (!full || !release.contentHash) return null
     const baseHashes = await withTenant(this.#db, tenantId, async (tx) => {
       const ids = artifacts.map((a) => a.baseReleaseId).filter((x): x is string => !!x)
       if (!ids.length) return new Map<string, string>()
@@ -1080,7 +1084,7 @@ export class ReleaseService {
         .where(inArray(releases.id, ids))
       return new Map(rows.map((r) => [r.id, r.hash ?? '']))
     })
-    // 设备层（内容包 v1.1）：按下发这一刻的绑定选设备位，终端据此读 devices/<slotId>.json
+    // 设备层（内容包 v1.1）：按此刻的绑定选设备位，终端据此读 devices/<slotId>.json
     const slotId = await withTenant(this.#db, tenantId, async (tx) => {
       const [d] = await tx
         .select({ slotId: devices.slotId })
@@ -1110,6 +1114,198 @@ export class ReleaseService {
       maxBytesPerSecond: rollout.maxBytesPerSecond,
       slotId,
     }
+    return { release, params }
+  }
+
+  /**
+   * 面向这台设备的最新一次下发（进行中、已暂停或已完成；回滚也是一次下发）。计划中的还没开始、已取消的不算；
+   * 被后来的下发接替的目标（superseded）自然排在后面。
+   */
+  async #latestTarget(tx: Tx, deviceId: string) {
+    const [row] = await tx
+      .select({ rollout: rollouts, target: rolloutTargets })
+      .from(rolloutTargets)
+      .innerJoin(rollouts, eq(rollouts.id, rolloutTargets.rolloutId))
+      .where(
+        and(
+          eq(rolloutTargets.deviceId, deviceId),
+          inArray(rollouts.status, ['running', 'paused', 'completed']),
+          sql`${rolloutTargets.status} not in ('cancelled', 'superseded')`,
+        ),
+      )
+      .orderBy(desc(rollouts.createdAt))
+      .limit(1)
+    return row ?? null
+  }
+
+  /**
+   * 终端查自己应有的内容版本（「刷新内容」、开机、重连后对一次），并按期望版本触发下发：
+   * - 与当前哈希一致 → current；目标还没完结（回执丢了、失败后自己补上）就按「无需下载」记为生效。
+   * - 不一致且目标的 updateContent 指令还活着 → 重推这条指令，回 update + 它的 ID 与参数。
+   * - 不一致且指令已失效（过期、失败）、或目标早已生效但本机内容漂移（重装、本地被换）→ 目标重新进 pending 并立即下发一条新指令。
+   *   上次失败的目标只在 trigger = command（后台「刷新内容」）时重下，开机与重连的例行对账不越过后台的失败处理。
+   * - 目标还在排队（未轮到的批次、下发已暂停）→ waiting，不越过批次与暂停。
+   */
+  async desiredFor(
+    tenantId: string,
+    deviceId: string,
+    currentHash: string | null,
+    trigger: 'command' | 'boot' | 'reconnect' = 'reconnect',
+  ) {
+    const none = {
+      state: 'none' as const,
+      releaseId: null,
+      releaseSeq: null,
+      contentHash: null,
+      rolloutId: null,
+      commandId: null,
+      params: null,
+    }
+    const latest = await withTenant(this.#db, tenantId, (tx) => this.#latestTarget(tx, deviceId))
+    if (!latest) return none
+    const [release] = await withTenant(this.#db, tenantId, (tx) =>
+      tx.select().from(releases).where(eq(releases.id, latest.rollout.releaseId)),
+    )
+    if (!release?.contentHash) return none
+    const { rollout, target } = latest
+    const base = {
+      releaseId: release.id,
+      releaseSeq: release.seq,
+      contentHash: release.contentHash,
+      rolloutId: rollout.id,
+    }
+    const status = target.status as RolloutTargetStatus
+    // 终端报完整哈希；旧终端的回退路径只有心跳里的前 12 位，前缀至少 12 位才算数
+    if (currentHash && currentHash.length >= 12 && release.contentHash.startsWith(currentHash)) {
+      if (status !== 'active') await this.#markAlreadyActive(tenantId, target.id, rollout.id)
+      return { ...base, state: 'current' as const, commandId: null, params: null }
+    }
+    const waiting = { ...base, state: 'waiting' as const, commandId: null, params: null }
+    const inFlight = ROLLOUT_IN_FLIGHT.includes(status)
+    if (inFlight && target.commandId) {
+      const [open] = await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .select()
+          .from(deviceCommands)
+          .where(eq(deviceCommands.id, target.commandId as string)),
+      )
+      if (
+        open &&
+        ['queued', 'delivered', 'acknowledged'].includes(open.status) &&
+        open.expiresAt > this.#now()
+      ) {
+        // 尽力重推（终端也可以直接按返回的参数执行，回执记在同一条指令上）
+        await this.#fleet.dispatch(tenantId, open).catch(() => null)
+        return {
+          ...base,
+          state: 'update' as const,
+          commandId: open.id,
+          params: open.params as Record<string, unknown>,
+        }
+      }
+    }
+    const rearm = inFlight || status === 'active' || (status === 'failed' && trigger === 'command')
+    if (!rearm) return waiting
+    const armed = await withTenant(this.#db, tenantId, async (tx) => {
+      const [t] = await tx
+        .update(rolloutTargets)
+        .set({
+          status: 'pending',
+          errorCode: null,
+          errorMessage: null,
+          progress: 0,
+          finishedAt: null,
+          updatedAt: this.#now(),
+        })
+        .where(and(eq(rolloutTargets.id, target.id), eq(rolloutTargets.status, status)))
+        .returning({ id: rolloutTargets.id })
+      return !!t
+    })
+    // 并发的另一次对账已经重下：按它的结果回
+    if (!armed) return waiting
+    await this.#dispatch(tenantId, rollout, target.id, deviceId)
+    const [after] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ commandId: rolloutTargets.commandId, status: rolloutTargets.status })
+        .from(rolloutTargets)
+        .where(eq(rolloutTargets.id, target.id)),
+    )
+    if (!after?.commandId || after.commandId === target.commandId) return waiting
+    const [command] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select()
+        .from(deviceCommands)
+        .where(eq(deviceCommands.id, after.commandId as string)),
+    )
+    if (!command) return waiting
+    return {
+      ...base,
+      state: 'update' as const,
+      commandId: command.id,
+      params: command.params as Record<string, unknown>,
+    }
+  }
+
+  /** 终端报告已是这次下发的版本：目标（含排队、进行中、失败）记为生效、无需下载，再推进下发 */
+  async #markAlreadyActive(tenantId: string, targetId: string, rolloutId: string) {
+    const changed = await withTenant(this.#db, tenantId, async (tx) => {
+      const [t] = await tx
+        .update(rolloutTargets)
+        .set({
+          status: 'active',
+          progress: 100,
+          via: 'none',
+          errorCode: null,
+          errorMessage: null,
+          updatedAt: this.#now(),
+          finishedAt: this.#now(),
+        })
+        .where(
+          and(
+            eq(rolloutTargets.id, targetId),
+            inArray(rolloutTargets.status, ['pending', 'failed', ...ROLLOUT_IN_FLIGHT]),
+          ),
+        )
+        .returning()
+      if (!t) return false
+      const [r] = await tx.select().from(rollouts).where(eq(rollouts.id, rolloutId))
+      if (r) await appendToOutbox(tx, [this.#rolloutEvent(r, t.deviceId, 'active', 100)])
+      return true
+    })
+    if (changed) await this.advance(tenantId, rolloutId)
+  }
+
+  /** 后台设备详情：当前内容版本（心跳）与期望版本（最新下发） */
+  async contentStatus(tenantId: string, deviceId: string, current: string | null) {
+    const latest = await withTenant(this.#db, tenantId, (tx) => this.#latestTarget(tx, deviceId))
+    const [release] = latest
+      ? await withTenant(this.#db, tenantId, (tx) =>
+          tx.select().from(releases).where(eq(releases.id, latest.rollout.releaseId)),
+        )
+      : []
+    const m = current ? /^v(\d+)\s+([0-9a-f]{6,64})/.exec(current) : null
+    const currentSeq = m ? Number(m[1]) : null
+    const desired =
+      latest && release?.contentHash
+        ? {
+            releaseId: release.id,
+            releaseSeq: release.seq,
+            contentHash: release.contentHash,
+            rolloutId: latest.rollout.id,
+            rolloutStatus: latest.rollout.status,
+            targetStatus: latest.target.status,
+          }
+        : null
+    const upToDate = desired && m ? desired.contentHash.startsWith(m[2] as string) : null
+    return { current, currentSeq, desired, upToDate }
+  }
+
+  async #dispatch(tenantId: string, rollout: RolloutRow, targetId: string, deviceId: string) {
+    const ttlSeconds = 7 * 86_400
+    const expiresAt = new Date(this.#now().getTime() + ttlSeconds * 1000)
+    const built = await this.#paramsFor(tenantId, rollout, deviceId, expiresAt)
+    if (!built) return
+    const { params } = built
     let commandId: string
     try {
       const command = await this.#fleet.createCommand(
@@ -1188,6 +1384,10 @@ export class ReleaseService {
       result: Record<string, unknown> | null
     },
   ) {
+    if (ack.phase === 'rejected' && ack.error?.code === 'not_implemented') {
+      await this.#refreshFallback(tenantId, deviceId, ack.commandId)
+      return
+    }
     const [target] = await withTenant(this.#db, tenantId, (tx) =>
       tx
         .select()
@@ -1246,6 +1446,27 @@ export class ReleaseService {
         errorCode: ack.error?.code ?? 'UNKNOWN',
         errorMessage: ack.error?.message ?? '终端没有给出原因',
       })
+  }
+
+  /**
+   * 旧终端不认识「刷新内容」（回 rejected / not_implemented）：服务端替它按期望版本对账一次，
+   * 需要更新就下发它认识的 updateContent。指令本身仍如实记为终端拒绝。
+   */
+  async #refreshFallback(tenantId: string, deviceId: string, commandId: string) {
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ kind: deviceCommands.kind, contentVersion: devices.contentVersion })
+        .from(deviceCommands)
+        .innerJoin(devices, eq(devices.id, deviceCommands.deviceId))
+        .where(and(eq(deviceCommands.id, commandId), eq(deviceCommands.deviceId, deviceId))),
+    )
+    if (row?.kind !== 'refreshContent') return
+    const hash = row.contentVersion ? /\s([0-9a-f]{12,64})/.exec(row.contentVersion) : null
+    const result = await this.desiredFor(tenantId, deviceId, hash?.[1] ?? null, 'command')
+    this.#log.info(
+      { deviceId, commandId, state: result.state, updateCommandId: result.commandId },
+      '旧终端不支持刷新内容，已由服务端按期望版本对账',
+    )
   }
 
   async #transition(

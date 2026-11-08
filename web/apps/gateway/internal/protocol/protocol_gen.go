@@ -40,15 +40,16 @@ type DeviceCommandKind string
 
 // DeviceCommandKind 的取值。
 const (
-	DeviceCommandKindReboot           DeviceCommandKind = "reboot"
-	DeviceCommandKindScreenshot       DeviceCommandKind = "screenshot"
-	DeviceCommandKindSetVolume        DeviceCommandKind = "setVolume"
-	DeviceCommandKindSetBrightness    DeviceCommandKind = "setBrightness"
-	DeviceCommandKindSetPowerSchedule DeviceCommandKind = "setPowerSchedule"
-	DeviceCommandKindRefreshContent   DeviceCommandKind = "refreshContent"
-	DeviceCommandKindUpdateContent    DeviceCommandKind = "updateContent"
-	DeviceCommandKindScreenOff        DeviceCommandKind = "screenOff"
-	DeviceCommandKindScreenOn         DeviceCommandKind = "screenOn"
+	DeviceCommandKindReboot            DeviceCommandKind = "reboot"
+	DeviceCommandKindScreenshot        DeviceCommandKind = "screenshot"
+	DeviceCommandKindSetVolume         DeviceCommandKind = "setVolume"
+	DeviceCommandKindSetBrightness     DeviceCommandKind = "setBrightness"
+	DeviceCommandKindSetPowerSchedule  DeviceCommandKind = "setPowerSchedule"
+	DeviceCommandKindRefreshContent    DeviceCommandKind = "refreshContent"
+	DeviceCommandKindUpdateContent     DeviceCommandKind = "updateContent"
+	DeviceCommandKindScreenOff         DeviceCommandKind = "screenOff"
+	DeviceCommandKindScreenOn          DeviceCommandKind = "screenOn"
+	DeviceCommandKindRotateCredentials DeviceCommandKind = "rotateCredentials"
 )
 
 // DeviceCommandPayload 指令。
@@ -70,6 +71,45 @@ const (
 	DeviceCommandPhaseSucceeded DeviceCommandPhase = "succeeded"
 	DeviceCommandPhaseFailed    DeviceCommandPhase = "failed"
 	DeviceCommandPhaseRejected  DeviceCommandPhase = "rejected"
+)
+
+// DeviceContentDesiredRequest 查询本机应有的内容版本。
+type DeviceContentDesiredRequest struct {
+	AccessToken string               `json:"accessToken"`
+	ContentHash *string              `json:"contentHash,omitempty"`
+	Trigger     DeviceContentTrigger `json:"trigger"`
+}
+
+// DeviceContentDesiredResponse 本机应有的内容版本。
+type DeviceContentDesiredResponse struct {
+	State       DeviceContentState `json:"state"`
+	ReleaseID   *string            `json:"releaseId,omitempty"`
+	ReleaseSeq  *int64             `json:"releaseSeq,omitempty"`
+	ContentHash *string            `json:"contentHash,omitempty"`
+	RolloutID   *string            `json:"rolloutId,omitempty"`
+	CommandID   *string            `json:"commandId,omitempty"`
+	Params      map[string]any     `json:"params,omitempty"`
+}
+
+// DeviceContentState 内容是否最新。
+type DeviceContentState string
+
+// DeviceContentState 的取值。
+const (
+	DeviceContentStateNone    DeviceContentState = "none"
+	DeviceContentStateCurrent DeviceContentState = "current"
+	DeviceContentStateUpdate  DeviceContentState = "update"
+	DeviceContentStateWaiting DeviceContentState = "waiting"
+)
+
+// DeviceContentTrigger 查询期望版本的起因。
+type DeviceContentTrigger string
+
+// DeviceContentTrigger 的取值。
+const (
+	DeviceContentTriggerCommand   DeviceContentTrigger = "command"
+	DeviceContentTriggerBoot      DeviceContentTrigger = "boot"
+	DeviceContentTriggerReconnect DeviceContentTrigger = "reconnect"
 )
 
 // DeviceEnvelope 长连接消息信封。
@@ -99,9 +139,10 @@ type DeviceEventKind string
 
 // DeviceEventKind 的取值。
 const (
-	DeviceEventKindLog        DeviceEventKind = "log"
-	DeviceEventKindCrash      DeviceEventKind = "crash"
-	DeviceEventKindPeripheral DeviceEventKind = "peripheral"
+	DeviceEventKindLog            DeviceEventKind = "log"
+	DeviceEventKindCrash          DeviceEventKind = "crash"
+	DeviceEventKindPeripheral     DeviceEventKind = "peripheral"
+	DeviceEventKindOfflineSummary DeviceEventKind = "offlineSummary"
 )
 
 // DeviceEventPayload 终端事件。
@@ -193,6 +234,21 @@ const (
 	DeviceNetworkTypeUnknown  DeviceNetworkType = "unknown"
 )
 
+// DeviceOfflineSample 离线期心跳样本。
+type DeviceOfflineSample struct {
+	At        string                 `json:"at"`
+	Heartbeat DeviceHeartbeatPayload `json:"heartbeat"`
+}
+
+// DeviceOfflineSummary 离线心跳补报。
+type DeviceOfflineSummary struct {
+	OfflineFrom string                `json:"offlineFrom"`
+	OfflineTo   string                `json:"offlineTo"`
+	Samples     []DeviceOfflineSample `json:"samples"`
+	Dropped     int64                 `json:"dropped"`
+	Reboots     *int64                `json:"reboots,omitempty"`
+}
+
 // DevicePollRequest 轮询激活状态。
 type DevicePollRequest struct {
 	RegistrationID string `json:"registrationId"`
@@ -245,6 +301,24 @@ type DeviceRegisterResponse struct {
 	ExpiresAt       string  `json:"expiresAt"`
 	ClaimURL        *string `json:"claimUrl,omitempty"`
 	PollWaitSeconds int64   `json:"pollWaitSeconds"`
+}
+
+// DeviceRotateRequest 轮换设备凭据。
+type DeviceRotateRequest struct {
+	DeviceID     string          `json:"deviceId"`
+	CredentialID string          `json:"credentialId"`
+	Timestamp    string          `json:"timestamp"`
+	Nonce        string          `json:"nonce"`
+	NewPublicKey DevicePublicKey `json:"newPublicKey"`
+	Signature    string          `json:"signature"`
+	NewSignature string          `json:"newSignature"`
+}
+
+// DeviceRotateResponse 新凭据。
+type DeviceRotateResponse struct {
+	CredentialID string `json:"credentialId"`
+	RotatedAt    string `json:"rotatedAt"`
+	ServerTime   string `json:"serverTime"`
 }
 
 // DeviceScreen 屏幕规格。

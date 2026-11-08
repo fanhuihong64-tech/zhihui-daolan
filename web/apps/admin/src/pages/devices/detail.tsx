@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
-import type {
-  Device,
-  DeviceCommand,
-  DeviceCommandKind,
-  DeviceHeartbeat,
-  DeviceSlot,
-  IssuedActivationCode,
-  Space,
+import {
+  DEVICE_CREDENTIAL_ROTATE_DAYS,
+  type Device,
+  type DeviceCommand,
+  type DeviceCommandKind,
+  type DeviceHeartbeat,
+  type DeviceSlot,
+  type IssuedActivationCode,
+  type Space,
 } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
@@ -47,6 +48,7 @@ import { api } from '../../api/client.ts'
 import {
   keys,
   useDeviceCommands,
+  useDeviceContent,
   useDeviceHeartbeats,
   useDeviceSession,
 } from '../../api/queries.ts'
@@ -57,14 +59,21 @@ import {
   adviceFor,
   COMMAND_LABEL,
   COMMAND_STATUS_LABEL,
+  CONTENT_STATE_LABEL,
   type CommandTone,
+  type ContentState,
   commandPermissions,
   commandTone,
+  contentState,
   describeCommand,
   formatMb,
   headingLabel,
   healthSummary,
+  isFinalStatus,
+  nextRotation,
+  refreshResultText,
 } from './fleet.ts'
+import { ScreenshotDialog } from './screenshot.tsx'
 
 const ORIENTATION_LABEL = { landscape: '横屏', portrait: '竖屏', auto: '跟随终端' } as const
 
@@ -269,7 +278,17 @@ const TONE_CLASS: Record<CommandTone, string> = {
   muted: 'text-text-muted',
 }
 
-function CommandRow({ c, now, onCancel }: { c: DeviceCommand; now: Date; onCancel?: () => void }) {
+function CommandRow({
+  c,
+  now,
+  onCancel,
+  onView,
+}: {
+  c: DeviceCommand
+  now: Date
+  onCancel?: () => void
+  onView?: () => void
+}) {
   const image =
     c.kind === 'screenshot' &&
     typeof c.result?.image === 'string' &&
@@ -292,8 +311,16 @@ function CommandRow({ c, now, onCancel }: { c: DeviceCommand; now: Date; onCance
             取消
           </Button>
         )}
+        {c.kind === 'screenshot' && c.status === 'succeeded' && !image && onView && (
+          <Button variant="ghost" size="sm" onClick={onView}>
+            查看原图
+          </Button>
+        )}
       </div>
       {c.error && <p className="text-caption text-status-danger">{c.error.message}</p>}
+      {c.kind === 'refreshContent' && c.status === 'succeeded' && refreshResultText(c.result) && (
+        <p className="text-caption text-text-secondary">{refreshResultText(c.result)}</p>
+      )}
       {image && (
         <img
           src={image}
@@ -311,6 +338,7 @@ function Commands({ device, now }: { device: Device; now: Date }) {
   const commands = useDeviceCommands(device.id, readable)
   const client = useQueryClient()
   const { toast } = useToast()
+  const [shot, setShot] = useState<DeviceCommand | null>(null)
   if (!readable) return <p className="text-small text-text-muted">当前角色看不到指令记录</p>
   const items = commands.data ?? []
   if (commands.isPending) return <p className="text-small text-text-muted">读取中</p>
@@ -321,30 +349,42 @@ function Commands({ device, now }: { device: Device; now: Date }) {
       </p>
     )
   return (
-    <ul
-      aria-label="指令记录"
-      className="flex flex-col [&>*+*]:border-t [&>*+*]:border-line-hairline"
-    >
-      {items.map((c) => (
-        <CommandRow
-          key={c.id}
-          c={c}
-          now={now}
-          {...(has(['device.command.create'])
-            ? {
-                onCancel: () =>
-                  void api.deviceCommand
-                    .cancel({ id: c.id })
-                    .then(() => client.invalidateQueries({ queryKey: keys.commands(device.id) }))
-                    .catch((e: unknown) => {
-                      const u = toUserFacingError(e)
-                      toast({ title: u.reason, description: u.action, tone: 'danger' })
-                    }),
-              }
-            : {})}
-        />
-      ))}
-    </ul>
+    <>
+      <ul
+        aria-label="指令记录"
+        className="flex flex-col [&>*+*]:border-t [&>*+*]:border-line-hairline"
+      >
+        {items.map((c) => (
+          <CommandRow
+            key={c.id}
+            c={c}
+            now={now}
+            onView={() => setShot(c)}
+            {...(has(['device.command.create'])
+              ? {
+                  onCancel: () =>
+                    void api.deviceCommand
+                      .cancel({ id: c.id })
+                      .then(() => client.invalidateQueries({ queryKey: keys.commands(device.id) }))
+                      .catch((e: unknown) => {
+                        const u = toUserFacingError(e)
+                        toast({ title: u.reason, description: u.action, tone: 'danger' })
+                      }),
+                }
+              : {})}
+          />
+        ))}
+      </ul>
+      <ScreenshotDialog
+        commandId={shot?.id ?? null}
+        title={
+          shot
+            ? `${device.name} · 截屏（${formatMoment(shot.completedAt ?? shot.createdAt, now)}）`
+            : ''
+        }
+        onClose={() => setShot(null)}
+      />
+    </>
   )
 }
 
@@ -440,6 +480,138 @@ function Heartbeats({ device, now }: { device: Device; now: Date }) {
   )
 }
 
+const STATE_TONE: Record<ContentState, string> = {
+  current: 'text-status-success',
+  update: 'text-status-info',
+  waiting: 'text-text-secondary',
+  none: 'text-text-muted',
+}
+
+type UpkeepKind = 'refreshContent' | 'rotateCredentials'
+
+/** 内容与凭据：期望版本对账状态、凭据轮换周期，各带一个按钮；进行中的那条指令状态跟在后面 */
+function Upkeep({ device, now }: { device: Device; now: Date }) {
+  const has = useHasAll()
+  const client = useQueryClient()
+  const { toast } = useToast()
+  const content = useDeviceContent(device.id)
+  const commands = useDeviceCommands(device.id, has(['device.command.read']))
+  const [busy, setBusy] = useState<UpkeepKind | null>(null)
+  const canSend = device.lifecycle === 'active' && has(['device.command.create'])
+  const latest = (kind: UpkeepKind) => commands.data?.find((c) => c.kind === kind)
+  const lastRotated = commands.data?.find(
+    (c) => c.kind === 'rotateCredentials' && c.status === 'succeeded',
+  )
+  const rotatedAt = lastRotated?.completedAt ?? null
+  const next = nextRotation(rotatedAt ?? device.activatedAt, DEVICE_CREDENTIAL_ROTATE_DAYS)
+
+  const send = async (kind: UpkeepKind) => {
+    setBusy(kind)
+    try {
+      await api.deviceCommand.create(
+        { deviceId: device.id, kind, params: {} },
+        { context: { idempotencyKey: crypto.randomUUID() } },
+      )
+      toast({
+        title: `已下发「${COMMAND_LABEL[kind]}」`,
+        description: device.status === 'online' ? '回执会显示在下方' : '设备离线，上线后自动执行',
+        tone: 'success',
+      })
+      void client.invalidateQueries({ queryKey: keys.commands(device.id) })
+      void client.invalidateQueries({ queryKey: keys.content(device.id) })
+    } catch (e) {
+      const u = toUserFacingError(e)
+      toast({ title: u.reason, description: u.action, tone: 'danger' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const running = (kind: UpkeepKind) => {
+    const c = latest(kind)
+    if (!c || isFinalStatus(c.status)) return null
+    return (
+      <span className="text-caption text-status-info" data-testid={`${kind}-running`}>
+        {COMMAND_LABEL[kind]} · {COMMAND_STATUS_LABEL[c.status]}
+      </span>
+    )
+  }
+
+  const status = content.data
+  const state = status ? contentState(status) : null
+  return (
+    <section
+      aria-label="内容与凭据"
+      className="flex flex-col rounded-card border border-line-hairline [&>*+*]:border-t [&>*+*]:border-line-hairline"
+    >
+      <div
+        className="flex items-start justify-between gap-3 p-4"
+        data-testid="content-state"
+        data-state={state ?? 'loading'}
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-caption text-text-muted">内容</span>
+          <span className={cx('text-small', state ? STATE_TONE[state] : 'text-text-muted')}>
+            {state ? CONTENT_STATE_LABEL[state] : '读取中'}
+          </span>
+          {status && (
+            <span className="truncate font-mono text-caption text-text-muted tabular-nums">
+              当前 {status.currentSeq ? `v${status.currentSeq}` : '无'}
+              {status.desired && ` · 应为 v${status.desired.releaseSeq}`}
+            </span>
+          )}
+          {running('refreshContent')}
+        </div>
+        {canSend && (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busy === 'refreshContent'}
+            leading={<RefreshCw {...icon} aria-hidden />}
+            onClick={() => void send('refreshContent')}
+          >
+            刷新内容
+          </Button>
+        )}
+      </div>
+      <div className="flex items-start justify-between gap-3 p-4" data-testid="credential-state">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-caption text-text-muted">凭据</span>
+          <span className="text-small text-text-primary">
+            {rotatedAt ? (
+              <>
+                上次轮换{' '}
+                <span className="font-mono tabular-nums">{formatMoment(rotatedAt, now)}</span>
+              </>
+            ) : (
+              '激活后未轮换'
+            )}
+          </span>
+          {next && (
+            <span className="font-mono text-caption text-text-muted tabular-nums">
+              {next < now
+                ? '已到期，终端下次连上即轮换'
+                : `${formatMoment(next.toISOString(), now)} 自动轮换`}
+            </span>
+          )}
+          {running('rotateCredentials')}
+        </div>
+        {canSend && (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busy === 'rotateCredentials'}
+            leading={<KeyRound {...icon} aria-hidden />}
+            onClick={() => void send('rotateCredentials')}
+          >
+            轮换凭据
+          </Button>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function Overview({ device, space, now }: { device: Device; space: Space | undefined; now: Date }) {
   const session = useDeviceSession(device.id, device.lifecycle === 'active')
   const health = healthSummary(device)
@@ -486,6 +658,8 @@ function Overview({ device, space, now }: { device: Device; space: Space | undef
           </ul>
         )}
       </section>
+
+      <Upkeep device={device} now={now} />
 
       <dl className={propList}>
         <Prop label="长连接">
@@ -687,11 +861,6 @@ export function DeviceActions({ device, onSent }: { device: Device; onSent?: () 
             label: '调亮度',
             icon: <Sun {...icon} aria-hidden />,
             onSelect: () => openLevel('setBrightness'),
-          },
-          {
-            label: '刷新内容',
-            icon: <RefreshCw {...icon} aria-hidden />,
-            onSelect: () => void send('refreshContent'),
           },
         ]
       : []),

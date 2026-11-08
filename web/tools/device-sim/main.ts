@@ -9,14 +9,17 @@
  *   node tools/device-sim/main.ts [--path code|claim|wait] [--project <项目ID>] [--code <激活码>] [--serve] [--name <设备位名>]
  *   --path wait：只注册并打印设备码，等后台「认领设备码」（验收后台认领界面用）
  *   --code：用后台已生成的激活码激活（验收后台新建设备位与激活码弹窗用），不再自己建设备位
- *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕）；
+ *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕；轮换凭据、刷新内容真实执行）；
  *            updateContent 真实下载（Range 分段续传）、验签、校验哈希、差分拼装、切换（见 content.ts）
  *   --name：新建设备位用的名称（默认「协议测试 SIM-xxxx」）
  *   --throttle：下载限速（字节/秒），模拟慢网络（覆盖下发里的限速）
+ *   --screenshot <JPEG 文件>：收到截屏指令时把这个文件当作「屏幕画面」PUT 到 uploadUrl（验收后台原图查看；
+ *            不给则如实回 rejected）。文件由调用方提供，例如终端界面的渲染截图
  * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
  * 退出码 0 = 闭环通过。
  */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { SimContentStore, SyncError, trustedKeys, type UpdateParams } from './content.ts'
 
@@ -28,6 +31,7 @@ const { values: args } = parseArgs({
     serve: { type: 'boolean', default: false },
     name: { type: 'string' },
     throttle: { type: 'string' },
+    screenshot: { type: 'string' },
   },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
@@ -197,21 +201,48 @@ const token = await call<{ accessToken: string; gatewayUrl: string | null }>(
     signature,
   },
 )
+// 当前设备私钥与凭据：凭据轮换后换成新的
+let deviceKey = privateKey
+let credentialId = activation.credentialId
+let accessToken = token.accessToken
+const deviceId = activation.deviceId
+
+/** 用当前设备私钥换访问令牌 */
+async function exchangeToken() {
+  const ts = new Date().toISOString()
+  const n = randomBytes(16).toString('base64url')
+  const input = ['zhijing-device-token', deviceId, credentialId, ts, n].join('\n')
+  const sig = sign('sha256', Buffer.from(input), { key: deviceKey, dsaEncoding: 'der' }).toString(
+    'base64',
+  )
+  const res = await call<{ accessToken: string }>('POST', '/v1/device-auth/token', {
+    deviceId,
+    credentialId,
+    timestamp: ts,
+    nonce: n,
+    signature: sig,
+  })
+  accessToken = res.accessToken
+  return res.accessToken
+}
 const gatewayUrl =
   process.env.GATEWAY_URL ?? token.gatewayUrl ?? 'ws://127.0.0.1:8080/v1/device/connect'
 step(`已换到访问令牌，连接网关 ${gatewayUrl}`)
 
 // ── 5. 长连接：hello → 心跳 → 等指令 → 回执 ──
-const ws = new WebSocket(gatewayUrl, ['zhijing.v1', `bearer.${token.accessToken}`])
+let ws = new WebSocket(gatewayUrl, ['zhijing.v1', `bearer.${token.accessToken}`])
 const envelope = (type: string, payload: unknown) =>
   JSON.stringify({ v: 1, id: crypto.randomUUID(), type, ts: new Date().toISOString(), payload })
 const inbox: Array<{ type: string; payload: Record<string, unknown> }> = []
 let waiter: (() => void) | null = null
-ws.addEventListener('message', (e) => {
-  inbox.push(JSON.parse(String(e.data)))
-  waiter?.()
-})
-ws.addEventListener('close', (e) => step(`连接关闭 ${e.code} ${e.reason}`))
+function wire(socket: WebSocket) {
+  socket.addEventListener('message', (e) => {
+    inbox.push(JSON.parse(String(e.data)))
+    waiter?.()
+  })
+  socket.addEventListener('close', (e) => step(`连接关闭 ${e.code} ${e.reason}`))
+}
+wire(ws)
 async function next(type: string, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
@@ -233,26 +264,34 @@ step(`收到 hello：会话 ${hello.payload.sessionId}，心跳 ${hello.payload.
 // 终端状态：只有指令改得动的量（音量、亮度、亮屏），其余如实报 null（测试客户端读不到）
 const state = { seq: 0, volume: 40, brightness: 80, screenOn: true }
 const content = new SimContentStore(trustedKeys())
-const heartbeat = () =>
-  ws.send(
-    envelope('heartbeat', {
-      seq: state.seq++,
-      uptimeSeconds: Math.round(process.uptime()),
-      network: { type: 'ethernet', signal: null, ip: '127.0.0.1' },
-      storageTotalMb: null,
-      storageFreeMb: null,
-      memoryTotalMb: null,
-      memoryFreeMb: null,
-      cpuPercent: null,
-      temperatureC: null,
-      volume: state.volume,
-      brightness: state.brightness,
-      screenOn: state.screenOn,
-      appVersion: '0.0.0-sim',
-      contentVersion: content.releaseSeq ? `v${content.releaseSeq}` : null,
-      clockSkewMs: Date.now() - Date.parse(String(hello.payload.serverTime)),
-    }),
-  )
+// 时钟偏差在收到 hello 时估一次（终端时间减服务器时间），重连时再估
+let clockSkewMs = Date.now() - Date.parse(String(hello.payload.serverTime))
+const heartbeatPayload = () => ({
+  seq: state.seq++,
+  uptimeSeconds: Math.round(process.uptime()),
+  network: { type: 'ethernet', signal: null, ip: '127.0.0.1' },
+  storageTotalMb: null,
+  storageFreeMb: null,
+  memoryTotalMb: null,
+  memoryFreeMb: null,
+  cpuPercent: null,
+  temperatureC: null,
+  volume: state.volume,
+  brightness: state.brightness,
+  screenOn: state.screenOn,
+  appVersion: '0.0.0-sim',
+  contentVersion: content.releaseSeq ? `v${content.releaseSeq}` : null,
+  clockSkewMs,
+})
+// 断网期间心跳不发、记进本地样本（重连后以 offlineSummary 事件补交）
+let offline: { from: string; samples: Array<{ at: string; heartbeat: unknown }> } | null = null
+const heartbeat = () => {
+  if (offline) {
+    offline.samples.push({ at: new Date().toISOString(), heartbeat: heartbeatPayload() })
+    return
+  }
+  if (ws.readyState === WebSocket.OPEN) ws.send(envelope('heartbeat', heartbeatPayload()))
+}
 heartbeat()
 const beat = setInterval(heartbeat, Number(hello.payload.heartbeatSeconds) * 1000)
 
@@ -320,6 +359,115 @@ async function updateContent(commandId: string, params: UpdateParams) {
   }
 }
 
+/** 凭据轮换：新密钥对，旧新私钥各签同一原文；成功后用新私钥换令牌并在线续期（不断线） */
+async function rotateCredentials() {
+  const next = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const spki = next.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
+  const ts = new Date().toISOString()
+  const n = randomBytes(16).toString('base64url')
+  const input = ['zhijing-device-rotate', deviceId, credentialId, ts, n, 'ES256', spki].join('\n')
+  const sigBy = (key: typeof deviceKey) =>
+    sign('sha256', Buffer.from(input), { key, dsaEncoding: 'der' }).toString('base64')
+  const res = await call<{ credentialId: string }>('POST', '/v1/device-auth/rotate', {
+    deviceId,
+    credentialId,
+    timestamp: ts,
+    nonce: n,
+    newPublicKey: { algorithm: 'ES256', spki },
+    signature: sigBy(deviceKey),
+    newSignature: sigBy(next.privateKey),
+  })
+  deviceKey = next.privateKey
+  credentialId = res.credentialId
+  ws.send(envelope('auth.refresh', { token: await exchangeToken() }))
+  return { credentialId }
+}
+
+/** 刷新内容：按期望内容版本对账；需要更新时 api 已（重新）下发 updateContent，网关会推过来 */
+async function refreshContent(trigger: 'command' | 'boot' | 'reconnect') {
+  return call<{ state: string; releaseSeq: number | null; commandId: string | null }>(
+    'POST',
+    '/v1/device-auth/content',
+    { accessToken, contentHash: content.contentHash ?? null, trigger },
+  )
+}
+
+/** 断网再重连：离线期心跳记本地，重连后补交 offlineSummary */
+async function dropAndReconnect(offlineMs: number) {
+  offline = { from: new Date().toISOString(), samples: [] }
+  ws.close(1000, 'sim offline')
+  // 离线期每秒记一条样本（真实终端按心跳周期记；这里缩短，免得验收要等几个心跳周期）
+  const sampler = setInterval(heartbeat, 1000)
+  await new Promise((r) => setTimeout(r, offlineMs))
+  clearInterval(sampler)
+  ws = new WebSocket(gatewayUrl, ['zhijing.v1', `bearer.${await exchangeToken()}`])
+  wire(ws)
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener('open', () => resolve())
+    ws.addEventListener('error', () => reject(new Error('网关重连失败')))
+  })
+  const again = await next('hello')
+  clockSkewMs = Date.now() - Date.parse(String(again.payload.serverTime))
+  const summary = {
+    offlineFrom: offline.from,
+    offlineTo: new Date().toISOString(),
+    samples: offline.samples,
+    dropped: 0,
+    reboots: 0,
+  }
+  offline = null
+  ws.send(
+    envelope('event', {
+      kind: 'offlineSummary',
+      level: 'info',
+      message: `离线 ${Math.round(offlineMs / 1000)} 秒，补报 ${summary.samples.length} 条心跳`,
+      data: summary,
+    }),
+  )
+  heartbeat()
+  return summary.samples.length
+}
+
+/** JPEG 的宽高：找第一个 SOF 段 */
+function jpegSize(b: Buffer): { width: number; height: number } | null {
+  let i = 2
+  while (i + 9 < b.length && b[i] === 0xff) {
+    const marker = b[i + 1] as number
+    const len = b.readUInt16BE(i + 2)
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+      return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) }
+    i += 2 + len
+  }
+  return null
+}
+
+/** 截屏：把给定 JPEG 当屏幕画面 PUT 到签名地址；回执带字节数与宽高（与安卓端一致） */
+async function uploadScreenshot(file: string, uploadUrl: unknown) {
+  if (typeof uploadUrl !== 'string' || !uploadUrl)
+    return {
+      phase: 'failed',
+      error: { code: 'no_upload_url', message: '指令没带上传地址' },
+      result: null,
+    }
+  const body = readFileSync(file)
+  const res = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'content-type': 'image/jpeg' },
+    body,
+  })
+  if (!res.ok)
+    return {
+      phase: 'failed',
+      error: { code: 'upload_failed', message: `上传失败 HTTP ${res.status}` },
+      result: null,
+    }
+  return {
+    phase: 'succeeded',
+    error: null,
+    result: { uploaded: true, bytes: body.length, ...jpegSize(body) },
+  }
+}
+
 if (args.serve) {
   // 常驻：收到指令先回 received，再按种类执行并回执
   step('常驻中：等指令（Ctrl+C 退出）')
@@ -363,12 +511,30 @@ if (args.serve) {
         state.screenOn = p.kind === 'screenOn'
         ack = { phase: 'succeeded', error: null, result: { screenOn: state.screenOn } }
         break
-      case 'screenshot':
-        ack = {
-          phase: 'rejected',
-          error: { code: 'unsupported', message: '协议测试客户端没有屏幕，无法截屏' },
-          result: null,
+      case 'refreshContent': {
+        const r = await refreshContent('command')
+        ack = { phase: 'succeeded', error: null, result: r }
+        break
+      }
+      case 'rotateCredentials':
+        try {
+          ack = { phase: 'succeeded', error: null, result: await rotateCredentials() }
+        } catch (error) {
+          ack = {
+            phase: 'failed',
+            error: { code: 'ROTATE_FAILED', message: String(error) },
+            result: null,
+          }
         }
+        break
+      case 'screenshot':
+        ack = args.screenshot
+          ? await uploadScreenshot(args.screenshot, p.params.uploadUrl)
+          : {
+              phase: 'rejected',
+              error: { code: 'unsupported', message: '协议测试客户端没有屏幕，无法截屏' },
+              result: null,
+            }
         break
       default:
         ack = { phase: 'succeeded', error: null, result: null }
@@ -414,8 +580,82 @@ for (let i = 0; ; i++) {
 }
 step(`后台看到回执 succeeded（端到端 ${Date.now() - sentAt} ms）`)
 
+/** 后台下一条指令 → 终端收到 → 执行 → 回执，等后台看到最终状态 */
+async function roundTrip(
+  kind: string,
+  params: Record<string, unknown>,
+  run: () => Promise<unknown>,
+  viaBatch = false,
+) {
+  const id = viaBatch
+    ? (
+        await call<{ items: Array<{ command: { id: string } | null; error: unknown }> }>(
+          'POST',
+          '/v1/device-commands/batch',
+          { deviceIds: [deviceId], kind, params },
+          true,
+        )
+      ).items[0]?.command?.id
+    : (
+        await call<{ id: string }>(
+          'POST',
+          `/v1/devices/${deviceId}/commands`,
+          { kind, params },
+          true,
+        )
+      ).id
+  if (!id) fail(`${kind} 没能创建`)
+  const m = await next('command')
+  if (m.payload.commandId !== id) fail(`${kind}：收到的指令 ID 不一致`)
+  const result = await run()
+  ws.send(envelope('command.ack', { commandId: id, phase: 'succeeded', error: null, result }))
+  for (let i = 0; ; i++) {
+    const c = await call<{ status: string }>('GET', `/v1/device-commands/${id}`, undefined, true)
+    if (c.status === 'succeeded') break
+    if (i > 50) fail(`${kind} 状态停在 ${c.status}`)
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return result
+}
+
+// ── 6. 设备侧加固：批量指令、凭据轮换（不断线）、刷新内容对账、离线心跳补报 ──
+await roundTrip('setBrightness', { level: 60 }, async () => ({ brightness: 60 }), true)
+step('批量指令 setBrightness → succeeded')
+
+const firstCred = credentialId
+await roundTrip('rotateCredentials', {}, rotateCredentials)
+if (credentialId === firstCred) fail('凭据没有换')
+// 换了凭据后连接还在：再来一条指令照常送达
+await roundTrip('setVolume', { level: 45 }, async () => ({ volume: 45 }))
+step('凭据轮换 → 新凭据在线续期，连接未断，后续指令照常送达')
+
+const refreshed = (await roundTrip('refreshContent', {}, () => refreshContent('command'))) as {
+  state: string
+}
+if (!['none', 'current', 'update', 'waiting'].includes(refreshed.state))
+  fail(`刷新内容返回了未知状态 ${refreshed.state}`)
+step(`刷新内容 → 按期望版本对账：${refreshed.state}`)
+
+const since = new Date(Date.now() - 1000).toISOString()
+const samples = await dropAndReconnect(3500)
+for (let i = 0; ; i++) {
+  const h = await call<{ items: Array<{ backfilled: boolean }> }>(
+    'GET',
+    `/v1/devices/${deviceId}/heartbeats?since=${encodeURIComponent(since)}&limit=100`,
+    undefined,
+    true,
+  )
+  const n = h.items.filter((x) => x.backfilled).length
+  if (n === samples && n > 0) break
+  if (i > 50) fail(`离线补报：后台只看到 ${n}/${samples} 条`)
+  await new Promise((r) => setTimeout(r, 100))
+}
+step(`断网重连 → 补报 ${samples} 条离线心跳，后台历史可见`)
+
 clearInterval(beat)
 ws.close(1000, 'done')
 await new Promise((r) => setTimeout(r, 300))
-console.log(`✓ 设备闭环通过（路径 ${args.path === 'claim' ? 'A 设备码认领' : 'B 激活码'}）`)
+console.log(
+  `✓ 设备闭环通过（路径 ${args.path === 'claim' ? 'A 设备码认领' : 'B 激活码'}；含批量指令、凭据轮换、刷新内容、离线补报）`,
+)
 process.exit(0)

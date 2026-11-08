@@ -60,6 +60,8 @@ services:
       ADMIN_URL: ${ADMIN_URL:?请在 .env 设置 ADMIN_URL（后台网址）}
       # 扫码带走二维码里的地址前缀（<它>/t/<token>）；默认与后台同域，由 admin 入口把 /t/* 转给 h5
       H5_PUBLIC_URL: ${H5_PUBLIC_URL:-${ADMIN_URL}}
+      # 终端可达的 api 地址：内容包签名下载与截屏原图签名上传都拼在它上面；默认与后台同域（admin 入口把 /v1/* 转给 api）
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-${ADMIN_URL}}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       RUN_WORKERS: "true"
       # 管理账号只给一次性任务（迁移、首次安装）用；api 进程本身只用 DATABASE_URL / DATABASE_RELAY_URL

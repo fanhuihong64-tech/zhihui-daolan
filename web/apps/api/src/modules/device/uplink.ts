@@ -1,7 +1,9 @@
 import {
   DEVICE_REDIS_KEYS,
   deviceCommandAckSchema,
+  deviceEventPayloadSchema,
   deviceHeartbeatPayloadSchema,
+  deviceOfflineSummarySchema,
   type UplinkKind,
 } from '@zhijing/contract'
 import { isUuidV7 } from '@zhijing/core'
@@ -131,12 +133,35 @@ export class UplinkProcessor {
           await listener(entry.tenantId, entry.deviceId, parsed.data)
         return
       }
-      case 'event':
+      case 'event': {
+        const event = deviceEventPayloadSchema.safeParse(JSON.parse(entry.data))
+        if (event.success && event.data.kind === 'offlineSummary') {
+          const summary = deviceOfflineSummarySchema.safeParse(event.data.data)
+          if (!summary.success) {
+            this.#log.warn({ deviceId: entry.deviceId }, '离线心跳补报格式不对，已丢弃')
+            return
+          }
+          const r = await this.#fleet.offlineSummary(entry.tenantId, entry.deviceId, summary.data)
+          this.#log.info(
+            {
+              deviceId: entry.deviceId,
+              tenantId: entry.tenantId,
+              offlineFrom: summary.data.offlineFrom,
+              offlineTo: summary.data.offlineTo,
+              dropped: summary.data.dropped,
+              reboots: summary.data.reboots,
+              ...r,
+            },
+            '离线心跳补报',
+          )
+          return
+        }
         this.#log.info(
           { deviceId: entry.deviceId, tenantId: entry.tenantId, event: JSON.parse(entry.data) },
           '终端事件',
         )
         return
+      }
     }
   }
 }
@@ -157,8 +182,36 @@ export interface StreamRedis {
     options?: { COUNT?: number; BLOCK?: number },
   ): Promise<unknown>
   xAck(key: string, group: string, id: string | string[]): Promise<number>
+  xAutoClaim(
+    key: string,
+    group: string,
+    consumer: string,
+    minIdleTime: number,
+    start: string,
+    options?: { COUNT?: number },
+  ): Promise<{
+    nextId: string
+    messages: Array<{ id: string; message: Record<string, string> } | null>
+    deletedMessages: string[]
+  }>
+  xPendingRange(
+    key: string,
+    group: string,
+    start: string,
+    end: string,
+    count: number,
+    options?: { consumer?: string },
+  ): Promise<Array<{ id: string; deliveriesCounter: number }>>
   set(key: string, value: string, options?: { NX?: boolean; EX?: number }): Promise<string | null>
+  del(key: string | string[]): Promise<number>
 }
+
+/** XAUTOCLAIM：未确认超过这个时长（毫秒）的条目视为原消费者已崩溃或卡住，由本实例接管 */
+export const UPLINK_CLAIM_IDLE_MS = 60_000
+/** 接管扫描间隔（毫秒） */
+export const UPLINK_CLAIM_EVERY_MS = 30_000
+/** 投递次数到这个数仍处理失败 → 毒消息：记错误日志后确认丢弃，不再反复接管 */
+export const UPLINK_MAX_DELIVERIES = 5
 
 type StreamReply = Array<{
   name: string
@@ -167,7 +220,8 @@ type StreamReply = Array<{
 
 /**
  * Redis 流消费循环：消费组 api，多实例自动分摊；处理完 XACK；按条目 id 去重（1 小时）。
- * 处理出错的条目不确认，留在 PEL 里；M1 收尾补 XAUTOCLAIM 接管崩溃实例的未确认条目。
+ * 处理出错的条目不确认，留在 PEL 里；每 30 秒用 XAUTOCLAIM 接管空闲超过 60 秒的未确认条目
+ * （崩溃实例的、自己处理失败的都算），投递满 5 次仍失败的确认丢弃并记错误日志。
  */
 export class UplinkConsumer {
   readonly #redis: StreamRedis
@@ -195,9 +249,71 @@ export class UplinkConsumer {
     this.#loop = this.#run()
   }
 
+  /**
+   * 接管一轮：从 0-0 扫到底（nextId 回到 0-0 为止），接管到的条目照常处理；
+   * 已被修剪掉的条目（deletedMessages）Redis 已从 PEL 移除，无需确认。返回接管条数。
+   */
+  async reclaim(minIdleMs = UPLINK_CLAIM_IDLE_MS): Promise<number> {
+    const { uplinkStream, uplinkGroup } = DEVICE_REDIS_KEYS
+    let start = '0-0'
+    let claimed = 0
+    for (let round = 0; round < 100; round++) {
+      const reply = await this.#redis.xAutoClaim(
+        uplinkStream,
+        uplinkGroup,
+        this.#consumer,
+        minIdleMs,
+        start,
+        { COUNT: 100 },
+      )
+      const messages = reply.messages.filter(
+        (m): m is { id: string; message: Record<string, string> } => m !== null,
+      )
+      if (messages.length) {
+        claimed += messages.length
+        const first = (messages[0] as { id: string }).id
+        const last = (messages[messages.length - 1] as { id: string }).id
+        const pending = await this.#redis.xPendingRange(
+          uplinkStream,
+          uplinkGroup,
+          first,
+          last,
+          messages.length,
+          { consumer: this.#consumer },
+        )
+        const deliveries = new Map(pending.map((p) => [p.id, p.deliveriesCounter]))
+        for (const { id, message } of messages) {
+          if ((deliveries.get(id) ?? 0) > UPLINK_MAX_DELIVERIES) {
+            this.#log.error(
+              { streamId: id, kind: message.kind, deviceId: message.deviceId },
+              '上行条目多次处理失败，已确认丢弃',
+            )
+            await this.#redis.xAck(uplinkStream, uplinkGroup, id)
+            continue
+          }
+          await this.processOne(id, message as unknown as UplinkEntry)
+        }
+      }
+      if (reply.nextId === '0-0') break
+      start = reply.nextId
+    }
+    if (claimed) this.#log.warn({ claimed }, '已接管未确认的上行条目')
+    return claimed
+  }
+
   async #run() {
     const { uplinkStream, uplinkGroup } = DEVICE_REDIS_KEYS
+    let lastClaim = 0
     while (this.#running) {
+      if (Date.now() - lastClaim >= UPLINK_CLAIM_EVERY_MS) {
+        lastClaim = Date.now()
+        try {
+          await this.reclaim()
+        } catch (error) {
+          if (!this.#running) break
+          this.#log.warn({ err: error }, '接管未确认的上行条目失败，下一轮再试')
+        }
+      }
       try {
         const reply = (await this.#redis.xReadGroup(
           uplinkGroup,
@@ -220,11 +336,16 @@ export class UplinkConsumer {
 
   async processOne(streamId: string, entry: UplinkEntry) {
     const { uplinkStream, uplinkGroup } = DEVICE_REDIS_KEYS
+    const seenKey = `zj:dev:seen:${entry.id}`
+    let marked = false
     try {
-      const fresh = await this.#redis.set(`zj:dev:seen:${entry.id}`, '1', { NX: true, EX: 3600 })
-      if (fresh === 'OK') await this.#processor.handle(entry)
+      const fresh = await this.#redis.set(seenKey, '1', { NX: true, EX: 3600 })
+      marked = fresh === 'OK'
+      if (marked) await this.#processor.handle(entry)
       await this.#redis.xAck(uplinkStream, uplinkGroup, streamId)
     } catch (error) {
+      // 处理失败要撤掉去重标记，否则接管后会被当成「已处理」直接确认，条目就丢了
+      if (marked) await this.#redis.del(seenKey).catch(() => 0)
       this.#log.error(
         { err: error, kind: entry.kind, deviceId: entry.deviceId },
         '处理上行条目失败',

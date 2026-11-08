@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test'
 /**
  * 设备闭环冒烟（@devices）：界面新建设备位 → 拿到一次性激活码 → 协议测试客户端（tools/device-sim）用激活码激活 →
  * 列表实时变在线 → 详情里下发重启 → 回执推进到成功。375 / 820 / 1440 各走一遍。
- * 需要 API（RUN_WORKERS=true）、设备网关（:8080，同一对令牌密钥）、数据库里至少一个项目。
+ * 需要 API（RUN_WORKERS=true）、设备网关（GATEWAY_URL，默认 :8080，同一对令牌密钥）、数据库里至少一个项目。
  */
 const identifier = process.env.DEV_ADMIN_IDENTIFIER
 const password = process.env.DEV_ADMIN_PASSWORD
@@ -17,9 +17,11 @@ const WIDTHS = [
   { name: '桌面', width: 1440, height: 900 },
 ] as const
 
+const GATEWAY_URL = process.env.GATEWAY_URL ?? 'ws://127.0.0.1:8080/v1/device/connect'
+
 async function gatewayUp(): Promise<boolean> {
   try {
-    return (await fetch('http://127.0.0.1:8080/healthz')).ok
+    return (await fetch(GATEWAY_URL.replace(/^ws/, 'http').replace(/\/v1\/.*$/, '/healthz'))).ok
   } catch {
     return false
   }
@@ -49,7 +51,7 @@ test.describe('设备闭环 @devices', () => {
 
   for (const vp of WIDTHS) {
     test(`${vp.name} ${vp.width}：新建位 → 激活 → 在线 → 重启回执成功`, async ({ page }) => {
-      test.skip(!(await gatewayUp()), '设备网关没起（:8080）')
+      test.skip(!(await gatewayUp()), '设备网关没起')
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
       await signIn(page)

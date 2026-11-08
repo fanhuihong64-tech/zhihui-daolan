@@ -17,6 +17,10 @@ export const DEVICE_LIMITS = {
   activatePerIp: { limit: 20, windowSeconds: 600 },
   tokenPerCredential: { limit: 30, windowSeconds: 600 },
   tokenPerIp: { limit: 600, windowSeconds: 600 },
+  /** 凭据轮换：正常 30 天一次，失败重试也用不了几次 */
+  rotatePerCredential: { limit: 10, windowSeconds: 600 },
+  /** 查期望内容版本：收到「刷新内容」、开机、重连各一次，留重试余量 */
+  contentPerDevice: { limit: 60, windowSeconds: 600 },
   nonceTtlSeconds: 600,
 } as const
 

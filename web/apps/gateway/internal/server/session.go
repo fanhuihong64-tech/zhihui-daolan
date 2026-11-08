@@ -172,13 +172,38 @@ func (c *session) handle(ctx context.Context, data []byte) (int, string) {
 		if err := json.Unmarshal(env.Payload, &refresh); err != nil {
 			return closeProtocol, "bad_refresh"
 		}
-		next, err := c.s.auth.Authenticate(ctx, refresh.Token)
+		var next auth.Device
+		var err error
+		if fresh, ok := c.s.auth.(auth.FreshAuthenticator); ok {
+			next, err = fresh.AuthenticateFresh(ctx, refresh.Token)
+		} else {
+			next, err = c.s.auth.Authenticate(ctx, refresh.Token)
+		}
 		if err != nil || next.DeviceID != d.DeviceID {
 			return closeToken, "token_invalid"
 		}
+		// 凭据轮换后终端用新凭据签的令牌续期：会话不断线，改记新凭据（旧凭据已进吊销表）
+		if next.CredentialID != d.CredentialID {
+			c.s.log.Info("会话已换用轮换后的凭据", "device_id", d.DeviceID)
+			c.device.CredentialID = next.CredentialID
+		}
 		c.expires.Store(next.ExpiresAt.Unix())
 	case protocol.DeviceMessageTypeEvent:
-		_ = h.Uplink(ctx, "event", d.DeviceID, d.TenantID, env.Payload)
+		var ev struct {
+			Kind string `json:"kind"`
+		}
+		_ = json.Unmarshal(env.Payload, &ev)
+		if ev.Kind != string(protocol.DeviceEventKindOfflineSummary) {
+			_ = h.Uplink(ctx, "event", d.DeviceID, d.TenantID, env.Payload)
+			break
+		}
+		// 离线心跳补报只发一次（终端发完即清本地队列）：与回执一样重试 3 次
+		for i := 0; i < 3; i++ {
+			if h.Uplink(ctx, "event", d.DeviceID, d.TenantID, env.Payload) == nil {
+				break
+			}
+			time.Sleep(time.Duration(100*(i+1)) * time.Millisecond)
+		}
 	default:
 		return closeProtocol, "unknown_type"
 	}

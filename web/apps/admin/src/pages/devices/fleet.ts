@@ -238,6 +238,7 @@ export const COMMAND_LABEL: Record<DeviceCommandKind, string> = {
   updateContent: '更新内容',
   screenOff: '关屏',
   screenOn: '开屏',
+  rotateCredentials: '轮换凭据',
 }
 
 export const COMMAND_STATUS_LABEL: Record<DeviceCommandStatus, string> = {
@@ -363,4 +364,123 @@ export function headingLabel(deg: number | null | undefined): string {
 export function formatMb(mb: number | null | undefined): string {
   if (mb === null || mb === undefined) return '—'
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`
+}
+
+// ── 批量指令 ──
+
+/** 设备页多选后能批量下发的指令（顺序即工具栏顺序） */
+export const BATCH_KINDS = ['reboot', 'refreshContent', 'screenshot', 'rotateCredentials'] as const
+export type BatchKind = (typeof BATCH_KINDS)[number]
+
+/** 批量确认框里的后果说明 */
+export const BATCH_COPY: Record<BatchKind, { body: string; danger: boolean }> = {
+  reboot: { body: '每台黑屏约 1 分钟，期间游客看不到导览', danger: true },
+  refreshContent: {
+    body: '终端按后台最新一次发布对账，版本不一致的会自动开始更新，已是最新的不动',
+    danger: false,
+  },
+  screenshot: { body: '截取终端当前画面，原图上传后可逐台查看', danger: false },
+  rotateCredentials: {
+    body: '终端生成新密钥并作废旧凭据，长连接不断；终端每 30 天也会自动轮换一次',
+    danger: false,
+  },
+}
+
+/** 指令已完结（不会再变） */
+export function isFinalStatus(status: DeviceCommandStatus): boolean {
+  return ['succeeded', 'failed', 'rejected', 'expired', 'cancelled'].includes(status)
+}
+
+export interface BatchProgress {
+  total: number
+  succeeded: number
+  failed: number
+  inFlight: number
+  /** 排队等设备上线 */
+  queued: number
+  done: boolean
+}
+
+/**
+ * 批量进度：建指令失败（command 为 null）算失败；排队中单列（离线设备上线后才执行），
+ * 其余未完结的算执行中。全部完结或只剩排队时 done。
+ */
+export function batchProgress(
+  items: readonly { command: Pick<DeviceCommand, 'status'> | null }[],
+): BatchProgress {
+  const p = { total: items.length, succeeded: 0, failed: 0, inFlight: 0, queued: 0 }
+  for (const it of items) {
+    const s = it.command?.status
+    if (!s || s === 'failed' || s === 'rejected' || s === 'expired') p.failed++
+    else if (s === 'succeeded') p.succeeded++
+    else if (s === 'cancelled') p.failed++
+    else if (s === 'queued') p.queued++
+    else p.inFlight++
+  }
+  return { ...p, done: p.inFlight === 0 }
+}
+
+// ── 内容版本 ──
+
+export type ContentState = 'none' | 'current' | 'update' | 'waiting'
+
+export interface ContentStatusLike {
+  current: string | null
+  desired: {
+    releaseSeq: number
+    contentHash: string
+    rolloutStatus: string
+    targetStatus: string
+  } | null
+  upToDate: boolean | null
+}
+
+/**
+ * 设备内容是否最新（与终端「刷新内容」对账的四种结果同名）：
+ * none 没有面向本机的下发；current 已是期望版本；
+ * waiting 有下发但还没轮到本机（本批未到、下发暂停、上次失败待重试）；update 正在或应当更新。
+ */
+export function contentState(s: ContentStatusLike): ContentState {
+  if (!s.desired) return 'none'
+  if (s.upToDate === true) return 'current'
+  if (s.desired.targetStatus === 'active' && s.upToDate !== false) return 'current'
+  if (
+    s.desired.targetStatus === 'pending' ||
+    s.desired.targetStatus === 'failed' ||
+    s.desired.rolloutStatus === 'paused'
+  )
+    return 'waiting'
+  return 'update'
+}
+
+export const CONTENT_STATE_LABEL: Record<ContentState, string> = {
+  none: '没有下发',
+  current: '已是最新',
+  update: '待更新',
+  waiting: '等待下发',
+}
+
+/** 刷新内容指令回执里的对账结果 → 一句话 */
+export function refreshResultText(result: Record<string, unknown> | null): string | null {
+  const state = result?.state
+  if (typeof state !== 'string') return null
+  const seq = typeof result?.releaseSeq === 'number' ? ` v${result.releaseSeq}` : ''
+  switch (state) {
+    case 'current':
+      return `已是最新${seq}`
+    case 'update':
+      return `已开始更新到${seq || '最新版'}`
+    case 'waiting':
+      return `等待下发${seq}`
+    case 'none':
+      return '还没有发布过内容'
+    default:
+      return null
+  }
+}
+
+/** 凭据下次自动轮换：上次轮换（没有则激活时间）+ 周期 */
+export function nextRotation(from: string | null, days: number): Date | null {
+  if (!from) return null
+  return new Date(Date.parse(from) + days * 86_400_000)
 }

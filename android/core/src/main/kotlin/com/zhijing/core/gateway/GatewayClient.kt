@@ -10,10 +10,13 @@ import com.zhijing.core.generated.protocol.DeviceCommandPhase
 import com.zhijing.core.generated.protocol.DeviceEnvelope
 import com.zhijing.core.generated.protocol.DeviceErrorInfo
 import com.zhijing.core.generated.protocol.DeviceErrorPayload
+import com.zhijing.core.generated.protocol.DeviceEventKind
 import com.zhijing.core.generated.protocol.DeviceEventPayload
+import com.zhijing.core.generated.protocol.DeviceEventPayloadLevel
 import com.zhijing.core.generated.protocol.DeviceHeartbeatPayload
 import com.zhijing.core.generated.protocol.DeviceHello
 import com.zhijing.core.generated.protocol.DeviceMessageType
+import com.zhijing.core.generated.protocol.DeviceOfflineSummary
 import com.zhijing.core.protocol.DeviceProtocol
 import com.zhijing.core.protocol.ServerClock
 import kotlinx.coroutines.CancellationException
@@ -93,7 +96,9 @@ interface Telemetry {
  * - 令牌到期前 5 分钟换新令牌并发 `auth.refresh`；
  * - 断开按关闭码处理（[CloseCodePolicy]），重连指数退避 + 抖动，网络恢复时 [networkAvailable] 立即重连；
  * - 指令按 commandId 去重（[CommandLedger]，最近 500 条，落盘），过期指令回 rejected；
- * - 离线时回执与事件进本地队列（上限 [MAX_PENDING]），重连后先发回执再发事件；心跳不排队。
+ * - 离线时回执与事件进本地队列（上限 [MAX_PENDING]），重连后先发回执再发事件；心跳不排队，
+ *   改为按 [offlineSampleMs] 记离线样本（[OfflineHeartbeats]），重连后作为 offlineSummary 事件一次补交；
+ * - 每次连上（hello）后调 [onOnline]（内容对账）；凭据轮换后 [reauthenticate] 用新凭据换令牌并在线续期，不断线。
  * 令牌不进日志。
  */
 class GatewayClient(
@@ -107,6 +112,9 @@ class GatewayClient(
     private val onRevoked: suspend (reason: String) -> Unit,
     private val log: (String) -> Unit = {},
     random: Random = Random.Default,
+    private val offline: OfflineHeartbeats? = null,
+    private val offlineSampleMs: Long = OFFLINE_SAMPLE_MS,
+    private val onOnline: suspend (sessionId: String) -> Unit = {},
 ) {
     private val client = http.newBuilder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -141,9 +149,17 @@ class GatewayClient(
         send(DeviceMessageType.EVENT, DeviceProtocol.payload(event))
     }
 
+    /** 凭据轮换后：用新凭据换令牌，在线时发 auth.refresh 续期（不断线）；离线时下次连接自然用新令牌 */
+    suspend fun reauthenticate() {
+        val next = tokens.token(forceNew = true)
+        grant = next
+        send(DeviceMessageType.AUTH_REFRESH, DeviceProtocol.payload(DeviceAuthRefresh(next.token)))
+    }
+
     /** 一直运行到凭据被吊销 / 退役（返回）或协程取消；被顶替（4409）时停一段时间后再试。 */
     suspend fun run(): Unit = coroutineScope {
         longScope = this
+        if (offline != null) launch { offlineLoop(offline) }
         try {
             runLoop()
         } finally {
@@ -164,12 +180,14 @@ class GatewayClient(
                     revoke(DeviceErrorText.of(e))
                     return
                 }
+                offline?.wentOffline(clock.localNow())
                 waitBackoff(0, "换令牌失败：${DeviceErrorText.of(e)}")
                 continue
             }
             grant = token
             refresh = false
             val end = connectOnce(token)
+            offline?.wentOffline(clock.localNow())
             if (end.wasOnline) backoff.reset()
             log("连接结束 code=${end.code}")
             when (val action = CloseCodePolicy.decide(end.code)) {
@@ -280,6 +298,10 @@ class GatewayClient(
                 live = socket
                 _state.value = GatewayState.Online(hello.sessionId, clock.localNow())
                 flushPending(socket)
+                offline?.drain(clock.localNow())?.let { report(offlineEvent(it)) }
+                scope.launch {
+                    runCatching { onOnline(hello.sessionId) }.onFailure { if (it is CancellationException) throw it }
+                }
                 scope.launch { heartbeatLoop(hello.heartbeatSeconds.coerceIn(5, 300)) }
                 scope.launch { refreshLoop() }
                 return true
@@ -313,6 +335,21 @@ class GatewayClient(
                 log("心跳采集失败 ${e.javaClass.simpleName}")
             }
             delay(seconds * 1000)
+        }
+    }
+
+    /** 离线期按周期记心跳样本（只在失联且有记录起点时记） */
+    private suspend fun offlineLoop(recorder: OfflineHeartbeats) {
+        while (true) {
+            delay(offlineSampleMs)
+            if (live != null || !recorder.recording) continue
+            try {
+                recorder.record(clock.localNow(), telemetry.heartbeat(++heartbeatSeq, clock.skewMs))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("离线心跳采集失败 ${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -434,5 +471,21 @@ class GatewayClient(
         const val LONG_COMMAND_TIMEOUT_MS = 24 * 3_600_000L
         const val AFTER_ACK_DELAY_MS = 1_500L
         const val REFRESH_RETRY_MS = 30_000L
+
+        /** 离线样本间隔：5 分钟一条，288 条约 24 小时 */
+        const val OFFLINE_SAMPLE_MS = 5 * 60_000L
+
+        fun offlineEvent(summary: DeviceOfflineSummary): DeviceEventPayload {
+            val minutes = runCatching {
+                (DeviceProtocol.parseIso(summary.offlineTo) - DeviceProtocol.parseIso(summary.offlineFrom)) / 60_000
+            }.getOrDefault(0L)
+            return DeviceEventPayload(
+                kind = DeviceEventKind.OFFLINE_SUMMARY,
+                level = DeviceEventPayloadLevel.INFO,
+                message = "离线约 $minutes 分钟，补报 ${summary.samples.size} 条心跳" +
+                    if (summary.dropped > 0) "（更早的 ${summary.dropped} 条已丢弃）" else "",
+                data = DeviceProtocol.payload(summary),
+            )
+        }
     }
 }

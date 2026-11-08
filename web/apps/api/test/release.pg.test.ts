@@ -55,6 +55,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
   let db: ReturnType<typeof createDatabase>
   let baseUrl = ''
   const storage = new MemoryObjectStorage()
+  const deviceSigner = DeviceTokenSigner.ephemeral('t1')
   const key = privateKeyFromSeed(SEED)
   const ids = {} as Record<'project' | 'space' | 'poiA' | 'poiB' | 'dev1' | 'dev2', string>
 
@@ -101,7 +102,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
 
     pool = createPool({ url: database.appUrl })
     db = createDatabase(pool)
-    const fleet = new DeviceFleetService({ db, signer: DeviceTokenSigner.ephemeral('t1') })
+    const fleet = new DeviceFleetService({ db, signer: deviceSigner })
     const downloads = new DownloadSigner('test-secret', 'http://placeholder')
     service = new ReleaseService({
       db,
@@ -497,6 +498,128 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     )
     expect((command?.params as { slotId: string | null } | undefined)?.slotId).toBe(slot)
     await client.rollout.cancel({ id: rollout.id })
+  })
+
+  it('期望内容版本：活指令复用、失效重下、失败只在刷新指令时重下、一致记生效、漂移重下；旧终端拒绝刷新时服务端代为对账', async () => {
+    const [latest] = (await client.release.list({ projectId: ids.project })).items
+    const release = await client.release.get({ id: latest?.id as string })
+    const hash = release.contentHash as string
+    const rollout = await client.rollout.create({
+      releaseId: release.id,
+      targetKind: 'device',
+      targetDeviceId: ids.dev2,
+    })
+    const target = async () =>
+      (
+        await withTenant(db, TENANT, (tx) =>
+          tx.select().from(rolloutTargets).where(eq(rolloutTargets.rolloutId, rollout.id)),
+        )
+      )[0] as typeof rolloutTargets.$inferSelect
+    const first = await target()
+    expect(first.status).toBe('queued')
+
+    // 指令还活着：回同一条指令与参数
+    const live = await service.desiredFor(TENANT, ids.dev2, null)
+    expect(live).toMatchObject({
+      state: 'update',
+      commandId: first.commandId,
+      rolloutId: rollout.id,
+    })
+    expect((live.params as { contentHash: string }).contentHash).toBe(hash)
+
+    // 指令过期了（终端长期离线）：重连对账时目标重进队列并立即下发新指令
+    await withTenant(db, TENANT, (tx) =>
+      tx
+        .update(deviceCommands)
+        .set({ status: 'expired' })
+        .where(eq(deviceCommands.id, first.commandId as string)),
+    )
+    const redo = await service.desiredFor(TENANT, ids.dev2, null, 'reconnect')
+    expect(redo.state).toBe('update')
+    expect(redo.commandId).not.toBe(first.commandId)
+    const second = await target()
+    expect(second).toMatchObject({ status: 'queued', commandId: redo.commandId, attempts: 2 })
+
+    // 失败：例行对账不越过后台的失败处理，「刷新内容」才重下
+    await ackAll(rollout.id, 'failed')
+    expect((await target()).status).toBe('failed')
+    expect((await service.desiredFor(TENANT, ids.dev2, null, 'boot')).state).toBe('waiting')
+    const manual = await service.desiredFor(TENANT, ids.dev2, null, 'command')
+    expect(manual.state).toBe('update')
+    expect((await target()).commandId).toBe(manual.commandId)
+
+    // 终端报告已是这个版本（回执丢了）：记为生效、无需下载
+    const current = await service.desiredFor(TENANT, ids.dev2, hash)
+    expect(current).toMatchObject({ state: 'current', commandId: null, params: null })
+    expect(await target()).toMatchObject({ status: 'active', via: 'none', progress: 100 })
+    // 心跳里的前 12 位也认
+    expect((await service.desiredFor(TENANT, ids.dev2, hash.slice(0, 12))).state).toBe('current')
+    expect((await service.desiredFor(TENANT, ids.dev2, hash.slice(0, 8))).state).toBe('update')
+
+    // 设备接口：令牌换期望版本；本机内容漂移（重装后没有内容）→ 重下
+    await withTenant(db, TENANT, (tx) =>
+      tx
+        .update(rolloutTargets)
+        .set({ status: 'active' })
+        .where(eq(rolloutTargets.rolloutId, rollout.id)),
+    )
+    const { token } = deviceSigner.sign(
+      { sub: ids.dev2, tid: TENANT, pid: ids.project, sid: null, cid: ids.dev2 },
+      600,
+      new Date(),
+    )
+    const viaApi = await fetch(`${baseUrl}/v1/device-auth/content`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ accessToken: token, contentHash: null, trigger: 'command' }),
+    })
+    const body = (await viaApi.json()) as { commandId: string | null }
+    expect(viaApi.status, JSON.stringify(body)).toBe(200)
+    expect(body).toMatchObject({ state: 'update', releaseId: release.id, releaseSeq: release.seq })
+    expect(body.commandId).toBe((await target()).commandId)
+    const forged = await fetch(`${baseUrl}/v1/device-auth/content`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ accessToken: `${token.slice(0, -4)}AAAA`, contentHash: null }),
+    })
+    expect(((await forged.json()) as { code: string }).code).toBe('DEVICE_AUTH_FAILED')
+
+    // 后台设备详情：当前版本来自心跳，期望版本来自最新下发
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      `v${release.seq} ${hash.slice(0, 12)}`,
+    ])
+    const status = await client.device.content({ id: ids.dev2 })
+    expect(status).toMatchObject({
+      currentSeq: release.seq,
+      upToDate: true,
+      desired: { releaseId: release.id, rolloutId: rollout.id },
+    })
+
+    // 旧终端不认识「刷新内容」：回执 rejected/not_implemented → 服务端按心跳哈希代它对账
+    await ackAll(rollout.id, 'succeeded')
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      'v1 0123456789ab',
+    ])
+    const fleet = new DeviceFleetService({ db, signer: deviceSigner })
+    const refresh = await fleet.createCommand(
+      { tenantId: TENANT, userId: null, scope: undefined },
+      { deviceId: ids.dev2, kind: 'refreshContent', params: {} },
+    )
+    const before = (await target()).commandId
+    await service.onCommandAck(TENANT, ids.dev2, {
+      commandId: refresh.id,
+      phase: 'rejected',
+      error: { code: 'not_implemented', message: '内容同步尚未接入' },
+      result: null,
+    })
+    const after = await target()
+    expect(after.status).toBe('queued')
+    expect(after.commandId).not.toBe(before)
+    // 已完成的下发里重下的那台照常回执收尾（已完成的下发不能取消）
+    await ackAll(rollout.id, 'succeeded')
+    expect((await target()).status).toBe('active')
   })
 
   it('越租户读不到发布与下发', async () => {
