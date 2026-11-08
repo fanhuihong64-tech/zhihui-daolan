@@ -501,6 +501,17 @@ export const mediaSchema = z
       }),
     ),
     refCount: z.int().nonnegative(),
+    /**
+     * 视频转码（迁移 0017）：终端只保证硬解 H.264 ≤ 1080p。none = 原文件就能直接播；pending / running = 后台正在转
+     * （progress 0–100）；ready = 已转好，终端用转好的文件；failed = 转码失败（error 是给人看的原因），终端仍用原文件。
+     */
+    transcode: z
+      .object({
+        status: z.enum(['none', 'pending', 'running', 'ready', 'failed']),
+        progress: z.int().min(0).max(100),
+        error: z.string().nullable(),
+      })
+      .meta({ id: 'MediaTranscode', title: '视频转码状态' }),
     version: z.int().nonnegative(),
     createdAt: isoTime,
     updatedAt: isoTime,
@@ -516,3 +527,55 @@ export const mediaRefSchema = z
     role: z.enum(['cover', 'gallery', 'video']),
   })
   .meta({ id: 'MediaRef', title: '媒体引用处' })
+
+// ───────────────────────── 点位图片与视频（迁移 0017） ─────────────────────────
+
+export const poiMediaRoleSchema = z.enum(['cover', 'gallery', 'video'])
+
+/** 图片停留时长范围（毫秒）：1–120 秒 */
+export const POI_MEDIA_DWELL_MIN_MS = 1000
+export const POI_MEDIA_DWELL_MAX_MS = 120_000
+/** 图片默认停留 6 秒 */
+export const POI_MEDIA_DEFAULT_IMAGE_MS = 6000
+
+export const poiMediaItemSchema = mediaSchema
+  .extend({
+    role: poiMediaRoleSchema,
+    /** 播放顺序（从 1 起） */
+    sort: z.int(),
+    /** 每项说明：语种 → 文字（可留空） */
+    caption: z.record(z.string(), z.string()),
+    /** 图片停留毫秒；null = 用点位的默认停留 */
+    dwellMs: z.int().min(POI_MEDIA_DWELL_MIN_MS).max(POI_MEDIA_DWELL_MAX_MS).nullable(),
+    /** 视频播完：next = 下一项；loop = 循环这一段 */
+    videoEnd: z.enum(['next', 'loop']),
+    /** 视频静音 */
+    muted: z.boolean(),
+  })
+  .meta({ id: 'PoiMediaItem', title: '点位的一项图片或视频' })
+
+export type PoiMediaItem = z.infer<typeof poiMediaItemSchema>
+
+export const poiPlaybackSchema = z
+  .object({
+    /** auto = 自动轮播；manual = 游客自己翻页 */
+    advance: z.enum(['auto', 'manual']),
+    /** 图片默认停留毫秒 */
+    imageMs: z.int().min(POI_MEDIA_DWELL_MIN_MS).max(POI_MEDIA_DWELL_MAX_MS),
+    /** pause_narration = 播视频时暂停讲解；mute_video = 讲解照常、视频静音 */
+    narration: z.enum(['pause_narration', 'mute_video']),
+    version: z.int().nonnegative(),
+  })
+  .meta({ id: 'PoiPlayback', title: '点位图片视频的播放设置' })
+
+export type PoiPlayback = z.infer<typeof poiPlaybackSchema>
+
+export const poiMediaStateSchema = z
+  .object({
+    /** 按播放顺序排好 */
+    items: z.array(poiMediaItemSchema),
+    playback: poiPlaybackSchema,
+  })
+  .meta({ id: 'PoiMediaState', title: '点位的图片视频与播放设置' })
+
+export type PoiMediaState = z.infer<typeof poiMediaStateSchema>

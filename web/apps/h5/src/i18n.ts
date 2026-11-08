@@ -31,6 +31,8 @@ export interface Strings {
   privacy: string
   language: string
   loading: string
+  /** 点位图片一组的读屏名 */
+  photos: string
 }
 
 const ZH: Strings = {
@@ -65,6 +67,7 @@ const ZH: Strings = {
   privacy: '不用下载、不用登录，不收集个人信息',
   language: '语言',
   loading: '正在打开',
+  photos: '图片',
 }
 
 const EN: Strings = {
@@ -99,6 +102,7 @@ const EN: Strings = {
   privacy: 'No app, no sign-in, no personal data collected',
   language: 'Language',
   loading: 'Opening',
+  photos: 'Photos',
 }
 
 const JA: Strings = {
@@ -133,6 +137,7 @@ const JA: Strings = {
   privacy: 'アプリ・ログイン不要、個人情報は収集しません',
   language: '言語',
   loading: '読み込み中',
+  photos: '写真',
 }
 
 const KO: Strings = {
@@ -167,6 +172,7 @@ const KO: Strings = {
   privacy: '앱 설치·로그인 없음, 개인정보 수집 없음',
   language: '언어',
   loading: '여는 중',
+  photos: '사진',
 }
 
 export function strings(lang: string): Strings {

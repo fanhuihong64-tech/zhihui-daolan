@@ -1133,8 +1133,24 @@ export const mediaAssets = pgTable(
     needsHevc: boolean('needs_hevc').notNull().default(false),
     refCount: integer('ref_count').notNull().default(0),
     createdBy: uuid('created_by'),
+    /**
+     * 视频转码（迁移 0017）：终端只保证硬解 H.264 ≤ 1080p。不是这个规格（H.265、4K、webm）的视频在后台转成
+     * H.264 1080p MP4 存到 playback_asset_id；none = 原文件就能直接播，不用转。
+     */
+    transcodeStatus: text('transcode_status').notNull().default('none'),
+    /** 转码进度 0–100 */
+    transcodeProgress: integer('transcode_progress').notNull().default(0),
+    transcodeError: text('transcode_error'),
+    /** 转好的 H.264 1080p MP4；为空时终端用原文件 */
+    playbackAssetId: uuid('playback_asset_id').references(() => assets.id, {
+      onDelete: 'set null',
+    }),
   },
   (t) => [
+    check(
+      'media_assets_transcode_check',
+      sql`${t.transcodeStatus} in ('none', 'pending', 'running', 'ready', 'failed')`,
+    ),
     uniqueIndex('media_assets_project_sha_key')
       .on(t.projectId, t.sha256)
       .where(sql`${t.deletedAt} is null`),
@@ -1157,13 +1173,27 @@ export const poiMedia = pgTable(
       .notNull()
       .references(() => mediaAssets.id, { onDelete: 'cascade' }),
     role: text('role').notNull().default('gallery'),
+    /** 播放顺序（迁移 0017 起所有角色共用一个序列：封面、图集、视频按这个排） */
     sort: integer('sort').notNull().default(0),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
+    /** 每项说明：语种 → 文字（迁移 0017；可留空） */
+    caption: jsonb('caption').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    /** 图片停留毫秒；null = 用点位的默认停留 */
+    dwellMs: integer('dwell_ms'),
+    /** 视频播完：next = 下一项，loop = 循环这一段 */
+    videoEnd: text('video_end').notNull().default('next'),
+    /** 视频静音播放 */
+    muted: boolean('muted').notNull().default(false),
   },
   (t) => [
     uniqueIndex('poi_media_key').on(t.poiId, t.mediaId),
     index('poi_media_media_idx').on(t.mediaId),
     check('poi_media_role_check', sql`${t.role} in ('cover', 'gallery', 'video')`),
+    check(
+      'poi_media_dwell_check',
+      sql`${t.dwellMs} is null or ${t.dwellMs} between 1000 and 120000`,
+    ),
+    check('poi_media_video_end_check', sql`${t.videoEnd} in ('next', 'loop')`),
   ],
 )
 

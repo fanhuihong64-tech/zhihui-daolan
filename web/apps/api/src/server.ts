@@ -143,6 +143,11 @@ const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor 
 const content = new ContentService({ db: infra.db, projects })
 const importer = new ContentImporter({ db: infra.db, storage: infra.storage, content })
 const media = new MediaLibrary({ db: infra.db, storage: infra.storage, content })
+// 视频转 H.264 1080p：上传时判定要转的入队，worker 里串行转（进度写库，后台面板轮询）
+if (config.runWorkers)
+  media.enqueueTranscode = async (job) => {
+    await infra.boss.send(QUEUES.mediaTranscode, job, { singletonKey: job.mediaId })
+  }
 // 知识库（M2 I5）：没配置 EMBEDDING_BASE_URL / EMBEDDING_MODEL 时只用关键词检索
 const knowledge = new KnowledgeService({
   db: infra.db,
@@ -346,6 +351,15 @@ try {
         if (!job) return
         const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
         await phrasebook.processText(job.data.tenantId, job.data.textId, attempt)
+      },
+    )
+    await infra.boss.work<{ tenantId: string; mediaId: string }>(
+      QUEUES.mediaTranscode,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const result = await media.transcode(job.data.tenantId, job.data.mediaId)
+        logger.info({ mediaId: job.data.mediaId, result }, '视频转码结束')
       },
     )
     await infra.boss.work<{ tenantId: string; releaseId: string }>(
