@@ -285,6 +285,7 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from phrases p')) return rows(f.phrases ?? [])
       if (sql.includes('from phrase_texts')) return rows(f.phraseTexts ?? [])
       if (sql.includes('from project_poi_icons')) return rows(f.poiIcons ?? [])
+      if (sql.includes('from project_brands')) return rows([])
       throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
     },
   }

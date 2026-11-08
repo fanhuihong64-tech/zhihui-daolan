@@ -241,6 +241,7 @@
       "fontScale": "standard",
       "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
       "attractHighlights": false,
+      "idleRecenterSeconds": 15,
       "attractCarouselMs": 8000,
       "accessibility": {
         "largeText": false,
@@ -419,6 +420,7 @@
           "fontScale": "standard",
           "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
           "attractHighlights": false,
+          "idleRecenterSeconds": 15,
           "attractCarouselMs": 8000,
           "accessibility": {
             "largeText": false,
@@ -600,6 +602,7 @@
           "fontScale": "standard",
           "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
           "attractHighlights": false,
+          "idleRecenterSeconds": 15,
           "attractCarouselMs": 8000,
           "accessibility": {
             "largeText": false,
@@ -778,6 +781,7 @@
           "fontScale": "standard",
           "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
           "attractHighlights": false,
+          "idleRecenterSeconds": 15,
           "attractCarouselMs": 8000,
           "accessibility": {
             "largeText": false,
@@ -956,6 +960,7 @@
           "fontScale": "standard",
           "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
           "attractHighlights": false,
+          "idleRecenterSeconds": 15,
           "attractCarouselMs": 8000,
           "accessibility": {
             "largeText": true,
@@ -1135,6 +1140,7 @@
           "fontScale": "standard",
           "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
           "attractHighlights": false,
+          "idleRecenterSeconds": 15,
           "attractCarouselMs": 8000,
           "accessibility": {
             "largeText": true,
@@ -1317,6 +1323,7 @@
           "fontScale": "standard",
           "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
           "attractHighlights": false,
+          "idleRecenterSeconds": 15,
           "attractCarouselMs": 8000,
           "accessibility": {
             "largeText": false,
