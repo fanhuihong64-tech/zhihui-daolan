@@ -1,9 +1,8 @@
 name: ci
 
+# 默认不自动运行，节省 Actions 时长；需要时在 Actions 页手动触发。
 on:
-  push:
-    branches: ['**']
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
