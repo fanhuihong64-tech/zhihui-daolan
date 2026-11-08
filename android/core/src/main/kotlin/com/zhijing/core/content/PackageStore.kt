@@ -44,6 +44,11 @@ class FilePackageSource(private val file: File) : PackageSource {
     override val label: String get() = file.path
 }
 
+/** 逐文件校验进度：已校验 [checked] / 共 [total] 个，刚校验完的是 [path]（进度页显示「当前文件」） */
+fun interface FileCheckListener {
+    fun onFile(checked: Int, total: Int, path: String)
+}
+
 @Serializable
 private data class SlotState(val active: String? = null, val previous: String? = null)
 
@@ -160,14 +165,14 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
         }
     }
 
-    /** 导入完整包（zip 流） */
+    /** 导入完整包（zip 流）；[onFile] 收到逐文件校验进度 */
     @Synchronized
-    fun importPackage(source: PackageSource): ImportResult {
+    fun importPackage(source: PackageSource, onFile: FileCheckListener? = null): ImportResult {
         val input = source.open() ?: return ImportResult.Failed("PACKAGE_NOT_FOUND", source.label)
         return try {
             resetStaging()
             input.use { unzip(it, stagingDir) }
-            commitStaging()
+            commitStaging(onFile)
         } catch (e: PackageError) {
             ImportResult.Failed(e.key, e.message ?: "")
         } catch (e: Exception) {
@@ -177,9 +182,9 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
         }
     }
 
-    /** 导入差分包：必须基于当前版本 */
+    /** 导入差分包：必须基于当前版本；[onFile] 收到逐文件校验进度 */
     @Synchronized
-    fun importDelta(source: PackageSource): ImportResult {
+    fun importDelta(source: PackageSource, onFile: FileCheckListener? = null): ImportResult {
         val input = source.open() ?: return ImportResult.Failed("PACKAGE_NOT_FOUND", source.label)
         return try {
             resetStaging()
@@ -201,7 +206,7 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
                 from.copyTo(File(stagingDir, f.path), overwrite = true)
             }
             deltaFile.delete()
-            commitStaging()
+            commitStaging(onFile)
         } catch (e: PackageError) {
             ImportResult.Failed(e.key, e.message ?: "")
         } catch (e: Exception) {
@@ -227,7 +232,11 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
         root.deleteRecursively()
     }
 
-    private fun commitStaging(): ImportResult {
+    /**
+     * 原子切换：解包与逐文件校验都在暂存区与备用槽里做，当前槽一直不动；全部通过后只靠翻转 state.json（临时文件 + fsync + rename）
+     * 换指针。指针没写成（抛异常）时 state.json 仍指向旧槽；写成了但新版本读不出来（自检失败）时翻回旧指针。两种情况旧内容都继续可用。
+     */
+    private fun commitStaging(onFile: FileCheckListener? = null): ImportResult {
         val manifestBytes = File(stagingDir, ContentFormat.MANIFEST).takeIf { it.isFile }?.readBytes()
             ?: throw PackageError("PACKAGE_INVALID", "缺 manifest.json")
         val sig = File(stagingDir, ContentFormat.SIGNATURE).takeIf { it.isFile }?.readText()
@@ -249,7 +258,7 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
 
         // 逐文件校验：blobs 可以来自包内或已在共享目录（差分包不重复带）
         blobDir.mkdirs()
-        for (f in manifest.files) {
+        for ((i, f) in manifest.files.withIndex()) {
             if (!ContentFormat.safePath(f.path)) throw PackageError("PACKAGE_INVALID", "不安全的路径 ${f.path}")
             val staged = File(stagingDir, f.path)
             val existing = if (f.path.startsWith("blobs/")) File(blobDir, f.path.removePrefix("blobs/")) else null
@@ -260,6 +269,7 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
             }
             if (file.length() != f.size) throw PackageError("HASH_MISMATCH", "${f.path} 大小不符")
             if (ContentFormat.sha256Hex(file) != f.sha256) throw PackageError("HASH_MISMATCH", "${f.path} 哈希不符")
+            onFile?.onFile(i + 1, manifest.files.size, f.path)
         }
 
         val target = if (current == "a") "b" else "a"
@@ -277,7 +287,9 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
         File(slot, ContentFormat.SIGNATURE).writeText(sig)
 
         val before = state()
-        writeState(SlotState(active = target, previous = before.active))
+        // 翻指针：写不进（存储故障、只读）时 state.json 仍是旧的，旧内容照常可用
+        runCatching { writeState(SlotState(active = target, previous = before.active)) }
+            .onFailure { throw PackageError("SWITCH_FAILED", "切换失败，保留当前版本：${it.message ?: it.javaClass.simpleName}") }
         val loaded = runCatching { load(target) }.getOrElse {
             // 自检失败：翻回上一槽
             writeState(before)
@@ -334,10 +346,13 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
             it.write(ContentFormat.json.encodeToString(SlotState.serializer(), state).toByteArray())
             it.fd.sync()
         }
-        if (!tmp.renameTo(stateFile)) {
-            stateFile.delete()
-            if (!tmp.renameTo(stateFile)) error("无法写入 state.json")
-        }
+        // 原子替换：不先删旧 state.json（删了再改名失败会丢掉指向旧槽的指针）
+        java.nio.file.Files.move(
+            tmp.toPath(),
+            stateFile.toPath(),
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+        )
     }
 
     private fun resetStaging() {
