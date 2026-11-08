@@ -148,6 +148,23 @@ export class RouteNetworkEditor {
     return this.#toNetwork(space, loaded)
   }
 
+  /** 寻路用：路网图 + 长度尺度 + 速度设置（知识库问答等只读调用方用） */
+  async routing(
+    actor: SpaceActor,
+    spaceId: string,
+  ): Promise<{ graph: RouteGraph; scale: RouteScale; settings: Settings }> {
+    const space = await this.#spaces.space(actor, spaceId)
+    const network = this.#toNetwork(
+      space,
+      await withTenant(this.#db, actor.tenantId, (tx) => this.#load(tx, space.id)),
+    )
+    return {
+      graph: RouteNetworkEditor.graphOf(network),
+      scale: this.#scale(space, network.settings).scale,
+      settings: network.settings,
+    }
+  }
+
   async save(
     actor: SpaceActor,
     input: {

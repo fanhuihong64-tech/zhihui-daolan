@@ -238,6 +238,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @release
 
+      - name: 知识库冒烟（@knowledge：同步点位内容 → 新建 FAQ → 上传 md 看切块 → 试验台问「最近的厕所在哪」出路线，依赖 @routes 的路网与设备位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @knowledge
+
       - name: 失败时输出 API 与网关日志
         if: failure()
         run: |

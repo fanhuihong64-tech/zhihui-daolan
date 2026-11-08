@@ -458,6 +458,9 @@ importers:
       '@zhijing/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@zhijing/guide':
+        specifier: workspace:*
+        version: link:../../packages/guide
       '@zhijing/pack':
         specifier: workspace:*
         version: link:../../packages/pack
@@ -476,6 +479,9 @@ importers:
       iconv-lite:
         specifier: ^0.7.3
         version: 0.7.3
+      jszip:
+        specifier: ^3.10.2
+        version: 3.10.2
       pino:
         specifier: 'catalog:'
         version: 10.4.0
@@ -491,6 +497,9 @@ importers:
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@26.6.6)
+      unpdf:
+        specifier: ^1.9.1
+        version: 1.9.1
     devDependencies:
       '@orpc/contract':
         specifier: 'catalog:'
@@ -621,6 +630,28 @@ importers:
       '@zhijing/tokens':
         specifier: workspace:*
         version: link:../tokens
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(jsdom@31.0.0(@noble/hashes@2.4.0))(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/guide:
+    dependencies:
+      '@zhijing/core':
+        specifier: workspace:*
+        version: link:../core
+      pinyin-pro:
+        specifier: 'catalog:'
+        version: 3.29.5
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@zhijing/config':
+        specifier: workspace:*
+        version: link:../config
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -4911,6 +4942,15 @@ packages:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
 
+  unpdf@1.9.1:
+    resolution: {integrity: sha512-nO1npM2kNyd4hj1fKzUVU6bvnWjDSxI97eycM/DgzI83dYyW+pNRI9NeMQVEfef8fI3Q06i9lkMeE1HxrQqKoA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@napi-rs/canvas': ^0.1.69 || ^1.0.0
+    peerDependenciesMeta:
+      '@napi-rs/canvas':
+        optional: true
+
   unzipper@0.10.14:
     resolution: {integrity: sha512-ti4wZj+0bQTiX2KmKWuwj7lhV+2n//uXEotUmGuQqrbVZSEGFMbI68+c6JCQ8aAmUWYvtHEz2A8K6wXvueR/6g==}
 
@@ -8892,6 +8932,8 @@ snapshots:
   undici-types@8.9.0: {}
 
   undici@8.12.4: {}
+
+  unpdf@1.9.1: {}
 
   unzipper@0.10.14:
     dependencies:

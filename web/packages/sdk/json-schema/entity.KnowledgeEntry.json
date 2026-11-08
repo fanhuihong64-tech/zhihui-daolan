@@ -1,0 +1,174 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.KnowledgeEntry.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/KnowledgeEntry",
+  "$defs": {
+    "KnowledgeEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["poi", "faq", "document"],
+          "description": "来源：poi = 点位多语言内容自动同步；faq = 手工问答；document = 上传文档切块"
+        },
+        "title": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string",
+          "description": "FAQ 的问题（一行一个问法）；其余为空"
+        },
+        "body": {
+          "type": "string",
+          "description": "FAQ 回答 / 文档全文 / 点位内容拼成的文字"
+        },
+        "langs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentLanguage"
+          },
+          "description": "适用语种；空 = 不限"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"],
+          "description": "active 参与检索；archived 停用（保留，不参与检索）"
+        },
+        "expiresAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expired": {
+          "type": "boolean"
+        },
+        "sourcePoiId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "syncState": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["synced", "stale"],
+              "description": "点位条目：synced = 与点位内容一致；stale = 点位内容改过，待同步"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "docName": {
+          "type": ["string", "null"]
+        },
+        "docFormat": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["txt", "md", "docx", "pdf"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chunkCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "embeddedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "已有向量的块数（没有嵌入提供方时为 0）"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "kind",
+        "title",
+        "question",
+        "body",
+        "langs",
+        "tags",
+        "status",
+        "expiresAt",
+        "expired",
+        "sourcePoiId",
+        "syncState",
+        "docName",
+        "docFormat",
+        "chunkCount",
+        "embeddedCount",
+        "revision",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "title": "知识条目"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
+    }
+  }
+}

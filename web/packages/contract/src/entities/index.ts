@@ -2,6 +2,7 @@ export * from './common.js'
 export * from './content.js'
 export * from './device.js'
 export * from './identity.js'
+export * from './knowledge.js'
 export * from './notification.js'
 export * from './poi.js'
 export * from './project.js'
@@ -26,6 +27,7 @@ import {
   issuedActivationCodeSchema,
 } from './device.js'
 import { auditEventSchema, memberSchema, roleSchema, sessionSchema } from './identity.js'
+import { guideAnswerSchema, knowledgeEntrySchema } from './knowledge.js'
 import { notificationSchema } from './notification.js'
 import { poiSchema, poiTypeSchema } from './poi.js'
 import { projectDetailSchema, projectSchema } from './project.js'
@@ -43,8 +45,10 @@ export const entitySchemas = {
   DeviceHeartbeat: deviceHeartbeatSchema,
   DeviceSession: deviceSessionSchema,
   DeviceSlot: deviceSlotSchema,
+  GuideAnswer: guideAnswerSchema,
   ImportBatch: importBatchSchema,
   IssuedActivationCode: issuedActivationCodeSchema,
+  KnowledgeEntry: knowledgeEntrySchema,
   Media: mediaSchema,
   Member: memberSchema,
   Notification: notificationSchema,

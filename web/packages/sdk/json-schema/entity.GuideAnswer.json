@@ -1,0 +1,338 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.GuideAnswer.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/GuideAnswer",
+  "$defs": {
+    "GuideAnswer": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "understanding": {
+          "type": "object",
+          "properties": {
+            "intent": {
+              "type": "string",
+              "enum": ["facility", "goto", "hours", "intro", "knowledge", "handoff", "unknown"]
+            },
+            "confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "lang": {
+              "type": "string",
+              "enum": ["zh", "en", "ja", "ko"]
+            },
+            "facility": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "word": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["key", "word"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "place": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "poiId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                      "description": "UUIDv7 标识",
+                      "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "matched": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": "number"
+                    },
+                    "via": {
+                      "type": "string",
+                      "enum": ["name", "alias", "pinyin", "homophone"]
+                    },
+                    "generic": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["poiId", "name", "matched", "score", "via", "generic"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "accessible": {
+              "type": "boolean"
+            },
+            "cues": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "word": {
+                    "type": "string"
+                  }
+                },
+                "required": ["key", "word"],
+                "additionalProperties": false
+              }
+            },
+            "terms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "trace": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "判定过程，一句一条"
+            }
+          },
+          "required": [
+            "intent",
+            "confidence",
+            "lang",
+            "facility",
+            "place",
+            "accessible",
+            "cues",
+            "terms",
+            "trace"
+          ],
+          "additionalProperties": false
+        },
+        "text": {
+          "type": "string"
+        },
+        "pois": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "poiId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "description": "UUIDv7 标识",
+                "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": ["target", "alternative", "help"]
+              },
+              "meters": {
+                "type": ["number", "null"]
+              },
+              "seconds": {
+                "type": ["number", "null"]
+              },
+              "reachable": {
+                "type": "boolean"
+              }
+            },
+            "required": ["poiId", "name", "role", "meters", "seconds", "reachable"],
+            "additionalProperties": false
+          }
+        },
+        "route": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "poiId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y] 底图像素"
+                  }
+                },
+                "meters": {
+                  "type": ["number", "null"]
+                },
+                "seconds": {
+                  "type": ["number", "null"]
+                },
+                "hasStairs": {
+                  "type": "boolean"
+                },
+                "accessible": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["poiId", "points", "meters", "seconds", "hasStairs", "accessible"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KnowledgeHit"
+          }
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["rules", "rules+llm"]
+        }
+      },
+      "required": [
+        "question",
+        "understanding",
+        "text",
+        "pois",
+        "route",
+        "sources",
+        "suggestions",
+        "provider"
+      ],
+      "additionalProperties": false,
+      "title": "导览问答回答"
+    },
+    "KnowledgeHit": {
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "chunkId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["poi", "faq", "document"],
+          "description": "来源：poi = 点位多语言内容自动同步；faq = 手工问答；document = 上传文档切块"
+        },
+        "title": {
+          "type": "string"
+        },
+        "heading": {
+          "type": "string"
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "hit": {
+                "type": "boolean",
+                "description": "命中检索词的字"
+              }
+            },
+            "required": ["text", "hit"],
+            "additionalProperties": false
+          },
+          "description": "命中片段（hit = 命中字）"
+        },
+        "score": {
+          "type": "number",
+          "description": "融合分（RRF）"
+        },
+        "bm25": {
+          "description": "关键词 BM25 分；没命中关键词为 null",
+          "type": ["number", "null"]
+        },
+        "vector": {
+          "description": "向量余弦相似度；没有嵌入为 null",
+          "type": ["number", "null"]
+        },
+        "poiId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "命中的检索词"
+        }
+      },
+      "required": [
+        "entryId",
+        "chunkId",
+        "kind",
+        "title",
+        "segments",
+        "score",
+        "bm25",
+        "vector",
+        "poiId",
+        "terms"
+      ],
+      "additionalProperties": false,
+      "title": "知识检索命中"
+    }
+  }
+}

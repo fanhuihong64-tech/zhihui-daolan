@@ -65,6 +65,8 @@ export const permissionCatalog = {
   'content.voice.generate': '发起语音生成、逐条重生成、锁定音频',
   'content.voice.lexicon': '维护读音词典',
   'content.voice.provider': '配置语音提供方与密钥（需二次验证）',
+  'content.knowledge.read': '查看知识库、使用问答试验台',
+  'content.knowledge.manage': '编辑 FAQ、上传文档、同步点位内容到知识库',
   // media：媒体库（图片、视频、音频）
   'media.asset.read': '查看媒体库与引用处',
   'media.asset.upload': '上传媒体、替换文件、关联到点位',
