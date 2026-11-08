@@ -235,6 +235,34 @@ class ContentDownloadTest {
     }
 
     @Test
+    fun `刷新内容 对账失败报 reconcile_failed 已开始下载时对账结果不回退`() = runBlocking {
+        val m = ContentSyncMonitor(now)
+        val down = object : DeviceUpkeepTransport {
+            override suspend fun rotate(request: DeviceRotateRequest): DeviceRotateResponse = error("不该调用")
+            override suspend fun content(request: DeviceContentDesiredRequest): DeviceContentDesiredResponse = throw java.io.IOException("连不上")
+        }
+        val failed = runCatching { ContentReconciler(down, tokens) { null }.refresh(m) }
+        assertTrue(failed.isFailure)
+        assertEquals(ContentSyncPhase.FAILED, m.current!!.phase)
+        assertEquals(ContentReconciler.RECONCILE_FAILED, m.current!!.errorKey)
+
+        // 没有发布过内容
+        val none = object : DeviceUpkeepTransport {
+            override suspend fun rotate(request: DeviceRotateRequest): DeviceRotateResponse = error("不该调用")
+            override suspend fun content(request: DeviceContentDesiredRequest) = DeviceContentDesiredResponse(state = DeviceContentState.NONE)
+        }
+        ContentReconciler(none, tokens) { null }.refresh(m)
+        assertEquals(RefreshResult.NO_RELEASE, m.current!!.refresh)
+        assertTrue(m.current!!.finished)
+
+        // updateContent 比对账响应先到：已在下载，对账结论不覆盖下载进度
+        m.checking()
+        m.downloading(UpdateContentProgressVia.FULL, 2, 10, 100, force = true)
+        m.reconciled(DeviceContentState.UPDATE, 2)
+        assertEquals(ContentSyncPhase.DOWNLOADING, m.current!!.phase)
+    }
+
+    @Test
     fun `速度按滑动窗口 剩余时间向上取整`() {
         var t = 0L
         val m = SpeedMeter({ t }, windowMs = 5_000)
