@@ -170,7 +170,7 @@ function Flow({ onImport }: { onImport?: (() => void) | undefined }) {
           onClick={onImport}
           className={cx(
             focusRing,
-            'rounded-control text-small text-text-primary underline underline-offset-4',
+            'self-start rounded-control text-small text-text-primary underline underline-offset-4',
           )}
         >
           去导入
@@ -188,7 +188,7 @@ function Flow({ onImport }: { onImport?: (() => void) | undefined }) {
           search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
           className={cx(
             focusRing,
-            'rounded-control text-small text-text-primary underline underline-offset-4',
+            'self-start rounded-control text-small text-text-primary underline underline-offset-4',
           )}
         >
           去发布
@@ -200,7 +200,7 @@ function Flow({ onImport }: { onImport?: (() => void) | undefined }) {
   return (
     <ol
       aria-label="讲解语音流程"
-      className="grid grid-cols-1 gap-4 rounded-card border border-line-hairline bg-surface-card p-4 tablet:grid-cols-2 tablet:p-6 desktop:grid-cols-4"
+      className="grid grid-cols-2 gap-4 rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6 desktop:grid-cols-4"
     >
       {steps.map((s) => (
         <li key={s.n} className="flex gap-3">
