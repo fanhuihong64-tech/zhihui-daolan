@@ -9,7 +9,15 @@
  */
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { PackagePoi } from '@zhijing/contract'
-import { pixelToPseudo, pseudoToPixel } from '@zhijing/core'
+import {
+  defaultViewport,
+  NO_INSETS,
+  pixelToPseudo,
+  pseudoToPixel,
+  RECENTER_ANIMATION_MS,
+  scaleRange,
+  type ViewPoint,
+} from '@zhijing/core'
 import {
   addProtocol,
   type GeoJSONSource,
@@ -31,6 +39,8 @@ let protocolReady = false
 
 export interface GuideMapHandle {
   home(): void
+  /** 无操作自动回中（600 ms 缓动） */
+  recenter(): void
   zoomBy(factor: number): void
   /** 屏幕坐标（clientX/Y）→ 底图像素；不在地图上返回 null */
   toBasemap(clientX: number, clientY: number): { x: number; y: number } | null
@@ -80,47 +90,69 @@ export function GuideMap(props: GuideMapProps) {
     const el = box.current
     const vw = (el?.clientWidth ?? 0) / u
     const vh = (el?.clientHeight ?? 0) / u
-    const min = vw > 0 ? Math.max(vw / frame.width, vh / frame.height) : 1
-    return { vw, vh, min, max: Math.max(2, min) }
+    // 缩放范围与安卓同一规则（@zhijing/core scaleRange）：铺满屏幕 … 原图 ×2
+    const r = vw > 0 ? scaleRange(frame.width, frame.height, vw, vh) : { min: 1, max: 2 }
+    return { vw, vh, min: r.min, max: r.max }
   }
   const zoomFor = (scale: number) => Z + Math.log2(scale * u)
   const scaleFor = (zoom: number) => 2 ** (zoom - Z) / u
 
-  const moveTo = (x: number, y: number, scale: number, animate = false) => {
+  const moveTo = (x: number, y: number, scale: number, animate = false, duration = 300) => {
     const map = mapRef.current
     if (!map) return
     const v = view()
     const s = Math.min(v.max, Math.max(v.min, scale))
     const opts = { center: toLngLat(x, y), zoom: zoomFor(s), bearing: 0 }
-    if (animate) map.easeTo({ ...opts, duration: 300 })
+    if (animate) map.easeTo({ ...opts, duration })
     else map.jumpTo(opts)
   }
 
-  const home = () => {
+  /**
+   * 默认视角与安卓终端同一算法（@zhijing/core defaultViewport，终端体验设计 §5.3）：
+   * fit 为空时以「您在这里」为中心按比例尺 / 最近 4 个点位定缩放，并夹取到不露边、离屏幕边留安全边距；
+   * fit 不为空时把这些点连同「您在这里」整段放进视野。预览的 maxBounds 不允许露边，所以设备在底图角上时
+   * 终端会露出的那一小条边缘色，预览里会被 MapLibre GL 收回（「您在这里」仍可见）。
+   */
+  const defaultView = (fitPts: ViewPoint[] = []) => {
     const v = view()
-    if (v.vw <= 0) return
-    const here = model.here ?? { x: frame.width / 2, y: frame.height / 2 }
-    const near = model.nearby().slice(0, 4)
-    let target = v.min
-    if (near.length) {
-      const xs = [...near.map((n) => n.poi.x), here.x]
-      const ys = [...near.map((n) => n.poi.y), here.y]
-      const w = (Math.max(...xs) - Math.min(...xs)) * 1.5 + 200
-      const h = (Math.max(...ys) - Math.min(...ys)) * 1.5 + 200
-      target = Math.min(v.vw / w, v.vh / h)
-    }
-    const s = Math.min(v.max, Math.max(v.min, target))
-    const offset = props.portrait ? v.vh / 6 / s : 0
-    moveTo(here.x, here.y + offset, s)
+    if (v.vw <= 0) return null
+    const here = model.here
+    return defaultViewport({
+      basemapWidth: frame.width,
+      basemapHeight: frame.height,
+      viewWidth: v.vw,
+      viewHeight: v.vh,
+      here,
+      nearby: here
+        ? model
+            .nearby()
+            .slice(0, 4)
+            .map((n) => ({ x: n.poi.x, y: n.poi.y }))
+        : [],
+      metersPerPixel: model.space.georef?.metersPerPixel ?? null,
+      viewShortSideMm: null,
+      fit: fitPts,
+      anchorX: 0.5,
+      anchorY: 0.5,
+      insets: NO_INSETS,
+    })
   }
 
-  const fit = (xs: number[], ys: number[], padding = 0.18) => {
-    const v = view()
-    if (!xs.length || v.vw <= 0) return
-    const w = Math.max(40, Math.max(...xs) - Math.min(...xs))
-    const h = Math.max(40, Math.max(...ys) - Math.min(...ys))
-    const s = Math.min(v.vw / (w * (1 + padding * 2)), v.vh / (h * (1 + padding * 2)))
-    moveTo((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2, s)
+  const home = () => {
+    const r = defaultView()
+    if (r) moveTo(r.cx, r.cy, r.scale)
+  }
+
+  /** 无操作自动回中：与终端一样 600 ms 缓动回默认视角（拖动 / 缩放会打断 easeTo） */
+  const recenter = () => {
+    const r = defaultView()
+    if (r) moveTo(r.cx, r.cy, r.scale, true, RECENTER_ANIMATION_MS)
+  }
+
+  const fit = (xs: number[], ys: number[]) => {
+    if (!xs.length) return
+    const r = defaultView(xs.map((x, i) => ({ x, y: ys[i] as number })))
+    if (r) moveTo(r.cx, r.cy, r.scale)
   }
 
   const report = () => {
@@ -141,6 +173,7 @@ export function GuideMap(props: GuideMapProps) {
 
   useImperativeHandle(props.ref, () => ({
     home,
+    recenter,
     zoomBy(factor) {
       const map = mapRef.current
       if (!map) return
