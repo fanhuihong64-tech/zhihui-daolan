@@ -588,6 +588,7 @@ export class AuthService {
       tenantId,
       actorUserId: principal.userId,
       action: onBehalf ? 'auth.tenant.entered' : 'auth.tenant.switched',
+      onBehalf,
       before: { tenantId: principal.tenantId },
       after: { tenantId },
       ...originFields(origin),

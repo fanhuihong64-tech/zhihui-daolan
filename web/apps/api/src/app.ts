@@ -5,6 +5,7 @@ import { IDEMPOTENCY_HEADER } from '@zhijing/core'
 import type { Database, IdempotencyStore } from '@zhijing/db'
 import { MemoryObjectStorage, type ObjectStorage } from '@zhijing/storage'
 import Fastify, { type FastifyBaseLogger, type FastifyServerOptions, LogController } from 'fastify'
+import { auditScope } from './auth/access.js'
 import { parseCookies, serializeCookie } from './auth/cookies.js'
 import type { Directory } from './auth/directory.js'
 import type { AuthService, ResolvedSession } from './auth/service.js'
@@ -303,7 +304,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
         auth: options.auth,
         session,
       }
-      const { matched } = await handler.handle(request, reply, { context })
+      const { matched } = await auditScope.run({ onBehalf: principal?.onBehalf === true }, () =>
+        handler.handle(request, reply, { context }),
+      )
       if (!matched) {
         await reply
           .code(404)
