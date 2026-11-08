@@ -58373,6 +58373,3389 @@
         "x-zhijing-permission-label": "新建、修改、停用设备位，生成与作废激活码"
       }
     },
+    "/v1/device-slots/{id}/preview": {
+      "get": {
+        "operationId": "devicePreview.get",
+        "summary": "读取设备终端预览",
+        "description": "按设备位返回终端要显示的内容包（JSON 部分）与文件读取前缀。draft 现场收集库里的草稿，不签发、不下发。",
+        "tags": [
+          "device"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "published",
+                "draft"
+              ],
+              "type": "string",
+              "description": "published 当前已发布内容；draft 草稿（还没发布的改动）",
+              "default": "published"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "enum": [
+                        "published",
+                        "draft"
+                      ],
+                      "type": "string",
+                      "description": "published 当前已发布内容；draft 草稿（还没发布的改动）"
+                    },
+                    "slot": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                          "description": "UUIDv7 标识"
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                          "description": "UUIDv7 标识"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "orientation": {
+                          "enum": [
+                            "landscape",
+                            "portrait",
+                            "auto"
+                          ],
+                          "type": "string",
+                          "description": "屏幕朝向"
+                        },
+                        "heading": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "screen": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "widthPx": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 16384,
+                                  "exclusiveMinimum": 0
+                                },
+                                "heightPx": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 16384,
+                                  "exclusiveMinimum": 0
+                                },
+                                "densityDpi": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 2000,
+                                      "exclusiveMinimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "diagonalInches": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "maximum": 300,
+                                      "exclusiveMinimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "widthPx",
+                                "heightPx",
+                                "densityDpi",
+                                "diagonalInches"
+                              ],
+                              "title": "屏幕规格"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "deviceTypeName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "projectId",
+                        "name",
+                        "orientation",
+                        "heading",
+                        "screen",
+                        "deviceTypeName"
+                      ],
+                      "title": "预览的设备位"
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "releaseSeq": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "releaseId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                              "description": "UUIDv7 标识"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "builtAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "UTC ISO 8601 时间"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "releaseSeq",
+                        "releaseId",
+                        "builtAt"
+                      ]
+                    },
+                    "filesBase": {
+                      "type": "string"
+                    },
+                    "filesExpireAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "UTC ISO 8601 时间"
+                    },
+                    "content": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "manifest": {
+                              "type": "object",
+                              "properties": {
+                                "format": {
+                                  "const": "zhijing.package"
+                                },
+                                "formatVersion": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 1
+                                },
+                                "projectId": {
+                                  "type": "string"
+                                },
+                                "projectNames": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "lang": {
+                                        "type": "string",
+                                        "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                        "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "lang",
+                                      "text"
+                                    ],
+                                    "title": "一段多语言短文本"
+                                  }
+                                },
+                                "releaseSeq": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "contentHash": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{64}$",
+                                  "description": "SHA-256（小写十六进制）"
+                                },
+                                "generatedAt": {
+                                  "type": "string",
+                                  "description": "ISO 8601 UTC"
+                                },
+                                "keyId": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{16}$"
+                                },
+                                "languages": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                    "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                  }
+                                },
+                                "defaultLanguage": {
+                                  "type": "string",
+                                  "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                  "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                },
+                                "fallbackLanguages": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                    "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                  }
+                                },
+                                "timeZone": {
+                                  "type": "string"
+                                },
+                                "terminal": {
+                                  "type": "object",
+                                  "properties": {
+                                    "theme": {
+                                      "enum": [
+                                        "dark",
+                                        "light"
+                                      ],
+                                      "type": "string",
+                                      "title": "主题"
+                                    },
+                                    "brandColor": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^#[0-9A-Fa-f]{6}$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "layoutPortrait": {
+                                      "enum": [
+                                        "map",
+                                        "large",
+                                        "list"
+                                      ],
+                                      "type": "string",
+                                      "title": "布局模板：地图为主 / 大按钮 / 列表为主"
+                                    },
+                                    "layoutLandscape": {
+                                      "enum": [
+                                        "map",
+                                        "large",
+                                        "list"
+                                      ],
+                                      "type": "string",
+                                      "title": "布局模板：地图为主 / 大按钮 / 列表为主"
+                                    },
+                                    "modules": {
+                                      "type": "object",
+                                      "properties": {
+                                        "search": {
+                                          "type": "boolean"
+                                        },
+                                        "categories": {
+                                          "type": "boolean"
+                                        },
+                                        "nearby": {
+                                          "type": "boolean"
+                                        },
+                                        "routes": {
+                                          "type": "boolean"
+                                        },
+                                        "time": {
+                                          "type": "boolean"
+                                        },
+                                        "weather": {
+                                          "type": "boolean"
+                                        },
+                                        "notices": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "search",
+                                        "categories",
+                                        "nearby",
+                                        "routes",
+                                        "time",
+                                        "weather",
+                                        "notices"
+                                      ],
+                                      "title": "首页模块开关"
+                                    },
+                                    "categories": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "key": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+                                          },
+                                          "iconKey": {
+                                            "type": "string",
+                                            "pattern": "^ic_poi_[a-z_]+$"
+                                          },
+                                          "names": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "lang": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                                  "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                                },
+                                                "text": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "lang",
+                                                "text"
+                                              ],
+                                              "title": "一段多语言短文本"
+                                            }
+                                          },
+                                          "poiIconKeys": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "pattern": "^ic_poi_[a-z_]+$"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "key",
+                                          "iconKey",
+                                          "names",
+                                          "poiIconKeys"
+                                        ],
+                                        "title": "首页分类按钮"
+                                      }
+                                    },
+                                    "attractMode": {
+                                      "enum": [
+                                        "drift",
+                                        "still"
+                                      ],
+                                      "type": "string",
+                                      "title": "屏保：底图慢漂移 / 静止"
+                                    },
+                                    "attractDriftMs": {
+                                      "type": "integer",
+                                      "minimum": 10000,
+                                      "maximum": 120000
+                                    },
+                                    "idleHomeSeconds": {
+                                      "type": "integer",
+                                      "minimum": 15,
+                                      "maximum": 3600
+                                    },
+                                    "idleAttractSeconds": {
+                                      "type": "integer",
+                                      "minimum": 15,
+                                      "maximum": 3600
+                                    },
+                                    "themeSchedule": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "lightFrom": {
+                                              "type": "string",
+                                              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                            },
+                                            "darkFrom": {
+                                              "type": "string",
+                                              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                            }
+                                          },
+                                          "required": [
+                                            "lightFrom",
+                                            "darkFrom"
+                                          ],
+                                          "title": "按时段切换主题（项目时区）"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "fontScale": {
+                                      "enum": [
+                                        "standard",
+                                        "large",
+                                        "xlarge"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "moduleOrder": {
+                                      "type": "array",
+                                      "items": {
+                                        "enum": [
+                                          "search",
+                                          "categories",
+                                          "nearby",
+                                          "routes",
+                                          "time",
+                                          "weather",
+                                          "notices"
+                                        ],
+                                        "type": "string",
+                                        "title": "首页模块"
+                                      }
+                                    },
+                                    "attractHighlights": {
+                                      "type": "boolean"
+                                    },
+                                    "attractCarouselMs": {
+                                      "type": "integer",
+                                      "minimum": 3000,
+                                      "maximum": 60000
+                                    },
+                                    "uiLanguages": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                        "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                      }
+                                    },
+                                    "uiDefaultLanguage": {
+                                      "type": "string",
+                                      "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                      "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                    },
+                                    "accessibility": {
+                                      "type": "object",
+                                      "properties": {
+                                        "largeText": {
+                                          "type": "boolean"
+                                        },
+                                        "voice": {
+                                          "type": "boolean"
+                                        },
+                                        "highContrast": {
+                                          "type": "boolean"
+                                        },
+                                        "reachBand": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "largeText",
+                                        "voice",
+                                        "highContrast",
+                                        "reachBand"
+                                      ],
+                                      "title": "无障碍默认"
+                                    },
+                                    "sound": {
+                                      "type": "object",
+                                      "properties": {
+                                        "keySound": {
+                                          "type": "boolean"
+                                        },
+                                        "otherPercent": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        "periods": {
+                                          "type": "array",
+                                          "maxItems": 8,
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "from": {
+                                                "type": "string",
+                                                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                              },
+                                              "to": {
+                                                "type": "string",
+                                                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                              },
+                                              "percent": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 100
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "to",
+                                              "percent"
+                                            ],
+                                            "title": "时段音量"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "keySound",
+                                        "otherPercent",
+                                        "periods"
+                                      ],
+                                      "title": "声音"
+                                    },
+                                    "power": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "on": {
+                                              "type": "string",
+                                              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                            },
+                                            "off": {
+                                              "type": "string",
+                                              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                            },
+                                            "offWeekdays": {
+                                              "type": "array",
+                                              "maxItems": 7,
+                                              "items": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 7
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "on",
+                                            "off",
+                                            "offWeekdays"
+                                          ],
+                                          "title": "开关机计划（项目时区）"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "guide": {
+                                      "type": "object",
+                                      "properties": {
+                                        "enabled": {
+                                          "type": "boolean"
+                                        },
+                                        "persona": {
+                                          "type": "string",
+                                          "maxLength": 20
+                                        },
+                                        "tone": {
+                                          "enum": [
+                                            "warm",
+                                            "formal",
+                                            "lively"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "offline": {
+                                          "enum": [
+                                            "local",
+                                            "hide"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "enabled",
+                                        "persona",
+                                        "tone",
+                                        "offline"
+                                      ],
+                                      "title": "空间 AI 向导"
+                                    }
+                                  },
+                                  "required": [
+                                    "theme",
+                                    "brandColor",
+                                    "layoutPortrait",
+                                    "layoutLandscape",
+                                    "modules",
+                                    "categories",
+                                    "attractMode",
+                                    "attractDriftMs",
+                                    "idleHomeSeconds",
+                                    "idleAttractSeconds"
+                                  ],
+                                  "title": "终端定制（主题、布局、模块、屏保、闲置）"
+                                },
+                                "files": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "path": {
+                                        "type": "string",
+                                        "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                        "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                      },
+                                      "sha256": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-f]{64}$",
+                                        "description": "SHA-256（小写十六进制）"
+                                      },
+                                      "size": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "role": {
+                                        "enum": [
+                                          "spaces",
+                                          "pois",
+                                          "routes",
+                                          "device",
+                                          "basemap",
+                                          "image",
+                                          "audio",
+                                          "video"
+                                        ],
+                                        "type": "string",
+                                        "title": "包内文件用途"
+                                      }
+                                    },
+                                    "required": [
+                                      "path",
+                                      "sha256",
+                                      "size",
+                                      "role"
+                                    ],
+                                    "title": "包内文件"
+                                  }
+                                },
+                                "formatRevision": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "languageSettings": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "lang": {
+                                        "type": "string",
+                                        "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                        "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                      },
+                                      "displayName": {
+                                        "type": "string"
+                                      },
+                                      "fallbackLang": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                            "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "lang",
+                                      "displayName",
+                                      "fallbackLang"
+                                    ],
+                                    "title": "语种设置（v1.1）"
+                                  }
+                                },
+                                "mediaTier": {
+                                  "enum": [
+                                    "compact",
+                                    "standard",
+                                    "full"
+                                  ],
+                                  "type": "string",
+                                  "title": "媒体档位",
+                                  "description": "compact：只带 960 宽 WebP，不带视频；standard：1920 宽 WebP + 320 缩略图 + 视频；full：原图 + 320 缩略图 + 视频"
+                                },
+                                "deviceLayers": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "slotId": {
+                                        "type": "string"
+                                      },
+                                      "file": {
+                                        "type": "string",
+                                        "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                        "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                      },
+                                      "deviceIds": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "deviceType": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "slotId",
+                                      "file",
+                                      "deviceIds"
+                                    ],
+                                    "title": "设备层引用（v1.1）"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "format",
+                                "formatVersion",
+                                "projectId",
+                                "projectNames",
+                                "releaseSeq",
+                                "contentHash",
+                                "generatedAt",
+                                "keyId",
+                                "languages",
+                                "defaultLanguage",
+                                "fallbackLanguages",
+                                "timeZone",
+                                "terminal",
+                                "files"
+                              ],
+                              "title": "内容包清单"
+                            },
+                            "spaces": {
+                              "type": "object",
+                              "properties": {
+                                "spaces": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "names": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "lang": {
+                                              "type": "string",
+                                              "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                              "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                            },
+                                            "text": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "lang",
+                                            "text"
+                                          ],
+                                          "title": "一段多语言短文本"
+                                        }
+                                      },
+                                      "basemap": {
+                                        "type": "object",
+                                        "properties": {
+                                          "file": {
+                                            "type": "string",
+                                            "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                            "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                          },
+                                          "sha256": {
+                                            "type": "string",
+                                            "pattern": "^[0-9a-f]{64}$",
+                                            "description": "SHA-256（小写十六进制）"
+                                          },
+                                          "width": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "height": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "maxLevel": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "zoomOffset": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "tileSize": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "minZoom": {
+                                            "type": "number"
+                                          },
+                                          "maxZoom": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "file",
+                                          "sha256",
+                                          "width",
+                                          "height",
+                                          "maxLevel",
+                                          "zoomOffset",
+                                          "tileSize",
+                                          "minZoom",
+                                          "maxZoom"
+                                        ],
+                                        "title": "底图引用与缩放范围"
+                                      },
+                                      "georef": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "a": {
+                                                "type": "number"
+                                              },
+                                              "b": {
+                                                "type": "number"
+                                              },
+                                              "c": {
+                                                "type": "number"
+                                              },
+                                              "d": {
+                                                "type": "number"
+                                              },
+                                              "e": {
+                                                "type": "number"
+                                              },
+                                              "f": {
+                                                "type": "number"
+                                              },
+                                              "originLng": {
+                                                "type": "number"
+                                              },
+                                              "originLat": {
+                                                "type": "number"
+                                              },
+                                              "metersPerPixel": {
+                                                "type": "number",
+                                                "exclusiveMinimum": 0
+                                              }
+                                            },
+                                            "required": [
+                                              "a",
+                                              "b",
+                                              "c",
+                                              "d",
+                                              "e",
+                                              "f",
+                                              "originLng",
+                                              "originLat",
+                                              "metersPerPixel"
+                                            ],
+                                            "title": "配准"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "names",
+                                      "basemap",
+                                      "georef"
+                                    ],
+                                    "title": "空间"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "spaces"
+                              ],
+                              "title": "spaces.json"
+                            },
+                            "pois": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "spaceId": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "iconKey": {
+                                    "type": "string",
+                                    "pattern": "^ic_poi_[a-z_]+$"
+                                  },
+                                  "x": {
+                                    "type": "number"
+                                  },
+                                  "y": {
+                                    "type": "number"
+                                  },
+                                  "displayLevel": {
+                                    "enum": [
+                                      "far",
+                                      "mid",
+                                      "near"
+                                    ],
+                                    "type": "string",
+                                    "title": "最远可见档"
+                                  },
+                                  "labelPrinted": {
+                                    "type": "boolean"
+                                  },
+                                  "texts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "lang": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                        },
+                                        "title": {
+                                          "type": "string"
+                                        },
+                                        "summary": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "body": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "script": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "lang",
+                                        "title",
+                                        "summary",
+                                        "body"
+                                      ],
+                                      "title": "点位在一种语言下的文本"
+                                    }
+                                  },
+                                  "aliases": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "searchKeys": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "openHours": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "lang": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                        },
+                                        "text": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "lang",
+                                        "text"
+                                      ],
+                                      "title": "一段多语言短文本"
+                                    }
+                                  },
+                                  "images": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "lang": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                              "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "file": {
+                                          "type": "string",
+                                          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                        },
+                                        "sha256": {
+                                          "type": "string",
+                                          "pattern": "^[0-9a-f]{64}$",
+                                          "description": "SHA-256（小写十六进制）"
+                                        },
+                                        "durationMs": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "format": {
+                                          "type": "string",
+                                          "pattern": "^[a-z0-9]{2,8}$"
+                                        },
+                                        "size": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "width": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "height": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "role": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "cover",
+                                                "gallery",
+                                                "video"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "thumbFile": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "posterFile": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "lang",
+                                        "file",
+                                        "sha256",
+                                        "durationMs"
+                                      ],
+                                      "title": "音频 / 图片 / 视频引用（哈希寻址）"
+                                    }
+                                  },
+                                  "audio": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "lang": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                              "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "file": {
+                                          "type": "string",
+                                          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                        },
+                                        "sha256": {
+                                          "type": "string",
+                                          "pattern": "^[0-9a-f]{64}$",
+                                          "description": "SHA-256（小写十六进制）"
+                                        },
+                                        "durationMs": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "format": {
+                                          "type": "string",
+                                          "pattern": "^[a-z0-9]{2,8}$"
+                                        },
+                                        "size": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "width": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "height": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "role": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "cover",
+                                                "gallery",
+                                                "video"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "thumbFile": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "posterFile": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "lang",
+                                        "file",
+                                        "sha256",
+                                        "durationMs"
+                                      ],
+                                      "title": "音频 / 图片 / 视频引用（哈希寻址）"
+                                    }
+                                  },
+                                  "videos": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "lang": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                              "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "file": {
+                                          "type": "string",
+                                          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                        },
+                                        "sha256": {
+                                          "type": "string",
+                                          "pattern": "^[0-9a-f]{64}$",
+                                          "description": "SHA-256（小写十六进制）"
+                                        },
+                                        "durationMs": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "format": {
+                                          "type": "string",
+                                          "pattern": "^[a-z0-9]{2,8}$"
+                                        },
+                                        "size": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "width": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "height": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991,
+                                              "exclusiveMinimum": 0
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "role": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "cover",
+                                                "gallery",
+                                                "video"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "thumbFile": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "posterFile": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "lang",
+                                        "file",
+                                        "sha256",
+                                        "durationMs"
+                                      ],
+                                      "title": "音频 / 图片 / 视频引用（哈希寻址）"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "spaceId",
+                                  "code",
+                                  "iconKey",
+                                  "x",
+                                  "y",
+                                  "displayLevel",
+                                  "labelPrinted",
+                                  "texts",
+                                  "aliases",
+                                  "searchKeys",
+                                  "openHours",
+                                  "images",
+                                  "audio"
+                                ],
+                                "title": "点位"
+                              }
+                            },
+                            "routes": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "nodes": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "spaceId": {
+                                            "type": "string"
+                                          },
+                                          "x": {
+                                            "type": "number"
+                                          },
+                                          "y": {
+                                            "type": "number"
+                                          },
+                                          "lng": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "lat": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "poiId": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "slotId": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "spaceId",
+                                          "x",
+                                          "y"
+                                        ],
+                                        "title": "路网节点"
+                                      }
+                                    },
+                                    "edges": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "from": {
+                                            "type": "string"
+                                          },
+                                          "to": {
+                                            "type": "string"
+                                          },
+                                          "path": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "number"
+                                            }
+                                          },
+                                          "lengthMeters": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "accessible": {
+                                            "type": "boolean"
+                                          },
+                                          "kind": {
+                                            "enum": [
+                                              "walkway",
+                                              "road",
+                                              "stairs",
+                                              "ramp"
+                                            ],
+                                            "type": "string",
+                                            "title": "路段类型：步道 / 车行道 / 台阶 / 坡道"
+                                          },
+                                          "oneway": {
+                                            "type": "boolean"
+                                          },
+                                          "openHours": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "from": {
+                                                    "type": "string",
+                                                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                  },
+                                                  "to": {
+                                                    "type": "string",
+                                                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "to"
+                                                ],
+                                                "title": "通行时段（项目时区 HH:MM，可跨午夜）"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "from",
+                                          "to",
+                                          "path",
+                                          "lengthMeters",
+                                          "accessible"
+                                        ],
+                                        "title": "路网路段"
+                                      }
+                                    },
+                                    "networks": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "spaceId": {
+                                            "type": "string"
+                                          },
+                                          "walkSpeed": {
+                                            "type": "number",
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "accessibleSpeed": {
+                                            "type": "number",
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "stairsPenalty": {
+                                            "type": "number",
+                                            "minimum": 1
+                                          },
+                                          "unit": {
+                                            "enum": [
+                                              "m",
+                                              "px"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "spaceId",
+                                          "walkSpeed",
+                                          "accessibleSpeed",
+                                          "stairsPenalty",
+                                          "unit"
+                                        ],
+                                        "title": "一个空间的路网设置（v1.2）"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "nodes",
+                                    "edges"
+                                  ],
+                                  "title": "routes.json（路网，v1.2 起填写）"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "device": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "deviceId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "slotName": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "hereSpaceId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "hereX": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "hereY": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "headingDeg": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "diagonalInches": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "bottomHeightMm": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "slotId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "orientation": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "portrait",
+                                            "landscape",
+                                            "auto"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "terminal": {
+                                      "type": "object",
+                                      "properties": {
+                                        "theme": {
+                                          "enum": [
+                                            "dark",
+                                            "light"
+                                          ],
+                                          "type": "string",
+                                          "title": "主题"
+                                        },
+                                        "brandColor": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^#[0-9A-Fa-f]{6}$"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "layoutPortrait": {
+                                          "enum": [
+                                            "map",
+                                            "large",
+                                            "list"
+                                          ],
+                                          "type": "string",
+                                          "title": "布局模板：地图为主 / 大按钮 / 列表为主"
+                                        },
+                                        "layoutLandscape": {
+                                          "enum": [
+                                            "map",
+                                            "large",
+                                            "list"
+                                          ],
+                                          "type": "string",
+                                          "title": "布局模板：地图为主 / 大按钮 / 列表为主"
+                                        },
+                                        "modules": {
+                                          "type": "object",
+                                          "properties": {
+                                            "search": {
+                                              "type": "boolean"
+                                            },
+                                            "categories": {
+                                              "type": "boolean"
+                                            },
+                                            "nearby": {
+                                              "type": "boolean"
+                                            },
+                                            "routes": {
+                                              "type": "boolean"
+                                            },
+                                            "time": {
+                                              "type": "boolean"
+                                            },
+                                            "weather": {
+                                              "type": "boolean"
+                                            },
+                                            "notices": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "search",
+                                            "categories",
+                                            "nearby",
+                                            "routes",
+                                            "time",
+                                            "weather",
+                                            "notices"
+                                          ],
+                                          "title": "首页模块开关"
+                                        },
+                                        "categories": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string",
+                                                "pattern": "^[a-z][a-z0-9_]{0,31}$"
+                                              },
+                                              "iconKey": {
+                                                "type": "string",
+                                                "pattern": "^ic_poi_[a-z_]+$"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "lang": {
+                                                      "type": "string",
+                                                      "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                                      "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                                    },
+                                                    "text": {
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "lang",
+                                                    "text"
+                                                  ],
+                                                  "title": "一段多语言短文本"
+                                                }
+                                              },
+                                              "poiIconKeys": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "pattern": "^ic_poi_[a-z_]+$"
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "iconKey",
+                                              "names",
+                                              "poiIconKeys"
+                                            ],
+                                            "title": "首页分类按钮"
+                                          }
+                                        },
+                                        "attractMode": {
+                                          "enum": [
+                                            "drift",
+                                            "still"
+                                          ],
+                                          "type": "string",
+                                          "title": "屏保：底图慢漂移 / 静止"
+                                        },
+                                        "attractDriftMs": {
+                                          "type": "integer",
+                                          "minimum": 10000,
+                                          "maximum": 120000
+                                        },
+                                        "idleHomeSeconds": {
+                                          "type": "integer",
+                                          "minimum": 15,
+                                          "maximum": 3600
+                                        },
+                                        "idleAttractSeconds": {
+                                          "type": "integer",
+                                          "minimum": 15,
+                                          "maximum": 3600
+                                        },
+                                        "themeSchedule": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "lightFrom": {
+                                                  "type": "string",
+                                                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                },
+                                                "darkFrom": {
+                                                  "type": "string",
+                                                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                }
+                                              },
+                                              "required": [
+                                                "lightFrom",
+                                                "darkFrom"
+                                              ],
+                                              "title": "按时段切换主题（项目时区）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "fontScale": {
+                                          "enum": [
+                                            "standard",
+                                            "large",
+                                            "xlarge"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "moduleOrder": {
+                                          "type": "array",
+                                          "items": {
+                                            "enum": [
+                                              "search",
+                                              "categories",
+                                              "nearby",
+                                              "routes",
+                                              "time",
+                                              "weather",
+                                              "notices"
+                                            ],
+                                            "type": "string",
+                                            "title": "首页模块"
+                                          }
+                                        },
+                                        "attractHighlights": {
+                                          "type": "boolean"
+                                        },
+                                        "attractCarouselMs": {
+                                          "type": "integer",
+                                          "minimum": 3000,
+                                          "maximum": 60000
+                                        },
+                                        "uiLanguages": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                            "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                          }
+                                        },
+                                        "uiDefaultLanguage": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                        },
+                                        "accessibility": {
+                                          "type": "object",
+                                          "properties": {
+                                            "largeText": {
+                                              "type": "boolean"
+                                            },
+                                            "voice": {
+                                              "type": "boolean"
+                                            },
+                                            "highContrast": {
+                                              "type": "boolean"
+                                            },
+                                            "reachBand": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "largeText",
+                                            "voice",
+                                            "highContrast",
+                                            "reachBand"
+                                          ],
+                                          "title": "无障碍默认"
+                                        },
+                                        "sound": {
+                                          "type": "object",
+                                          "properties": {
+                                            "keySound": {
+                                              "type": "boolean"
+                                            },
+                                            "otherPercent": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 100
+                                            },
+                                            "periods": {
+                                              "type": "array",
+                                              "maxItems": 8,
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "from": {
+                                                    "type": "string",
+                                                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                  },
+                                                  "to": {
+                                                    "type": "string",
+                                                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                  },
+                                                  "percent": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 100
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "to",
+                                                  "percent"
+                                                ],
+                                                "title": "时段音量"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "keySound",
+                                            "otherPercent",
+                                            "periods"
+                                          ],
+                                          "title": "声音"
+                                        },
+                                        "power": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "on": {
+                                                  "type": "string",
+                                                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                },
+                                                "off": {
+                                                  "type": "string",
+                                                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                                                },
+                                                "offWeekdays": {
+                                                  "type": "array",
+                                                  "maxItems": 7,
+                                                  "items": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 7
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "on",
+                                                "off",
+                                                "offWeekdays"
+                                              ],
+                                              "title": "开关机计划（项目时区）"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "guide": {
+                                          "type": "object",
+                                          "properties": {
+                                            "enabled": {
+                                              "type": "boolean"
+                                            },
+                                            "persona": {
+                                              "type": "string",
+                                              "maxLength": 20
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "warm",
+                                                "formal",
+                                                "lively"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "offline": {
+                                              "enum": [
+                                                "local",
+                                                "hide"
+                                              ],
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "enabled",
+                                            "persona",
+                                            "tone",
+                                            "offline"
+                                          ],
+                                          "title": "空间 AI 向导"
+                                        }
+                                      },
+                                      "required": [
+                                        "theme",
+                                        "brandColor",
+                                        "layoutPortrait",
+                                        "layoutLandscape",
+                                        "modules",
+                                        "categories",
+                                        "attractMode",
+                                        "attractDriftMs",
+                                        "idleHomeSeconds",
+                                        "idleAttractSeconds"
+                                      ],
+                                      "title": "终端定制（主题、布局、模块、屏保、闲置）"
+                                    }
+                                  },
+                                  "required": [
+                                    "deviceId",
+                                    "slotName",
+                                    "hereSpaceId",
+                                    "hereX",
+                                    "hereY",
+                                    "headingDeg",
+                                    "diagonalInches",
+                                    "bottomHeightMm"
+                                  ],
+                                  "title": "device.json（设备专属）"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "manifest",
+                            "spaces",
+                            "pois",
+                            "routes",
+                            "device"
+                          ],
+                          "title": "预览用的内容包（不含二进制文件）"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "empty": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "enum": [
+                                "no_release",
+                                "no_basemap",
+                                "build_failed"
+                              ],
+                              "type": "string"
+                            },
+                            "detail": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "detail"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "slot",
+                    "revision",
+                    "version",
+                    "filesBase",
+                    "filesExpireAt",
+                    "content",
+                    "empty"
+                  ],
+                  "title": "设备终端预览"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "VALIDATION_FAILED"
+                        },
+                        "status": {
+                          "const": 400
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "提交的内容不符合要求"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "message"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "issues"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "UNAUTHENTICATED"
+                        },
+                        "status": {
+                          "const": 401
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "登录已过期或尚未登录"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "PERMISSION_DENIED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "当前账号没有这项操作的权限"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "permission"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "FEATURE_NOT_ENABLED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "当前套餐未开通这项功能"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "feature": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "feature"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "DEVICE_SLOT_NOT_FOUND"
+                        },
+                        "status": {
+                          "const": 404
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "设备位不存在或已停用"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "slotId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "slotId"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "RATE_LIMITED"
+                        },
+                        "status": {
+                          "const": 429
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "操作太频繁了"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "retryAfterSeconds": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "retryAfterSeconds"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "INTERNAL_ERROR"
+                        },
+                        "status": {
+                          "const": 500
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "服务器出了点问题"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "SERVICE_UNAVAILABLE"
+                        },
+                        "status": {
+                          "const": 503
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "服务正在维护或暂时不可用"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-zhijing-permission": "device.slot.read",
+        "x-zhijing-permission-label": "查看设备位与激活码状态"
+      }
+    },
+    "/v1/device-slots/{id}/preview/revision": {
+      "get": {
+        "operationId": "devicePreview.revision",
+        "summary": "预览内容的当前身份",
+        "description": "轻量：只算摘要不收集。预览页每秒多次轮询，与上次不同就重新读预览。",
+        "tags": [
+          "device"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "published",
+                "draft"
+              ],
+              "type": "string",
+              "description": "published 当前已发布内容；draft 草稿（还没发布的改动）",
+              "default": "published"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "string"
+                    },
+                    "checkedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "UTC ISO 8601 时间"
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "checkedAt"
+                  ],
+                  "title": "预览内容的当前身份"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "VALIDATION_FAILED"
+                        },
+                        "status": {
+                          "const": 400
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "提交的内容不符合要求"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "message"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "issues"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "UNAUTHENTICATED"
+                        },
+                        "status": {
+                          "const": 401
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "登录已过期或尚未登录"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "PERMISSION_DENIED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "当前账号没有这项操作的权限"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "permission"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "FEATURE_NOT_ENABLED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "当前套餐未开通这项功能"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "feature": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "feature"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "DEVICE_SLOT_NOT_FOUND"
+                        },
+                        "status": {
+                          "const": 404
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "设备位不存在或已停用"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "slotId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "slotId"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "RATE_LIMITED"
+                        },
+                        "status": {
+                          "const": 429
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "操作太频繁了"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "retryAfterSeconds": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "retryAfterSeconds"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "INTERNAL_ERROR"
+                        },
+                        "status": {
+                          "const": 500
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "服务器出了点问题"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "SERVICE_UNAVAILABLE"
+                        },
+                        "status": {
+                          "const": 503
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "服务正在维护或暂时不可用"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-zhijing-permission": "device.slot.read",
+        "x-zhijing-permission-label": "查看设备位与激活码状态"
+      }
+    },
     "/v1/devices/{deviceId}/commands": {
       "post": {
         "operationId": "deviceCommand.create",

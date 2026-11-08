@@ -1,0 +1,935 @@
+/*
+ * 终端网页预览：终端界面（.zj-dp-*，设计单位 × --u）与预览页外框。
+ * 终端调色板沿用 customize/terminal-preview.css 的局部变量（终端体验设计 §10.2）；这里只补路线色。
+ */
+
+.zj-dp-screen {
+  --term-route: #2b5f92; /* check-styles-ignore 路线与选中标记石青 azurite.600（终端体验设计 §6.1，安卓 MapInk.selected） */
+  user-select: none;
+  flex: none;
+  box-shadow: 0 0 0 1px var(--term-line);
+}
+
+.zj-dp-press {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.zj-dp-press:disabled {
+  cursor: default;
+}
+
+.zj-dp-press:focus-visible {
+  outline: calc(4 * var(--u)) solid var(--term-route);
+  outline-offset: calc(2 * var(--u));
+}
+
+.zj-dp-glyph {
+  display: inline-flex;
+  flex: none;
+}
+
+.zj-dp-glyph svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* ── 顶栏 ── */
+.zj-dp-brand {
+  display: flex;
+  align-items: baseline;
+  gap: calc(16 * var(--u));
+  min-width: 0;
+}
+
+.zj-dp-logo {
+  height: calc(56 * var(--u));
+  width: auto;
+  align-self: center;
+}
+
+.zj-dp-clock {
+  font-family: var(--zj-font-mono);
+  font-size: calc(32 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-term-lang[aria-pressed="true"] {
+  background: var(--term-key);
+  color: var(--term-on-key);
+  font-weight: 500;
+}
+
+.zj-dp-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(12 * var(--u));
+  height: calc(64 * var(--u));
+  padding: 0 calc(24 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-raised);
+  color: var(--term-text);
+  font-size: calc(28 * var(--u) * var(--fs));
+  white-space: nowrap;
+}
+
+.zj-dp-chip.is-tall {
+  height: calc(96 * var(--u));
+  font-size: calc(32 * var(--u) * var(--fs));
+}
+
+.zj-dp-chip.is-wide {
+  flex: 1;
+  height: calc(88 * var(--u));
+}
+
+.zj-dp-chip.is-on {
+  background: var(--term-key);
+  color: var(--term-on-key);
+}
+
+.zj-dp-chip:disabled {
+  color: var(--term-text-3);
+}
+
+/* ── 主体 ── */
+.zj-dp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.zj-dp-body.is-portrait {
+  flex-direction: column;
+}
+
+.zj-dp-mapslot {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.zj-dp-mappane,
+.zj-dp-map {
+  position: absolute;
+  inset: 0;
+}
+
+.zj-dp-map {
+  background: var(--term-map-bg);
+}
+
+.zj-dp-panel {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(40 * var(--u));
+  background: var(--term-page);
+}
+
+.zj-dp-panel.is-natural {
+  flex: none;
+}
+
+.zj-dp-panel.is-side {
+  flex: none;
+  background: var(--term-panel);
+  border-left: 1px solid var(--term-line);
+}
+
+.zj-dp-mapbtns {
+  position: absolute;
+  right: calc(24 * var(--u));
+  bottom: calc(24 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--u));
+}
+
+.zj-dp-mapbtn {
+  width: calc(96 * var(--u));
+  height: calc(96 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-panel);
+  color: var(--term-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1px var(--term-line);
+}
+
+.zj-dp-mapbtn.is-far {
+  color: var(--term-here);
+}
+
+.zj-dp-mapbtn:disabled {
+  color: var(--term-text-3);
+}
+
+/* 地图标记：黛蓝底板 + 白描边，选中石青（安卓 MarkerLayer） */
+.zj-dp-marker {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--u));
+  cursor: pointer;
+  transform-origin: center;
+}
+
+.zj-dp-marker[hidden] {
+  display: none;
+}
+
+.zj-dp-marker-plate {
+  width: calc(56 * var(--u));
+  height: calc(56 * var(--u));
+  border-radius: calc(14 * var(--u));
+  background: var(--term-plate);
+  color: var(--term-plate-stroke);
+  border: calc(3 * var(--u)) solid var(--term-plate-stroke);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.zj-dp-marker-plate svg {
+  width: calc(32 * var(--u));
+  height: calc(32 * var(--u));
+}
+
+.zj-dp-marker[data-selected="true"] .zj-dp-marker-plate {
+  width: calc(72 * var(--u));
+  height: calc(72 * var(--u));
+  background: var(--term-route);
+}
+
+.zj-dp-marker-label {
+  position: absolute;
+  left: 100%;
+  margin-left: calc(8 * var(--u));
+  white-space: nowrap;
+  padding: calc(4 * var(--u)) calc(14 * var(--u));
+  border-radius: calc(10 * var(--u));
+  background: var(--term-plate);
+  color: var(--term-plate-stroke);
+  border: calc(2 * var(--u)) solid var(--term-plate-stroke);
+  font-size: calc(24 * var(--u) * var(--fs));
+  font-family: var(--zj-font-sans);
+}
+
+/* 「您在这里」：朱砂圆点 + 白圈 + 名牌（终端体验设计 §4.2） */
+.zj-dp-here {
+  width: 2px;
+  height: 2px;
+  pointer-events: none;
+}
+
+.zj-dp-here i {
+  position: absolute;
+  margin: 1px;
+  width: calc(88 * var(--u));
+  height: calc(88 * var(--u));
+  left: calc(-44 * var(--u));
+  top: calc(-44 * var(--u));
+  border-radius: 50%;
+  background: var(--term-here-halo);
+}
+
+.zj-dp-here i::after {
+  content: "";
+  position: absolute;
+  inset: calc(18 * var(--u));
+  border-radius: 50%;
+  background: var(--term-here);
+  border: calc(6 * var(--u)) solid var(--term-plate-stroke);
+}
+
+.zj-dp-here span {
+  position: absolute;
+  left: 0;
+  top: calc(48 * var(--u));
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: calc(4 * var(--u)) calc(14 * var(--u));
+  border-radius: calc(10 * var(--u));
+  background: var(--term-here);
+  color: var(--term-on-primary);
+  font-size: calc(24 * var(--u) * var(--fs));
+  font-weight: 500;
+  font-family: var(--zj-font-sans);
+  border: calc(2 * var(--u)) solid var(--term-plate-stroke);
+}
+
+/* ── 首页 ── */
+.zj-dp-home {
+  display: flex;
+  flex-direction: column;
+  gap: calc(20 * var(--u));
+  flex: 1;
+  min-height: 0;
+}
+
+.zj-dp-home.is-large {
+  gap: calc(24 * var(--u));
+}
+
+.zj-dp-searchentry {
+  display: flex;
+  align-items: center;
+  gap: calc(20 * var(--u));
+  height: calc(112 * var(--u));
+  padding: 0 calc(32 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-raised);
+  color: var(--term-text-3);
+  font-size: calc(30 * var(--u) * var(--fs));
+  flex: none;
+}
+
+.zj-dp-searchentry.is-big {
+  height: calc(160 * var(--u));
+  font-size: calc(32 * var(--u) * var(--fs));
+}
+
+.zj-dp-cats {
+  display: grid;
+  gap: calc(16 * var(--u));
+  flex: none;
+}
+
+.zj-dp-cat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(10 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-panel);
+  box-shadow: 0 0 0 1px var(--term-line);
+  font-size: calc(24 * var(--u) * var(--fs));
+  min-width: 0;
+}
+
+.zj-dp-cat span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 calc(8 * var(--u));
+}
+
+.zj-dp-cats.is-big .zj-dp-cat {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: calc(24 * var(--u));
+  padding: 0 calc(32 * var(--u));
+  font-size: calc(32 * var(--u) * var(--fs));
+}
+
+.zj-dp-cat.is-on {
+  background: var(--term-key);
+  color: var(--term-on-key);
+}
+
+.zj-dp-cat:disabled {
+  color: var(--term-text-3);
+}
+
+.zj-dp-near {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--u));
+  min-height: 0;
+}
+
+.zj-dp-near.is-fill {
+  flex: 1;
+}
+
+.zj-dp-near-head b {
+  font-size: calc(28 * var(--u) * var(--fs));
+  font-weight: 500;
+  color: var(--term-text-2);
+}
+
+.zj-dp-near-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+  overflow: hidden;
+}
+
+.zj-dp-near-item {
+  display: flex;
+  align-items: center;
+  gap: calc(20 * var(--u));
+  min-height: calc(96 * var(--u));
+  padding: calc(12 * var(--u)) calc(20 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-panel);
+  box-shadow: 0 0 0 1px var(--term-line);
+  flex: none;
+}
+
+.zj-dp-near-icon {
+  width: calc(64 * var(--u));
+  height: calc(64 * var(--u));
+  border-radius: calc(14 * var(--u));
+  background: var(--term-plate);
+  color: var(--term-plate-stroke);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.zj-dp-near-text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--u));
+  min-width: 0;
+}
+
+.zj-dp-near-text b {
+  font-size: calc(32 * var(--u) * var(--fs));
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zj-dp-near-text b mark {
+  background: none;
+  color: var(--term-brand);
+}
+
+.zj-dp-near-text span {
+  font-size: calc(24 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-routebar {
+  display: flex;
+  gap: calc(16 * var(--u));
+  flex: none;
+}
+
+/* ── 搜索 ── */
+.zj-dp-search {
+  display: flex;
+  flex-direction: column;
+  gap: calc(20 * var(--u));
+  flex: 1;
+  min-height: 0;
+}
+
+.zj-dp-search-row {
+  display: flex;
+  gap: calc(16 * var(--u));
+}
+
+.zj-dp-search-input {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  height: calc(112 * var(--u));
+  padding: 0 calc(32 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-raised);
+  color: var(--term-text-3);
+  font-size: calc(30 * var(--u) * var(--fs));
+}
+
+.zj-dp-search-input b {
+  color: var(--term-text);
+  font-family: var(--zj-font-mono);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.zj-dp-search-row .zj-dp-chip {
+  height: calc(112 * var(--u));
+}
+
+.zj-dp-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.zj-dp-keys {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  flex: none;
+}
+
+.zj-dp-keyrow {
+  display: flex;
+  gap: calc(10 * var(--u));
+}
+
+.zj-dp-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(14 * var(--u));
+  background: var(--term-panel);
+  box-shadow: 0 0 0 1px var(--term-line);
+  font-family: var(--zj-font-mono);
+  font-size: calc(32 * var(--u) * var(--fs));
+}
+
+.zj-dp-small {
+  font-family: var(--zj-font-sans);
+  font-size: calc(24 * var(--u) * var(--fs));
+}
+
+/* ── 详情 / 导航 ── */
+.zj-dp-detail,
+.zj-dp-nav {
+  display: flex;
+  flex-direction: column;
+  gap: calc(20 * var(--u));
+  flex: 1;
+  min-height: 0;
+}
+
+.zj-dp-row {
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  flex: none;
+}
+
+.zj-dp-tag {
+  padding: calc(8 * var(--u)) calc(16 * var(--u));
+  border-radius: calc(12 * var(--u));
+  background: var(--term-raised);
+  font-size: calc(24 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(16 * var(--u));
+  scrollbar-width: thin;
+}
+
+.zj-dp-cover {
+  position: relative;
+  flex: none;
+  border-radius: calc(28 * var(--u));
+  overflow: hidden;
+  background: var(--term-raised);
+}
+
+.zj-dp-cover img,
+.zj-dp-cover video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.zj-dp-dots {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16 * var(--u));
+  transform: translateX(-50%);
+  display: flex;
+  gap: calc(8 * var(--u));
+}
+
+.zj-dp-dots i {
+  width: calc(12 * var(--u));
+  height: calc(12 * var(--u));
+  border-radius: 50%;
+  background: var(--term-plate-stroke);
+  opacity: 0.5;
+}
+
+.zj-dp-dots i[data-on="true"] {
+  opacity: 1;
+}
+
+.zj-dp-title {
+  margin: 0;
+  font-size: calc(52 * var(--u) * var(--fs));
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.zj-dp-sub {
+  margin: 0;
+  font-size: calc(28 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-muted {
+  margin: 0;
+  font-size: calc(24 * var(--u) * var(--fs));
+  color: var(--term-text-3);
+}
+
+.zj-dp-summary,
+.zj-dp-text {
+  margin: 0;
+  font-size: calc(30 * var(--u) * var(--fs));
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.zj-dp-summary {
+  color: var(--term-text);
+}
+
+.zj-dp-text {
+  color: var(--term-text-2);
+}
+
+.zj-dp-hours {
+  display: flex;
+  gap: calc(24 * var(--u));
+  font-size: calc(28 * var(--u) * var(--fs));
+  padding-top: calc(8 * var(--u));
+  border-top: 1px solid var(--term-line);
+}
+
+.zj-dp-hours span {
+  width: calc(200 * var(--u));
+  flex: none;
+  color: var(--term-text-3);
+  font-size: calc(24 * var(--u) * var(--fs));
+}
+
+.zj-dp-hours b {
+  font-weight: 400;
+}
+
+.zj-dp-narr {
+  display: flex;
+  align-items: center;
+  gap: calc(24 * var(--u));
+  padding: calc(16 * var(--u)) calc(24 * var(--u));
+  border-radius: calc(28 * var(--u));
+  background: var(--term-raised);
+  flex: none;
+}
+
+.zj-dp-play {
+  width: calc(96 * var(--u));
+  height: calc(96 * var(--u));
+  border-radius: 50%;
+  background: var(--term-key);
+  color: var(--term-on-key);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.zj-dp-narr-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+  font-size: calc(24 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-narr-text b {
+  font-size: calc(32 * var(--u) * var(--fs));
+  font-weight: 500;
+  color: var(--term-text);
+}
+
+.zj-dp-progress {
+  height: calc(8 * var(--u));
+  border-radius: calc(4 * var(--u));
+  background: var(--term-line);
+  overflow: hidden;
+}
+
+.zj-dp-progress i {
+  display: block;
+  height: 100%;
+  background: var(--term-text);
+}
+
+.zj-dp-actions {
+  display: flex;
+  gap: calc(16 * var(--u));
+  flex: none;
+}
+
+.zj-dp-go {
+  flex: 1;
+  height: calc(112 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-brand);
+  color: var(--term-on-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(16 * var(--u));
+  font-size: calc(36 * var(--u) * var(--fs));
+  font-weight: 500;
+}
+
+.zj-dp-go:disabled {
+  background: var(--term-raised);
+  color: var(--term-text-3);
+  font-size: calc(26 * var(--u) * var(--fs));
+  font-weight: 400;
+}
+
+.zj-dp-navhead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: calc(24 * var(--u));
+  flex: none;
+}
+
+.zj-dp-minutes {
+  display: flex;
+  align-items: baseline;
+  gap: calc(8 * var(--u));
+  flex: none;
+}
+
+.zj-dp-minutes b {
+  font-family: var(--zj-font-mono);
+  font-size: calc(72 * var(--u) * var(--fs));
+  font-weight: 500;
+  color: var(--term-brand);
+  line-height: 1;
+}
+
+.zj-dp-minutes span {
+  font-size: calc(32 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-choices {
+  display: flex;
+  gap: calc(6 * var(--u));
+  padding: calc(6 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-raised);
+  flex: none;
+}
+
+.zj-dp-choice {
+  flex: 1;
+  height: calc(84 * var(--u));
+  border-radius: calc(16 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(26 * var(--u) * var(--fs));
+  color: var(--term-text-3);
+}
+
+.zj-dp-choice.is-on {
+  background: var(--term-panel);
+  color: var(--term-text);
+  box-shadow: 0 0 0 1px var(--term-line);
+}
+
+.zj-dp-steps {
+  border-top: 1px solid var(--term-line);
+  padding-top: calc(16 * var(--u));
+}
+
+.zj-dp-step {
+  display: flex;
+  align-items: center;
+  gap: calc(20 * var(--u));
+  min-height: calc(72 * var(--u));
+  font-size: calc(30 * var(--u) * var(--fs));
+  flex: none;
+}
+
+.zj-dp-step em {
+  margin-left: auto;
+  font-style: normal;
+  font-family: var(--zj-font-mono);
+  font-size: calc(26 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-step[data-kind="arrive"] {
+  font-weight: 500;
+}
+
+/* ── 闲置倒计时 ── */
+.zj-dp-countdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(112 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 calc(40 * var(--u));
+  background: var(--term-panel);
+  border-bottom: 1px solid var(--term-line);
+  font-size: calc(32 * var(--u) * var(--fs));
+  z-index: 5;
+}
+
+.zj-dp-countdown b {
+  font-family: var(--zj-font-mono);
+  font-size: calc(52 * var(--u));
+  color: var(--term-brand);
+}
+
+/* ── 屏保 ── */
+.zj-dp-attract-map {
+  position: absolute;
+  inset: 0;
+}
+
+.zj-dp-attract {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: calc(24 * var(--u));
+  padding: calc(40 * var(--u));
+  pointer-events: none;
+}
+
+.zj-dp-standby {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.zj-dp-highlight,
+.zj-dp-touch {
+  position: relative;
+  border-radius: calc(28 * var(--u));
+  background: var(--term-panel);
+  box-shadow: 0 0 0 1px var(--term-line);
+}
+
+.zj-dp-highlight {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.zj-dp-highlight img {
+  object-fit: cover;
+  flex: none;
+}
+
+.zj-dp-highlight div {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+  padding: calc(24 * var(--u)) calc(32 * var(--u));
+}
+
+.zj-dp-highlight b {
+  font-size: calc(52 * var(--u) * var(--fs));
+  font-weight: 500;
+}
+
+.zj-dp-highlight span {
+  font-size: calc(30 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-touch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  padding: calc(40 * var(--u));
+  text-align: center;
+}
+
+.zj-dp-touch b {
+  font-size: calc(52 * var(--u) * var(--fs));
+  font-weight: 500;
+}
+
+.zj-dp-touch span {
+  font-size: calc(32 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
+.zj-dp-touch em {
+  font-style: normal;
+  font-size: calc(24 * var(--u) * var(--fs));
+  color: var(--term-text-3);
+}
+
+/* ── 预览页外框（后台样式，不随终端主题） ── */
+.zj-dp-stage {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+fieldset.zj-dp-cats,
+fieldset.zj-dp-keys {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+/* 调试面板：窄屏在下方铺满，宽屏固定在右侧 */
+.zj-dp-debug {
+  width: 100%;
+}
+
+@media (min-width: 1200px) {
+  .zj-dp-debug {
+    width: 320px;
+  }
+}
+
+.zj-dp-attract-logo {
+  height: calc(72 * var(--u));
+  max-width: 60%;
+  object-fit: contain;
+}
