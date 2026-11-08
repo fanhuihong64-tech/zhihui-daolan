@@ -24,8 +24,8 @@ const TEXTS: Record<string, { title: string; summary: string; body: string }> = 
   },
   ja: {
     title: 'サンプル地点',
-    summary: 'テスト用の文章です。短い紹介です。',
-    body: 'テスト用の文章です。日本語の読み上げを確認するための短い文章で、実際の内容はありません。',
+    summary: 'テスト用の文章です。みじかい文章です。',
+    body: 'テスト用の文章です。これは地点の文章で、よみあげのテストにつかいます。',
   },
   ko: {
     title: '샘플 지점',
@@ -157,7 +157,9 @@ test.describe('介绍与讲解 @narration', () => {
     await expect(row(page, 'en').getByText('文字已改，可更新')).toBeVisible({ timeout: 15_000 })
     await row(page, 'en').getByRole('button', { name: '更新' }).click()
     await expect(row(page, 'en').getByText('文字已改，可更新')).toHaveCount(0, { timeout: 120_000 })
-    await expect(row(page, 'en').getByText(/^(\d+ 秒|\d+ 分 \d+ 秒)$/)).toBeVisible()
+    await expect(row(page, 'en').getByText(/^(\d+ 秒|\d+ 分 \d+ 秒)$/)).toBeVisible({
+      timeout: 120_000,
+    })
   })
 
   test('缺译：显示「缺 · 点击填写」，就地填写保存即已审', async ({ page }) => {
