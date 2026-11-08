@@ -51,3 +51,14 @@ describe('常用短语意图（实时翻译）', () => {
     expect(r.intents[0]?.action).toBe('phrasebook.open')
   })
 })
+
+describe('求助记录意图（现场求助）', () => {
+  it('「求助记录」「现场求助」打开求助记录页；没有权限时置灰', async () => {
+    for (const q of ['求助记录', '现场求助', '打开求助记录']) {
+      expect((await engine.parse(q, ctx())).top?.action, q).toBe('assist.list')
+    }
+    const r = await engine.parse('求助记录', { ...ctx(), permissions: new Set() })
+    expect(r.top).toBeUndefined()
+    expect(r.intents[0]?.action).toBe('assist.list')
+  })
+})
