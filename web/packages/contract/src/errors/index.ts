@@ -424,7 +424,7 @@ export const errorCatalog = {
   },
   MEDIA_IN_USE: {
     status: 409,
-    reason: '这个媒体还被点位引用着',
+    reason: '这个媒体还被引用着（点位、项目 Logo 或待机播放）',
     action: '先在引用处换掉或移除，再删除；也可以直接「替换文件」，引用处会自动用上新文件',
     data: z.object({ refCount: z.int() }),
   },

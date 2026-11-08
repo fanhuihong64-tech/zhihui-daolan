@@ -32,6 +32,7 @@ import {
 } from '@zhijing/contract'
 import type { ObjectStorage } from '@zhijing/storage'
 import { pinyin } from 'pinyin-pro'
+import { collectBrand, makeStandbyFiller } from './brand.ts'
 import {
   contentHash,
   keyIdOf,
@@ -171,7 +172,11 @@ export interface CollectOptions {
   terminal?:
     | {
         common: PackageTerminalConfig
-        forSlot?: (slot: { id: string; deviceIds: string[] }) => PackageTerminalConfig | null
+        forSlot?: (slot: {
+          id: string
+          deviceIds: string[]
+          deviceTypeId?: string | null
+        }) => PackageTerminalConfig | null
       }
     | undefined
   /** 底图上已印有名称的点位：all = 全部（点位名取自底图地名时），或点位 ID 列表 */
@@ -304,6 +309,8 @@ export async function collectPackage(
     loaded.set(key, out)
     return out
   }
+  // 0018：待机播放的媒体文件、项目品牌（Logo 与派生尺寸）
+  const fillStandby = makeStandbyFiller(db, opts.projectId, blobFromStorage, mediaTier)
 
   const spaceRows = (
     await db.query<{
@@ -681,9 +688,11 @@ export async function collectPackage(
         screen: { diagonalInches?: number | null; bottomHeightMm?: number | null } | null
         device_ids: string[] | null
         device_type: string | null
+        device_type_id: string | null
       }>(
         `select s.id, s.name, s.space_id, s.x, s.y, s.heading, s.orientation, s.screen,
                 (select t.key from device_types t where t.id = s.device_type_id) as device_type,
+                s.device_type_id,
                 array(select d.id::text from devices d
                        where d.slot_id = s.id and d.deleted_at is null order by d.id) as device_ids
            from device_slots s
@@ -717,9 +726,13 @@ export async function collectPackage(
         })
         if (precomputed) device.routes = precomputed
       }
-      const own = opts.terminal?.forSlot?.({ id: s.id, deviceIds: s.device_ids ?? [] })
+      const own = opts.terminal?.forSlot?.({
+        id: s.id,
+        deviceIds: s.device_ids ?? [],
+        deviceTypeId: s.device_type_id,
+      })
       if (own && JSON.stringify(own) !== JSON.stringify(opts.terminal?.common))
-        device.terminal = own
+        device.terminal = await fillStandby(own)
       layers.push({
         layer: {
           slotId: s.id,
@@ -736,6 +749,8 @@ export async function collectPackage(
     if (!audioFormats.has(format)) return null
     return blobFromStorage(key, format, 'audio')
   })
+  const commonTerminal = await fillStandby(opts.terminal?.common ?? DEFAULT_TERMINAL)
+  const brand = await collectBrand(db, opts.projectId, blobFromStorage)
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
     { path: 'spaces.json', data: json(spaces), role: 'spaces' },
     { path: 'pois.json', data: json({ pois }), role: 'pois' },
@@ -771,12 +786,13 @@ export async function collectPackage(
     defaultLanguage,
     fallbackLanguages,
     timeZone: project.time_zone,
-    terminal: opts.terminal?.common ?? DEFAULT_TERMINAL,
+    terminal: commonTerminal,
     files,
     formatRevision: PACKAGE_FORMAT_REVISION,
     languageSettings,
     mediaTier,
     ...(layers.length ? { deviceLayers: layers.map((l) => l.layer) } : {}),
+    ...(brand ? { brand } : {}),
   })
   const manifestBytes = json(manifest)
   const signature = signManifest(manifestBytes, opts.privateKey)

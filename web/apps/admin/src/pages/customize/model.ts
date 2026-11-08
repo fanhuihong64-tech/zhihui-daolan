@@ -76,14 +76,18 @@ export const LAYER_LABEL: Record<CustomizeLayerKind, string> = {
   platform: '平台默认',
   template: '模板',
   project: '项目',
+  device_type: '设备类型',
   group: '设备组',
-  device: '单台',
+  device: '单台（按设备）',
+  slot: '单台',
 }
 
 export interface SourceNames {
   templates: Map<string, string>
   groups: Map<string, string>
   devices: Map<string, string>
+  deviceTypes: Map<string, string>
+  slots: Map<string, string>
 }
 
 /** 「这个值来自哪一层」的说法：平台默认 / 模板「日间浅色」/ 项目 / 设备组「室内组」/ 单台 */
@@ -91,6 +95,8 @@ export function sourceText(s: CustomizeSource, names: SourceNames) {
   if (s.layer === 'template') return `模板「${names.templates.get(s.ref ?? '') ?? s.ref}」`
   if (s.layer === 'group') return `设备组「${names.groups.get(s.ref ?? '') ?? '—'}」`
   if (s.layer === 'device') return `单台「${names.devices.get(s.ref ?? '') ?? '—'}」`
+  if (s.layer === 'slot') return `单台「${names.slots.get(s.ref ?? '') ?? '—'}」`
+  if (s.layer === 'device_type') return `设备类型「${names.deviceTypes.get(s.ref ?? '') ?? '—'}」`
   return LAYER_LABEL[s.layer]
 }
 
@@ -128,6 +134,7 @@ export function valueText(field: CustomizeField, value: unknown): string {
     case 'attract.carouselSeconds':
     case 'idle.homeSeconds':
     case 'idle.attractSeconds':
+    case 'standby.idleSeconds':
       return `${value} 秒`
     case 'sound.otherPercent':
       return Number(value) === 0 ? '静音' : `${value}%`
@@ -148,6 +155,10 @@ export function valueText(field: CustomizeField, value: unknown): string {
     }
     case 'languages.default':
       return value ? (LANG_LABELS[String(value)]?.name ?? String(value)) : '跟随项目默认'
+    case 'standby.playlist': {
+      const p = value as { items: unknown[]; periods: unknown[] }
+      return `${p.items.length} 项${p.periods.length ? `，另有 ${p.periods.length} 个时段` : ''}`
+    }
     case 'guide.tone':
       return value === 'formal' ? '庄重' : value === 'lively' ? '活泼' : '亲切'
     case 'guide.offline':

@@ -15,6 +15,7 @@ import type { ContentImporter } from './modules/content/importer.pg.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
 import type { ContentService } from './modules/content/texts.pg.js'
 import type { VoiceService } from './modules/content/voice.pg.js'
+import type { BrandService } from './modules/customize/brand.pg.js'
 import type { CustomizeService } from './modules/customize/service.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
@@ -116,6 +117,8 @@ export interface BuildAppOptions {
   knowledge?: KnowledgeService
   /** 终端定制（M3） */
   customize?: CustomizeService
+  /** 项目品牌（0018） */
+  brand?: BrandService
   /** 常用短语库（实时语音翻译第一期） */
   phrasebook?: PhrasebookService
   /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步） */
@@ -232,6 +235,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     media: options.media,
     knowledge: options.knowledge,
     customize: options.customize,
+    brand: options.brand,
     phrasebook: options.phrasebook,
     speechTranslate: options.speechTranslate,
     platform: options.platform,
