@@ -1,6 +1,6 @@
 {
   "id": "4234167c-1e51-4320-a116-cc48608fd181",
-  "prevId": "9ac43055-256e-4817-b433-f7085a21b8e1",
+  "prevId": "b31f81ec-14de-41c2-a655-736d83f56804",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8764,6 +8764,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "auto_rollout": {
+          "name": "auto_rollout",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -10911,6 +10917,493 @@
         "phrases_intent_check": {
           "name": "phrases_intent_check",
           "value": "\"intent\" ~ '^[a-z][a-z0-9_]{0,31}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.terminal_customization_versions": {
+      "name": "terminal_customization_versions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customization_id": {
+          "name": "customization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "patch": {
+          "name": "patch",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "release_id": {
+          "name": "release_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "terminal_customization_versions_key": {
+          "name": "terminal_customization_versions_key",
+          "columns": [
+            {
+              "expression": "customization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "terminal_customization_versions_tenant_idx": {
+          "name": "terminal_customization_versions_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "customization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "terminal_customization_versions_tenant_id_tenants_id_fk": {
+          "name": "terminal_customization_versions_tenant_id_tenants_id_fk",
+          "tableFrom": "terminal_customization_versions",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "terminal_customization_versions_customization_id_terminal_customizations_id_fk": {
+          "name": "terminal_customization_versions_customization_id_terminal_customizations_id_fk",
+          "tableFrom": "terminal_customization_versions",
+          "tableTo": "terminal_customizations",
+          "columnsFrom": [
+            "customization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "terminal_customization_versions_release_id_releases_id_fk": {
+          "name": "terminal_customization_versions_release_id_releases_id_fk",
+          "tableFrom": "terminal_customization_versions",
+          "tableTo": "releases",
+          "columnsFrom": [
+            "release_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "terminal_customization_versions_created_by_users_id_fk": {
+          "name": "terminal_customization_versions_created_by_users_id_fk",
+          "tableFrom": "terminal_customization_versions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "terminal_customization_versions_notes_check": {
+          "name": "terminal_customization_versions_notes_check",
+          "value": "char_length(\"terminal_customization_versions\".\"notes\") <= 200"
+        },
+        "terminal_customization_versions_version_check": {
+          "name": "terminal_customization_versions_version_check",
+          "value": "\"terminal_customization_versions\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.terminal_customizations": {
+      "name": "terminal_customizations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope_kind": {
+          "name": "scope_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope_group_id": {
+          "name": "scope_group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope_device_id": {
+          "name": "scope_device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "draft": {
+          "name": "draft",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "published_template_id": {
+          "name": "published_template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published": {
+          "name": "published",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published_version": {
+          "name": "published_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published_by": {
+          "name": "published_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_release_id": {
+          "name": "last_release_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "terminal_customizations_project_key": {
+          "name": "terminal_customizations_project_key",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"terminal_customizations\".\"scope_kind\" = 'project'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "terminal_customizations_group_key": {
+          "name": "terminal_customizations_group_key",
+          "columns": [
+            {
+              "expression": "scope_group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"terminal_customizations\".\"scope_kind\" = 'group'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "terminal_customizations_device_key": {
+          "name": "terminal_customizations_device_key",
+          "columns": [
+            {
+              "expression": "scope_device_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"terminal_customizations\".\"scope_kind\" = 'device'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "terminal_customizations_tenant_idx": {
+          "name": "terminal_customizations_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "terminal_customizations_tenant_id_tenants_id_fk": {
+          "name": "terminal_customizations_tenant_id_tenants_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_project_id_projects_id_fk": {
+          "name": "terminal_customizations_project_id_projects_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_scope_group_id_device_groups_id_fk": {
+          "name": "terminal_customizations_scope_group_id_device_groups_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "device_groups",
+          "columnsFrom": [
+            "scope_group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_scope_device_id_devices_id_fk": {
+          "name": "terminal_customizations_scope_device_id_devices_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "devices",
+          "columnsFrom": [
+            "scope_device_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_published_by_users_id_fk": {
+          "name": "terminal_customizations_published_by_users_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "published_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_last_release_id_releases_id_fk": {
+          "name": "terminal_customizations_last_release_id_releases_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "releases",
+          "columnsFrom": [
+            "last_release_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_updated_by_users_id_fk": {
+          "name": "terminal_customizations_updated_by_users_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "terminal_customizations_scope_check": {
+          "name": "terminal_customizations_scope_check",
+          "value": "(\"terminal_customizations\".\"scope_kind\" = 'project' and \"terminal_customizations\".\"scope_group_id\" is null and \"terminal_customizations\".\"scope_device_id\" is null)\n        or (\"terminal_customizations\".\"scope_kind\" = 'group' and \"terminal_customizations\".\"scope_group_id\" is not null and \"terminal_customizations\".\"scope_device_id\" is null)\n        or (\"terminal_customizations\".\"scope_kind\" = 'device' and \"terminal_customizations\".\"scope_device_id\" is not null and \"terminal_customizations\".\"scope_group_id\" is null)"
+        },
+        "terminal_customizations_template_check": {
+          "name": "terminal_customizations_template_check",
+          "value": "(\"terminal_customizations\".\"template_id\" is null or (\"terminal_customizations\".\"scope_kind\" = 'project' and \"terminal_customizations\".\"template_id\" in ('map-dark', 'day-light', 'large-access', 'list-park')))\n        and (\"terminal_customizations\".\"published_template_id\" is null or (\"terminal_customizations\".\"scope_kind\" = 'project' and \"terminal_customizations\".\"published_template_id\" in ('map-dark', 'day-light', 'large-access', 'list-park')))"
+        },
+        "terminal_customizations_published_check": {
+          "name": "terminal_customizations_published_check",
+          "value": "(\"terminal_customizations\".\"published_version\" = 0) = (\"terminal_customizations\".\"published\" is null)"
+        },
+        "terminal_customizations_json_check": {
+          "name": "terminal_customizations_json_check",
+          "value": "jsonb_typeof(\"terminal_customizations\".\"draft\") = 'object' and (\"terminal_customizations\".\"published\" is null or jsonb_typeof(\"terminal_customizations\".\"published\") = 'object')"
         }
       },
       "isRLSEnabled": false

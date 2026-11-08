@@ -10,6 +10,7 @@ export default defineConfig({
     './src/schema.ts',
     './src/schema-release.ts',
     './src/schema-knowledge.ts',
+    './src/schema-customize.ts',
     './src/schema-phrasebook.ts',
   ],
   out: './migrations',

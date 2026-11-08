@@ -584,6 +584,7 @@ function useSuggestions(session: Session, projectName: string | undefined): Inte
         content: ['content.open', 'content'],
         device: ['device.list', 'device'],
         release: ['release.list', 'release'],
+        customize: ['terminal.open', 'terminal'],
         insight: ['insight.open', 'insight'],
       }
       const m = map[d.id]

@@ -14,6 +14,7 @@ import type { ContentImporter } from './modules/content/importer.pg.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
 import type { ContentService } from './modules/content/texts.pg.js'
 import type { VoiceService } from './modules/content/voice.pg.js'
+import type { CustomizeService } from './modules/customize/service.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
 import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
@@ -103,6 +104,8 @@ export interface BuildAppOptions {
   media?: MediaLibrary
   /** 知识库与导览问答（M2 I5） */
   knowledge?: KnowledgeService
+  /** 终端定制（M3） */
+  customize?: CustomizeService
   /** 常用短语库（实时语音翻译第一期） */
   phrasebook?: PhrasebookService
   version?: string
@@ -199,6 +202,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     voice: options.voice,
     media: options.media,
     knowledge: options.knowledge,
+    customize: options.customize,
     phrasebook: options.phrasebook,
     realtimeOptions: {
       open: openStreams,

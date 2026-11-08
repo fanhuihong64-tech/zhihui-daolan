@@ -1,3 +1,4 @@
+import { customize } from '../customize/index.js'
 import { deviceGroup, release, rollout } from '../release/index.js'
 import { asset } from './asset.js'
 import { audit } from './audit.js'
@@ -71,6 +72,7 @@ export const contract = {
   rollout,
   deviceGroup,
   takeaway,
+  customize,
 }
 
 export type Contract = typeof contract

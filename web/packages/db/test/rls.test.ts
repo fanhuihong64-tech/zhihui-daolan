@@ -76,6 +76,8 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         'route_nodes',
         'routes',
         'spaces',
+        'terminal_customization_versions',
+        'terminal_customizations',
         'project_languages',
         'poi_texts',
         'poi_text_revisions',

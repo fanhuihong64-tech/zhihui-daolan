@@ -78,6 +78,7 @@ export const permissionCatalog = {
   'release.rollout.read': '查看下发进度与每台设备的同步状态',
   'release.rollout.manage': '下发版本到设备、暂停 / 继续 / 重试下发、管理设备组',
   'release.rollout.rollback': '一键回滚到上一版',
+  'release.customize.edit': '编辑终端外观定制草稿（主题、布局、模块、屏保、计划）',
   // ai：实时语音翻译（多语言与语音 §6、§8.5；对象级覆盖到 voice 功能包）
   'ai.livetranslate.use': '使用实时翻译测试台，浏览与试听常用短语库',
   'ai.livetranslate.configure': '配置实时翻译：维护常用短语库、生成短语音频、选择翻译提供方',

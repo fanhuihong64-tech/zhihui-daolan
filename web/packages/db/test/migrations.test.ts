@@ -24,6 +24,7 @@ describe('迁移文件', () => {
       '0009_release_sync',
       '0010_knowledge',
       '0011_takeaway',
+      '0012_customize',
       '0014_live_translation',
     ])
     for (const migration of migrations) {
@@ -75,7 +76,14 @@ describe.skipIf(!dbAvailable)(
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
       expect(await migrator.down()).toEqual(['0014_live_translation'])
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0014_live_translation'])
+      expect(await migrator.down()).toEqual(['0012_customize'])
+      expect(
+        (await admin.query(`select to_regclass('terminal_customizations') as t`)).rows[0].t,
+      ).toBeNull()
+      expect(await migrator.up()).toEqual(['0012_customize', '0014_live_translation'])
+      expect(
+        (await admin.query(`select to_regclass('terminal_customizations') as t`)).rows[0].t,
+      ).toBe('terminal_customizations')
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBe(
         'phrase_texts',
       )

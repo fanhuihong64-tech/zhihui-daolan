@@ -16,6 +16,7 @@ import {
   MapPin,
   MapPinned,
   Moon,
+  Palette,
   ScrollText,
   Search,
   Send,
@@ -49,6 +50,7 @@ const OBJECT_ICON: Record<IntentObject, typeof Search> = {
   notification: Bell,
   theme: Moon,
   motion: Waves,
+  terminal: Palette,
 }
 
 const SLOT_LABEL: Record<string, string> = {
