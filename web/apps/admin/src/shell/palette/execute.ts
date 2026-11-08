@@ -68,6 +68,13 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
     case 'content.open':
       deps.go('/content', {}, project)
       return
+    case 'content.import':
+      deps.go('/content', { tab: 'import' }, project)
+      return
+    case 'voice.generate':
+      // 打开语音面板并预选语种；生成前面板会给出条数、去重与额度估算，由人点「生成」
+      deps.go('/content', { tab: 'voice', lang: s.value }, project)
+      return
     case 'release.list':
       deps.go('/release', range, project)
       return

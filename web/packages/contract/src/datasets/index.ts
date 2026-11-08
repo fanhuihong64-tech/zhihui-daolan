@@ -123,7 +123,13 @@ export const datasetSchema = z
       status: z.enum(['draft', 'active', 'archived']).default('active'),
       address: z.string().max(200).nullable().default(null),
       timeZone: timeZoneSchema.default('Asia/Shanghai'),
-      languages: z.array(languageSchema).min(1).default(['zh']),
+      languages: z
+        .preprocess(
+          // M0 数据集写的是 zh：按多语言与语音 §2.1 规范成 zh-Hans
+          (v) => (Array.isArray(v) ? v.map((l) => (l === 'zh' ? 'zh-Hans' : l)) : v),
+          z.array(languageSchema).min(1),
+        )
+        .default(['zh-Hans']),
       center: lngLatSchema.nullable().default(null),
     }),
     spaces: z.array(datasetSpaceSchema).min(1),

@@ -79,13 +79,10 @@
               "example": "Asia/Shanghai"
             },
             "languages": {
-              "default": ["zh"],
               "minItems": 1,
               "type": "array",
               "items": {
-                "type": "string",
-                "enum": ["zh", "en"],
-                "description": "语种"
+                "$ref": "#/$defs/ContentLanguage"
               }
             },
             "center": {
@@ -674,6 +671,12 @@
       },
       "required": ["format", "version", "crs", "project", "spaces"],
       "title": "知径数据集 v1"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
     },
     "I18nText": {
       "type": "object",

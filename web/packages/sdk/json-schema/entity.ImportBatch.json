@@ -1,0 +1,280 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.ImportBatch.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/ImportBatch",
+  "$defs": {
+    "ImportBatch": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "encoding": {
+          "type": ["string", "null"]
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["wide", "long", "sheets"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["parsing", "ready", "applied", "undone", "failed"]
+        },
+        "error": {
+          "type": ["string", "null"]
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportColumn"
+          }
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "lang": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ContentLanguage"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["name", "rows", "lang"],
+            "additionalProperties": false
+          }
+        },
+        "detectedLangs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lang": {
+                "type": "string"
+              },
+              "cells": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": ["lang", "cells", "enabled"],
+            "additionalProperties": false
+          }
+        },
+        "templateApplied": {
+          "type": "boolean"
+        },
+        "stats": {
+          "type": "object",
+          "properties": {
+            "new": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "update": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "unchanged": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "conflict": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "unmatched": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "lowLang": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "语种低置信、需要人选的单元"
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["new", "update", "unchanged", "conflict", "unmatched", "lowLang", "rows"],
+          "additionalProperties": false
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 时间"
+        },
+        "appliedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601 时间"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "undoneAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601 时间"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "canUndo": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "fileName",
+        "encoding",
+        "layout",
+        "status",
+        "error",
+        "columns",
+        "sheets",
+        "detectedLangs",
+        "templateApplied",
+        "stats",
+        "createdAt",
+        "appliedAt",
+        "undoneAt",
+        "canUndo"
+      ],
+      "additionalProperties": false,
+      "title": "介绍表导入批次"
+    },
+    "ImportColumn": {
+      "type": "object",
+      "properties": {
+        "sheet": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "header": {
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["code", "title", "summary", "body", "script", "lang", "alias"]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "映射到的字段；null = 忽略"
+        },
+        "lang": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentLanguage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "langConfidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "band": {
+          "type": "string",
+          "enum": ["high", "medium", "low"]
+        },
+        "headerConflict": {
+          "type": "boolean",
+          "description": "表头写的语种与内容识别结果不一致"
+        },
+        "decidedBy": {
+          "type": "string",
+          "enum": ["auto", "template", "user"]
+        },
+        "samples": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "sheet",
+        "index",
+        "header",
+        "field",
+        "lang",
+        "langConfidence",
+        "band",
+        "headerConflict",
+        "decidedBy",
+        "samples"
+      ],
+      "additionalProperties": false,
+      "title": "导入列映射"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
+    }
+  }
+}

@@ -23,6 +23,8 @@ export const INTENT_VERBS = [
   'set',
   'markRead',
   'move',
+  'import',
+  'generate',
 ] as const
 export type IntentVerb = (typeof INTENT_VERBS)[number]
 
@@ -44,6 +46,8 @@ export const INTENT_OBJECTS = [
   'theme',
   'motion',
   'deviceSlot',
+  'introSheet',
+  'voice',
 ] as const
 export type IntentObject = (typeof INTENT_OBJECTS)[number]
 
