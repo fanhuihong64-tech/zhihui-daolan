@@ -111,6 +111,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
             while (true) {
                 runCatching {
                     graph.credentialStore.credentials.collectLatest { creds ->
+                        graph.contentSync.setDeviceId(creds?.deviceId)
                         if (creds == null) {
                             _credentials.value = CredentialsState.None
                             runActivation()

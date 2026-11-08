@@ -85,6 +85,26 @@ class ContentSync(
     /** 网络下发的包：导入并切换，主界面随 [content] 热重载（不重启 App） */
     override suspend fun install(file: File, delta: Boolean): ImportResult = importFrom(FilePackageSource(file), delta)
 
+    /** 内容包 v1.1 设备层：下发指定的设备位变了就重读当前版本（「您在这里」、屏幕方向随之更新，不重启） */
+    override suspend fun selectDevice(slotId: String?) {
+        lock.withLock {
+            if (store.selectSlot(slotId)) reloadLocked()
+        }
+    }
+
+    /** 激活后知道本机设备 ID：没有下发指定设备位时，按清单里登记的设备认领设备层 */
+    suspend fun setDeviceId(deviceId: String?) {
+        lock.withLock {
+            if (store.deviceId == deviceId) return@withLock
+            store.deviceId = deviceId
+            if (_content.value != null) reloadLocked()
+        }
+    }
+
+    private fun reloadLocked() {
+        runCatching { store.active()?.let(::GuideContent) }.getOrNull()?.let { _content.value = it }
+    }
+
     override suspend fun switchBack(): LoadedPackage? = lock.withLock {
         val pkg = store.rollback() ?: return@withLock null
         _content.value = GuideContent(pkg)
