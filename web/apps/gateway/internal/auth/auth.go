@@ -121,6 +121,22 @@ func (v *TokenVerifier) Authenticate(ctx context.Context, token string) (Device,
 	return d, nil
 }
 
+// AuthenticateFresh 同 Authenticate，但吊销表不走缓存：在线续期用（每台每小时一次，代价小），
+// 凭据刚轮换或吊销时旧凭据的令牌立即续不上，不等 10 秒缓存过期。
+func (v *TokenVerifier) AuthenticateFresh(ctx context.Context, token string) (Device, error) {
+	d, err := v.Verify(token)
+	if err != nil {
+		return Device{}, err
+	}
+	v.Forget(d.CredentialID)
+	return v.Authenticate(ctx, token)
+}
+
+// FreshAuthenticator 是可选能力：支持绕过吊销缓存的校验（TokenVerifier 实现）。
+type FreshAuthenticator interface {
+	AuthenticateFresh(ctx context.Context, token string) (Device, error)
+}
+
 // Verify 只验签与过期（不查吊销表）。
 func (v *TokenVerifier) Verify(token string) (Device, error) {
 	parts := strings.Split(token, ".")

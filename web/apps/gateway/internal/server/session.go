@@ -172,7 +172,13 @@ func (c *session) handle(ctx context.Context, data []byte) (int, string) {
 		if err := json.Unmarshal(env.Payload, &refresh); err != nil {
 			return closeProtocol, "bad_refresh"
 		}
-		next, err := c.s.auth.Authenticate(ctx, refresh.Token)
+		var next auth.Device
+		var err error
+		if fresh, ok := c.s.auth.(auth.FreshAuthenticator); ok {
+			next, err = fresh.AuthenticateFresh(ctx, refresh.Token)
+		} else {
+			next, err = c.s.auth.Authenticate(ctx, refresh.Token)
+		}
 		if err != nil || next.DeviceID != d.DeviceID {
 			return closeToken, "token_invalid"
 		}
