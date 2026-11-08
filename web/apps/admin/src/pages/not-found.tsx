@@ -11,7 +11,7 @@ export function NotFoundPage() {
         description="地址可能输错了，或这一页已经搬了家"
         action={
           <Link to="/" className={buttonClass('secondary', 'sm')}>
-            回到工作台
+            回到概览
           </Link>
         }
       />

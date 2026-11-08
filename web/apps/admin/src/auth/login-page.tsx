@@ -9,7 +9,8 @@ import { sessionKey } from './session.tsx'
 
 /** 只允许站内相对路径作为登录后的去处，防止被拿来做开放重定向 */
 function safeNext(next: string | undefined): string {
-  return next?.startsWith('/') && !next.startsWith('//') ? next : '/'
+  // 没指定去处：落到项目一览（平台会话由外壳再转到平台的项目一览）
+  return next?.startsWith('/') && !next.startsWith('//') ? next : '/projects'
 }
 
 function describe(error: unknown): string {

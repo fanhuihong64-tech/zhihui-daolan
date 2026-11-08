@@ -35,10 +35,12 @@ class MaintenanceActions(
     val onSystemSettings: () -> Unit,
     val onExitKiosk: () -> Unit,
     val onClose: () -> Unit,
+    /** 刷新内容：按后台期望版本对账，打开下载 / 刷新进度页；没有激活（不能对账）时为 null */
+    val onRefreshContent: (() -> Unit)? = null,
 )
 
 /**
- * 隐藏维护页（四角手势进入）：先验本地维护密码（占位，后台下发维护码随后续版本），通过后是 Wi‑Fi、系统设置、退出锁定。
+ * 隐藏维护页（四角手势进入）：先验本地维护密码（占位，后台下发维护码随后续版本），通过后是刷新内容（已激活时）、Wi‑Fi、系统设置、退出锁定。
  */
 @Composable
 fun MaintenanceScreen(
@@ -79,6 +81,9 @@ fun MaintenanceScreen(
                     TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (pin.length >= 4) actions.onUnlock else null, Modifier.fillMaxWidth())
                 }
                 else -> {
+                    actions.onRefreshContent?.let {
+                        TerminalButton(stringResource(R.string.mt_refresh_content), ButtonKind.SECONDARY, it, Modifier.fillMaxWidth())
+                    }
                     TerminalButton(stringResource(R.string.wifi_title), ButtonKind.SECONDARY, actions.onWifi, Modifier.fillMaxWidth())
                     TerminalButton(stringResource(R.string.mt_system_settings), ButtonKind.SECONDARY, actions.onSystemSettings, Modifier.fillMaxWidth())
                     TerminalButton(stringResource(R.string.mt_exit_kiosk), ButtonKind.SECONDARY, actions.onExitKiosk, Modifier.fillMaxWidth())

@@ -15,6 +15,11 @@
  * 加 `--routes` 生成 v1.2 夹具 fixture-v12.zip（releaseSeq 3）：在上述内容之外带一张路网——
  * 沿底图上印着的那条白色道路取中心线（逐列取白色像素的中点）画出 13 个道路节点，三个点位与设备位各用一段步道接到最近的路上。
  * 测试底图没有配准、也没有比例尺，所以路段都没有米数（unit = px）：终端只显示路线与相对长短，不出米数和步行时间。
+ *
+ * 再加 `--phrases` 生成 fixture-v13.zip（releaseSeq 4，同时带路网；短语库 v1.3 起有，修订号跟当前契约走，现为 v1.4 / formatRevision 4，
+ * 有图片的点位带默认 playback）：带常用短语库 phrases.json，
+ * 文字是平台预置的景区常用问答（apps/api 的 PHRASE_PRESETS，中英日韩，不含任何具体景区信息）；
+ * 音频复用上面的测试音调：中文 opus + mp3、英文只有 opus，日文与韩文不给音频（终端「对话」页据此显示「请看屏幕」）。
  */
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -29,11 +34,13 @@ import {
   writeZip,
 } from '@zhijing/pack'
 import type { ObjectStorage } from '@zhijing/storage'
+import { PHRASE_PRESETS } from '../../../apps/api/src/modules/phrasebook/presets.ts'
 
-const [input, output, flag] = process.argv.slice(2)
+const [input, output, ...flags] = process.argv.slice(2)
 if (!input || !output)
-  throw new Error('用法：fixture-v11.ts <fixture-v1.zip> <输出 zip> [--routes]')
-const withRoutes = flag === '--routes'
+  throw new Error('用法：fixture-v11.ts <fixture-v1.zip> <输出 zip> [--routes] [--phrases]')
+const withPhrases = flags.includes('--phrases')
+const withRoutes = flags.includes('--routes') || withPhrases
 const seed = process.env.ZJ_PACKAGE_SIGNING_SEED
 if (!seed) throw new Error('缺 ZJ_PACKAGE_SIGNING_SEED')
 
@@ -288,6 +295,49 @@ const network = (() => {
   return withRoutes ? { nodes, edges } : { nodes: [], edges: [] }
 })()
 
+/** v1.3 常用短语库（--phrases）：平台预置问答原样带进来；中文 opus + mp3、英文 opus 用测试音调，日文与韩文没有音频 */
+const pid = (i: number) => `01a1b802-0000-7000-8000-${String(i).padStart(12, '0')}`
+const phraseRows = (() => {
+  const categories: Array<{ id: string; key: string; names: Record<string, string> }> = []
+  const phrases: Array<{ id: string; category_id: string; intent: string }> = []
+  const texts: Array<{
+    phrase_id: string
+    lang: string
+    text: string
+    audio_status: string
+    duration_ms: number | null
+    opus_key: string | null
+    mp3_key: string | null
+  }> = []
+  if (!withPhrases) return { categories, phrases, texts }
+  for (const c of PHRASE_PRESETS) {
+    const cid = pid(categories.length + 1)
+    categories.push({ id: cid, key: c.key, names: { ...c.names } })
+    for (const p of c.phrases) {
+      const id = pid(1000 + phrases.length + 1)
+      phrases.push({ id, category_id: cid, intent: p.intent })
+      for (const [lang, text] of Object.entries(p.texts)) {
+        const keys =
+          lang === 'zh-Hans'
+            ? { opus_key: 'zh.opus', mp3_key: 'zh.mp3' }
+            : lang === 'en'
+              ? { opus_key: 'en.opus', mp3_key: null }
+              : { opus_key: null, mp3_key: null }
+        const voiced = keys.opus_key !== null
+        texts.push({
+          phrase_id: id,
+          lang,
+          text,
+          audio_status: voiced ? 'ready' : 'none',
+          duration_ms: voiced ? 3000 : null,
+          ...keys,
+        })
+      }
+    }
+  }
+  return { categories, phrases, texts }
+})()
+
 const db: Queryable = {
   async query<R extends object>(sql: string) {
     const rows = (r: unknown[]) => ({ rows: r as R[] })
@@ -375,6 +425,9 @@ const db: Queryable = {
             ]
           : [],
       )
+    if (sql.includes('from phrase_categories')) return rows(phraseRows.categories)
+    if (sql.includes('from phrases p')) return rows(phraseRows.phrases)
+    if (sql.includes('from phrase_texts')) return rows(phraseRows.texts)
     if (sql.includes('from route_nodes')) return rows(network.nodes)
     if (sql.includes('from route_edges')) return rows(network.edges)
     throw new Error(`夹具没有模拟这条查询：${sql.slice(0, 60)}`)
@@ -390,7 +443,7 @@ const storage = {
 const pkg = await collectPackage(db, storage, {
   projectId: manifest.projectId,
   privateKey: privateKeyFromSeed(Buffer.from(seed, 'base64')),
-  releaseSeq: withRoutes ? 3 : 2,
+  releaseSeq: withPhrases ? 4 : withRoutes ? 3 : 2,
   languages: ['zh-Hans', 'en', 'ja', 'ko'],
   labelPrinted: 'all',
   device: { ...here, headingDeg: 90, orientation: 'portrait' },
@@ -399,5 +452,5 @@ const pkg = await collectPackage(db, storage, {
 })
 writeFileSync(output, writeZip(pkg.entries))
 console.log(
-  `✓ ${output}：contentHash ${pkg.manifest.contentHash}，${pkg.manifest.files.length} 个文件，设备层 ${pkg.devices} 个，路网节点 ${network.nodes.length} 个`,
+  `✓ ${output}：contentHash ${pkg.manifest.contentHash}，${pkg.manifest.files.length} 个文件，设备层 ${pkg.devices} 个，路网节点 ${network.nodes.length} 个，短语 ${phraseRows.phrases.length} 条`,
 )

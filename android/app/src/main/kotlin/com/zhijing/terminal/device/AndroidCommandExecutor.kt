@@ -97,7 +97,8 @@ class AndroidCommandExecutor(
     private suspend fun refreshContent(): CommandOutcome {
         val r = reconciler ?: return CommandOutcome.rejected("not_supported", "这台终端没有启用网络内容下发")
         return try {
-            CommandOutcome.ok(ContentReconciler.resultOf(r.reconcile(DeviceContentTrigger.COMMAND)))
+            // 进度页跟着走：检查中 → 已是最新 / 即将更新（随后 updateContent 的下载进度接着报）
+            CommandOutcome.ok(ContentReconciler.resultOf(r.refresh(content?.monitor, DeviceContentTrigger.COMMAND)))
         } catch (e: DeviceApiException) {
             CommandOutcome.failed("reconcile_failed", "查询应有的内容版本失败：${DeviceErrorText.of(e)}")
         } catch (e: IOException) {

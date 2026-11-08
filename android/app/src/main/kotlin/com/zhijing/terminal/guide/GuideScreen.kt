@@ -576,6 +576,7 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                 val homeFraction = portraitMapFraction(content, layout, metrics.widthPx, metrics.heightPx)
                 val mapModifier = when {
                     session.mode == GuideMode.DETAIL && selected != null -> Modifier.fillMaxWidth().height(screenUnits.dp / 3)
+                    session.mode == GuideMode.PHRASES -> Modifier.fillMaxWidth().height(screenUnits.dp / 4)
                     navigating -> Modifier.fillMaxWidth().height(screenUnits.dp * 0.48f)
                     session.mode == GuideMode.HOME && homeFraction != null ->
                         Modifier.fillMaxWidth().height(((screenUnits + 112f) * homeFraction - 112f).coerceAtLeast(screenUnits * 0.25f).dp)
@@ -589,6 +590,7 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                         DetailPanel(content, session, selected, tiles, Modifier.fillMaxWidth().weight(1f))
                     session.mode == GuideMode.SEARCH ->
                         SearchPanel(content, session, 92.dp, 104.dp, 3, Modifier.fillMaxWidth().height(1000.dp))
+                    session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxWidth().weight(1f))
                     else -> HomePanel(content, session, layout, portrait = true, modifier = if (homeFraction != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
                 }
             } else {
@@ -602,6 +604,7 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                                 DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
                             session.mode == GuideMode.SEARCH ->
                                 SearchPanel(content, session, 68.dp, 88.dp, 3, Modifier.fillMaxSize())
+                            session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxSize())
                             else -> HomePanel(content, session, layout, portrait = false, modifier = Modifier.fillMaxSize())
                         }
                     }

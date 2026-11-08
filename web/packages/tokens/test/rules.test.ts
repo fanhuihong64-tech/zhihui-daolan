@@ -180,9 +180,9 @@ describe('墨白审美约束', () => {
     }
   })
 
-  it('间距只在 8pt 栅格上，圆角 6/8/12/16', () => {
+  it('间距只在 8pt 栅格上，圆角 6/10/14/18（第三轮加圆：控件 10、卡片 14、面板 18）', () => {
     expect(Object.values(model.space)).toEqual([0, 4, 8, 12, 16, 24, 32, 48, 64, 96])
-    expect(model.radius).toMatchObject({ tag: 6, control: 8, card: 12, panel: 16 })
+    expect(model.radius).toMatchObject({ tag: 6, control: 10, card: 14, panel: 18 })
   })
 
   it('阴影：浅色两档且透明度 ≤6%，深色不用阴影', () => {

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.PhraseBoard
 import com.zhijing.core.map.CameraView
 import com.zhijing.core.map.MapViewport
 import com.zhijing.core.map.ScaleRange
@@ -16,8 +17,8 @@ import com.zhijing.core.map.ViewportOptions
 import com.zhijing.core.map.ViewportResult
 import kotlin.math.hypot
 
-/** 导览界面的状态（终端体验设计 §3.2；NAV = 导航，§6） */
-enum class GuideMode { HOME, SEARCH, DETAIL, NAV, ATTRACT }
+/** 导览界面的状态（终端体验设计 §3.2；NAV = 导航，§6；PHRASES = 「对话」最小版：常用语点选，多语言与语音 §6.4） */
+enum class GuideMode { HOME, SEARCH, DETAIL, NAV, ATTRACT, PHRASES }
 
 /** 路线选项（终端体验设计 §6.2）：推荐 = 台阶按路网设置加惩罚；无台阶 = 只走无障碍路段；最短 = 不罚台阶 */
 enum class RouteChoice { RECOMMENDED, STEP_FREE, SHORTEST }
@@ -85,6 +86,11 @@ class GuideSession(initial: GuideContent, now: Long) {
     /** 扫码带走面板 */
     var takeawayOpen by mutableStateOf(false)
 
+    /** 常用语（「对话」最小版）：方向（游客说 / 工作人员说）、当前分类、刚点的那一条 */
+    var phraseDirection by mutableStateOf(PhraseBoard.Direction.VISITOR)
+    var phraseCategory by mutableStateOf<String?>(null)
+    var phraseSpokenId by mutableStateOf<String?>(null)
+
     /** 每次开始导航 +1：地图相机据此缩放到能看全程 */
     var navRevision by mutableIntStateOf(0)
 
@@ -114,6 +120,14 @@ class GuideSession(initial: GuideContent, now: Long) {
                 navTour = false
                 if (mode == GuideMode.NAV) mode = GuideMode.HOME
             }
+        }
+        val book = next.phrasebook
+        if (book == null || book.phrases.isEmpty()) {
+            clearPhrases()
+            if (mode == GuideMode.PHRASES) mode = GuideMode.HOME
+        } else {
+            if (phraseSpokenId != null && book.phrases.none { it.id == phraseSpokenId }) phraseSpokenId = null
+            if (phraseCategory != null && book.categories.none { it.key == phraseCategory }) phraseCategory = null
         }
         if (selectedId != null && selectedId !in ids) {
             selectedId = null
@@ -182,6 +196,33 @@ class GuideSession(initial: GuideContent, now: Long) {
         if (selectedId != null && selected?.let { content.inCategory(it, category) } == false) selectedId = null
     }
 
+    /** 打开常用语页（「对话」最小版）：关掉详情、搜索与二维码；方向从「游客说」开始 */
+    fun openPhrases() {
+        selectedId = null
+        query = ""
+        takeawayOpen = false
+        clearPhrases()
+        mode = GuideMode.PHRASES
+    }
+
+    fun closePhrases() {
+        clearPhrases()
+        mode = GuideMode.HOME
+    }
+
+    /** 切换方向（游客说 / 工作人员说）：刚点的那条不再对应列表，清掉 */
+    fun switchPhraseDirection(direction: PhraseBoard.Direction) {
+        if (direction == phraseDirection) return
+        phraseDirection = direction
+        phraseSpokenId = null
+    }
+
+    private fun clearPhrases() {
+        phraseDirection = PhraseBoard.Direction.VISITOR
+        phraseCategory = null
+        phraseSpokenId = null
+    }
+
     fun openSearch() {
         selectedId = null
         mode = GuideMode.SEARCH
@@ -192,7 +233,7 @@ class GuideSession(initial: GuideContent, now: Long) {
         mode = GuideMode.HOME
     }
 
-    /** 回首页并清空（闲置清理也走这里：退出导航、清掉顺路游与无障碍选择、关掉二维码） */
+    /** 回首页并清空（闲置清理也走这里：退出导航、清掉顺路游与无障碍选择、关掉二维码、清掉常用语页的方向与刚点的那条） */
     fun resetToHome() {
         mode = GuideMode.HOME
         lang = content.uiDefaultLanguage
@@ -208,6 +249,7 @@ class GuideSession(initial: GuideContent, now: Long) {
         stepFree = false
         trip = emptyList()
         takeawayOpen = false
+        clearPhrases()
         homeRevision++
     }
 

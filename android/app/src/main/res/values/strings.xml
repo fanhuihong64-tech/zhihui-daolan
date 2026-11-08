@@ -117,4 +117,36 @@
     <string name="info_version">版本</string>
     <string name="info_device_id">设备 ID</string>
     <string name="info_none">—</string>
+    <!-- 下载 / 刷新内容进度页 -->
+    <string name="cs_title">更新导览内容</string>
+    <string name="cs_checking">正在向后台确认应有的内容版本</string>
+    <string name="cs_coming">后台已安排更新，等待下发</string>
+    <string name="cs_queued">分批更新中，还没轮到这台终端</string>
+    <string name="cs_downloading">正在下载</string>
+    <string name="cs_retrying">网络中断，第 %1$d 次重试，%2$s后继续，已下部分保留</string>
+    <string name="cs_verifying">正在逐个校验文件</string>
+    <string name="cs_waiting_idle">下载完成，等没人使用时切换</string>
+    <string name="cs_switching">正在切换到新内容</string>
+    <string name="cs_done_updated">已更新到 v%1$d</string>
+    <string name="cs_done_current">已是最新内容</string>
+    <string name="cs_done_no_release">后台还没有发布导览内容</string>
+    <string name="cs_failed_keep">更新没有完成：%1$s。当前内容照常可用</string>
+    <string name="cs_failed_first">更新没有完成：%1$s。后台重试时从已下部分继续</string>
+    <string name="cs_label_file">当前文件</string>
+    <string name="cs_label_bytes">已下载</string>
+    <string name="cs_label_speed">速度</string>
+    <string name="cs_label_eta">剩余时间</string>
+    <string name="cs_label_files">已校验</string>
+    <string name="cs_estimating">估算中</string>
+    <string name="cs_files_value">%1$d / %2$d 个文件</string>
+    <string name="cs_progress_desc">总进度 %1$d%%</string>
+    <string name="cs_err_download">网络下载失败</string>
+    <string name="cs_err_disk">存储空间不足</string>
+    <string name="cs_err_hash">文件校验不通过</string>
+    <string name="cs_err_switch">切换新内容失败</string>
+    <string name="cs_err_key">内容签名不受这台终端信任</string>
+    <string name="cs_err_reconcile">连不上后台</string>
+    <string name="cs_err_superseded">有更新的下发，本次已停止</string>
+    <string name="cs_close">返回</string>
+    <string name="mt_refresh_content">刷新内容</string>
 </resources>
