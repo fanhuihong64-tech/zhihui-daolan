@@ -710,6 +710,9 @@ importers:
       '@zhijing/contract':
         specifier: workspace:*
         version: link:../contract
+      '@zhijing/core':
+        specifier: workspace:*
+        version: link:../core
       '@zhijing/storage':
         specifier: workspace:*
         version: link:../storage

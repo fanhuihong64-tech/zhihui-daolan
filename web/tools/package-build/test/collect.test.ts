@@ -10,6 +10,7 @@ import {
   packageDeviceSchema,
   packageManifestSchema,
   packagePoisSchema,
+  packageRoutesSchema,
 } from '@zhijing/contract'
 import {
   type CollectOptions,
@@ -18,6 +19,7 @@ import {
   makeDelta,
   pickAudio,
   pickDeviceLayer,
+  planPackageRoute,
   privateKeyFromSeed,
   type Queryable,
   sha256Hex,
@@ -51,6 +53,10 @@ interface Fixture {
   }>
   media: Array<Record<string, unknown>>
   slots: Array<Record<string, unknown>>
+  /** v1.2 路网：route_networks / route_nodes / route_edges 三张表的行 */
+  networks: Array<Record<string, unknown>>
+  nodes: Array<Record<string, unknown>>
+  edges: Array<Record<string, unknown>>
   objects: Record<string, Buffer>
 }
 
@@ -122,6 +128,19 @@ function fixture(): Fixture {
       slot(SLOT_1, '入口机', 600, 480, 90, 'portrait', [DEV_1]),
       slot(SLOT_2, '未落位机', null, null, null, 'landscape', []),
     ],
+    networks: [{ id: NET, space_id: S, walk_speed: 1.1, accessible_speed: 0.8, stairs_penalty: 3 }],
+    // 入口机 → 东门（步道）→ 展厅（台阶）；另有一个挂着不在包里的点位的节点
+    nodes: [
+      node('n1', 600, 480, null, SLOT_1),
+      node('n2', 100, 200, POI_A, null),
+      node('n3', 200, 200, POI_B, null),
+      node('n4', 300, 260, '00000000-0000-7000-8000-0000000000bf', null),
+    ],
+    edges: [
+      edgeRow('e1', 'n1', 'n2', 'walkway', true, 120.5),
+      edgeRow('e2', 'n2', 'n3', 'stairs', false, 30),
+      edgeRow('e3', 'n3', 'n4', 'road', true, 40, '08:00', '18:00'),
+    ],
     objects: {
       'basemap.pmtiles': Buffer.from('PMTiles-test'),
       'a/zh.opus': Buffer.from('OggS-opus-zh'),
@@ -147,6 +166,36 @@ function text(
   script: string,
 ) {
   return { id: `${poi}-${lang}`, poi_id: poi, lang, title, summary, body, script }
+}
+
+const NET = '00000000-0000-7000-8000-0000000000e1'
+
+function node(id: string, x: number, y: number, poi: string | null, slot: string | null) {
+  return { id, network_id: NET, x, y, lng: null, lat: null, poi_id: poi, slot_id: slot }
+}
+
+function edgeRow(
+  id: string,
+  from: string,
+  to: string,
+  kind: string,
+  accessible: boolean,
+  lengthM: number | null,
+  openFrom: string | null = null,
+  openTo: string | null = null,
+) {
+  return {
+    id,
+    network_id: NET,
+    from_node: from,
+    to_node: to,
+    kind,
+    accessible,
+    oneway: false,
+    length_m: lengthM,
+    open_from: openFrom,
+    open_to: openTo,
+  }
 }
 
 function slot(
@@ -215,6 +264,9 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from assets where id = any'))
         return rows(['v320', 'v960', 'v1920', 'a320'].map((id) => ({ id, storage_key: `k/${id}` })))
       if (sql.includes('from device_slots')) return rows(f.slots)
+      if (sql.includes('from route_networks')) return rows(f.networks)
+      if (sql.includes('from route_nodes')) return rows(f.nodes)
+      if (sql.includes('from route_edges')) return rows(f.edges)
       throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
     },
   }
@@ -255,7 +307,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(1)
+    expect(m.formatRevision).toBe(2)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -424,6 +476,58 @@ describe('内容包 v1.1：设备层', () => {
     const pkg = await collect(fixture(), { deviceLayers: false })
     expect(pkg.manifest.deviceLayers).toBeUndefined()
     expect(pkg.manifest.files.some((f) => f.path.startsWith('devices/'))).toBe(false)
+  })
+})
+
+describe('内容包 v1.2：路网', () => {
+  const routesOf = (pkg: Awaited<ReturnType<typeof collect>>) =>
+    packageRoutesSchema.parse(JSON.parse(Buffer.from(fileOf(pkg, 'routes.json') ?? []).toString()))
+
+  it('节点、路段属性、米制长度、点位与设备位挂接都进 routes.json；不在包里的点位去掉挂接', async () => {
+    const r = routesOf(await collect(fixture()))
+    expect(r.networks).toEqual([
+      { spaceId: S, walkSpeed: 1.1, accessibleSpeed: 0.8, stairsPenalty: 3, unit: 'm' },
+    ])
+    expect(r.nodes.map((n) => [n.id, n.poiId, n.slotId])).toEqual([
+      ['n1', null, SLOT_1],
+      ['n2', POI_A, null],
+      ['n3', POI_B, null],
+      ['n4', null, null],
+    ])
+    expect(r.edges[1]).toEqual({
+      id: 'e2',
+      from: 'n2',
+      to: 'n3',
+      path: [100, 200, 200, 200],
+      lengthMeters: 30,
+      accessible: false,
+      kind: 'stairs',
+      oneway: false,
+      openHours: null,
+    })
+    expect(r.edges[2]?.openHours).toEqual({ from: '08:00', to: '18:00' })
+    // 与终端同一规则寻路：入口机 → 展厅要下台阶（普通模式可走），无障碍模式不可达
+    const plan = planPackageRoute(r, S, { slotId: SLOT_1 }, [{ poiId: POI_B }])
+    expect(plan.reachable && plan.meters).toBeCloseTo(150.5)
+    expect(
+      planPackageRoute(r, S, { slotId: SLOT_1 }, [{ poiId: POI_B }], { accessible: true }),
+    ).toMatchObject({ reachable: false, reason: 'no_path' })
+  })
+
+  it('有一条路段没有米数：整张按像素，不报米数与用时', async () => {
+    const f = fixture()
+    ;(f.edges[0] as { length_m: number | null }).length_m = null
+    const r = routesOf(await collect(f))
+    expect(r.networks?.[0]?.unit).toBe('px')
+    const plan = planPackageRoute(r, S, { slotId: SLOT_1 }, [{ poiId: POI_A }])
+    expect(plan.reachable && plan.meters).toBeNull()
+    expect(plan.reachable && plan.seconds).toBeNull()
+  })
+
+  it('没有路网：routes.json 为空且 networks 为空数组（终端显示「路网发布后可在这里导航」）', async () => {
+    const f = fixture()
+    f.networks = []
+    expect(routesOf(await collect(f))).toEqual({ nodes: [], edges: [], networks: [] })
   })
 })
 

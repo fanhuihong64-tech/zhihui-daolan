@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@zhijing/contract": "workspace:*",
+    "@zhijing/core": "workspace:*",
     "@zhijing/storage": "workspace:*",
     "pinyin-pro": "catalog:"
   },
