@@ -101,6 +101,64 @@ export const packageModulesSchema = z
   })
   .meta({ id: 'PackageModules', title: '首页模块开关' })
 
+const hhmm = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/)
+
+export const packageModuleKeySchema = z
+  .enum(['search', 'categories', 'nearby', 'routes', 'time', 'weather', 'notices'])
+  .meta({ id: 'PackageModuleKey', title: '首页模块' })
+
+export const packageThemeScheduleSchema = z
+  .object({
+    /** 每天从这个时刻起用浅色 */
+    lightFrom: hhmm,
+    /** 每天从这个时刻起用深色 */
+    darkFrom: hhmm,
+  })
+  .meta({ id: 'PackageThemeSchedule', title: '按时段切换主题（项目时区）' })
+
+export const packageAccessibilitySchema = z
+  .object({
+    largeText: z.boolean(),
+    voice: z.boolean(),
+    highContrast: z.boolean(),
+    /** 低位操作带：主要交互压到离地 400–1200 mm（需要设备层的下沿离地高度） */
+    reachBand: z.boolean(),
+  })
+  .meta({ id: 'PackageAccessibility', title: '无障碍默认' })
+
+export const packageVolumePeriodSchema = z
+  .object({ from: hhmm, to: hhmm, percent: z.int().min(0).max(100) })
+  .meta({ id: 'PackageVolumePeriod', title: '时段音量' })
+
+export const packageSoundSchema = z
+  .object({
+    keySound: z.boolean(),
+    /** 时段之外的音量（0 = 静音） */
+    otherPercent: z.int().min(0).max(100),
+    periods: z.array(packageVolumePeriodSchema).max(8),
+  })
+  .meta({ id: 'PackageSound', title: '声音' })
+
+export const packagePowerSchema = z
+  .object({
+    on: hhmm,
+    off: hhmm,
+    /** 整天不开机的星期（1 = 周一 … 7 = 周日） */
+    offWeekdays: z.array(z.int().min(1).max(7)).max(7),
+  })
+  .meta({ id: 'PackagePower', title: '开关机计划（项目时区）' })
+
+export const packageGuideSchema = z
+  .object({
+    enabled: z.boolean(),
+    /** 向导自称 */
+    persona: z.string().max(20),
+    tone: z.enum(['warm', 'formal', 'lively']),
+    /** 离线（无模型）时：local = 本地意图问答；hide = 隐藏入口 */
+    offline: z.enum(['local', 'hide']),
+  })
+  .meta({ id: 'PackageGuide', title: '空间 AI 向导' })
+
 export const packageTerminalConfigSchema = z
   .object({
     theme: packageThemeModeSchema,
@@ -120,6 +178,27 @@ export const packageTerminalConfigSchema = z
     idleHomeSeconds: z.int().min(15).max(3600),
     /** 回主界面后再进屏保（秒） */
     idleAttractSeconds: z.int().min(15).max(3600),
+    // ── 定制块扩展（M3 终端定制，全部可选：旧终端忽略，缺省按上面的基础字段运行） ──
+    /** 按时段切换主题（项目时区的 HH:MM）；null / 缺省 = 固定用 theme */
+    themeSchedule: packageThemeScheduleSchema.nullable().optional(),
+    /** 字体档：standard ×1、large ×1.25、xlarge ×1.5（在物理尺寸字号系数之上再乘） */
+    fontScale: z.enum(['standard', 'large', 'xlarge']).optional(),
+    /** 首页模块显示顺序（modules 里开着的按这个顺序排；缺省 = 终端内置顺序） */
+    moduleOrder: z.array(packageModuleKeySchema).optional(),
+    /** 屏保亮点轮播：开时在漂移 / 静止底图上轮播亮点，每张停留毫秒数 */
+    attractHighlights: z.boolean().optional(),
+    attractCarouselMs: z.int().min(3000).max(60_000).optional(),
+    /** 终端界面可选语言与默认语言（缺省 = 清单的 languages / defaultLanguage） */
+    uiLanguages: z.array(langSchema).optional(),
+    uiDefaultLanguage: langSchema.optional(),
+    /** 无障碍默认值（游客仍可在终端上临时切换，闲置清理后回到这里） */
+    accessibility: packageAccessibilitySchema.optional(),
+    /** 声音：按键音与按时段音量 */
+    sound: packageSoundSchema.optional(),
+    /** 开关机计划；null / 缺省 = 常开 */
+    power: packagePowerSchema.nullable().optional(),
+    /** 空间 AI 向导 */
+    guide: packageGuideSchema.optional(),
   })
   .meta({ id: 'PackageTerminalConfig', title: '终端定制（主题、布局、模块、屏保、闲置）' })
 
@@ -380,6 +459,8 @@ export const packageDeviceSchema = z
     slotId: z.string().nullable().optional(),
     /** v1.1：屏幕方向（auto = 跟随传感器 / 系统设置） */
     orientation: z.enum(['portrait', 'landscape', 'auto']).nullable().optional(),
+    /** 终端定制的设备层覆盖：这台设备（设备组 / 单台层合并后）与清单 terminal 不同时才有，是完整配置，整体替换清单的 */
+    terminal: packageTerminalConfigSchema.optional(),
   })
   .meta({ id: 'PackageDevice', title: 'device.json（设备专属）' })
 

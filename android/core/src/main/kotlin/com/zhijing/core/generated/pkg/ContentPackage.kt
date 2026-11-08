@@ -7,6 +7,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+/** 无障碍默认 */
+@Serializable
+data class PackageAccessibility(
+    val largeText: Boolean,
+    val voice: Boolean,
+    val highContrast: Boolean,
+    val reachBand: Boolean,
+)
+
 /** 屏保：底图慢漂移 / 静止 */
 @Serializable
 enum class PackageAttractMode {
@@ -79,6 +88,7 @@ data class PackageDevice(
     val bottomHeightMm: Long? = null,
     val slotId: String? = null,
     val orientation: PackageDeviceOrientation? = null,
+    val terminal: PackageTerminalConfig? = null,
 )
 
 /** 设备层引用（v1.1） */
@@ -168,6 +178,33 @@ data class PackageGeoref(
     val metersPerPixel: Double,
 )
 
+/** 空间 AI 向导 */
+@Serializable
+data class PackageGuide(
+    val enabled: Boolean,
+    val persona: String,
+    val tone: PackageGuideTone,
+    val offline: PackageGuideOffline,
+)
+
+@Serializable
+enum class PackageGuideOffline {
+    @SerialName("local")
+    LOCAL,
+    @SerialName("hide")
+    HIDE,
+}
+
+@Serializable
+enum class PackageGuideTone {
+    @SerialName("warm")
+    WARM,
+    @SerialName("formal")
+    FORMAL,
+    @SerialName("lively")
+    LIVELY,
+}
+
 /** 语种设置（v1.1） */
 @Serializable
 data class PackageLanguage(
@@ -253,6 +290,25 @@ enum class PackageMediaTier {
     FULL,
 }
 
+/** 首页模块 */
+@Serializable
+enum class PackageModuleKey {
+    @SerialName("search")
+    SEARCH,
+    @SerialName("categories")
+    CATEGORIES,
+    @SerialName("nearby")
+    NEARBY,
+    @SerialName("routes")
+    ROUTES,
+    @SerialName("time")
+    TIME,
+    @SerialName("weather")
+    WEATHER,
+    @SerialName("notices")
+    NOTICES,
+}
+
 /** 首页模块开关 */
 @Serializable
 data class PackageModules(
@@ -300,6 +356,14 @@ data class PackagePoiText(
 @Serializable
 data class PackagePois(
     val pois: List<PackagePoi>,
+)
+
+/** 开关机计划（项目时区） */
+@Serializable
+data class PackagePower(
+    val on: String,
+    val off: String,
+    val offWeekdays: List<Long>,
 )
 
 /** 路网路段 */
@@ -375,6 +439,14 @@ data class PackageRoutes(
     val networks: List<PackageRouteNetwork>? = null,
 )
 
+/** 声音 */
+@Serializable
+data class PackageSound(
+    val keySound: Boolean,
+    val otherPercent: Long,
+    val periods: List<PackageVolumePeriod>,
+)
+
 /** 空间 */
 @Serializable
 data class PackageSpace(
@@ -425,7 +497,29 @@ data class PackageTerminalConfig(
     val attractDriftMs: Long,
     val idleHomeSeconds: Long,
     val idleAttractSeconds: Long,
+    val themeSchedule: PackageThemeSchedule? = null,
+    val fontScale: PackageTerminalConfigFontScale? = null,
+    val moduleOrder: List<PackageModuleKey>? = null,
+    val attractHighlights: Boolean? = null,
+    val attractCarouselMs: Long? = null,
+    val uiLanguages: List<String>? = null,
+    /** 语种（BCP 47，如 zh-Hans、en、ja、ko） */
+    val uiDefaultLanguage: String? = null,
+    val accessibility: PackageAccessibility? = null,
+    val sound: PackageSound? = null,
+    val power: PackagePower? = null,
+    val guide: PackageGuide? = null,
 )
+
+@Serializable
+enum class PackageTerminalConfigFontScale {
+    @SerialName("standard")
+    STANDARD,
+    @SerialName("large")
+    LARGE,
+    @SerialName("xlarge")
+    XLARGE,
+}
 
 /** 一段多语言短文本 */
 @Serializable
@@ -443,6 +537,21 @@ enum class PackageThemeMode {
     @SerialName("light")
     LIGHT,
 }
+
+/** 按时段切换主题（项目时区） */
+@Serializable
+data class PackageThemeSchedule(
+    val lightFrom: String,
+    val darkFrom: String,
+)
+
+/** 时段音量 */
+@Serializable
+data class PackageVolumePeriod(
+    val from: String,
+    val to: String,
+    val percent: Long,
+)
 
 /** 更新内容 */
 @Serializable

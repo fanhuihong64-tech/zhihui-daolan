@@ -87,6 +87,14 @@ export function pickDeviceLayer(
   return manifest.files.some((f) => f.path === 'device.json') ? 'device.json' : null
 }
 
+/** 终端定制：设备层带了 terminal 就整体用它，否则用清单的（不逐项合并：合并在发布时已经做完） */
+export function pickTerminal<T>(
+  manifest: { terminal: T },
+  device: { terminal?: T | undefined } | null | undefined,
+): T {
+  return device?.terminal ?? manifest.terminal
+}
+
 /** 设备层文件路径 */
 export const deviceLayerPath = (slotId: string) => `devices/${slotId}.json`
 

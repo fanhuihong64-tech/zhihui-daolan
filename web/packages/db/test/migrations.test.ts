@@ -24,6 +24,7 @@ describe('迁移文件', () => {
       '0009_release_sync',
       '0010_knowledge',
       '0011_takeaway',
+      '0012_customize',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -72,12 +73,14 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
-      expect(await migrator.down()).toEqual(['0011_takeaway'])
-      expect((await admin.query(`select to_regclass('takeaways') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0011_takeaway'])
-      expect((await admin.query(`select to_regclass('takeaways') as t`)).rows[0].t).toBe(
-        'takeaways',
-      )
+      expect(await migrator.down()).toEqual(['0012_customize'])
+      expect(
+        (await admin.query(`select to_regclass('terminal_customizations') as t`)).rows[0].t,
+      ).toBeNull()
+      expect(await migrator.up()).toEqual(['0012_customize'])
+      expect(
+        (await admin.query(`select to_regclass('terminal_customizations') as t`)).rows[0].t,
+      ).toBe('terminal_customizations')
       expect(await migrator.up()).toEqual([])
     })
 
