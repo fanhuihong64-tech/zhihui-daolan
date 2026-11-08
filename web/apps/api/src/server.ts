@@ -33,6 +33,7 @@ import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import { TakeawayService } from './modules/takeaway/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()
@@ -149,7 +150,9 @@ const voice = new VoiceService({
   content,
   secret: config.authSecret,
   limiter: new RedisRateLimiter(infra.redis as never),
-  // 端到端冒烟（CI 的 @release）：ZJ_TTS_TEST_TONE=1 时用 ffmpeg 测试音调代替 Azure；生产环境忽略
+  // 讲解音频默认用 Edge 朗读边车（TTS_EDGE_URL）；没配时只能用租户在后台配置的 Azure
+  edgeUrl: config.ttsEdgeUrl,
+  // 端到端冒烟（CI 的 @release）：ZJ_TTS_TEST_TONE=1 时用 ffmpeg 测试音调代替真实提供方；生产环境忽略
   ...(process.env.ZJ_TTS_TEST_TONE === '1' && config.env !== 'production'
     ? { testTone: true, factory: () => new TestToneProvider() }
     : {}),
@@ -209,6 +212,12 @@ const app = await buildApp({
   releases: releaseService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   artifactDownloads: { db: infra.db, storage: infra.storage, signer: downloads },
+  takeaways: new TakeawayService({
+    db: infra.db,
+    storage: infra.storage,
+    signer,
+    h5BaseUrl: config.h5PublicUrl,
+  }),
   deviceGuards: new RedisDeviceGuards(infra.redis),
   assets,
   notifications,

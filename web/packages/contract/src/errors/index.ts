@@ -260,6 +260,22 @@ export const errorCatalog = {
     action: '按提示修改参数后重新下发',
     data: z.object({ kind: z.string(), issues: z.array(z.string()) }),
   },
+  TAKEAWAY_NOT_FOUND: {
+    status: 404,
+    reason: '这个二维码对应的内容不存在',
+    action: '回到导览屏重新生成二维码',
+  },
+  TAKEAWAY_EXPIRED: {
+    status: 410,
+    reason: '这个二维码已过期（7 天有效）',
+    action: '回到导览屏重新生成二维码',
+  },
+  TAKEAWAY_UNAVAILABLE: {
+    status: 409,
+    reason: '终端上的内容还没有对应的已发布版本，暂时不能生成二维码',
+    action: '在后台发布后再试；终端照常离线导览',
+    data: z.object({ detail: z.string() }),
+  },
   RELEASE_NOT_FOUND: {
     status: 404,
     reason: '发布版本不存在',
@@ -421,7 +437,8 @@ export const errorCatalog = {
   TTS_NOT_CONFIGURED: {
     status: 409,
     reason: '还没有配置语音提供方',
-    action: '在「设置 → 语音提供方」填入 Azure 语音服务的密钥与区域后再生成',
+    action:
+      '部署时启用 Edge 朗读边车（TTS_EDGE_URL），或在「语音提供方」填入 Azure 语音服务的密钥与区域后再生成',
   },
   TTS_AUTH_FAILED: {
     status: 502,
@@ -446,7 +463,8 @@ export const errorCatalog = {
   TTS_PROVIDER_DOWN: {
     status: 503,
     reason: '语音提供方暂时不可用',
-    action: '系统会自动重试；持续失败时稍后在语音面板里点「重试」',
+    action:
+      '系统会自动重试；持续失败时稍后在语音面板里点「重试」。用 Edge 朗读时多半是微软改了接口：升级边车（pip install -U edge-tts 或重建 tts-edge 镜像），或切到 Azure 语音',
   },
   MT_NOT_CONFIGURED: {
     status: 409,

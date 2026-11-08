@@ -5,6 +5,28 @@
 
 ## [未发布]
 
+**讲解音频默认改用 Edge 朗读**（`feat/tts-edge`）
+
+### 新增
+- Edge 朗读边车 `web/services/tts-edge`（Python，社区库 edge-tts ≥ 7.3.1，aiohttp）：`POST /synthesize`、`GET /voices`、`GET /healthz`，403 / 网络错误重试 2 次、并发上限默认 4；私有化 compose 可选服务 `tts-edge`（`--profile tts-edge`），release 镜像矩阵新增 `zhijing-tts-edge`（每次发版 `--no-cache` 重建）。
+- api `EdgeProvider`：经 `TTS_EDGE_URL` 调边车，只出 MP3，照常转 Opus + MP3 与响度归一；`PUT /v1/voice/provider` 选择提供方（审计 `voice.provider_selected`）；真实冒烟测试 `ZJ_TTS_EDGE_LIVE=1` 时跑（中文、日文）。
+
+### 变更
+- 配置了 `TTS_EDGE_URL` 就默认用 Edge 朗读（免费 · 非官方接口）；Azure 改为可选，有密钥时可在后台切换；都没有时照旧返回 `unconfigured`。语音状态新增 `active`、提供方的 `official` / `free`，估算新增 `provider`，Edge 不计额度。去重键含提供方：切换后旧音频显示为可更新。
+- 后台语音面板：Edge 标为「免费 · 非官方接口」，去掉「默认关闭」的说法。
+
+### 已知问题
+- Edge 不收 SSML：读音词典的音标（phoneme）只能读原词，停顿近似为换行，音高按半音近似换算 Hz。微软改接口时 Edge 合成会失败，升级边车即可（`pip install -U edge-tts` / 重建 `tts-edge` 镜像）。
+
+**M3 导航与扫码带走**（`feat/m3-nav`）
+
+### 新增
+- 内容包格式 v1.2（`formatRevision: 2`，向后兼容）：`routes.json` 填入路网——节点伪经纬度与点位 / 设备位挂接、路段类型 / 单向 / 通行时段 / 米制长度、每个空间的寻路设置（速度、台阶惩罚、`unit` m / px）；Node `planPackageRoute` 与 Kotlin `RouteGraph` 共用测试向量 `route-v12.json`；安卓夹具 `fixture-v12.zip`。
+- 安卓终端导航：「到这去」（从「您在这里」出发，设备位没挂路网时取最近节点）、石青路线 + 白描边、转向点、流动白点（系统关闭动画时为静态箭头）、推荐 / 无台阶 / 最短三种方案、步骤列表与到达说明；有尺度才显示米数与用时（朱砂分钟数），没有尺度如实写「底图未标定比例」。顺路游（最多 8 站，按路网求最优顺序）与首页「无障碍」开关；闲置清理时退出导航。
+- 扫码带走：迁移 0011（`takeaways`，只存短链 SHA-256 摘要与快照，7 天有效，RLS）；`POST /v1/takeaways`（设备访问令牌鉴权、按设备限流）与公开读取 `GET /v1/takeaways/{token}`、带走文件（Range，只放行快照引用的文件，按 IP 与 token 限流），不记录访客信息；终端详情与导航里的二维码面板（断网写「联网后可用」）。
+- 扫码带走手机页 `web/apps/h5`（Vite，无框架）：路线（前往 / 顺路游、简化 SVG 路线图，点「看底图」才加载 MapLibre 与 PMTiles）、各站多语言详情与回退标注、mp3 讲解播放条、离线提示；首屏 < 60 KB gzip；样式守门覆盖 H5；`@h5` Playwright 冒烟并入 CI（截图作为 `h5-screens` 产物）。
+- 部署：新镜像 `zhijing-h5`（Caddy + 静态页，只反代 `/v1/takeaways/*`），admin 入口把 `/t/*` 转给它；`.env` 新增 `H5_PUBLIC_URL`（留空 = 与 `ADMIN_URL` 同域）；release 工作流构建、推送与离线镜像包都带上 h5。
+
 ## [0.4.0] - 2026-11-08 · M2 空间与内容
 
 **迭代目标**：M2——客户把一张手绘导览图拖进后台，几分钟后就能在同一张地图上落点位、画路网、挂多语言讲解与知识库，所见即终端所得（`docs/M2-实施计划.md`）；同时起步 M3——内容包格式、终端离线导览主界面，以及 M3 I1 发布与同步（版本快照、差分、按设备下发与回滚，`docs/M3-实施计划.md`）。

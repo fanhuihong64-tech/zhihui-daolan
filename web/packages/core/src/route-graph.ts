@@ -32,6 +32,8 @@ export interface RouteEdge {
   oneway: boolean
   /** 通行时段（当地时间 HH:MM），为空表示全天 */
   openHours?: { from: string; to: string } | null
+  /** 保存时算好的米数（内容包 routes.json 的 lengthMeters）；RouteScale.edgeMeters 为真时寻路直接用它 */
+  lengthM?: number | null
 }
 
 export interface RouteGraph {
@@ -48,6 +50,11 @@ export interface Pt {
 export interface RouteScale {
   georef?: GeorefTransform | null
   metersPerPixel?: number | null
+  /**
+   * 用路段自带的 lengthM（终端与扫码带走读内容包时）：每条路段都有米数才按米，否则整张按像素。
+   * 与终端 Kotlin 端（RouteGraph.kt）同一规则。
+   */
+  edgeMeters?: boolean
 }
 
 export type IdGen = () => string
@@ -541,7 +548,13 @@ export function prepareRouting(
   options: RouteOptions = {},
 ): RoutingGraph {
   const nodes = indexNodes(graph)
-  const unit = pixelDeltaMeters(1, 0, scale) === null ? 'px' : 'm'
+  const unit = scale.edgeMeters
+    ? graph.edges.length > 0 && graph.edges.every((e) => typeof e.lengthM === 'number')
+      ? 'm'
+      : 'px'
+    : pixelDeltaMeters(1, 0, scale) === null
+      ? 'px'
+      : 'm'
   const penalty = options.stairsPenalty ?? DEFAULT_STAIRS_PENALTY
   const adj = new Map<string, Arc[]>(graph.nodes.map((n) => [n.id, []]))
   let minCostPerPx = Number.POSITIVE_INFINITY
@@ -552,7 +565,12 @@ export function prepareRouting(
     if (options.accessible && !isEdgeAccessible(e)) continue
     if (!isOpenAt(e.openHours, options.at)) continue
     const px = dist(a, b)
-    const length = unit === 'm' ? (pixelDeltaMeters(b.x - a.x, b.y - a.y, scale) as number) : px
+    const length =
+      unit === 'px'
+        ? px
+        : scale.edgeMeters
+          ? (e.lengthM as number)
+          : (pixelDeltaMeters(b.x - a.x, b.y - a.y, scale) as number)
     const cost = e.kind === 'stairs' ? length * penalty : length
     if (px > 0) minCostPerPx = Math.min(minCostPerPx, length / px)
     adj.get(a.id)?.push({ to: b.id, edge: e, length, cost })

@@ -218,3 +218,33 @@ export type ReleaseRow = typeof releases.$inferSelect
 export type ReleaseArtifactRow = typeof releaseArtifacts.$inferSelect
 export type RolloutRow = typeof rollouts.$inferSelect
 export type RolloutTargetRow = typeof rolloutTargets.$inferSelect
+
+/**
+ * 扫码带走（M3 I4，迁移 0011）：终端生成的一次性短链。token 只存 SHA-256 摘要；payload 是生成那一刻从已发布版本里取出的
+ * 点位多语言文本、讲解音频（mp3）引用、路线几何与底图引用的快照（不含任何访客信息）。7 天后过期。
+ */
+export const takeaways = pgTable(
+  'takeaways',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    tenantId: tenantColumn(),
+    projectId: projectColumn(),
+    releaseId: uuid('release_id')
+      .notNull()
+      .references(() => releases.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id').references(() => devices.id, { onDelete: 'set null' }),
+    tokenHash: text('token_hash').notNull(),
+    kind: text('kind').notNull(),
+    lang: text('lang').notNull(),
+    payload: jsonb('payload').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('takeaways_token_key').on(t.tokenHash),
+    index('takeaways_tenant_idx').on(t.tenantId, t.projectId, t.createdAt.desc()),
+    index('takeaways_expires_idx').on(t.expiresAt),
+    check('takeaways_kind_check', sql`${t.kind} in ('poi', 'route')`),
+  ],
+)
+export type TakeawayRow = typeof takeaways.$inferSelect

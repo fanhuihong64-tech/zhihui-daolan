@@ -1,0 +1,432 @@
+/*
+ * 扫码带走 H5：墨白主题 A（浅色）的移动端。颜色、间距、圆角、字号全部来自 @zhijing/tokens 的语义变量（不写裸色值）。
+ * 方向与终端一致：界面框架中性，颜色留给地图——石青路线、朱砂出发点；一屏唯一的朱砂数字是步行分钟（只在有尺度时出现）。
+ */
+@import "@zhijing/tokens/tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--zj-surface-page);
+}
+
+body {
+  margin: 0;
+  color: var(--zj-text-primary);
+  font-family: var(--zj-font-sans);
+  font-size: var(--zj-type-body-large-size);
+  line-height: var(--zj-type-body-large-line-height);
+  background: var(--zj-surface-page);
+}
+
+#app {
+  max-width: var(--zj-layout-dialog);
+  margin: 0 auto;
+  padding: var(--zj-space-4) var(--zj-space-4) var(--zj-space-12);
+  padding-top: max(var(--zj-space-4), env(safe-area-inset-top));
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--zj-type-headline-size);
+  line-height: var(--zj-type-headline-line-height);
+  font-weight: var(--zj-font-weight-medium);
+}
+
+h2 {
+  font-size: var(--zj-type-headline-size);
+  line-height: var(--zj-type-headline-line-height);
+  font-weight: var(--zj-font-weight-medium);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: var(--zj-focus-ring-width) solid var(--zj-focus-ring);
+  outline-offset: var(--zj-focus-ring-offset);
+}
+
+.muted {
+  color: var(--zj-text-secondary);
+}
+
+.small {
+  font-size: var(--zj-type-small-size);
+  line-height: var(--zj-type-small-line-height);
+}
+
+.loading {
+  padding: var(--zj-space-12) 0;
+  text-align: center;
+}
+
+.offline {
+  margin-bottom: var(--zj-space-4);
+  padding: var(--zj-space-3) var(--zj-space-4);
+  border-radius: var(--zj-radius-card);
+  background: var(--zj-status-warning-subtle);
+  color: var(--zj-status-warning);
+  font-size: var(--zj-type-body-size);
+}
+
+.offline[hidden] {
+  display: none;
+}
+
+/* 顶栏：印章 + 项目名；语言切换 */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zj-space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--zj-space-6);
+}
+
+.brand {
+  display: flex;
+  gap: var(--zj-space-2);
+  align-items: center;
+  font-weight: var(--zj-font-weight-medium);
+}
+
+.seal {
+  display: inline-block;
+  width: var(--zj-space-4);
+  height: var(--zj-space-4);
+  border-radius: var(--zj-radius-tag);
+  background: var(--zj-brand-seal);
+}
+
+.langs {
+  display: flex;
+  gap: var(--zj-space-1);
+  padding: var(--zj-space-1);
+  border-radius: var(--zj-radius-control);
+  background: var(--zj-surface-raised);
+}
+
+.lang {
+  min-height: var(--zj-control-md);
+  padding: 0 var(--zj-space-3);
+  border: 0;
+  border-radius: var(--zj-radius-tag);
+  background: transparent;
+  color: var(--zj-text-secondary);
+  font-size: var(--zj-type-body-size);
+}
+
+.lang.on {
+  background: var(--zj-surface-card);
+  color: var(--zj-text-primary);
+}
+
+/* 路线 */
+.route {
+  margin-bottom: var(--zj-space-8);
+}
+
+.route-head {
+  display: flex;
+  gap: var(--zj-space-4);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.route-head .muted {
+  margin-top: var(--zj-space-1);
+  font-size: var(--zj-type-body-size);
+}
+
+.figure {
+  display: flex;
+  gap: var(--zj-space-1);
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.minutes {
+  color: var(--zj-accent-primary);
+  font-family: var(--zj-font-mono);
+  font-size: var(--zj-type-display-size);
+  line-height: var(--zj-type-display-line-height);
+  font-weight: var(--zj-font-weight-medium);
+  font-variant-numeric: tabular-nums; /* check-styles-ignore：上一行已是 font-mono（Geist Mono），规则按行匹配 */
+}
+
+.unit {
+  color: var(--zj-text-secondary);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zj-space-2);
+  margin: var(--zj-space-3) 0;
+}
+
+.tag {
+  padding: var(--zj-space-1) var(--zj-space-2);
+  border-radius: var(--zj-radius-tag);
+  background: var(--zj-surface-raised);
+  color: var(--zj-text-secondary);
+  font-size: var(--zj-type-small-size);
+  line-height: var(--zj-type-small-line-height);
+}
+
+.map {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--zj-line-hairline);
+  border-radius: var(--zj-radius-panel);
+  background: var(--zj-brand-paper);
+}
+
+.map.live {
+  aspect-ratio: 3 / 4;
+}
+
+.route-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.route-casing {
+  fill: none;
+  stroke: var(--zj-map-poi-ring);
+  stroke-width: 9px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.route-line {
+  fill: none;
+  stroke: var(--zj-map-route);
+  stroke-width: 5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.here-halo {
+  fill: var(--zj-accent-subtle);
+}
+
+.here-dot {
+  fill: var(--zj-map-you-are-here);
+  stroke: var(--zj-map-poi-ring);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+
+.here-label,
+.stop-label {
+  fill: var(--zj-text-primary);
+  paint-order: stroke;
+  stroke: var(--zj-brand-paper);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  font-family: var(--zj-font-sans);
+  font-weight: var(--zj-font-weight-medium);
+}
+
+.here-label {
+  fill: var(--zj-map-you-are-here);
+}
+
+.stop-dot {
+  fill: var(--zj-map-selected);
+  stroke: var(--zj-map-poi-ring);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+
+.stop-num {
+  fill: var(--zj-accent-on-fill);
+  text-anchor: middle;
+  font-family: var(--zj-font-mono);
+  font-weight: var(--zj-font-weight-medium);
+}
+
+.secondary {
+  width: 100%;
+  min-height: var(--zj-control-lg);
+  margin-top: var(--zj-space-3);
+  border: 1px solid var(--zj-button-secondary-border);
+  border-radius: var(--zj-radius-control);
+  background: var(--zj-button-secondary-bg);
+  color: var(--zj-button-secondary-fg);
+  transition: transform var(--zj-duration-press) var(--zj-ease-standard);
+}
+
+.secondary:active {
+  transform: scale(var(--zj-scale-press));
+}
+
+.secondary:disabled {
+  color: var(--zj-text-muted);
+}
+
+/* 各站 */
+.stops {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zj-space-6);
+}
+
+.stop-card {
+  padding: var(--zj-space-4);
+  border: 1px solid var(--zj-line-hairline);
+  border-radius: var(--zj-radius-panel);
+  background: var(--zj-surface-card);
+}
+
+.cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: var(--zj-space-4);
+  border-radius: var(--zj-radius-card);
+  object-fit: cover;
+  background: var(--zj-surface-raised);
+}
+
+.stop-head {
+  display: flex;
+  gap: var(--zj-space-3);
+  align-items: center;
+}
+
+.stop-badge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--zj-control-md);
+  height: var(--zj-control-md);
+  border-radius: var(--zj-radius-round);
+  background: var(--zj-map-selected);
+  color: var(--zj-accent-on-fill);
+  font-family: var(--zj-font-mono);
+  font-weight: var(--zj-font-weight-medium);
+}
+
+.note {
+  margin-top: var(--zj-space-2);
+  color: var(--zj-text-muted);
+  font-size: var(--zj-type-small-size);
+  line-height: var(--zj-type-small-line-height);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zj-space-3);
+  margin-top: var(--zj-space-4);
+}
+
+/* 讲解播放条：圆形主操作键 + 进度 */
+.player {
+  display: flex;
+  gap: var(--zj-space-3);
+  align-items: center;
+  margin-top: var(--zj-space-4);
+  padding: var(--zj-space-3);
+  border-radius: var(--zj-radius-card);
+  background: var(--zj-surface-raised);
+}
+
+.play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--zj-space-12);
+  height: var(--zj-space-12);
+  border: 0;
+  border-radius: var(--zj-radius-round);
+  background: var(--zj-accent-fill);
+  transition: transform var(--zj-duration-press) var(--zj-ease-standard);
+}
+
+.play:active {
+  transform: scale(var(--zj-scale-press-lg));
+}
+
+/* 三角（播放）与两竖（暂停）用边框画，不引图标库 */
+.play-icon {
+  width: 0;
+  height: 0;
+  margin-left: var(--zj-space-1);
+  border-top: var(--zj-space-2) solid transparent;
+  border-bottom: var(--zj-space-2) solid transparent;
+  border-left: var(--zj-space-3) solid var(--zj-accent-on-fill);
+}
+
+.play.on .play-icon {
+  width: var(--zj-space-3);
+  height: var(--zj-space-4);
+  margin-left: 0;
+  border: 0;
+  border-right: var(--zj-space-1) solid var(--zj-accent-on-fill);
+  border-left: var(--zj-space-1) solid var(--zj-accent-on-fill);
+}
+
+.player-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.player-head {
+  display: flex;
+  gap: var(--zj-space-2);
+  align-items: baseline;
+  font-size: var(--zj-type-body-size);
+}
+
+.player-title {
+  font-weight: var(--zj-font-weight-medium);
+}
+
+.time {
+  margin-left: auto;
+  color: var(--zj-text-secondary);
+  font-family: var(--zj-font-mono);
+  font-variant-numeric: tabular-nums; /* check-styles-ignore：上一行已是 font-mono（Geist Mono），规则按行匹配 */
+}
+
+.seek {
+  width: 100%;
+  margin: var(--zj-space-2) 0 0;
+  accent-color: var(--zj-accent-fill);
+}
+
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zj-space-1);
+  margin-top: var(--zj-space-8);
+  color: var(--zj-text-muted);
+  font-size: var(--zj-type-small-size);
+  line-height: var(--zj-type-small-line-height);
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zj-space-4);
+  align-items: flex-start;
+  padding: var(--zj-space-12) 0;
+}

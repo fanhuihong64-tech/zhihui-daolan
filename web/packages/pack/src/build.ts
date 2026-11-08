@@ -638,7 +638,7 @@ export async function collectPackage(
     }
   }
 
-  const routes: PackageRoutes = { nodes: [], edges: [] }
+  const routes = await collectRoutes(db, opts.projectId, spaceIds, new Set(pois.map((p) => p.id)))
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
     { path: 'spaces.json', data: json(spaces), role: 'spaces' },
     { path: 'pois.json', data: json({ pois }), role: 'pois' },
@@ -692,6 +692,112 @@ export async function collectPackage(
     spaces: spaces.spaces.length,
     devices: layers.length,
   }
+}
+
+/**
+ * v1.2 路网：每个空间一张（route_networks，迁移 0007），整张带进包。路段长度直接用保存时算好的 length_m
+ * （配准或手填比例尺），终端不必再带配准矩阵；一张网里只要有一条路段没有米数，整张按像素（unit = px），终端不报米数与用时。
+ * 挂接的点位不在本包里（未落位、已停用）时去掉挂接，节点照留（它仍是路网的一部分）。
+ */
+export async function collectRoutes(
+  db: Queryable,
+  projectId: string,
+  spaceIds: ReadonlySet<string>,
+  poiIds: ReadonlySet<string>,
+): Promise<PackageRoutes> {
+  const networks = (
+    await db.query<{
+      id: string
+      space_id: string
+      walk_speed: number
+      accessible_speed: number
+      stairs_penalty: number
+    }>(
+      `select id, space_id, walk_speed, accessible_speed, stairs_penalty
+         from route_networks
+        where project_id = $1 and deleted_at is null
+        order by space_id`,
+      [projectId],
+    )
+  ).rows.filter((n) => spaceIds.has(n.space_id))
+  const out: PackageRoutes = { nodes: [], edges: [], networks: [] }
+  if (networks.length === 0) return out
+  const ids = networks.map((n) => n.id)
+  const nodeRows = (
+    await db.query<{
+      id: string
+      network_id: string
+      x: number
+      y: number
+      lng: number | null
+      lat: number | null
+      poi_id: string | null
+      slot_id: string | null
+    }>(
+      `select id, network_id, x, y, lng, lat, poi_id, slot_id
+         from route_nodes where network_id = any($1::uuid[]) order by id`,
+      [ids],
+    )
+  ).rows
+  const edgeRows = (
+    await db.query<{
+      id: string
+      network_id: string
+      from_node: string
+      to_node: string
+      kind: 'walkway' | 'road' | 'stairs' | 'ramp'
+      accessible: boolean
+      oneway: boolean
+      length_m: number | null
+      open_from: string | null
+      open_to: string | null
+    }>(
+      `select id, network_id, from_node, to_node, kind, accessible, oneway, length_m, open_from, open_to
+         from route_edges where network_id = any($1::uuid[]) order by id`,
+      [ids],
+    )
+  ).rows
+  const spaceOf = new Map(networks.map((n) => [n.id, n.space_id]))
+  const nodeById = new Map(nodeRows.map((n) => [n.id, n]))
+  const round = (v: number) => Math.round(v * 100) / 100
+  for (const n of nodeRows)
+    out.nodes.push({
+      id: n.id,
+      spaceId: spaceOf.get(n.network_id) as string,
+      x: round(n.x),
+      y: round(n.y),
+      lng: n.lng,
+      lat: n.lat,
+      poiId: n.poi_id && poiIds.has(n.poi_id) ? n.poi_id : null,
+      slotId: n.slot_id,
+    })
+  for (const e of edgeRows) {
+    const a = nodeById.get(e.from_node)
+    const b = nodeById.get(e.to_node)
+    if (!a || !b) continue
+    out.edges.push({
+      id: e.id,
+      from: e.from_node,
+      to: e.to_node,
+      path: [round(a.x), round(a.y), round(b.x), round(b.y)],
+      lengthMeters: e.length_m === null ? null : Math.round(e.length_m * 1000) / 1000,
+      accessible: e.kind !== 'stairs' && e.accessible,
+      kind: e.kind,
+      oneway: e.oneway,
+      openHours: e.open_from && e.open_to ? { from: e.open_from, to: e.open_to } : null,
+    })
+  }
+  for (const n of networks) {
+    const edges = edgeRows.filter((e) => e.network_id === n.id)
+    out.networks?.push({
+      spaceId: n.space_id,
+      walkSpeed: n.walk_speed,
+      accessibleSpeed: n.accessible_speed,
+      stairsPenalty: n.stairs_penalty,
+      unit: edges.length > 0 && edges.every((e) => e.length_m !== null) ? 'm' : 'px',
+    })
+  }
+  return out
 }
 
 /** 语种自称（project_languages 缺行时的兜底，与迁移 0008 的默认值一致） */

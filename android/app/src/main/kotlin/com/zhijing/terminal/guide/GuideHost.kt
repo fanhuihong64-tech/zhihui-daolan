@@ -18,6 +18,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import kotlinx.coroutines.delay
 
@@ -26,7 +27,7 @@ import kotlinx.coroutines.delay
  * 旁听所有按下事件记「有人」；屏保里的第一下只唤醒，不当作点击（终端体验设计 §3.2）。
  */
 @Composable
-fun GuideHost(content: GuideContent) {
+fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null) {
     val context = LocalContext.current
     // 讲解播放器跟着导览界面走：离开详情、回首页（闲置清理）、进屏保都停；换语言时在放的那条换成新语种的音轨
     val narration = remember { ExoNarration(context) }
@@ -40,7 +41,9 @@ fun GuideHost(content: GuideContent) {
             else -> Unit
         }
     }
-    GuideHostBody(content, narration)
+    CompositionLocalProvider(LocalTakeaway provides takeaway) {
+        GuideHostBody(content, narration)
+    }
 }
 
 @Composable

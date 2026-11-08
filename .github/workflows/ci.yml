@@ -241,6 +241,21 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @knowledge
 
+      - name: 扫码带走 H5 冒烟（@h5：终端身份生成短链 → 375 宽打开 /t/<token> → 路线图与讲解播放条，依赖 @routes / @devices / @release 的数据）
+        working-directory: web/apps/h5
+        env:
+          ZJ_H5_SHOTS: ${{ github.workspace }}/web/apps/h5/test-results/shots
+        run: pnpm exec playwright test --grep @h5
+
+      - name: 上传 H5 截图
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: h5-screens
+          path: web/apps/h5/test-results/shots
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: 失败时输出 API 与网关日志
         if: failure()
         run: |
@@ -255,6 +270,8 @@ jobs:
           path: |
             web/apps/admin/playwright-report
             web/apps/admin/test-results
+            web/apps/h5/playwright-report
+            web/apps/h5/test-results
           retention-days: 7
 
   gateway:
@@ -330,11 +347,15 @@ jobs:
           for f in scripts/*.sh; do bash -n "$f"; done
           shellcheck -x -e SC1091 scripts/*.sh
 
-      - name: 构建 api、admin、gateway 镜像（只构建不推送，验证 Dockerfile）
+      - name: 构建 api、admin、h5、gateway 镜像（只构建不推送，验证 Dockerfile）
         working-directory: web
         run: |
           docker build -f infra/docker/api/Dockerfile -t zhijing-api:ci --build-arg APP_VERSION=ci .
           docker build -f infra/docker/admin/Dockerfile -t zhijing-admin:ci --build-arg APP_VERSION=ci .
+          docker build -f infra/docker/h5/Dockerfile -t zhijing-h5:ci --build-arg APP_VERSION=ci .
+          docker run --rm zhijing-h5:ci sh -c 'test -f /srv/h5/index.html && ls /srv/h5/assets/*.js > /dev/null'
+          docker run --rm zhijing-h5:ci caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm zhijing-admin:ci caddy validate --config /etc/caddy/Caddyfile
           docker build -f infra/docker/gateway/Dockerfile -t zhijing-gateway:ci --build-arg APP_VERSION=ci .
 
       - name: api 镜像冒烟（服务产物、数据库命令行与数据集导入都在）

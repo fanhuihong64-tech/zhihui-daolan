@@ -162,6 +162,7 @@ export const AUDIT_ACTIONS = [
   'content.import_applied',
   'content.import_undone',
   'voice.provider_configured',
+  'voice.provider_selected',
   'media.uploaded',
   'media.replaced',
   'media.deleted',

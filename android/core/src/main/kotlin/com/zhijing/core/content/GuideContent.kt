@@ -104,6 +104,44 @@ class GuideContent(val pkg: LoadedPackage) {
         if (x != null && y != null && (d.hereSpaceId == null || d.hereSpaceId == space.id)) x to y else null
     }
 
+    /** 路网（v1.2 routes.json，本空间）；v1.0 / v1.1 包为空 */
+    private val routeData = RouteGraph.fromPackage(pkg.routes, space.id)
+    val routes: RouteGraph = routeData.first
+    val routeNetwork = routeData.second
+    val hasRoutes: Boolean get() = !routes.isEmpty
+
+    /** 路网有尺度（每条路段都有米数）：才显示米数与步行时间；否则只给路线与相对长短（不编数据） */
+    val routeMetric: Boolean = RoutePlanner.isMetric(routes)
+
+    /**
+     * 导航起点：设备层的设备位挂在路网上就用它；否则取离「您在这里」最近的路网节点（不超过底图长边 2.5%、至少 60 像素，
+     * 与后台智能挂接的阈值一致）；都没有返回 null（界面说明「这台屏还没接到路网上」）。
+     */
+    fun routeStart(): RouteEndpoint? {
+        pkg.device?.slotId?.let { slot -> if (routes.nodes.any { it.slotId == slot }) return RouteEndpoint.Slot(slot) }
+        val (hx, hy) = here ?: return null
+        val limit = maxOf(60.0, maxOf(basemap.width, basemap.height) * 0.025)
+        return RoutePlanner.nearestNode(routes, hx, hy, limit)?.let { RouteEndpoint.Node(it.id) }
+    }
+
+    /** 点位是否接在路网上（「到这去」按钮可用） */
+    fun onNetwork(poi: PackagePoi): Boolean = routes.nodes.any { it.poiId == poi.id } && routes.edges.isNotEmpty()
+
+    /**
+     * 规划：从「您在这里」到一个或多个点位。[at] 为项目时区的当地时间 HH:mm（排除不在通行时段的路段）。
+     * 没有起点时返回起点不在路网上的原因。
+     */
+    fun plan(stops: List<PackagePoi>, accessible: Boolean, optimizeOrder: Boolean = false, at: String? = null): RoutePlan {
+        val start = routeStart() ?: return RoutePlan.Unreachable(RoutePlan.Reason.START_NOT_ON_NETWORK, null, accessible)
+        return RoutePlanner.plan(
+            routes,
+            start,
+            stops.map { RouteEndpoint.Poi(it.id) },
+            RouteOptions.of(routeNetwork, accessible, at),
+            optimizeOrder,
+        )
+    }
+
     /** 回退链（v1.1 带逐语种回退）：请求语种 → 它的回退语种 → 清单回退链 → 默认语种；都没有时调用方取任何有的 */
     fun chain(lang: String): List<String> =
         ContentSelect.languageChain(defaultLanguage, manifest.fallbackLanguages, manifest.languageSettings, lang)

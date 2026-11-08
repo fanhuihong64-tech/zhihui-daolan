@@ -15,6 +15,7 @@ import com.zhijing.core.credentials.KeystoreAesGcm
 import com.zhijing.core.device.DeviceIdentityRepository
 import com.zhijing.core.device.KeystoreDeviceSigner
 import com.zhijing.core.gateway.CommandLedger
+import com.zhijing.core.content.TakeawayApi
 import com.zhijing.core.gateway.DeviceTokenProvider
 import com.zhijing.core.network.HttpClients
 import com.zhijing.core.protocol.ServerClock
@@ -76,6 +77,8 @@ class AppGraph(context: Context) {
 
     val authApi = DeviceAuthApi(HttpClients.shared, { activatedApiBase ?: serverConfig.current.apiBase }, clock)
     val tokenProvider = DeviceTokenProvider(authApi, signer, clock, { credentialStore.current() })
+    /** 扫码带走：用设备访问令牌向 api 换一次性短链（断网时界面显示「联网后可用」） */
+    val takeawayLinks = TakeawayApi(HttpClients.shared, { activatedApiBase ?: serverConfig.current.apiBase }, tokenProvider)
     val commandLedger = CommandLedger(File(app.filesDir, "zj_command_ledger.jsonl"))
     val registration = RegistrationBuilder(app, signer, screenInfo)
 

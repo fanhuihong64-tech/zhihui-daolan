@@ -366,7 +366,7 @@ data class PackagePower(
     val offWeekdays: List<Long>,
 )
 
-/** 路网边（v1 预留） */
+/** 路网路段 */
 @Serializable
 data class PackageRouteEdge(
     val id: String,
@@ -375,22 +375,68 @@ data class PackageRouteEdge(
     val path: List<Double>,
     val lengthMeters: Double? = null,
     val accessible: Boolean,
+    val kind: PackageRouteEdgeKind? = null,
+    val oneway: Boolean? = null,
+    val openHours: PackageRouteHours? = null,
 )
 
-/** 路网节点（v1 预留） */
+/** 路段类型：步道 / 车行道 / 台阶 / 坡道 */
+@Serializable
+enum class PackageRouteEdgeKind {
+    @SerialName("walkway")
+    WALKWAY,
+    @SerialName("road")
+    ROAD,
+    @SerialName("stairs")
+    STAIRS,
+    @SerialName("ramp")
+    RAMP,
+}
+
+/** 通行时段（项目时区 HH:MM，可跨午夜） */
+@Serializable
+data class PackageRouteHours(
+    val from: String,
+    val to: String,
+)
+
+/** 一个空间的路网设置（v1.2） */
+@Serializable
+data class PackageRouteNetwork(
+    val spaceId: String,
+    val walkSpeed: Double,
+    val accessibleSpeed: Double,
+    val stairsPenalty: Double,
+    val unit: PackageRouteNetworkUnit,
+)
+
+@Serializable
+enum class PackageRouteNetworkUnit {
+    @SerialName("m")
+    M,
+    @SerialName("px")
+    PX,
+}
+
+/** 路网节点 */
 @Serializable
 data class PackageRouteNode(
     val id: String,
     val spaceId: String,
     val x: Double,
     val y: Double,
+    val lng: Double? = null,
+    val lat: Double? = null,
+    val poiId: String? = null,
+    val slotId: String? = null,
 )
 
-/** routes.json（v1 预留，M2 I3 后填） */
+/** routes.json（路网，v1.2 起填写） */
 @Serializable
 data class PackageRoutes(
     val nodes: List<PackageRouteNode>,
     val edges: List<PackageRouteEdge>,
+    val networks: List<PackageRouteNetwork>? = null,
 )
 
 /** 声音 */

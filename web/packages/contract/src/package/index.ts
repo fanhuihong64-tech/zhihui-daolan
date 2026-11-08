@@ -7,7 +7,7 @@
  *   manifest.sig         Ed25519 签名（base64，单行）
  *   spaces.json          PackageSpaces：空间与底图引用、配准、缩放范围
  *   pois.json            PackagePois：点位（多语言文本、分类、坐标、显示级别、底图已印标签）
- *   routes.json          PackageRoutes：路网（v1 预留，M2 I3 完成后填）
+ *   routes.json          PackageRoutes：路网（v1.2 起填写：节点、路段属性、米制长度、点位与设备位挂接、每个空间的寻路设置）
  *   device.json          PackageDevice：设备专属（您在这里、朝向、屏幕参数），单设备打包时用，可缺省
  *   devices/<slot>.json  v1.1 设备层：每个设备位一份 PackageDevice，清单 deviceLayers 列出，终端按下发指定的设备位选用
  *   blobs/<sha256>.<ext> 底图 PMTiles、图片、音频：按内容哈希寻址，两个槽共享
@@ -26,8 +26,9 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
 /**
  * 格式修订号（v1.x 的 x）：只做向后兼容的增量（新增可选字段与文件），formatVersion 不变，旧终端照常读、忽略不认识的字段。
  * 1 = v1.1：多语言讲解稿、语种设置与逐语种回退、讲解音频（opus / mp3）、点位图片与视频、设备层（devices/<设备位>.json）。
+ * 2 = v1.2：routes.json 填入路网（节点伪经纬度、点位 / 设备位挂接、路段类型 / 单向 / 通行时段、米制长度、每个空间的速度与台阶惩罚）。
  */
-export const PACKAGE_FORMAT_REVISION = 1 as const
+export const PACKAGE_FORMAT_REVISION = 2 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -373,27 +374,74 @@ export const packagePoisSchema = z
   .meta({ id: 'PackagePois', title: 'pois.json' })
 
 export const packageRouteNodeSchema = z
-  .object({ id: z.string(), spaceId: z.string(), x: z.number(), y: z.number() })
-  .meta({ id: 'PackageRouteNode', title: '路网节点（v1 预留）' })
+  .object({
+    id: z.string(),
+    spaceId: z.string(),
+    /** 底图像素（左上原点） */
+    x: z.number(),
+    y: z.number(),
+    /** v1.2：伪经纬度（与底图同一投影，MapLibre 直接用）；缺省时终端按底图尺寸自己换算 */
+    lng: z.number().nullable().optional(),
+    lat: z.number().nullable().optional(),
+    /** v1.2：挂接的点位（该点位在路网上的入口；一张网里一个点位只挂一个节点） */
+    poiId: z.string().nullable().optional(),
+    /** v1.2：挂接的设备位（「您在这里」的出发点） */
+    slotId: z.string().nullable().optional(),
+  })
+  .meta({ id: 'PackageRouteNode', title: '路网节点' })
+
+export const packageRouteEdgeKindSchema = z
+  .enum(['walkway', 'road', 'stairs', 'ramp'])
+  .meta({ id: 'PackageRouteEdgeKind', title: '路段类型：步道 / 车行道 / 台阶 / 坡道' })
+
+export const packageRouteHoursSchema = z
+  .object({
+    from: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    to: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+  })
+  .meta({ id: 'PackageRouteHours', title: '通行时段（项目时区 HH:MM，可跨午夜）' })
 
 export const packageRouteEdgeSchema = z
   .object({
     id: z.string(),
     from: z.string(),
     to: z.string(),
-    /** 沿线像素折线（含两端）：[x0, y0, x1, y1, …] */
+    /** 沿线像素折线（含两端）：[x0, y0, x1, y1, …]；v1.2 的路段是两节点间直线，就是两端 */
     path: z.array(z.number()),
+    /** 米（保存路网时按配准或手填比例尺算好）；为空表示这张网没有尺度，终端不显示米数与用时 */
     lengthMeters: z.number().nullable(),
+    /** 无障碍可通行；台阶一律为 false */
     accessible: z.boolean(),
+    /** v1.2：路段类型（缺省按 walkway） */
+    kind: packageRouteEdgeKindSchema.optional(),
+    /** v1.2：单向（只能 from → to） */
+    oneway: z.boolean().optional(),
+    /** v1.2：通行时段，为空表示全天 */
+    openHours: packageRouteHoursSchema.nullable().optional(),
   })
-  .meta({ id: 'PackageRouteEdge', title: '路网边（v1 预留）' })
+  .meta({ id: 'PackageRouteEdge', title: '路网路段' })
+
+export const packageRouteNetworkSchema = z
+  .object({
+    spaceId: z.string(),
+    /** 步行速度（米 / 秒），普通 1.1、无障碍 0.8 */
+    walkSpeed: z.number().positive(),
+    accessibleSpeed: z.number().positive(),
+    /** 普通模式下台阶的代价倍数（≥ 1） */
+    stairsPenalty: z.number().min(1),
+    /** 长度单位：m = 每条路段都有 lengthMeters；px = 没有尺度（只给路线与相对长短，不报米数与时间） */
+    unit: z.enum(['m', 'px']),
+  })
+  .meta({ id: 'PackageRouteNetwork', title: '一个空间的路网设置（v1.2）' })
 
 export const packageRoutesSchema = z
   .object({
     nodes: z.array(packageRouteNodeSchema),
     edges: z.array(packageRouteEdgeSchema),
+    /** v1.2：每个有路网的空间一条；缺省（v1.0 / v1.1 包）表示没有路网 */
+    networks: z.array(packageRouteNetworkSchema).optional(),
   })
-  .meta({ id: 'PackageRoutes', title: 'routes.json（v1 预留，M2 I3 后填）' })
+  .meta({ id: 'PackageRoutes', title: 'routes.json（路网，v1.2 起填写）' })
 
 export const packageDeviceSchema = z
   .object({
@@ -518,6 +566,9 @@ export type PackageSpaces = z.infer<typeof packageSpacesSchema>
 export type PackagePois = z.infer<typeof packagePoisSchema>
 export type PackagePoi = z.infer<typeof packagePoiSchema>
 export type PackageRoutes = z.infer<typeof packageRoutesSchema>
+export type PackageRouteNode = z.infer<typeof packageRouteNodeSchema>
+export type PackageRouteEdge = z.infer<typeof packageRouteEdgeSchema>
+export type PackageRouteNetwork = z.infer<typeof packageRouteNetworkSchema>
 export type PackageDevice = z.infer<typeof packageDeviceSchema>
 export type PackageDelta = z.infer<typeof packageDeltaSchema>
 export type PackageTerminalConfig = z.infer<typeof packageTerminalConfigSchema>

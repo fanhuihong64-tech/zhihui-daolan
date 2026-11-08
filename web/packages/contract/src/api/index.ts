@@ -16,6 +16,7 @@ import { realtime } from './realtime.js'
 import { role } from './role.js'
 import { poi, route, routeNetwork, space } from './space.js'
 import { system } from './system.js'
+import { takeaway } from './takeaway.js'
 
 export * from './asset.js'
 export * from './audit.js'
@@ -34,6 +35,7 @@ export * from './realtime.js'
 export * from './role.js'
 export * from './space.js'
 export * from './system.js'
+export * from './takeaway.js'
 
 /** 全平台接口契约（按模块分组）。后端 implement 它，SDK 与 OpenAPI 从它生成。 */
 export const contract = {
@@ -66,6 +68,7 @@ export const contract = {
   release,
   rollout,
   deviceGroup,
+  takeaway,
   customize,
 }
 

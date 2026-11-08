@@ -1,0 +1,36 @@
+# 扫码带走 H5：手机打开 /t/<token>。部署时后台入口（admin 的 Caddy）把 /t/* 转到这里，手机只连后台同一个域名；
+# 也能单独对外（ZJ_H5_SITE_ADDRESS 填独立域名，并发布端口），这时 /v1 由这里反代到 api，仍是同域。
+{$ZJ_H5_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# 公开读取短链与带走文件（Range 透传；不缓冲）
+	handle /v1/takeaways/* {
+		reverse_proxy {$ZJ_API_UPSTREAM:api:3000} {
+			flush_interval -1
+		}
+	}
+	# H5 只用得到短链接口，其余接口不经这里对外
+	handle /v1/* {
+		respond 404
+	}
+
+	# 构建产物 base 是 /t/：资源在 /t/assets/（带哈希，长缓存），其余回退到 index.html
+	handle_path /t/* {
+		root * /srv/h5
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+	handle {
+		respond 404
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+}

@@ -47,6 +47,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'content.import_applied': '导入介绍表',
   'content.import_undone': '撤销介绍表导入',
   'voice.provider_configured': '配置语音提供方',
+  'voice.provider_selected': '切换语音提供方',
   'media.uploaded': '上传媒体',
   'media.replaced': '替换媒体文件',
   'media.deleted': '删除媒体',
