@@ -135,6 +135,23 @@ class RouteGraphTest {
     }
 
     @Test
+    fun stepsTurnLeftAndRightRelativeToTravel() {
+        val (g, network) = graph("grid")
+        // A → F 两条等长路（A-B-C-F 与 A-D-E-F），任取其一；都只转一次弯
+        val plan = RoutePlanner.plan(g, RouteEndpoint.Node("A"), listOf(RouteEndpoint.Poi("poi-f")), RouteOptions.of(network, false)) as RoutePlan.Reachable
+        val steps = RouteSteps.of(plan, metric = true)
+        assertEquals(listOf(StepKind.START, if (plan.legs[0].path.nodeIds[1] == "D") StepKind.LEFT else StepKind.RIGHT, StepKind.ARRIVE), steps.map { it.kind })
+        assertEquals(300.0, steps.sumOf { it.meters ?: 0.0 }, 1e-6)
+        // 像素网：只有相对长短
+        val (px, pxNet) = graph("px")
+        val p2 = RoutePlanner.plan(px, RouteEndpoint.Node("A"), listOf(RouteEndpoint.Node("E")), RouteOptions.of(pxNet, false)) as RoutePlan.Reachable
+        val s2 = RouteSteps.of(p2, metric = false)
+        assertEquals(listOf(StepKind.START, StepKind.LEFT, StepKind.ARRIVE), s2.map { it.kind })
+        assertTrue(s2.all { it.meters == null })
+        assertEquals(200.0, s2.sumOf { it.lengthPx }, 1e-6)
+    }
+
+    @Test
     fun fixtureV12RoutesFromHere() {
         val s = PackageStore(File(tmp.root, "content"), PackageTrust.parse(DEV_KEY))
         val f = File(tmp.root, "v12.zip").apply { writeBytes(routeRes("fixture-v12.zip")) }

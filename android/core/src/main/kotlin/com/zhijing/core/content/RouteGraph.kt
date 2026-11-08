@@ -117,6 +117,8 @@ class PathResult(
     val hasStairs: Boolean,
     /** 沿线底图像素点 */
     val points: List<Pair<Double, Double>>,
+    /** 每条路段的长度（与 [length] 同单位），与 points 的相邻两点一一对应 */
+    val lengths: List<Double> = emptyList(),
 )
 
 class RouteLeg(
@@ -243,12 +245,14 @@ object RoutePlanner {
         val total = g[toId] ?: return null
         val nodeIds = ArrayList<String>().apply { add(toId) }
         val edgeIds = ArrayList<String>()
+        val lengths = ArrayList<Double>()
         var length = 0.0
         var stairs = false
         var at = toId
         while (at != fromId) {
             val (from, arc) = prev.getValue(at)
             edgeIds.add(arc.edge.id)
+            lengths.add(arc.length)
             length += arc.length
             stairs = stairs || arc.edge.kind == EdgeKind.STAIRS
             at = from
@@ -256,6 +260,7 @@ object RoutePlanner {
         }
         nodeIds.reverse()
         edgeIds.reverse()
+        lengths.reverse()
         return PathResult(
             nodeIds = nodeIds,
             edgeIds = edgeIds,
@@ -263,6 +268,7 @@ object RoutePlanner {
             cost = total,
             hasStairs = stairs,
             points = nodeIds.map { rg.nodes.getValue(it).let { n -> n.x to n.y } },
+            lengths = lengths,
         )
     }
 
@@ -397,4 +403,61 @@ object RoutePlanner {
         graph.nodes.filter { n -> graph.edges.any { it.from == n.id || it.to == n.id } }
             .minByOrNull { hypot(it.x - x, it.y - y) }
             ?.takeIf { hypot(it.x - x, it.y - y) <= maxPx }
+}
+
+
+/** 步骤列表里的一步（终端体验设计 §6.2）：直行 / 左转 / 右转后走一段，或到达第几站 */
+enum class StepKind { START, LEFT, RIGHT, ARRIVE }
+
+data class RouteStep(
+    val kind: StepKind,
+    /** 第几段（顺游的第几站，0 起） */
+    val leg: Int,
+    /** 这一步走的底图像素长度（ARRIVE 为 0） */
+    val lengthPx: Double,
+    /** 米；没有尺度时为 null（界面只显示相对长短） */
+    val meters: Double?,
+)
+
+object RouteSteps {
+    /** 转角超过这个度数才算一次转向（手绘图上的路有弯，小弯不报） */
+    const val TURN_DEGREES = 35.0
+
+    /**
+     * 把路线拆成步骤：每段先「沿路前行」，遇到转角 > 35° 记一次左转 / 右转（底图 y 向下：叉积为正是顺时针 = 右转），
+     * 每段结尾「到达」。方向是相对行进方向的，和地图朝向无关。
+     */
+    fun of(plan: RoutePlan.Reachable, metric: Boolean): List<RouteStep> {
+        val out = ArrayList<RouteStep>()
+        plan.legs.forEachIndexed { legIndex, leg ->
+            val pts = leg.path.points
+            val lens = leg.path.lengths
+            var kind = StepKind.START
+            var runPx = 0.0
+            var runLen = 0.0
+            for (i in 0 until pts.size - 1) {
+                val (ax, ay) = pts[i]
+                val (bx, by) = pts[i + 1]
+                if (i > 0) {
+                    val (px, py) = pts[i - 1]
+                    val v1x = ax - px
+                    val v1y = ay - py
+                    val v2x = bx - ax
+                    val v2y = by - ay
+                    val angle = Math.toDegrees(kotlin.math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y))
+                    if (kotlin.math.abs(angle) > TURN_DEGREES && runPx > 0) {
+                        out.add(RouteStep(kind, legIndex, runPx, if (metric) runLen else null))
+                        kind = if (angle > 0) StepKind.RIGHT else StepKind.LEFT
+                        runPx = 0.0
+                        runLen = 0.0
+                    }
+                }
+                runPx += hypot(bx - ax, by - ay)
+                runLen += lens.getOrElse(i) { 0.0 }
+            }
+            if (runPx > 0) out.add(RouteStep(kind, legIndex, runPx, if (metric) runLen else null))
+            out.add(RouteStep(StepKind.ARRIVE, legIndex, 0.0, null))
+        }
+        return out
+    }
 }

@@ -348,7 +348,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                     // 有已校验的内容包就进导览；没有就停在「已激活，等待后台发布导览内容」
                     val content = guideContent
                     if (content != null && !justActivated) {
-                        GuideHost(content)
+                        GuideHost(content, graph.takeawayLinks)
                     } else {
                         ActivatedScreen(it.projectName, it.slotName, gateway, justActivated, network, info, now)
                     }

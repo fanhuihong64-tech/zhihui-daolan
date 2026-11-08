@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -72,27 +73,39 @@ import kotlin.math.roundToInt
 
 /** 地图区：底图引擎 + 叠加层 + 左上「北」+ 右下 +/−/回到您在这里（各 96） */
 @Composable
-fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, modifier: Modifier = Modifier) {
+fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, modifier: Modifier = Modifier, nav: NavView? = null, flowPhase: Float? = null) {
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang)
     val portrait = LocalTerminalMetrics.current.layout.isPortraitFamily
     val engine = LocalMapEngine.current
+    val navigating = session.mode == GuideMode.NAV && nav != null
     LaunchedEffect(camera.viewWidth, camera.viewHeight, session.homeRevision) {
-        if (camera.viewWidth > 0 && (!camera.initialized || session.selectedId == null)) camera.home(content, portrait)
+        if (camera.viewWidth > 0 && session.mode != GuideMode.NAV && (!camera.initialized || session.selectedId == null)) camera.home(content, portrait)
     }
     LaunchedEffect(session.selectedId, camera.viewHeight) {
-        session.selected?.let { camera.focus(it.x, it.y) }
+        if (session.mode != GuideMode.NAV) session.selected?.let { camera.focus(it.x, it.y) }
     }
+    // 开始导航：缩放到能完整看到全程（含「您在这里」与各站）
+    LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight) {
+        if (!navigating || camera.viewWidth <= 0) return@LaunchedEffect
+        val pts = nav!!.lines.flatten() + nav.stops.map { it.x to it.y } + listOfNotNull(content.here)
+        camera.fit(pts.map { it.first }, pts.map { it.second })
+        camera.initialized = true
+    }
+    val lines = if (navigating) nav!!.lines else emptyList()
     Box(modifier.background(c.surfacePage)) {
-        engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
+        CompositionLocalProvider(LocalRouteLine provides lines) {
+            engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
+        }
+        if (navigating) RouteLayer(nav!!, camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
         MarkerLayer(
             content = content,
             camera = camera,
             lang = session.lang,
             hereLabel = s.youAreHere,
-            categoryKey = session.category,
-            selectedId = session.selectedId,
-            onSelect = { session.select(it) },
+            categoryKey = if (navigating) null else session.category,
+            selectedId = if (navigating) nav!!.ordered.lastOrNull()?.id else session.selectedId,
+            onSelect = { if (!navigating) session.select(it) },
         )
         // 北：手绘图不旋转，左上固定一个指示，方便对照（终端体验设计 §4.2）
         Column(
@@ -231,12 +244,8 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             Txt(s.openHours, TerminalType.label, c.textMuted, modifier = Modifier.width(200.dp))
             Txt(hours?.text ?: s.openHoursMissing, TerminalType.body, if (hours != null) c.textPrimary else c.textSecondary)
         }
-        // 主操作「到这去」：路网（M2 I3）发布前不可用，如实说明，不给假导航
-        Pressable(null, Modifier.fillMaxWidth().height(TerminalTokens.Touch.primary), fill = c.surfaceRaised, description = s.goHere) {
-            Txt(s.goHere, TerminalType.item, c.textMuted)
-        }
-        Spacer(Modifier.height(12.dp))
-        Txt(s.goHereLater, TerminalType.label, c.textMuted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        // 主操作「到这去」：有路网且起点、目的地都接上时可用；否则如实说明，不给假导航
+        DetailActions(content, session, poi)
     }
 }
 
@@ -533,7 +542,7 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
  * 切换首页 / 搜索 / 详情只改尺寸与右侧（下方）面板，MapLibre 视图不重建。
  */
 @Composable
-fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera, nowMs: Long, idle: IdlePhase = IdlePhase.Active) {
+fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera, nowMs: Long, idle: IdlePhase = IdlePhase.Active, flowPhase: Float? = null) {
     val c = LocalTerminalColors.current
     val metrics = LocalTerminalMetrics.current
     val portrait = metrics.layout.isPortraitFamily
@@ -544,16 +553,23 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
         return
     }
     val selected = session.selected
+    val nav = remember(content, session.navStops, session.navTour, session.routeChoice) {
+        planNav(content, session, clock(nowMs, content.manifest.timeZone).ifEmpty { null })
+    }
+    val navigating = session.mode == GuideMode.NAV && nav != null
     Box(Modifier.fillMaxSize().background(c.surfacePage)) {
         Column(Modifier.fillMaxSize()) {
             GuideTopBar(content, session, nowMs)
             if (portrait) {
+                val screenUnits = (metrics.heightPx / (metrics.widthPx / 1080f)) - 112f
                 val mapModifier = when {
-                    session.mode == GuideMode.DETAIL && selected != null -> Modifier.fillMaxWidth().height(((metrics.heightPx / (metrics.widthPx / 1080f)) - 112f).dp / 3)
+                    session.mode == GuideMode.DETAIL && selected != null -> Modifier.fillMaxWidth().height(screenUnits.dp / 3)
+                    navigating -> Modifier.fillMaxWidth().height(screenUnits.dp * 0.48f)
                     else -> Modifier.fillMaxWidth().weight(1f)
                 }
-                MapPane(content, session, camera, mapModifier)
+                MapPane(content, session, camera, mapModifier, nav, flowPhase)
                 when {
+                    navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxWidth().weight(1f))
                     session.mode == GuideMode.DETAIL && selected != null ->
                         DetailPanel(content, session, selected, tiles, Modifier.fillMaxWidth().weight(1f))
                     session.mode == GuideMode.SEARCH ->
@@ -562,10 +578,11 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                 }
             } else {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
-                    MapPane(content, session, camera, Modifier.weight(1f).fillMaxHeight())
+                    MapPane(content, session, camera, Modifier.weight(1f).fillMaxHeight(), nav, flowPhase)
                     val panelWidth = if (session.mode == GuideMode.HOME) (if (metrics.layout.name == "SQUARE") 600.dp else 720.dp) else 840.dp
                     Box(Modifier.width(panelWidth).fillMaxHeight().background(c.surfacePanel)) {
                         when {
+                            navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxSize())
                             session.mode == GuideMode.DETAIL && selected != null ->
                                 DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
                             session.mode == GuideMode.SEARCH ->
@@ -576,6 +593,7 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                 }
             }
         }
+        if (session.takeawayOpen) TakeawayOverlay(content, session, if (navigating) nav else null, if (navigating) null else selected)
         if (idle is IdlePhase.Countdown) CountdownStrip(s.returning, idle.secondsLeft, Modifier.align(Alignment.TopCenter))
     }
 }
@@ -594,6 +612,10 @@ private fun HomePanelPortrait(content: GuideContent, session: GuideSession) {
             Spacer(Modifier.height(32.dp))
         }
         if (modules.nearby) NearbyList(content, session, max = 3)
+        if (content.hasRoutes) {
+            Spacer(Modifier.height(24.dp))
+            RouteBar(content, session)
+        }
     }
 }
 
@@ -609,5 +631,9 @@ private fun HomePanelLandscape(content: GuideContent, session: GuideSession) {
             Spacer(Modifier.height(24.dp))
         }
         if (modules.search) SearchEntry(s.searchHint, { session.openSearch() })
+        if (content.hasRoutes) {
+            Spacer(Modifier.height(16.dp))
+            RouteBar(content, session)
+        }
     }
 }

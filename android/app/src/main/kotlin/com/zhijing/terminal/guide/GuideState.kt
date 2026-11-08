@@ -11,8 +11,11 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-/** 导览界面的四种状态（终端体验设计 §3.2） */
-enum class GuideMode { HOME, SEARCH, DETAIL, ATTRACT }
+/** 导览界面的状态（终端体验设计 §3.2；NAV = 导航，§6） */
+enum class GuideMode { HOME, SEARCH, DETAIL, NAV, ATTRACT }
+
+/** 路线选项（终端体验设计 §6.2）：推荐 = 台阶按路网设置加惩罚；无台阶 = 只走无障碍路段；最短 = 不罚台阶 */
+enum class RouteChoice { RECOMMENDED, STEP_FREE, SHORTEST }
 
 /** 闲置阶段：无操作 idleHome 秒回首页（前 10 秒出倒计时条），再 idleAttract 秒进屏保 */
 sealed interface IdlePhase {
@@ -55,9 +58,27 @@ class GuideSession(private val content: GuideContent, now: Long) {
     /** 每次回首页 +1：地图相机据此飞回「您在这里」 */
     var homeRevision by mutableIntStateOf(0)
 
+    /** 导航目的地（点位 ID，顺序 = 勾选顺序；顺游时按路网重排） */
+    var navStops by mutableStateOf<List<String>>(emptyList())
+    var navTour by mutableStateOf(false)
+    var routeChoice by mutableStateOf(RouteChoice.RECOMMENDED)
+
+    /** 首页底栏「无障碍」：开着时导航默认走无台阶路线 */
+    var stepFree by mutableStateOf(false)
+
+    /** 顺路游勾选的点位（最多 [TRIP_MAX] 个） */
+    var trip by mutableStateOf<List<String>>(emptyList())
+
+    /** 扫码带走面板 */
+    var takeawayOpen by mutableStateOf(false)
+
+    /** 每次开始导航 +1：地图相机据此缩放到能看全程 */
+    var navRevision by mutableIntStateOf(0)
+
     val selected get() = selectedId?.let { id -> content.pois.firstOrNull { it.id == id } }
 
-    val isClean get() = mode != GuideMode.ATTRACT && selectedId == null && query.isEmpty() && category == null && lang == content.defaultLanguage && mode == GuideMode.HOME
+    val isClean get() = mode != GuideMode.ATTRACT && selectedId == null && query.isEmpty() && category == null && lang == content.defaultLanguage && mode == GuideMode.HOME &&
+        trip.isEmpty() && !stepFree && navStops.isEmpty() && !takeawayOpen
 
     /** 触摸：屏保中的第一下只唤醒，不当作点击（返回 true 表示这一下被唤醒吃掉） */
     fun touch(now: Long): Boolean {
@@ -71,7 +92,42 @@ class GuideSession(private val content: GuideContent, now: Long) {
 
     fun select(id: String?) {
         selectedId = id
+        takeawayOpen = false
         mode = if (id == null) GuideMode.HOME else GuideMode.DETAIL
+    }
+
+    /** 「到这去」或「顺路游」：从「您在这里」出发；无障碍开着时默认无台阶路线 */
+    fun startNav(stops: List<String>, tour: Boolean) {
+        if (stops.isEmpty()) return
+        navStops = stops
+        navTour = tour && stops.size > 1
+        routeChoice = if (stepFree) RouteChoice.STEP_FREE else RouteChoice.RECOMMENDED
+        takeawayOpen = false
+        mode = GuideMode.NAV
+        navRevision++
+    }
+
+    /** 退出导航：回到出发前的详情（单个目的地）或首页 */
+    fun exitNav() {
+        val back = if (!navTour) navStops.firstOrNull() else null
+        navStops = emptyList()
+        navTour = false
+        takeawayOpen = false
+        selectedId = back
+        mode = if (back != null) GuideMode.DETAIL else GuideMode.HOME
+    }
+
+    fun inTrip(id: String) = id in trip
+
+    /** 加入 / 移出顺路游；满 [TRIP_MAX] 个时不再加入（返回 false） */
+    fun toggleTrip(id: String): Boolean {
+        if (id in trip) {
+            trip = trip - id
+            return true
+        }
+        if (trip.size >= TRIP_MAX) return false
+        trip = trip + id
+        return true
     }
 
     fun toggleCategory(key: String) {
@@ -89,13 +145,25 @@ class GuideSession(private val content: GuideContent, now: Long) {
         mode = GuideMode.HOME
     }
 
+    /** 回首页并清空（闲置清理也走这里：退出导航、清掉顺路游与无障碍选择、关掉二维码） */
     fun resetToHome() {
         mode = GuideMode.HOME
         lang = content.defaultLanguage
         category = null
         selectedId = null
         query = ""
+        navStops = emptyList()
+        navTour = false
+        routeChoice = RouteChoice.RECOMMENDED
+        stepFree = false
+        trip = emptyList()
+        takeawayOpen = false
         homeRevision++
+    }
+
+    companion object {
+        /** 顺路游最多勾选 8 个：寻路对 ≤ 8 个目的地求精确最优顺序 */
+        const val TRIP_MAX = 8
     }
 
     fun enterAttract() {
@@ -192,6 +260,15 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
         val offset = if (portrait) viewHeight / 6 / s else 0.0
         moveTo(here.first, here.second + offset, s)
         initialized = true
+    }
+
+    /** 导航：缩放到能完整看到全程（底图像素外接框 + 留白），开始导航时调用 */
+    fun fit(xs: List<Double>, ys: List<Double>, padding: Double = 0.18) {
+        if (xs.isEmpty() || viewWidth <= 0) return
+        val w = (xs.max() - xs.min()).coerceAtLeast(40.0)
+        val h = (ys.max() - ys.min()).coerceAtLeast(40.0)
+        val s = min(viewWidth / (w * (1 + padding * 2)), viewHeight / (h * (1 + padding * 2)))
+        moveTo((xs.max() + xs.min()) / 2, (ys.max() + ys.min()) / 2, s)
     }
 
     /** 选中点位：让它落在可视区中上部 */
