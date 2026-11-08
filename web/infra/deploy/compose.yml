@@ -17,6 +17,7 @@ services:
       ZJ_SITE_ADDRESS: ${ZJ_SITE_ADDRESS:-:80}
       ZJ_API_UPSTREAM: api:3000
       ZJ_H5_UPSTREAM: h5:80
+      ZJ_GATEWAY_UPSTREAM: gateway:8080
     ports:
       - "${ZJ_HTTP_PORT:-80}:80"
       - "${ZJ_HTTPS_PORT:-443}:443"
