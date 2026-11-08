@@ -77,7 +77,28 @@ data class PackageDevice(
     val headingDeg: Double? = null,
     val diagonalInches: Double? = null,
     val bottomHeightMm: Long? = null,
+    val slotId: String? = null,
+    val orientation: PackageDeviceOrientation? = null,
 )
+
+/** 设备层引用（v1.1） */
+@Serializable
+data class PackageDeviceLayer(
+    val slotId: String,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val file: String,
+    val deviceIds: List<String>,
+)
+
+@Serializable
+enum class PackageDeviceOrientation {
+    @SerialName("portrait")
+    PORTRAIT,
+    @SerialName("landscape")
+    LANDSCAPE,
+    @SerialName("auto")
+    AUTO,
+}
 
 /** 最远可见档 */
 @Serializable
@@ -147,6 +168,15 @@ data class PackageGeoref(
     val metersPerPixel: Double,
 )
 
+/** 语种设置（v1.1） */
+@Serializable
+data class PackageLanguage(
+    /** 语种（BCP 47，如 zh-Hans、en、ja、ko） */
+    val lang: String,
+    val displayName: String,
+    val fallbackLang: String? = null,
+)
+
 /** 布局模板：地图为主 / 大按钮 / 列表为主 */
 @Serializable
 enum class PackageLayoutTemplate {
@@ -178,6 +208,10 @@ data class PackageManifest(
     val timeZone: String,
     val terminal: PackageTerminalConfig,
     val files: List<PackageFile>,
+    val formatRevision: Long? = null,
+    val languageSettings: List<PackageLanguage>? = null,
+    val mediaTier: PackageMediaTier? = null,
+    val deviceLayers: List<PackageDeviceLayer>? = null,
 )
 
 /** 音频 / 图片 / 视频引用（哈希寻址） */
@@ -189,7 +223,35 @@ data class PackageMediaRef(
     /** SHA-256（小写十六进制） */
     val sha256: String,
     val durationMs: Long? = null,
+    val format: String? = null,
+    val size: Long? = null,
+    val width: Long? = null,
+    val height: Long? = null,
+    val role: PackageMediaRefRole? = null,
+    val thumbFile: String? = null,
+    val posterFile: String? = null,
 )
+
+@Serializable
+enum class PackageMediaRefRole {
+    @SerialName("cover")
+    COVER,
+    @SerialName("gallery")
+    GALLERY,
+    @SerialName("video")
+    VIDEO,
+}
+
+/** 媒体档位 */
+@Serializable
+enum class PackageMediaTier {
+    @SerialName("compact")
+    COMPACT,
+    @SerialName("standard")
+    STANDARD,
+    @SerialName("full")
+    FULL,
+}
 
 /** 首页模块开关 */
 @Serializable
@@ -220,6 +282,7 @@ data class PackagePoi(
     val openHours: List<PackageText>,
     val images: List<PackageMediaRef>,
     val audio: List<PackageMediaRef>,
+    val videos: List<PackageMediaRef>? = null,
 )
 
 /** 点位在一种语言下的文本 */
@@ -230,6 +293,7 @@ data class PackagePoiText(
     val title: String,
     val summary: String? = null,
     val body: String? = null,
+    val script: String? = null,
 )
 
 /** pois.json */
@@ -348,6 +412,8 @@ data class UpdateContentParams(
     val switchWhen: PackageSwitchWhen,
     /** 下载限速（字节/秒）；null 不限 */
     val maxBytesPerSecond: Long? = null,
+    /** 内容包 v1.1 设备层：这台设备当前绑定的设备位（终端据此选用 devices/<slotId>.json）；null = 未绑定 */
+    val slotId: String? = null,
 )
 
 /** 更新进度 */

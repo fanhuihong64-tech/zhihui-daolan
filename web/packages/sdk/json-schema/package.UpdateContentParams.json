@@ -52,6 +52,18 @@
             }
           ],
           "description": "下载限速（字节/秒）；null 不限"
+        },
+        "slotId": {
+          "description": "内容包 v1.1 设备层：这台设备当前绑定的设备位（终端据此选用 devices/<slotId>.json）；null = 未绑定",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

@@ -12,6 +12,11 @@
 - 后台知识库页：条目列表（来源筛选、同步状态、详情分块）、新建 / 编辑 FAQ、上传文档先看切块再入库、问答试验台（理解结果与推理轨迹、回答与点位距离、裁到路线周围的小地图、引用资料高亮）；⌘K 打开知识库、带问题直达问答试验台。
 - `@knowledge` 端到端冒烟（同步点位内容 → 新建 FAQ → 上传 md 切块 → 试验台问出路线），并入 CI。
 - ADR-007 知识库检索与中文切词（不依赖 zhparser / pg_trgm；向量先暴力检索，HNSW 触发条件与做法）。
+- 内容包格式 v1.1（向后兼容，`formatVersion` 仍为 1，新增 `formatRevision: 1`）：点位多语言文本取已发布的 `poi_texts`（标题 / 简介 / 正文 / 讲解稿），清单带语言设置（显示名与逐语种回退）；讲解音频按（点位 × 语种）取当前 `audio_assets` 的 opus（终端）与 mp3（H5），哈希寻址、跨点位只存一份；点位图片按媒体档位选缩略 WebP / 原图，视频带封面帧；设备层 `devices/<设备位>.json`（「您在这里」、朝向、屏幕方向），下发指令带 `slotId` 选用，设备位改动只产生一个小差分。Node / Kotlin 共用 v1.1 测试向量（回退链、音频选择、设备层选用）。
+- 发布前检查新增两条提醒：缺默认语种讲解稿、讲解音频过期（稿子改了没重新生成）；变更摘要新增文本与讲解音频的增删改计数与大小（含需新下载的音频字节数），后台发布页显示。
+- 安卓：详情页显示多语言正文（栏内滚动、回退标注）与封面图；讲解播放条（Media3 ExoPlayer：96 圆形播放 / 暂停、可拖动进度、0.75–1.5 倍速、切换语言换音轨、缺语种按回退链并标注、离开详情 / 闲置清理时停止）；「您在这里」与屏幕方向读设备层。
+- `tools/package-build`：`--device-layers`、`--media-tier`、`--audio-formats`；`src/fixture-v11.ts` 生成安卓 v1.1 测试夹具（底图地名 + 测试文本 + ffmpeg 测试音调）。
+- `@release` 冒烟加讲解音频：API 以 `ZJ_TTS_TEST_TONE=1`（非生产才生效）用 ffmpeg 测试音调代替 Azure，走真实转码后发布、差分下发到协议测试终端。
 - M3 I1 发布与同步：迁移 0009（`device_groups / releases / release_artifacts / rollouts / rollout_targets`，RLS，版本与产物对应用账号不可删，手写回退）；契约 `release / rollout / deviceGroup`，权限点 `release.version.* / release.rollout.*`，事件 `release.version.updated / release.rollout.updated`；设备指令 `updateContent` 与回执阶段 `progress`（Go / Kotlin 已生成）。
 - 新包 `@zhijing/pack`：内容包格式原语、差分与从数据库收集完整包，api 发布服务与 `tools/package-build` 共用。
 - api 发布服务：发布前检查（必须修改 / 提醒）、pg-boss 生成签名快照、对仍在用的旧版本生成差分包、全部 / 设备组 / 单台下发（立即、定时、分批与失败率自动暂停）、离线上线补发、回执推进、暂停 / 继续 / 取消 / 重试、整版回滚；签名下载链接 + Range 断点续传。

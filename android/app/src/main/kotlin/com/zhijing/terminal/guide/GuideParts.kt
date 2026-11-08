@@ -61,7 +61,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /** 导览界面用的线性图标（24 网格、线宽 2、圆端，与 ic_poi_* 同一风格；就地绘制，不另存资源） */
-enum class GuideGlyph { SEARCH, PLUS, MINUS, LOCATE, BACK, CLOSE, DELETE, NORTH, CHEVRON }
+enum class GuideGlyph { SEARCH, PLUS, MINUS, LOCATE, BACK, CLOSE, DELETE, NORTH, CHEVRON, PLAY, PAUSE }
 
 @Composable
 fun Glyph(glyph: GuideGlyph, size: Dp, color: Color, modifier: Modifier = Modifier) {
@@ -100,6 +100,17 @@ fun Glyph(glyph: GuideGlyph, size: Dp, color: Color, modifier: Modifier = Modifi
             }
             GuideGlyph.BACK -> line(15f, 5f, 8f, 12f, 15f, 19f)
             GuideGlyph.CHEVRON -> line(9f, 5f, 16f, 12f, 9f, 19f)
+            // 播放 / 暂停用实心形（96 圆形键里，视觉重心右移 1 单位）
+            GuideGlyph.PLAY -> drawPath(Path().apply {
+                moveTo(8.5f * u, 5f * u)
+                lineTo(19.5f * u, 12f * u)
+                lineTo(8.5f * u, 19f * u)
+                close()
+            }, color)
+            GuideGlyph.PAUSE -> {
+                drawRoundRect(color, topLeft = p(6.5f, 5f), size = androidx.compose.ui.geometry.Size(4f * u, 14f * u), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1f * u))
+                drawRoundRect(color, topLeft = p(13.5f, 5f), size = androidx.compose.ui.geometry.Size(4f * u, 14f * u), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1f * u))
+            }
             GuideGlyph.CLOSE -> {
                 line(6f, 6f, 18f, 18f)
                 line(18f, 6f, 6f, 18f)

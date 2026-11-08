@@ -80,6 +80,12 @@
           "items": {
             "$ref": "#/$defs/PackageMediaRef"
           }
+        },
+        "videos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageMediaRef"
+          }
         }
       },
       "required": [
@@ -121,6 +127,9 @@
           "type": ["string", "null"]
         },
         "body": {
+          "type": ["string", "null"]
+        },
+        "script": {
           "type": ["string", "null"]
         }
       },
@@ -175,6 +184,74 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{2,8}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["cover", "gallery", "video"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thumbFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posterFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
             },
             {
               "type": "null"

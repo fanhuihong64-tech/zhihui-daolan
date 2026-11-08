@@ -5,7 +5,8 @@ import { expect, type Page, test } from '@playwright/test'
 
 /**
  * 发布与下发冒烟（@release）：界面发布新版本 → 下发到协议测试终端（tools/device-sim，真实下载、验签、切换）→
- * 已切换 → 改点位再发布，第二次走差分包 → 界面回滚，终端本地切回上一版。
+ * 已切换 → 改点位并给它一条讲解音频再发布，第二次走差分包（带新音频）→ 界面回滚，终端本地切回上一版。
+ * 讲解音频用测试音调（API 以 ZJ_TTS_TEST_TONE=1 启动：ffmpeg 1 秒 440 Hz 正弦波，再走真实的 opus / mp3 转码），不是业务数据。
  * 需要 API（RUN_WORKERS=true，配好 ZJ_PACKAGE_SIGNING_SEED 与 API_PUBLIC_URL）、设备网关、库里一个项目；
  * 底图与点位由 @space 留下，单独跑时自己补一张测试底图和一个点位。
  */
@@ -16,7 +17,16 @@ const API_URL = process.env.API_URL ?? 'http://127.0.0.1:3000'
 const GATEWAY_URL = process.env.GATEWAY_URL ?? 'ws://127.0.0.1:8080/v1/device/connect'
 
 type Target = { deviceId: string; status: string; via: 'delta' | 'full' | 'none' | null }
-type Release = { id: string; seq: number; status: string; artifacts: { kind: string }[] }
+type Release = {
+  id: string
+  seq: number
+  status: string
+  artifacts: { kind: string }[]
+  changes: {
+    audio: { entries: number; added: number; bytesNew: number } | null
+    texts: { entries: number; added: number; changed: number } | null
+  } | null
+}
 
 async function gatewayUp(): Promise<boolean> {
   try {
@@ -27,7 +37,7 @@ async function gatewayUp(): Promise<boolean> {
 }
 
 function client(page: Page) {
-  return async <T>(method: 'GET' | 'POST', path: string, data?: unknown): Promise<T> => {
+  return async <T>(method: 'GET' | 'POST' | 'PUT', path: string, data?: unknown): Promise<T> => {
     const r = await page.request.fetch(path, {
       method,
       data,
@@ -204,15 +214,53 @@ test.describe('发布与下发 @release', () => {
     const row = page.getByRole('row').filter({ hasText: name })
     await expect(row.getByText('已切换')).toBeVisible({ timeout: 15_000 })
 
-    // 3. 改点位 → 再发布：相对在用版本生成差分包，下发走差分
-    await call('POST', '/v1/pois', {
+    // 3. 新增点位 + 已审核的中文讲解稿 + 讲解音频（测试音调）→ 再发布：相对在用版本生成差分包，下发走差分
+    const poiName = `冒烟服务点 ${Date.now().toString(36)}`
+    const poi = await call<{ id: string }>('POST', '/v1/pois', {
       spaceId: space.id,
-      name: { zh: `冒烟服务点 ${Date.now().toString(36)}` },
+      name: { zh: poiName },
       pixel: { x: 60, y: 60 },
     })
-    await call('POST', '/v1/releases', { projectId: project.id, notes: '发布冒烟：新增点位' })
+    const text = await call<{ id: string }>('PUT', `/v1/pois/${poi.id}/texts/zh-Hans`, {
+      title: poiName,
+      summary: '发布冒烟用的测试文本',
+      body: '这是一段测试正文。',
+      script: '这是一段测试讲解稿。',
+    })
+    await call('POST', `/v1/projects/${project.id}/content/status`, {
+      ids: [text.id],
+      status: 'approved',
+    })
+    const gen = await call<{ outcome: string; job: { id: string } | null }>(
+      'POST',
+      '/v1/voice/generate',
+      { projectId: project.id, mode: 'selected', poiIds: [poi.id], langs: ['zh-Hans'] },
+    )
+    expect(gen.outcome, '讲解音频没有排队：API 需以 ZJ_TTS_TEST_TONE=1 启动').toBe('queued')
+    await expect
+      .poll(
+        async () => {
+          const job = await call<{ status: string; done: number; failed: number }>(
+            'GET',
+            `/v1/voice/jobs/${gen.job?.id}`,
+          )
+          return job.failed > 0 ? 'failed' : job.status
+        },
+        { timeout: 60_000, message: '讲解音频没生成完' },
+      )
+      .toBe('done')
+    await call('POST', '/v1/releases', { projectId: project.id, notes: '发布冒烟：新增点位与讲解' })
     const v2 = await waitReady(v1.seq + 1)
     expect(v2.artifacts.map((a) => a.kind)).toContain('delta')
+    // 变更摘要：新增一条文本、两段音频（终端用的 opus 与 H5 用的 mp3）
+    expect(v2.changes?.texts?.added).toBeGreaterThanOrEqual(1)
+    expect(v2.changes?.audio?.added).toBeGreaterThanOrEqual(2)
+    expect(v2.changes?.audio?.bytesNew).toBeGreaterThan(0)
+    await expect(
+      page
+        .locator(`[data-testid="release-item"][data-seq="${v2.seq}"]`)
+        .getByTestId('release-content-changes'),
+    ).toContainText('讲解音频', { timeout: 15_000 })
     await call('POST', '/v1/rollouts', {
       releaseId: v2.id,
       targetKind: 'device',

@@ -5,3 +5,4 @@
 export * from './build.ts'
 export * from './delta.ts'
 export * from './format.ts'
+export * from './select.ts'

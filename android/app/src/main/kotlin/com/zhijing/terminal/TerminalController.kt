@@ -111,6 +111,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
             while (true) {
                 runCatching {
                     graph.credentialStore.credentials.collectLatest { creds ->
+                        graph.contentSync.setDeviceId(creds?.deviceId)
                         if (creds == null) {
                             _credentials.value = CredentialsState.None
                             runActivation()
@@ -186,7 +187,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
             http = HttpClients.shared,
             tokens = graph.tokenProvider,
             gatewayUrl = { t -> ServerUrls.gateway(creds.apiBase, t.gatewayUrl ?: creds.gatewayUrl) },
-            telemetry = AndroidTelemetry(context, graph.displayAudio) { network.value },
+            telemetry = AndroidTelemetry(context, graph.displayAudio, { network.value }, { graph.contentSync.versionLabel() }),
             executor = graph.commandExecutor,
             ledger = graph.commandLedger,
             clock = graph.clock,

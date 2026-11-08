@@ -8,6 +8,11 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.PixelCopy
 import com.zhijing.core.activation.await
+import com.zhijing.core.content.ContentUpdater
+import com.zhijing.core.content.UpdateOutcome
+import com.zhijing.core.generated.pkg.UpdateContentParams
+import com.zhijing.core.generated.pkg.UpdateContentProgress
+import com.zhijing.core.generated.pkg.UpdateContentResult
 import com.zhijing.core.gateway.CommandExecutor
 import com.zhijing.core.gateway.CommandOutcome
 import com.zhijing.core.generated.protocol.DeviceCommandKind
@@ -46,8 +51,14 @@ class AndroidCommandExecutor(
     private val displayAudio: DisplayAudioController,
     private val powerScheduler: PowerScheduler,
     private val http: OkHttpClient,
+    private val content: ContentUpdater? = null,
 ) : CommandExecutor {
-    override suspend fun execute(command: DeviceCommandPayload): CommandOutcome = when (command.kind) {
+    override fun isLongRunning(kind: DeviceCommandKind): Boolean = kind == DeviceCommandKind.UPDATE_CONTENT
+
+    override suspend fun execute(command: DeviceCommandPayload): CommandOutcome = execute(command) {}
+
+    override suspend fun execute(command: DeviceCommandPayload, progress: (JsonObject) -> Unit): CommandOutcome = when (command.kind) {
+        DeviceCommandKind.UPDATE_CONTENT -> params(command.params, UpdateContentParams.serializer())?.let { updateContent(it, progress) } ?: invalid()
         DeviceCommandKind.REBOOT -> reboot()
         DeviceCommandKind.SCREENSHOT -> params(command.params, ScreenshotParams.serializer())?.let { screenshot(it) } ?: invalid()
         DeviceCommandKind.SET_VOLUME -> params(command.params, SetVolumeParams.serializer())?.let { setVolume(it.level) } ?: invalid()
@@ -56,6 +67,19 @@ class AndroidCommandExecutor(
         DeviceCommandKind.REFRESH_CONTENT -> CommandOutcome.rejected("not_implemented", "内容同步尚未接入（随导览内容下发上线），本次没有刷新")
         DeviceCommandKind.SCREEN_OFF -> screen(off = true)
         DeviceCommandKind.SCREEN_ON -> screen(off = false)
+    }
+
+    /** 更新内容：下载（差分优先、断点续传、限速）→ 校验 → 切换（可等空闲）；进度按阶段回执，结果带内容哈希与途径 */
+    private suspend fun updateContent(p: UpdateContentParams, progress: (JsonObject) -> Unit): CommandOutcome {
+        val updater = content ?: return CommandOutcome.rejected("not_supported", "这台终端没有启用网络内容下发")
+        val outcome = updater.update(p) { step ->
+            progress(DeviceProtocol.json.encodeToJsonElement(UpdateContentProgress.serializer(), step) as JsonObject)
+        }
+        return when (outcome) {
+            is UpdateOutcome.Succeeded ->
+                CommandOutcome.ok(DeviceProtocol.json.encodeToJsonElement(UpdateContentResult.serializer(), outcome.result) as JsonObject)
+            is UpdateOutcome.Failed -> CommandOutcome.failed(outcome.key, outcome.message)
+        }
     }
 
     private fun <T> params(obj: JsonObject, serializer: KSerializer<T>): T? =

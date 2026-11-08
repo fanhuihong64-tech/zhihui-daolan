@@ -10,8 +10,11 @@ import {
   contentHash,
   DEFAULT_TERMINAL,
   keyIdOf,
+  languageChain,
   makeDelta,
   normalizeLang,
+  pickAudio,
+  pickDeviceLayer,
   privateKeyFromSeed,
   publicKeyBytes,
   readZip,
@@ -34,6 +37,22 @@ interface Vector {
   projection: {
     frame: { width: number; height: number; maxLevel: number; zoomOffset: number }
     points: Array<{ x: number; y: number; lng: number; lat: number }>
+  }
+  v11: {
+    manifest: Parameters<typeof languageChain>[0] & Parameters<typeof pickDeviceLayer>[0]
+    chains: Array<{ lang: string; chain: string[] }>
+    audio: {
+      poi: Parameters<typeof pickAudio>[1]
+      cases: Array<{
+        lang: string
+        target: 'terminal' | 'h5'
+        file: string | null
+        actualLang: string | null
+        fallback: boolean | null
+      }>
+    }
+    device: Array<{ slotId: string | null; deviceId: string | null; file: string | null }>
+    deviceNoRoot: { slotId: string; deviceId: string; file: string | null }
   }
 }
 
@@ -79,6 +98,28 @@ describe('内容包 v1 测试向量', () => {
       expect(got.lng).toBeCloseTo(p.lng, 12)
       expect(got.lat).toBeCloseTo(p.lat, 12)
     }
+  })
+})
+
+describe('内容包 v1.1 测试向量（选取规则）', () => {
+  const v = vector.v11
+  it('回退链', () => {
+    for (const c of v.chains) expect(languageChain(v.manifest, c.lang)).toEqual(c.chain)
+  })
+  it('讲解音频选择', () => {
+    for (const c of v.audio.cases) {
+      const got = pickAudio(v.manifest, v.audio.poi, c.lang, c.target)
+      expect([got?.ref.file ?? null, got?.lang ?? null, got?.fallback ?? null]).toEqual([
+        c.file,
+        c.actualLang,
+        c.fallback,
+      ])
+    }
+  })
+  it('设备层选用', () => {
+    for (const c of v.device) expect(pickDeviceLayer(v.manifest, c.slotId, c.deviceId)).toBe(c.file)
+    const n = v.deviceNoRoot
+    expect(pickDeviceLayer({ ...v.manifest, files: [] }, n.slotId, n.deviceId)).toBe(n.file)
   })
 })
 

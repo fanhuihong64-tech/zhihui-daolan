@@ -1,5 +1,25 @@
 package com.zhijing.terminal.guide
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.zhijing.core.content.GuideAudio
+import java.io.File
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -129,7 +149,7 @@ fun BasemapCrop(source: TileSource, x: Double, y: Double, modifier: Modifier = M
     }
 }
 
-/** 景点详情（竖屏在地图下方，横屏为右侧 840 栏） */
+/** 景点详情（竖屏在地图下方，横屏为右侧 840 栏）：封面（没有时用底图裁切）、标题、位置、讲解播放条、多语言正文（栏内滚动）、开放时间 */
 @Composable
 fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, tiles: TileSource, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
@@ -144,6 +164,8 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
     val dir = content.mapDirection(poi)
     val here = content.here
     val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
+    val cover = content.images(poi).firstOrNull()
+    val audio = content.audio(poi, lang)
     Column(modifier.padding(TerminalTokens.Safe.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Pressable({ session.select(null) }, Modifier.height(TerminalTokens.Touch.regular), description = s.back) {
@@ -164,44 +186,182 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             }
         }
         Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
-        BasemapCrop(
-            tiles,
-            poi.x,
-            poi.y,
-            Modifier
-                .fillMaxWidth()
-                .height(if (compact) 220.dp else 320.dp)
-                .clip(RoundedCornerShape(24.dp)),
-        )
+        val mediaModifier = Modifier
+            .fillMaxWidth()
+            .height(if (compact) 200.dp else 320.dp)
+            .clip(RoundedCornerShape(24.dp))
+        if (cover != null) PoiImage(cover.file, mediaModifier) else BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
         Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
         Txt(title.text, TerminalType.title, c.textPrimary, maxLines = 2)
         if (title.isFallbackFor(lang)) {
             Spacer(Modifier.height(8.dp))
             Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
         }
-        Spacer(Modifier.height(16.dp))
         val position = listOfNotNull(
             dir?.let { s.position(s.directions[it]) },
             meters?.let { s.meters(((it / 10).roundToInt() * 10)) },
         ).joinToString(" · ")
-        if (position.isNotEmpty()) Txt(position, TerminalType.body, c.textSecondary)
-        (body ?: summary)?.let {
-            Spacer(Modifier.height(24.dp))
-            Txt(it.text, TerminalType.body, c.textPrimary, maxLines = 6)
+        if (position.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Txt(position, TerminalType.body, c.textSecondary)
         }
-        Spacer(Modifier.height(if (compact) 16.dp else 32.dp))
+        if (audio != null) {
+            Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
+            NarrationBar(poi.id, audio, lang)
+        }
+        // 正文（没有时用简介）：栏内滚动，不截断；语种回退时在段首标注
+        val text = body ?: summary
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (text != null) {
+                Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
+                if (text.isFallbackFor(lang) && !title.isFallbackFor(lang)) {
+                    Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
+                    Spacer(Modifier.height(8.dp))
+                }
+                Txt(text.text, TerminalType.body, c.textPrimary)
+            }
+        }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
         Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 16.dp else 24.dp), verticalAlignment = Alignment.Top) {
             Txt(s.openHours, TerminalType.label, c.textMuted, modifier = Modifier.width(200.dp))
             Txt(hours?.text ?: s.openHoursMissing, TerminalType.body, if (hours != null) c.textPrimary else c.textSecondary)
         }
-        Spacer(Modifier.weight(1f))
         // 主操作「到这去」：路网（M2 I3）发布前不可用，如实说明，不给假导航
         Pressable(null, Modifier.fillMaxWidth().height(TerminalTokens.Touch.primary), fill = c.surfaceRaised, description = s.goHere) {
             Txt(s.goHere, TerminalType.item, c.textMuted)
         }
         Spacer(Modifier.height(12.dp))
         Txt(s.goHereLater, TerminalType.label, c.textMuted, modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+/** 点位图片（包里的本地 WebP / JPEG）：解码一次，按容器裁切填满；解不开时什么都不画（底色兜底） */
+@Composable
+fun PoiImage(file: File, modifier: Modifier = Modifier) {
+    val c = LocalTerminalColors.current
+    val bitmap = remember(file) { runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull() }
+    Box(modifier.background(c.surfaceRaised)) {
+        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+private fun mmss(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(total / 60, total % 60)
+}
+
+private fun speedLabel(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0×" else "${speed.toString().trimEnd('0')}×"
+
+/**
+ * 讲解播放条：96 圆形播放 / 暂停键（主操作色）、可拖动进度、已播 / 总长、倍速（1.0 → 1.25 → 1.5 → 0.75）。
+ * 缺所选语种时按回退链放别的语种，并写明「暂无韩文讲解，播放英文」。
+ */
+@Composable
+fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modifier = Modifier) {
+    val c = LocalTerminalColors.current
+    val s = GuideStrings.of(lang)
+    val player = LocalNarration.current
+    val idle = remember { kotlinx.coroutines.flow.MutableStateFlow(NarrationState()) }
+    val state by (player?.state ?: idle).collectAsState()
+    val key = "$poiId|${audio.lang}"
+    val mine = state.key == key
+    val playing = mine && state.playing
+    val duration = (if (mine && state.durationMs > 0) state.durationMs else audio.durationMs ?: 0L).coerceAtLeast(0L)
+    val position = if (mine) state.positionMs.coerceIn(0L, duration.coerceAtLeast(0L)) else 0L
+    val speed = state.speed
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
+            .background(c.surfaceRaised)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(TerminalTokens.Touch.regular)
+                .clip(CircleShape)
+                .background(c.actionFill)
+                .clickable(role = Role.Button) {
+                    val p = player ?: return@clickable
+                    if (mine) p.toggle() else p.play(audio.file, key, audio.durationMs)
+                }
+                .semantics { contentDescription = if (playing) s.pause else s.play },
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(if (playing) GuideGlyph.PAUSE else GuideGlyph.PLAY, 44.dp, c.actionOnFill)
+        }
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(s.narration, TerminalType.item, c.textPrimary)
+                Spacer(Modifier.width(12.dp))
+                Txt(GuideStrings.languageName(audio.lang, lang), TerminalType.label, c.textSecondary)
+                Spacer(Modifier.weight(1f))
+                Txt("${mmss(position)} / ${mmss(duration)}", TerminalType.monoLabel, c.textSecondary)
+            }
+            Spacer(Modifier.height(4.dp))
+            SeekBar(
+                fraction = if (duration > 0) position.toFloat() / duration else 0f,
+                enabled = mine && duration > 0,
+                onSeek = { f -> player?.seekTo((f * duration).toLong()) },
+            )
+            if (audio.fallback) {
+                Txt(
+                    s.narrationFallback(GuideStrings.languageName(lang, lang), GuideStrings.languageName(audio.lang, lang)),
+                    TerminalType.label,
+                    c.textMuted,
+                )
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Pressable(
+            { player?.setSpeed(NarrationPlayback.nextSpeed(speed)) },
+            Modifier.width(120.dp).height(TerminalTokens.Touch.min + 8.dp),
+            fill = c.surfacePanel,
+            description = s.speed,
+        ) { Txt(speedLabel(speed), TerminalType.monoLabel, c.textPrimary) }
+    }
+}
+
+/** 进度条：轨道 8、圆点 28，触控区 56 高；点按或拖动跳转 */
+@Composable
+private fun SeekBar(fraction: Float, enabled: Boolean, onSeek: (Float) -> Unit) {
+    val c = LocalTerminalColors.current
+    var width by remember { mutableIntStateOf(1) }
+    val f = fraction.coerceIn(0f, 1f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .onSizeChanged { width = it.width.coerceAtLeast(1) }
+            .then(
+                if (enabled) {
+                    Modifier
+                        .pointerInput(Unit) { detectTapGestures { onSeek((it.x / width).coerceIn(0f, 1f)) } }
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, _ -> onSeek((change.position.x / width).coerceIn(0f, 1f)) }
+                        }
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+            val y = size.height / 2
+            val track = 8.dp.toPx()
+            drawLine(c.lineHairline, Offset(track / 2, y), Offset(size.width - track / 2, y), strokeWidth = track, cap = StrokeCap.Round)
+            val x = (size.width - track) * f + track / 2
+            if (f > 0f) drawLine(c.actionFill, Offset(track / 2, y), Offset(x, y), strokeWidth = track, cap = StrokeCap.Round)
+            if (enabled) drawCircle(c.actionFill, radius = 14.dp.toPx(), center = Offset(x, y))
+        }
     }
 }
 
