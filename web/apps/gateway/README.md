@@ -17,7 +17,7 @@
 | 路由 | `zj:dev:route:<设备>` = 节点 ID     | 上线时写（TTL 90 秒，心跳续期），断开时只删指向本节点的                                                     |
 | 下行 | 频道 `zj:gw:<节点>`                 | `{op:"command", deviceId, envelope}` 原样转给终端；`{op:"kick", deviceId, closeCode}` 断开                  |
 | 上行 | 流 `zj:dev:up`（`MAXLEN ~ 100 万`） | `id, kind(online/offline/heartbeat/ack/event), deviceId, tenantId, node, at, data`；api 以消费组 `api` 读取 |
-| 吊销 | `zj:dev:revoked:<凭据>`             | api 吊销时写；网关验签后查（本地缓存 10 秒）                                                                |
+| 吊销 | `zj:dev:revoked:<凭据>`             | api 吊销、凭据轮换时写；网关验签后查（连接时本地缓存 10 秒，在线续期不走缓存）                              |
 
 协议类型只用生成物 `internal/protocol/protocol_gen.go`（`pnpm gen` 从 `@zhijing/contract` 的 `device.*` 生成，勿手改）。
 
@@ -26,7 +26,7 @@
 1. 令牌桶限接入速率（默认每秒 500，超出 503 + `Retry-After`）→ 验签（Ed25519，按 `kid` 选公钥）→ 查吊销表。
 2. 升级 WebSocket，登记连接：同一设备在本节点的旧连接 4409 关闭；在别的节点则发 `kick` 过去；写路由；上报 `online`。
 3. 发 `hello`（会话 ID、服务器时间、心跳间隔、令牌到期）。
-4. 收 `heartbeat`（续路由、写上行）、`command.ack`（写上行，失败重试 3 次）、`auth.refresh`（换新令牌延长会话）、`event`。未知类型或坏信封：先发 `error` 再 4400。
+4. 收 `heartbeat`（续路由、写上行）、`command.ack`（写上行，失败重试 3 次）、`auth.refresh`（换新令牌延长会话；吊销表不走缓存；凭据轮换后的新令牌照收，会话改记新凭据、不断线）、`event`（`offlineSummary` 离线补报与回执一样重试 3 次）。未知类型或坏信封：先发 `error` 再 4400。
 5. 3 个心跳周期没有任何帧 → 4408；令牌到期未续 → 4401；发送队列（64）满 → 4429。
 6. 断开：删路由（只删指向本节点的）、上报 `offline`（被顶替的旧连接不报）。
 7. SIGTERM：`/readyz` 转 503、拒绝新连接、每批 1000 条发 1012（间隔 1 秒），等会话报完离线后退出。

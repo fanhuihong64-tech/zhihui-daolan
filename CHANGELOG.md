@@ -5,6 +5,31 @@
 
 ## [未发布]
 
+**设备侧加固 · 第一阶段：api 与网关**（`feat/device-hardening`）
+
+### 新增
+- 设备凭据轮换 `POST /v1/device-auth/rotate`：旧私钥与新私钥各签同一原文，同一事务换凭据（旧凭据 `rotated` 并进网关吊销表），在线会话用新令牌 `auth.refresh` 续上、不断线；新指令 `rotateCredentials`。
+- 期望内容版本 `POST /v1/device-auth/content`：终端收到「刷新内容」、开机、重连后对账，api 按面向本机的最新下发**触发下发**（活指令重推、失效或漂移重下、失败只在后台刷新时重下、排队与暂停回 `waiting`）；后台 `GET /v1/devices/{id}/content` 看当前与期望版本。
+- 批量下发指令 `POST /v1/device-commands/batch`（最多 200 台，按台返回，某台失败不影响其他台）。
+- 截屏原图：截屏指令自带 api 同域签名上传地址（只收 JPEG、8 MB），后台 `GET /v1/device-commands/{id}/screenshot` 拿 10 分钟查看地址。
+- 离线心跳补报：终端重连后发 `offlineSummary` 事件（最多 288 条样本），api 按时钟偏差校正写入心跳历史并标 `backfilled`，不触发健康规则。
+- 上行流 `XAUTOCLAIM`：每 30 秒接管空闲超过 60 秒的未确认条目，投递超过 5 次仍失败的确认丢弃并记错误日志。
+- device-sim 端到端覆盖批量指令、轮换不断线、刷新内容对账与离线补报。
+
+### 变更
+- 旧终端对「刷新内容」回 `rejected / not_implemented` 时，api 按心跳里的内容哈希代它对账并下发 `updateContent`（指令本身仍如实记为拒绝）。
+- 网关在线续期查吊销表不走 10 秒缓存；离线补报事件与回执一样重试 3 次写流。
+- 部署包 `compose.yml` 补上 `API_PUBLIC_URL`（默认与 `ADMIN_URL` 同域）：此前未传，生产里内容包下载与截屏上传的签名链接会落到 `127.0.0.1`。
+
+### 修复
+- 上行处理失败时撤掉去重标记，接管后不会被误当成已处理直接确认。
+- 实时通道：客户端断开时立即停复核定时器并退订；`app.close()` 结束推送后 1 秒仍未断开的 SSE 套接字直接销毁（`notification-realtime.pg` 测试在 afterAll 偶发卡住）。
+- device-sim 心跳的时钟偏差只在 hello 时估一次（原先越报越大）。
+
+### 已知问题
+- 后台批量指令与截屏原图界面、安卓端的轮换 / 刷新内容 / 离线补报 / 截屏上传在下一阶段；安卓当前仍回 `not_implemented`，由 api 兜底对账。
+- 没有加迁移（0013 未占用）：补报样本以 payload 内标记区分。
+
 **M3 终端定制**（`feat/m3-customize`）
 
 ### 新增
