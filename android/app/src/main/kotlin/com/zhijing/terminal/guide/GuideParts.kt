@@ -319,7 +319,7 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(com.zhijing.terminal.guide.map.poiIcon(cat.iconKey)),
+                                painter = com.zhijing.terminal.guide.map.poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
                                 contentDescription = null,
                                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                                     when {
@@ -358,7 +358,7 @@ fun PoiRow(
     val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
     Pressable(onClick, Modifier.fillMaxWidth().heightIn(min = 96.dp), border = false, fill = Color.Transparent, description = title.text) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MarkerPlate(poi.iconKey, 48.dp, MapInk.plate)
+            MarkerPlate(poi.iconKey, 48.dp, MapInk.plate, customIcon = content.customIcon(poi.iconKey))
             Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText(

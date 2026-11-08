@@ -3,6 +3,7 @@ import {
   BASEMAP_ZOOM_OFFSET,
   type BasemapFrame,
   basemapPseudoBounds,
+  effectiveIconKey,
   indexNodes,
   type Pt,
   pixelToPseudo,
@@ -28,7 +29,7 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Maximize, Minus, Plus, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { buildSprites, DEFAULT_ICON, readMapColors } from './markers.ts'
+import { buildSprites, readMapColors } from './markers.ts'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -94,6 +95,8 @@ export interface EditorMapProps {
   } | null
   onPickCheckRoute?: (poiId: string) => void
   className?: string
+  /** 项目换过的图标：图标键 → 图片地址 */
+  iconOverrides?: Partial<Record<string, string>> | undefined
 }
 
 type MapStatus = 'loading' | 'ready' | 'error' | 'lost'
@@ -148,6 +151,29 @@ export function EditorMap(props: EditorMapProps) {
     return [g.lng, g.lat] as [number, number]
   }
   const toPixel = (lng: number, lat: number) => pseudoToPixel(frame, lng, lat)
+
+  // 项目换了图标：重画点位精灵图（底板、选中态照旧）
+  const overridesKey = JSON.stringify(props.iconOverrides ?? {})
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !container.current) return
+    void overridesKey
+    let cancelled = false
+    void buildSprites(
+      readMapColors(container.current),
+      undefined,
+      latest.current.iconOverrides,
+    ).then((sprites) => {
+      if (cancelled) return
+      for (const sprite of sprites)
+        if (map.hasImage(sprite.id)) map.updateImage(sprite.id, sprite.data)
+        else map.addImage(sprite.id, sprite.data, { pixelRatio: sprite.pixelRatio })
+      map.triggerRepaint()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [overridesKey, ready])
 
   // ── 建图（底图换版本时重建）──
   useEffect(() => {
@@ -284,7 +310,7 @@ export function EditorMap(props: EditorMapProps) {
       }
 
     map.on('load', async () => {
-      for (const sprite of await buildSprites(colors))
+      for (const sprite of await buildSprites(colors, undefined, latest.current.iconOverrides))
         if (!map.hasImage(sprite.id))
           map.addImage(sprite.id, sprite.data, { pixelRatio: sprite.pixelRatio })
       map.addSource('routes', { type: 'geojson', data: empty })
@@ -1154,7 +1180,7 @@ export function EditorMap(props: EditorMapProps) {
           type: 'Feature',
           properties: {
             id: p.id,
-            icon: p.iconKey ?? DEFAULT_ICON,
+            icon: effectiveIconKey(p.iconKey, p.name.zh),
             level: p.displayLevel,
             selected: s.selectedIds.has(p.id),
             hidden: p.status === 'hidden',

@@ -112,6 +112,17 @@ class GuideContent(val pkg: LoadedPackage) {
     val custom: TerminalCustomization = TerminalCustomizations.of(manifest, pkg.device)
     val categories: List<PackageCategory> = custom.categories
 
+    /**
+     * 项目自定义点位图标：图标位 → 终端位图（PNG）。没上传、没转成位图或文件不在的图标位不在表里，界面用内置图标；
+     * 旧包没有 icons 字段时为空表。
+     */
+    val customIcons: Map<String, File> by lazy {
+        runCatching { PoiIcons.rasterFiles(pkg.pois.icons, manifest.files, pkg::file) }.getOrDefault(emptyMap())
+    }
+
+    /** 某个图标位的自定义图标文件；没有时为 null（用内置图标） */
+    fun customIcon(iconKey: String): File? = customIcons[iconKey]
+
     /** 终端界面可选语言（定制的可选语言，只含项目已启用的；没定制时 = 项目语种） */
     val languages: List<String> = custom.languages
 

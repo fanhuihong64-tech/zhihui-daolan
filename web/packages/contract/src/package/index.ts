@@ -31,7 +31,8 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  * 3 = v1.3：phrases.json 常用短语库（实时翻译的无模型降级）。files[].role 是 v1.0 定下的封闭枚举，旧终端遇到不认识的值会整包拒收，
  *     所以 phrases.json 登记为 role = pois（文本类 JSON，终端按路径识别），短语音频登记为 role = audio。
  * 4 = v1.4：点位图片视频播放编排（PackagePoi.playback：顺序、每张停留、视频播完下一项或循环、静音、每项说明、
- *     自动轮播 / 手动翻页、讲解与视频声音的关系）。全部可选：旧终端忽略 playback，照旧按 images / videos 显示。
+ *     自动轮播 / 手动翻页、讲解与视频声音的关系）；pois.json 的 icons 项目自定义点位图标（原件 + 终端用位图，哈希寻址）。
+ *     全部可选：旧终端忽略 playback 与 icons，照旧按 images / videos 显示、用内置图标。
  *     同一修订还有：设备层 devices/<设备位>.json 加 routes（发布时预计算的「这台设备到每个点位」的路线：折线、米数、步行分钟）。
  */
 export const PACKAGE_FORMAT_REVISION = 4 as const
@@ -488,8 +489,32 @@ export const packagePoiSchema = z
   })
   .meta({ id: 'PackagePoi', title: '点位' })
 
+/**
+ * 项目自定义点位图标（迁移 0016 的 project_poi_icons）：后台按图标位上传了 SVG / PNG 的，打包时放进 blobs/，
+ * 按内容哈希去重（同一张图给多个图标位只存一份）。终端读 rasterFile（PNG，按单色剪影着墨白色），
+ * 网页读 file（原件）；缺省或解析失败一律回到内置图标。字段全部可选：旧终端忽略 icons，照常用内置图标。
+ */
+export const packagePoiIconSchema = z
+  .object({
+    iconKey: z.string().regex(/^ic_poi_[a-z_]+$/),
+    /** 原件（svg / png） */
+    file: pathSchema,
+    sha256: sha256Schema,
+    /** 原件格式（svg / png；用字符串而不是枚举：以后加格式时旧终端不会因为不认识的值整包解析失败） */
+    format: z.string().regex(/^[a-z0-9]{2,8}$/),
+    size: z.int().nonnegative(),
+    /** 终端用的位图（PNG，长边 128）；原件就是 PNG 时与 file 相同；打包环境不能转 SVG 时为 null */
+    rasterFile: pathSchema.nullable().optional(),
+    rasterSha256: sha256Schema.nullable().optional(),
+  })
+  .meta({ id: 'PackagePoiIcon', title: '项目自定义点位图标（v1.4）' })
+
 export const packagePoisSchema = z
-  .object({ pois: z.array(packagePoiSchema) })
+  .object({
+    pois: z.array(packagePoiSchema),
+    /** v1.4：项目自定义点位图标（可选；没有上传任何图标时不出这个字段，老项目内容哈希不变） */
+    icons: z.array(packagePoiIconSchema).optional(),
+  })
   .meta({ id: 'PackagePois', title: 'pois.json' })
 
 export const packageRouteNodeSchema = z
@@ -730,6 +755,7 @@ export type PackageManifest = z.infer<typeof packageManifestSchema>
 export type PackageFile = z.infer<typeof packageFileSchema>
 export type PackageSpaces = z.infer<typeof packageSpacesSchema>
 export type PackagePois = z.infer<typeof packagePoisSchema>
+export type PackagePoiIcon = z.infer<typeof packagePoiIconSchema>
 export type PackagePoi = z.infer<typeof packagePoiSchema>
 export type PackageRoutes = z.infer<typeof packageRoutesSchema>
 export type PackageRouteNode = z.infer<typeof packageRouteNodeSchema>

@@ -11,6 +11,12 @@
           "items": {
             "$ref": "#/$defs/PackagePoi"
           }
+        },
+        "icons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackagePoiIcon"
+          }
         }
       },
       "required": ["pois"],
@@ -341,6 +347,61 @@
       "required": ["kind", "file", "durationMs"],
       "additionalProperties": false,
       "title": "点位播放顺序中的一项（v1.4）"
+    },
+    "PackagePoiIcon": {
+      "type": "object",
+      "properties": {
+        "iconKey": {
+          "type": "string",
+          "pattern": "^ic_poi_[a-z_]+$"
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{2,8}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rasterFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rasterSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256（小写十六进制）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["iconKey", "file", "sha256", "format", "size"],
+      "additionalProperties": false,
+      "title": "项目自定义点位图标（v1.4）"
     }
   }
 }

@@ -303,10 +303,16 @@ export function GuideMap(props: GuideMapProps) {
         ? props.stops.at(-1)?.id === poi.id
         : props.selectedId === poi.id
       el.dataset.selected = String(selected)
-      const icon = POI_ICON_SVG[poi.iconKey as keyof typeof POI_ICON_SVG] ?? ''
+      const custom = model.customIcons
+        .get(poi.iconKey)
+        ?.replace(/["'<>&()\\\s]/g, encodeURIComponent)
+      // 项目自定义图标按轮廓着色（CSS 遮罩）；地址是 api 签的预览文件链接，转义引号后放进样式
+      const icon = custom
+        ? `<span class="zj-dp-icon-mask" data-custom-icon="${poi.iconKey}" style="mask-image:url(&quot;${custom}&quot;);-webkit-mask-image:url(&quot;${custom}&quot;)"></span>`
+        : tintSvg(POI_ICON_SVG[poi.iconKey as keyof typeof POI_ICON_SVG] ?? '', 'currentColor')
       // 中档已在底图上印了名字的点位不再贴名称牌（同终端），选中时总是显示
       const label = selected || !poi.labelPrinted ? title : ''
-      el.innerHTML = `<span class="zj-dp-marker-plate">${tintSvg(icon, 'currentColor')}</span>${
+      el.innerHTML = `<span class="zj-dp-marker-plate">${icon}</span>${
         label ? `<span class="zj-dp-marker-label"></span>` : ''
       }`
       const lab = el.querySelector('.zj-dp-marker-label')

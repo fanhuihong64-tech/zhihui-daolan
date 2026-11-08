@@ -422,6 +422,12 @@ export const errorCatalog = {
     action: '图片用 JPEG、PNG、WebP、AVIF，视频用 MP4（H.264 / H.265），音频用 MP3、M4A、Ogg、WAV',
     data: z.object({ detail: z.string() }),
   },
+  POI_ICON_INVALID: {
+    status: 422,
+    reason: '这个图标文件用不了',
+    action: '用 SVG 或 PNG，单个不超过 512 KB；SVG 里不能有脚本或外链，PNG 至少 48×48',
+    data: z.object({ detail: z.string() }),
+  },
   MEDIA_IN_USE: {
     status: 409,
     reason: '这个媒体还被引用着（点位、项目 Logo 或待机播放）',

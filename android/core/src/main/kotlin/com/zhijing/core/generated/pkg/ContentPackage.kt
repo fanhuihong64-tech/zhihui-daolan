@@ -437,6 +437,20 @@ data class PackagePoi(
     val playback: PackagePoiPlayback? = null,
 )
 
+/** 项目自定义点位图标（v1.4） */
+@Serializable
+data class PackagePoiIcon(
+    val iconKey: String,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val file: String,
+    /** SHA-256（小写十六进制） */
+    val sha256: String,
+    val format: String,
+    val size: Long,
+    val rasterFile: String? = null,
+    val rasterSha256: String? = null,
+)
+
 /** 点位图片视频播放编排（v1.4） */
 @Serializable
 data class PackagePoiPlayback(
@@ -477,6 +491,7 @@ data class PackagePoiText(
 @Serializable
 data class PackagePois(
     val pois: List<PackagePoi>,
+    val icons: List<PackagePoiIcon>? = null,
 )
 
 /** 开关机计划（项目时区） */

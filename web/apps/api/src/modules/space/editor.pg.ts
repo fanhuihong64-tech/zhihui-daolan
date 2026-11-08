@@ -136,6 +136,11 @@ export class SpaceEditor {
 
   // ───────────────────────── 读取与范围 ─────────────────────────
 
+  /** 项目存在且在调用者数据范围内（点位图标等项目级接口用） */
+  async project(actor: SpaceActor, projectId: string) {
+    return this.#project(actor, projectId)
+  }
+
   async #project(actor: SpaceActor, projectId: string) {
     const project = await this.#projects.get(actor.tenantId, projectId, actor.scope)
     if (!project) throw contractError('PROJECT_NOT_FOUND', { projectId })

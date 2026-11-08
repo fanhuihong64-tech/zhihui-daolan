@@ -1,6 +1,6 @@
 import type { Poi } from '@zhijing/contract'
 import type { Pt } from '@zhijing/core'
-import { basemapMaxLevel, chainOf, selectInBox } from '@zhijing/core'
+import { basemapMaxLevel, categoryOfIcon, chainOf, effectiveIconKey, selectInBox } from '@zhijing/core'
 import {
   Button,
   cx,
@@ -21,16 +21,19 @@ import {
 import { MapPinned, MapPinPlus, MousePointer2, Redo2, Route, Search, Undo2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { assetUrl } from '../api/client.ts'
-import { useDeviceSlots, usePois, useSpaces } from '../api/queries.ts'
+import { useDeviceSlots, usePoiIcons, usePois, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
 import { formatNumber } from './format.ts'
 import { type BasemapSource, EditorMap, type Pixel } from './space-editor/editor-map.tsx'
+import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
+import { iconOverridesOf } from './space-editor/icon-manager.tsx'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
 import { BasemapPanel, MultiPanel, PoiForm, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
 import { PoiMediaPanel } from './space-editor/poi-media-panel.tsx'
+import { CategoryFilter, PoiTools } from './space-editor/poi-tools.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
 import { useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
@@ -157,6 +160,8 @@ function SpacePage() {
     spaces.data?.find((s) => s.basemap) ??
     spaces.data?.[0]
   const pois = usePois(projectId)
+  const poiIcons = usePoiIcons(projectId)
+  const iconOverrides = useMemo(() => iconOverridesOf(poiIcons.data), [poiIcons.data])
   const slots = useDeviceSlots(projectId)
   const actions = useEditorActions(projectId, space?.id)
 
@@ -171,6 +176,7 @@ function SpacePage() {
   const [draftName] = useState(() => params().get('name') ?? '')
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<string | null>(null)
   const [snap, setSnap] = useState(true)
   const [collision, setCollision] = useState(false)
   const [showRoutes, setShowRoutes] = useState(true)
@@ -204,16 +210,23 @@ function SpacePage() {
     [slots.data, space?.id],
   )
   const placedSlots = spaceSlots.filter((s) => s.spaceId === space?.id && s.position)
+  // 分类筛选：按点位实际图标归类（没选图标按名称猜），与终端分类按钮同一规则
+  const inCategory = useCallback(
+    (p: Poi) => !category || categoryOfIcon(effectiveIconKey(p.iconKey, p.name.zh)) === category,
+    [category],
+  )
+  const shownPois = useMemo(() => spacePois.filter(inCategory), [spacePois, inCategory])
   const listed = useMemo(() => {
-    const q = query.trim()
-    return spacePois.filter(
+    const q = query.trim().toLowerCase()
+    return shownPois.filter(
       (p) =>
         !q ||
         p.name.zh.includes(q) ||
-        (p.code ?? '').includes(q) ||
-        p.aliases.some((a) => a.includes(q)),
+        (p.code ?? '').toLowerCase().includes(q) ||
+        p.aliases.some((a) => a.toLowerCase().includes(q)) ||
+        p.searchTerms.some((t) => t.toLowerCase().includes(q)),
     )
-  }, [spacePois, query])
+  }, [shownPois, query])
   const net = useNetwork(space, spacePois, spaceSlots)
   const roadsActive = mode === 'draw' || tab === 'roads'
   // 路网有未保存的修改时离开页面先提醒
@@ -520,11 +533,20 @@ function SpacePage() {
     <div className="flex flex-col gap-3">
       <Input
         aria-label="搜索点位"
-        placeholder="名称、编号或别名"
+        placeholder="名称、编号、拼音或别名"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         leading={<Search {...icon} aria-hidden />}
       />
+      <CategoryFilter pois={spacePois} value={category} onChange={setCategory} />
+      {projectId && space && !mobile && (
+        <PoiTools
+          projectId={projectId}
+          spaceId={space.id}
+          pois={spacePois}
+          onChanged={() => void pois.refetch()}
+        />
+      )}
       <div className="-mx-2">
         <PoiList pois={listed} selected={selected} onPick={pick} />
       </div>
@@ -650,7 +672,8 @@ function SpacePage() {
     const map = (
       <EditorMap
         basemap={basemap}
-        pois={spacePois}
+        pois={shownPois}
+        iconOverrides={iconOverrides}
         network={net.graph}
         selectedEdgeIds={edgeSel}
         highlight={highlight}
@@ -848,39 +871,41 @@ function SpacePage() {
   }
 
   return (
-    <main
-      className={cx(
-        'mx-auto flex w-full max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8',
-        desktop && 'h-full',
-      )}
-    >
-      <div className="flex min-w-0 items-end justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-headline text-text-primary">空间与点位</h1>
-          <p className="truncate text-small text-text-muted">
-            {current.project?.name ?? '—'}
-            {space && (
-              <>
-                {' '}
-                · {space.name.zh} · 点位{' '}
-                <span className="font-mono tabular-nums">{formatNumber(spacePois.length)}</span> ·
-                设备位 <span className="font-mono tabular-nums">{placedSlots.length}</span>
-              </>
-            )}
-          </p>
-        </div>
-        {!mobile && basemap && mode !== 'place' && (
-          <Button
-            variant="primary"
-            leading={<MapPinPlus {...icon} aria-hidden />}
-            onClick={() => setMode('place')}
-          >
-            落点
-          </Button>
+    <IconOverridesContext.Provider value={iconOverrides}>
+      <main
+        className={cx(
+          'mx-auto flex w-full max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8',
+          desktop && 'h-full',
         )}
-      </div>
-      {body}
-    </main>
+      >
+        <div className="flex min-w-0 items-end justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="text-headline text-text-primary">空间与点位</h1>
+            <p className="truncate text-small text-text-muted">
+              {current.project?.name ?? '—'}
+              {space && (
+                <>
+                  {' '}
+                  · {space.name.zh} · 点位{' '}
+                  <span className="font-mono tabular-nums">{formatNumber(spacePois.length)}</span> ·
+                  设备位 <span className="font-mono tabular-nums">{placedSlots.length}</span>
+                </>
+              )}
+            </p>
+          </div>
+          {!mobile && basemap && mode !== 'place' && (
+            <Button
+              variant="primary"
+              leading={<MapPinPlus {...icon} aria-hidden />}
+              onClick={() => setMode('place')}
+            >
+              落点
+            </Button>
+          )}
+        </div>
+        {body}
+      </main>
+    </IconOverridesContext.Provider>
   )
 }
 

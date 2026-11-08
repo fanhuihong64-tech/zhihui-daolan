@@ -13,9 +13,11 @@ import {
   packagePoisSchema,
   packageRoutesSchema,
 } from '@zhijing/contract'
+import { POI_CATEGORY_GROUPS } from '@zhijing/core'
 import {
   type CollectOptions,
   collectPackage,
+  DEFAULT_CATEGORIES,
   languageChain,
   makeDelta,
   pickAudio,
@@ -66,6 +68,8 @@ interface Fixture {
   phraseCategories?: Array<Record<string, unknown>>
   phrases?: Array<Record<string, unknown>>
   phraseTexts?: Array<Record<string, unknown>>
+  /** 迁移 0016 项目自定义点位图标（缺省为空，pois.json 不带 icons） */
+  poiIcons?: Array<{ icon_key: string; format: 'svg' | 'png'; storage_key: string }>
   objects: Record<string, Buffer>
 }
 
@@ -258,7 +262,7 @@ function fakeDb(f: Fixture): Queryable {
             id,
             space_id: S,
             code: `P${i + 1}`,
-            icon_key: 'ic_poi_scenic',
+            icon_key: i === 0 ? 'ic_poi_scenic' : null,
             x: 100 + i * 100,
             y: 200,
             display_level: 'far',
@@ -280,6 +284,8 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from phrase_categories')) return rows(f.phraseCategories ?? [])
       if (sql.includes('from phrases p')) return rows(f.phrases ?? [])
       if (sql.includes('from phrase_texts')) return rows(f.phraseTexts ?? [])
+      if (sql.includes('from project_poi_icons')) return rows(f.poiIcons ?? [])
+      if (sql.includes('from project_brands')) return rows([])
       throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
     },
   }
@@ -344,6 +350,19 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     expect(a.texts[1]?.script).toBeNull()
     expect(b.texts[0]?.summary).toBeNull()
     expect(a.searchKeys).toEqual(expect.arrayContaining(['dongmen', 'dm', 'eastgate', 'eg']))
+  })
+
+  it('没选图标的点位按名称配图标（展厅 → 展馆），编号可搜', async () => {
+    const [a, b] = poisOf(await collect(fixture())) as [PackagePoi, PackagePoi]
+    expect(a.iconKey).toBe('ic_poi_scenic')
+    expect(b.iconKey).toBe('ic_poi_exhibition')
+    expect(a.searchKeys).toContain('p1')
+  })
+
+  it('默认分类与后台分类分组是同一组', () => {
+    expect(DEFAULT_CATEGORIES.map((c) => [c.key, c.iconKey, c.poiIconKeys])).toEqual(
+      POI_CATEGORY_GROUPS.map((g) => [g.key, g.iconKey, [...g.poiIconKeys]]),
+    )
   })
 
   it('没有 poi_texts 的点位回退到 pois.name（M0 数据照常进包）', async () => {
@@ -778,3 +797,75 @@ function phraseText(
     mp3_key: mp3Key,
   }
 }
+
+describe('内容包：项目自定义点位图标', () => {
+  const SVG = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>',
+  )
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('png-icon'),
+  ])
+  const withIcons = (): Fixture => ({
+    ...fixture(),
+    poiIcons: [
+      { icon_key: 'ic_poi_food', format: 'svg', storage_key: 'icon/a.svg' },
+      { icon_key: 'ic_poi_scenic', format: 'svg', storage_key: 'icon/a.svg' },
+      { icon_key: 'ic_poi_toilet', format: 'png', storage_key: 'icon/b.png' },
+    ],
+    objects: { ...fixture().objects, 'icon/a.svg': SVG, 'icon/b.png': PNG },
+  })
+  const iconsOf = (pkg: Awaited<ReturnType<typeof collect>>) =>
+    packagePoisSchema.parse(JSON.parse(Buffer.from(fileOf(pkg, 'pois.json') ?? []).toString()))
+      .icons
+
+  it('没有上传图标时 pois.json 不带 icons（老项目内容哈希不变）', async () => {
+    const a = await collect(fixture())
+    expect(iconsOf(a)).toBeUndefined()
+    const b = await collect({ ...fixture(), poiIcons: [] })
+    expect(b.manifest.contentHash).toBe(a.manifest.contentHash)
+  })
+
+  it('原件与终端位图按内容哈希去重进 blobs，role = image；PNG 也缩成终端小图', async () => {
+    let calls = 0
+    const pkg = await collect(withIcons(), {
+      rasterizeIcon: async (bytes, format) => {
+        calls++
+        return Buffer.concat([Buffer.from(`raster-${format}:`), Buffer.from(bytes)])
+      },
+    })
+    const icons = iconsOf(pkg) ?? []
+    expect(icons.map((i) => i.iconKey)).toEqual(['ic_poi_food', 'ic_poi_scenic', 'ic_poi_toilet'])
+    // 同一张 SVG 给两个图标位只转一次；PNG 也缩成小图
+    expect(calls).toBe(2)
+    const [food, scenic, toilet] = icons
+    expect(food?.file).toBe(`blobs/${sha256Hex(SVG)}.svg`)
+    expect(scenic?.file).toBe(food?.file)
+    expect(scenic?.rasterFile).toBe(food?.rasterFile)
+    expect(food?.rasterFile).toMatch(/^blobs\/[0-9a-f]{64}\.png$/)
+    expect(toilet?.format).toBe('png')
+    expect(toilet?.rasterFile).toBe(
+      `blobs/${sha256Hex(Buffer.concat([Buffer.from('raster-png:'), PNG]))}.png`,
+    )
+    const paths = pkg.manifest.files.map((f) => f.path)
+    expect(paths.filter((p) => p === food?.file)).toHaveLength(1)
+    for (const i of icons) {
+      expect(pkg.manifest.files.find((f) => f.path === i.file)?.role).toBe('image')
+      expect(fileOf(pkg, i.file)).toBeDefined()
+    }
+  })
+
+  it('没有转换器：PNG 原件当位图、SVG 没有位图；转换出错：rasterFile 为 null，终端回到内置图标，整包照常', async () => {
+    const plain = iconsOf(await collect(withIcons())) ?? []
+    expect(plain[0]?.rasterFile).toBeNull()
+    expect(plain[2]?.rasterFile).toBe(plain[2]?.file)
+    const broken = iconsOf(
+      await collect(withIcons(), {
+        rasterizeIcon: async () => {
+          throw new Error('坏图')
+        },
+      }),
+    )
+    expect(broken?.[0]?.rasterFile).toBeNull()
+  })
+})
