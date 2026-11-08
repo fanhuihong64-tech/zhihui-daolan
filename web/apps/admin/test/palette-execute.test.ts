@@ -98,3 +98,17 @@ describe('execute', () => {
     expect(d.go).toHaveBeenCalledWith('/devices', { create: '1', count: '5' }, 'p1')
   })
 })
+
+describe('终端定制', () => {
+  it('打开终端定制：带项目，点名设备时定位到单台', () => {
+    const d = deps()
+    execute(intent('terminal.open', { project }), d)
+    expect(d.go).toHaveBeenCalledWith('/customize', {}, 'p1')
+    const d2 = deps()
+    execute(
+      intent('terminal.open', { project, device: { type: 'device', id: 'd1', name: '一号机' } }),
+      d2,
+    )
+    expect(d2.go).toHaveBeenCalledWith('/customize', { device: 'd1' }, 'p1')
+  })
+})

@@ -49,6 +49,7 @@ import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import type { ProjectScope } from '../../context.js'
 import { buildEvent } from '../../events.js'
+import { loadPublishedTerminal } from '../customize/resolve.js'
 import type { DeviceFleetService } from '../device/fleet.pg.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { checkProject } from './checks.js'
@@ -77,6 +78,11 @@ export interface ReleaseServiceOptions {
 }
 
 type Tx = Transaction
+export interface AutoRollout {
+  targetKind: 'all' | 'group' | 'device'
+  targetGroupId?: string | null
+  targetDeviceId?: string | null
+}
 type PoiDigest = Record<string, [name: string, hash: string]>
 /** 键 `点位|语种`（文本）或 `点位|语种|格式`（音频）→ [哈希, 字节数] */
 type SizedDigest = Record<string, [hash: string, bytes: number]>
@@ -283,7 +289,15 @@ export class ReleaseService {
     })
   }
 
-  async create(actor: ReleaseActor, input: { projectId: string; notes: string }): Promise<Release> {
+  async create(
+    actor: ReleaseActor,
+    input: {
+      projectId: string
+      notes: string
+      /** 生成好后自动下发（终端定制发布用）；生成失败则不下发 */
+      autoRollout?: AutoRollout | undefined
+    },
+  ): Promise<Release> {
     if (!this.#key) throw contractError('SERVICE_UNAVAILABLE')
     const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const project = await this.#project(tx, actor, input.projectId)
@@ -316,6 +330,7 @@ export class ReleaseService {
           status: 'building',
           stage: 'collect',
           notes: input.notes,
+          autoRollout: input.autoRollout ?? null,
           warnings: report.issues.filter((i) => i.severity === 'warning'),
           createdBy: actor.userId,
           createdAt: this.#now(),
@@ -388,7 +403,9 @@ export class ReleaseService {
       try {
         await client.query('begin')
         await client.query(`select set_config('app.tenant_id', $1, true)`, [tenantId])
+        const terminal = await loadPublishedTerminal(client, release.projectId)
         pkg = await collectPackage(client, this.#storage, {
+          terminal,
           projectId: release.projectId,
           privateKey: this.#key,
           releaseSeq: release.seq,
@@ -521,6 +538,7 @@ export class ReleaseService {
         if (done) await appendToOutbox(tx, [this.#versionEvent(done)])
       })
       this.#log.info({ releaseId, seq: release.seq, artifacts: artifacts.length }, '版本生成完成')
+      await this.#autoRollout(release)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       await withTenant(this.#db, tenantId, async (tx) => {
@@ -532,6 +550,31 @@ export class ReleaseService {
         if (failed) await appendToOutbox(tx, [this.#versionEvent(failed)])
       })
       throw error
+    }
+  }
+
+  /** 生成好后按版本上记的目标自动下发（终端定制发布）；失败只记日志，版本照样可以手动下发 */
+  async #autoRollout(release: ReleaseRow) {
+    const target = release.autoRollout as AutoRollout | null
+    if (!target) return
+    try {
+      await this.createRollout(
+        { tenantId: release.tenantId, userId: release.createdBy, scope: undefined },
+        {
+          releaseId: release.id,
+          targetKind: target.targetKind,
+          targetGroupId: target.targetGroupId ?? null,
+          targetDeviceId: target.targetDeviceId ?? null,
+          strategy: 'immediate',
+          failureThreshold: 20,
+          switchWhen: 'idle',
+        },
+      )
+    } catch (error) {
+      this.#log.warn(
+        { err: error, releaseId: release.id },
+        '自动下发没有成功，版本可在发布页手动下发',
+      )
     }
   }
 

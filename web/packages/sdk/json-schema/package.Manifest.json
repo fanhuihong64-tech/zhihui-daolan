@@ -180,6 +180,66 @@
           "type": "integer",
           "minimum": 15,
           "maximum": 3600
+        },
+        "themeSchedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageThemeSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontScale": {
+          "type": "string",
+          "enum": ["standard", "large", "xlarge"]
+        },
+        "moduleOrder": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageModuleKey"
+          }
+        },
+        "attractHighlights": {
+          "type": "boolean"
+        },
+        "attractCarouselMs": {
+          "type": "integer",
+          "minimum": 3000,
+          "maximum": 60000
+        },
+        "uiLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+            "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+          }
+        },
+        "uiDefaultLanguage": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "accessibility": {
+          "$ref": "#/$defs/PackageAccessibility"
+        },
+        "sound": {
+          "$ref": "#/$defs/PackageSound"
+        },
+        "power": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackagePower"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "guide": {
+          "$ref": "#/$defs/PackageGuide"
         }
       },
       "required": [
@@ -269,6 +329,139 @@
       "type": "string",
       "enum": ["drift", "still"],
       "title": "屏保：底图慢漂移 / 静止"
+    },
+    "PackageThemeSchedule": {
+      "type": "object",
+      "properties": {
+        "lightFrom": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "darkFrom": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      },
+      "required": ["lightFrom", "darkFrom"],
+      "additionalProperties": false,
+      "title": "按时段切换主题（项目时区）"
+    },
+    "PackageModuleKey": {
+      "type": "string",
+      "enum": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+      "title": "首页模块"
+    },
+    "PackageAccessibility": {
+      "type": "object",
+      "properties": {
+        "largeText": {
+          "type": "boolean"
+        },
+        "voice": {
+          "type": "boolean"
+        },
+        "highContrast": {
+          "type": "boolean"
+        },
+        "reachBand": {
+          "type": "boolean"
+        }
+      },
+      "required": ["largeText", "voice", "highContrast", "reachBand"],
+      "additionalProperties": false,
+      "title": "无障碍默认"
+    },
+    "PackageSound": {
+      "type": "object",
+      "properties": {
+        "keySound": {
+          "type": "boolean"
+        },
+        "otherPercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "periods": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageVolumePeriod"
+          }
+        }
+      },
+      "required": ["keySound", "otherPercent", "periods"],
+      "additionalProperties": false,
+      "title": "声音"
+    },
+    "PackageVolumePeriod": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": ["from", "to", "percent"],
+      "additionalProperties": false,
+      "title": "时段音量"
+    },
+    "PackagePower": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "off": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "offWeekdays": {
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          }
+        }
+      },
+      "required": ["on", "off", "offWeekdays"],
+      "additionalProperties": false,
+      "title": "开关机计划（项目时区）"
+    },
+    "PackageGuide": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "persona": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["warm", "formal", "lively"]
+        },
+        "offline": {
+          "type": "string",
+          "enum": ["local", "hide"]
+        }
+      },
+      "required": ["enabled", "persona", "tone", "offline"],
+      "additionalProperties": false,
+      "title": "空间 AI 向导"
     },
     "PackageFile": {
       "type": "object",

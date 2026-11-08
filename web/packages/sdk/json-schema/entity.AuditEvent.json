@@ -83,7 +83,10 @@
             "release.rollout.paused",
             "release.rollout.resumed",
             "release.rollout.cancelled",
-            "release.rollout.retried"
+            "release.rollout.retried",
+            "release.customize.saved",
+            "release.customize.published",
+            "release.customize.discarded"
           ],
           "description": "审计动作"
         },

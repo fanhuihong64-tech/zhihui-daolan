@@ -320,6 +320,21 @@ export const errorCatalog = {
     reason: '选中的范围里没有在役设备',
     action: '换一个目标范围，或先激活设备',
   },
+  CUSTOMIZE_NOT_FOUND: {
+    status: 404,
+    reason: '定制方案不存在',
+    action: '回到终端外观页刷新',
+  },
+  CUSTOMIZE_INVALID: {
+    status: 422,
+    reason: '定制项不合要求',
+    action: '按每一项的提示修改；品牌色可直接用建议的替代色',
+    data: z.object({
+      issues: z.array(
+        z.object({ field: z.string(), message: z.string(), suggestion: z.string().optional() }),
+      ),
+    }),
+  },
   DEVICE_GROUP_NOT_FOUND: {
     status: 404,
     reason: '设备组不存在',

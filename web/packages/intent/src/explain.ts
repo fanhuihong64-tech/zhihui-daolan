@@ -1,11 +1,13 @@
 import type { IntentSlots } from '@zhijing/contract'
 import lexicon from './data/lexicon.json' with { type: 'json' }
+import { terminalValueLabel } from './terminal.js'
 import type { ActionDef } from './types.js'
 
 const statusLabels: Record<string, string> = lexicon.statusLabels
 
 /** 设置取值的说法：取词典里该组的第一个词（"深色"、"减弱动效"） */
 function valueLabel(object: string, value: string): string {
+  if (object === 'terminal') return terminalValueLabel(value)
   const words = (lexicon.settings as Record<string, string[]>)[`${object}:${value}`]
   return words?.[0] ?? value
 }

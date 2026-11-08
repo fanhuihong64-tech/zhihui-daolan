@@ -9,6 +9,7 @@ import {
   FolderKanban,
   LayoutDashboard,
   MapPinned,
+  Palette,
   ScrollText,
   Send,
   Settings,
@@ -24,6 +25,7 @@ export type ModuleId =
   | 'knowledge'
   | 'device'
   | 'release'
+  | 'customize'
   | 'insight'
   | 'settings'
 
@@ -35,6 +37,7 @@ export type AppPath =
   | '/knowledge'
   | '/devices'
   | '/release'
+  | '/customize'
   | '/insight'
   | '/settings/members'
   | '/settings/roles'
@@ -93,6 +96,15 @@ export const NAV: readonly NavDef[] = [
     to: '/release',
     feature: 'release',
     anyOf: ['release.version.read', 'release.version.submit', 'release.version.publish'],
+  },
+  {
+    id: 'customize',
+    label: '终端定制',
+    short: '定制',
+    icon: Palette,
+    to: '/customize',
+    feature: 'release',
+    anyOf: ['release.version.read', 'release.customize.edit'],
   },
   { id: 'insight', label: '数据', icon: ChartLine, to: '/insight' },
 ]

@@ -159,6 +159,16 @@ export interface CollectOptions {
   audioFormats?: ReadonlyArray<'opus' | 'mp3'> | undefined
   /** 图片与视频档位（默认 standard） */
   mediaTier?: PackageMediaTier | undefined
+  /**
+   * 终端定制（M3）：common 进清单 terminal（缺省 = 平台默认）；forSlot 给出某个设备位合并到设备组 / 单台层后的完整定制，
+   * 与 common 不同时写进它的设备层 terminal（整体替换清单的）。合并规则在契约 customize/merge.ts，这里只填值。
+   */
+  terminal?:
+    | {
+        common: PackageTerminalConfig
+        forSlot?: (slot: { id: string; deviceIds: string[] }) => PackageTerminalConfig | null
+      }
+    | undefined
   /** 底图上已印有名称的点位：all = 全部（点位名取自底图地名时），或点位 ID 列表 */
   labelPrinted?: 'all' | string[] | undefined
   generatedAt?: string | undefined
@@ -618,6 +628,9 @@ export async function collectPackage(
         slotId: s.id,
         orientation: s.orientation,
       }
+      const own = opts.terminal?.forSlot?.({ id: s.id, deviceIds: s.device_ids ?? [] })
+      if (own && JSON.stringify(own) !== JSON.stringify(opts.terminal?.common))
+        device.terminal = own
       layers.push({
         layer: { slotId: s.id, file: deviceLayerPath(s.id), deviceIds: s.device_ids ?? [] },
         data: json(device),
@@ -656,7 +669,7 @@ export async function collectPackage(
     defaultLanguage,
     fallbackLanguages,
     timeZone: project.time_zone,
-    terminal: DEFAULT_TERMINAL,
+    terminal: opts.terminal?.common ?? DEFAULT_TERMINAL,
     files,
     formatRevision: PACKAGE_FORMAT_REVISION,
     languageSettings,
