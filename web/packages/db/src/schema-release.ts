@@ -75,6 +75,8 @@ export const releases = pgTable(
     stats: jsonb('stats'),
     changes: jsonb('changes'),
     warnings: jsonb('warnings').notNull().default(sql`'[]'::jsonb`),
+    /** 生成好后自动下发（终端定制发布时带上，迁移 0012）：{ targetKind, targetGroupId?, targetDeviceId? } */
+    autoRollout: jsonb('auto_rollout'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     builtAt: timestamptz('built_at'),
   },
