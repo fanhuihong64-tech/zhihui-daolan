@@ -172,7 +172,9 @@ test.describe('内容 @content', () => {
       JSON.stringify(status).includes('"configured":true'),
       '这个库已配置语音提供方，未配置态无从检查',
     )
-    await page.goto(`/content?p=${projectId}&tab=voice`)
+    await page.goto(`/content?p=${projectId}`)
+    // 演示租户开通了语音功能包：分区里有「讲解语音」
+    await page.getByRole('tab', { name: '讲解语音' }).click()
     const provider = page.getByRole('complementary', { name: '语音提供方' })
     await expect(provider).toBeVisible()
     await expect(provider.getByText('未配置', { exact: true })).toBeVisible()

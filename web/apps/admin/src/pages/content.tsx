@@ -22,9 +22,7 @@ export function ContentPage() {
   const session = useSession()
   const search = useSearch({ strict: false }) as { tab?: string; lang?: string }
   const navigate = useNavigate()
-  const tab = (
-    ['texts', 'import', 'voice', 'media'].includes(search.tab ?? '') ? search.tab : 'texts'
-  ) as Tab
+
   const setTab = (next: string) =>
     void navigate({
       to: '/content',
@@ -36,14 +34,16 @@ export function ContentPage() {
   const matrix = useContentMatrix(project?.id)
   const spaces = useSpaces(project?.id)
   const languages = matrix.data?.languages ?? []
-  const items = [
-    { value: 'texts', label: '多语言内容' },
+  const items: { value: Tab; label: string }[] = [
+    { value: 'texts' as const, label: '多语言内容' },
     ...(can(session, 'content.translation.import')
-      ? [{ value: 'import', label: '导入介绍表' }]
+      ? [{ value: 'import' as const, label: '导入介绍表' }]
       : []),
-    ...(can(session, 'content.voice.read') ? [{ value: 'voice', label: '讲解语音' }] : []),
-    ...(can(session, 'media.asset.read') ? [{ value: 'media', label: '媒体库' }] : []),
+    ...(can(session, 'content.voice.read') ? [{ value: 'voice' as const, label: '讲解语音' }] : []),
+    ...(can(session, 'media.asset.read') ? [{ value: 'media' as const, label: '媒体库' }] : []),
   ]
+  // 没有权限或套餐未开通的分区（如未开通语音），地址里写了也回到内容表
+  const tab = (items.find((i) => i.value === search.tab)?.value ?? 'texts') as Tab
   return (
     <Page
       title="内容"

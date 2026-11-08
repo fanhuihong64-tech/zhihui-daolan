@@ -9,8 +9,8 @@ export const DEMO_TENANT = {
   name: '演示租户',
   slug: 'demo',
   kind: 'customer',
-  /** 演示租户开通的功能包（core 恒开通） */
-  features: ['release', 'ops'],
+  /** 演示租户开通的功能包（core 恒开通）；voice：讲解语音合成（多语言与语音 §2.8），演示与联调要能看到语音面板 */
+  features: ['release', 'ops', 'voice'],
 } as const
 
 /** 确保演示租户存在（幂等；名称以 DEMO_TENANT 为准）。只建租户，不写任何业务数据。 */
