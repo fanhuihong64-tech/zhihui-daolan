@@ -396,11 +396,17 @@ export function CustomizePage() {
   const [setNotice, setSetNotice] = useState<string | null>(null)
   useEffect(() => {
     if (!o || !search.set) return
-    let parsed: Record<string, unknown> = {}
-    try {
-      parsed = JSON.parse(search.set) as Record<string, unknown>
-    } catch {}
-    const { patch, issues: bad } = validatePatch(parsed)
+    // 路由把字符串参数按 JSON 编码；手写的地址可能多包或少包一层引号，解到对象为止
+    let parsed: unknown = search.set
+    for (let i = 0; i < 2 && typeof parsed === 'string'; i++) {
+      try {
+        parsed = JSON.parse(parsed)
+      } catch {
+        break
+      }
+    }
+    if (!parsed || typeof parsed !== 'object') parsed = {}
+    const { patch, issues: bad } = validatePatch(parsed as Record<string, unknown>)
     let next = edit.patch
     for (const [k, v] of Object.entries(patch))
       next = setInPatch(next, parent.values, k as CustomizeField, v as never)
