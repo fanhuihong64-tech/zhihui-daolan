@@ -238,15 +238,9 @@ describe('规则', () => {
 
   it('自动回中：默认 15 秒，每段闲置只一次', () => {
     expect(recenterSecondsOf(fixture.manifest.terminal)).toBe(15)
-    expect(
-      recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 30 }),
-    ).toBe(30)
-    expect(
-      recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 0 }),
-    ).toBe(0)
-    expect(
-      recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 2 }),
-    ).toBe(15)
+    expect(recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 30 })).toBe(30)
+    expect(recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 0 })).toBe(0)
+    expect(recenterSecondsOf({ ...fixture.manifest.terminal, idleRecenterSeconds: 2 })).toBe(15)
     expect(shouldRecenter({ seconds: 15, idleMs: 16_000, home: true, alreadyDone: false })).toBe(
       true,
     )
