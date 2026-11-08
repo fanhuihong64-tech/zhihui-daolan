@@ -6,6 +6,7 @@ import type { ContentImporter } from './modules/content/importer.pg.js'
 import type { AssetRepository } from './modules/content/repository.js'
 import { createAssetRouter } from './modules/content/router.js'
 import type { ContentService } from './modules/content/texts.pg.js'
+import { ThumbnailService } from './modules/content/thumbs.js'
 import type { VoiceService } from './modules/content/voice.pg.js'
 import { createCustomizeRouter } from './modules/customize/router.js'
 import type { CustomizeService } from './modules/customize/service.pg.js'
@@ -99,7 +100,8 @@ export function createRouter(deps: RouterDeps) {
   })
   const content = createContentRouters(deps)
   const publishing = createReleaseRouters(deps.releases)
-  const platform = createPlatformRouters(deps.platform)
+  const thumbs = new ThumbnailService(deps.storage)
+  const platform = createPlatformRouters(deps.platform, { assets: deps.assets, thumbs })
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
@@ -121,7 +123,7 @@ export function createRouter(deps: RouterDeps) {
     deviceSlot: fleet.deviceSlot,
     deviceCommand: fleet.deviceCommand,
     deviceAuth: fleet.deviceAuth,
-    asset: createAssetRouter(deps.assets, deps.storage),
+    asset: createAssetRouter(deps.assets, deps.storage, thumbs),
     ...content,
     knowledge: createKnowledgeRouter(deps.knowledge),
     phrasebook: createPhrasebookRouter(deps.phrasebook),

@@ -19,6 +19,7 @@ import {
   type DeviceHeartbeatPayload,
   type DeviceOfflineSummary,
   type DeviceSlot,
+  deviceHardwareSchema,
   deviceRotateSigningInput,
   deviceTokenSigningInput,
   type EventType,
@@ -1490,6 +1491,28 @@ export class DeviceFleetService {
         receivedAt: r.receivedAt.toISOString(),
         payload,
         backfilled: backfilled === true,
+      }
+    })
+  }
+
+  /** 激活时上报的硬件信息（设备注册记录里；租户隔离靠先按租户取设备，再按设备的注册记录 ID 读） */
+  async hardware(actor: Actor, id: string) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const device = await this.#deviceRow(tx, actor, id)
+      const registrationId = device.registrationId
+      if (!registrationId) return { hardware: null, registeredAt: null }
+      const [reg] = await tx
+        .select({
+          hardware: deviceRegistrations.hardware,
+          createdAt: deviceRegistrations.createdAt,
+        })
+        .from(deviceRegistrations)
+        .where(eq(deviceRegistrations.id, registrationId))
+      if (!reg) return { hardware: null, registeredAt: null }
+      const parsed = deviceHardwareSchema.omit({ fingerprint: true }).safeParse(reg.hardware)
+      return {
+        hardware: parsed.success ? parsed.data : null,
+        registeredAt: reg.createdAt.toISOString(),
       }
     })
   }

@@ -8,7 +8,9 @@ import {
   type PlatformSystem,
   type PlatformTemplate,
   type Project,
+  type ProjectCover,
   type ProjectProgress,
+  type ProjectSummary,
 } from '@zhijing/contract'
 import {
   and,
@@ -16,12 +18,15 @@ import {
   type Database,
   deviceTypes,
   eq,
+  inArray,
+  isNotNull,
   isNull,
   MIGRATIONS_TABLE,
   normalizeIdentifier,
   platformSettings,
   platformTemplates,
   projects,
+  spaces,
   sql,
   type Transaction,
   withTenant,
@@ -234,30 +239,77 @@ export class PlatformService {
     }
   }
 
-  async projects(actor: PlatformActor) {
+  async projects(actor: PlatformActor): Promise<{ items: ProjectSummary[] }> {
     const rows = await this.#asPlatform(
       actor,
       async (tx) => (await tx.execute<Row>(sql`select * from app_platform_projects()`)).rows,
     )
-    return {
-      items: rows.map((r) => ({
-        id: String(r.id),
-        tenantId: String(r.tenant_id),
-        tenantName: String(r.tenant_name),
-        name: String(r.name),
-        code: String(r.code),
-        shortName: (r.short_name as string | null) ?? null,
-        status: String(r.status),
-        kind: String(r.kind),
-        pois: num(r.pois),
-        slots: num(r.slots),
-        devices: num(r.devices),
-        devicesOnline: num(r.devices_online),
-        lastReleaseAt: iso(r.last_release_at),
-        pendingPublish: pending(r),
-        updatedAt: iso(r.updated_at) as string,
-      })),
+    // 封面在各客户自己的租户事务里查（spaces 受 RLS 约束；平台身份已在上面校验过）
+    const byTenant = new Map<string, string[]>()
+    for (const r of rows) {
+      const list = byTenant.get(String(r.tenant_id)) ?? []
+      list.push(String(r.id))
+      byTenant.set(String(r.tenant_id), list)
     }
+    const covers = new Map<string, ProjectCover>()
+    for (const [tenantId, ids] of byTenant)
+      for (const [id, cover] of await withTenant(this.#db, tenantId, (tx) => coversOf(tx, ids)))
+        covers.set(id, cover)
+    return { items: rows.map((r) => toSummary(r, covers.get(String(r.id)) ?? null)) }
+  }
+
+  /** 平台视角取某个客户项目的封面：返回它所在的客户与底图资源，缩略图由资源模块生成 */
+  async projectCover(
+    actor: PlatformActor,
+    projectId: string,
+  ): Promise<{ tenantId: string; assetId: string }> {
+    const rows = await this.#asPlatform(
+      actor,
+      async (tx) =>
+        (await tx.execute<Row>(sql`select id, tenant_id from app_platform_projects()`)).rows,
+    )
+    const row = rows.find((r) => String(r.id) === projectId)
+    if (!row) throw contractError('PROJECT_NOT_FOUND', { projectId })
+    const tenantId = String(row.tenant_id)
+    const cover = (await withTenant(this.#db, tenantId, (tx) => coversOf(tx, [projectId]))).get(
+      projectId,
+    )
+    if (!cover) throw contractError('ASSET_NOT_FOUND', { projectId })
+    return { tenantId, assetId: cover.assetId }
+  }
+
+  /** 本单位的项目一览（登录后第一屏）：和平台的项目卡同一形状，只含当前账号能看的项目 */
+  async summaries(actor: PlatformActor): Promise<{ items: ProjectSummary[] }> {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const scoped = projectScopeCondition(actor.scope)
+      const rows = (
+        await tx.execute<Row>(sql`
+          select projects.id, projects.tenant_id, t.name as tenant_name, projects.name, projects.code,
+            projects.short_name, projects.status, projects.kind, projects.updated_at,
+            (select count(*) from pois x where x.project_id = projects.id and x.deleted_at is null) as pois,
+            (select count(*) from device_slots s where s.project_id = projects.id and s.deleted_at is null
+               and s.status <> 'retired') as slots,
+            (select count(*) from devices d where d.project_id = projects.id and d.deleted_at is null
+               and d.lifecycle = 'active') as devices,
+            (select count(*) from devices d where d.project_id = projects.id and d.deleted_at is null
+               and d.lifecycle = 'active'
+               and d.last_seen_at > now() - make_interval(secs => ${DEVICE_ONLINE_WINDOW_SECONDS})) as devices_online,
+            (select max(r.created_at) from releases r where r.project_id = projects.id and r.status = 'ready') as last_release_at,
+            greatest(
+              (select max(x.updated_at) from pois x where x.project_id = projects.id),
+              (select max(pt.updated_at) from poi_texts pt join pois x on x.id = pt.poi_id
+                 where x.project_id = projects.id)
+            ) as content_changed_at
+          from projects join tenants t on t.id = projects.tenant_id
+          where projects.deleted_at is null ${scoped ? sql`and ${scoped}` : sql``}
+          order by projects.created_at`)
+      ).rows
+      const covers = await coversOf(
+        tx,
+        rows.map((r) => String(r.id)),
+      )
+      return { items: rows.map((r) => toSummary(r, covers.get(String(r.id)) ?? null)) }
+    })
   }
 
   async devices(actor: PlatformActor, limit: number) {
@@ -726,6 +778,64 @@ function pending(r: Row): boolean {
     r.content_changed_at &&
       new Date(r.content_changed_at as string) > new Date(r.last_release_at as string),
   )
+}
+
+/** 每个项目的封面：第一个有底图的空间（顶层优先，再按排序与创建先后） */
+async function coversOf(
+  tx: Transaction,
+  ids: readonly string[],
+): Promise<Map<string, ProjectCover>> {
+  const out = new Map<string, ProjectCover>()
+  if (ids.length === 0) return out
+  const rows = await tx
+    .select({
+      id: spaces.id,
+      projectId: spaces.projectId,
+      parentId: spaces.parentId,
+      assetId: spaces.basemapAssetId,
+      width: spaces.basemapWidth,
+      height: spaces.basemapHeight,
+      sort: spaces.sort,
+    })
+    .from(spaces)
+    .where(
+      and(
+        inArray(spaces.projectId, [...ids]),
+        isNull(spaces.deletedAt),
+        isNotNull(spaces.basemapAssetId),
+      ),
+    )
+    .orderBy(asc(spaces.sort), asc(spaces.id))
+  const rank = (r: (typeof rows)[number]) => (r.parentId ? 1 : 0)
+  for (const r of [...rows].sort((a, b) => rank(a) - rank(b))) {
+    if (out.has(r.projectId) || !r.assetId || !r.width || !r.height) continue
+    out.set(r.projectId, { spaceId: r.id, assetId: r.assetId, width: r.width, height: r.height })
+  }
+  return out
+}
+
+function toSummary(r: Row, cover: ProjectCover | null): ProjectSummary {
+  const devices = num(r.devices)
+  const online = num(r.devices_online)
+  return {
+    id: String(r.id),
+    tenantId: String(r.tenant_id),
+    tenantName: String(r.tenant_name),
+    name: String(r.name),
+    code: String(r.code),
+    shortName: (r.short_name as string | null) ?? null,
+    status: String(r.status),
+    kind: String(r.kind),
+    pois: num(r.pois),
+    slots: num(r.slots),
+    devices,
+    devicesOnline: online,
+    devicesOffline: Math.max(0, devices - online),
+    lastReleaseAt: iso(r.last_release_at),
+    pendingPublish: pending(r),
+    updatedAt: iso(r.updated_at) as string,
+    cover,
+  }
 }
 
 function toCustomer(r: Row): PlatformCustomer {
