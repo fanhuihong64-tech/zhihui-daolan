@@ -61,7 +61,11 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /** 导览界面用的线性图标（24 网格、线宽 2、圆端，与 ic_poi_* 同一风格；就地绘制，不另存资源） */
-enum class GuideGlyph { SEARCH, PLUS, MINUS, LOCATE, BACK, CLOSE, DELETE, NORTH, CHEVRON, PLAY, PAUSE }
+enum class GuideGlyph {
+    SEARCH, PLUS, MINUS, LOCATE, BACK, CLOSE, DELETE, NORTH, CHEVRON, PLAY, PAUSE,
+    /** 导航（M3）：路线（起终两点 + 折线，「最短」用它，不用台阶图标）、推荐、无台阶、台阶、直行 / 左转 / 右转、到达、二维码、勾选 */
+    ROUTE, ROUTE_STAR, STEP_FREE, STAIRS, STRAIGHT, TURN_LEFT, TURN_RIGHT, ARRIVE, QR, CHECK,
+}
 
 @Composable
 fun Glyph(glyph: GuideGlyph, size: Dp, color: Color, modifier: Modifier = Modifier) {
@@ -120,6 +124,54 @@ fun Glyph(glyph: GuideGlyph, size: Dp, color: Color, modifier: Modifier = Modifi
                 line(11f, 9f, 17f, 15f)
                 line(17f, 9f, 11f, 15f)
             }
+            GuideGlyph.ROUTE -> {
+                drawCircle(color, radius = 2.5f * u, center = p(5f, 19f), style = stroke)
+                drawCircle(color, radius = 2.5f * u, center = p(19f, 5f), style = stroke)
+                line(7f, 17f, 10f, 12f, 14f, 13f, 17f, 7f)
+            }
+            GuideGlyph.ROUTE_STAR -> {
+                drawCircle(color, radius = 2.5f * u, center = p(5f, 19f), style = stroke)
+                line(7f, 17f, 11f, 13f)
+                // 小星：推荐
+                line(16f, 3f, 17.4f, 6.6f, 21f, 7f, 18.2f, 9.4f, 19f, 13f, 16f, 11f, 13f, 13f, 13.8f, 9.4f, 11f, 7f, 14.6f, 6.6f, 16f, 3f)
+            }
+            GuideGlyph.STEP_FREE -> {
+                // 轮椅（无障碍通行的通用符号，线描）
+                drawCircle(color, radius = 1.8f * u, center = p(10f, 4f))
+                line(10f, 7.5f, 10f, 13f, 16f, 13f, 18f, 19f, 20f, 19f)
+                line(10f, 10f, 15f, 10f)
+                drawArc(color, 40f, 250f, false, topLeft = p(3f, 11f), size = androidx.compose.ui.geometry.Size(11f * u, 11f * u), style = stroke)
+            }
+            GuideGlyph.STAIRS -> line(3f, 20f, 8f, 20f, 8f, 15f, 13f, 15f, 13f, 10f, 18f, 10f, 18f, 5f, 21f, 5f)
+            GuideGlyph.STRAIGHT -> {
+                line(12f, 21f, 12f, 4f)
+                line(7f, 9f, 12f, 4f, 17f, 9f)
+            }
+            GuideGlyph.TURN_LEFT -> {
+                line(16f, 21f, 16f, 12f, 15f, 10f, 13f, 9f, 5f, 9f)
+                line(9f, 5f, 5f, 9f, 9f, 13f)
+            }
+            GuideGlyph.TURN_RIGHT -> {
+                line(8f, 21f, 8f, 12f, 9f, 10f, 11f, 9f, 19f, 9f)
+                line(15f, 5f, 19f, 9f, 15f, 13f)
+            }
+            GuideGlyph.ARRIVE -> {
+                line(6f, 21f, 6f, 3f)
+                drawPath(Path().apply {
+                    moveTo(6f * u, 4f * u)
+                    lineTo(18f * u, 7.5f * u)
+                    lineTo(6f * u, 11f * u)
+                    close()
+                }, color)
+            }
+            GuideGlyph.QR -> {
+                drawRect(color, topLeft = p(3f, 3f), size = androidx.compose.ui.geometry.Size(7f * u, 7f * u), style = stroke)
+                drawRect(color, topLeft = p(14f, 3f), size = androidx.compose.ui.geometry.Size(7f * u, 7f * u), style = stroke)
+                drawRect(color, topLeft = p(3f, 14f), size = androidx.compose.ui.geometry.Size(7f * u, 7f * u), style = stroke)
+                drawRect(color, topLeft = p(14f, 14f), size = androidx.compose.ui.geometry.Size(3f * u, 3f * u))
+                drawRect(color, topLeft = p(18f, 18f), size = androidx.compose.ui.geometry.Size(3f * u, 3f * u))
+            }
+            GuideGlyph.CHECK -> line(5f, 12.5f, 10f, 17.5f, 19f, 7f)
             GuideGlyph.NORTH -> {
                 val path = Path().apply {
                     moveTo(12f * u, 3f * u)

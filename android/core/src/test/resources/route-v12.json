@@ -1,0 +1,1205 @@
+{
+  "description": "内容包 v1.2 路网（routes.json）寻路测试向量：route-graph.test.ts 的「日」字形路网（每段 100 米，B–E 台阶）。Node（@zhijing/pack routes.ts → @zhijing/core）与 Kotlin（RouteGraph.kt）各自重算比对。同代价可能走出不同但等长的路，只断言给出的字段。",
+  "graphs": {
+    "grid": {
+      "nodes": [
+        {
+          "id": "A",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": "slot-1"
+        },
+        {
+          "id": "B",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "C",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-c",
+          "slotId": null
+        },
+        {
+          "id": "D",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "E",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "F",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-f",
+          "slotId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "AB",
+          "from": "A",
+          "to": "B",
+          "path": [0, 0, 100, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BC",
+          "from": "B",
+          "to": "C",
+          "path": [100, 0, 200, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "AD",
+          "from": "A",
+          "to": "D",
+          "path": [0, 0, 0, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BE",
+          "from": "B",
+          "to": "E",
+          "path": [100, 0, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": false,
+          "kind": "stairs",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "CF",
+          "from": "C",
+          "to": "F",
+          "path": [200, 0, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "DE",
+          "from": "D",
+          "to": "E",
+          "path": [0, 100, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "EF",
+          "from": "E",
+          "to": "F",
+          "path": [100, 100, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        }
+      ],
+      "networks": [
+        {
+          "spaceId": "s1",
+          "walkSpeed": 1.1,
+          "accessibleSpeed": 0.8,
+          "stairsPenalty": 3,
+          "unit": "m"
+        }
+      ]
+    },
+    "oneway": {
+      "nodes": [
+        {
+          "id": "A",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": "slot-1"
+        },
+        {
+          "id": "B",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "C",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-c",
+          "slotId": null
+        },
+        {
+          "id": "D",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "E",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "F",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-f",
+          "slotId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "AB",
+          "from": "A",
+          "to": "B",
+          "path": [0, 0, 100, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": true,
+          "openHours": null
+        },
+        {
+          "id": "BC",
+          "from": "B",
+          "to": "C",
+          "path": [100, 0, 200, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "AD",
+          "from": "A",
+          "to": "D",
+          "path": [0, 0, 0, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BE",
+          "from": "B",
+          "to": "E",
+          "path": [100, 0, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": false,
+          "kind": "stairs",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "CF",
+          "from": "C",
+          "to": "F",
+          "path": [200, 0, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "DE",
+          "from": "D",
+          "to": "E",
+          "path": [0, 100, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "EF",
+          "from": "E",
+          "to": "F",
+          "path": [100, 100, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        }
+      ],
+      "networks": [
+        {
+          "spaceId": "s1",
+          "walkSpeed": 1.1,
+          "accessibleSpeed": 0.8,
+          "stairsPenalty": 3,
+          "unit": "m"
+        }
+      ]
+    },
+    "hours": {
+      "nodes": [
+        {
+          "id": "A",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": "slot-1"
+        },
+        {
+          "id": "B",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "C",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-c",
+          "slotId": null
+        },
+        {
+          "id": "D",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "E",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "F",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-f",
+          "slotId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "AB",
+          "from": "A",
+          "to": "B",
+          "path": [0, 0, 100, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BC",
+          "from": "B",
+          "to": "C",
+          "path": [100, 0, 200, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "AD",
+          "from": "A",
+          "to": "D",
+          "path": [0, 0, 0, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": {
+            "from": "08:00",
+            "to": "18:00"
+          }
+        },
+        {
+          "id": "BE",
+          "from": "B",
+          "to": "E",
+          "path": [100, 0, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": false,
+          "kind": "stairs",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "CF",
+          "from": "C",
+          "to": "F",
+          "path": [200, 0, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "DE",
+          "from": "D",
+          "to": "E",
+          "path": [0, 100, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "EF",
+          "from": "E",
+          "to": "F",
+          "path": [100, 100, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        }
+      ],
+      "networks": [
+        {
+          "spaceId": "s1",
+          "walkSpeed": 1.1,
+          "accessibleSpeed": 0.8,
+          "stairsPenalty": 3,
+          "unit": "m"
+        }
+      ]
+    },
+    "cut": {
+      "nodes": [
+        {
+          "id": "A",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": "slot-1"
+        },
+        {
+          "id": "B",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "C",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-c",
+          "slotId": null
+        },
+        {
+          "id": "D",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "E",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "F",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-f",
+          "slotId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "BC",
+          "from": "B",
+          "to": "C",
+          "path": [100, 0, 200, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BE",
+          "from": "B",
+          "to": "E",
+          "path": [100, 0, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": false,
+          "kind": "stairs",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "CF",
+          "from": "C",
+          "to": "F",
+          "path": [200, 0, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "DE",
+          "from": "D",
+          "to": "E",
+          "path": [0, 100, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "EF",
+          "from": "E",
+          "to": "F",
+          "path": [100, 100, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        }
+      ],
+      "networks": [
+        {
+          "spaceId": "s1",
+          "walkSpeed": 1.1,
+          "accessibleSpeed": 0.8,
+          "stairsPenalty": 3,
+          "unit": "m"
+        }
+      ]
+    },
+    "px": {
+      "nodes": [
+        {
+          "id": "A",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": "slot-1"
+        },
+        {
+          "id": "B",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "C",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-c",
+          "slotId": null
+        },
+        {
+          "id": "D",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "E",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "F",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-f",
+          "slotId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "AB",
+          "from": "A",
+          "to": "B",
+          "path": [0, 0, 100, 0],
+          "lengthMeters": null,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BC",
+          "from": "B",
+          "to": "C",
+          "path": [100, 0, 200, 0],
+          "lengthMeters": null,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "AD",
+          "from": "A",
+          "to": "D",
+          "path": [0, 0, 0, 100],
+          "lengthMeters": null,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BE",
+          "from": "B",
+          "to": "E",
+          "path": [100, 0, 100, 100],
+          "lengthMeters": null,
+          "accessible": false,
+          "kind": "stairs",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "CF",
+          "from": "C",
+          "to": "F",
+          "path": [200, 0, 200, 100],
+          "lengthMeters": null,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "DE",
+          "from": "D",
+          "to": "E",
+          "path": [0, 100, 100, 100],
+          "lengthMeters": null,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "EF",
+          "from": "E",
+          "to": "F",
+          "path": [100, 100, 200, 100],
+          "lengthMeters": null,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        }
+      ],
+      "networks": [
+        {
+          "spaceId": "s1",
+          "walkSpeed": 1.1,
+          "accessibleSpeed": 0.8,
+          "stairsPenalty": 3,
+          "unit": "px"
+        }
+      ]
+    },
+    "twoSpaces": {
+      "nodes": [
+        {
+          "id": "A",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": "slot-1"
+        },
+        {
+          "id": "B",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "C",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 0,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-c",
+          "slotId": null
+        },
+        {
+          "id": "D",
+          "spaceId": "s1",
+          "x": 0,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "E",
+          "spaceId": "s1",
+          "x": 100,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": null,
+          "slotId": null
+        },
+        {
+          "id": "F",
+          "spaceId": "s1",
+          "x": 200,
+          "y": 100,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-f",
+          "slotId": null
+        },
+        {
+          "id": "Z",
+          "spaceId": "s2",
+          "x": 5,
+          "y": 5,
+          "lng": null,
+          "lat": null,
+          "poiId": "poi-z",
+          "slotId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "AB",
+          "from": "A",
+          "to": "B",
+          "path": [0, 0, 100, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BC",
+          "from": "B",
+          "to": "C",
+          "path": [100, 0, 200, 0],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "AD",
+          "from": "A",
+          "to": "D",
+          "path": [0, 0, 0, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "BE",
+          "from": "B",
+          "to": "E",
+          "path": [100, 0, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": false,
+          "kind": "stairs",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "CF",
+          "from": "C",
+          "to": "F",
+          "path": [200, 0, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "DE",
+          "from": "D",
+          "to": "E",
+          "path": [0, 100, 100, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        },
+        {
+          "id": "EF",
+          "from": "E",
+          "to": "F",
+          "path": [100, 100, 200, 100],
+          "lengthMeters": 100.0,
+          "accessible": true,
+          "kind": "walkway",
+          "oneway": false,
+          "openHours": null
+        }
+      ],
+      "networks": [
+        {
+          "spaceId": "s1",
+          "walkSpeed": 1.1,
+          "accessibleSpeed": 0.8,
+          "stairsPenalty": 3,
+          "unit": "m"
+        }
+      ]
+    }
+  },
+  "paths": [
+    {
+      "graph": "grid",
+      "from": "A",
+      "to": "E",
+      "options": {},
+      "expect": {
+        "nodeIds": ["A", "D", "E"],
+        "length": 200,
+        "hasStairs": false
+      }
+    },
+    {
+      "graph": "grid",
+      "from": "B",
+      "to": "E",
+      "options": {
+        "stairsPenalty": 1
+      },
+      "expect": {
+        "edgeIds": ["BE"],
+        "length": 100,
+        "hasStairs": true
+      }
+    },
+    {
+      "graph": "grid",
+      "from": "B",
+      "to": "E",
+      "options": {
+        "accessible": true,
+        "stairsPenalty": 1
+      },
+      "expect": {
+        "avoidEdge": "BE",
+        "length": 300,
+        "hasStairs": false
+      }
+    },
+    {
+      "graph": "oneway",
+      "from": "A",
+      "to": "B",
+      "options": {},
+      "expect": {
+        "edgeIds": ["AB"],
+        "length": 100
+      }
+    },
+    {
+      "graph": "oneway",
+      "from": "B",
+      "to": "A",
+      "options": {},
+      "expect": {
+        "avoidEdge": "AB",
+        "length": 300
+      }
+    },
+    {
+      "graph": "hours",
+      "from": "A",
+      "to": "D",
+      "options": {
+        "at": "20:00"
+      },
+      "expect": {
+        "length": 300
+      }
+    },
+    {
+      "graph": "hours",
+      "from": "A",
+      "to": "D",
+      "options": {
+        "at": "09:00"
+      },
+      "expect": {
+        "edgeIds": ["AD"],
+        "length": 100
+      }
+    },
+    {
+      "graph": "cut",
+      "from": "A",
+      "to": "F",
+      "options": {},
+      "expect": null
+    },
+    {
+      "graph": "px",
+      "from": "A",
+      "to": "E",
+      "options": {},
+      "expect": {
+        "nodeIds": ["A", "D", "E"],
+        "length": 200
+      }
+    }
+  ],
+  "openAt": [
+    {
+      "from": "22:00",
+      "to": "06:00",
+      "at": "23:30",
+      "open": true
+    },
+    {
+      "from": "22:00",
+      "to": "06:00",
+      "at": "12:00",
+      "open": false
+    },
+    {
+      "from": "08:00",
+      "to": "18:00",
+      "at": "18:00",
+      "open": false
+    },
+    {
+      "from": "08:00",
+      "to": "18:00",
+      "at": "08:00",
+      "open": true
+    }
+  ],
+  "plans": [
+    {
+      "graph": "grid",
+      "from": {
+        "slotId": "slot-1"
+      },
+      "stops": [
+        {
+          "poiId": "poi-f"
+        },
+        {
+          "poiId": "poi-c"
+        }
+      ],
+      "options": {
+        "optimizeOrder": true
+      },
+      "expect": {
+        "reachable": true,
+        "order": [1, 0],
+        "meters": 300,
+        "seconds": 272.7272727272727,
+        "lengthPx": 300,
+        "hasStairs": false
+      }
+    },
+    {
+      "graph": "grid",
+      "from": {
+        "slotId": "slot-1"
+      },
+      "stops": [
+        {
+          "poiId": "poi-f"
+        },
+        {
+          "poiId": "poi-c"
+        }
+      ],
+      "options": {},
+      "expect": {
+        "reachable": true,
+        "order": [0, 1],
+        "meters": 400,
+        "seconds": 363.6363636363636,
+        "lengthPx": 400,
+        "hasStairs": false
+      }
+    },
+    {
+      "graph": "grid",
+      "from": {
+        "slotId": "slot-1"
+      },
+      "stops": [
+        {
+          "poiId": "poi-f"
+        }
+      ],
+      "options": {
+        "accessible": true
+      },
+      "expect": {
+        "reachable": true,
+        "order": [0],
+        "meters": 300,
+        "seconds": 375.0,
+        "lengthPx": 300,
+        "hasStairs": false
+      }
+    },
+    {
+      "graph": "px",
+      "from": {
+        "slotId": "slot-1"
+      },
+      "stops": [
+        {
+          "poiId": "poi-f"
+        }
+      ],
+      "options": {},
+      "expect": {
+        "reachable": true,
+        "order": [0],
+        "meters": null,
+        "seconds": null,
+        "lengthPx": 300,
+        "hasStairs": false
+      }
+    },
+    {
+      "graph": "grid",
+      "from": {
+        "slotId": "none"
+      },
+      "stops": [
+        {
+          "poiId": "poi-f"
+        }
+      ],
+      "options": {},
+      "expect": {
+        "reachable": false,
+        "reason": "start_not_on_network",
+        "stop": null
+      }
+    },
+    {
+      "graph": "grid",
+      "from": {
+        "nodeId": "A"
+      },
+      "stops": [
+        {
+          "poiId": "nope"
+        }
+      ],
+      "options": {},
+      "expect": {
+        "reachable": false,
+        "reason": "stop_not_on_network",
+        "stop": 0
+      }
+    },
+    {
+      "graph": "cut",
+      "from": {
+        "nodeId": "A"
+      },
+      "stops": [
+        {
+          "poiId": "poi-f"
+        }
+      ],
+      "options": {},
+      "expect": {
+        "reachable": false,
+        "reason": "no_path",
+        "stop": 0
+      }
+    },
+    {
+      "graph": "twoSpaces",
+      "from": {
+        "slotId": "slot-1"
+      },
+      "stops": [
+        {
+          "poiId": "poi-z"
+        }
+      ],
+      "options": {},
+      "expect": {
+        "reachable": false,
+        "reason": "stop_not_on_network",
+        "stop": 0
+      }
+    }
+  ],
+  "orderStops": [
+    {
+      "xs": [0, 50, 10, 40, 20, 30, 70, 60],
+      "expect": [10, 20, 30, 40, 50, 60, 70]
+    },
+    {
+      "xs": [0, 90, 10, 80, 20, 70, 30, 60, 40, 50, 100],
+      "expect": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+    }
+  ],
+  "walkMinutes": [[0, 1], [59, 1], [60, 1], [61, 2], [272.72727272727275, 5], [375, 7]]
+}

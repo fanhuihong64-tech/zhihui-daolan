@@ -1,0 +1,612 @@
+package com.zhijing.terminal.guide
+
+import android.provider.Settings
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.RouteEndpoint
+import com.zhijing.core.content.RouteOptions
+import com.zhijing.core.content.RoutePlan
+import com.zhijing.core.content.RoutePlanner
+import com.zhijing.core.content.RouteStep
+import com.zhijing.core.content.RouteSteps
+import com.zhijing.core.content.StepKind
+import com.zhijing.core.content.TakeawayLink
+import com.zhijing.core.content.TakeawayLinks
+import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.generated.pkg.PackagePoi
+import com.zhijing.terminal.guide.map.MapInk
+import com.zhijing.terminal.ui.components.QrCode
+import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.theme.LocalTerminalColors
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
+import com.zhijing.terminal.ui.theme.TerminalType
+import com.zhijing.terminal.ui.theme.ZjMono
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+
+/** 生成扫码带走短链；没有（未激活、截图测试未提供）时面板显示「联网后可用」 */
+val LocalTakeaway = staticCompositionLocalOf<TakeawayLinks?> { null }
+
+/** MapLibre 引擎画路线 line 层时读它（底图像素折线，每段一条）；Compose 后备渲染器由 [RouteLayer] 自己画 */
+val LocalRouteLine = staticCompositionLocalOf<List<List<Pair<Double, Double>>>> { emptyList() }
+
+/** 路线配色（终端体验设计 §6.1 / §10.2）：石青 12 + 白描边 22，圆端圆角 */
+object RouteInk {
+    val line = Color(0xFF2B5F92) // azurite.600
+    val casing = Color.White
+    const val LINE_WIDTH = 12f
+    const val CASING_WIDTH = 22f
+    /** 流动点间距（设计单位）与周期（终端体验设计 §10.5 慢动效例外：表达「往那边走」的实时信息） */
+    const val FLOW_SPACING = 24f
+    const val FLOW_PERIOD_MS = 2_400
+}
+
+/** 一次导航：目的地、选项、规划结果与步骤 */
+class NavView(
+    val stops: List<PackagePoi>,
+    val plan: RoutePlan,
+    val steps: List<RouteStep>,
+    val metric: Boolean,
+    val start: RouteEndpoint?,
+    val tour: Boolean,
+) {
+    val reachable get() = plan as? RoutePlan.Reachable
+
+    /** 按访问顺序的目的地 */
+    val ordered: List<PackagePoi> get() = reachable?.order?.map { stops[it] } ?: stops
+
+    val lines: List<List<Pair<Double, Double>>> get() = reachable?.legs?.map { it.path.points } ?: emptyList()
+
+    val startNodeId: String?
+        get() = when (val s = start) {
+            is RouteEndpoint.Node -> s.nodeId
+            is RouteEndpoint.Slot -> reachable?.legs?.firstOrNull()?.path?.nodeIds?.firstOrNull()
+            else -> null
+        }
+}
+
+/** 规划当前会话的导航（目的地、顺游、路线选项）；[at] 为项目时区当地时间 HH:mm */
+fun planNav(content: GuideContent, session: GuideSession, at: String?): NavView? {
+    if (session.navStops.isEmpty()) return null
+    val stops = session.navStops.mapNotNull { id -> content.pois.firstOrNull { it.id == id } }
+    val start = content.routeStart()
+    val base = RouteOptions.of(content.routeNetwork, accessible = session.routeChoice == RouteChoice.STEP_FREE, at = at)
+    val options = if (session.routeChoice == RouteChoice.SHORTEST) base.copy(stairsPenalty = 1.0) else base
+    val plan = if (start == null) {
+        RoutePlan.Unreachable(RoutePlan.Reason.START_NOT_ON_NETWORK, null, options.accessible)
+    } else {
+        RoutePlanner.plan(content.routes, start, stops.map { RouteEndpoint.Poi(it.id) }, options, optimizeOrder = session.navTour)
+    }
+    val steps = (plan as? RoutePlan.Reachable)?.let { RouteSteps.of(it, content.routeMetric) } ?: emptyList()
+    return NavView(stops, plan, steps, content.routeMetric, start, session.navTour)
+}
+
+/** 系统「移除动画」（无障碍设置）开着时，路线改为静态箭头（终端体验设计 §10.5 减弱动效） */
+@Composable
+fun reducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+    }
+}
+
+/**
+ * 地图上的路线叠加：石青白描边（引擎不画 line 层时）、沿行进方向流动的小白点（2.4 s 一周期，线性；
+ * 减弱动效时改为静态箭头）、转向点（白底石青描边小圆点）、顺游时的站序号。
+ */
+@Composable
+fun RouteLayer(nav: NavView, camera: MapCamera, drawLine: Boolean, flowPhase: Float? = null, modifier: Modifier = Modifier) {
+    val plan = nav.reachable ?: return
+    val reduced = reducedMotion()
+    val phase = when {
+        flowPhase != null -> flowPhase
+        reduced -> null
+        else -> {
+            val t = rememberInfiniteTransition(label = "route-flow")
+            val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(RouteInk.FLOW_PERIOD_MS, easing = LinearEasing), RepeatMode.Restart), label = "flow")
+            p
+        }
+    }
+    val measurer = rememberTextMeasurer()
+    Canvas(modifier.fillMaxSize()) {
+        camera.cx + camera.cy + camera.scale
+        val unit = 1.dp.toPx()
+        for (leg in plan.legs) {
+            val path = Path()
+            leg.path.points.forEachIndexed { i, (x, y) ->
+                val sx = camera.screenX(x).toFloat()
+                val sy = camera.screenY(y).toFloat()
+                if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+            }
+            if (drawLine) {
+                drawPath(path, RouteInk.casing, style = Stroke(RouteInk.CASING_WIDTH * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path, RouteInk.line, style = Stroke(RouteInk.LINE_WIDTH * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            flow(path, unit, phase)
+            // 转向点：路线折角处
+            val pts = leg.path.points
+            for (i in 1 until pts.size - 1) {
+                val (px, py) = pts[i - 1]
+                val (ax, ay) = pts[i]
+                val (bx, by) = pts[i + 1]
+                val a1 = atan2(ay - py, ax - px)
+                val a2 = atan2(by - ay, bx - ax)
+                var d = Math.toDegrees(a2 - a1)
+                while (d > 180) d -= 360
+                while (d < -180) d += 360
+                if (kotlin.math.abs(d) > RouteSteps.TURN_DEGREES) {
+                    val c = Offset(camera.screenX(ax).toFloat(), camera.screenY(ay).toFloat())
+                    drawCircle(Color.White, radius = 9f * unit, center = c)
+                    drawCircle(RouteInk.line, radius = 9f * unit, center = c, style = Stroke(3f * unit))
+                }
+            }
+        }
+        // 顺游：每站一个石青序号（白描边），放在标记左上，不压住名称牌
+        if (nav.tour) {
+            nav.ordered.forEachIndexed { i, poi ->
+                val c = Offset(camera.screenX(poi.x).toFloat() - 44f * unit, camera.screenY(poi.y).toFloat() - 88f * unit)
+                drawCircle(Color.White, radius = 22f * unit, center = c)
+                drawCircle(RouteInk.line, radius = 19f * unit, center = c)
+                val text = measurer.measure((i + 1).toString(), TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, fontFamily = ZjMono))
+                drawText(text, topLeft = Offset(c.x - text.size.width / 2f, c.y - text.size.height / 2f))
+            }
+        }
+    }
+}
+
+/** 流动点：沿路径每 24 单位一个白点，按 [phase] 平移；phase 为 null 时画静态箭头（每 96 单位一个） */
+private fun DrawScope.flow(path: Path, unit: Float, phase: Float?) {
+    val measure = PathMeasure()
+    measure.setPath(path, false)
+    val length = measure.length
+    if (length <= 0f) return
+    if (phase != null) {
+        val spacing = RouteInk.FLOW_SPACING * unit
+        var d = phase * spacing
+        while (d < length) {
+            drawCircle(Color.White, radius = 3.5f * unit, center = measure.getPosition(d))
+            d += spacing
+        }
+    } else {
+        val spacing = 96f * unit
+        var d = spacing / 2
+        while (d < length) {
+            val p = measure.getPosition(d)
+            val t = measure.getTangent(d)
+            val deg = Math.toDegrees(atan2(t.y.toDouble(), t.x.toDouble())).toFloat()
+            rotate(deg, pivot = p) {
+                val arrow = Path().apply {
+                    moveTo(p.x - 4f * unit, p.y - 4.5f * unit)
+                    lineTo(p.x + 3f * unit, p.y)
+                    lineTo(p.x - 4f * unit, p.y + 4.5f * unit)
+                }
+                drawPath(arrow, Color.White, style = Stroke(2.5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            d += spacing
+        }
+    }
+}
+
+private fun minutesOf(seconds: Double) = RoutePlanner.walkMinutes(seconds)
+
+private fun roundMeters(m: Double): Int = if (m < 100) ((m / 5).roundToInt() * 5).coerceAtLeast(5) else (m / 10).roundToInt() * 10
+
+/**
+ * 导航面板（竖屏在地图下方、横屏为右侧 840 栏）：前往 + 目的地 48；用时是这一屏唯一的朱砂数字（72，等宽）——只在路网有尺度时出现，
+ * 否则如实写「底图未标定比例」，步骤只给相对长短；路线选项（推荐 / 无台阶 / 最短）；步骤列表（直行、转向、到达 + 到达说明）；
+ * 顶部「结束导航」与「扫码带走」。
+ */
+@Composable
+fun NavPanel(content: GuideContent, session: GuideSession, nav: NavView, modifier: Modifier = Modifier) {
+    val c = LocalTerminalColors.current
+    val compact = !LocalTerminalMetrics.current.layout.isPortraitFamily
+    val lang = session.lang
+    val s = GuideStrings.of(lang)
+    val n = s.nav
+    val plan = nav.reachable
+    Column(modifier.padding(TerminalTokens.Safe.edge)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pressable({ session.exitNav() }, Modifier.height(TerminalTokens.Touch.regular), description = n.exit) {
+                Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(GuideGlyph.BACK, 36.dp, c.textPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Txt(n.exit, TerminalType.item, c.textPrimary, maxLines = 1)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Pressable(
+                if (plan != null) ({ session.takeawayOpen = true }) else null,
+                Modifier.height(TerminalTokens.Touch.regular),
+                description = n.takeaway,
+            ) {
+                Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(GuideGlyph.QR, 36.dp, if (plan != null) c.textPrimary else c.textMuted)
+                    Spacer(Modifier.width(12.dp))
+                    Txt(n.takeaway, TerminalType.item, if (plan != null) c.textPrimary else c.textMuted, maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
+        val title = if (nav.tour) n.tour(nav.stops.size) else n.navTo(content.title(nav.stops.first(), lang).text)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Txt(title, TerminalType.title, c.textPrimary, maxLines = 2)
+                Spacer(Modifier.height(8.dp))
+                val sub = when {
+                    plan == null -> null
+                    nav.metric && plan.meters != null -> n.walk(roundMeters(plan.meters!!))
+                    else -> n.unscaled
+                }
+                if (sub != null) Txt(sub, TerminalType.body, c.textSecondary, maxLines = 2)
+            }
+            val seconds = plan?.seconds
+            if (nav.metric && seconds != null) {
+                Spacer(Modifier.width(24.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Txt(minutesOf(seconds).toString(), TerminalType.display.copy(fontFamily = ZjMono), c.keyFigure)
+                    Spacer(Modifier.width(8.dp))
+                    Txt(n.minutes, TerminalType.item, c.textSecondary, modifier = Modifier.padding(bottom = 10.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
+        RouteChoices(session, n)
+        Spacer(Modifier.height(16.dp))
+        if (plan != null) {
+            val note = if (plan.hasStairs) n.hasStairs else n.allStepFree
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(if (plan.hasStairs) GuideGlyph.STAIRS else GuideGlyph.STEP_FREE, 32.dp, c.textSecondary)
+                Spacer(Modifier.width(12.dp))
+                Txt(note, TerminalType.label, c.textSecondary, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            when (val p = nav.plan) {
+                is RoutePlan.Unreachable -> {
+                    val reason = when (p.reason) {
+                        RoutePlan.Reason.START_NOT_ON_NETWORK -> n.startOff
+                        RoutePlan.Reason.STOP_NOT_ON_NETWORK -> n.poiOff
+                        RoutePlan.Reason.NO_PATH -> if (p.accessible) n.noStepFree else n.noPath
+                    }
+                    Txt(reason, TerminalType.body, c.textSecondary, modifier = Modifier.padding(vertical = 24.dp))
+                }
+                is RoutePlan.Reachable -> Steps(content, nav, p, lang)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteChoices(session: GuideSession, n: NavStrings) {
+    val c = LocalTerminalColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(TerminalTokens.Radius.control))
+            .background(c.surfaceRaised)
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for ((choice, label, glyph) in listOf(
+            Triple(RouteChoice.RECOMMENDED, n.recommended, GuideGlyph.ROUTE_STAR),
+            Triple(RouteChoice.STEP_FREE, n.stepFree, GuideGlyph.STEP_FREE),
+            Triple(RouteChoice.SHORTEST, n.shortest, GuideGlyph.ROUTE),
+        )) {
+            val on = session.routeChoice == choice
+            Pressable(
+                { session.routeChoice = choice },
+                Modifier.weight(1f).height(TerminalTokens.Touch.regular - 12.dp),
+                fill = if (on) c.surfacePanel else Color.Transparent,
+                radius = 16.dp,
+                border = on,
+                description = label,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(glyph, 32.dp, if (on) c.textPrimary else c.textMuted)
+                    Spacer(Modifier.width(10.dp))
+                    Txt(label, TerminalType.label, if (on) c.textPrimary else c.textMuted, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Steps(content: GuideContent, nav: NavView, plan: RoutePlan.Reachable, lang: String) {
+    val c = LocalTerminalColors.current
+    val n = GuideStrings.of(lang).nav
+    val ordered = nav.ordered
+    var lastLeg = -1
+    for (step in nav.steps) {
+        val poi = ordered.getOrNull(step.leg)
+        if (nav.tour && step.leg != lastLeg && poi != null) {
+            lastLeg = step.leg
+            Spacer(Modifier.height(16.dp))
+            Txt(
+                "${n.stopOf(step.leg + 1, ordered.size)} · ${content.title(poi, lang).text}",
+                TerminalType.label,
+                c.textMuted,
+                maxLines = 1,
+            )
+        }
+        val text = when (step.kind) {
+            StepKind.START -> n.start
+            StepKind.LEFT -> n.left
+            StepKind.RIGHT -> n.right
+            StepKind.ARRIVE -> n.arrive(poi?.let { content.title(it, lang).text } ?: "")
+        }
+        val glyph = when (step.kind) {
+            StepKind.START -> GuideGlyph.STRAIGHT
+            StepKind.LEFT -> GuideGlyph.TURN_LEFT
+            StepKind.RIGHT -> GuideGlyph.TURN_RIGHT
+            StepKind.ARRIVE -> GuideGlyph.ARRIVE
+        }
+        val amount = when {
+            step.kind == StepKind.ARRIVE -> null
+            step.meters != null -> n.stepMeters(roundMeters(step.meters!!))
+            plan.lengthPx > 0 -> n.share(((step.lengthPx / plan.lengthPx) * 100).roundToInt().coerceAtLeast(1))
+            else -> null
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(if (step.kind == StepKind.ARRIVE) RouteInk.line else c.surfaceRaised),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(glyph, 32.dp, if (step.kind == StepKind.ARRIVE) Color.White else c.textPrimary) }
+            Spacer(Modifier.width(20.dp))
+            Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                Txt(text, TerminalType.body, c.textPrimary, maxLines = 2)
+                // 到达说明：终端不跟踪游客位置，到达点的简介（入口、标志物）写在最后一步（终端体验设计 §6.4）
+                if (step.kind == StepKind.ARRIVE && poi != null) {
+                    content.summary(poi, lang)?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Txt("${n.arriveNote}：${it.text}", TerminalType.label, c.textSecondary, maxLines = 3)
+                    }
+                }
+            }
+            if (amount != null) {
+                Spacer(Modifier.width(16.dp))
+                Txt(amount, TerminalType.monoLabel, c.textSecondary, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+}
+
+/** 二维码面板的状态 */
+sealed interface TakeawayState {
+    data object Loading : TakeawayState
+    data class Ready(val link: TakeawayLink) : TakeawayState
+    data object Offline : TakeawayState
+}
+
+/**
+ * 扫码带走（终端体验设计 §6.5）：向 api 换一次性短链（7 天有效），屏上显示二维码；断网或没激活时如实写「联网后可用」，导航照常。
+ * 二维码里只有短链 ID，不含个人信息。
+ */
+@Composable
+fun TakeawayOverlay(content: GuideContent, session: GuideSession, nav: NavView?, poi: PackagePoi?, modifier: Modifier = Modifier) {
+    val c = LocalTerminalColors.current
+    val n = GuideStrings.of(session.lang).nav
+    val links = LocalTakeaway.current
+    var state by remember { mutableStateOf<TakeawayState>(TakeawayState.Loading) }
+    val ids = nav?.stops?.map { it.id } ?: listOfNotNull(poi?.id)
+    LaunchedEffect(ids, session.routeChoice, session.lang) {
+        state = TakeawayState.Loading
+        state = if (links == null || ids.isEmpty()) {
+            TakeawayState.Offline
+        } else {
+            runCatching {
+                links.create(
+                    poiIds = ids,
+                    route = nav?.reachable != null,
+                    startNodeId = nav?.startNodeId,
+                    accessible = session.routeChoice == RouteChoice.STEP_FREE,
+                    optimizeOrder = nav?.tour == true,
+                    lang = session.lang,
+                    releaseSeq = content.manifest.releaseSeq,
+                )
+            }.fold({ TakeawayState.Ready(it) }, { TakeawayState.Offline })
+        }
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color(0xB30B1118))
+            .clickable(remember { MutableInteractionSource() }, null) { session.takeawayOpen = false },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 760.dp)
+                .padding(TerminalTokens.Safe.edge)
+                .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
+                .background(c.surfacePanel)
+                .clickable(remember { MutableInteractionSource() }, null) {}
+                .padding(48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Txt(n.takeaway, TerminalType.title, c.textPrimary, maxLines = 1)
+            Spacer(Modifier.height(12.dp))
+            Txt(n.takeawayHint, TerminalType.body, c.textSecondary, maxLines = 2)
+            Spacer(Modifier.height(32.dp))
+            Box(Modifier.size(420.dp), contentAlignment = Alignment.Center) {
+                when (val st = state) {
+                    is TakeawayState.Ready -> QrCode(st.link.url, 420.dp, n.takeaway)
+                    TakeawayState.Loading -> Txt(n.takeawayLoading, TerminalType.body, c.textMuted)
+                    TakeawayState.Offline -> Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(TerminalTokens.Radius.control))
+                            .background(c.surfaceRaised)
+                            .padding(40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Txt(n.takeawayOffline, TerminalType.body, c.textSecondary) }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Txt(n.takeawayExpiry, TerminalType.label, c.textMuted, maxLines = 1)
+            Spacer(Modifier.height(32.dp))
+            Pressable({ session.takeawayOpen = false }, Modifier.fillMaxWidth().height(TerminalTokens.Touch.regular), fill = c.surfaceRaised, description = n.close) {
+                Txt(n.close, TerminalType.item, c.textPrimary)
+            }
+        }
+    }
+}
+
+/** 首页底栏（有路网时）：无障碍开关 + 顺路游（勾选了就用勾选的，否则附近 4 个接在路网上的地点） */
+@Composable
+fun RouteBar(content: GuideContent, session: GuideSession, modifier: Modifier = Modifier) {
+    val c = LocalTerminalColors.current
+    val n = GuideStrings.of(session.lang).nav
+    val nearbyTour = remember(content) { content.nearby().map { it.poi }.filter { content.onNetwork(it) }.take(4).map { it.id } }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Pressable(
+            { session.stepFree = !session.stepFree },
+            Modifier.weight(1f).height(TerminalTokens.Touch.regular),
+            fill = if (session.stepFree) c.surfaceRaised else c.surfacePanel,
+            description = n.accessible,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(GuideGlyph.STEP_FREE, 36.dp, if (session.stepFree) c.textPrimary else c.textSecondary)
+                Spacer(Modifier.width(12.dp))
+                Txt(n.accessible, TerminalType.item, if (session.stepFree) c.textPrimary else c.textSecondary, maxLines = 1)
+                if (session.stepFree) {
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(RouteInk.line))
+                }
+            }
+        }
+        val tour = session.trip.ifEmpty { nearbyTour }
+        Pressable(
+            if (tour.isNotEmpty() && content.routeStart() != null) ({ session.startNav(tour, tour = true) }) else null,
+            Modifier.weight(1f).height(TerminalTokens.Touch.regular),
+            description = n.tripGo(session.trip.size),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(GuideGlyph.ROUTE, 36.dp, c.textSecondary)
+                Spacer(Modifier.width(12.dp))
+                Txt(if (session.trip.isEmpty()) n.nearbyTour else n.tripGo(session.trip.size), TerminalType.item, c.textPrimary, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** 详情页底部的导航入口：「到这去」（主操作）+「加入顺路游」「扫码带走」；路网没有、起点或目的地没接上时如实说明 */
+@Composable
+fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi, modifier: Modifier = Modifier) {
+    val c = LocalTerminalColors.current
+    val s = GuideStrings.of(session.lang)
+    val n = s.nav
+    val unavailable = when {
+        !content.hasRoutes -> n.noNetwork
+        content.routeStart() == null -> n.startOff
+        !content.onNetwork(poi) -> n.poiOff
+        else -> null
+    }
+    Column(modifier.fillMaxWidth()) {
+        if (unavailable == null) {
+            Pressable(
+                { session.startNav(listOf(poi.id), tour = false) },
+                Modifier.fillMaxWidth().height(TerminalTokens.Touch.primary),
+                fill = c.actionFill,
+                border = false,
+                description = s.goHere,
+            ) { Txt(s.goHere, TerminalType.item, c.actionOnFill) }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val inTrip = session.inTrip(poi.id)
+                val full = !inTrip && session.trip.size >= GuideSession.TRIP_MAX
+                Pressable(
+                    if (full) null else ({ session.toggleTrip(poi.id) }),
+                    Modifier.weight(1f).height(TerminalTokens.Touch.regular),
+                    fill = if (inTrip) c.surfaceRaised else c.surfacePanel,
+                    description = if (inTrip) n.inTrip else n.addTrip,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(if (inTrip) GuideGlyph.CHECK else GuideGlyph.PLUS, 32.dp, if (full) c.textMuted else c.textPrimary)
+                        Spacer(Modifier.width(10.dp))
+                        Txt(if (full) n.tripFull else if (inTrip) n.inTrip else n.addTrip, TerminalType.label, if (full) c.textMuted else c.textPrimary, maxLines = 1)
+                    }
+                }
+                Pressable(
+                    { session.takeawayOpen = true },
+                    Modifier.weight(1f).height(TerminalTokens.Touch.regular),
+                    description = n.takeaway,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(GuideGlyph.QR, 32.dp, c.textPrimary)
+                        Spacer(Modifier.width(10.dp))
+                        Txt(n.takeaway, TerminalType.label, c.textPrimary, maxLines = 1)
+                    }
+                }
+            }
+        } else {
+            Pressable(null, Modifier.fillMaxWidth().height(TerminalTokens.Touch.primary), fill = c.surfaceRaised, description = s.goHere) {
+                Txt(s.goHere, TerminalType.item, c.textMuted)
+            }
+            Spacer(Modifier.height(12.dp))
+            Txt(unavailable, TerminalType.label, c.textMuted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+    }
+}

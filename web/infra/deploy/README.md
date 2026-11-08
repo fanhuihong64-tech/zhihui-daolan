@@ -4,7 +4,7 @@ SaaS 首个节点与客户私有化共用这一个目录，差别只在 `.env`�
 完整说明（端口、资源建议、监控指标、备份恢复、回滚）见仓库 `docs/部署与运维.md`。
 
 ```
-compose.yml        admin（Caddy + 后台静态站点）· api · postgres（PostGIS + pgvector）· redis · storage（Silo，S3 协议）
+compose.yml        admin（Caddy + 后台静态站点）· h5（扫码带走手机页）· api · postgres（PostGIS + pgvector）· redis · storage（Silo，S3 协议）
                    · gateway（--profile gateway，M1 启用）· tools（rclone，脚本内部用）
 .env.example       环境变量模板（不含任何真实密钥）
 scripts/

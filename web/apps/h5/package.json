@@ -1,0 +1,27 @@
+{
+  "name": "@zhijing/h5",
+  "version": "0.1.0",
+  "private": true,
+  "description": "扫码带走手机 H5（Vite，无框架）：/t/<token> 打开终端生成的一次性短链，显示点位详情、讲解音频与路线；底图 MapLibre GL JS 按需加载",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/check-size.ts",
+    "preview": "vite preview --port 4473 --strictPort",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@zhijing/tokens": "workspace:*",
+    "maplibre-gl": "^6.16.0",
+    "pmtiles": "^4.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "@zhijing/contract": "workspace:*",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

@@ -16,6 +16,7 @@ services:
     environment:
       ZJ_SITE_ADDRESS: ${ZJ_SITE_ADDRESS:-:80}
       ZJ_API_UPSTREAM: api:3000
+      ZJ_H5_UPSTREAM: h5:80
     ports:
       - "${ZJ_HTTP_PORT:-80}:80"
       - "${ZJ_HTTPS_PORT:-443}:443"
@@ -25,6 +26,21 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      h5:
+        condition: service_started
+
+  # 扫码带走手机页（静态 + /v1/takeaways 反代）。默认不发布端口：经 admin 入口的 /t/* 同域访问
+  h5:
+    image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-h5:${ZJ_VERSION}
+    build:
+      context: ../..
+      dockerfile: infra/docker/h5/Dockerfile
+      args:
+        APP_VERSION: ${ZJ_VERSION}
+    restart: unless-stopped
+    environment:
+      ZJ_H5_SITE_ADDRESS: ":80"
+      ZJ_API_UPSTREAM: api:3000
 
   api:
     image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-api:${ZJ_VERSION:?请在 .env 设置 ZJ_VERSION（要部署的版本标签）}
@@ -42,6 +58,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTH_SECRET: ${AUTH_SECRET:?请在 .env 设置 AUTH_SECRET（至少 32 位随机串）}
       ADMIN_URL: ${ADMIN_URL:?请在 .env 设置 ADMIN_URL（后台网址）}
+      # 扫码带走二维码里的地址前缀（<它>/t/<token>）；默认与后台同域，由 admin 入口把 /t/* 转给 h5
+      H5_PUBLIC_URL: ${H5_PUBLIC_URL:-${ADMIN_URL}}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       RUN_WORKERS: "true"
       # 管理账号只给一次性任务（迁移、首次安装）用；api 进程本身只用 DATABASE_URL / DATABASE_RELAY_URL

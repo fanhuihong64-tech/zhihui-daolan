@@ -43,6 +43,9 @@ import kotlin.math.roundToInt
 interface MapEngine {
     @Composable
     fun Basemap(content: GuideContent, camera: MapCamera, interactive: Boolean, modifier: Modifier)
+
+    /** 引擎自己画导航路线（line 层，读 LocalRouteLine）；为 false 时由 Compose 叠加层 RouteLayer 画 */
+    val drawsRoute: Boolean get() = false
 }
 
 val LocalMapEngine = staticCompositionLocalOf<MapEngine> { TileMapEngine }

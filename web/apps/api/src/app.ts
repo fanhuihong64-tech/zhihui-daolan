@@ -31,6 +31,8 @@ import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import { registerTakeawayFiles } from './modules/takeaway/router.js'
+import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
 import { createOpenApiHandler } from './orpc/handler.js'
@@ -73,6 +75,8 @@ export interface BuildAppOptions {
   releases?: ReleaseService
   /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
   artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
+  /** 扫码带走（M3 I4）：短链生成与公开读取，以及带走文件路由 */
+  takeaways?: TakeawayService
   /** 资源元数据仓储：生产为 PgAssetRepository；不传时为空（仅单测） */
   assets?: AssetRepository
   /** 对象存储：生产按 STORAGE_DRIVER 选 fs / s3；不传时用内存驱动（仅单测） */
@@ -179,6 +183,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
     releases: options.releases,
+    takeaways: options.takeaways,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
     assets: options.assets ?? new InMemoryAssetRepository(),
     storage: options.storage ?? new MemoryObjectStorage(),
@@ -209,6 +214,13 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   // 终端下载内容包：签名链接 + Range 续传，流式输出（不经 oRPC、不要会话）
   if (options.artifactDownloads) registerArtifactDownloads(app, options.artifactDownloads)
+  // 扫码带走的文件（mp3、封面、底图 PMTiles）：按短链放行、Range、流式（不经 oRPC、不要会话）
+  if (options.takeaways)
+    registerTakeawayFiles(app, {
+      service: options.takeaways,
+      storage: options.storage ?? new MemoryObjectStorage(),
+      guards: options.deviceGuards ?? new MemoryDeviceGuards(),
+    })
 
   // oRPC 自己解析请求体（支持 JSON、表单、文件），在这个作用域里关闭 Fastify 的解析器
   await app.register(async (scope) => {

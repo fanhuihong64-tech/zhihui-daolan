@@ -38,6 +38,8 @@ export interface ApiConfig {
   packageSigningKeyFile: string | undefined
   /** api 对终端可达的地址（API_PUBLIC_URL），用来拼内容包下载链接；默认 http://127.0.0.1:<PORT> */
   apiPublicUrl: string
+  /** 扫码带走 H5 的公网地址（H5_PUBLIC_URL），二维码里是 <它>/t/<token>；默认与 API_PUBLIC_URL 相同（同域部署，/t/ 由 h5 静态服务承接） */
+  h5PublicUrl: string
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -84,5 +86,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     packageSigningSeed: env.ZJ_PACKAGE_SIGNING_SEED || undefined,
     packageSigningKeyFile: env.ZJ_PACKAGE_SIGNING_KEY_FILE || undefined,
     apiPublicUrl: env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
+    h5PublicUrl: env.H5_PUBLIC_URL || env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
   }
 }

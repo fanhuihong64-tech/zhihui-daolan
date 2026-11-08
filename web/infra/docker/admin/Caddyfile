@@ -19,6 +19,11 @@
 		respond 404
 	}
 
+	# 扫码带走 H5（/t/<token> 与它的 /t/assets/）：转给 h5 服务，二维码地址与后台同域
+	handle /t/* {
+		reverse_proxy {$ZJ_H5_UPSTREAM:h5:80}
+	}
+
 	# 后台单页应用：带哈希的静态资源长缓存，其余回退到 index.html
 	handle {
 		root * /srv/admin

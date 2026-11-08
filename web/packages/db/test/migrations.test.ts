@@ -23,6 +23,7 @@ describe('迁移文件', () => {
       '0008_i18n_media_voice',
       '0009_release_sync',
       '0010_knowledge',
+      '0011_takeaway',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -71,13 +72,11 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
-      expect(await migrator.down()).toEqual(['0010_knowledge'])
-      expect(
-        (await admin.query(`select to_regclass('knowledge_chunks') as t`)).rows[0].t,
-      ).toBeNull()
-      expect(await migrator.up()).toEqual(['0010_knowledge'])
-      expect((await admin.query(`select to_regclass('knowledge_chunks') as t`)).rows[0].t).toBe(
-        'knowledge_chunks',
+      expect(await migrator.down()).toEqual(['0011_takeaway'])
+      expect((await admin.query(`select to_regclass('takeaways') as t`)).rows[0].t).toBeNull()
+      expect(await migrator.up()).toEqual(['0011_takeaway'])
+      expect((await admin.query(`select to_regclass('takeaways') as t`)).rows[0].t).toBe(
+        'takeaways',
       )
       expect(await migrator.up()).toEqual([])
     })
@@ -92,7 +91,7 @@ describe.skipIf(!dbAvailable)(
 
     it('"升级 → 回退 → 再升级"检查通过', async () => {
       const result = await checkRollback({ adminUrl: testAdminUrl() as string })
-      expect(result.migrations).toHaveLength(11)
+      expect(result.migrations).toHaveLength(12)
     }, 60_000)
 
     it('回退脚本漏删对象时，检查能发现', async () => {

@@ -135,6 +135,7 @@ export type {
   ReleaseRow,
   RolloutRow,
   RolloutTargetRow,
+  TakeawayRow,
 } from './schema-release.ts'
 export {
   deviceGroups,
@@ -142,6 +143,7 @@ export {
   releases,
   rollouts,
   rolloutTargets,
+  takeaways,
 } from './schema-release.ts'
 export * from './seed.ts'
 export * from './setup.ts'
