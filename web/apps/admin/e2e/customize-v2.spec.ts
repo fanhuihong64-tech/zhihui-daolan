@@ -124,7 +124,7 @@ async function prepare(page: Page, projectId: string): Promise<Ctx> {
   expect(usable.length, '平台至少要有两种设备类型').toBeGreaterThanOrEqual(2)
   const [typeA, typeB] = usable as [{ id: string; name: string }, { id: string; name: string }]
   const existing = (
-    await (await page.request.get(`/v1/device-slots?projectId=${projectId}&limit=200`)).json()
+    await (await page.request.get(`/v1/device-slots?projectId=${projectId}&limit=100`)).json()
   ).items as Slot[]
   const want: [string, string][] = [
     [SLOT_A, typeA.id],
@@ -140,7 +140,7 @@ async function prepare(page: Page, projectId: string): Promise<Ctx> {
     expect(r.ok(), `建设备位：${r.status()} ${await r.text()}`).toBe(true)
   }
   const all = (
-    await (await page.request.get(`/v1/device-slots?projectId=${projectId}&limit=200`)).json()
+    await (await page.request.get(`/v1/device-slots?projectId=${projectId}&limit=100`)).json()
   ).items as Slot[]
   const slots = Object.fromEntries(
     [SLOT_A, SLOT_B, SLOT_C].map((n) => [n, all.find((s) => s.name === n) as Slot]),
