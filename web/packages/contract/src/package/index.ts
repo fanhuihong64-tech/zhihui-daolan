@@ -374,8 +374,32 @@ export const packagePoiSchema = z
   })
   .meta({ id: 'PackagePoi', title: '点位' })
 
+/**
+ * 项目自定义点位图标（迁移 0016 的 project_poi_icons）：后台按图标位上传了 SVG / PNG 的，打包时放进 blobs/，
+ * 按内容哈希去重（同一张图给多个图标位只存一份）。终端读 rasterFile（PNG，按单色剪影着墨白色），
+ * 网页读 file（原件）；缺省或解析失败一律回到内置图标。字段全部可选：旧终端忽略 icons，照常用内置图标。
+ */
+export const packagePoiIconSchema = z
+  .object({
+    iconKey: z.string().regex(/^ic_poi_[a-z_]+$/),
+    /** 原件（svg / png） */
+    file: pathSchema,
+    sha256: sha256Schema,
+    /** 原件格式（svg / png；用字符串而不是枚举：以后加格式时旧终端不会因为不认识的值整包解析失败） */
+    format: z.string().regex(/^[a-z0-9]{2,8}$/),
+    size: z.int().nonnegative(),
+    /** 终端用的位图（PNG，长边 128）；原件就是 PNG 时与 file 相同；打包环境不能转 SVG 时为 null */
+    rasterFile: pathSchema.nullable().optional(),
+    rasterSha256: sha256Schema.nullable().optional(),
+  })
+  .meta({ id: 'PackagePoiIcon', title: '项目自定义点位图标' })
+
 export const packagePoisSchema = z
-  .object({ pois: z.array(packagePoiSchema) })
+  .object({
+    pois: z.array(packagePoiSchema),
+    /** 项目自定义点位图标（可选；没有上传任何图标时不出这个字段，老项目内容哈希不变） */
+    icons: z.array(packagePoiIconSchema).optional(),
+  })
   .meta({ id: 'PackagePois', title: 'pois.json' })
 
 export const packageRouteNodeSchema = z
@@ -597,6 +621,7 @@ export type PackageManifest = z.infer<typeof packageManifestSchema>
 export type PackageFile = z.infer<typeof packageFileSchema>
 export type PackageSpaces = z.infer<typeof packageSpacesSchema>
 export type PackagePois = z.infer<typeof packagePoisSchema>
+export type PackagePoiIcon = z.infer<typeof packagePoiIconSchema>
 export type PackagePoi = z.infer<typeof packagePoiSchema>
 export type PackageRoutes = z.infer<typeof packageRoutesSchema>
 export type PackageRouteNode = z.infer<typeof packageRouteNodeSchema>

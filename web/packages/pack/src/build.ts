@@ -21,6 +21,7 @@ import {
   type PackageMediaTier,
   type PackagePhrasebook,
   type PackagePoi,
+  type PackagePoiIcon,
   type PackagePoiText,
   type PackageRoutes,
   type PackageSpaces,
@@ -174,6 +175,11 @@ export interface CollectOptions {
   /** 底图上已印有名称的点位：all = 全部（点位名取自底图地名时），或点位 ID 列表 */
   labelPrinted?: 'all' | string[] | undefined
   generatedAt?: string | undefined
+  /**
+   * 项目自定义点位图标：SVG / PNG 转成终端用的小 PNG（长边 128，大图终端不用整张解码）。由调用方注入（api 用 sharp）；
+   * 不给时 PNG 原件直接当位图、SVG 的 rasterFile 为 null（终端回到内置图标，网页照样用原件）。
+   */
+  rasterizeIcon?: ((bytes: Uint8Array, format: 'svg' | 'png') => Promise<Uint8Array>) | undefined
 }
 
 export interface BuildOptions extends CollectOptions {
@@ -653,6 +659,15 @@ export async function collectPackage(
     }
   }
 
+  const icons = await collectPoiIcons(
+    db,
+    storage,
+    opts.projectId,
+    blobFromStorage,
+    addBlob,
+    opts.rasterizeIcon,
+  )
+
   const routes = await collectRoutes(db, opts.projectId, spaceIds, new Set(pois.map((p) => p.id)))
   const phrasebook = await collectPhrasebook(db, opts.projectId, languages, async (key, format) => {
     if (!audioFormats.has(format)) return null
@@ -660,7 +675,7 @@ export async function collectPackage(
   })
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
     { path: 'spaces.json', data: json(spaces), role: 'spaces' },
-    { path: 'pois.json', data: json({ pois }), role: 'pois' },
+    { path: 'pois.json', data: json(icons.length ? { pois, icons } : { pois }), role: 'pois' },
     { path: 'routes.json', data: json(routes), role: 'routes' },
     // v1.3 常用短语库：没有启用的短语时不出这个文件（老项目的内容哈希不变）。role 用 pois：files[].role 是 v1.0 的封闭枚举，
     // 旧终端遇到不认识的值会整包拒收；终端按路径 phrases.json 识别它
@@ -723,6 +738,69 @@ export async function collectPackage(
  * （文字改过时服务端已清掉旧音频，所以包里的音频一定读的是当前文字；音色或读音词典变了的「过期」音频照样进包）。
  * 没有任何带文字的启用短语时返回 null（不出 phrases.json）。
  */
+/**
+ * 项目自定义点位图标（迁移 0016）：每个图标位一条，原件与终端位图都按内容哈希进 blobs/（同一张图给几个图标位只存一份）。
+ * 位图转换失败的那一张 rasterFile 为 null（终端用内置图标），不影响整包。
+ */
+export async function collectPoiIcons(
+  db: Queryable,
+  storage: ObjectStorage,
+  projectId: string,
+  fromStorage: (
+    key: string,
+    ext: string,
+    role: PackageFile['role'],
+  ) => Promise<{ path: string; sha: string; size: number }>,
+  addBlob: (
+    data: Uint8Array,
+    ext: string,
+    role: PackageFile['role'],
+  ) => { path: string; sha: string },
+  rasterize?: (bytes: Uint8Array, format: 'svg' | 'png') => Promise<Uint8Array>,
+): Promise<PackagePoiIcon[]> {
+  const rows = (
+    await db.query<{ icon_key: string; format: 'svg' | 'png'; storage_key: string }>(
+      `select i.icon_key, i.format, a.storage_key
+         from project_poi_icons i
+         join assets a on a.id = i.asset_id
+        where i.project_id = $1 and i.deleted_at is null
+        order by i.icon_key`,
+      [projectId],
+    )
+  ).rows
+  const rasters = new Map<string, { path: string; sha: string } | null>()
+  const out: PackagePoiIcon[] = []
+  for (const r of rows) {
+    const original = await fromStorage(r.storage_key, r.format, 'image')
+    let raster: { path: string; sha: string } | null = null
+    if (rasterize) {
+      if (!rasters.has(original.sha)) {
+        let made: { path: string; sha: string } | null = null
+        try {
+          const src = await storage.get(r.storage_key)
+          made = src ? addBlob(await rasterize(src.body, r.format), 'png', 'image') : null
+        } catch {
+          made = null
+        }
+        rasters.set(original.sha, made)
+      }
+      raster = rasters.get(original.sha) ?? null
+    }
+    // 没有转换器（离线打包工具）：PNG 原件直接给终端用，SVG 没有位图
+    if (!raster && !rasterize && r.format === 'png') raster = original
+    out.push({
+      iconKey: r.icon_key,
+      file: original.path,
+      sha256: original.sha,
+      format: r.format,
+      size: original.size,
+      rasterFile: raster?.path ?? null,
+      rasterSha256: raster?.sha ?? null,
+    })
+  }
+  return out
+}
+
 export async function collectPhrasebook(
   db: Queryable,
   projectId: string,

@@ -11,6 +11,7 @@ import {
   withTenant,
 } from '@zhijing/db'
 import type { ObjectStorage } from '@zhijing/storage'
+import sharp from 'sharp'
 import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import type { AssetRepository } from '../content/repository.js'
@@ -52,6 +53,23 @@ export function checkPng(bytes: Uint8Array) {
   if (width < 48 || height < 48) throw invalid(`PNG 只有 ${width}×${height}，至少要 48×48`)
   if (width > 2048 || height > 2048) throw invalid(`PNG 有 ${width}×${height}，最大 2048×2048`)
   return { width, height }
+}
+
+/**
+ * 打包用：SVG / PNG 图标转终端位图（PNG，长边 128，透明底、等比居中）。终端把它当单色剪影着墨白色，
+ * 所以只要形状，颜色不重要。SVG 已在上传时清理过，这里不再联网取任何资源。
+ */
+export async function rasterizePoiIcon(
+  bytes: Uint8Array,
+  format: 'svg' | 'png' = 'svg',
+): Promise<Uint8Array> {
+  return sharp(Buffer.from(bytes), {
+    ...(format === 'svg' ? { density: 384 } : {}),
+    limitInputPixels: 4096 * 4096,
+  })
+    .resize(128, 128, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer()
 }
 
 /** 项目自定义点位图标（迁移 0016）：每个图标位一张，替换即覆盖，删除回到内置图标 */
