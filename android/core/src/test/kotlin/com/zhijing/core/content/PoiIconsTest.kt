@@ -2,6 +2,13 @@ package com.zhijing.core.content
 
 import com.zhijing.core.generated.pkg.PackageFile
 import com.zhijing.core.generated.pkg.PackageFileRole
+import com.zhijing.core.generated.pkg.PackagePoiIcon
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -9,7 +16,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** 项目自定义点位图标：解析 pois.json 的可选 icons，只认随整包验过的位图，其余回到内置图标。 */
+/**
+ * 项目自定义点位图标：解析 pois.json 的可选 icons，只认随整包验过的位图，其余回到内置图标。
+ * 选用规则与 Node（@zhijing/pack iconRasterFiles）对拍：poi-icons-v14.json，与
+ * web/tools/package-build/test/vectors/poi-icons-v14.json 同一份字节（Node 侧的测试会比对两份字节）。
+ */
 class PoiIconsTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -60,5 +71,24 @@ class PoiIconsTest {
         val listed = listOf(PackageFile("blobs/$shaB.png", shaB, 1, PackageFileRole.IMAGE))
         assertTrue(PoiIcons.rasterFiles(pois.icons, emptyList()) { tmp.root.resolve(it) }.isEmpty())
         assertTrue(PoiIcons.rasterFiles(pois.icons, listed) { tmp.root.resolve(it) }.isEmpty())
+    }
+
+    @Test
+    fun matchesNodeVector() {
+        val raw = PoiIconsTest::class.java.classLoader!!.getResourceAsStream("poi-icons-v14.json")!!.readBytes()
+        val cases = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject["cases"]!!.jsonArray
+        val json = Json { ignoreUnknownKeys = true }
+        assertEquals(5, cases.size)
+        for ((n, el) in cases.withIndex()) {
+            val c = el.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val root = tmp.newFolder("case$n")
+            for (p in c["present"]!!.jsonArray) root.resolve(p.jsonPrimitive.content).apply { parentFile.mkdirs() }.writeBytes(byteArrayOf(1))
+            val icons = c["icons"]!!.let { if (it is JsonNull) null else json.decodeFromJsonElement(ListSerializer(PackagePoiIcon.serializer()), it) }
+            val files = c["files"]!!.jsonArray.map { PackageFile(it.jsonPrimitive.content, "0".repeat(64), 1, PackageFileRole.IMAGE) }
+            val got = PoiIcons.rasterFiles(icons, files) { root.resolve(it) }.mapValues { it.value.relativeTo(root).invariantSeparatorsPath }
+            val expected = c["expected"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+            assertEquals(name, expected.toList(), got.toList())
+        }
     }
 }
