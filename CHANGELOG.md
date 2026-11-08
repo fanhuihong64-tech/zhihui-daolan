@@ -6,6 +6,12 @@
 ## [未发布]
 
 ### 新增
+- M2 I5 知识库与导览问答：迁移 0010（`knowledge_entries / knowledge_chunks / knowledge_revisions`，RLS + 手写回退）；契约 `knowledge.*`（条目、FAQ、文档切块预览与入库、点位内容同步、混合检索、导览问答），JSON Schema `GuideAnswer / KnowledgeEntry`。
+- 新包 `@zhijing/guide`：检索切词（汉字二元 + 拼音、假名 / 韩文二元、拉丁按词）、BM25 与 RRF 融合、命中片段高亮、文档切块（Markdown 按标题、纯文本按段落）、规则版导览问答（找设施按路网最近、去某地给路线、开放时间与介绍查知识库、转人工兜底，带判定过程）；不依赖任何模型。选型见 ADR-007。
+- api 知识库服务：txt / md / docx / pdf 抽文字切块，点位多语言内容按哈希同步，BM25 在 SQL 里算 + 可选向量（pgvector，OpenAI 兼容嵌入提供方，未配置时只用关键词），问答以设备位为「您在这里」。
+- 后台知识库页：条目列表（来源筛选、同步状态、详情分块）、新建 / 编辑 FAQ、上传文档先看切块再入库、问答试验台（理解结果与推理轨迹、回答与点位距离、裁到路线周围的小地图、引用资料高亮）；⌘K 打开知识库、带问题直达问答试验台。
+- `@knowledge` 端到端冒烟（同步点位内容 → 新建 FAQ → 上传 md 切块 → 试验台问出路线），并入 CI。
+- ADR-007 知识库检索与中文切词（不依赖 zhparser / pg_trgm；向量先暴力检索，HNSW 触发条件与做法）。
 - M3 I1 发布与同步：迁移 0009（`device_groups / releases / release_artifacts / rollouts / rollout_targets`，RLS，版本与产物对应用账号不可删，手写回退）；契约 `release / rollout / deviceGroup`，权限点 `release.version.* / release.rollout.*`，事件 `release.version.updated / release.rollout.updated`；设备指令 `updateContent` 与回执阶段 `progress`（Go / Kotlin 已生成）。
 - 新包 `@zhijing/pack`：内容包格式原语、差分与从数据库收集完整包，api 发布服务与 `tools/package-build` 共用。
 - api 发布服务：发布前检查（必须修改 / 提醒）、pg-boss 生成签名快照、对仍在用的旧版本生成差分包、全部 / 设备组 / 单台下发（立即、定时、分批与失败率自动暂停）、离线上线补发、回执推进、暂停 / 继续 / 取消 / 重试、整版回滚；签名下载链接 + Range 断点续传。
@@ -56,6 +62,7 @@
 - 内容包尚未带上多语言文本与讲解音频：等 `@zhijing/pack` 库化（feat/m3-publish）合入后接入（M2 计划 §10.4）。
 - 讲解语音未用真实 Azure 密钥跑通，集成测试用模拟提供方；api 镜像与运行环境须有 ffmpeg / ffprobe。
 - 两人同时编辑同一空间的路网，后保存的一方会收到版本冲突，需放弃修改后重画（M2 计划 §10.3）。
+- 知识库同步点位内容时包含未审核的草稿文本（内容包已只收已审核文本），检索也不做简繁折叠；待办见 M2 计划 §10.5。
 - 内容包默认信任开发签名公钥；正式构建必须用 `-Pzhijing.packageKeys=` 换成平台发布密钥（M3 I1）。
 - 终端「到这去」在路网发布前不可用；附近按地图直线远近排序。
 - 底图上传整体缓冲在内存，上限 512 MB / 5 亿像素（流式直传计划见 M2 计划 §10.2）。
