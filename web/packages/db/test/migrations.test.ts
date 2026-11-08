@@ -27,6 +27,7 @@ describe('迁移文件', () => {
       '0012_customize',
       '0014_live_translation',
       '0015_platform_console',
+      '0017_poi_media',
       '0018_brand_standby',
     ])
     for (const migration of migrations) {
@@ -80,6 +81,8 @@ describe.skipIf(!dbAvailable)(
       expect((await admin.query(`select to_regclass('project_brands') as t`)).rows[0].t).toBeNull()
       expect(await migrator.up()).toEqual(['0018_brand_standby'])
       expect(await migrator.down()).toEqual(['0018_brand_standby'])
+      expect(await migrator.down()).toEqual(['0017_poi_media'])
+      expect((await admin.query(`select to_regclass('poi_playback') as t`)).rows[0].t).toBeNull()
       expect(await migrator.down()).toEqual(['0015_platform_console'])
       expect((await admin.query(`select to_regclass('device_types') as t`)).rows[0].t).toBeNull()
       expect(await migrator.down()).toEqual(['0014_live_translation'])
@@ -87,6 +90,7 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.up()).toEqual([
         '0014_live_translation',
         '0015_platform_console',
+        '0017_poi_media',
         '0018_brand_standby',
       ])
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBe(
@@ -94,6 +98,9 @@ describe.skipIf(!dbAvailable)(
       )
       expect((await admin.query(`select to_regclass('device_types') as t`)).rows[0].t).toBe(
         'device_types',
+      )
+      expect((await admin.query(`select to_regclass('poi_playback') as t`)).rows[0].t).toBe(
+        'poi_playback',
       )
       expect(await migrator.up()).toEqual([])
     })

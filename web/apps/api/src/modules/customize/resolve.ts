@@ -46,9 +46,17 @@ export async function projectLanguagesOf(db: Queryable, projectId: string) {
  * 未激活的设备位没有设备：只叠设备类型与设备位层（激活后直接生效）。
  * 设备位上绑过多台设备（含已退役）时按最新的一台（ID 最大）算。调用方负责事务与 app.tenant_id。
  */
-export async function loadPublishedTerminal(
+export function loadPublishedTerminal(db: Queryable, projectId: string) {
+  return loadTerminal(db, projectId, 'published')
+}
+
+/**
+ * 终端定制：published 只取已发布的方案（发布用）；draft 取各层草稿（终端网页预览的「草稿」模式，未保存过草稿的层用已发布的）。
+ */
+export async function loadTerminal(
   db: Queryable,
   projectId: string,
+  which: 'published' | 'draft',
 ): Promise<{
   common: PackageTerminalConfig
   forSlot: (slot: {
@@ -59,10 +67,15 @@ export async function loadPublishedTerminal(
 }> {
   const schemes = (
     await db.query<SchemeRow>(
-      `select scope_kind, scope_group_id, scope_device_id, scope_device_type_id, scope_slot_id,
-              published_template_id, published
-         from terminal_customizations
-        where project_id = $1 and published is not null`,
+      which === 'published'
+        ? `select scope_kind, scope_group_id, scope_device_id, scope_device_type_id, scope_slot_id,
+                  published_template_id, published
+             from terminal_customizations
+            where project_id = $1 and published is not null`
+        : `select scope_kind, scope_group_id, scope_device_id, scope_device_type_id, scope_slot_id,
+                  template_id as published_template_id, draft as published
+             from terminal_customizations
+            where project_id = $1`,
       [projectId],
     )
   ).rows

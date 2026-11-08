@@ -456,7 +456,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     const manifest = packageManifestSchema.parse(
       JSON.parse(Buffer.from(files.get('manifest.json') as Uint8Array).toString()),
     )
-    expect(manifest.formatRevision).toBe(3)
+    expect(manifest.formatRevision).toBe(4)
     expect(manifest.languages).toEqual(['zh-Hans', 'en', 'ja'])
     expect(manifest.languageSettings?.find((l) => l.lang === 'ja')?.fallbackLang).toBe('en')
     expect(manifest.deviceLayers).toEqual([

@@ -1,6 +1,6 @@
 {
   "id": "678f084a-88b9-4b78-95f7-a0f8ba5e7e75",
-  "prevId": "4f190b31-3c85-4e7c-9eb8-44331fd92fc3",
+  "prevId": "e35c5b74-4d23-4729-a9e7-9934136c004b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3474,6 +3474,32 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "transcode_status": {
+          "name": "transcode_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'none'"
+        },
+        "transcode_progress": {
+          "name": "transcode_progress",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "transcode_error": {
+          "name": "transcode_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "playback_asset_id": {
+          "name": "playback_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3579,12 +3605,29 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "media_assets_playback_asset_id_assets_id_fk": {
+          "name": "media_assets_playback_asset_id_assets_id_fk",
+          "tableFrom": "media_assets",
+          "tableTo": "assets",
+          "columnsFrom": [
+            "playback_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "media_assets_transcode_check": {
+          "name": "media_assets_transcode_check",
+          "value": "\"media_assets\".\"transcode_status\" in ('none', 'pending', 'running', 'ready', 'failed')"
+        },
         "media_assets_kind_check": {
           "name": "media_assets_kind_check",
           "value": "\"media_assets\".\"kind\" in ('image', 'video', 'audio')"
@@ -4408,6 +4451,33 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "caption": {
+          "name": "caption",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "dwell_ms": {
+          "name": "dwell_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "video_end": {
+          "name": "video_end",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'next'"
+        },
+        "muted": {
+          "name": "muted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -4509,6 +4579,14 @@
         "poi_media_role_check": {
           "name": "poi_media_role_check",
           "value": "\"poi_media\".\"role\" in ('cover', 'gallery', 'video')"
+        },
+        "poi_media_dwell_check": {
+          "name": "poi_media_dwell_check",
+          "value": "\"poi_media\".\"dwell_ms\" is null or \"poi_media\".\"dwell_ms\" between 1000 and 120000"
+        },
+        "poi_media_video_end_check": {
+          "name": "poi_media_video_end_check",
+          "value": "\"poi_media\".\"video_end\" in ('next', 'loop')"
         }
       },
       "isRLSEnabled": false
@@ -10294,171 +10372,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.project_brands": {
-      "name": "project_brands",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "logos": {
-          "name": "logos",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "brand_color": {
-          "name": "brand_color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "welcome": {
-          "name": "welcome",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "project_brands_project_key": {
-          "name": "project_brands_project_key",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "project_brands_tenant_idx": {
-          "name": "project_brands_tenant_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "project_brands_tenant_id_tenants_id_fk": {
-          "name": "project_brands_tenant_id_tenants_id_fk",
-          "tableFrom": "project_brands",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "project_brands_project_id_projects_id_fk": {
-          "name": "project_brands_project_id_projects_id_fk",
-          "tableFrom": "project_brands",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "project_brands_updated_by_users_id_fk": {
-          "name": "project_brands_updated_by_users_id_fk",
-          "tableFrom": "project_brands",
-          "tableTo": "users",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "project_brands_color_check": {
-          "name": "project_brands_color_check",
-          "value": "\"project_brands\".\"brand_color\" is null or \"project_brands\".\"brand_color\" ~ '^#[0-9A-F]{6}$'"
-        },
-        "project_brands_json_check": {
-          "name": "project_brands_json_check",
-          "value": "jsonb_typeof(\"project_brands\".\"logos\") = 'object' and jsonb_typeof(\"project_brands\".\"welcome\") = 'array'"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.terminal_customization_versions": {
       "name": "terminal_customization_versions",
       "schema": "",
@@ -10702,18 +10615,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "scope_device_type_id": {
-          "name": "scope_device_type_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scope_slot_id": {
-          "name": "scope_slot_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "template_id": {
           "name": "template_id",
           "type": "text",
@@ -10769,6 +10670,18 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "scope_device_type_id": {
+          "name": "scope_device_type_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope_slot_id": {
+          "name": "scope_slot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -10820,6 +10733,27 @@
           "method": "btree",
           "with": {}
         },
+        "terminal_customizations_tenant_idx": {
+          "name": "terminal_customizations_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "terminal_customizations_type_key": {
           "name": "terminal_customizations_type_key",
           "columns": [
@@ -10854,27 +10788,6 @@
           ],
           "isUnique": true,
           "where": "\"terminal_customizations\".\"scope_kind\" = 'slot'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "terminal_customizations_tenant_idx": {
-          "name": "terminal_customizations_tenant_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -10933,32 +10846,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "terminal_customizations_scope_device_type_id_device_types_id_fk": {
-          "name": "terminal_customizations_scope_device_type_id_device_types_id_fk",
-          "tableFrom": "terminal_customizations",
-          "tableTo": "device_types",
-          "columnsFrom": [
-            "scope_device_type_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "terminal_customizations_scope_slot_id_device_slots_id_fk": {
-          "name": "terminal_customizations_scope_slot_id_device_slots_id_fk",
-          "tableFrom": "terminal_customizations",
-          "tableTo": "device_slots",
-          "columnsFrom": [
-            "scope_slot_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "terminal_customizations_published_by_users_id_fk": {
           "name": "terminal_customizations_published_by_users_id_fk",
           "tableFrom": "terminal_customizations",
@@ -10996,6 +10883,32 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_scope_device_type_id_device_types_id_fk": {
+          "name": "terminal_customizations_scope_device_type_id_device_types_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "device_types",
+          "columnsFrom": [
+            "scope_device_type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_scope_slot_id_device_slots_id_fk": {
+          "name": "terminal_customizations_scope_slot_id_device_slots_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "device_slots",
+          "columnsFrom": [
+            "scope_slot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -11969,6 +11882,326 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.poi_playback": {
+      "name": "poi_playback",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "poi_id": {
+          "name": "poi_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "advance": {
+          "name": "advance",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'auto'"
+        },
+        "image_ms": {
+          "name": "image_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 6000
+        },
+        "narration": {
+          "name": "narration",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pause_narration'"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "poi_playback_poi_key": {
+          "name": "poi_playback_poi_key",
+          "columns": [
+            {
+              "expression": "poi_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "poi_playback_tenant_id_tenants_id_fk": {
+          "name": "poi_playback_tenant_id_tenants_id_fk",
+          "tableFrom": "poi_playback",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "poi_playback_project_id_projects_id_fk": {
+          "name": "poi_playback_project_id_projects_id_fk",
+          "tableFrom": "poi_playback",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "poi_playback_poi_id_pois_id_fk": {
+          "name": "poi_playback_poi_id_pois_id_fk",
+          "tableFrom": "poi_playback",
+          "tableTo": "pois",
+          "columnsFrom": [
+            "poi_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "poi_playback_advance_check": {
+          "name": "poi_playback_advance_check",
+          "value": "\"poi_playback\".\"advance\" in ('auto', 'manual')"
+        },
+        "poi_playback_image_ms_check": {
+          "name": "poi_playback_image_ms_check",
+          "value": "\"poi_playback\".\"image_ms\" between 1000 and 120000"
+        },
+        "poi_playback_narration_check": {
+          "name": "poi_playback_narration_check",
+          "value": "\"poi_playback\".\"narration\" in ('pause_narration', 'mute_video')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.project_brands": {
+      "name": "project_brands",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "logos": {
+          "name": "logos",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "brand_color": {
+          "name": "brand_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "welcome": {
+          "name": "welcome",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "project_brands_project_key": {
+          "name": "project_brands_project_key",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_brands_tenant_idx": {
+          "name": "project_brands_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_brands_tenant_id_tenants_id_fk": {
+          "name": "project_brands_tenant_id_tenants_id_fk",
+          "tableFrom": "project_brands",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "project_brands_project_id_projects_id_fk": {
+          "name": "project_brands_project_id_projects_id_fk",
+          "tableFrom": "project_brands",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_brands_updated_by_users_id_fk": {
+          "name": "project_brands_updated_by_users_id_fk",
+          "tableFrom": "project_brands",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "project_brands_color_check": {
+          "name": "project_brands_color_check",
+          "value": "\"project_brands\".\"brand_color\" is null or \"project_brands\".\"brand_color\" ~ '^#[0-9A-F]{6}$'"
+        },
+        "project_brands_json_check": {
+          "name": "project_brands_json_check",
+          "value": "jsonb_typeof(\"project_brands\".\"logos\") = 'object' and jsonb_typeof(\"project_brands\".\"welcome\") = 'array'"
+        }
+      },
       "isRLSEnabled": false
     }
   },

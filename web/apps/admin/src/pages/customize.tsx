@@ -64,6 +64,7 @@ import {
 import { Segmented } from './customize/segmented.tsx'
 import { SlotList, SlotState } from './customize/slot-list.tsx'
 import { useMediaIndex } from './customize/standby.tsx'
+import { PreviewDevicePicker } from './device-preview/entry.tsx'
 import { formatMoment } from './format.ts'
 import { Page, RequirePermission } from './page.tsx'
 import { DEFAULT_ICON } from './space-editor/markers.ts'
@@ -935,6 +936,11 @@ export function CustomizePage() {
       actions={
         tab === 'terminal' && o && !noTarget && canEdit ? (
           <>
+            <PreviewDevicePicker
+              projectId={projectId}
+              source="draft"
+              slotId={kind === 'slot' && !batch ? (scopeId ?? undefined) : undefined}
+            />
             {!batch && (localDirty || scheme?.dirty) && (
               <Button variant="ghost" loading={busy === 'discard'} onClick={onDiscard}>
                 放弃草稿

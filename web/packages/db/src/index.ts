@@ -148,6 +148,8 @@ export type {
 export { phraseCategories, phrases, phraseTexts } from './schema-phrasebook.ts'
 export type { DeviceTypeRow, PlatformTemplateRow } from './schema-platform.ts'
 export { deviceTypes, platformSettings, platformTemplates } from './schema-platform.ts'
+export type { PoiPlaybackRow } from './schema-poi-media.ts'
+export { poiPlayback } from './schema-poi-media.ts'
 export type {
   DeviceGroupRow,
   ReleaseArtifactRow,

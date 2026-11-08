@@ -8,7 +8,7 @@ MapLibre 字形（glyph PBF）生成：思源黑体 Noto Sans SC（OFL 1.1）→
 依赖：Python 3.10+、fonttools（与 @zhijing/fonts 的子集脚本相同，不需要 freetype / numpy）。
 用法：在 web/ 下 `pnpm --filter @zhijing/glyphs-tool glyphs`，或 `python3 tools/glyphs/gen.py`。
 输入：packages/fonts/.cache/NotoSansSC[wght].ttf（由 `pnpm --filter @zhijing/fonts subset` 下载并校验 sha256），
-     字符集 packages/fonts/files/charset.txt（与网页中文子集同一份，4225 字）。
+     字符集 packages/fonts/files/charset.txt（与网页中文子集同一份，4436 字）。
 输出：packages/fonts/glyphs/Noto Sans SC Medium/*.pbf（需提交）与 glyphs/manifest.json。输出是确定的。
 
 SDF 参数与 MapLibre 约定一致：字号 24、边框 3、半径 8、阈值 0.25（边缘值 191）。
