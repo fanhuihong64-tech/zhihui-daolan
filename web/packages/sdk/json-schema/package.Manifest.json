@@ -94,6 +94,9 @@
           "items": {
             "$ref": "#/$defs/PackageDeviceLayer"
           }
+        },
+        "brand": {
+          "$ref": "#/$defs/PackageBrand"
         }
       },
       "required": [
@@ -240,6 +243,9 @@
         },
         "guide": {
           "$ref": "#/$defs/PackageGuide"
+        },
+        "standby": {
+          "$ref": "#/$defs/PackageStandby"
         }
       },
       "required": [
@@ -463,6 +469,115 @@
       "additionalProperties": false,
       "title": "空间 AI 向导"
     },
+    "PackageStandby": {
+      "type": "object",
+      "properties": {
+        "idleSeconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageStandbyItem"
+          }
+        },
+        "periods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              "weekdays": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PackageStandbyItem"
+                }
+              }
+            },
+            "required": ["from", "to", "weekdays", "items"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["idleSeconds", "items", "periods"],
+      "additionalProperties": false,
+      "title": "待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页）"
+    },
+    "PackageStandbyItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["image", "video", "poi"]
+        },
+        "mediaId": {
+          "type": ["string", "null"]
+        },
+        "poiId": {
+          "type": ["string", "null"]
+        },
+        "file": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posterFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 3000,
+              "maximum": 600000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transition": {
+          "type": "string",
+          "enum": ["fade", "none"]
+        }
+      },
+      "required": ["kind", "mediaId", "poiId", "durationMs", "transition"],
+      "additionalProperties": false,
+      "title": "待机播放的一项"
+    },
     "PackageFile": {
       "type": "object",
       "properties": {
@@ -552,6 +667,111 @@
       "required": ["slotId", "file", "deviceIds"],
       "additionalProperties": false,
       "title": "设备层引用（v1.1）"
+    },
+    "PackageBrand": {
+      "type": "object",
+      "properties": {
+        "logos": {
+          "type": "object",
+          "properties": {
+            "horizontalLight": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PackageLogo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "horizontalDark": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PackageLogo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "squareLight": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PackageLogo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "squareDark": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PackageLogo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["horizontalLight", "horizontalDark", "squareLight", "squareDark"],
+          "additionalProperties": false
+        },
+        "brandColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "welcome": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        }
+      },
+      "required": ["logos", "brandColor", "welcome"],
+      "additionalProperties": false,
+      "title": "项目品牌（Logo、品牌色、欢迎语）"
+    },
+    "PackageLogo": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "topbarFile": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "screensaverFile": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        }
+      },
+      "required": ["file", "width", "height", "topbarFile", "screensaverFile"],
+      "additionalProperties": false,
+      "title": "项目 Logo 一种"
     }
   }
 }

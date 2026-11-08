@@ -96,9 +96,70 @@ const langList = z
       ctx.addIssue({ code: 'custom', message: '语言不能重复' })
   })
 
+/** 待机播放的一项：素材库里的图片 / 视频，或一个点位亮点（终端用点位封面与名字） */
+export const standbyItemSchema = z
+  .object({
+    /** 列表里的稳定标识（编辑器拖动排序用），8–36 位 */
+    id: z.string().regex(/^[A-Za-z0-9_-]{4,36}$/),
+    kind: z.enum(['image', 'video', 'poi']),
+    /** 图片 / 视频：素材库的媒体 ID */
+    mediaId: z.uuid().nullable(),
+    /** 点位亮点：点位 ID */
+    poiId: z.uuid().nullable(),
+    /** 停留秒数；视频为 null = 播完为止 */
+    seconds: z.int().min(3).max(600).nullable(),
+    transition: z.enum(['fade', 'none']),
+  })
+  .superRefine((item, ctx) => {
+    if (item.kind === 'poi' ? !item.poiId : !item.mediaId)
+      ctx.addIssue({
+        code: 'custom',
+        message: item.kind === 'poi' ? '点位亮点要选一个点位' : '要从素材库选一张图或一段视频',
+      })
+    if (item.kind !== 'video' && item.seconds === null)
+      ctx.addIssue({ code: 'custom', message: '图片和点位亮点要写停留几秒' })
+  })
+  .meta({ id: 'StandbyItem', title: '待机播放的一项' })
+
+export type StandbyItem = z.infer<typeof standbyItemSchema>
+
+const standbyItems = z.array(standbyItemSchema).max(60, '一个播放列表最多 60 项')
+
+/**
+ * 待机播放列表：默认一份，另可按时段（项目时区，可限星期）换一份。时段按顺序匹配，第一个命中的生效。
+ * 和音量时段、开关机计划一样用 HH:MM；跨午夜的时段（from > to）表示过夜。
+ */
+export const standbyPlaylistSchema = z
+  .object({
+    items: standbyItems,
+    periods: z
+      .array(
+        z.object({
+          id: z.string().regex(/^[A-Za-z0-9_-]{4,36}$/),
+          from: hhmm,
+          to: hhmm,
+          /** 只在这些星期生效（1 = 周一 … 7 = 周日）；空 = 每天 */
+          weekdays: z.array(z.int().min(1).max(7)).max(7),
+          items: standbyItems,
+        }),
+      )
+      .max(8, '最多 8 个时段'),
+  })
+  .superRefine((p, ctx) => {
+    p.periods.forEach((period, i) => {
+      if (period.from === period.to)
+        ctx.addIssue({ code: 'custom', message: `第 ${i + 1} 个时段的开始与结束不能相同` })
+      if (!period.items.length)
+        ctx.addIssue({ code: 'custom', message: `第 ${i + 1} 个时段还没有放内容` })
+    })
+  })
+  .meta({ id: 'StandbyPlaylist', title: '待机播放列表（默认 + 按时段）' })
+
+export type StandbyPlaylist = z.infer<typeof standbyPlaylistSchema>
+
 /**
  * 每个可定制的叶子：分组、中文名、Zod 校验。顺序就是编辑器里的顺序。
- * group：theme 主题 / layout 布局 / modules 模块 / categories 分类与图标 / attract 屏保 / schedule 计划 / language 语言与无障碍 / guide AI 向导
+ * group：theme 主题 / layout 布局 / modules 模块 / categories 分类与图标 / attract 屏保 / standby 待机播放 / schedule 计划 / language 语言与无障碍 / guide AI 向导
  */
 export const CUSTOMIZE_FIELDS = {
   'theme.mode': {
@@ -138,6 +199,13 @@ export const CUSTOMIZE_FIELDS = {
     label: '轮播每张',
     schema: z.int().min(3).max(60),
   },
+  'standby.enabled': { group: 'standby', label: '待机播放', schema: z.boolean() },
+  'standby.idleSeconds': {
+    group: 'standby',
+    label: '无人操作多久开始播放',
+    schema: z.int().min(10).max(3600),
+  },
+  'standby.playlist': { group: 'standby', label: '播放列表', schema: standbyPlaylistSchema },
   'idle.homeSeconds': {
     group: 'schedule',
     label: '无操作回首页',
@@ -204,6 +272,7 @@ export const CUSTOMIZE_GROUPS: ReadonlyArray<{ id: CustomizeGroup; label: string
   { id: 'modules', label: '首页模块' },
   { id: 'categories', label: '分类与图标' },
   { id: 'attract', label: '屏保' },
+  { id: 'standby', label: '待机播放' },
   { id: 'schedule', label: '计划' },
   { id: 'language', label: '语言与无障碍' },
   { id: 'guide', label: 'AI 向导' },

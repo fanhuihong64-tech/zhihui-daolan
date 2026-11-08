@@ -41,6 +41,22 @@ data class PackageBasemap(
     val maxZoom: Double,
 )
 
+/** 项目品牌（Logo、品牌色、欢迎语） */
+@Serializable
+data class PackageBrand(
+    val logos: PackageBrandLogos,
+    val brandColor: String? = null,
+    val welcome: List<PackageText>,
+)
+
+@Serializable
+data class PackageBrandLogos(
+    val horizontalLight: PackageLogo? = null,
+    val horizontalDark: PackageLogo? = null,
+    val squareLight: PackageLogo? = null,
+    val squareDark: PackageLogo? = null,
+)
+
 /** 首页分类按钮 */
 @Serializable
 data class PackageCategory(
@@ -226,6 +242,19 @@ enum class PackageLayoutTemplate {
     LIST,
 }
 
+/** 项目 Logo 一种 */
+@Serializable
+data class PackageLogo(
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val file: String,
+    val width: Long,
+    val height: Long,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val topbarFile: String,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val screensaverFile: String,
+)
+
 /** 内容包清单 */
 @Serializable
 data class PackageManifest(
@@ -250,6 +279,7 @@ data class PackageManifest(
     val languageSettings: List<PackageLanguage>? = null,
     val mediaTier: PackageMediaTier? = null,
     val deviceLayers: List<PackageDeviceLayer>? = null,
+    val brand: PackageBrand? = null,
 )
 
 /** 音频 / 图片 / 视频引用（哈希寻址） */
@@ -487,6 +517,52 @@ data class PackageSpaces(
     val spaces: List<PackageSpace>,
 )
 
+/** 待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页） */
+@Serializable
+data class PackageStandby(
+    val idleSeconds: Long,
+    val items: List<PackageStandbyItem>,
+    val periods: List<PackageStandbyPeriodsItem>,
+)
+
+/** 待机播放的一项 */
+@Serializable
+data class PackageStandbyItem(
+    val kind: PackageStandbyItemKind,
+    val mediaId: String? = null,
+    val poiId: String? = null,
+    val file: String? = null,
+    val posterFile: String? = null,
+    val durationMs: Long? = null,
+    val transition: PackageStandbyItemTransition,
+)
+
+@Serializable
+enum class PackageStandbyItemKind {
+    @SerialName("image")
+    IMAGE,
+    @SerialName("video")
+    VIDEO,
+    @SerialName("poi")
+    POI,
+}
+
+@Serializable
+enum class PackageStandbyItemTransition {
+    @SerialName("fade")
+    FADE,
+    @SerialName("none")
+    NONE,
+}
+
+@Serializable
+data class PackageStandbyPeriodsItem(
+    val from: String,
+    val to: String,
+    val weekdays: List<Long>,
+    val items: List<PackageStandbyItem>,
+)
+
 /** 切换时机 */
 @Serializable
 enum class PackageSwitchWhen {
@@ -534,6 +610,7 @@ data class PackageTerminalConfig(
     val sound: PackageSound? = null,
     val power: PackagePower? = null,
     val guide: PackageGuide? = null,
+    val standby: PackageStandby? = null,
 )
 
 @Serializable

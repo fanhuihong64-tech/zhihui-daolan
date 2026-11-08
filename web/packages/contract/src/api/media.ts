@@ -8,7 +8,12 @@ import {
   cursorPageSchema,
   idSchema,
 } from '../conventions/index.js'
-import { mediaKindSchema, mediaRefSchema, mediaSchema } from '../entities/content.js'
+import {
+  mediaKindSchema,
+  mediaRefSchema,
+  mediaSchema,
+  mediaUsageSchema,
+} from '../entities/content.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -83,7 +88,13 @@ export const media = {
     })
     .errors(errorsFor('MEDIA_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
-    .output(mediaSchema.extend({ refs: z.array(mediaRefSchema) })),
+    .output(
+      mediaSchema.extend({
+        refs: z.array(mediaRefSchema),
+        /** 点位以外的引用处：项目 Logo、待机播放（0018） */
+        usages: z.array(mediaUsageSchema).default([]),
+      }),
+    ),
 
   update: base
     .meta({ permission: 'media.asset.manage', idempotent: true })
@@ -123,7 +134,7 @@ export const media = {
       method: 'DELETE',
       path: `${API_PREFIX}/media/{id}`,
       summary: '删除媒体',
-      description: '还被引用时拒绝（MEDIA_IN_USE）。',
+      description: '还被引用时拒绝（MEDIA_IN_USE）：点位、项目 Logo、终端待机播放都算引用。',
       tags: ['media'],
     })
     .errors(errorsFor('MEDIA_NOT_FOUND', 'MEDIA_IN_USE'))

@@ -236,3 +236,95 @@ describe('终端定制 → 内容包 terminal 块', () => {
     expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
   })
 })
+
+describe('终端定制第二版：设备类型 / 设备位层、待机播放', () => {
+  const ctx = { categories: CATEGORIES, languages: ['zh-Hans'], defaultLanguage: 'zh-Hans' }
+  const img = (id: string, seconds: number | null = 8) => ({
+    id,
+    kind: 'image' as const,
+    mediaId: '0194f3a0-0000-7000-8000-00000000000a',
+    poiId: null,
+    seconds,
+    transition: 'fade' as const,
+  })
+
+  it('层级顺序：模板 → 项目 → 设备类型 → 设备组 → 单台（设备位），下层覆盖上层并标明来源', () => {
+    const layers = customizeLayers({
+      templateId: 'day-light',
+      project: { 'theme.fontScale': 'large' },
+      deviceType: { id: 'type-guide', patch: { 'theme.fontScale': 'xlarge', 'a11y.voice': true } },
+      groups: [{ id: 'g1', patch: { 'a11y.voice': false } }],
+      slot: { id: 'slot-1', patch: { 'theme.mode': 'dark' } },
+    })
+    expect(layers.map((l) => l.layer)).toEqual([
+      'template',
+      'project',
+      'device_type',
+      'group',
+      'slot',
+    ])
+    const r = resolveCustomization(layers)
+    expect(r.values['theme.fontScale']).toBe('xlarge')
+    expect(r.sources['theme.fontScale']).toEqual({ layer: 'device_type', ref: 'type-guide' })
+    expect(r.values['a11y.voice']).toBe(false)
+    expect(r.sources['a11y.voice'].layer).toBe('group')
+    expect(r.values['theme.mode']).toBe('dark')
+    expect(r.sources['theme.mode']).toEqual({ layer: 'slot', ref: 'slot-1' })
+  })
+
+  it('待机播放项：图片要停留秒数、视频可播完为止、点位要选点位', () => {
+    expect(
+      validatePatch({ 'standby.playlist': { items: [img('a1b2')], periods: [] } }).issues,
+    ).toEqual([])
+    const video = { ...img('v123', null), kind: 'video' }
+    expect(validatePatch({ 'standby.playlist': { items: [video], periods: [] } }).issues).toEqual(
+      [],
+    )
+    const bad = validatePatch({
+      'standby.playlist': {
+        items: [img('x123', null), { ...img('p123'), kind: 'poi' }],
+        periods: [],
+      },
+    })
+    expect(bad.issues).toHaveLength(1)
+    expect(bad.issues[0]?.message).toMatch(/停留几秒|选一个点位/)
+  })
+
+  it('开着待机播放但列表为空：跨字段检查提示', () => {
+    const values = resolveCustomization(
+      customizeLayers({ project: { 'standby.enabled': true } }),
+    ).values
+    expect(checkResolved(values, ['zh-Hans']).map((i) => i.field)).toContain('standby.playlist')
+  })
+
+  it('写进内容包：秒换算成毫秒、时段与星期保留；关着时不出 standby（旧终端照旧）', () => {
+    const off = toPackageTerminal(PLATFORM_CUSTOMIZATION, ctx)
+    expect(off.standby).toBeUndefined()
+    const values = resolveCustomization(
+      customizeLayers({
+        project: {
+          'standby.enabled': true,
+          'standby.idleSeconds': 45,
+          'standby.playlist': {
+            items: [img('a1b2', 10)],
+            periods: [
+              {
+                id: 'night1',
+                from: '18:00',
+                to: '08:00',
+                weekdays: [6, 7],
+                items: [{ ...img('v1v1', null), kind: 'video' }],
+              },
+            ],
+          },
+        },
+      }),
+    ).values
+    const t = toPackageTerminal(values, ctx)
+    expect(t.standby?.idleSeconds).toBe(45)
+    expect(t.standby?.items[0]).toMatchObject({ kind: 'image', durationMs: 10_000, poiId: null })
+    expect(t.standby?.periods[0]).toMatchObject({ from: '18:00', to: '08:00', weekdays: [6, 7] })
+    expect(t.standby?.periods[0]?.items[0]?.durationMs).toBeNull()
+    expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+  })
+})

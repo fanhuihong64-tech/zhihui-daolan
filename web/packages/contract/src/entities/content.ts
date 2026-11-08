@@ -516,3 +516,12 @@ export const mediaRefSchema = z
     role: z.enum(['cover', 'gallery', 'video']),
   })
   .meta({ id: 'MediaRef', title: '媒体引用处' })
+
+/** 点位以外的引用处（0018）：项目 Logo、终端定制的待机播放 */
+export const mediaUsageSchema = z
+  .object({
+    kind: z.enum(['brand', 'standby']),
+    /** 给人看的位置，如「横版 Logo · 浅底」「待机播放 · 项目（草稿）」 */
+    label: z.string(),
+  })
+  .meta({ id: 'MediaUsage', title: '媒体的其他引用处' })
