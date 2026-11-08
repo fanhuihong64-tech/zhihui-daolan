@@ -78,6 +78,7 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         'spaces',
         'terminal_customization_versions',
         'terminal_customizations',
+        'project_brands',
         'project_languages',
         'poi_texts',
         'poi_text_revisions',

@@ -5,14 +5,23 @@ import {
   type CustomizeIssue,
   type CustomizePatch,
   type CustomizeSource,
-  checkBrandColor,
   type ResolvedCustomization,
   sameValue,
   type TerminalCustomization,
 } from '@zhijing/contract'
-import { Button, Checkbox, cx, focusRing, IconButton, Input, Select, Switch } from '@zhijing/ui'
+import {
+  Button,
+  Checkbox,
+  ColorPicker,
+  cx,
+  focusRing,
+  IconButton,
+  Input,
+  Select,
+  Switch,
+  WHITE,
+} from '@zhijing/ui'
 import { ChevronDown, ChevronUp, Plus, Trash2, Undo2 } from 'lucide-react'
-import { RadioGroup as R } from 'radix-ui'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import {
   CATEGORY_META,
@@ -23,6 +32,7 @@ import {
   valueText,
 } from './model.ts'
 import { Segmented } from './segmented.tsx'
+import { StandbyAdjust, StandbyEditor, type StandbyPoi } from './standby.tsx'
 
 export interface CustomizeFormProps {
   group: CustomizeGroup
@@ -39,6 +49,17 @@ export interface CustomizeFormProps {
   readOnly: boolean
   onSet: <K extends CustomizeField>(field: K, value: TerminalCustomization[K]) => void
   onReset: (field: CustomizeField) => void
+  /** 素材库所在项目（待机播放从这里选素材） */
+  projectId: string
+  /** 可加为亮点的点位 */
+  pois: readonly StandbyPoi[]
+  /** 取自项目 Logo 的推荐色、项目品牌色 */
+  logoColors: readonly string[]
+  projectBrandColor: string | null
+  /** 这一层是不是项目层（项目层没有「继承上层」可选） */
+  isProject: boolean
+  /** 一次改多项（切换待机内容的方式时同时设、清几项）；undefined = 恢复继承 */
+  onPatch: (changes: Partial<Record<CustomizeField, unknown>>) => void
 }
 
 type Ctx = CustomizeFormProps
@@ -254,77 +275,138 @@ const BRAND_PRESETS: readonly { value: string; name: string }[] = [
 
 function BrandRow({ ctx }: { ctx: Ctx }) {
   const value = ctx.resolved.values['theme.brandColor']
+  return (
+    <Row
+      ctx={ctx}
+      field="theme.brandColor"
+      hint={
+        ctx.projectBrandColor
+          ? `不设时用项目品牌色 ${ctx.projectBrandColor}；只换主操作按钮与品牌位，「您在这里」始终是朱砂`
+          : '只换主操作按钮与品牌位，「您在这里」始终是朱砂'
+      }
+    >
+      {(labelId) => (
+        <fieldset aria-labelledby={labelId} className="m-0 flex min-w-0 border-0 p-0">
+          <ColorPicker
+            label="品牌色"
+            value={value}
+            disabled={ctx.readOnly}
+            onChange={(v) => ctx.onSet('theme.brandColor', v)}
+            allowNone={{
+              label: ctx.projectBrandColor ? '项目品牌色' : '朱砂（默认）',
+              swatchClassName: 'bg-accent-fill',
+            }}
+            suggestions={ctx.logoColors.map((c) => ({ value: c, name: '取自 Logo' }))}
+            presets={BRAND_PRESETS}
+            contrast={{ against: WHITE, min: 4.5, label: '白字' }}
+            enforceContrast
+          />
+        </fieldset>
+      )}
+    </Row>
+  )
+}
+
+type StandbyMode = 'inherit' | 'adjust' | 'replace'
+
+function StandbyRow({ ctx }: { ctx: Ctx }) {
+  const own = (k: CustomizeField) => Object.hasOwn(ctx.patch, k)
+  const mode: StandbyMode = own('standby.playlist')
+    ? 'replace'
+    : own('standby.add') || own('standby.remove')
+      ? 'adjust'
+      : 'inherit'
+  const inherited = ctx.parent.values['standby.playlist']
+  const setMode = (m: StandbyMode) => {
+    if (m === mode) return
+    if (m === 'inherit')
+      ctx.onPatch({
+        'standby.playlist': undefined,
+        'standby.add': undefined,
+        'standby.remove': undefined,
+      })
+    else if (m === 'adjust')
+      ctx.onPatch({ 'standby.playlist': undefined, 'standby.add': [], 'standby.remove': [] })
+    // 整份换一套：从上层的列表起步（去掉、追加的也算进去），之后随便改
+    else
+      ctx.onPatch({
+        'standby.playlist': structuredClone(inherited),
+        'standby.add': [],
+        'standby.remove': [],
+      })
+  }
+  const editor = (
+    <StandbyEditor
+      value={ctx.resolved.values['standby.playlist']}
+      onChange={(v) => ctx.onSet('standby.playlist', v)}
+      projectId={ctx.projectId}
+      pois={ctx.pois}
+      readOnly={ctx.readOnly || (!ctx.isProject && mode !== 'replace')}
+    />
+  )
+  return (
+    <Row
+      ctx={ctx}
+      field="standby.playlist"
+      hint="图片按秒数停留，视频可以播完为止；点位亮点用点位封面与名字"
+    >
+      {(labelId) =>
+        ctx.isProject ? (
+          editor
+        ) : (
+          <div className="flex flex-col gap-3">
+            <Segmented
+              aria-labelledby={labelId}
+              testId="standby-mode"
+              disabled={ctx.readOnly}
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'inherit', label: '和上层一样' },
+                { value: 'adjust', label: '在上层基础上增减' },
+                { value: 'replace', label: '这里单独一套' },
+              ]}
+            />
+            {mode === 'adjust' ? (
+              <StandbyAdjust
+                inherited={inherited}
+                remove={ctx.resolved.values['standby.remove']}
+                add={ctx.resolved.values['standby.add']}
+                onChange={(n) => ctx.onPatch({ 'standby.remove': n.remove, 'standby.add': n.add })}
+                projectId={ctx.projectId}
+                pois={ctx.pois}
+                readOnly={ctx.readOnly}
+              />
+            ) : (
+              editor
+            )}
+          </div>
+        )
+      }
+    </Row>
+  )
+}
+
+function CaptionRow({ ctx }: { ctx: Ctx }) {
+  const value = ctx.resolved.values['standby.caption']
   const [text, setText] = useState(value ?? '')
   useEffect(() => setText(value ?? ''), [value])
-  const problem = /^#[0-9A-Fa-f]{6}$/.test(text) ? checkBrandColor(text) : null
-  const swatch = (on: boolean) =>
-    cx(
-      focusRing,
-      'size-8 shrink-0 rounded-control border transition-colors disabled:cursor-not-allowed',
-      on
-        ? 'border-surface-inverse outline-2 outline-offset-2 outline-surface-inverse'
-        : 'border-line-hairline',
-    )
   return (
-    <Row ctx={ctx} field="theme.brandColor" hint="只换主操作按钮与品牌位，「您在这里」始终是朱砂">
+    <Row
+      ctx={ctx}
+      field="standby.caption"
+      hint="屏保与待机画面上的一句话，不写就显示「轻触屏幕开始导览」"
+    >
       {(labelId) => (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <R.Root
-              aria-labelledby={labelId}
-              orientation="horizontal"
-              disabled={ctx.readOnly}
-              value={value ?? 'default'}
-              onValueChange={(v) => ctx.onSet('theme.brandColor', v === 'default' ? null : v)}
-              className="flex items-center gap-2"
-            >
-              <R.Item
-                value="default"
-                aria-label="朱砂（默认）"
-                className={cx(swatch(value === null), 'bg-accent-fill')}
-              />
-              {BRAND_PRESETS.map((p) => (
-                <R.Item
-                  key={p.value}
-                  value={p.value}
-                  aria-label={p.name}
-                  className={swatch(value === p.value)}
-                  style={{ background: p.value }}
-                />
-              ))}
-            </R.Root>
-            <span className="w-24 shrink-0">
-              <Input
-                aria-label="自定义品牌色"
-                placeholder="#RRGGBB"
-                className="font-mono"
-                disabled={ctx.readOnly}
-                value={text}
-                onChange={(e) => setText(e.target.value.trim())}
-                onBlur={() => {
-                  if (text === '') return ctx.onSet('theme.brandColor', null)
-                  if (/^#[0-9A-Fa-f]{6}$/.test(text) && !problem)
-                    ctx.onSet('theme.brandColor', text.toUpperCase())
-                }}
-              />
-            </span>
-          </div>
-          {problem && text !== value && (
-            <p className="text-small text-status-warning">
-              {problem.message}
-              {!ctx.readOnly && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="ml-2"
-                  onClick={() => ctx.onSet('theme.brandColor', problem.suggestion)}
-                >
-                  改用 {problem.suggestion}
-                </Button>
-              )}
-            </p>
-          )}
-        </div>
+        <Input
+          aria-labelledby={labelId}
+          maxLength={60}
+          disabled={ctx.readOnly}
+          placeholder="轻触屏幕开始导览"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => ctx.onSet('standby.caption', text.trim() ? text.trim() : null)}
+        />
       )}
     </Row>
   )
@@ -761,10 +843,29 @@ export function CustomizeForm(props: CustomizeFormProps) {
           )}
         </div>
       )
+    case 'standby':
+      return (
+        <div data-testid="form-standby">
+          <SwitchRow
+            ctx={ctx}
+            field="standby.enabled"
+            hint="没人操作时轮播图片、视频或点位亮点，代替地图屏保；有人一碰就回到首页"
+          />
+          <IntRow ctx={ctx} field="standby.idleSeconds" unit="秒" hint="从最后一次触摸算起" />
+          <CaptionRow ctx={ctx} />
+          <StandbyRow ctx={ctx} />
+        </div>
+      )
     case 'schedule':
       return (
         <div data-testid="form-schedule">
           <IntRow ctx={ctx} field="idle.homeSeconds" unit="秒" />
+          <IntRow
+            ctx={ctx}
+            field="idle.recenterSeconds"
+            unit="秒"
+            hint="游客拖走地图后，没人操作多久自动回到「您在这里」；0 为关闭"
+          />
           <IntRow ctx={ctx} field="idle.attractSeconds" unit="秒" />
           <SwitchRow ctx={ctx} field="sound.keySound" />
           <PeriodsRow ctx={ctx} />

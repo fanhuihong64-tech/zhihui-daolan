@@ -164,6 +164,78 @@ export const packageGuideSchema = z
   })
   .meta({ id: 'PackageGuide', title: '空间 AI 向导' })
 
+export const packageStandbyItemSchema = z
+  .object({
+    kind: z.enum(['image', 'video', 'poi']),
+    /** 素材库媒体 ID（图片 / 视频）；点位亮点为 null */
+    mediaId: z.string().nullable(),
+    /** 点位亮点：pois.json 里的点位 ID；图片 / 视频为 null */
+    poiId: z.string().nullable(),
+    /** 包内文件（图片 WebP / 视频 MP4）；打包时补上，点位亮点为 null。缺文件的媒体项终端跳过 */
+    file: pathSchema.nullable().optional(),
+    /** 视频封面帧（加载时先显示） */
+    posterFile: pathSchema.nullable().optional(),
+    /** 停留毫秒；null = 视频播完为止 */
+    durationMs: z.int().min(3000).max(600_000).nullable(),
+    transition: z.enum(['fade', 'none']),
+  })
+  .meta({ id: 'PackageStandbyItem', title: '待机播放的一项' })
+
+export const packageStandbySchema = z
+  .object({
+    /** 无人操作多少秒后进入待机播放（从最后一次触摸算起） */
+    idleSeconds: z.int().min(10).max(3600),
+    /** 待机画面上的说明文字（缺省不显示） */
+    caption: z.string().max(60).optional(),
+    /** 默认播放列表 */
+    items: z.array(packageStandbyItemSchema),
+    /** 按时段换的播放列表（项目时区）；按顺序第一个命中的生效，from > to 表示跨午夜 */
+    periods: z.array(
+      z.object({
+        from: hhmm,
+        to: hhmm,
+        weekdays: z.array(z.int().min(1).max(7)),
+        items: z.array(packageStandbyItemSchema),
+      }),
+    ),
+  })
+  .meta({
+    id: 'PackageStandby',
+    title: '待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页）',
+  })
+
+export const packageLogoSchema = z
+  .object({
+    /** 原图（PNG / WebP / SVG 转出的 PNG） */
+    file: pathSchema,
+    width: z.int().positive(),
+    height: z.int().positive(),
+    /** 终端顶栏用（高 96 px，宽按比例） */
+    topbarFile: pathSchema,
+    /** 屏保 / 待机角标用（长边 640 px） */
+    screensaverFile: pathSchema,
+  })
+  .meta({ id: 'PackageLogo', title: '项目 Logo 一种' })
+
+export const packageBrandSchema = z
+  .object({
+    /** 横版 / 方版 × 浅底 / 深底；没传的为 null。终端按当前主题挑：深色主题用深底版，缺了退到另一种 */
+    logos: z.object({
+      horizontalLight: packageLogoSchema.nullable(),
+      horizontalDark: packageLogoSchema.nullable(),
+      squareLight: packageLogoSchema.nullable(),
+      squareDark: packageLogoSchema.nullable(),
+    }),
+    /** 项目品牌色（终端定制没另设品牌色时用它） */
+    brandColor: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/)
+      .nullable(),
+    /** 欢迎语（多语种；首页与待机播放的角标下方显示） */
+    welcome: z.array(packageTextSchema),
+  })
+  .meta({ id: 'PackageBrand', title: '项目品牌（Logo、品牌色、欢迎语）' })
+
 export const packageTerminalConfigSchema = z
   .object({
     theme: packageThemeModeSchema,
@@ -204,6 +276,12 @@ export const packageTerminalConfigSchema = z
     power: packagePowerSchema.nullable().optional(),
     /** 空间 AI 向导 */
     guide: packageGuideSchema.optional(),
+    /** 待机播放（0018）：开着时取代地图漂移屏保；缺省 = 旧的屏保 */
+    standby: packageStandbySchema.optional(),
+    /** 屏保 / 待机的说明文字（0018；缺省 = 项目名下的默认引导语） */
+    attractCaption: z.string().max(60).optional(),
+    /** 无人操作多少秒后地图自动回到「您在这里」（0 = 关闭；缺省 15，终端逻辑见 feat/map-recenter） */
+    idleRecenterSeconds: z.int().min(0).max(3600).optional(),
   })
   .meta({ id: 'PackageTerminalConfig', title: '终端定制（主题、布局、模块、屏保、闲置）' })
 
@@ -264,6 +342,8 @@ export const packageManifestSchema = z
     mediaTier: packageMediaTierSchema.optional(),
     /** v1.1：设备层。每个设备位一份 devices/<设备位 ID>.json（也列在 files 里，签名覆盖），终端按下发时指定的设备位选用 */
     deviceLayers: z.array(packageDeviceLayerSchema).optional(),
+    /** 0018：项目品牌（Logo 与派生尺寸、品牌色、欢迎语）；缺省 = 没设品牌，终端用项目名 */
+    brand: packageBrandSchema.optional(),
   })
   .meta({ id: 'PackageManifest', title: '内容包清单' })
 
@@ -639,6 +719,10 @@ export type PackageDevice = z.infer<typeof packageDeviceSchema>
 export type PackageDelta = z.infer<typeof packageDeltaSchema>
 export type PackageTerminalConfig = z.infer<typeof packageTerminalConfigSchema>
 export type PackageCategory = z.infer<typeof packageCategorySchema>
+export type PackageStandby = z.infer<typeof packageStandbySchema>
+export type PackageStandbyItem = z.infer<typeof packageStandbyItemSchema>
+export type PackageBrand = z.infer<typeof packageBrandSchema>
+export type PackageLogo = z.infer<typeof packageLogoSchema>
 export type PackageLanguage = z.infer<typeof packageLanguageSchema>
 export type PackageMediaRef = z.infer<typeof packageMediaRefSchema>
 export type PackagePoiPlayback = z.infer<typeof packagePoiPlaybackSchema>
@@ -658,6 +742,8 @@ export const packageSchemas = {
   Routes: packageRoutesSchema,
   Device: packageDeviceSchema,
   Phrasebook: packagePhrasebookSchema,
+  Standby: packageStandbySchema,
+  Brand: packageBrandSchema,
   Delta: packageDeltaSchema,
   Download: packageDownloadSchema,
   DeltaOffer: packageDeltaOfferSchema,

@@ -35,7 +35,7 @@ import { Segmented } from './segmented.tsx'
 import './terminal-preview.css'
 
 export type Orientation = 'portrait' | 'landscape'
-export type PreviewScreen = 'home' | 'attract'
+export type PreviewScreen = 'home' | 'attract' | 'standby'
 
 export interface PreviewPoi {
   id: string
@@ -63,6 +63,14 @@ export interface TerminalPreviewProps {
   basemap: PreviewBasemap | null
   pois: readonly PreviewPoi[]
   now: Date
+  /** 项目品牌色（定制没另设时用它） */
+  brandColor?: string | null | undefined
+  /** 顶栏横版 Logo（按主题挑好的） */
+  logoUrl?: string | null | undefined
+  /** 屏保 / 待机角标的方版 Logo */
+  badgeUrl?: string | null | undefined
+  /** 待机播放第一项（预览用） */
+  standby?: { url: string | null; title: string; count: number } | null | undefined
 }
 
 /** 终端设计单位：短边 1080（终端体验设计 §2.1） */
@@ -354,6 +362,8 @@ const WEEK = ['日', '一', '二', '三', '四', '五', '六']
 /** 终端主界面的等比预览：按设计单位排版后整体缩放，字号按物理尺寸系数与字体档换算 */
 export function TerminalPreview(props: TerminalPreviewProps) {
   const { values, orientation, size, screen, projectName, basemap, pois, now } = props
+  const brand = values['theme.brandColor'] ?? props.brandColor ?? null
+  const caption = values['standby.caption'] ?? '轻触屏幕开始导览'
   const [wrapRef, wrapWidth] = useWidth<HTMLDivElement>()
   const portrait = orientation === 'portrait'
   const W = portrait ? SHORT : LONG
@@ -404,13 +414,34 @@ export function TerminalPreview(props: TerminalPreviewProps) {
                 transform: `scale(${scale})`,
                 transformOrigin: '0 0',
                 '--fs': fs,
-                ...(values['theme.brandColor']
-                  ? { '--term-brand': values['theme.brandColor'] }
-                  : {}),
+                ...(brand ? { '--term-brand': brand } : {}),
               } as CSSProperties
             }
           >
-            {screen === 'attract' ? (
+            {screen === 'standby' ? (
+              <div className="zj-term-standby" data-testid="term-standby">
+                {values['standby.enabled'] && props.standby?.url ? (
+                  <img src={props.standby.url} alt="" className="zj-term-standby-media" />
+                ) : (
+                  <div className="zj-term-standby-empty">
+                    {values['standby.enabled']
+                      ? props.standby
+                        ? props.standby.title
+                        : '播放列表还是空的'
+                      : '待机播放没开：没人时显示地图屏保'}
+                  </div>
+                )}
+                {props.badgeUrl && (
+                  <img src={props.badgeUrl} alt="" className="zj-term-standby-badge" />
+                )}
+                <div className="zj-term-standby-foot">
+                  <span>{caption}</span>
+                  {values['standby.enabled'] && props.standby && (
+                    <span className="zj-term-standby-count">1 / {props.standby.count}</span>
+                  )}
+                </div>
+              </div>
+            ) : screen === 'attract' ? (
               <div className="zj-term-body">
                 <MapArea basemap={basemap} pois={[]} style={{ flex: '1 1 0' }} showHere={false}>
                   <div className="zj-term-attract">
@@ -431,19 +462,25 @@ export function TerminalPreview(props: TerminalPreviewProps) {
                         </span>
                       )}
                     </div>
-                    <span className="zj-term-touch">轻触屏幕开始导览</span>
+                    <span className="zj-term-touch">{caption}</span>
                   </div>
                 </MapArea>
               </div>
             ) : (
               <>
                 <div className="zj-term-top">
-                  <span
-                    className="zj-term-seal"
-                    aria-hidden
-                    style={{ background: 'var(--term-brand)', borderRadius: 14 }}
-                  />
-                  <span className="zj-term-name">{projectName}</span>
+                  {props.logoUrl ? (
+                    <img src={props.logoUrl} alt={projectName} className="zj-term-logo" />
+                  ) : (
+                    <>
+                      <span
+                        className="zj-term-seal"
+                        aria-hidden
+                        style={{ background: 'var(--term-brand)', borderRadius: 14 }}
+                      />
+                      <span className="zj-term-name">{projectName}</span>
+                    </>
+                  )}
                   <span className="zj-term-sub">导览</span>
                   <span className="zj-term-spacer" />
                   {mods.has('weather') && <span className="zj-term-weather">天气联网获取</span>}
@@ -529,6 +566,7 @@ export function PreviewToolbar({
         options={[
           { value: 'home', label: '首页' },
           { value: 'attract', label: '屏保' },
+          { value: 'standby', label: '待机播放' },
         ]}
       />
       <span className="w-24 shrink-0">

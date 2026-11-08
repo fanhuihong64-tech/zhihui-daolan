@@ -1,6 +1,7 @@
 import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
+import type { BrandService } from './brand.pg.js'
 import type { CustomizeActor, CustomizeService } from './service.pg.js'
 
 function actorOf(context: RequestContext): CustomizeActor {
@@ -35,8 +36,31 @@ export function createCustomizeRouter(service: CustomizeService | undefined) {
     publish: guarded.customize.publish.handler(({ input, context }) =>
       need(service).publish(actorOf(context), input),
     ),
+    applyToSlots: guarded.customize.applyToSlots.handler(({ input, context }) =>
+      need(service).applyToSlots(actorOf(context), {
+        ...input,
+        canPublish: !!context.principal?.permissions.has('release.version.publish'),
+      }),
+    ),
     versions: guarded.customize.versions.handler(({ input, context }) =>
       need(service).versions(actorOf(context), input.id),
+    ),
+  }
+}
+
+/** 项目品牌（0018） */
+export function createBrandRouter(service: BrandService | undefined) {
+  const brand = () => {
+    if (!service) throw contractError('SERVICE_UNAVAILABLE')
+    return service
+  }
+  return {
+    get: guarded.brand.get.handler(({ input, context }) =>
+      brand().get(actorOf(context), input.projectId),
+    ),
+    save: guarded.brand.save.handler(({ input, context }) => brand().save(actorOf(context), input)),
+    setLogo: guarded.brand.setLogo.handler(({ input, context }) =>
+      brand().setLogo(actorOf(context), input),
     ),
   }
 }

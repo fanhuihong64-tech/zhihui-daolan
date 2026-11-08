@@ -297,13 +297,14 @@ function MediaDetail({
             </dd>
             <dt className="text-text-muted">引用处</dt>
             <dd className="col-span-2 text-text-primary">
-              {m.refs.length
-                ? m.refs
-                    .map(
+              {m.refs.length || m.usages.length
+                ? [
+                    ...m.refs.map(
                       (r) =>
                         `${r.poiName}（${r.role === 'cover' ? '封面' : r.role === 'video' ? '视频' : '图集'}）`,
-                    )
-                    .join('、')
+                    ),
+                    ...m.usages.map((u) => u.label),
+                  ].join('、')
                 : '没有被引用'}
             </dd>
           </dl>
@@ -341,11 +342,13 @@ function MediaDetail({
             />
             <Button
               variant="ghost"
-              disabled={m.refCount > 0}
+              disabled={m.refCount + m.usages.length > 0}
               loading={remove.isPending}
               onClick={() => remove.mutate()}
             >
-              {m.refCount > 0 ? `被 ${m.refCount} 处引用，不能删除` : '删除'}
+              {m.refCount + m.usages.length > 0
+                ? `被 ${m.refCount + m.usages.length} 处引用，不能删除`
+                : '删除'}
             </Button>
           </div>
         </div>

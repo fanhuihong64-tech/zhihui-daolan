@@ -129,6 +129,16 @@ describe('GuideModel', () => {
       { kind: 'image', url: '/f/night.webp', poster: null, ms: 9000 },
     ])
     expect(m.standbyAt(night)?.periodLabel).toBe('18:00–06:00')
+    // 限星期的跨午夜时段：午夜后那段按前一天算（2026-11-09 是周一，周一 22:30 与周二 02:00 命中，周一 02:00 不命中）
+    const monNight = structuredClone(c)
+    const monTerminal = monNight.device?.terminal as unknown as {
+      standby: { periods: { weekdays: number[] }[] }
+    }
+    for (const p of monTerminal.standby.periods) p.weekdays = [1]
+    const mm = new GuideModel(monNight, '/f/')
+    expect(mm.standbyAt(night)?.periodLabel).toBe('18:00–06:00')
+    expect(mm.standbyAt(Date.UTC(2026, 10, 9, 18, 0))?.periodLabel).toBe('18:00–06:00') // 周二 02:00
+    expect(mm.standbyAt(Date.UTC(2026, 10, 8, 18, 0))?.periodLabel).toBeNull() // 周一 02:00
     expect(m.attractCaption()).toBe('测试文本：触摸屏幕看看')
     expect(recenterSecondsOf(m.terminal)).toBe(30)
     expect(model().standbyAt(day)).toBeNull()

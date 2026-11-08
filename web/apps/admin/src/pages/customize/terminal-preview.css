@@ -515,3 +515,66 @@
 .zj-term-dots i:first-child {
   background: var(--term-text);
 }
+
+/* 项目 Logo（顶栏，高 56 设计单位） */
+.zj-term-logo {
+  flex: none;
+  height: calc(64 * var(--u));
+  width: auto;
+  max-width: calc(520 * var(--u));
+  object-fit: contain;
+}
+
+/* 待机播放：素材铺满，角标 Logo，底部一句说明与进度 */
+.zj-term-standby {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--term-panel);
+}
+.zj-term-standby-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.zj-term-standby-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(80 * var(--u));
+  text-align: center;
+  font-size: calc(40 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+.zj-term-standby-badge {
+  position: absolute;
+  top: calc(64 * var(--u));
+  left: calc(64 * var(--u));
+  max-width: calc(240 * var(--u));
+  max-height: calc(240 * var(--u));
+  object-fit: contain;
+}
+.zj-term-standby-foot {
+  position: absolute;
+  left: calc(64 * var(--u));
+  right: calc(64 * var(--u));
+  bottom: calc(64 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(24 * var(--u));
+  padding: calc(28 * var(--u)) calc(40 * var(--u));
+  border-radius: calc(24 * var(--u));
+  background: var(--term-panel);
+  font-size: calc(32 * var(--u) * var(--fs));
+  color: var(--term-text);
+}
+.zj-term-standby-count {
+  font-family: var(--zj-font-mono, monospace);
+  color: var(--term-text-3);
+}
