@@ -66,6 +66,31 @@ object TerminalScale {
         return raw.coerceIn(MIN_FONT_COEFFICIENT, MAX_FONT_COEFFICIENT)
     }
 
+    /**
+     * 字号系数再乘定制的字体档（标准 ×1、大 ×1.25、特大 ×1.5，终端体验设计 §12.2）：物理尺寸系数先钳制，
+     * 字体档倍数在钳制之后乘，所以大字档在任何尺寸上都确实变大。
+     */
+    fun fontCoefficient(diagonalInches: Float?, override: Float?, tierMultiplier: Float): Float =
+        fontCoefficient(diagonalInches, override) * tierMultiplier.coerceIn(1f, 1.5f)
+
+    /**
+     * 低位操作带（离地 400–1200 mm，终端体验设计 §2）在屏幕上的位置：返回 (上沿, 下沿) 占屏高的比例（0 = 屏幕顶、1 = 屏幕底）。
+     * 需要设备位上填的对角线英寸与下沿离地高度；缺任何一个、或整块屏都在操作带以上时返回 null（界面不做调整）。
+     */
+    fun reachBand(widthPx: Int, heightPx: Int, diagonalInches: Double?, bottomHeightMm: Long?): Pair<Float, Float>? {
+        if (diagonalInches == null || diagonalInches <= 0 || bottomHeightMm == null || bottomHeightMm < 0) return null
+        if (widthPx <= 0 || heightPx <= 0) return null
+        val heightMm = diagonalInches * 25.4 * heightPx / kotlin.math.hypot(widthPx.toDouble(), heightPx.toDouble())
+        val bottom = bottomHeightMm.toDouble()
+        if (bottom >= REACH_TOP_MM) return null
+        val top = ((bottom + heightMm - REACH_TOP_MM) / heightMm).coerceIn(0.0, 1.0)
+        val low = ((bottom + heightMm - REACH_BOTTOM_MM) / heightMm).coerceIn(0.0, 1.0)
+        return top.toFloat() to low.toFloat()
+    }
+
+    const val REACH_BOTTOM_MM = 400.0
+    const val REACH_TOP_MM = 1200.0
+
     fun layoutFor(widthPx: Int, heightPx: Int): TerminalLayout {
         require(widthPx > 0 && heightPx > 0) { "屏幕尺寸必须为正：${widthPx}x$heightPx" }
         val aspect = widthPx.toFloat() / heightPx

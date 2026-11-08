@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -17,13 +18,20 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.zhijing.core.customize.ThemeTone
+import com.zhijing.core.design.TerminalScale
+import com.zhijing.core.design.TerminalTokens
+import com.zhijing.terminal.ui.theme.LocalTerminalColors
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import kotlinx.coroutines.delay
 
 /**
- * 导览宿主：持有会话与相机，跑闲置计时（无操作 60 秒回首页并清空、再 3 分钟进屏保，时长取内容包定制），
+ * 导览宿主：持有会话与相机，跑闲置计时（无操作 60 秒回首页并清空、再 3 分钟进屏保，时长取内容包定制），并按终端定制套主题、品牌色、字体档与按键音，
  * 旁听所有按下事件记「有人」；屏保里的第一下只唤醒，不当作点击（终端体验设计 §3.2）。
  */
 @Composable
@@ -48,8 +56,11 @@ fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null) {
 
 @Composable
 private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
-    val session = remember(content) { GuideSession(content, System.currentTimeMillis()) }
-    val camera = remember(content) { MapCamera(content.basemap.width.toDouble(), content.basemap.height.toDouble()) }
+    // 会话与相机按「地图身份」（空间 + 底图哈希）保留：新内容包只改了定制、点位或文字时不重建地图，
+    // 游客正在看的东西也留着（终端体验设计 §12.3「收到新配置热更新」）；换了底图才整体重来
+    val session = remember(content.mapKey) { GuideSession(content, System.currentTimeMillis()) }
+    val camera = remember(content.mapKey) { MapCamera(content.basemap.width.toDouble(), content.basemap.height.toDouble()) }
+    SideEffect { session.replaceContent(content) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -57,17 +68,25 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
             now = System.currentTimeMillis()
         }
     }
-    val terminal = content.manifest.terminal
+    val custom = content.custom
+    val keySound = remember { KeySound() }
+    DisposableEffect(Unit) { onDispose { keySound.release() } }
     val idle = if (session.mode == GuideMode.ATTRACT) {
         IdlePhase.Active
     } else {
-        IdlePolicy.phase(now - session.lastTouchMs, terminal.idleHomeSeconds.toInt(), terminal.idleAttractSeconds.toInt(), session.isClean)
+        IdlePolicy.phase(now - session.lastTouchMs, custom.idleHomeSeconds, custom.idleAttractSeconds, session.isClean)
     }
     val atRest = session.mode == GuideMode.ATTRACT || (session.isClean && now - session.lastTouchMs >= GuideIdle.QUIET_MS)
     LaunchedEffect(atRest) { GuideIdle.set(atRest) }
     DisposableEffect(Unit) { onDispose { GuideIdle.set(true) } }
     LaunchedEffect(session.selectedId, session.mode) {
-        if (session.mode != GuideMode.DETAIL || session.selectedId == null) narration.stop()
+        if (session.mode != GuideMode.DETAIL || session.selectedId == null) {
+            narration.stop()
+            return@LaunchedEffect
+        }
+        // 语音播报（无障碍默认或游客打开）：打开详情就自动放讲解
+        val poi = session.selected ?: return@LaunchedEffect
+        if (session.voice) content.audio(poi, session.lang)?.let { narration.play(it.file, "${poi.id}|${it.lang}", it.durationMs) }
     }
     LaunchedEffect(session.lang) {
         val poi = session.selected ?: return@LaunchedEffect
@@ -85,23 +104,42 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
             else -> Unit
         }
     }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .pointerInput(session) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.type != PointerEventType.Press) continue
-                        val t = System.currentTimeMillis()
-                        now = t
-                        if (session.touch(t)) event.changes.forEach { it.consume() }
-                    }
-                }
-            },
+    // 主题按项目时区本地切换（每秒的 now 驱动，离线照常）；品牌色只换主操作；高对比与大字可由游客临时切换
+    val tone = custom.themeAt(now)
+    val colors = remember(tone, custom.brandColor, session.highContrast) {
+        TerminalTokens.colorsFor(tone == ThemeTone.LIGHT, TerminalTokens.parseHex(custom.brandColor), session.highContrast)
+    }
+    val baseMetrics = LocalTerminalMetrics.current
+    val baseDensity = LocalDensity.current
+    val coefficient = TerminalScale.fontCoefficient(content.diagonalInches?.toFloat(), null, custom.fontMultiplier(session.largeText))
+    CompositionLocalProvider(
+        LocalTerminalColors provides colors,
+        LocalTerminalMetrics provides baseMetrics.copy(fontCoefficient = coefficient),
+        LocalDensity provides Density(baseDensity.density, coefficient),
     ) {
-        CompositionLocalProvider(LocalNarration provides narration) {
-            GuideScreen(content, session, camera, now, idle)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(session) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type != PointerEventType.Press) continue
+                            val t = System.currentTimeMillis()
+                            now = t
+                            if (session.touch(t)) {
+                                event.changes.forEach { it.consume() }
+                            } else if (session.content.custom.keySound && !narration.state.value.playing) {
+                                // 按键音：讲解播放时静音（终端体验设计 §10.5）
+                                keySound.click()
+                            }
+                        }
+                    }
+                },
+        ) {
+            CompositionLocalProvider(LocalNarration provides narration) {
+                GuideScreen(content, session, camera, now, idle)
+            }
         }
     }
 }

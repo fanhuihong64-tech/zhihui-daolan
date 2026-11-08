@@ -53,6 +53,13 @@ object PowerPlans {
         return out
     }
 
+    /**
+     * 两个来源的计划取舍：后台对这台设备下发的「定时开关机」指令（有规则）优先；没有时用内容包定制里的开关机计划
+     * （终端定制 power，项目 / 设备组 / 单台层合并后）。都没有返回 null（常开）。
+     */
+    fun effective(command: SetPowerScheduleParams?, fromPackage: SetPowerScheduleParams?): SetPowerScheduleParams? =
+        command?.takeIf { it.rules.isNotEmpty() } ?: fromPackage?.takeIf { it.rules.isNotEmpty() }
+
     /** 下一次开 / 关（严格晚于 now）；没有规则返回 null */
     fun nextEvent(plan: PowerPlan, nowMs: Long): PowerEvent? =
         events(plan, nowMs, -1, 8).filter { it.atMs > nowMs }.minByOrNull { it.atMs }
