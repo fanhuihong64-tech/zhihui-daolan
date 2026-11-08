@@ -1,7 +1,7 @@
 name: release
 
 # 推送 v* 附注标签时发版：
-#   1. 构建 api / admin / h5 / gateway / postgres 镜像，推到 GHCR（版本号与提交号两个标签），并导出离线镜像包 tar
+#   1. 构建 api / admin / h5 / gateway / tts-edge / postgres 镜像，推到 GHCR（版本号与提交号两个标签），并导出离线镜像包 tar
 #   2. 打私有化部署包（compose + 脚本 + .env.example，ZJ_VERSION 预填为本版本）
 #   3. 构建安卓终端 APK（debug 与 release；release 暂用 debug 签名，正式签名在第一个完整版前接入）
 #   4. 从 CHANGELOG.md 截取本版本一节作为正文，创建 GitHub Release 并上传以上附件
@@ -45,6 +45,10 @@ jobs:
               --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
               -t "$REGISTRY/zhijing-$app:$VERSION" -t "$REGISTRY/zhijing-$app:sha-$sha" .
           done
+          # Edge 朗读边车：每次发版都 --pull --no-cache 重建，拿到当时最新的 edge-tts（微软改协议时靠它跟进）
+          docker build services/tts-edge --pull --no-cache \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            -t "$REGISTRY/zhijing-tts-edge:$VERSION" -t "$REGISTRY/zhijing-tts-edge:sha-$sha"
           docker build infra/docker/postgres \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             -t "$REGISTRY/zhijing-postgres:18" -t "$REGISTRY/zhijing-postgres:18-$VERSION"
@@ -56,7 +60,7 @@ jobs:
         continue-on-error: true
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          for app in api admin h5 gateway postgres; do
+          for app in api admin h5 gateway tts-edge postgres; do
             docker push --all-tags "$REGISTRY/zhijing-$app"
           done
 
@@ -69,7 +73,8 @@ jobs:
           mkdir -p /tmp/dist
           docker save \
             "$REGISTRY/zhijing-api:$VERSION" "$REGISTRY/zhijing-admin:$VERSION" "$REGISTRY/zhijing-h5:$VERSION" \
-            "$REGISTRY/zhijing-gateway:$VERSION" "$REGISTRY/zhijing-postgres:18" \
+            "$REGISTRY/zhijing-gateway:$VERSION" "$REGISTRY/zhijing-tts-edge:$VERSION" \
+            "$REGISTRY/zhijing-postgres:18" \
             | gzip -6 > "/tmp/dist/zhijing-images-$VERSION.tar.gz"
           ls -lh /tmp/dist
 
