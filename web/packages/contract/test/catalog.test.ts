@@ -91,6 +91,14 @@ describe('内置角色模板', () => {
   })
 })
 
+describe('错误文案不出现付费云端品牌名', () => {
+  // 错误文案会经错误提示直接显示到后台；语音只写「Edge 朗读」或「朗读服务」，付费云端档不显示品牌名
+  it.each(ERROR_KEYS)('%s', (key) => {
+    const { reason, action } = errorCatalog[key]
+    expect(`${reason} ${action}`).not.toMatch(/azure/i)
+  })
+})
+
 describe('领域事件', () => {
   it.each(Object.keys(eventSchemas))('%s 符合命名格式', (type) => {
     expect(type).toMatch(EVENT_TYPE_PATTERN)

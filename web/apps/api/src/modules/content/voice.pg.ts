@@ -658,7 +658,7 @@ export class VoiceService {
             .values({
               tenantId: actor.tenantId,
               kind: 'azure-speech-key',
-              label: 'Azure 语音密钥',
+              label: '云端朗读密钥',
               createdBy: actor.userId,
               ...values,
             })
