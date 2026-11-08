@@ -1,7 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Device, DeviceCommand, DeviceSlot, Poi, Route } from '@zhijing/contract'
-import { useSession } from '../auth/session.tsx'
-import { isPlatformSession } from '../shell/nav.ts'
+import { platformOnly } from '../auth/apply-session.ts'
 import { api } from './client.ts'
 
 /** 游标分页一路翻到底（点位、道路、设备的数量在一个项目内有限，页面需要全量画在地图上） */
@@ -252,9 +251,9 @@ export const platformKeys = {
   progress: (projectId: string) => ['project', 'progress', projectId] as const,
 }
 
-/** 平台总控的查询只在平台方会话里发：切到客户单位的那一刻页面还没卸载，不能再用客户会话去拉（会 403） */
+/** 平台总控的查询只在平台方会话里发（见 platformOnly） */
 function usePlatformEnabled() {
-  return isPlatformSession(useSession())
+  return platformOnly(useQueryClient())
 }
 
 export function usePlatformOverview() {

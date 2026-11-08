@@ -23,3 +23,11 @@ export function applySession(client: QueryClient, session: Session | null) {
     predicate: (q) => q.queryKey[0] !== 'auth' && !isPlatformQuery(q.queryKey),
   })
 }
+
+/**
+ * 平台总控查询的 enabled 回调：在「要不要拉」的那一刻读缓存里的会话，只在平台方会话里发。
+ * 不用渲染时的会话上下文：切到客户单位后路由先跳转、旧页面还会再渲染一次，那时上下文里还是平台会话。
+ */
+export function platformOnly(client: QueryClient) {
+  return () => client.getQueryData<Session | null>(sessionKey)?.tenant.kind === 'platform'
+}

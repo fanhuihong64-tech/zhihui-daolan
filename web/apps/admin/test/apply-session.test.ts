@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import type { Session } from '@zhijing/contract'
 import { describe, expect, it } from 'vitest'
-import { applySession, sessionKey } from '../src/auth/apply-session.ts'
+import { applySession, platformOnly, sessionKey } from '../src/auth/apply-session.ts'
 
 /** 只用到 tenant 的最小会话（applySession 只看单位是否变了） */
 const sessionIn = (id: string, kind: 'platform' | 'customer') =>
@@ -51,5 +51,30 @@ describe('applySession：切换单位时不再用新会话重拉平台总控的�
     await applySession(client, sessionIn('p', 'platform'))
     expect(client.getQueryCache().findAll({ queryKey: ['platform'] })).toHaveLength(1)
     stop()
+  })
+})
+
+describe('platformOnly：平台查询按缓存里的当前会话决定拉不拉', () => {
+  it('切到客户会话后，旧页面重新挂上的平台查询不发请求；回到平台会话照常拉', async () => {
+    const { client, calls } = setup()
+    client.setQueryData(sessionKey, sessionIn('p', 'platform'))
+    await applySession(client, sessionIn('c', 'customer'))
+    const observer = new QueryObserver(client, {
+      queryKey: ['platform', 'customers'],
+      queryFn: async () => {
+        calls.push('platform/customers')
+        return 1
+      },
+      enabled: platformOnly(client),
+    })
+    const stop = observer.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    expect(calls).toEqual([])
+    stop()
+    await applySession(client, sessionIn('p', 'platform'))
+    const again = observer.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    expect(calls).toEqual(['platform/customers'])
+    again()
   })
 })
