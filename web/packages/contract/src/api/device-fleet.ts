@@ -49,6 +49,7 @@ const slotFields = {
   orientation: deviceOrientationSchema.optional(),
   screen: deviceScreenSchema.nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(32)).max(20).optional(),
+  deviceTypeId: idSchema.optional().meta({ description: '设备类型；不传为「导览屏」' }),
 }
 
 const slotName = z.string().trim().min(1).max(100)
@@ -77,6 +78,7 @@ export const deviceSlot = {
       cursorPageInputSchema.extend({
         projectId: idSchema.optional(),
         status: deviceSlotStatusSchema.optional(),
+        deviceTypeId: idSchema.optional(),
       }),
     )
     .output(
@@ -107,7 +109,7 @@ export const deviceSlot = {
       description: '同时生成激活码；明文只在本次响应里出现。',
       tags: ['device'],
     })
-    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND'))
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND', 'DEVICE_TYPE_NOT_FOUND'))
     .input(
       z.object({
         projectId: idSchema,
@@ -128,7 +130,7 @@ export const deviceSlot = {
         '按名称列表，或「前缀 + 起始序号 + 数量」生成，一次最多 200 个；返回每个设备位的激活码明文，用于打印标签与导出。',
       tags: ['device'],
     })
-    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND'))
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND', 'DEVICE_TYPE_NOT_FOUND'))
     .input(
       z
         .object({
@@ -141,6 +143,7 @@ export const deviceSlot = {
           orientation: deviceOrientationSchema.optional(),
           screen: deviceScreenSchema.nullable().optional(),
           tags: z.array(z.string().trim().min(1).max(32)).max(20).optional(),
+          deviceTypeId: idSchema.optional(),
           activationCodeTtlDays: codeTtlDays,
         })
         .refine((v) => (v.names ? !v.prefix && !v.count : Boolean(v.prefix && v.count)), {
@@ -157,7 +160,14 @@ export const deviceSlot = {
       summary: '修改设备位',
       tags: ['device'],
     })
-    .errors(errorsFor('DEVICE_SLOT_NOT_FOUND', 'SPACE_NOT_FOUND', 'VERSION_CONFLICT'))
+    .errors(
+      errorsFor(
+        'DEVICE_SLOT_NOT_FOUND',
+        'SPACE_NOT_FOUND',
+        'VERSION_CONFLICT',
+        'DEVICE_TYPE_NOT_FOUND',
+      ),
+    )
     .input(
       z.object({
         id: idSchema,
@@ -167,6 +177,41 @@ export const deviceSlot = {
       }),
     )
     .output(deviceSlotSchema),
+
+  suggestName: base
+    .meta({ permission: 'device.slot.read', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-slots/suggest-name`,
+      summary: '按命名规则给新设备位起名',
+      description:
+        '「<项目简称>-<位置名>-<类型名>-<两位序号>」（规则在平台总控可配）。位置名取所选底图位置最近的点位名，或用调用方给的 location；序号取同名前缀下一个空号。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'DEVICE_TYPE_NOT_FOUND'))
+    .input(
+      z.object({
+        projectId: idSchema,
+        deviceTypeId: idSchema.optional(),
+        spaceId: idSchema.nullable().optional(),
+        pixel: pixelPointSchema.nullable().optional(),
+        location: z.string().trim().max(40).optional(),
+        count: z.int().min(1).max(200).default(1),
+      }),
+    )
+    .output(
+      z
+        .object({
+          names: z.array(z.string()),
+          location: z.string().meta({ description: '用到的位置名（可能为空）' }),
+          nearestPoi: z.object({ id: idSchema, name: z.string() }).nullable(),
+          pattern: z.string(),
+          projectShortName: z.string(),
+          typeName: z.string(),
+          startSeq: z.int(),
+        })
+        .meta({ id: 'DeviceSlotNameSuggestion', title: '设备位建议名称' }),
+    ),
 
   place: base
     .meta({ permission: 'device.slot.manage', idempotent: true })

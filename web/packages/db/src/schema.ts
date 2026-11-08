@@ -107,6 +107,10 @@ export const projects = pgTable(
     region: text('region'),
     /** 创建人，数据范围"仅自己创建的"按它过滤 */
     createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    /** 项目简称（设备自动命名用，0015）；没填时命名用项目短码 */
+    shortName: text('short_name'),
+    /** 本项目隐藏不用的设备类型（平台类型 ID，0015） */
+    hiddenDeviceTypes: uuid('hidden_device_types').array().notNull().default(sql`'{}'::uuid[]`),
   },
   (t) => [
     // 同一租户内项目短码唯一（软删除的不占用）
@@ -563,6 +567,8 @@ export const deviceSlots = pgTable(
     tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
     status: text('status').notNull().default('pending'),
     createdBy: uuid('created_by'),
+    /** 设备类型（平台目录 device_types，0015）；插入时不给由触发器补成「导览屏」 */
+    deviceTypeId: uuid('device_type_id'),
   },
   (t) => [
     index('device_slots_project_idx')
@@ -759,6 +765,10 @@ export const users = pgTable(
     failedLoginCount: integer('failed_login_count').notNull().default(0),
     lockedUntil: timestamptz('locked_until'),
     lastLoginAt: timestamptz('last_login_at'),
+    /** 上次使用的单位（登录落地用，0015） */
+    lastTenantId: uuid('last_tenant_id').references((): AnyPgColumn => tenants.id, {
+      onDelete: 'set null',
+    }),
     /** TOTP 密钥（对称加密后存储） */
     totpSecret: text('totp_secret'),
     /** 正在绑定、尚未验证的 TOTP 密钥（对称加密） */

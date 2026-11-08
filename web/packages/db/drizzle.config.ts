@@ -11,6 +11,7 @@ export default defineConfig({
     './src/schema-release.ts',
     './src/schema-knowledge.ts',
     './src/schema-customize.ts',
+    './src/schema-platform.ts',
   ],
   out: './migrations',
   strict: true,

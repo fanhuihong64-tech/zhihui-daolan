@@ -25,6 +25,7 @@ import {
   InMemoryNotificationRepository,
   type NotificationRepository,
 } from './modules/notification/repository.js'
+import type { PlatformService } from './modules/platform/service.pg.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
@@ -108,6 +109,8 @@ export interface BuildAppOptions {
   knowledge?: KnowledgeService
   /** 终端定制（M3） */
   customize?: CustomizeService
+  /** 平台总控与平台目录（后台第二版）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  platform?: PlatformService
   version?: string
 }
 
@@ -217,6 +220,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     media: options.media,
     knowledge: options.knowledge,
     customize: options.customize,
+    platform: options.platform,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),

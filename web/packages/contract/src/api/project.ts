@@ -3,9 +3,10 @@ import {
   API_PREFIX,
   cursorPageInputSchema,
   cursorPageSchema,
+  expectedVersionSchema,
   idSchema,
 } from '../conventions/index.js'
-import { projectDetailSchema, projectSchema } from '../entities/project.js'
+import { projectDetailSchema, projectProgressSchema, projectSchema } from '../entities/project.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -47,4 +48,36 @@ export const project = {
     .errors(errorsFor('PROJECT_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(projectDetailSchema),
+
+  update: base
+    .meta({ permission: 'project.project.update', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/projects/{id}`,
+      summary: '修改项目（名称、简称、本项目隐藏的设备类型）',
+      tags: ['project'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'VERSION_CONFLICT', 'DEVICE_TYPE_NOT_FOUND'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        name: z.string().trim().min(1).max(100).optional(),
+        shortName: z.string().trim().min(1).max(12).nullable().optional(),
+        hiddenDeviceTypes: z.array(idSchema).max(50).optional(),
+      }),
+    )
+    .output(projectSchema),
+
+  progress: base
+    .meta({ permission: 'project.project.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/projects/{id}/progress`,
+      summary: '项目进度（工作台「下一步」引导用）',
+      tags: ['project'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(projectProgressSchema),
 }

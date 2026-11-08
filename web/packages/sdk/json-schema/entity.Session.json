@@ -116,6 +116,37 @@
         "dataScope": {
           "$ref": "#/$defs/DataScope"
         },
+        "platform": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "tenantId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                "tenantName": {
+                  "type": "string"
+                },
+                "role": {
+                  "$ref": "#/$defs/RoleRef"
+                }
+              },
+              "required": ["tenantId", "tenantName", "role"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "账号是平台方成员时的平台身份：后台据此显示「返回总控」，并允许进入任一客户单位（代客户操作）"
+        },
+        "onBehalf": {
+          "type": "boolean",
+          "description": "当前是以平台方身份进入的客户单位（不是这个单位的成员，全程审计）"
+        },
         "preview": {
           "anyOf": [
             {
@@ -158,6 +189,8 @@
         "permissions",
         "features",
         "dataScope",
+        "platform",
+        "onBehalf",
         "preview",
         "stepUpValidUntil",
         "expiresAt"

@@ -120,6 +120,8 @@ export class InMemoryProjectRepository implements ProjectRepository {
       address: null,
       center: null,
       languages: ['zh'],
+      shortName: null,
+      hiddenDeviceTypes: [],
       createdAt: now,
       updatedAt: now,
       version: 0,

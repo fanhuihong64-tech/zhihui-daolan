@@ -4,6 +4,7 @@ import {
   COMMAND_DEFAULT_TTL_SECONDS,
   COMMAND_FINAL_STATUSES,
   commandParamsSchemas,
+  DEFAULT_DEVICE_NAMING,
   DEVICE_CODE_LENGTH,
   DEVICE_CODE_TTL_SECONDS,
   DEVICE_PROTOCOL_VERSION,
@@ -22,6 +23,7 @@ import {
   deviceTokenSigningInput,
   type EventType,
   formatActivationCode,
+  formatDeviceName,
   type IssuedActivationCode,
   isWellFormedCode,
   normalizeDeviceCode,
@@ -44,6 +46,7 @@ import {
   deviceRegistrations,
   deviceSlots,
   devices,
+  deviceTypes,
   eq,
   gt,
   gte,
@@ -53,6 +56,7 @@ import {
   lte,
   ne,
   type OutboxEvent,
+  platformSettings,
   projects,
   type SQL,
   spaces,
@@ -107,6 +111,7 @@ type SlotInput = {
   orientation?: DeviceSlot['orientation'] | undefined
   screen?: DeviceSlot['screen'] | undefined
   tags?: string[] | undefined
+  deviceTypeId?: string | undefined
 }
 
 const OPEN_STATUSES = ['queued', 'delivered', 'acknowledged'] as const
@@ -813,7 +818,108 @@ export class DeviceFleetService {
       ...(input.orientation !== undefined ? { orientation: input.orientation } : {}),
       ...(input.screen !== undefined ? { screen: input.screen } : {}),
       ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.deviceTypeId !== undefined ? { deviceTypeId: input.deviceTypeId } : {}),
     }
+  }
+
+  /** 设备类型必须存在、启用，且本项目没隐藏（平台目录 device_types，人人可读） */
+  async #assertDeviceType(tx: Tx, projectId: string, typeId: string | undefined) {
+    if (!typeId) return
+    const [type] = await tx
+      .select({ id: deviceTypes.id })
+      .from(deviceTypes)
+      .where(and(eq(deviceTypes.id, typeId), eq(deviceTypes.status, 'active')))
+    const [project] = await tx
+      .select({ hidden: projects.hiddenDeviceTypes })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+    if (!type || project?.hidden.includes(typeId)) throw contractError('DEVICE_TYPE_NOT_FOUND')
+  }
+
+  /**
+   * 按命名规则给新设备位起名（平台设置 device.naming，默认「{项目简称}-{位置}-{类型}-{序号}」）。
+   * 位置：调用方给了就用；否则取所选空间里离落点最近的点位名。序号：同前缀下已有最大序号 + 1。
+   */
+  async suggestSlotNames(
+    actor: Actor,
+    input: {
+      projectId: string
+      deviceTypeId?: string | undefined
+      spaceId?: string | null | undefined
+      pixel?: { x: number; y: number } | null | undefined
+      location?: string | undefined
+      count: number
+    },
+  ) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [project] = await tx
+        .select({ code: projects.code, shortName: projects.shortName })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.id, input.projectId),
+            isNull(projects.deletedAt),
+            projectScopeCondition(actor.scope),
+          ),
+        )
+      if (!project) throw contractError('PROJECT_NOT_FOUND', { projectId: input.projectId })
+      await this.#assertDeviceType(tx, input.projectId, input.deviceTypeId)
+      const [type] = await tx
+        .select({ name: deviceTypes.name })
+        .from(deviceTypes)
+        .where(
+          input.deviceTypeId
+            ? eq(deviceTypes.id, input.deviceTypeId)
+            : eq(deviceTypes.key, 'guide'),
+        )
+      const [naming] = await tx
+        .select({ value: platformSettings.value })
+        .from(platformSettings)
+        .where(eq(platformSettings.key, 'device.naming'))
+      const pattern =
+        (naming?.value as { pattern?: string } | undefined)?.pattern ?? DEFAULT_DEVICE_NAMING
+      let nearestPoi: { id: string; name: string } | null = null
+      if (input.spaceId && input.pixel) {
+        const found = await tx.execute<{ id: string; name: string }>(sql`
+          select id, coalesce(name->>'zh-Hans', name->>'zh',
+                   (select value from jsonb_each_text(name) limit 1), '') as name
+            from pois
+           where project_id = ${input.projectId} and space_id = ${input.spaceId} and deleted_at is null
+           order by (x - ${input.pixel.x}) ^ 2 + (y - ${input.pixel.y}) ^ 2
+           limit 1`)
+        const row = found.rows[0]
+        if (row?.name) nearestPoi = { id: row.id, name: row.name }
+      }
+      const location = (input.location?.trim() || nearestPoi?.name || '').slice(0, 40)
+      const typeName = type?.name ?? '导览屏'
+      const shortName = project.shortName ?? project.code
+      const parts = { project: shortName, location, type: typeName }
+      // 序号：把 {序号} 换成数字通配，找同前缀下已用的最大号
+      const probe = formatDeviceName(pattern, { ...parts, seq: 0 })
+      const [prefix = '', suffix = ''] = probe.split('00')
+      const existing = await tx
+        .select({ name: deviceSlots.name })
+        .from(deviceSlots)
+        .where(and(eq(deviceSlots.projectId, input.projectId), isNull(deviceSlots.deletedAt)))
+      let max = 0
+      for (const { name } of existing) {
+        if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue
+        const middle = name.slice(prefix.length, name.length - suffix.length)
+        if (/^\d+$/.test(middle)) max = Math.max(max, Number.parseInt(middle, 10))
+      }
+      const names = Array.from({ length: input.count }, (_, i) =>
+        formatDeviceName(pattern, { ...parts, seq: max + 1 + i }),
+      )
+      return {
+        names,
+        location,
+        nearestPoi,
+        pattern,
+        projectShortName: shortName,
+        typeName,
+        startSeq: max + 1,
+      }
+    })
   }
 
   async createSlot(
@@ -844,6 +950,7 @@ export class DeviceFleetService {
   ) {
     const issued = await withTenant(this.#db, actor.tenantId, async (tx) => {
       await this.#assertProjectAndSpace(tx, actor, input.projectId, input.spaceId)
+      await this.#assertDeviceType(tx, input.projectId, input.deviceTypeId)
       const out: Array<{ slot: DeviceSlotRow; code: { code: string; expiresAt: Date } | null }> = []
       for (const name of input.names) {
         const [slot] = await tx
@@ -911,7 +1018,7 @@ export class DeviceFleetService {
   async #decorateSlots(tenantId: string, rows: DeviceSlotRow[]): Promise<DeviceSlot[]> {
     if (!rows.length) return []
     const ids = rows.map((r) => r.id)
-    const [codes, active] = await withTenant(this.#db, tenantId, (tx) =>
+    const [codes, active, types] = await withTenant(this.#db, tenantId, (tx) =>
       Promise.all([
         tx
           .select()
@@ -928,8 +1035,17 @@ export class DeviceFleetService {
               isNull(devices.deletedAt),
             ),
           ),
+        tx
+          .select({ id: deviceTypes.id, key: deviceTypes.key, name: deviceTypes.name })
+          .from(deviceTypes),
       ]),
     )
+    const typeOf = new Map(types.map((t) => [t.id, t]))
+    const fallbackType = types.find((t) => t.key === 'guide') ?? {
+      id: '',
+      key: 'guide',
+      name: '导览屏',
+    }
     const latestCode = new Map<string, ActivationCodeRow>()
     for (const c of codes) if (!latestCode.has(c.slotId)) latestCode.set(c.slotId, c)
     const deviceOf = new Map(active.map((d) => [d.slotId, d.id]))
@@ -948,6 +1064,7 @@ export class DeviceFleetService {
         screen: (r.screen ?? null) as DeviceSlot['screen'],
         tags: r.tags,
         status: r.status as DeviceSlot['status'],
+        deviceType: (r.deviceTypeId ? typeOf.get(r.deviceTypeId) : undefined) ?? fallbackType,
         currentDeviceId: deviceOf.get(r.id) ?? null,
         activationCode: code
           ? { hint: code.hint, expiresAt: code.expiresAt.toISOString(), usedAt: iso(code.usedAt) }
@@ -964,6 +1081,7 @@ export class DeviceFleetService {
     query: {
       projectId?: string | undefined
       status?: DeviceSlot['status'] | undefined
+      deviceTypeId?: string | undefined
       cursor?: string | undefined
       limit: number
     },
@@ -979,6 +1097,7 @@ export class DeviceFleetService {
             isNull(deviceSlots.deletedAt),
             query.projectId ? eq(deviceSlots.projectId, query.projectId) : undefined,
             query.status ? eq(deviceSlots.status, query.status) : undefined,
+            query.deviceTypeId ? eq(deviceSlots.deviceTypeId, query.deviceTypeId) : undefined,
             cursor.value ? gt(deviceSlots.id, cursor.value) : undefined,
             this.#scoped(actor.scope),
           ),
@@ -1015,6 +1134,8 @@ export class DeviceFleetService {
       const current = await this.#slotRow(tx, actor, input.id)
       if (input.spaceId)
         await this.#assertProjectAndSpace(tx, actor, current.projectId, input.spaceId)
+      if (input.deviceTypeId && input.deviceTypeId !== current.deviceTypeId)
+        await this.#assertDeviceType(tx, current.projectId, input.deviceTypeId)
       const [updated] = await tx
         .update(deviceSlots)
         .set({

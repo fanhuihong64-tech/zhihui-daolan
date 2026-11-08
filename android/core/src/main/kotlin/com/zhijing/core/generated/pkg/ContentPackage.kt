@@ -98,6 +98,7 @@ data class PackageDeviceLayer(
     /** 包内相对路径（不能以 / 开头、不能含 ..） */
     val file: String,
     val deviceIds: List<String>,
+    val deviceType: String? = null,
 )
 
 @Serializable

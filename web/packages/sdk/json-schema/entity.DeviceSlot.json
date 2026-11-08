@@ -107,6 +107,26 @@
           "enum": ["pending", "active", "retired"],
           "description": "pending 待安装（未绑定设备）；active 已绑定在役设备；retired 已停用"
         },
+        "deviceType": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["id", "key", "name"],
+          "additionalProperties": false,
+          "description": "设备类型（平台目录）"
+        },
         "currentDeviceId": {
           "anyOf": [
             {
@@ -193,6 +213,7 @@
         "screen",
         "tags",
         "status",
+        "deviceType",
         "currentDeviceId",
         "activationCode",
         "createdAt",

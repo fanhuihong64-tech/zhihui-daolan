@@ -88,6 +88,29 @@
           },
           "description": "支持的语种，第一个为默认语种"
         },
+        "shortName": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 12
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "项目简称，设备自动命名用；没填时用项目短码"
+        },
+        "hiddenDeviceTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "UUIDv7 标识",
+            "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+          },
+          "description": "本项目隐藏不用的设备类型（平台类型 ID）"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -157,6 +180,8 @@
         "address",
         "center",
         "languages",
+        "shortName",
+        "hiddenDeviceTypes",
         "createdAt",
         "updatedAt",
         "version",
