@@ -54,7 +54,7 @@ export function SpeechTranslateSettings() {
       </div>
       <p className="text-small text-text-secondary">
         实时翻译分识别、翻译、朗读三段。朗读用讲解音频的 Edge
-        朗读；识别与翻译要另配提供方。没有配置或提供方出错时，自动改用下面的常用短语库：按意图或相近说法匹配，给出各语种文字与预生成音频，不报错。
+        朗读；识别与翻译要另配提供方。没有配置或提供方出错时，自动改用本页的常用短语库：按意图或相近说法匹配，给出各语种文字与预生成音频，不报错。
       </p>
       {s && <Stages status={s} />}
       {s?.config && !s.config.available && (
