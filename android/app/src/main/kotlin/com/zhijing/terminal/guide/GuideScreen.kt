@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -567,9 +568,10 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                     navigating -> Modifier.fillMaxWidth().height(screenUnits.dp * 0.48f)
                     else -> Modifier.fillMaxWidth().weight(1f)
                 }
-                MapPane(content, session, camera, mapModifier, nav, flowPhase)
+                // 地图裁在自己的格子里，导航面板自带底色：切换布局的那几帧地图不会透到面板文字下面
+                MapPane(content, session, camera, mapModifier.clipToBounds(), nav, flowPhase)
                 when {
-                    navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxWidth().weight(1f))
+                    navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxWidth().weight(1f).background(c.surfacePage))
                     session.mode == GuideMode.DETAIL && selected != null ->
                         DetailPanel(content, session, selected, tiles, Modifier.fillMaxWidth().weight(1f))
                     session.mode == GuideMode.SEARCH ->
