@@ -5,6 +5,19 @@
 
 ## [未发布]
 
+**讲解音频默认改用 Edge 朗读**（`feat/tts-edge`）
+
+### 新增
+- Edge 朗读边车 `web/services/tts-edge`（Python，社区库 edge-tts ≥ 7.3.1，aiohttp）：`POST /synthesize`、`GET /voices`、`GET /healthz`，403 / 网络错误重试 2 次、并发上限默认 4；私有化 compose 可选服务 `tts-edge`（`--profile tts-edge`），release 镜像矩阵新增 `zhijing-tts-edge`（每次发版 `--no-cache` 重建）。
+- api `EdgeProvider`：经 `TTS_EDGE_URL` 调边车，只出 MP3，照常转 Opus + MP3 与响度归一；`PUT /v1/voice/provider` 选择提供方（审计 `voice.provider_selected`）；真实冒烟测试 `ZJ_TTS_EDGE_LIVE=1` 时跑（中文、日文）。
+
+### 变更
+- 配置了 `TTS_EDGE_URL` 就默认用 Edge 朗读（免费 · 非官方接口）；Azure 改为可选，有密钥时可在后台切换；都没有时照旧返回 `unconfigured`。语音状态新增 `active`、提供方的 `official` / `free`，估算新增 `provider`，Edge 不计额度。去重键含提供方：切换后旧音频显示为可更新。
+- 后台语音面板：Edge 标为「免费 · 非官方接口」，去掉「默认关闭」的说法。
+
+### 已知问题
+- Edge 不收 SSML：读音词典的音标（phoneme）只能读原词，停顿近似为换行，音高按半音近似换算 Hz。微软改接口时 Edge 合成会失败，升级边车即可（`pip install -U edge-tts` / 重建 `tts-edge` 镜像）。
+
 **M3 导航与扫码带走**（`feat/m3-nav`）
 
 ### 新增
