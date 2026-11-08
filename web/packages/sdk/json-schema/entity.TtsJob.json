@@ -92,6 +92,57 @@
             "required": ["poiTextId", "format", "errorKey"],
             "additionalProperties": false
           }
+        },
+        "byLang": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lang": {
+                "type": "string"
+              },
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "done": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["lang", "total", "done", "skipped", "failed"],
+            "additionalProperties": false
+          },
+          "description": "各语种进度（按项目语种顺序）"
+        },
+        "poiIds": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "description": "UUIDv7 标识",
+                "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "只针对这些点位的批次；整项目批次为 null"
         }
       },
       "required": [
@@ -107,7 +158,9 @@
         "charsBilled",
         "createdAt",
         "finishedAt",
-        "failures"
+        "failures",
+        "byLang",
+        "poiIds"
       ],
       "additionalProperties": false,
       "title": "语音生成批次"
