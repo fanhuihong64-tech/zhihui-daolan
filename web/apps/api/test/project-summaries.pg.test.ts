@@ -103,7 +103,7 @@ describe.skipIf(!hasTestDatabase())('平台服务：项目一览', () => {
     const { items } = await service.summaries({
       tenantId: TENANT,
       userId: USER,
-      scope: { kind: 'projects', projectIds: [ids.bare] },
+      scope: { kind: 'projects', projectIds: [ids.bare], regions: [], userId: USER },
     })
     expect(items.map((p) => p.code)).toEqual(['BARE'])
   })
