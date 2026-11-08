@@ -49,6 +49,7 @@ import {
   MOBILE_PRIMARY,
   type ModuleId,
   NAV,
+  NAV_INTENTS,
   type NavDef,
   SETTINGS_NAV,
   settingsEntry,
@@ -576,37 +577,20 @@ function useSuggestions(session: Session, projectName: string | undefined): Inte
         sources: ['rules'],
       })
     for (const d of NAV) {
-      if (accessOf(session, d).state !== 'ok') continue
-      const map: Record<string, [string, Intent['object']]> = {
-        home: ['home.open', 'home'],
-        project: ['project.list', 'project'],
-        space: ['space.open', 'space'],
-        content: ['content.open', 'content'],
-        device: ['device.list', 'device'],
-        release: ['release.list', 'release'],
-        customize: ['terminal.open', 'terminal'],
-        insight: ['insight.open', 'insight'],
-      }
-      const m = map[d.id]
-      if (m)
-        nav(
-          m[0],
-          m[1],
-          projectName && d.id !== 'home' && d.id !== 'project'
-            ? `${d.label} · ${projectName}`
-            : d.label,
-        )
+      if (d.id === 'settings' || accessOf(session, d).state !== 'ok') continue
+      const [action, object] = NAV_INTENTS[d.id]
+      nav(
+        action,
+        object,
+        projectName && d.id !== 'home' && d.id !== 'project'
+          ? `${d.label} · ${projectName}`
+          : d.label,
+      )
     }
     for (const d of SETTINGS_NAV) {
-      if (accessOf(session, d).state !== 'ok') continue
-      const map: Record<string, [string, Intent['object']]> = {
-        members: ['member.list', 'member'],
-        roles: ['role.list', 'role'],
-        audit: ['audit.list', 'audit'],
-        org: ['org.open', 'org'],
-      }
-      const m = map[d.id]
-      if (m) nav(m[0], m[1], `设置 · ${d.label}`)
+      if (d.id === 'settings' || accessOf(session, d).state !== 'ok') continue
+      const [action, object] = NAV_INTENTS[d.id]
+      nav(action, object, `设置 · ${d.label}`)
     }
     out.push(
       {
