@@ -32,6 +32,7 @@ import {
   phraseTitle,
   usePreview,
 } from './shared.tsx'
+import { SpeechTranslateSettings, ttsName } from './speech-translate-settings.tsx'
 
 const ALL = '__all__'
 
@@ -57,7 +58,10 @@ export function PhrasesPage() {
         />
       ) : (
         <RequirePermission permission="ai.livetranslate.use">
-          {project ? <PhrasebookView projectId={project.id} /> : <RowsSkeleton rows={4} />}
+          <div className="flex flex-col gap-4 tablet:gap-6">
+            {project ? <PhrasebookView projectId={project.id} /> : <RowsSkeleton rows={4} />}
+            <SpeechTranslateSettings />
+          </div>
         </RequirePermission>
       )}
     </Page>
@@ -102,7 +106,7 @@ function PhrasebookView({ projectId }: { projectId: string }) {
       if (r.outcome === 'unconfigured')
         toast({
           title: '还没有可用的语音提供方',
-          description: '在「内容 → 讲解语音」启用 Edge 朗读或配置 Azure 语音后再生成',
+          description: 'Edge 朗读可用后再生成，状态见「内容 → 讲解语音」',
         })
       else if (r.outcome === 'nothing') toast({ title: '短语音频都是最新的' })
       else
@@ -240,7 +244,7 @@ function PhrasebookView({ projectId }: { projectId: string }) {
           <p className="text-small text-text-secondary">
             {b.provider ? (
               <>
-                生成用 <span className="text-text-primary">{providerName(b.provider)}</span>
+                生成用 <span className="text-text-primary">{ttsName(b.provider)}</span>
                 ，与讲解音频同一条管线，相同文字与音色直接复用
               </>
             ) : (
@@ -259,7 +263,7 @@ function PhrasebookView({ projectId }: { projectId: string }) {
             >
               内容 → 讲解语音
             </Link>
-            启用 Edge 朗读或配置 Azure 语音后可以生成短语音频
+            查看 Edge 朗读状态，可用后可以生成短语音频
           </Notice>
         )}
       </section>
@@ -306,12 +310,6 @@ function PhrasebookView({ projectId }: { projectId: string }) {
       )}
     </div>
   )
-}
-
-function providerName(kind: string) {
-  if (kind === 'edge-readaloud') return 'Edge 朗读'
-  if (kind === 'azure-speech') return 'Azure 语音'
-  return kind
 }
 
 /** 分类：PC 左侧竖排；平板与手机一行横向滚动。当前选中用朱砂 */

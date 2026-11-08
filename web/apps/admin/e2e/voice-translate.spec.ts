@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 /**
  * 实时翻译冒烟（@voice-translate）：常用短语页加载 → 导入预置 → 编辑一条 → 试听入口可见；
- * 语音翻译入口在提供方设置里，没有提供方时翻译自动走常用短语库。
+ * 语音翻译设置在「实时翻译 → 常用短语」页内，没有提供方时翻译自动走常用短语库。
  *
  * 短语文字用平台预置（通用问答，不含任何景区的位置、时间、价格）；编辑只在预置文字后追加中性的「（测试）」再改回，
  * 可重复执行。项目由 CI 导入的端到端测试数据集提供。没有语音提供方时试听按钮存在但不可点（并说明原因），
@@ -93,22 +93,27 @@ test.describe('实时翻译 @voice-translate', () => {
     await expect(sheet).toBeHidden()
   })
 
-  test('语音翻译：提供方设置里有入口；没有提供方时翻译自动走常用短语库、不报错', async ({
+  test('语音翻译设置：在实时翻译模块里；没有提供方时翻译自动走常用短语库、不报错', async ({
     page,
   }) => {
     test.setTimeout(60_000)
     const projectId = await setup(page)
 
-    // 入口在「内容 → 讲解语音」的语音提供方设置里
-    await page.goto(`/content?p=${projectId}&tab=voice`)
-    const card = page.getByRole('region', { name: '语音翻译' })
+    // 设置在侧栏「实时翻译 → 常用短语」页内的「语音翻译设置」区块，不在讲解语音页
+    await page.goto(`/translate/phrases?p=${projectId}`)
+    const card = page.getByRole('region', { name: '语音翻译设置' })
     await expect(card).toBeVisible({ timeout: 15_000 })
     await expect(card.getByText('未配置 · 用常用短语库')).toBeVisible()
     await expect(card.getByText('兜底')).toBeVisible()
     await expect(
       card.getByText('当前部署没有可选的识别与翻译提供方', { exact: false }),
     ).toBeVisible()
-    await expect(card.getByRole('link', { name: '维护常用短语' })).toBeVisible()
+    // 界面只写 Edge 朗读，不出现付费云端品牌名
+    await expect(page.getByText(/Azure/)).toHaveCount(0)
+
+    await page.goto(`/content?p=${projectId}&tab=voice`)
+    await expect(page.getByRole('region', { name: 'Edge 朗读' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('region', { name: /语音翻译/ })).toHaveCount(0)
 
     const status = await (await page.request.get('/v1/speech-translate/status')).json()
     expect(status).toMatchObject({ ready: false, tier: 'phrasebook', providers: [] })
