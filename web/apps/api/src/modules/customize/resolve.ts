@@ -8,9 +8,11 @@ import {
 import { DEFAULT_CATEGORIES, normalizeLang, type Queryable } from '@zhijing/pack'
 
 interface SchemeRow {
-  scope_kind: 'project' | 'group' | 'device'
+  scope_kind: 'project' | 'device_type' | 'group' | 'slot' | 'device'
   scope_group_id: string | null
   scope_device_id: string | null
+  scope_device_type_id: string | null
+  scope_slot_id: string | null
   published_template_id: string | null
   published: CustomizePatch
 }
@@ -40,7 +42,8 @@ export async function projectLanguagesOf(db: Queryable, projectId: string) {
 
 /**
  * 发布时用的终端定制：只取已发布的方案。
- * common = 平台默认 → 模板 → 项目；forSlot = 再叠这个设备位上设备所在的设备组与单台层。
+ * common = 平台默认 → 模板 → 项目；forSlot = 再叠这个设备位的设备类型层、设备所在的设备组、旧的按设备层与设备位层。
+ * 未激活的设备位没有设备：只叠设备类型与设备位层（激活后直接生效）。
  * 设备位上绑过多台设备（含已退役）时按最新的一台（ID 最大）算。调用方负责事务与 app.tenant_id。
  */
 export async function loadPublishedTerminal(
@@ -48,11 +51,16 @@ export async function loadPublishedTerminal(
   projectId: string,
 ): Promise<{
   common: PackageTerminalConfig
-  forSlot: (slot: { id: string; deviceIds: string[] }) => PackageTerminalConfig | null
+  forSlot: (slot: {
+    id: string
+    deviceIds: string[]
+    deviceTypeId?: string | null
+  }) => PackageTerminalConfig | null
 }> {
   const schemes = (
     await db.query<SchemeRow>(
-      `select scope_kind, scope_group_id, scope_device_id, published_template_id, published
+      `select scope_kind, scope_group_id, scope_device_id, scope_device_type_id, scope_slot_id,
+              published_template_id, published
          from terminal_customizations
         where project_id = $1 and published is not null`,
       [projectId],
@@ -73,30 +81,58 @@ export async function loadPublishedTerminal(
   const devicePatch = new Map(
     schemes.filter((s) => s.scope_kind === 'device').map((s) => [s.scope_device_id, s.published]),
   )
+  const typePatch = new Map(
+    schemes
+      .filter((s) => s.scope_kind === 'device_type')
+      .map((s) => [s.scope_device_type_id, s.published]),
+  )
+  const slotPatch = new Map(
+    schemes.filter((s) => s.scope_kind === 'slot').map((s) => [s.scope_slot_id, s.published]),
+  )
   const base = {
     templateId: project?.published_template_id ?? null,
     project: project?.published ?? null,
   }
-  const common = toPackageTerminal(resolveCustomization(customizeLayers(base)).values, ctx)
+  // 定制没另设品牌色时用项目品牌色（品牌页设的）
+  const projectColor =
+    (
+      await db.query<{ brand_color: string | null }>(
+        'select brand_color from project_brands where project_id = $1',
+        [projectId],
+      )
+    ).rows[0]?.brand_color ?? null
+  const withBrand = (t: PackageTerminalConfig): PackageTerminalConfig =>
+    t.brandColor || !projectColor ? t : { ...t, brandColor: projectColor }
+  const common = withBrand(
+    toPackageTerminal(resolveCustomization(customizeLayers(base)).values, ctx),
+  )
   return {
     common,
     forSlot(slot) {
-      const deviceId = [...slot.deviceIds].sort().at(-1)
-      if (!deviceId) return null
-      const own = groups
-        .filter((g) => g.device_ids.includes(deviceId) && groupPatch.has(g.id))
-        .map((g) => ({ id: g.id, patch: groupPatch.get(g.id) }))
-      const mine = devicePatch.get(deviceId)
-      if (!own.length && !mine) return null
-      return toPackageTerminal(
-        resolveCustomization(
-          customizeLayers({
-            ...base,
-            groups: own,
-            device: mine ? { id: deviceId, patch: mine } : null,
-          }),
-        ).values,
-        ctx,
+      const deviceId = [...slot.deviceIds].sort().at(-1) ?? null
+      const own = deviceId
+        ? groups
+            .filter((g) => g.device_ids.includes(deviceId) && groupPatch.has(g.id))
+            .map((g) => ({ id: g.id, patch: groupPatch.get(g.id) }))
+        : []
+      const typed = slot.deviceTypeId ? typePatch.get(slot.deviceTypeId) : undefined
+      const legacy = deviceId ? devicePatch.get(deviceId) : undefined
+      const mine = slotPatch.get(slot.id)
+      if (!own.length && !typed && !legacy && !mine) return null
+      return withBrand(
+        toPackageTerminal(
+          resolveCustomization(
+            customizeLayers({
+              ...base,
+              deviceType:
+                typed && slot.deviceTypeId ? { id: slot.deviceTypeId, patch: typed } : null,
+              groups: own,
+              device: legacy && deviceId ? { id: deviceId, patch: legacy } : null,
+              slot: mine ? { id: slot.id, patch: mine } : null,
+            }),
+          ).values,
+          ctx,
+        ),
       )
     },
   }

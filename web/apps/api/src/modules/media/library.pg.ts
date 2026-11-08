@@ -32,6 +32,7 @@ import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import { storeAsset } from '../content/store.js'
 import type { ContentActor, ContentService } from '../content/texts.pg.js'
+import { mediaUsages } from '../customize/usages.pg.js'
 
 /** 缩略图宽度档（初始值）：列表 320、详情 960、大屏 1920；不超过原图 */
 const THUMB_WIDTHS = [320, 960, 1920]
@@ -426,17 +427,24 @@ export class MediaLibrary {
 
   async get(actor: ContentActor, id: string) {
     const row = await this.#row(actor, id)
-    const refs = await withTenant(this.#db, actor.tenantId, (tx) =>
-      tx
-        .select({ poiId: poiMedia.poiId, role: poiMedia.role, name: pois.name })
-        .from(poiMedia)
-        .innerJoin(pois, eq(pois.id, poiMedia.poiId))
-        .where(and(eq(poiMedia.mediaId, id), isNull(pois.deletedAt))),
+    const [refs, usages] = await withTenant(
+      this.#db,
+      actor.tenantId,
+      async (tx) =>
+        [
+          await tx
+            .select({ poiId: poiMedia.poiId, role: poiMedia.role, name: pois.name })
+            .from(poiMedia)
+            .innerJoin(pois, eq(pois.id, poiMedia.poiId))
+            .where(and(eq(poiMedia.mediaId, id), isNull(pois.deletedAt))),
+          await mediaUsages(tx, id),
+        ] as const,
     )
     const [media] = await this.#toMedia([row])
     return {
       ...(media as Media),
       refs: refs.map((r) => ({ poiId: r.poiId, poiName: r.name.zh, role: r.role as 'cover' })),
+      usages,
     }
   }
 
@@ -530,7 +538,9 @@ export class MediaLibrary {
 
   async remove(actor: ContentActor, id: string) {
     const row = await this.#row(actor, id)
-    const refs = await this.#refCount(row.id, actor.tenantId)
+    const refs =
+      (await this.#refCount(row.id, actor.tenantId)) +
+      (await withTenant(this.#db, actor.tenantId, (tx) => mediaUsages(tx, row.id))).length
     if (refs > 0) throw contractError('MEDIA_IN_USE', { refCount: refs })
     await withTenant(this.#db, actor.tenantId, async (tx) => {
       await tx.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, id))

@@ -2,15 +2,19 @@ import { ORPCError } from '@orpc/server'
 import {
   CUSTOMIZE_TEMPLATES,
   type CustomizationScheme,
+  type CustomizeApplyResult,
+  type CustomizeDelivery,
   type CustomizeIssue,
   type CustomizeOverview,
   type CustomizePatch,
   type CustomizePublishResult,
   type CustomizeScopeKind,
+  type CustomizeSlot,
   type CustomizeTemplateId,
   type CustomizeVersion,
   checkResolved,
   customizeLayers,
+  DEVICE_ONLINE_WINDOW_SECONDS,
   PLATFORM_CUSTOMIZATION,
   type Release,
   resolveCustomization,
@@ -26,12 +30,14 @@ import {
   deviceGroups,
   deviceSlots,
   devices,
+  deviceTypes,
   eq,
   inArray,
   isNull,
   projectLanguages,
   projects,
   releases,
+  sql,
   type TerminalCustomizationRow,
   type Transaction,
   terminalCustomizations,
@@ -56,6 +62,58 @@ export interface CustomizeActor {
 }
 
 type Tx = Transaction
+type Labels = Awaited<ReturnType<CustomizeService['labelsFor']>>
+
+/** 一层方案的作用对象叫什么（项目名 / 设备类型 / 设备组 / 设备位 / 设备） */
+function scopeLabelOf(
+  labels: Labels,
+  projectName: string,
+  r: Pick<
+    TerminalCustomizationRow,
+    'scopeKind' | 'scopeGroupId' | 'scopeDeviceId' | 'scopeDeviceTypeId' | 'scopeSlotId'
+  >,
+) {
+  switch (r.scopeKind) {
+    case 'project':
+      return projectName
+    case 'device_type':
+      return labels.deviceTypes.find((t) => t.id === r.scopeDeviceTypeId)?.name ?? '设备类型'
+    case 'group':
+      return labels.groups.find((g) => g.id === r.scopeGroupId)?.name ?? '设备组'
+    case 'slot':
+      return labels.slots.find((x) => x.id === r.scopeSlotId)?.name ?? '设备位'
+    default:
+      return labels.devices.find((d) => d.id === r.scopeDeviceId)?.name ?? '设备'
+  }
+}
+
+/** 这一层在审计与发布说明里的叫法 */
+function scopeTitle(labels: Labels, projectName: string, r: TerminalCustomizationRow) {
+  const name = scopeLabelOf(labels, projectName, r)
+  switch (r.scopeKind) {
+    case 'project':
+      return '项目默认'
+    case 'device_type':
+      return `设备类型「${name}」`
+    case 'group':
+      return `设备组「${name}」`
+    default:
+      return name
+  }
+}
+
+/** 设备位 → 怎么拿到新设置：在线马上推、离线上线后、未激活激活后 */
+function deliveryOf(
+  slots: ReadonlyArray<{ id: string; name: string; state: CustomizeSlot['state'] }>,
+): CustomizeDelivery[] {
+  return slots.map((x) => ({
+    slotId: x.id,
+    slotName: x.name,
+    state:
+      x.state === 'online' ? 'pushing' : x.state === 'offline' ? 'on_reconnect' : 'on_activate',
+  }))
+}
+
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null)
 
 /**
@@ -120,7 +178,8 @@ export class CustomizeService {
     return new Map(rows.map((r) => [r.id, r.name]))
   }
 
-  async #labels(tx: Tx, projectId: string, projectName: string) {
+  /** 作用对象：设备组、在役设备、全部设备位（含待安装）、用到的设备类型 */
+  async labelsFor(tx: Tx, projectId: string, projectName: string) {
     const groups = await tx
       .select({ id: deviceGroups.id, name: deviceGroups.name, deviceIds: deviceGroups.deviceIds })
       .from(deviceGroups)
@@ -130,9 +189,12 @@ export class CustomizeService {
       .select({
         id: devices.id,
         name: devices.name,
+        slotId: devices.slotId,
         slotName: deviceSlots.name,
         screen: deviceSlots.screen,
         orientation: deviceSlots.orientation,
+        lastSeenAt: devices.lastSeenAt,
+        lastDisconnectedAt: devices.lastDisconnectedAt,
       })
       .from(devices)
       .leftJoin(deviceSlots, eq(deviceSlots.id, devices.slotId))
@@ -144,7 +206,69 @@ export class CustomizeService {
         ),
       )
       .orderBy(asc(devices.name))
-    return { projectName, groups, devices: devs }
+    const slotRows = await tx
+      .select({
+        id: deviceSlots.id,
+        name: deviceSlots.name,
+        deviceTypeId: deviceSlots.deviceTypeId,
+        typeName: deviceTypes.name,
+        typeKey: deviceTypes.key,
+        screen: deviceSlots.screen,
+        orientation: deviceSlots.orientation,
+        status: deviceSlots.status,
+      })
+      .from(deviceSlots)
+      .leftJoin(deviceTypes, eq(deviceTypes.id, deviceSlots.deviceTypeId))
+      .where(
+        and(
+          eq(deviceSlots.projectId, projectId),
+          isNull(deviceSlots.deletedAt),
+          sql`${deviceSlots.status} <> 'retired'`,
+        ),
+      )
+      .orderBy(asc(deviceSlots.name), asc(deviceSlots.id))
+    const now = this.#now().getTime()
+    const online = (d: (typeof devs)[number]) =>
+      !!d.lastSeenAt &&
+      now - d.lastSeenAt.getTime() <= DEVICE_ONLINE_WINDOW_SECONDS * 1000 &&
+      (!d.lastDisconnectedAt || d.lastDisconnectedAt < d.lastSeenAt)
+    const slots = slotRows.map((r) => {
+      const d = devs.find((x) => x.slotId === r.id)
+      const screen = r.screen as { diagonalInches?: number | null } | null
+      return {
+        id: r.id,
+        name: r.name,
+        deviceTypeId: r.deviceTypeId,
+        deviceTypeName: r.typeName ?? null,
+        deviceTypeKey: r.typeKey ?? null,
+        deviceId: d?.id ?? null,
+        deviceName: d?.name ?? null,
+        state: (d ? (online(d) ? 'online' : 'offline') : 'pending') as CustomizeSlot['state'],
+        groupIds: d ? groups.filter((g) => g.deviceIds.includes(d.id)).map((g) => g.id) : [],
+        diagonalInches: typeof screen?.diagonalInches === 'number' ? screen.diagonalInches : null,
+        orientation: (r.orientation as CustomizeSlot['orientation']) ?? 'auto',
+      }
+    })
+    const typeMap = new Map<string, { id: string; key: string; name: string; slotCount: number }>()
+    for (const sl of slots) {
+      if (!sl.deviceTypeId) continue
+      const t = typeMap.get(sl.deviceTypeId) ?? {
+        id: sl.deviceTypeId,
+        key: sl.deviceTypeKey ?? '',
+        name: sl.deviceTypeName ?? '设备类型',
+        slotCount: 0,
+      }
+      t.slotCount++
+      typeMap.set(sl.deviceTypeId, t)
+    }
+    // 已有方案的设备类型（设备位都删了也要能看到）
+    const schemeTypes = await tx
+      .select({ id: deviceTypes.id, key: deviceTypes.key, name: deviceTypes.name })
+      .from(terminalCustomizations)
+      .innerJoin(deviceTypes, eq(deviceTypes.id, terminalCustomizations.scopeDeviceTypeId))
+      .where(eq(terminalCustomizations.projectId, projectId))
+    for (const t of schemeTypes) if (!typeMap.has(t.id)) typeMap.set(t.id, { ...t, slotCount: 0 })
+    return { projectName, groups, devices: devs, slots, deviceTypes: [...typeMap.values()] }
   }
 
   #toScheme(
@@ -156,7 +280,7 @@ export class CustomizeService {
       id: r.id,
       projectId: r.projectId,
       scopeKind: r.scopeKind as CustomizeScopeKind,
-      scopeId: r.scopeGroupId ?? r.scopeDeviceId ?? null,
+      scopeId: r.scopeGroupId ?? r.scopeDeviceTypeId ?? r.scopeSlotId ?? r.scopeDeviceId ?? null,
       scopeLabel: label,
       templateId: (r.templateId as CustomizeTemplateId | null) ?? null,
       draft: r.draft as CustomizePatch,
@@ -177,17 +301,12 @@ export class CustomizeService {
   }
 
   async #schemes(tx: Tx, rows: TerminalCustomizationRow[], projectId: string, projectName: string) {
-    const labels = await this.#labels(tx, projectId, projectName)
+    const labels = await this.labelsFor(tx, projectId, projectName)
     const names = await this.#names(
       tx,
       rows.flatMap((r) => [r.publishedBy, r.updatedBy]),
     )
-    const labelOf = (r: TerminalCustomizationRow) =>
-      r.scopeKind === 'project'
-        ? projectName
-        : r.scopeKind === 'group'
-          ? (labels.groups.find((g) => g.id === r.scopeGroupId)?.name ?? '设备组')
-          : (labels.devices.find((d) => d.id === r.scopeDeviceId)?.name ?? '设备')
+    const labelOf = (r: TerminalCustomizationRow) => scopeLabelOf(labels, projectName, r)
     return { labels, schemes: rows.map((r) => this.#toScheme(r, labelOf(r), names)) }
   }
 
@@ -214,6 +333,21 @@ export class CustomizeService {
         })),
         schemes,
         groups: labels.groups,
+        deviceTypes: labels.deviceTypes.map(({ id, key, name, slotCount }) => ({
+          id,
+          key,
+          name,
+          slotCount,
+        })),
+        slots: labels.slots.map(({ deviceTypeKey: _, ...sl }) => ({
+          ...sl,
+          customized: rows.some(
+            (r) =>
+              r.scopeKind === 'slot' &&
+              r.scopeSlotId === sl.id &&
+              (Object.keys(r.draft as object).length > 0 || r.published !== null),
+          ),
+        })),
         devices: labels.devices.map((d) => {
           const screen = d.screen as { diagonalInches?: number | null } | null
           return {
@@ -242,10 +376,10 @@ export class CustomizeService {
       .where(eq(terminalCustomizations.projectId, projectId))
     const project = rows.find((r) => r.scopeKind === 'project')
     const isProject = scope.kind === 'project'
-    let groups: Array<{ id: string; patch: CustomizePatch | null }> = []
-    if (scope.kind === 'group' && scope.id) groups = [{ id: scope.id, patch: draft.patch }]
-    if (scope.kind === 'device' && scope.id) {
-      const deviceId = scope.id
+    const published = (r: TerminalCustomizationRow | undefined) =>
+      (r?.published as CustomizePatch | null | undefined) ?? null
+    const groupsOf = async (deviceId: string | null) => {
+      if (!deviceId) return []
       const ids = new Set(
         (
           await tx
@@ -256,16 +390,52 @@ export class CustomizeService {
           .filter((g) => g.deviceIds.includes(deviceId))
           .map((g) => g.id),
       )
-      groups = rows
+      return rows
         .filter((r) => r.scopeKind === 'group' && r.scopeGroupId && ids.has(r.scopeGroupId))
-        .map((r) => ({ id: r.scopeGroupId as string, patch: r.published as CustomizePatch | null }))
+        .map((r) => ({ id: r.scopeGroupId as string, patch: published(r) }))
     }
-    return customizeLayers({
+    const base = {
       templateId: isProject ? draft.templateId : (project?.publishedTemplateId ?? null),
-      project: isProject ? draft.patch : ((project?.published as CustomizePatch | null) ?? null),
-      groups,
-      device: scope.kind === 'device' && scope.id ? { id: scope.id, patch: draft.patch } : null,
-    })
+      project: isProject ? draft.patch : published(project),
+    }
+    if (scope.kind === 'device_type' && scope.id)
+      return customizeLayers({ ...base, deviceType: { id: scope.id, patch: draft.patch } })
+    if (scope.kind === 'group' && scope.id)
+      return customizeLayers({ ...base, groups: [{ id: scope.id, patch: draft.patch }] })
+    if (scope.kind === 'slot' && scope.id) {
+      const [slot] = await tx
+        .select({ typeId: deviceSlots.deviceTypeId })
+        .from(deviceSlots)
+        .where(eq(deviceSlots.id, scope.id))
+      const [dev] = await tx
+        .select({ id: devices.id })
+        .from(devices)
+        .where(
+          and(
+            eq(devices.slotId, scope.id),
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
+          ),
+        )
+      const typeRow = rows.find(
+        (r) => r.scopeKind === 'device_type' && r.scopeDeviceTypeId === slot?.typeId,
+      )
+      const legacy = rows.find((r) => r.scopeKind === 'device' && r.scopeDeviceId === dev?.id)
+      return customizeLayers({
+        ...base,
+        deviceType: typeRow && slot?.typeId ? { id: slot.typeId, patch: published(typeRow) } : null,
+        groups: await groupsOf(dev?.id ?? null),
+        device: legacy && dev ? { id: dev.id, patch: published(legacy) } : null,
+        slot: { id: scope.id, patch: draft.patch },
+      })
+    }
+    if (scope.kind === 'device' && scope.id)
+      return customizeLayers({
+        ...base,
+        groups: await groupsOf(scope.id),
+        device: { id: scope.id, patch: draft.patch },
+      })
+    return customizeLayers(base)
   }
 
   async #validate(
@@ -283,10 +453,12 @@ export class CustomizeService {
       const { values } = resolveCustomization(
         await this.#chain(tx, project.id, scope, { templateId, patch }),
       )
-      const touched = new Set<string>(Object.keys(patch))
+      // 下层只报和它改的项相关的问题（同一组：standby.*、theme.*…）
+      const touched = new Set<string>(Object.keys(patch).map((k) => k.split('.')[0] as string))
       issues.push(
         ...checkResolved(values, languages).filter(
-          (i: CustomizeIssue) => scope.kind === 'project' || touched.has(i.field),
+          (i: CustomizeIssue) =>
+            scope.kind === 'project' || touched.has(i.field.split('.')[0] as string),
         ),
       )
     }
@@ -304,7 +476,11 @@ export class CustomizeService {
     if (!id)
       throw kind === 'group'
         ? contractError('DEVICE_GROUP_NOT_FOUND')
-        : contractError('DEVICE_NOT_FOUND', { deviceId: '' })
+        : kind === 'slot'
+          ? contractError('DEVICE_SLOT_NOT_FOUND')
+          : kind === 'device_type'
+            ? contractError('DEVICE_TYPE_NOT_FOUND')
+            : contractError('DEVICE_NOT_FOUND', { deviceId: '' })
     if (kind === 'group') {
       const [g] = await tx
         .select({ id: deviceGroups.id, name: deviceGroups.name })
@@ -319,12 +495,58 @@ export class CustomizeService {
       if (!g) throw contractError('DEVICE_GROUP_NOT_FOUND')
       return { id: g.id, label: g.name }
     }
+    if (kind === 'device_type') {
+      const [t] = await tx
+        .select({ id: deviceTypes.id, name: deviceTypes.name })
+        .from(deviceTypes)
+        .where(eq(deviceTypes.id, id))
+      if (!t) throw contractError('DEVICE_TYPE_NOT_FOUND')
+      return { id: t.id, label: `设备类型「${t.name}」` }
+    }
+    if (kind === 'slot') {
+      const [sl] = await tx
+        .select({ id: deviceSlots.id, name: deviceSlots.name })
+        .from(deviceSlots)
+        .where(
+          and(
+            eq(deviceSlots.id, id),
+            eq(deviceSlots.projectId, projectId),
+            isNull(deviceSlots.deletedAt),
+          ),
+        )
+      if (!sl) throw contractError('DEVICE_SLOT_NOT_FOUND')
+      return { id: sl.id, label: sl.name }
+    }
     const [d] = await tx
       .select({ id: devices.id, name: devices.name })
       .from(devices)
       .where(and(eq(devices.id, id), eq(devices.projectId, projectId), isNull(devices.deletedAt)))
     if (!d) throw contractError('DEVICE_NOT_FOUND', { deviceId: id })
     return { id: d.id, label: d.name }
+  }
+
+  #scopeCond(kind: CustomizeScopeKind, id: string | null) {
+    switch (kind) {
+      case 'project':
+        return eq(terminalCustomizations.scopeKind, 'project')
+      case 'device_type':
+        return and(
+          eq(terminalCustomizations.scopeKind, 'device_type'),
+          eq(terminalCustomizations.scopeDeviceTypeId, id as string),
+        )
+      case 'group':
+        return eq(terminalCustomizations.scopeGroupId, id as string)
+      case 'slot':
+        return and(
+          eq(terminalCustomizations.scopeKind, 'slot'),
+          eq(terminalCustomizations.scopeSlotId, id as string),
+        )
+      default:
+        return and(
+          eq(terminalCustomizations.scopeKind, 'device'),
+          eq(terminalCustomizations.scopeDeviceId, id as string),
+        )
+    }
   }
 
   async save(
@@ -341,12 +563,7 @@ export class CustomizeService {
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       const project = await this.#project(tx, actor, input.projectId)
       const target = await this.#scopeTarget(tx, project.id, input.scopeKind, input.scopeId)
-      const scopeCond =
-        input.scopeKind === 'project'
-          ? eq(terminalCustomizations.scopeKind, 'project')
-          : input.scopeKind === 'group'
-            ? eq(terminalCustomizations.scopeGroupId, target.id as string)
-            : eq(terminalCustomizations.scopeDeviceId, target.id as string)
+      const scopeCond = this.#scopeCond(input.scopeKind, target.id)
       const [existing] = await tx
         .select()
         .from(terminalCustomizations)
@@ -392,6 +609,8 @@ export class CustomizeService {
             scopeKind: input.scopeKind,
             scopeGroupId: input.scopeKind === 'group' ? target.id : null,
             scopeDeviceId: input.scopeKind === 'device' ? target.id : null,
+            scopeDeviceTypeId: input.scopeKind === 'device_type' ? target.id : null,
+            scopeSlotId: input.scopeKind === 'slot' ? target.id : null,
             templateId,
             draft: patch,
             version: 1,
@@ -485,7 +704,10 @@ export class CustomizeService {
       await this.#validate(
         tx,
         project,
-        { kind: cur.scopeKind as CustomizeScopeKind, id: cur.scopeGroupId ?? cur.scopeDeviceId },
+        {
+          kind: cur.scopeKind as CustomizeScopeKind,
+          id: cur.scopeGroupId ?? cur.scopeDeviceTypeId ?? cur.scopeSlotId ?? cur.scopeDeviceId,
+        },
         cur.templateId,
         cur.draft as Record<string, unknown>,
       )
@@ -518,13 +740,8 @@ export class CustomizeService {
           createdAt: now,
         })
         .returning({ id: terminalCustomizationVersions.id })
-      const target = await this.#labels(tx, project.id, project.name)
-      const label =
-        cur.scopeKind === 'project'
-          ? '项目默认'
-          : cur.scopeKind === 'group'
-            ? `设备组「${target.groups.find((g) => g.id === cur.scopeGroupId)?.name ?? ''}」`
-            : (target.devices.find((d) => d.id === cur.scopeDeviceId)?.name ?? '单台')
+      const labels = await this.labelsFor(tx, project.id, project.name)
+      const label = scopeTitle(labels, project.name, cur)
       await appendAudit(tx, {
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
@@ -543,42 +760,39 @@ export class CustomizeService {
         project,
         label,
         version,
+        labels,
       }
     })
 
-    let release: Release | null = null
-    let problem: CustomizePublishResult['problem'] = null
-    if (input.deploy) {
-      if (!this.#releases) problem = { code: 'SERVICE_UNAVAILABLE', message: '发布服务未启用' }
-      else {
-        const r = published.row
-        try {
-          release = await this.#releases.create(actor, {
-            projectId: published.project.id,
-            notes:
-              `终端外观（${published.label}）v${published.version}${input.notes ? `：${input.notes}` : ''}`.slice(
-                0,
-                500,
-              ),
-            autoRollout:
-              r.scopeKind === 'project'
-                ? { targetKind: 'all' }
-                : r.scopeKind === 'group'
-                  ? { targetKind: 'group', targetGroupId: r.scopeGroupId }
-                  : { targetKind: 'device', targetDeviceId: r.scopeDeviceId },
-          })
-        } catch (error) {
-          if (!(error instanceof ORPCError)) throw error
-          const issues = (error.data as { issues?: Array<{ message: string }> } | undefined)?.issues
-          problem = {
-            code: error.code,
-            message: issues?.length
-              ? `${error.message}：${issues.map((i) => i.message).join('；')}`
-              : error.message,
-          }
-        }
-      }
-    }
+    const r = published.row
+    const slots = published.labels.slots
+    const affected =
+      r.scopeKind === 'project'
+        ? slots
+        : r.scopeKind === 'device_type'
+          ? slots.filter((x) => x.deviceTypeId === r.scopeDeviceTypeId)
+          : r.scopeKind === 'group'
+            ? slots.filter((x) => r.scopeGroupId && x.groupIds.includes(r.scopeGroupId))
+            : r.scopeKind === 'slot'
+              ? slots.filter((x) => x.id === r.scopeSlotId)
+              : slots.filter((x) => x.deviceId === r.scopeDeviceId)
+    const slotDevice = r.scopeKind === 'slot' ? (affected[0]?.deviceId ?? null) : null
+    const { release, problem } = input.deploy
+      ? await this.#deploy(
+          actor,
+          published.project.id,
+          `终端外观（${published.label}）v${published.version}${input.notes ? `：${input.notes}` : ''}`,
+          r.scopeKind === 'group'
+            ? { targetKind: 'group', targetGroupId: r.scopeGroupId }
+            : r.scopeKind === 'device'
+              ? { targetKind: 'device', targetDeviceId: r.scopeDeviceId }
+              : slotDevice
+                ? { targetKind: 'device', targetDeviceId: slotDevice }
+                : // 项目、设备类型、未激活的设备位：下发到全部设备（新激活的设备会自动加入这次下发）
+                  { targetKind: 'all' },
+        )
+      : { release: null, problem: null }
+    const delivery = release ? deliveryOf(affected) : []
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       let row = published.row
       if (release) {
@@ -599,7 +813,212 @@ export class CustomizeService {
         published.project.id,
         published.project.name,
       )
-      return { scheme: schemes[0] as CustomizationScheme, release, problem }
+      return { scheme: schemes[0] as CustomizationScheme, release, problem, delivery }
+    })
+  }
+
+  /** 生成一个内容包版本，生成好后按 autoRollout 自动下发；没生成时给出原因（不抛错，定制照样已发布） */
+  async #deploy(
+    actor: CustomizeActor,
+    projectId: string,
+    notes: string,
+    autoRollout: {
+      targetKind: 'all' | 'group' | 'device'
+      targetGroupId?: string | null
+      targetDeviceId?: string | null
+    },
+  ): Promise<{ release: Release | null; problem: CustomizePublishResult['problem'] }> {
+    if (!this.#releases)
+      return { release: null, problem: { code: 'SERVICE_UNAVAILABLE', message: '发布服务未启用' } }
+    try {
+      const release = await this.#releases.create(actor, {
+        projectId,
+        notes: notes.slice(0, 500),
+        autoRollout,
+      })
+      return { release, problem: null }
+    } catch (error) {
+      if (!(error instanceof ORPCError)) throw error
+      const issues = (error.data as { issues?: Array<{ message: string }> } | undefined)?.issues
+      return {
+        release: null,
+        problem: {
+          code: error.code,
+          message: issues?.length
+            ? `${error.message}：${issues.map((i) => i.message).join('；')}`
+            : error.message,
+        },
+      }
+    }
+  }
+
+  /**
+   * 批量应用到多台设备位：把 patch 的项写进每台的单台方案草稿（其余单台覆盖保留，reset 的项恢复继承），
+   * publish 时逐台定稿并只生成一个内容包版本（下发到全部设备：在线的马上推、离线的上线后、未激活的激活后）。
+   */
+  async applyToSlots(
+    actor: CustomizeActor,
+    input: {
+      projectId: string
+      slotIds: string[]
+      patch: Record<string, unknown>
+      reset: string[]
+      publish: boolean
+      notes: string
+      canPublish: boolean
+    },
+  ): Promise<CustomizeApplyResult> {
+    if (input.publish && !input.canPublish) throw contractError('PERMISSION_DENIED')
+    const ids = [...new Set(input.slotIds)]
+    const done = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const project = await this.#project(tx, actor, input.projectId)
+      const { patch, issues } = validatePatch(input.patch)
+      const unknown = input.reset.filter((k) => !Object.hasOwn(PLATFORM_CUSTOMIZATION, k))
+      for (const k of unknown) issues.push({ field: k, message: `没有「${k}」这个定制项` })
+      if (issues.length) throw contractError('CUSTOMIZE_INVALID', { issues })
+      const labels = await this.labelsFor(tx, project.id, project.name)
+      const chosen = ids.map((id) => labels.slots.find((x) => x.id === id))
+      if (chosen.some((x) => !x)) throw contractError('DEVICE_SLOT_NOT_FOUND')
+      const rows: TerminalCustomizationRow[] = []
+      const now = this.#now()
+      for (const slot of chosen as Labels['slots']) {
+        const [existing] = await tx
+          .select()
+          .from(terminalCustomizations)
+          .where(
+            and(eq(terminalCustomizations.projectId, project.id), this.#scopeCond('slot', slot.id)),
+          )
+          .for('update')
+        const next: Record<string, unknown> = { ...((existing?.draft as object) ?? {}), ...patch }
+        for (const k of input.reset) delete next[k]
+        const draft = await this.#validate(
+          tx,
+          project,
+          { kind: 'slot', id: slot.id },
+          null,
+          next,
+        ).catch((error: unknown) => {
+          const data = (error as { code?: string; data?: unknown }).data as
+            | { issues?: Array<{ field: string; message: string; suggestion?: string }> }
+            | undefined
+          if ((error as { code?: string }).code === 'CUSTOMIZE_INVALID' && data?.issues)
+            throw contractError('CUSTOMIZE_INVALID', {
+              issues: data.issues.map((i) => ({
+                field: i.field,
+                message: `${slot.name}：${i.message}`,
+                ...(i.suggestion ? { suggestion: i.suggestion } : {}),
+              })),
+            })
+          throw error
+        })
+        const publishVersion = (existing?.publishedVersion ?? 0) + 1
+        const values = {
+          draft,
+          version: (existing?.version ?? 0) + 1,
+          updatedBy: actor.userId,
+          updatedAt: now,
+          ...(input.publish
+            ? {
+                published: draft,
+                publishedTemplateId: null,
+                publishedVersion: publishVersion,
+                publishedAt: now,
+                publishedBy: actor.userId,
+              }
+            : {}),
+        }
+        const [row] = existing
+          ? await tx
+              .update(terminalCustomizations)
+              .set(values)
+              .where(eq(terminalCustomizations.id, existing.id))
+              .returning()
+          : await tx
+              .insert(terminalCustomizations)
+              .values({
+                id: uuidv7(now.getTime()),
+                tenantId: actor.tenantId,
+                projectId: project.id,
+                scopeKind: 'slot',
+                scopeSlotId: slot.id,
+                createdAt: now,
+                ...values,
+              })
+              .returning()
+        const saved = row as TerminalCustomizationRow
+        if (input.publish)
+          await tx.insert(terminalCustomizationVersions).values({
+            id: uuidv7(now.getTime()),
+            tenantId: actor.tenantId,
+            customizationId: saved.id,
+            version: publishVersion,
+            templateId: null,
+            patch: draft,
+            notes: input.notes,
+            createdBy: actor.userId,
+            createdAt: now,
+          })
+        rows.push(saved)
+      }
+      const fields = [...Object.keys(patch), ...input.reset]
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: input.publish ? 'release.customize.published' : 'release.customize.saved',
+        targetType: 'project',
+        targetId: project.id,
+        targetLabel: `${project.name} · 终端外观（批量 ${chosen.length} 台）`,
+        after: { slotIds: ids, patch, reset: input.reset, notes: input.notes },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      return { project, rows, chosen: chosen as Labels['slots'], fields }
+    })
+    const { release, problem } = input.publish
+      ? await this.#deploy(
+          actor,
+          done.project.id,
+          `终端外观（批量 ${done.chosen.length} 台）${input.notes ? `：${input.notes}` : ''}`,
+          { targetKind: 'all' },
+        )
+      : { release: null, problem: null }
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      let rows = done.rows
+      if (release) {
+        const order = new Map(rows.map((r, i) => [r.id, i]))
+        rows = (
+          await tx
+            .update(terminalCustomizations)
+            .set({ lastReleaseId: release.id })
+            .where(
+              inArray(
+                terminalCustomizations.id,
+                rows.map((r) => r.id),
+              ),
+            )
+            .returning()
+        ).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+        await tx
+          .update(terminalCustomizationVersions)
+          .set({ releaseId: release.id })
+          .where(
+            and(
+              inArray(
+                terminalCustomizationVersions.customizationId,
+                rows.map((r) => r.id),
+              ),
+              isNull(terminalCustomizationVersions.releaseId),
+            ),
+          )
+      }
+      const { schemes } = await this.#schemes(tx, rows, done.project.id, done.project.name)
+      return {
+        schemes,
+        release,
+        problem,
+        delivery: release ? deliveryOf(done.chosen) : [],
+      }
     })
   }
 
