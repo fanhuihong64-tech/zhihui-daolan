@@ -315,7 +315,7 @@ test.describe('终端定制 v2 @customize-v2', () => {
       (await page.getByTestId('batch-notice').textContent())?.match(/统一设置 (\d+) 台/)?.[1],
     )
     expect(n).toBeGreaterThanOrEqual(2)
-    const caption = page.getByTestId('form-standby').getByRole('textbox').first()
+    const caption = page.getByTestId('form-standby').getByPlaceholder('轻触屏幕开始导览')
     await caption.fill('测试文本：统一待机说明')
     await caption.blur()
     await shoot(page, 'batch')
