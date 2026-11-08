@@ -280,7 +280,9 @@ export function CompareDialog({
     if (open) setDraft(initial)
   }, [open, initial])
   const changed = languages.filter(
-    (l) => JSON.stringify(draft[l.lang]) !== JSON.stringify(initial[l.lang]),
+    (l) =>
+      draft[l.lang] !== undefined &&
+      JSON.stringify(draft[l.lang]) !== JSON.stringify(initial[l.lang]),
   )
   const locked = (lang: string) => row.cells[lang]?.text?.status === 'locked'
 
@@ -304,7 +306,7 @@ export function CompareDialog({
     }
   }
   const set = (lang: string, key: keyof Fields, value: string) =>
-    setDraft((d) => ({ ...d, [lang]: { ...(d[lang] as Fields), [key]: value } }))
+    setDraft((d) => ({ ...d, [lang]: { ...((d[lang] ?? initial[lang]) as Fields), [key]: value } }))
 
   return (
     <Dialog
@@ -340,7 +342,8 @@ export function CompareDialog({
         data-testid="compare-grid"
       >
         {languages.map((l) => {
-          const d = draft[l.lang] as Fields
+          // 对话框关着时也会渲染这里：刚启用的语种还没进草稿，先用它的原文（空）
+          const d = (draft[l.lang] ?? initial[l.lang]) as Fields
           const off = locked(l.lang)
           return (
             <section
