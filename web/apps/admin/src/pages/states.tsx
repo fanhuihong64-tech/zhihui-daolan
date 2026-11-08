@@ -16,7 +16,7 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
     <EmptyState
       icon={<CloudOff {...icon} aria-hidden />}
       title={offline ? '连不上知径 API' : e.reason}
-      description={offline ? '确认 API 已启动（pnpm --filter @zhijing/api dev）后重试。' : e.action}
+      description={offline ? '检查网络连接后重试；一直连不上请联系运维人员。' : e.action}
       action={
         <Button size="sm" leading={<RotateCw {...icon} aria-hidden />} onClick={onRetry}>
           重试
