@@ -1,0 +1,109 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.AssistSettings.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AssistSettings",
+  "$defs": {
+    "AssistSettings": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "rescuePhone": {
+          "description": "景区救援电话；随内容包下发，身体不适时与 120 同屏显示",
+          "type": ["string", "null"]
+        },
+        "primaryUserIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "UUIDv7 标识",
+            "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+          },
+          "description": "首批通知人；为空时通知本项目全部有 assist.request.handle 权限的成员"
+        },
+        "escalationUserIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "UUIDv7 标识",
+            "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+          },
+          "description": "60 秒无人接时追加通知的人；为空时追加通知全部有处理权限的成员"
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "启用的通知通道（inapp 站内；sms、wechat 只留接口，未接入）"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AssistRecipient"
+          },
+          "description": "本项目有处理权限的成员"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "乐观并发版本号，每次修改 +1"
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "UTC ISO 8601 时间",
+              "example": "2026-11-07T09:00:00.000Z"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "rescuePhone",
+        "primaryUserIds",
+        "escalationUserIds",
+        "channels",
+        "candidates",
+        "version",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "title": "项目求助设置（救援电话、通知接收人）"
+    },
+    "AssistRecipient": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "identifier": {
+          "description": "手机号或邮箱（脱敏前的登录名）",
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["userId", "name", "identifier"],
+      "additionalProperties": false,
+      "title": "可选的通知接收人"
+    }
+  }
+}

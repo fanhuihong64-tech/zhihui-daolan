@@ -1,3 +1,4 @@
+export * from './assist.js'
 export * from './common.js'
 export * from './content.js'
 export * from './device.js'
@@ -11,6 +12,7 @@ export * from './route.js'
 export * from './space.js'
 export * from './speech-translate.js'
 
+import { assistRequestSchema, assistSettingsSchema, assistStatsSchema } from './assist.js'
 import {
   audioAssetSchema,
   importBatchSchema,
@@ -40,6 +42,9 @@ import { speechTranslateStatusSchema, speechTranslateTurnSchema } from './speech
 
 /** 对外导出 JSON Schema 的实体清单（codegen 读取）。 */
 export const entitySchemas = {
+  AssistRequest: assistRequestSchema,
+  AssistSettings: assistSettingsSchema,
+  AssistStats: assistStatsSchema,
   AudioAsset: audioAssetSchema,
   AuditEvent: auditEventSchema,
   BasemapVersion: basemapVersionSchema,

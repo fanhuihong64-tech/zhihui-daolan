@@ -1,0 +1,32 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Assist.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageAssist",
+  "$defs": {
+    "PackageAssist": {
+      "type": "object",
+      "properties": {
+        "emergencyPhone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "急救电话，固定 120"
+        },
+        "rescuePhone": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "景区救援电话（后台项目设置）；没配为 null，终端只显示 120"
+        }
+      },
+      "required": ["emergencyPhone", "rescuePhone"],
+      "additionalProperties": false,
+      "title": "现场求助（v1.5）"
+    }
+  }
+}

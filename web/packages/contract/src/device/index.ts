@@ -95,6 +95,73 @@ export function deviceTokenSigningInput(input: {
   ].join('\n')
 }
 
+// ── 设备能力（现场求助与远程通话，docs/现场求助与通话.md）──
+
+/** 摄像头来源：none 没有；builtin 内置（Camera2 前 / 后置）；external 系统认的外接（Camera2 EXTERNAL）；uvc 系统不认、走 UVC 兼容库 */
+export const deviceCameraKindSchema = z
+  .enum(['none', 'builtin', 'external', 'uvc'])
+  .meta({ id: 'DeviceCameraKind', title: '摄像头来源' })
+
+/** 麦克风来源：none 没有；builtin 内置或板载；usb USB 声卡 / USB 麦克风 */
+export const deviceMicrophoneKindSchema = z
+  .enum(['none', 'builtin', 'usb'])
+  .meta({ id: 'DeviceMicrophoneKind', title: '麦克风来源' })
+
+/** 求助能力档：视频 → 语音 → 文字（管理员回文字）→ 仅报警，按设备能力与当时网络逐级降 */
+export const assistTierSchema = z
+  .enum(['video', 'voice', 'text', 'alarm'])
+  .meta({ id: 'AssistTier', title: '求助能力档' })
+
+export type AssistTier = z.infer<typeof assistTierSchema>
+
+export const deviceBoardSchema = z
+  .object({
+    soc: z.string().max(64).nullable().meta({
+      description: 'SoC 型号（Build.SOC_MODEL / ro.board.platform），如 rk3568；读不到为 null',
+    }),
+    key: z
+      .string()
+      .max(64)
+      .nullable()
+      .meta({ description: '板卡兼容表命中的键（如 rk3568、allwinner-h616）；没命中为 null' }),
+    name: z.string().max(100).nullable().meta({ description: '兼容表里的显示名' }),
+    notes: z
+      .array(z.string().max(200))
+      .max(10)
+      .meta({ description: '兼容表记录的注意事项（硬解、摄像头等），给后台排查用' }),
+  })
+  .meta({ id: 'DeviceBoard', title: '板卡识别结果' })
+
+export const deviceCapabilitiesSchema = z
+  .object({
+    camera: deviceCameraKindSchema,
+    cameraCount: z
+      .int()
+      .min(0)
+      .max(16)
+      .meta({ description: '可用摄像头个数（内置 + 外接 + UVC）' }),
+    microphone: deviceMicrophoneKindSchema,
+    speaker: z.boolean().meta({ description: '有可用的扬声器 / 音频输出' }),
+    board: deviceBoardSchema,
+    tier: assistTierSchema.meta({
+      description: '按上面几项算出的最高求助档（assistTierFor）；终端发求助时可按当时网络再降',
+    }),
+    detectedAt: timestampSchema.meta({ description: '最近一次检测时间（开机、插拔 USB 时重测）' }),
+  })
+  .meta({ id: 'DeviceCapabilities', title: '设备能力（摄像头、麦克风、扬声器、板卡）' })
+
+export type DeviceCapabilities = z.infer<typeof deviceCapabilitiesSchema>
+
+/** 能力 → 最高求助档：摄像头 + 麦克风 + 扬声器 → 视频；麦克风 + 扬声器 → 语音；有屏能显示回复 → 文字。 */
+export function assistTierFor(
+  c: Pick<DeviceCapabilities, 'camera' | 'microphone' | 'speaker'>,
+): AssistTier {
+  const audio = c.microphone !== 'none' && c.speaker
+  if (audio && c.camera !== 'none') return 'video'
+  if (audio) return 'voice'
+  return 'text'
+}
+
 // ── 匿名期 HTTP ─────────────────────────────────────────────
 
 export const deviceScreenSchema = z
@@ -121,6 +188,10 @@ export const deviceHardwareSchema = z
     osVersion: z.string().max(100).meta({ description: '系统版本与主板，如 Android 11 / RK3568' }),
     appVersion: z.string().max(64),
     screen: deviceScreenSchema,
+    capabilities: deviceCapabilitiesSchema
+      .nullable()
+      .optional()
+      .meta({ description: '设备能力（注册时的首次检测）；旧终端不带' }),
   })
   .meta({ id: 'DeviceHardware', title: '硬件信息' })
 
@@ -320,8 +391,25 @@ export const deviceContentDesiredResponseSchema = z
 // ── 长连接消息 ─────────────────────────────────────────────
 
 export const deviceMessageTypeSchema = z
-  .enum(['hello', 'heartbeat', 'command', 'command.ack', 'auth.refresh', 'event', 'error'])
-  .meta({ id: 'DeviceMessageType', title: '消息类型' })
+  .enum([
+    'hello',
+    'heartbeat',
+    'command',
+    'command.ack',
+    'auth.refresh',
+    'event',
+    'error',
+    'assist.raise',
+    'assist.ack',
+    'assist.reply',
+    'assist.signal',
+  ])
+  .meta({
+    id: 'DeviceMessageType',
+    title: '消息类型',
+    description:
+      'assist.raise 终端 → 网关：游客求助（含离线补发）；assist.ack 网关 → 终端：已受理与状态变化；assist.reply 网关 → 终端：管理员文字回复；assist.signal 双向：通话信令（阶段 2 接入 WebRTC，本阶段只有占位）',
+  })
 
 export type DeviceMessageType = z.infer<typeof deviceMessageTypeSchema>
 
@@ -375,6 +463,9 @@ export const deviceHeartbeatPayloadSchema = z
       .int()
       .nullable()
       .meta({ description: '终端时间减服务器时间（毫秒），按 hello.serverTime 估算' }),
+    capabilities: deviceCapabilitiesSchema.nullable().optional().meta({
+      description: '设备能力；旧终端不带。api 收到后写进设备硬件信息（devices.capabilities）',
+    }),
   })
   .meta({ id: 'DeviceHeartbeatPayload', title: '心跳' })
 
@@ -568,6 +659,111 @@ export const DEVICE_CLOSE_CODES = {
   serviceRestart: 1012,
 } as const
 
+// ── 现场求助（assist.*）──
+
+/** 求助原因：身体不适、问路、走失、其他 */
+export const assistReasonSchema = z
+  .enum(['unwell', 'directions', 'lost', 'other'])
+  .meta({ id: 'AssistReason', title: '求助原因' })
+
+export type AssistReason = z.infer<typeof assistReasonSchema>
+
+/** 求助单状态：pending 待接；handling 处理中；resolved 已解决；false_alarm 误报 */
+export const assistStatusSchema = z
+  .enum(['pending', 'handling', 'resolved', 'false_alarm'])
+  .meta({ id: 'AssistStatus', title: '求助单状态' })
+
+export type AssistStatus = z.infer<typeof assistStatusSchema>
+
+/** 本地去重键：终端每次确认发出生成一个，断网排队、联网补发都带同一个；同设备同键只算一次 */
+export const assistLocalIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,64}$/)
+  .meta({ description: '终端本地去重键（8–64 位字母数字 _ -），补发时不变' })
+
+export const assistRaisePayloadSchema = z
+  .object({
+    localId: assistLocalIdSchema,
+    reason: assistReasonSchema,
+    tier: assistTierSchema.meta({
+      description: '这次求助能提供的档位（设备能力按当时网络降级后的结果）',
+    }),
+    raisedAt: timestampSchema.meta({
+      description: '游客按下确认的原始时间（终端时钟）；离线补发也填当时的时间',
+    }),
+    queued: z.boolean().meta({ description: '是否断网排队后补发' }),
+    lang: z
+      .string()
+      .max(35)
+      .nullable()
+      .meta({ description: '游客当时选的界面语种（BCP 47），管理员回文字时参考' }),
+    capabilities: deviceCapabilitiesSchema.nullable(),
+  })
+  .meta({ id: 'AssistRaisePayload', title: '求助（终端 → 网关）' })
+
+export type AssistRaisePayload = z.infer<typeof assistRaisePayloadSchema>
+
+/** 处理方式：接听视频、接听语音、回文字、我去现场 */
+export const assistHandlingSchema = z
+  .enum(['video', 'voice', 'text', 'onsite'])
+  .meta({ id: 'AssistHandling', title: '处理方式' })
+
+export type AssistHandling = z.infer<typeof assistHandlingSchema>
+
+export const assistAckPayloadSchema = z
+  .object({
+    localId: assistLocalIdSchema.meta({
+      description: '对应求助的本地去重键（合并的重复按压回各自的键）',
+    }),
+    requestId: idSchema,
+    status: assistStatusSchema,
+    handling: assistHandlingSchema.nullable(),
+    merged: z.boolean().meta({ description: '这次按压被合并进 60 秒内的同一张求助单' }),
+    at: timestampSchema,
+  })
+  .meta({
+    id: 'AssistAckPayload',
+    title: '求助已受理 / 状态变化（网关 → 终端）',
+    description:
+      '收到求助后立即回一次（status = pending，终端据此显示「已通知管理员，请在原地稍候」并清掉本地排队）；之后接单、解决、标为误报时各推一次',
+  })
+
+export const assistReplyPayloadSchema = z
+  .object({
+    requestId: idSchema,
+    localId: assistLocalIdSchema,
+    replyId: idSchema,
+    text: z.string().min(1).max(500),
+    at: timestampSchema,
+  })
+  .meta({ id: 'AssistReplyPayload', title: '管理员文字回复（网关 → 终端）' })
+
+export const assistSignalKindSchema = z
+  .enum(['ring', 'offer', 'answer', 'candidate', 'hangup'])
+  .meta({ id: 'AssistSignalKind', title: '通话信令种类' })
+
+export const assistSignalPayloadSchema = z
+  .object({
+    requestId: idSchema,
+    callId: idSchema,
+    kind: assistSignalKindSchema,
+    media: z.enum(['video', 'voice']).meta({ description: '通话媒体' }),
+    data: z
+      .record(z.string(), z.unknown())
+      .nullable()
+      .meta({ description: 'SDP 或 ICE 候选（阶段 2 定义）；ring / hangup 为 null' }),
+  })
+  .meta({
+    id: 'AssistSignalPayload',
+    title: '通话信令（占位，阶段 2 接入 WebRTC）',
+    description: '阶段 1 只定结构：网关原样转发，api 只记日志不处理',
+  })
+
+/** 同一台设备 60 秒内重复按只算一次（合并进同一张未关闭的求助单） */
+export const ASSIST_DEDUP_SECONDS = 60
+/** 待接超过 60 秒没人接 → 升级通知更多人 */
+export const ASSIST_ESCALATE_SECONDS = 60
+
 /** 设备协议 JSON Schema 清单（codegen 读取，生成 Go 与 Kotlin 类型）。 */
 export const deviceSchemas = {
   Envelope: deviceEnvelopeSchema,
@@ -601,12 +797,33 @@ export const deviceSchemas = {
   ContentTrigger: deviceContentTriggerSchema,
   OfflineSample: deviceOfflineSampleSchema,
   OfflineSummary: deviceOfflineSummarySchema,
+  CameraKind: deviceCameraKindSchema,
+  MicrophoneKind: deviceMicrophoneKindSchema,
+  Board: deviceBoardSchema,
+  Capabilities: deviceCapabilitiesSchema,
+  AssistTier: assistTierSchema,
+  AssistReason: assistReasonSchema,
+  AssistStatus: assistStatusSchema,
+  AssistHandling: assistHandlingSchema,
+  AssistRaisePayload: assistRaisePayloadSchema,
+  AssistAckPayload: assistAckPayloadSchema,
+  AssistReplyPayload: assistReplyPayloadSchema,
+  AssistSignalKind: assistSignalKindSchema,
+  AssistSignalPayload: assistSignalPayloadSchema,
 } as const
 
 // ── 网关 ⇄ api 内部消息（Redis），不进生成物，但两端按同一结构读写 ──
 
-/** 网关写入上行流 zj:dev:up 的条目种类。 */
-export const UPLINK_KINDS = ['online', 'offline', 'heartbeat', 'ack', 'event'] as const
+/** 网关写入上行流 zj:dev:up 的条目种类（assist = 求助，data 为 AssistRaisePayload；signal = 通话信令占位）。 */
+export const UPLINK_KINDS = [
+  'online',
+  'offline',
+  'heartbeat',
+  'ack',
+  'event',
+  'assist',
+  'signal',
+] as const
 export type UplinkKind = (typeof UPLINK_KINDS)[number]
 
 /** Redis 键与频道（网关与 api 共用）。 */

@@ -75,6 +75,17 @@
         },
         "screen": {
           "$ref": "#/$defs/DeviceScreen"
+        },
+        "capabilities": {
+          "description": "设备能力（注册时的首次检测）；旧终端不带",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceCapabilities"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -131,6 +142,112 @@
       "required": ["widthPx", "heightPx", "densityDpi", "diagonalInches"],
       "additionalProperties": false,
       "title": "屏幕规格"
+    },
+    "DeviceCapabilities": {
+      "type": "object",
+      "properties": {
+        "camera": {
+          "$ref": "#/$defs/DeviceCameraKind"
+        },
+        "cameraCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "description": "可用摄像头个数（内置 + 外接 + UVC）"
+        },
+        "microphone": {
+          "$ref": "#/$defs/DeviceMicrophoneKind"
+        },
+        "speaker": {
+          "type": "boolean",
+          "description": "有可用的扬声器 / 音频输出"
+        },
+        "board": {
+          "$ref": "#/$defs/DeviceBoard"
+        },
+        "tier": {
+          "description": "按上面几项算出的最高求助档（assistTierFor）；终端发求助时可按当时网络再降",
+          "$ref": "#/$defs/AssistTier"
+        },
+        "detectedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "最近一次检测时间（开机、插拔 USB 时重测）",
+          "example": "2026-11-07T09:00:00.000Z"
+        }
+      },
+      "required": ["camera", "cameraCount", "microphone", "speaker", "board", "tier", "detectedAt"],
+      "additionalProperties": false,
+      "title": "设备能力（摄像头、麦克风、扬声器、板卡）"
+    },
+    "DeviceCameraKind": {
+      "type": "string",
+      "enum": ["none", "builtin", "external", "uvc"],
+      "title": "摄像头来源"
+    },
+    "DeviceMicrophoneKind": {
+      "type": "string",
+      "enum": ["none", "builtin", "usb"],
+      "title": "麦克风来源"
+    },
+    "DeviceBoard": {
+      "type": "object",
+      "properties": {
+        "soc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SoC 型号（Build.SOC_MODEL / ro.board.platform），如 rk3568；读不到为 null"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "板卡兼容表命中的键（如 rk3568、allwinner-h616）；没命中为 null"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "兼容表里的显示名"
+        },
+        "notes": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": "兼容表记录的注意事项（硬解、摄像头等），给后台排查用"
+        }
+      },
+      "required": ["soc", "key", "name", "notes"],
+      "additionalProperties": false,
+      "title": "板卡识别结果"
+    },
+    "AssistTier": {
+      "type": "string",
+      "enum": ["video", "voice", "text", "alarm"],
+      "title": "求助能力档"
     },
     "DevicePublicKey": {
       "type": "object",

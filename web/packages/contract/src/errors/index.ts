@@ -399,6 +399,25 @@ export const errorCatalog = {
       updatedBy: z.string().nullable(),
     }),
   },
+  // ── 现场求助（feat/assist-call） ──
+  ASSIST_REQUEST_NOT_FOUND: {
+    status: 404,
+    reason: '求助单不存在，或不在你能看的项目里',
+    action: '回到求助记录刷新后再选',
+    data: z.object({ requestId: z.string() }),
+  },
+  ASSIST_TRANSITION_INVALID: {
+    status: 409,
+    reason: '求助单的状态已经变了，这一步不能再做',
+    action: '看一下求助单的最新状态：可能已被别人接单、解决或标为误报',
+    data: z.object({ from: z.string(), to: z.string() }),
+  },
+  ASSIST_RECIPIENT_INVALID: {
+    status: 422,
+    reason: '通知接收人里有人没有处理求助的权限，或不在这个项目里',
+    action: '从列表里重新勾选有「处理现场求助」权限的成员',
+    data: z.object({ userIds: z.array(z.string()) }),
+  },
   // ── 多语言内容、介绍表导入、媒体库、语音（M2 I4） ──
   LANGUAGE_INVALID: {
     status: 422,

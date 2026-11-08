@@ -16,6 +16,15 @@ data class PackageAccessibility(
     val reachBand: Boolean,
 )
 
+/** 现场求助（v1.5） */
+@Serializable
+data class PackageAssist(
+    /** 急救电话，固定 120 */
+    val emergencyPhone: String,
+    /** 景区救援电话（后台项目设置）；没配为 null，终端只显示 120 */
+    val rescuePhone: String? = null,
+)
+
 /** 屏保：底图慢漂移 / 静止 */
 @Serializable
 enum class PackageAttractMode {
@@ -250,6 +259,7 @@ data class PackageManifest(
     val languageSettings: List<PackageLanguage>? = null,
     val mediaTier: PackageMediaTier? = null,
     val deviceLayers: List<PackageDeviceLayer>? = null,
+    val assist: PackageAssist? = null,
 )
 
 /** 音频 / 图片 / 视频引用（哈希寻址） */

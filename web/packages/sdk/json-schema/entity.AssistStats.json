@@ -1,0 +1,90 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.AssistStats.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AssistStats",
+  "$defs": {
+    "AssistStats": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "byStatus": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/AssistStatus"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "required": ["pending", "handling", "resolved", "false_alarm"]
+        },
+        "responded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "有响应时长的单数"
+        },
+        "avgResponseSeconds": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "medianResponseSeconds": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p90ResponseSeconds": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escalated": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "超时升级过的单数"
+        }
+      },
+      "required": [
+        "total",
+        "byStatus",
+        "responded",
+        "avgResponseSeconds",
+        "medianResponseSeconds",
+        "p90ResponseSeconds",
+        "escalated"
+      ],
+      "additionalProperties": false,
+      "title": "求助统计（按筛选条件）"
+    },
+    "AssistStatus": {
+      "type": "string",
+      "enum": ["pending", "handling", "resolved", "false_alarm"],
+      "title": "求助单状态"
+    }
+  }
+}

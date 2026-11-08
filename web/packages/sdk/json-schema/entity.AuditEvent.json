@@ -98,7 +98,15 @@
             "auth.tenant.entered",
             "platform.customer.created",
             "platform.device_type.saved",
-            "platform.naming.saved"
+            "platform.naming.saved",
+            "assist.request.raised",
+            "assist.request.merged",
+            "assist.request.accepted",
+            "assist.request.replied",
+            "assist.request.resolved",
+            "assist.request.false_alarm",
+            "assist.request.escalated",
+            "assist.settings.saved"
           ],
           "description": "审计动作"
         },
