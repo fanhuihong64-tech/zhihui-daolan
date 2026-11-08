@@ -137,7 +137,7 @@ function CustomerCard({
           type="button"
           disabled={pending}
           onClick={() => onEnter()}
-          className={cx(buttonClass('secondary', 'sm'), 'self-start tablet:self-auto')}
+          className={cx(buttonClass('ghost', 'sm'), 'self-start tablet:self-auto')}
         >
           进入单位
         </button>
@@ -170,7 +170,7 @@ function CustomerCard({
                 disabled={pending}
                 onClick={() => onEnter(p.id)}
                 data-testid="zj-enter-project"
-                className={cx(buttonClass('primary', 'sm'), 'shrink-0')}
+                className={cx(buttonClass('secondary', 'sm'), 'shrink-0')}
               >
                 进入项目
               </button>

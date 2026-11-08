@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { buttonClass, cx, Status } from '@zhijing/ui'
+import { ChevronRight } from 'lucide-react'
 import { usePlatformOverview, usePlatformProjects } from '../../api/queries.ts'
 import { useSession } from '../../auth/session.tsx'
 import { useEnterUnit } from '../../shell/unit-bar.tsx'
@@ -119,7 +120,7 @@ export function PlatformOverviewPage() {
                   <RowsSkeleton rows={3} />
                 </div>
               ) : (
-                <div className="flex flex-col pb-2">
+                <div className="flex flex-col">
                   <Row label="语音服务">
                     <Status
                       kind={o.voice.reachable ? 'online' : o.voice.configured ? 'fault' : 'offline'}
@@ -139,9 +140,16 @@ export function PlatformOverviewPage() {
                   <Row label="检查时间">
                     <span className="text-text-muted">{formatMoment(o.checkedAt)}</span>
                   </Row>
-                  <div className="px-4 pt-2 tablet:px-6">
-                    <PlatformLink to="/platform/system">存储、备份与操作日志</PlatformLink>
-                  </div>
+                  <Link
+                    to="/platform/system"
+                    className="group flex min-h-(--zj-control-lg) items-center justify-between gap-4 rounded-b-card border-t border-line-hairline px-4 py-2 text-body text-text-primary transition-colors hover:bg-surface-hover outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-focus-ring tablet:px-6"
+                  >
+                    <span>存储、备份与操作日志</span>
+                    <span className="flex shrink-0 items-center gap-1 text-small text-text-secondary group-hover:text-text-primary">
+                      查看系统
+                      <ChevronRight size={16} strokeWidth={1.5} aria-hidden />
+                    </span>
+                  </Link>
                 </div>
               )}
             </Panel>

@@ -72,13 +72,17 @@ export function PlatformDeviceTypesPage() {
                     </Button>
                   )}
                 </div>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-small">
-                  <dt className="text-text-muted">默认规格</dt>
-                  <dd className="font-mono text-text-secondary">
-                    {screenText(t.screen, t.orientation)}
-                  </dd>
-                  <dt className="text-text-muted">终端模板</dt>
-                  <dd className="text-text-secondary">{t.templateName ?? '跟随项目'}</dd>
+                <dl className="flex flex-col gap-1 border-t border-line-hairline pt-3 text-small">
+                  <div className="flex items-baseline gap-4">
+                    <dt className="w-16 shrink-0 text-text-muted">默认规格</dt>
+                    <dd className="min-w-0 text-text-secondary">
+                      {screenText(t.screen, t.orientation)}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline gap-4">
+                    <dt className="w-16 shrink-0 text-text-muted">终端模板</dt>
+                    <dd className="min-w-0 text-text-secondary">{t.templateName ?? '跟随项目'}</dd>
+                  </div>
                 </dl>
               </li>
             ))}

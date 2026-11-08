@@ -251,10 +251,10 @@ function TodoList({ todos }: { todos: readonly Todo[] }) {
         >
           <span className={cx('flex size-4 shrink-0 self-start pt-1', t.tone)}>{t.icon}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="truncate text-body text-text-primary">{t.title}</p>
-            <p className="text-small text-text-muted tablet:truncate">{t.meta}</p>
+            <p className="text-body text-text-primary">{t.title}</p>
+            <p className="text-small text-pretty text-text-muted">{t.meta}</p>
           </div>
-          <Link to={t.to} search={keepP} className={buttonClass('secondary', 'sm')}>
+          <Link to={t.to} search={keepP} className={cx(buttonClass('secondary', 'sm'), 'shrink-0')}>
             {t.action}
           </Link>
         </li>

@@ -17,7 +17,6 @@ import { Check, Copy, FileSpreadsheet, Printer } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { useDeviceTypes } from '../../api/queries.ts'
-import { screenText } from '../platform/shared.tsx'
 import { batchNames, codeSheetRows, formatCode } from './fleet.ts'
 import { LabelPreview, LabelSheet, usePrintLabels } from './labels.tsx'
 import { HEADING_OPTIONS, type PixelPoint, PositionPicker } from './position-picker.tsx'
@@ -267,8 +266,18 @@ export function CreateSlotsDialog({
                   }`}
                 >
                   <span className="text-body text-text-primary">{t.name}</span>
-                  <span className="font-mono text-caption text-text-muted">
-                    {screenText(t.screen, t.orientation)}
+                  <span className="flex flex-col text-caption text-text-muted">
+                    <span className="whitespace-nowrap">
+                      {[
+                        t.screen.diagonalInches ? `${t.screen.diagonalInches} 英寸` : null,
+                        t.orientation === 'portrait' ? '竖屏' : '横屏',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    <span className="whitespace-nowrap">
+                      {t.screen.widthPx}×{t.screen.heightPx}
+                    </span>
                   </span>
                 </button>
               )
@@ -367,7 +376,11 @@ export function CreateSlotsDialog({
           </Field>
           <Field
             label="屏幕方向"
-            hint={type ? `${type.name}默认 ${screenText(type.screen)}` : undefined}
+            hint={
+              type
+                ? `${type.name}默认${type.orientation === 'portrait' ? '竖屏' : '横屏'}`
+                : undefined
+            }
           >
             <Select
               aria-label="屏幕方向"
