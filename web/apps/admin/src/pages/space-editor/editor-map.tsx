@@ -12,7 +12,7 @@ import {
   type SnapTarget,
   snapToGraph,
 } from '@zhijing/core'
-import { cx, IconButton, icon } from '@zhijing/ui'
+import { Button, cx, IconButton, icon } from '@zhijing/ui'
 import {
   type ExpressionSpecification,
   type FilterSpecification,
@@ -27,7 +27,7 @@ import {
 // MapLibre 的 worker 默认按自己模块的相对路径找，打包后不存在；交给 Vite 单独打成 worker 文件
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { Maximize, Minus, Plus } from 'lucide-react'
+import { Maximize, Minus, Plus, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { buildSprites, readMapColors } from './markers.ts'
 
@@ -77,10 +77,29 @@ export interface EditorMapProps {
   onDrawEnd: () => void
   onSelectEdges: (ids: string[], additive: boolean) => void
   onMoveNode: (id: string, to: Pt) => void
+  /** 路网相关的面板开着：Shift 框选选路段而不是点位 */
+  roadsActive?: boolean
+  selectedNodeIds?: ReadonlySet<string>
+  onSelectNodes?: (ids: string[], additive: boolean) => void
+  /** Shift 框选（路网）：原图像素框 */
+  onBoxRoads?: (box: { x0: number; y0: number; x1: number; y1: number }, additive: boolean) => void
+  /** 双击路段：选中整条路（到路口为止） */
+  onSelectChain?: (edgeId: string) => void
+  /** 悬空端点（多半是想连没连上）与孤立段：画成提醒色 */
+  marks?: { danglingNodeIds: readonly string[]; isolatedEdgeIds: readonly string[] } | null
+  /** 路线检查：一台设备到全部点位的路线；active 的那条加粗，到不了的点位标红 */
+  routeCheck?: {
+    lines: { poiId: string; coords: [number, number][] }[]
+    unreachable: { poiId: string; at: Pt }[]
+    active: string | null
+  } | null
+  onPickCheckRoute?: (poiId: string) => void
   className?: string
   /** 项目换过的图标：图标键 → 图片地址 */
   iconOverrides?: Partial<Record<string, string>> | undefined
 }
+
+type MapStatus = 'loading' | 'ready' | 'error' | 'lost'
 
 /** 地图字形：后台静态发布的思源黑体子集（见 @zhijing/fonts/glyphs），终端读同一份 */
 export const LABEL_FONT = 'Noto Sans SC Medium'
@@ -115,8 +134,14 @@ export function EditorMap(props: EditorMapProps) {
   const latest = useRef(props)
   latest.current = props
   const [ready, setReady] = useState(false)
+  /** 底图状态：加载中 / 好了 / 失败（可重试）/ 显卡上下文丢了（自动恢复中） */
+  const [status, setStatus] = useState<MapStatus>('loading')
+  const [attempt, setAttempt] = useState(0)
+  /** 重建地图（重试、显卡恢复失败）时保持原来的视角，画面不跳 */
+  const camera = useRef<{ key: string; center: [number, number]; zoom: number } | null>(null)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const { frame } = props.basemap
+  const basemapKey = `${props.basemap.tiles?.url ?? ''}|${props.basemap.imageUrl ?? ''}|${frame.width}x${frame.height}`
   const minZoom = props.basemap.tiles?.minZoom ?? 10
   const maxZoom = props.basemap.tiles?.maxZoom ?? 10 + frame.maxLevel
   const tiers = zoomTiers(minZoom, maxZoom)
@@ -192,11 +217,15 @@ export function EditorMap(props: EditorMapProps) {
       ],
     }
     const pad = (bounds[1][0] - bounds[0][0]) * 0.15
+    setStatus('loading')
+    // 只有同一张底图重建（重试、显卡恢复）才沿用旧视角；换了底图回到全图
+    const kept = camera.current?.key === basemapKey ? camera.current : null
     const map = new MapLibreMap({
       container: container.current,
       style,
-      bounds: bounds as LngLatBoundsLike,
-      fitBoundsOptions: { padding: 16 },
+      ...(kept
+        ? { center: kept.center, zoom: kept.zoom }
+        : { bounds: bounds as LngLatBoundsLike, fitBoundsOptions: { padding: 16 } }),
       maxBounds: [
         [bounds[0][0] - pad, bounds[0][1] - pad],
         [bounds[1][0] + pad, bounds[1][1] + pad],
@@ -218,10 +247,63 @@ export function EditorMap(props: EditorMapProps) {
     })
     map.touchZoomRotate.disableRotation()
     mapRef.current = map
+
+    // ── 底图健康：瓦片连续失败、长时间没出图、显卡上下文丢失 → 明确的状态与恢复 ──
+    let tileOk = !props.basemap.tiles
+    let tileErrors = 0
+    let lostTimer: ReturnType<typeof setTimeout> | undefined
+    let loadedOnce = false
+    // 20 秒一块瓦片都没出来（或样式都没加载完）才算失败；之后瓦片再慢也只是在加载，不挡操作
+    const slowTimer = setTimeout(() => {
+      if (!tileOk || !loadedOnce) setStatus('error')
+    }, 20_000)
+    map.once('load', () => {
+      loadedOnce = true
+    })
+    map.on('data', (e) => {
+      if ((e as { sourceId?: string }).sourceId === 'basemap' && (e as { tile?: unknown }).tile) {
+        tileOk = true
+        tileErrors = 0
+      }
+    })
+    map.on('error', (e) => {
+      const source = (e as { sourceId?: string }).sourceId
+      if (source !== 'basemap') return
+      tileErrors++
+      // 一块也没出来就连错 3 次：多半是瓦片没生成或服务端读不出来，别让用户对着黑屏等
+      if (!tileOk && tileErrors >= 3) setStatus('error')
+    })
+    map.on('idle', () => {
+      if (tileOk) setStatus((s) => (s === 'lost' ? s : 'ready'))
+    })
+    map.on('webglcontextlost', () => {
+      setStatus('lost')
+      // 浏览器通常几百毫秒内还回上下文；4 秒还没回来就整张重建
+      lostTimer = setTimeout(() => setAttempt((n) => n + 1), 4000)
+    })
+    map.on('webglcontextrestored', () => {
+      clearTimeout(lostTimer)
+      setStatus('ready')
+      map.triggerRepaint()
+    })
     // 端到端测试与截图脚本用：底图像素 → 屏幕坐标（生产包不挂）
     if (import.meta.env.MODE !== 'production')
       (window as unknown as { __zjEditorMap?: unknown }).__zjEditorMap = {
         project: (x: number, y: number) => map.project(toLngLat({ x, y })),
+        status: () => statusRef.current,
+        /** 某个 GeoJSON 源里有几个要素（draw = 橡皮筋线，check = 路线检查） */
+        featureCount: (id: string) =>
+          (
+            (map.getSource(id) as GeoJSONSource | undefined)?.serialize() as
+              | { data?: { features?: unknown[] } }
+              | undefined
+          )?.data?.features?.length ?? 0,
+        camera: () => ({ ...map.getCenter(), zoom: map.getZoom() }),
+        /** 测试用：模拟显卡上下文丢失 */
+        loseContext: () =>
+          (map.getCanvas().getContext('webgl2') ?? map.getCanvas().getContext('webgl'))
+            ?.getExtension('WEBGL_lose_context')
+            ?.loseContext(),
         zoomTo: (zoom: number, x: number, y: number) =>
           map.jumpTo({ zoom, center: toLngLat({ x, y }) }),
         loaded: () => map.loaded() && !!map.getLayer('poi-far'),
@@ -239,6 +321,8 @@ export function EditorMap(props: EditorMapProps) {
       map.addSource('pois', { type: 'geojson', data: empty })
       map.addSource('slots', { type: 'geojson', data: empty })
       map.addSource('guides', { type: 'geojson', data: empty })
+      map.addSource('marks', { type: 'geojson', data: empty })
+      map.addSource('check', { type: 'geojson', data: empty })
       const round = { 'line-cap': 'round', 'line-join': 'round' } as const
       // 路网：墨色细线 + 白描边；台阶虚线；车行道略粗；选中石青 + 藤黄光晕
       map.addLayer({
@@ -299,16 +383,83 @@ export function EditorMap(props: EditorMapProps) {
         layout: round,
         paint: { 'line-color': colors.route, 'line-width': 6 },
       })
+      // 孤立段：提醒色描在路下面
+      map.addLayer({
+        id: 'marks-isolated',
+        type: 'line',
+        source: 'marks',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        layout: round,
+        paint: { 'line-color': colors.warning, 'line-width': 9, 'line-opacity': 0.55 },
+      })
+      // 路线检查：全部路线细线，选中那条粗线（石青 + 白描边）
+      map.addLayer({
+        id: 'check-all',
+        type: 'line',
+        source: 'check',
+        filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!', ['get', 'active']]],
+        layout: round,
+        paint: { 'line-color': colors.route, 'line-width': 2, 'line-opacity': 0.45 },
+      })
+      map.addLayer({
+        id: 'check-active-casing',
+        type: 'line',
+        source: 'check',
+        filter: ['all', ['==', ['geometry-type'], 'LineString'], ['get', 'active']],
+        layout: round,
+        paint: { 'line-color': colors.ring, 'line-width': 11 },
+      })
+      map.addLayer({
+        id: 'check-active',
+        type: 'line',
+        source: 'check',
+        filter: ['all', ['==', ['geometry-type'], 'LineString'], ['get', 'active']],
+        layout: round,
+        paint: { 'line-color': colors.route, 'line-width': 6 },
+      })
       map.addLayer({
         id: 'nodes',
         type: 'circle',
         source: 'nodes',
         minzoom: tiers.mid - 0.5,
         paint: {
-          'circle-radius': ['case', ['get', 'linked'], 4, 3],
-          'circle-color': ['case', ['get', 'linked'], colors.poi, colors.ring],
-          'circle-stroke-color': colors.poi,
-          'circle-stroke-width': 1.5,
+          'circle-radius': ['case', ['get', 'selected'], 6, ['get', 'linked'], 4, 3],
+          'circle-color': [
+            'case',
+            ['get', 'selected'],
+            colors.selected,
+            ['get', 'linked'],
+            colors.poi,
+            colors.ring,
+          ],
+          'circle-stroke-color': ['case', ['get', 'selected'], colors.ring, colors.poi],
+          'circle-stroke-width': ['case', ['get', 'selected'], 2, 1.5],
+        },
+      })
+      // 悬空端点：提醒色圆圈（各缩放档都显示，好找）
+      map.addLayer({
+        id: 'marks-dangling',
+        type: 'circle',
+        source: 'marks',
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: {
+          'circle-radius': 9,
+          'circle-color': 'transparent',
+          'circle-stroke-color': colors.warning,
+          'circle-stroke-width': 2.5,
+        },
+      })
+      // 路线检查：到不了的点位标红
+      map.addLayer({
+        id: 'check-bad',
+        type: 'circle',
+        source: 'check',
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: {
+          'circle-radius': 13,
+          'circle-color': 'transparent',
+          'circle-stroke-color': colors.danger,
+          'circle-stroke-width': 3,
         },
       })
       map.addLayer({
@@ -667,6 +818,8 @@ export function EditorMap(props: EditorMapProps) {
       renderPois(map, latest.current, moved)
     })
 
+    /** 刚点了节点：随后的 click 不再当成点空白处清空选择 */
+    let nodeClicked = false
     map.on('mouseup', (e) => {
       const s = latest.current
       const d = drag
@@ -678,7 +831,8 @@ export function EditorMap(props: EditorMapProps) {
         if (d.moved) {
           const p = toPixel(e.lngLat.lng, e.lngLat.lat)
           s.onMoveNode(d.id, { x: Math.round(p.x), y: Math.round(p.y) })
-        }
+        } else s.onSelectNodes?.([d.id], e.originalEvent.shiftKey)
+        nodeClicked = true
         return
       }
       if (d.kind === 'box') {
@@ -687,6 +841,10 @@ export function EditorMap(props: EditorMapProps) {
         const b = toPixel(e.lngLat.lng, e.lngLat.lat)
         const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)]
         const [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+        if (s.roadsActive && s.onBoxRoads) {
+          s.onBoxRoads({ x0, y0, x1, y1 }, d.additive)
+          return
+        }
         const ids = s.pois
           .filter((p) => p.pixel.x >= x0 && p.pixel.x <= x1 && p.pixel.y >= y0 && p.pixel.y <= y1)
           .map((p) => p.id)
@@ -728,6 +886,23 @@ export function EditorMap(props: EditorMapProps) {
 
     map.on('click', (e) => {
       const s = latest.current
+      if (nodeClicked) {
+        nodeClicked = false
+        return
+      }
+      if (s.routeCheck && s.onPickCheckRoute && map.getLayer('check-all')) {
+        const hit = map.queryRenderedFeatures(
+          [
+            [e.point.x - 5, e.point.y - 5],
+            [e.point.x + 5, e.point.y + 5],
+          ],
+          { layers: ['check-active', 'check-all'] },
+        )[0]
+        if (hit) {
+          s.onPickCheckRoute(String(hit.properties?.poiId))
+          return
+        }
+      }
       if (s.mode === 'draw' && !s.readOnly) {
         const target = drawSnap(e)
         if (inImage('kind' in target ? target.point : target)) s.onDrawPoint(target)
@@ -751,12 +926,26 @@ export function EditorMap(props: EditorMapProps) {
         s.onSelect([], false)
         s.onSelectSlot(null)
         s.onSelectEdges([], false)
+        s.onSelectNodes?.([], false)
       }
     })
     map.on('dblclick', (e) => {
-      if (latest.current.mode !== 'draw') return
+      const s = latest.current
+      if (s.mode === 'select' && !s.readOnly && s.onSelectChain) {
+        const edge = edgeAt(e)
+        if (edge) {
+          e.preventDefault()
+          s.onSelectChain(edge)
+        }
+        return
+      }
+      if (s.mode !== 'draw') return
       e.preventDefault()
-      latest.current.onDrawEnd()
+      s.onDrawEnd()
+    })
+    // 指针离开地图（比如去点「保存」）：橡皮筋线收起，不留一条拖到半路的虚线
+    map.getCanvasContainer().addEventListener('mouseleave', () => {
+      ;(map.getSource('draw') as GeoJSONSource | undefined)?.setData(empty)
     })
 
     // 触屏（手机只读）：轻点选中
@@ -770,11 +959,18 @@ export function EditorMap(props: EditorMapProps) {
     ro.observe(container.current)
     return () => {
       ro.disconnect()
+      clearTimeout(slowTimer)
+      clearTimeout(lostTimer)
+      const c = map.getCenter()
+      camera.current = { key: basemapKey, center: [c.lng, c.lat], zoom: map.getZoom() }
       map.remove()
       mapRef.current = null
       setReady(false)
     }
-  }, [props.basemap.tiles?.url, props.basemap.imageUrl, frame.width, frame.height])
+  }, [props.basemap.tiles?.url, props.basemap.imageUrl, frame.width, frame.height, attempt])
+
+  const statusRef = useRef(status)
+  statusRef.current = status
 
   // ── 数据 → 源 ──
   useEffect(() => {
@@ -810,6 +1006,64 @@ export function EditorMap(props: EditorMapProps) {
     } as GeoData)
     for (const id of ['poi-far', 'poi-mid', 'poi-near'])
       map.setLayoutProperty(id, 'icon-allow-overlap', !props.collisionPreview)
+    const nodeIndex = indexNodes(props.network)
+    const marks = props.showRoutes && !props.readOnly ? props.marks : null
+    ;(map.getSource('marks') as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: marks
+        ? [
+            ...marks.danglingNodeIds.flatMap((id) => {
+              const n = nodeIndex.get(id)
+              return n
+                ? [
+                    {
+                      type: 'Feature' as const,
+                      properties: {},
+                      geometry: { type: 'Point' as const, coordinates: toLngLat(n) },
+                    },
+                  ]
+                : []
+            }),
+            ...marks.isolatedEdgeIds.flatMap((id) => {
+              const e = props.network.edges.find((x) => x.id === id)
+              const a = e && nodeIndex.get(e.from)
+              const b = e && nodeIndex.get(e.to)
+              return a && b
+                ? [
+                    {
+                      type: 'Feature' as const,
+                      properties: {},
+                      geometry: {
+                        type: 'LineString' as const,
+                        coordinates: [toLngLat(a), toLngLat(b)],
+                      },
+                    },
+                  ]
+                : []
+            }),
+          ]
+        : [],
+    } as GeoData)
+    ;(map.getSource('check') as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: props.routeCheck
+        ? [
+            ...props.routeCheck.lines.map((l) => ({
+              type: 'Feature' as const,
+              properties: { poiId: l.poiId, active: l.poiId === props.routeCheck?.active },
+              geometry: {
+                type: 'LineString' as const,
+                coordinates: l.coords.map(([x, y]) => toLngLat({ x, y })),
+              },
+            })),
+            ...props.routeCheck.unreachable.map((u) => ({
+              type: 'Feature' as const,
+              properties: { poiId: u.poiId },
+              geometry: { type: 'Point' as const, coordinates: toLngLat(u.at) },
+            })),
+          ]
+        : [],
+    } as GeoData)
   })
 
   // 路网检查「定位」：画藤黄光圈并飞过去
@@ -836,6 +1090,25 @@ export function EditorMap(props: EditorMapProps) {
         duration: 320,
       })
   }, [props.highlight?.nonce, ready])
+
+  // 路线检查点了某一条：把整条路线放进视野
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换了选中的路线时飞
+  useEffect(() => {
+    const map = mapRef.current
+    const rc = props.routeCheck
+    const line = rc?.active ? rc.lines.find((l) => l.poiId === rc.active) : null
+    if (!ready || !map || !line || line.coords.length < 2) return
+    const pts = line.coords.map(([x, y]) => toLngLat({ x, y }))
+    const lngs = pts.map((p) => p[0])
+    const lats = pts.map((p) => p[1])
+    map.fitBounds(
+      [
+        [Math.min(...lngs), Math.min(...lats)],
+        [Math.max(...lngs), Math.max(...lats)],
+      ],
+      { padding: 64, duration: 320, maxZoom: tiers.near },
+    )
+  }, [props.routeCheck?.active, ready])
 
   // 列表里点选：飞到该点位
   useEffect(() => {
@@ -872,6 +1145,15 @@ export function EditorMap(props: EditorMapProps) {
             top: Math.min(box.y0, box.y1),
             width: Math.abs(box.x1 - box.x0),
             height: Math.abs(box.y1 - box.y0),
+          }}
+        />
+      )}
+      {status !== 'ready' && (
+        <MapStatusOverlay
+          status={status}
+          onRetry={() => {
+            setStatus('loading')
+            setAttempt((n) => n + 1)
           }}
         />
       )}
@@ -944,7 +1226,11 @@ export function EditorMap(props: EditorMapProps) {
         s.showRoutes && !s.readOnly
           ? s.network.nodes.map((n) => ({
               type: 'Feature',
-              properties: { id: n.id, linked: Boolean(n.poiId || n.slotId) },
+              properties: {
+                id: n.id,
+                linked: Boolean(n.poiId || n.slotId),
+                selected: s.selectedNodeIds?.has(n.id) ?? false,
+              },
               geometry: { type: 'Point', coordinates: toLngLat(n) },
             }))
           : [],
@@ -967,4 +1253,38 @@ export function EditorMap(props: EditorMapProps) {
         .filter((f) => f !== null),
     } as GeoData)
   }
+}
+
+/** 底图状态：加载中轻提示（不挡操作）；失败与显卡恢复给明确的话和「重新加载」 */
+function MapStatusOverlay({ status, onRetry }: { status: MapStatus; onRetry: () => void }) {
+  if (status === 'loading')
+    return (
+      <div
+        role="status"
+        className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-control border border-line-hairline bg-surface-raised px-3 py-2 text-small text-text-secondary"
+      >
+        底图加载中…
+      </div>
+    )
+  return (
+    <div
+      role="alert"
+      data-testid="map-status"
+      className="absolute inset-0 flex items-center justify-center bg-surface-sunken"
+    >
+      <div className="flex w-(--zj-layout-toast) max-w-full flex-col items-center gap-3 rounded-card border border-line-hairline bg-surface-raised p-6 text-center">
+        <p className="text-body text-text-primary">
+          {status === 'lost' ? '显卡刚才被系统收回了，正在恢复地图…' : '底图没加载出来'}
+        </p>
+        {status === 'error' && (
+          <p className="text-small text-text-secondary">
+            可能是网络断了一下，或底图还在切片。点重新加载试试；一直不行就到「底图」里看切片状态。
+          </p>
+        )}
+        <Button variant="secondary" leading={<RotateCw {...icon} aria-hidden />} onClick={onRetry}>
+          重新加载
+        </Button>
+      </div>
+    </div>
+  )
 }

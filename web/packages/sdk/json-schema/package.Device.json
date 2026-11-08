@@ -53,6 +53,12 @@
             }
           ]
         },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageDeviceRoute"
+          }
+        },
         "terminal": {
           "$ref": "#/$defs/PackageTerminalConfig"
         }
@@ -69,6 +75,44 @@
       ],
       "additionalProperties": false,
       "title": "device.json（设备专属）"
+    },
+    "PackageDeviceRoute": {
+      "type": "object",
+      "properties": {
+        "poiId": {
+          "type": "string"
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "meters": {
+          "type": ["number", "null"]
+        },
+        "minutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hasStairs": {
+          "type": "boolean"
+        }
+      },
+      "required": ["poiId", "reachable", "path", "meters", "minutes", "hasStairs"],
+      "additionalProperties": false,
+      "title": "设备到一个点位的预计算路线（v1.4）"
     },
     "PackageTerminalConfig": {
       "type": "object",

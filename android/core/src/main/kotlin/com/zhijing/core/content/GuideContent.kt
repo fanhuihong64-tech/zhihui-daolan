@@ -5,6 +5,7 @@ import com.zhijing.core.customize.TerminalCustomizations
 import com.zhijing.core.generated.pkg.PackageBasemap
 import com.zhijing.core.generated.pkg.PackageCategory
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
+import com.zhijing.core.generated.pkg.PackageDeviceRoute
 import com.zhijing.core.generated.pkg.PackageGeoref
 import com.zhijing.core.generated.pkg.PackageMediaRef
 import com.zhijing.core.generated.pkg.PackagePhrase
@@ -84,7 +85,17 @@ data class GuideAudio(val file: File, val ref: PackageMediaRef, val lang: String
 data class GuideImage(val file: File, val thumb: File, val ref: PackageMediaRef)
 
 /** 离「您在这里」的远近（底图像素；有配准时附带米） */
-data class Nearby(val poi: PackagePoi, val pixels: Double, val meters: Double?)
+/**
+ * 附近的一个点位：[pixels] / [meters] 是排序用的距离（有预计算路线时为步行路线长度，否则为底图直线）；
+ * [byRoute] 为真表示按路线算的，[minutes] 为步行分钟（只有按路线且有尺度时才有）。
+ */
+data class Nearby(
+    val poi: PackagePoi,
+    val pixels: Double,
+    val meters: Double?,
+    val byRoute: Boolean = false,
+    val minutes: Long? = null,
+)
 
 /**
  * 终端读内容的入口：一个已校验的内容版本 + 语种回退、分类、搜索、附近。
@@ -148,14 +159,36 @@ class GuideContent(val pkg: LoadedPackage) {
         return RoutePlanner.nearestNode(routes, hx, hy, limit)?.let { RouteEndpoint.Node(it.id) }
     }
 
-    /** 点位是否接在路网上（「到这去」按钮可用） */
-    fun onNetwork(poi: PackagePoi): Boolean = routes.nodes.any { it.poiId == poi.id } && routes.edges.isNotEmpty()
+    /** v1.4 设备层预计算的「这台设备到每个点位」的路线；旧包为空 */
+    val precomputed: Map<String, PackageDeviceRoute> = PrecomputedRoutes.index(pkg.device?.routes)
+
+    /** 这台设备到点位的预计算路线（到得了才返回） */
+    fun precomputedRoute(poi: PackagePoi): PackageDeviceRoute? = precomputed[poi.id]?.takeIf { it.reachable }
+
+    /**
+     * 点位是否能导航（「到这去」按钮可用）：挂在路网上，或发布时已算出从这台设备过去的路线
+     * （没挂接的点位按垂足吸附到最近的路）。
+     */
+    fun onNetwork(poi: PackagePoi): Boolean =
+        (routes.nodes.any { it.poiId == poi.id } && routes.edges.isNotEmpty()) || precomputedRoute(poi) != null
+
+    /**
+     * 单个目的地、普通路线：直接用发布时预计算的路线（与后台「路线检查」看到的一致）。
+     * 无障碍、按「最短」不避台阶、给了当地时间且路网有通行时段的，返回 null 交给本地 A*。
+     */
+    fun precomputedPlan(poi: PackagePoi, at: String? = null): RoutePlan.Reachable? {
+        val route = precomputedRoute(poi) ?: return null
+        if (at != null && routes.edges.any { it.openFrom != null }) return null
+        val start = routeStart() ?: RouteEndpoint.Node("here")
+        return PrecomputedRoutes.toPlan(route, start, routeNetwork?.walkSpeed ?: RoutePlanner.DEFAULT_WALK_SPEED)
+    }
 
     /**
      * 规划：从「您在这里」到一个或多个点位。[at] 为项目时区的当地时间 HH:mm（排除不在通行时段的路段）。
      * 没有起点时返回起点不在路网上的原因。
      */
     fun plan(stops: List<PackagePoi>, accessible: Boolean, optimizeOrder: Boolean = false, at: String? = null): RoutePlan {
+        if (!accessible && stops.size == 1) precomputedPlan(stops[0], at)?.let { return it }
         val start = routeStart() ?: return RoutePlan.Unreachable(RoutePlan.Reason.START_NOT_ON_NETWORK, null, accessible)
         return RoutePlanner.plan(
             routes,
@@ -296,15 +329,25 @@ class GuideContent(val pkg: LoadedPackage) {
     fun metersBetween(x1: Double, y1: Double, x2: Double, y2: Double): Double? = georef?.let { hypot(x2 - x1, y2 - y1) * it.metersPerPixel }
 
     /**
-     * 附近：按离「您在这里」的底图直线距离排序。路网（M2 I3）发布后改为步行路网距离（终端体验设计 §4.3）。
-     * 没设定「您在这里」时按底图中心。
+     * 附近：有预计算路线（v1.4）时按步行路线长度排序（终端体验设计 §4.3），走得到的在前；
+     * 没有时按离「您在这里」的底图直线距离。没设定「您在这里」时按底图中心。
      */
     fun nearby(categoryKey: String? = null): List<Nearby> {
         val (hx, hy) = here ?: (basemap.width / 2.0 to basemap.height / 2.0)
         return pois.filter { inCategory(it, categoryKey) }
-            .map { Nearby(it, hypot(it.x - hx, it.y - hy), metersBetween(hx, hy, it.x, it.y)) }
-            .sortedBy { it.pixels }
+            .map { poi ->
+                val r = precomputedRoute(poi)
+                if (r != null) {
+                    Nearby(poi, PrecomputedRoutes.lengthPx(r), r.meters, byRoute = true, minutes = r.minutes)
+                } else {
+                    Nearby(poi, hypot(poi.x - hx, poi.y - hy), metersBetween(hx, hy, poi.x, poi.y))
+                }
+            }
+            .sortedWith(compareBy<Nearby> { !it.byRoute && precomputed.isNotEmpty() }.thenBy { it.pixels })
     }
+
+    /** 附近列表是否按步行路线排的（界面说明文字用） */
+    val nearbyByRoute: Boolean get() = precomputed.values.any { it.reachable }
 
     /** 地图上相对「您在这里」的方位（底图方向，不是真北：手绘图不一定朝北），8 向 */
     fun mapDirection(poi: PackagePoi): Int? {
