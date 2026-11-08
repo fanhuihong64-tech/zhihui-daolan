@@ -31,19 +31,15 @@ function IssueList({ issues }: { issues: readonly ReleaseCheckIssue[] }) {
           data-severity={i.severity}
           className="flex items-start gap-2 text-small text-text-primary"
         >
-          {i.severity === 'blocker' ? (
-            <CircleAlert
-              {...icon}
-              aria-label="必须修改"
-              className="mt-0.5 shrink-0 text-status-danger"
-            />
-          ) : (
-            <TriangleAlert
-              {...icon}
-              aria-label="提醒"
-              className="mt-0.5 shrink-0 text-status-warning"
-            />
-          )}
+          {/* 图标放进与文字同高的行盒里居中，多行时仍对齐第一行 */}
+          <span className="flex shrink-0 items-center">
+            {'\u200b'}
+            {i.severity === 'blocker' ? (
+              <CircleAlert {...icon} aria-label="必须修改" className="text-status-danger" />
+            ) : (
+              <TriangleAlert {...icon} aria-label="提醒" className="text-status-warning" />
+            )}
+          </span>
           <span>{i.message}</span>
         </li>
       ))}
@@ -287,7 +283,7 @@ export function DeployDialog({
         </>
       }
     >
-      <form id="zj-deploy" onSubmit={submit} className="flex flex-col gap-5 pb-1">
+      <form id="zj-deploy" onSubmit={submit} className="flex flex-col gap-6 pb-1">
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-small font-medium text-text-secondary">下发到</legend>
           <RadioGroup

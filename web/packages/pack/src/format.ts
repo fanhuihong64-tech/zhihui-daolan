@@ -1,7 +1,7 @@
 /**
  * 内容包 v1 的格式原语（docs/内容包格式.md §3）：内容哈希、签名原文、Ed25519 签名与校验、密钥标识、
  * 只存储（不压缩）的 zip 写入与读取。安卓端 com.zhijing.core.content 照抄同一套规则，
- * 两边用同一组测试向量（test/vectors/package-v1.json，复制到 android/core/src/test/resources/）校验。
+ * 两边用同一组测试向量（web/tools/package-build/test/vectors/package-v1.json，复制到 android/core/src/test/resources/）校验。
  */
 
 import {

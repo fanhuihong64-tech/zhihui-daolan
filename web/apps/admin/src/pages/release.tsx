@@ -216,6 +216,7 @@ function makeColumns(now: Date, staged: boolean): Column<RolloutTarget>[] {
       cell: (t) => (
         <span className="flex min-w-0 items-center gap-2">
           <span
+            role="img"
             aria-label={t.online ? '在线' : '离线'}
             className={cx(
               'size-2 shrink-0 rounded-full',
@@ -236,10 +237,10 @@ function makeColumns(now: Date, staged: boolean): Column<RolloutTarget>[] {
     {
       key: 'via',
       header: '方式',
-      grow: 1.3,
+      grow: 1.8,
       cell: (t) =>
         t.via ? (
-          <span className="whitespace-nowrap text-text-secondary">
+          <span className="min-w-0 truncate text-text-secondary">
             {VIA_LABEL[t.via]}
             {t.total > 0 && (
               <span className="font-mono tabular-nums text-text-muted">
@@ -255,7 +256,7 @@ function makeColumns(now: Date, staged: boolean): Column<RolloutTarget>[] {
     {
       key: 'reason',
       header: '说明',
-      grow: 3.6,
+      grow: 3.1,
       cell: (t) =>
         t.status === 'failed' ? (
           <span className="truncate text-status-danger" title={t.errorMessage ?? undefined}>
@@ -264,7 +265,7 @@ function makeColumns(now: Date, staged: boolean): Column<RolloutTarget>[] {
         ) : t.status === 'queued' && !t.online ? (
           <span className="truncate text-text-muted">设备离线，上线后补发</span>
         ) : (
-          <span className="text-text-muted">{formatMoment(t.updatedAt, now)}</span>
+          <span className="truncate text-text-muted">{formatMoment(t.updatedAt, now)}</span>
         ),
     },
   ]
@@ -366,7 +367,7 @@ function RolloutPanel({
         }))}
       />
       {!r ? (
-        <Skeleton className="h-40" />
+        <Skeleton className="h-24" />
       ) : (
         <>
           <div className="flex flex-col gap-1">
@@ -471,7 +472,7 @@ function RolloutPanel({
             rows={r.targets.filter((t) => t.status !== 'superseded')}
             columns={columns}
             getRowId={(t) => t.deviceId}
-            viewportClassName="max-h-120"
+            viewportClassName="max-h-(--zj-layout-dialog)"
           />
         </>
       )}

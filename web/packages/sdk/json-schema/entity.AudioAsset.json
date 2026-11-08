@@ -1,0 +1,123 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.AudioAsset.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AudioAsset",
+  "$defs": {
+    "AudioAsset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "poiTextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "lang": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["opus", "mp3"]
+        },
+        "origin": {
+          "type": "string",
+          "enum": ["tts", "human"]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "voice": {
+          "type": "string"
+        },
+        "rate": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "generating", "ready", "failed", "stale"]
+        },
+        "isCurrent": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "assetId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "loudnessLufs": {
+          "type": ["number", "null"]
+        },
+        "peaks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "errorKey": {
+          "type": ["string", "null"]
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 时间"
+        }
+      },
+      "required": [
+        "id",
+        "poiTextId",
+        "lang",
+        "format",
+        "origin",
+        "provider",
+        "voice",
+        "rate",
+        "status",
+        "isCurrent",
+        "locked",
+        "assetId",
+        "durationMs",
+        "loudnessLufs",
+        "peaks",
+        "errorKey",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "title": "讲解音频"
+    }
+  }
+}

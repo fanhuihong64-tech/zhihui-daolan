@@ -68,7 +68,13 @@ export const NAV: readonly NavDef[] = [
     to: '/space',
     anyOf: ['space.space.read'],
   },
-  { id: 'content', label: '内容', icon: FileText, to: '/content', anyOf: ['content.asset.read'] },
+  {
+    id: 'content',
+    label: '内容',
+    icon: FileText,
+    to: '/content',
+    anyOf: ['content.asset.read', 'content.translation.read'],
+  },
   { id: 'device', label: '设备', icon: Cpu, to: '/devices', anyOf: ['device.unit.read'] },
   {
     id: 'release',

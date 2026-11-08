@@ -2,11 +2,13 @@ import type { Intent, IntentObject } from '@zhijing/contract'
 import type { FrecencyStore, IntentContext, IntentEngine, ParseResult } from '@zhijing/intent'
 import { Button, cx, icon, Kbd, Skeleton, usePresets } from '@zhijing/ui'
 import {
+  AudioLines,
   Bell,
   Building2,
   ChartLine,
   CornerDownLeft,
   Cpu,
+  FileSpreadsheet,
   FileText,
   FolderKanban,
   LayoutDashboard,
@@ -34,6 +36,8 @@ const OBJECT_ICON: Record<IntentObject, typeof Search> = {
   device: Cpu,
   deviceSlot: Cpu,
   content: FileText,
+  introSheet: FileSpreadsheet,
+  voice: AudioLines,
   release: Send,
   insight: ChartLine,
   member: Users,
@@ -230,7 +234,7 @@ export function IntentPalette({
                 initial="hidden"
                 animate="visible"
                 exit="exit"
-                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay"
+                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay will-change-transform"
               />
             </D.Overlay>
             <div className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex justify-center px-4 pt-16 tablet:pt-24">

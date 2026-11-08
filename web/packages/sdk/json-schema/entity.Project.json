@@ -84,9 +84,7 @@
           "minItems": 1,
           "type": "array",
           "items": {
-            "type": "string",
-            "enum": ["zh", "en"],
-            "description": "语种"
+            "$ref": "#/$defs/ContentLanguage"
           },
           "description": "支持的语种，第一个为默认语种"
         },
@@ -148,6 +146,12 @@
       "required": ["lng", "lat"],
       "additionalProperties": false,
       "title": "WGS-84 经纬度"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
     }
   }
 }

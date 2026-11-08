@@ -1,0 +1,116 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.TtsJob.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/TtsJob",
+  "$defs": {
+    "TtsJob": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "running", "paused_quota", "done", "cancelled"]
+        },
+        "total": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "done": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "charsEstimated": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "charsBilled": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 时间"
+        },
+        "finishedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601 时间"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "poiTextId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "description": "UUIDv7 标识",
+                "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+              },
+              "format": {
+                "type": "string",
+                "enum": ["opus", "mp3"]
+              },
+              "errorKey": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["poiTextId", "format", "errorKey"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "provider",
+        "status",
+        "total",
+        "done",
+        "skipped",
+        "failed",
+        "charsEstimated",
+        "charsBilled",
+        "createdAt",
+        "finishedAt",
+        "failures"
+      ],
+      "additionalProperties": false,
+      "title": "语音生成批次"
+    }
+  }
+}

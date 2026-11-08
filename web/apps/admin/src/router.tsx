@@ -99,10 +99,13 @@ const spaceRoute = page(
   { module: 'space', crumbs: ['空间与点位'] },
   ['poi', 'create'],
 )
-const contentRoute = page('/content', () => import('./pages/content.tsx'), 'ContentPage', {
-  module: 'content',
-  crumbs: ['内容'],
-})
+const contentRoute = page(
+  '/content',
+  () => import('./pages/content.tsx'),
+  'ContentPage',
+  { module: 'content', crumbs: ['内容'] },
+  ['tab', 'lang'],
+)
 const devicesRoute = page(
   '/devices',
   () => import('./pages/devices.tsx'),
