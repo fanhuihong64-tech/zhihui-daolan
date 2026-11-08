@@ -160,6 +160,18 @@ export class TakeawayService {
         files.add(path)
         return name
       }
+      // 点位图片：v1.4 按 playback 的顺序与说明；旧包按 images[] 的顺序、没有说明
+      const galleryOf = (p: (typeof pois)[number]) => {
+        const order = p.playback
+          ? p.playback.items
+              .filter((i) => i.kind === 'image')
+              .map((i) => ({ path: i.file, captions: i.captions ?? [] }))
+          : p.images.map((i) => ({ path: i.file, captions: [] }))
+        return order.slice(0, 8).flatMap((i) => {
+          const file = fileOf(i.path)
+          return file ? [{ file, captions: i.captions.map((c) => ({ ...c })) }] : []
+        })
+      }
       const stops: TakeawayStop[] = pois.map((p) => ({
         poiId: p.id,
         x: p.x,
@@ -179,6 +191,7 @@ export class TakeawayService {
               : []
           }),
         image: fileOf(p.images[0]?.thumbFile ?? p.images[0]?.file),
+        gallery: galleryOf(p),
       }))
       const basemapFile = fileOf(space.basemap.file)
       if (!basemapFile) throw unavailable('发布版本缺底图')
@@ -251,7 +264,11 @@ export class TakeawayService {
     const v = hit.payload
     const allowed = new Set<string>([
       v.basemap.file,
-      ...v.stops.flatMap((s) => [...s.audio.map((a) => a.file), ...(s.image ? [s.image] : [])]),
+      ...v.stops.flatMap((s) => [
+        ...s.audio.map((a) => a.file),
+        ...(s.image ? [s.image] : []),
+        ...(s.gallery ?? []).map((g) => g.file),
+      ]),
     ])
     if (!allowed.has(name)) return null
     const key = `${BLOB_PREFIX}/${name}`

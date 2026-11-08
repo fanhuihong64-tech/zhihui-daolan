@@ -23,6 +23,8 @@ export const QUEUES = {
   phraseSynthesizeDead: 'phrase-synthesize-dead',
   /** 发布版本生成（M3）：收集、签名、完整包与差分包进对象存储；失败重试 1 次 */
   releaseBuild: 'release-build',
+  /** 视频转 H.264 1080p（迁移 0017）：一条视频一个任务，单 worker 串行跑（ffmpeg 自己多线程）；失败在服务里记原因不重试 */
+  mediaTranscode: 'media-transcode',
 } as const
 
 export interface CreateBossOptions {
@@ -60,6 +62,7 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     deadLetter: QUEUES.domainEventsDead,
   })
   await boss.createQueue(QUEUES.maintenance, { retryLimit: 1 })
+  await boss.createQueue(QUEUES.mediaTranscode, { retryLimit: 1, expireInSeconds: 3600 })
   await boss.createQueue(QUEUES.basemapTiles, {
     retryLimit: 2,
     retryDelay: 30,
