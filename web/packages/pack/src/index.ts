@@ -5,6 +5,7 @@
 export * from './build.ts'
 export * from './delta.ts'
 export * from './format.ts'
+export * from './playback.ts'
 export * from './routes.ts'
 export * from './select.ts'
 export * from './terminal.ts'
