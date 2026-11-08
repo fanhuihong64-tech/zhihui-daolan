@@ -14,6 +14,7 @@ import com.zhijing.core.generated.pkg.PackageTerminalConfigFontScale
 import com.zhijing.core.generated.pkg.PackageThemeMode
 import com.zhijing.core.generated.protocol.PowerScheduleRule
 import com.zhijing.core.generated.protocol.SetPowerScheduleParams
+import com.zhijing.core.map.MapViewport
 import com.zhijing.core.power.PowerPlan
 import com.zhijing.core.power.PowerRule
 import java.time.Instant
@@ -78,6 +79,11 @@ data class TerminalCustomization(
     val guide: GuideSettings,
     /** 项目时区（时段类配置都按它算） */
     val timeZone: String,
+    /**
+     * 地图无操作多少秒后自动回中（0 = 关闭；缺省 15，合法 5…600）。来自契约 terminal.idleRecenterSeconds
+     * （单台覆盖优先，见 [TerminalCustomizations.of]）；规整规则见 [MapViewport.recenterSecondsOf]（与 TS 同一套）。
+     */
+    val idleRecenterSeconds: Int = MapViewport.DEFAULT_RECENTER_SECONDS,
 ) {
     fun has(module: PackageModuleKey) = module in modules
 
@@ -158,8 +164,10 @@ object TerminalCustomizations {
 
     fun pick(manifest: PackageManifest, device: PackageDevice?): PackageTerminalConfig = device?.terminal ?: manifest.terminal
 
-    fun of(manifest: PackageManifest, device: PackageDevice?): TerminalCustomization =
-        from(pick(manifest, device), manifest.languages, manifest.defaultLanguage, manifest.timeZone)
+    fun of(manifest: PackageManifest, device: PackageDevice?): TerminalCustomization {
+        val t = pick(manifest, device)
+        return from(t, manifest.languages, manifest.defaultLanguage, manifest.timeZone, t.idleRecenterSeconds)
+    }
 
     fun validTime(v: String?): Boolean = v != null && HHMM.matches(v)
 
@@ -217,7 +225,14 @@ object TerminalCustomizations {
     private fun intIn(v: Long?, min: Int, max: Int, fallback: Int): Int =
         if (v != null && v >= min && v <= max) v.toInt() else fallback
 
-    fun from(t: PackageTerminalConfig, projectLanguages: List<String>, projectDefault: String, timeZone: String): TerminalCustomization {
+    /** [recenterSeconds]：定制里的「地图无操作自动回中秒数」原值，缺省读 [PackageTerminalConfig.idleRecenterSeconds]（null → 15） */
+    fun from(
+        t: PackageTerminalConfig,
+        projectLanguages: List<String>,
+        projectDefault: String,
+        timeZone: String,
+        recenterSeconds: Number? = t.idleRecenterSeconds,
+    ): TerminalCustomization {
         val s = t.themeSchedule
         val timed = s != null && validTime(s.lightFrom) && validTime(s.darkFrom) && s.lightFrom != s.darkFrom
         val pool0 = projectLanguages.ifEmpty { listOf(projectDefault) }
@@ -285,6 +300,7 @@ object TerminalCustomizations {
                 offline = g?.offline ?: PackageGuideOffline.LOCAL,
             ),
             timeZone = timeZone,
+            idleRecenterSeconds = MapViewport.recenterSecondsOf(recenterSeconds),
         )
     }
 }

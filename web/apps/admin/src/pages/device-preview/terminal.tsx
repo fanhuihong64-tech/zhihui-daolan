@@ -169,7 +169,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
       })
     ) {
       recentered.current = s.lastTouch
-      mapRef.current?.home()
+      mapRef.current?.recenter()
     }
   }, [now, s.lastTouch, s.mode, s.selectedId, recenterSeconds])
 

@@ -170,6 +170,18 @@ class TerminalCustomizationTest {
         }
     }
 
+    @Test
+    fun `地图自动回中秒数：缺省 15，0 关闭，越界回落 15`() {
+        assertEquals(15, of(base).idleRecenterSeconds)
+        assertEquals(0, TerminalCustomizations.from(base, listOf("zh-Hans"), "zh-Hans", "Asia/Shanghai", 0).idleRecenterSeconds)
+        assertEquals(30, TerminalCustomizations.from(base, listOf("zh-Hans"), "zh-Hans", "Asia/Shanghai", 30L).idleRecenterSeconds)
+        assertEquals(15, TerminalCustomizations.from(base, listOf("zh-Hans"), "zh-Hans", "Asia/Shanghai", 9999).idleRecenterSeconds)
+        // 契约 terminal.idleRecenterSeconds（feat/customize-v2）：from 缺省读它，of 经 pick 后传入（单台覆盖优先）
+        assertEquals(45, of(base.copy(idleRecenterSeconds = 45L)).idleRecenterSeconds)
+        assertEquals(0, of(base.copy(idleRecenterSeconds = 0L)).idleRecenterSeconds)
+        assertEquals(15, of(base.copy(idleRecenterSeconds = 3L)).idleRecenterSeconds)
+    }
+
     private val base: PackageTerminalConfig by lazy {
         terminal(runtime["cases"]!!.jsonArray.first { it.jsonObject["name"]!!.jsonPrimitive.content == "base-only" }.jsonObject["terminal"]!!)
     }

@@ -64,9 +64,12 @@ import com.zhijing.core.generated.pkg.PackageAttractMode
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.LocalMapEngine
 import com.zhijing.terminal.guide.map.MapInk
+import com.zhijing.terminal.guide.map.MapRecenter
 import com.zhijing.terminal.guide.map.MarkerLayer
 import com.zhijing.terminal.guide.map.TileSource
 import com.zhijing.terminal.guide.map.drawBasemap
+import com.zhijing.terminal.guide.map.edgeFill
+import com.zhijing.terminal.guide.map.trackMapTouches
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
@@ -92,11 +95,13 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight) {
         if (!navigating || camera.viewWidth <= 0) return@LaunchedEffect
         val pts = nav!!.lines.flatten() + nav.stops.map { it.x to it.y } + listOfNotNull(content.here)
-        camera.fit(pts.map { it.first }, pts.map { it.second })
+        camera.fit(content, pts)
         camera.initialized = true
     }
+    // 无操作 N 秒自动回中（默认视角 / 路线整段进视野），规则在 :core MapViewport
+    MapRecenter(content, session, camera, nav)
     val lines = if (navigating) nav!!.lines else emptyList()
-    Box(modifier.background(c.surfacePage)) {
+    Box(modifier.background(camera.edgeColor?.let { edgeFill(it) } ?: c.surfacePage).trackMapTouches(camera)) {
         CompositionLocalProvider(LocalRouteLine provides lines) {
             engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
         }
