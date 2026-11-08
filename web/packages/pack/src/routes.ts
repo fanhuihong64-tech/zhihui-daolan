@@ -3,13 +3,21 @@
  * 只取一个空间的节点与路段；长度用路段自带的 lengthMeters（一张网里有一条没有米数就整张按像素，不报米数与用时）；
  * 速度与台阶惩罚取该空间的路网设置。测试向量 tools/package-build/test/vectors/route-v12.json 两端对拍。
  */
-import type { PackageRouteNetwork, PackageRoutes } from '@zhijing/contract'
+import type {
+  PackageDeviceRoute,
+  PackagePoi,
+  PackageRouteNetwork,
+  PackageRoutes,
+  PackageSpaces,
+} from '@zhijing/contract'
 import {
+  defaultMaxSnapPx,
   planRoute,
   type RouteEndpoint,
   type RouteGraph,
   type RouteOptions,
   type RoutePlan,
+  routesFromOrigin,
 } from '@zhijing/core'
 
 export interface PackageRouteGraph {
@@ -75,4 +83,43 @@ export function planPackageRoute(
       ...options,
     },
   )
+}
+
+/**
+ * v1.4 设备层预计算：从设备位到同一空间里每个点位的最短路线（与后台「路线检查」同一个函数 routesFromOrigin）。
+ * 这个空间没有路网时返回 null（终端没有可画的路线）。只取路段自带的 lengthMeters，与终端本地寻路同一规则。
+ */
+export function precomputeSlotRoutes(
+  routes: PackageRoutes,
+  spaces: PackageSpaces,
+  pois: readonly Pick<PackagePoi, 'id' | 'spaceId' | 'x' | 'y'>[],
+  slot: { slotId: string; spaceId: string; x: number; y: number },
+): PackageDeviceRoute[] | null {
+  const { graph, network } = routeGraphOf(routes, slot.spaceId)
+  if (!graph.edges.length) return null
+  const space = spaces.spaces.find((s) => s.id === slot.spaceId)
+  const r = routesFromOrigin(
+    graph,
+    { slotId: slot.slotId, x: slot.x, y: slot.y },
+    pois.filter((p) => p.spaceId === slot.spaceId).map((p) => ({ poiId: p.id, x: p.x, y: p.y })),
+    { edgeMeters: true },
+    {
+      ...(network
+        ? {
+            walkSpeed: network.walkSpeed,
+            accessibleSpeed: network.accessibleSpeed,
+            stairsPenalty: network.stairsPenalty,
+          }
+        : {}),
+      maxSnapPx: defaultMaxSnapPx(space?.basemap.width ?? 0, space?.basemap.height ?? 0),
+    },
+  )
+  return r.routes.map((x) => ({
+    poiId: x.poiId,
+    reachable: x.reachable,
+    path: x.path,
+    meters: x.meters,
+    minutes: x.minutes,
+    hasStairs: x.hasStairs,
+  }))
 }

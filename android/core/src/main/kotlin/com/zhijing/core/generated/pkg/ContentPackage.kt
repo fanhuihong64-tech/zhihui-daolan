@@ -104,6 +104,7 @@ data class PackageDevice(
     val bottomHeightMm: Long? = null,
     val slotId: String? = null,
     val orientation: PackageDeviceOrientation? = null,
+    val routes: List<PackageDeviceRoute>? = null,
     val terminal: PackageTerminalConfig? = null,
 )
 
@@ -126,6 +127,17 @@ enum class PackageDeviceOrientation {
     @SerialName("auto")
     AUTO,
 }
+
+/** 设备到一个点位的预计算路线（v1.4） */
+@Serializable
+data class PackageDeviceRoute(
+    val poiId: String,
+    val reachable: Boolean,
+    val path: List<Double>,
+    val meters: Double? = null,
+    val minutes: Long? = null,
+    val hasStairs: Boolean,
+)
 
 /** 最远可见档 */
 @Serializable

@@ -53,6 +53,8 @@ export interface MapColors {
   here: string
   device: string
   route: string
+  danger: string
+  warning: string
 }
 
 export function readMapColors(el: Element = document.documentElement): MapColors {
@@ -66,6 +68,8 @@ export function readMapColors(el: Element = document.documentElement): MapColors
     here: v('--zj-map-you-are-here'),
     device: v('--zj-map-device'),
     route: v('--zj-map-route'),
+    danger: v('--zj-status-danger'),
+    warning: v('--zj-status-warning'),
   }
 }
 

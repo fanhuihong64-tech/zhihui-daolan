@@ -124,7 +124,15 @@ fun planNav(content: GuideContent, session: GuideSession, at: String?): NavView?
     val start = content.routeStart()
     val base = RouteOptions.of(content.routeNetwork, accessible = session.routeChoice == RouteChoice.STEP_FREE, at = at)
     val options = if (session.routeChoice == RouteChoice.SHORTEST) base.copy(stairsPenalty = 1.0) else base
-    val plan = if (start == null) {
+    // 单个目的地、推荐路线：直接画发布时预计算的那条（与后台「路线检查」一致，没挂接的点位也能到）
+    val precomputed = if (stops.size == 1 && !session.navTour && session.routeChoice == RouteChoice.RECOMMENDED) {
+        content.precomputedPlan(stops[0], at)
+    } else {
+        null
+    }
+    val plan = if (precomputed != null) {
+        precomputed
+    } else if (start == null) {
         RoutePlan.Unreachable(RoutePlan.Reason.START_NOT_ON_NETWORK, null, options.accessible)
     } else {
         RoutePlanner.plan(content.routes, start, stops.map { RouteEndpoint.Poi(it.id) }, options, optimizeOrder = session.navTour)

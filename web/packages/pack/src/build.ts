@@ -44,6 +44,7 @@ import {
   writeZip,
   type ZipEntry,
 } from './format.ts'
+import { precomputeSlotRoutes } from './routes.ts'
 import { deviceLayerPath } from './select.ts'
 
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
@@ -684,6 +685,7 @@ export async function collectPackage(
     }
   })
 
+  const routes = await collectRoutes(db, opts.projectId, spaceIds, new Set(pois.map((p) => p.id)))
   // 设备层：每个设备位一份（未设定位置的也发：屏幕方向与尺寸照样有用）
   const layers: Array<{ layer: PackageDeviceLayer; data: Uint8Array }> = []
   if (opts.deviceLayers) {
@@ -727,6 +729,16 @@ export async function collectPackage(
         slotId: s.id,
         orientation: s.orientation,
       }
+      // v1.4：这台设备到每个点位的路线（发布时预计算，终端直接画；没挂接的按垂足吸附）
+      if (placed) {
+        const precomputed = precomputeSlotRoutes(routes, spaces, pois, {
+          slotId: s.id,
+          spaceId: s.space_id as string,
+          x: s.x as number,
+          y: s.y as number,
+        })
+        if (precomputed) device.routes = precomputed
+      }
       const own = opts.terminal?.forSlot?.({
         id: s.id,
         deviceIds: s.device_ids ?? [],
@@ -755,7 +767,6 @@ export async function collectPackage(
     opts.rasterizeIcon,
   )
 
-  const routes = await collectRoutes(db, opts.projectId, spaceIds, new Set(pois.map((p) => p.id)))
   const phrasebook = await collectPhrasebook(db, opts.projectId, languages, async (key, format) => {
     if (!audioFormats.has(format)) return null
     return blobFromStorage(key, format, 'audio')
