@@ -49,7 +49,7 @@ function ProjectList() {
       <EmptyState
         icon={<FolderKanban {...icon} aria-hidden />}
         title="这个单位还没有项目"
-        description="新建项目随项目模块上线；研发期可用数据集导入工具把现场项目导进来（pnpm dataset:import）"
+        description="后台新建项目还在开发中，现在通过数据集导入工具导入现场项目"
       />
     )
   return <DataTable aria-label="项目" rows={rows} columns={columns} getRowId={(p) => p.id} />
