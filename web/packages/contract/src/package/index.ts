@@ -226,6 +226,8 @@ export const packageDeviceLayerSchema = z
     file: pathSchema,
     /** 发布时绑定在这个设备位上的设备（离线 U 盘导入、还没收到过下发指令时据此认领） */
     deviceIds: z.array(z.string()),
+    /** 设备位的设备类型键（guide / signage / kiosk / doorplate …）；终端暂不使用，预留 */
+    deviceType: z.string().optional(),
   })
   .meta({ id: 'PackageDeviceLayer', title: '设备层引用（v1.1）' })
 

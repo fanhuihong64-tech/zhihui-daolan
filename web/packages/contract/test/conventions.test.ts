@@ -20,6 +20,8 @@ const sampleProject = () => ({
   languages: ['zh' as const],
   timeZone: 'Asia/Shanghai',
   status: 'active' as const,
+  shortName: null,
+  hiddenDeviceTypes: [],
   createdAt: '2026-11-07T09:00:00.000Z',
   updatedAt: '2026-11-07T09:00:00.000Z',
   version: 0,

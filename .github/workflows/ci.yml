@@ -64,6 +64,7 @@ jobs:
       - name: 迁移与种子数据（db:setup，可重复执行）
         run: |
           pnpm db:setup
+          BOOTSTRAP_ADMIN_PASSWORD="$E2E_PLATFORM_PASSWORD" node packages/db/src/cli.ts bootstrap --platform-admin "$E2E_PLATFORM_IDENTIFIER"
           pnpm db:setup
           pnpm db:status
 
@@ -137,6 +138,9 @@ jobs:
           {
             echo "DEV_ADMIN_IDENTIFIER=e2e-admin@zhijing.test"
             echo "DEV_ADMIN_PASSWORD=$password"
+            # @platform 冒烟：单独一个平台超级管理员（db:setup 之后用 bootstrap --platform-admin 建）
+            echo "E2E_PLATFORM_IDENTIFIER=e2e-platform@zhijing.test"
+            echo "E2E_PLATFORM_PASSWORD=$password"
             echo "AUTH_SECRET=$secret"
           } >> "$GITHUB_ENV"
           # 设备令牌密钥（一次性）：api 用私钥签发、网关用公钥验签（@devices 冒烟）
@@ -250,6 +254,14 @@ jobs:
       - name: 介绍与讲解冒烟（@narration，放在最后不影响前面冒烟的数据：点位面板四语种已审 → 一键生成音频（测试音调）→ 改讲解稿提示可更新；内容表跳转；讲解语音批量页 375 / 1440）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @narration
+
+      - name: 平台层冒烟（@platform：平台超管登录落到平台总控 → 开通客户带第一个项目 → 进入项目工作台 → 返回总控）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @platform
+
+      - name: 设备类型冒烟（@device-types，放在最后：新建设备位选类型自动命名 → 同类型再建序号续号）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @device-types
 
       - name: 上传 H5 截图
         if: always()

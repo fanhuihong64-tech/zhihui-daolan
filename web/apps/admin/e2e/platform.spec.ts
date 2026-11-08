@@ -1,0 +1,66 @@
+import { expect, test } from '@playwright/test'
+
+/**
+ * 平台层冒烟（@platform）：平台超级管理员登录落到平台总控 → 开通一个客户（带第一个项目）→ 进入项目工作区 →
+ * 顶栏「返回总控」回到平台总控。需要 API 与数据库，以及一个平台超级管理员账号：
+ * CI 用 `db bootstrap --platform-admin` 建（E2E_PLATFORM_IDENTIFIER / E2E_PLATFORM_PASSWORD），不写在代码里。
+ * 客户、项目名都是中性占位，带时间戳避免重跑撞名。
+ */
+const identifier = process.env.E2E_PLATFORM_IDENTIFIER
+const password = process.env.E2E_PLATFORM_PASSWORD
+
+test.describe('平台层 @platform', () => {
+  test.skip(!identifier || !password, '未配置 E2E_PLATFORM_IDENTIFIER / E2E_PLATFORM_PASSWORD')
+
+  test('登录落地平台总控 → 开通客户 → 进入项目 → 返回总控', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
+
+    // 登录落地：平台成员登录后直接到平台总控
+    await page.goto('/login')
+    await page.getByLabel('手机号或邮箱').fill(identifier as string)
+    await page.getByLabel('密码').fill(password as string)
+    await page.getByRole('button', { name: '登录' }).click()
+    await expect(page).toHaveURL(/\/platform$/)
+    await expect(page.getByRole('heading', { level: 1, name: '平台总控' })).toBeVisible()
+    await expect(page.getByTestId('zj-unit-bar')).toContainText('平台总控')
+
+    // 总控侧栏只有平台入口，没有项目里的「空间与点位」
+    const nav = page.getByRole('navigation').first()
+    await expect(nav.getByRole('link', { name: '客户与项目' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: '空间与点位' })).toHaveCount(0)
+
+    // 开通客户（同时建第一个项目）
+    const stamp = Date.now().toString(36)
+    const customer = `测试客户 ${stamp}`
+    const project = `测试项目 ${stamp}`
+    await nav.getByRole('link', { name: '客户与项目' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: '客户与项目' })).toBeVisible()
+    await page.getByRole('button', { name: '开通客户' }).first().click()
+    const sheet = page.getByRole('dialog', { name: '开通客户' })
+    await sheet.getByLabel('单位名称').fill(customer)
+    await sheet.getByLabel('单位标识').fill(`e2e-${stamp}`)
+    await sheet.getByLabel('管理员账号').fill(`e2e-${stamp}@zhijing.test`)
+    await sheet.getByLabel('管理员姓名').fill('测试管理员')
+    await sheet.getByLabel('初始密码').fill(`E2e-${stamp}-Init-Pass`)
+    await sheet.getByLabel('项目名称').fill(project)
+    await sheet.getByLabel('项目短码').fill(`E2E-${stamp}`.toUpperCase().slice(0, 20))
+    await sheet.getByLabel('项目简称').fill('测试')
+    await sheet.getByRole('button', { name: '开通', exact: true }).click()
+    await expect(sheet).toHaveCount(0)
+    await expect(page.getByText(`已开通「${customer}」`)).toBeVisible()
+
+    // 进入项目：到项目工作区，顶栏显示正在管理的单位
+    const card = page.getByRole('list', { name: `${customer}的项目` })
+    await expect(card.getByText(project)).toBeVisible()
+    await card.getByRole('button', { name: '进入项目' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: '工作台' })).toBeVisible()
+    await expect(page.getByTestId('zj-unit-bar')).toContainText(customer)
+    await expect(nav.getByRole('link', { name: '空间与点位' })).toBeVisible()
+
+    // 返回总控
+    await page.getByTestId('zj-back-to-console').click()
+    await expect(page).toHaveURL(/\/platform$/)
+    await expect(page.getByRole('heading', { level: 1, name: '平台总控' })).toBeVisible()
+  })
+})

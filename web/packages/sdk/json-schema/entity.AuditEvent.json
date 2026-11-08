@@ -86,7 +86,11 @@
             "release.rollout.retried",
             "release.customize.saved",
             "release.customize.published",
-            "release.customize.discarded"
+            "release.customize.discarded",
+            "auth.tenant.entered",
+            "platform.customer.created",
+            "platform.device_type.saved",
+            "platform.naming.saved"
           ],
           "description": "审计动作"
         },

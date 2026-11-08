@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import {
   type AuditEvent,
   type DataScope,
@@ -98,6 +99,12 @@ export function parseDataScope(value: unknown): DataScope {
   return parsed.success ? parsed.data : { kind: 'own', projectIds: [], regions: [] }
 }
 
+/**
+ * 本次请求是否为平台方「代客户操作」：请求入口按会话设置，appendAudit 没显式给 onBehalf 时取它，
+ * 这样各业务模块写的审计不用逐个改，就能在客户单位的审计里标出「平台代操作」。
+ */
+export const auditScope = new AsyncLocalStorage<{ onBehalf: boolean }>()
+
 /** 一条要写入的审计事件。 */
 export interface AuditEntry {
   tenantId: string | null
@@ -131,6 +138,6 @@ export async function appendAudit(tx: Transaction, entry: AuditEntry): Promise<v
     ip: entry.ip ?? null,
     userAgent: entry.userAgent?.slice(0, 300) ?? null,
     traceId: entry.traceId ?? null,
-    onBehalf: entry.onBehalf ?? false,
+    onBehalf: entry.onBehalf ?? auditScope.getStore()?.onBehalf ?? false,
   })
 }

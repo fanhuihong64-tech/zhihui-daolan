@@ -50,6 +50,8 @@ function toProject(row: ProjectRow): Project {
     address: row.address,
     center: row.center,
     languages: row.languages as Project['languages'],
+    shortName: row.shortName,
+    hiddenDeviceTypes: row.hiddenDeviceTypes,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,

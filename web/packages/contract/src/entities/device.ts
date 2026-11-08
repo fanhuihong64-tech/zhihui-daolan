@@ -125,6 +125,9 @@ export const deviceSlotSchema = z
       .meta({ description: '计划安装的屏幕规格（字号系数按对角线英寸取）' }),
     tags: z.array(z.string().min(1).max(32)).max(20),
     status: deviceSlotStatusSchema,
+    deviceType: z
+      .object({ id: idSchema, key: z.string(), name: z.string() })
+      .meta({ description: '设备类型（平台目录）' }),
     currentDeviceId: idSchema.nullable(),
     activationCode: z
       .object({

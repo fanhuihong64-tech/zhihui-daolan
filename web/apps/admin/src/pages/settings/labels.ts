@@ -66,6 +66,10 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'release.rollout.resumed': '继续下发',
   'release.rollout.cancelled': '取消下发',
   'release.rollout.retried': '重试下发',
+  'auth.tenant.entered': '以平台身份进入客户单位',
+  'platform.customer.created': '开通客户',
+  'platform.device_type.saved': '保存设备类型',
+  'platform.naming.saved': '修改设备命名规则',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

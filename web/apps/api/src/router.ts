@@ -20,6 +20,8 @@ import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
 import type { NotificationRepository } from './modules/notification/repository.js'
 import { createNotificationRouter } from './modules/notification/router.js'
+import { createPlatformRouters } from './modules/platform/router.js'
+import type { PlatformService } from './modules/platform/service.pg.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import { createReleaseRouters } from './modules/release/router.js'
@@ -69,6 +71,8 @@ export interface RouterDeps {
   takeaways?: TakeawayService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
+  /** 平台总控与平台目录（后台第二版）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  platform?: PlatformService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -87,6 +91,7 @@ export function createRouter(deps: RouterDeps) {
   })
   const content = createContentRouters(deps)
   const publishing = createReleaseRouters(deps.releases)
+  const platform = createPlatformRouters(deps.platform)
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
@@ -95,7 +100,10 @@ export function createRouter(deps: RouterDeps) {
     audit: identity.audit,
     notification: createNotificationRouter(deps.notifications),
     realtime: createRealtimeRouter(deps.realtime, deps.realtimeOptions),
-    project: createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
+    project: {
+      ...createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
+      ...platform.projectExtras,
+    },
     space: spatial.space,
     basemap: spatial.basemap,
     poi: spatial.poi,
@@ -113,6 +121,8 @@ export function createRouter(deps: RouterDeps) {
     deviceGroup: publishing.deviceGroup,
     takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
     customize: createCustomizeRouter(deps.customize),
+    platform: platform.platform,
+    deviceType: platform.deviceType,
   })
 }
 

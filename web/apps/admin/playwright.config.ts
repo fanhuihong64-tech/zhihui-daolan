@@ -10,6 +10,8 @@ import { defineConfig, devices } from '@playwright/test'
  */
 const CI = Boolean(process.env.CI)
 const executablePath = process.env.PW_CHROMIUM_PATH || undefined
+// 本机多个分支同时跑时可换端口（PW_PORT），先自己起好 preview，这里复用
+const PORT = process.env.PW_PORT || '4173'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -31,7 +33,7 @@ export default defineConfig({
     },
   },
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: `http://127.0.0.1:${PORT}`,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     trace: 'retain-on-failure',
@@ -45,7 +47,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'pnpm build:design && pnpm preview:design',
-    url: 'http://127.0.0.1:4173/_design',
+    url: `http://127.0.0.1:${PORT}/_design`,
     reuseExistingServer: !CI,
     timeout: 180_000,
   },

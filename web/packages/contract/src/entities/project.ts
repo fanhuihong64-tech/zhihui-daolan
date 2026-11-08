@@ -38,6 +38,15 @@ export const projectSchema = z
     address: z.string().max(200).nullable().meta({ description: '场所地址' }),
     center: geoPointSchema.nullable().meta({ description: '场所中心点（WGS-84）' }),
     languages: z.array(languageSchema).min(1).meta({ description: '支持的语种，第一个为默认语种' }),
+    shortName: z
+      .string()
+      .min(1)
+      .max(12)
+      .nullable()
+      .meta({ description: '项目简称，设备自动命名用；没填时用项目短码' }),
+    hiddenDeviceTypes: z
+      .array(idSchema)
+      .meta({ description: '本项目隐藏不用的设备类型（平台类型 ID）' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'Project', title: '项目' })
@@ -58,3 +67,21 @@ export const projectDetailSchema = projectSchema
   .meta({ id: 'ProjectDetail', title: '项目详情' })
 
 export type ProjectDetail = z.infer<typeof projectDetailSchema>
+
+/** 工作台引导：按真实状态给出下一步（没底图→传底图；没点位→落点；没介绍→导入；没音频→生成；没设备位→建设备位；未发布→发布）。 */
+export const projectProgressSchema = z
+  .object({
+    projectId: idSchema,
+    basemaps: z.int().nonnegative().meta({ description: '已上传底图的空间数' }),
+    pois: z.int().nonnegative(),
+    poisWithIntro: z.int().nonnegative().meta({ description: '默认语种有介绍正文的点位数' }),
+    poisWithAudio: z.int().nonnegative().meta({ description: '默认语种有讲解音频的点位数' }),
+    slots: z.int().nonnegative().meta({ description: '在用的设备位数' }),
+    devices: z.int().nonnegative().meta({ description: '已激活的设备数' }),
+    lastReleaseAt: z.string().nullable(),
+    lastReleaseSeq: z.int().nullable(),
+    contentChangedAt: z.string().nullable().meta({ description: '点位与介绍最近一次修改时间' }),
+  })
+  .meta({ id: 'ProjectProgress', title: '项目进度（工作台引导）' })
+
+export type ProjectProgress = z.infer<typeof projectProgressSchema>
