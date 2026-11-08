@@ -113,6 +113,20 @@ const knowledgeRoute = page(
   { module: 'knowledge', crumbs: ['知识库'] },
   ['tab', 'q', 'slot', 'entry'],
 )
+/** 实时翻译（多语言与语音 §6.4、§8.5）：第一期先有常用短语，测试台随后加在同一模块下 */
+const phrasesRoute = page(
+  '/translate/phrases',
+  () => import('./pages/translate/phrases.tsx'),
+  'PhrasesPage',
+  { module: 'translate', crumbs: ['实时翻译', '常用短语'] },
+)
+const translateIndexRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/translate',
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: '/translate/phrases', search: search as never })
+  },
+})
 const devicesRoute = page(
   '/devices',
   () => import('./pages/devices.tsx'),
@@ -184,6 +198,8 @@ export const routeTree = rootRoute.addChildren([
     spaceRoute,
     contentRoute,
     knowledgeRoute,
+    translateIndexRoute,
+    phrasesRoute,
     devicesRoute,
     claimRoute,
     releaseRoute,

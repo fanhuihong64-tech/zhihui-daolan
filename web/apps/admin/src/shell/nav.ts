@@ -7,6 +7,7 @@ import {
   Cpu,
   FileText,
   FolderKanban,
+  Languages,
   LayoutDashboard,
   MapPinned,
   ScrollText,
@@ -22,6 +23,7 @@ export type ModuleId =
   | 'space'
   | 'content'
   | 'knowledge'
+  | 'translate'
   | 'device'
   | 'release'
   | 'insight'
@@ -33,6 +35,7 @@ export type AppPath =
   | '/space'
   | '/content'
   | '/knowledge'
+  | '/translate/phrases'
   | '/devices'
   | '/release'
   | '/insight'
@@ -84,6 +87,15 @@ export const NAV: readonly NavDef[] = [
     icon: BookOpenText,
     to: '/knowledge',
     anyOf: ['content.knowledge.read'],
+  },
+  {
+    id: 'translate',
+    label: '实时翻译',
+    short: '翻译',
+    icon: Languages,
+    to: '/translate/phrases',
+    feature: 'voice',
+    anyOf: ['ai.livetranslate.use'],
   },
   { id: 'device', label: '设备', icon: Cpu, to: '/devices', anyOf: ['device.unit.read'] },
   {
