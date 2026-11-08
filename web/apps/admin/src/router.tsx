@@ -135,6 +135,14 @@ const releaseRoute = page(
   { module: 'release', crumbs: ['发布'] },
   [...RANGE, 'rollout', 'publish', 'rollback', 'all'],
 )
+/** 终端定制：?scope=group|device&id= 编辑哪一层，?group= 分组；⌘K 带 ?set=（定制覆盖 JSON）与 ?device= */
+const customizeRoute = page(
+  '/customize',
+  () => import('./pages/customize.tsx'),
+  'CustomizePage',
+  { module: 'customize', crumbs: ['终端定制'] },
+  ['scope', 'id', 'group', 'set', 'device'],
+)
 const insightRoute = page(
   '/insight',
   () => import('./pages/insight.tsx'),
@@ -187,6 +195,7 @@ export const routeTree = rootRoute.addChildren([
     devicesRoute,
     claimRoute,
     releaseRoute,
+    customizeRoute,
     insightRoute,
     settingsIndexRoute,
     membersRoute,

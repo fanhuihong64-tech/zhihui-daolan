@@ -93,6 +93,9 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
       // 打开外观编辑器，把这项设置填进草稿（定位到点名的那台设备）；看过预览后由人保存、发布
       deps.go('/customize', { set: s.value, device: s.device?.id }, project)
       return
+    case 'terminal.open':
+      deps.go('/customize', s.device ? { device: s.device.id } : {}, project)
+      return
     case 'release.list':
       deps.go('/release', range, project)
       return

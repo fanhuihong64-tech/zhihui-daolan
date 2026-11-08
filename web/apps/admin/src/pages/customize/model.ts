@@ -29,10 +29,10 @@ export const MODULE_LABELS: Record<TerminalModuleKey, string> = {
 
 export const LANG_LABELS: Record<string, { chip: string; name: string }> = {
   'zh-Hans': { chip: '中', name: '简体中文' },
-  'zh-Hant': { chip: '繁', name: '繁體中文' },
+  'zh-Hant': { chip: '繁', name: '繁体中文' },
   en: { chip: 'EN', name: 'English' },
-  ja: { chip: '日', name: '日本語' },
-  ko: { chip: '한', name: '한국어' },
+  ja: { chip: '日', name: '日语' },
+  ko: { chip: '한', name: '韩语' },
 }
 
 export const SCREEN_SIZES = [32, 43, 55, 65, 86] as const
@@ -133,7 +133,9 @@ export function valueText(field: CustomizeField, value: unknown): string {
       return Number(value) === 0 ? '静音' : `${value}%`
     case 'sound.periods': {
       const list = value as Array<{ from: string; to: string; percent: number }>
-      return list.length ? list.map((p) => `${p.from}–${p.to} ${p.percent}%`).join('；') : '不分时段'
+      return list.length
+        ? list.map((p) => `${p.from}–${p.to} ${p.percent}%`).join('；')
+        : '不分时段'
     }
     case 'power.offWeekdays': {
       const list = value as number[]

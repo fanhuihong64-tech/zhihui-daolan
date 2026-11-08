@@ -116,7 +116,7 @@
   flex-direction: column;
   align-items: flex-end;
   font-family: var(--zj-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore 上一行已是 --zj-font-mono */
 }
 .zj-term-clock b {
   font-weight: 500;

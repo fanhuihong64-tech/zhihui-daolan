@@ -209,6 +209,16 @@ export const ACTIONS: readonly ActionDef[] = [
     label: '回滚到上一版',
   },
   {
+    id: 'terminal.open',
+    verbs: ['open', 'list'],
+    object: 'terminal',
+    defaultForObject: true,
+    accepts: ['project', 'device'],
+    permission: 'release.version.read',
+    explain: '打开{<project>的}终端定制{<device>}',
+    label: '终端定制',
+  },
+  {
     id: 'terminal.customize',
     verbs: ['set', 'open'],
     object: 'terminal',
