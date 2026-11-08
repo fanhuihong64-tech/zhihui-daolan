@@ -27,7 +27,7 @@ function formatMeters(m: number | null): string | null {
 
 function formatWalk(s: number | null): string | null {
   if (s === null) return null
-  return s < 60 ? '步行不到 1 分钟' : `步行约 ${Math.round(s / 60)} 分钟`
+  return s < 60 ? '步行不到 1 分钟' : `步行约 ${Math.ceil(s / 60)} 分钟`
 }
 
 /**
@@ -82,7 +82,7 @@ export function AskBench({
   }
 
   return (
-    <div className="mt-6 grid grid-cols-1 gap-6 desktop:grid-cols-5">
+    <div className="grid grid-cols-1 items-start gap-6 desktop:grid-cols-5">
       <div className="flex min-w-0 flex-col gap-6 desktop:col-span-2">
         <form
           onSubmit={onSubmit}
@@ -136,8 +136,11 @@ export function AskBench({
             </Button>
           </div>
         </form>
-
-        {answer && <Understanding answer={answer} />}
+        {answer && (
+          <div className="hidden desktop:block">
+            <Understanding answer={answer} />
+          </div>
+        )}
       </div>
 
       <div className="flex min-w-0 flex-col gap-6 desktop:col-span-3">
@@ -162,6 +165,13 @@ export function AskBench({
           </>
         )}
       </div>
+
+      {/* 手机与平板：理解结果排在回答后面；桌面放在提问框下面 */}
+      {answer && (
+        <div className="min-w-0 desktop:hidden">
+          <Understanding answer={answer} />
+        </div>
+      )}
     </div>
   )
 }
@@ -302,21 +312,20 @@ function RouteMap({ answer, spaces }: { answer: Answer; spaces: readonly Space[]
     return { x, y, w, h }
   }, [basemap, route, here])
 
-  if (!basemap || !crop) return null
+  // 没有路线（资料类回答）就不放地图，免得只剩一个孤零零的「您在这里」
+  if (!basemap || !crop || !route) return null
   const pct = (px: number, py: number) => ({
     left: `${((px - crop.x) / crop.w) * 100}%`,
     top: `${((py - crop.y) / crop.h) * 100}%`,
   })
-  const target = route?.points.at(-1)
-  const targetName = answer.pois.find((p) => p.poiId === route?.poiId)?.name
-  const facts = route
-    ? [
-        formatMeters(route.meters),
-        formatWalk(route.seconds),
-        route.hasStairs ? '有台阶' : null,
-        route.accessible ? '无障碍可达' : null,
-      ].filter(Boolean)
-    : []
+  const target = route.points.at(-1)
+  const targetName = answer.pois.find((p) => p.poiId === route.poiId)?.name
+  const facts = [
+    formatMeters(route.meters),
+    formatWalk(route.seconds),
+    route.hasStairs ? '有台阶' : null,
+    route.accessible ? '无障碍可达' : null,
+  ].filter(Boolean)
 
   return (
     <section
@@ -339,7 +348,7 @@ function RouteMap({ answer, spaces }: { answer: Answer; spaces: readonly Space[]
             top: `${(-crop.y / crop.h) * 100}%`,
           }}
         />
-        {route && route.points.length > 1 && (
+        {route.points.length > 1 && (
           <svg
             aria-hidden
             viewBox={`${crop.x} ${crop.y} ${crop.w} ${crop.h}`}
@@ -383,15 +392,11 @@ function RouteMap({ answer, spaces }: { answer: Answer; spaces: readonly Space[]
         )}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-small text-text-secondary">
-        {route ? (
-          facts.map((f) => (
-            <span key={f} className="font-mono tabular-nums">
-              {f}
-            </span>
-          ))
-        ) : (
-          <span>这次回答不带路线</span>
-        )}
+        {facts.map((f) => (
+          <span key={f} className="font-mono tabular-nums">
+            {f}
+          </span>
+        ))}
         {answer.slot && !answer.slot.onNetwork && (
           <span className="text-status-warning">设备位不在路网上，按最近的路口出发</span>
         )}
