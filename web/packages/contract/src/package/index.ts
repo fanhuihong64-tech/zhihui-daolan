@@ -8,7 +8,8 @@
  *   spaces.json          PackageSpaces：空间与底图引用、配准、缩放范围
  *   pois.json            PackagePois：点位（多语言文本、分类、坐标、显示级别、底图已印标签）
  *   routes.json          PackageRoutes：路网（v1 预留，M2 I3 完成后填）
- *   device.json          PackageDevice：设备专属（您在这里、朝向、屏幕参数），按设备位生成，可缺省
+ *   device.json          PackageDevice：设备专属（您在这里、朝向、屏幕参数），单设备打包时用，可缺省
+ *   devices/<slot>.json  v1.1 设备层：每个设备位一份 PackageDevice，清单 deviceLayers 列出，终端按下发指定的设备位选用
  *   blobs/<sha256>.<ext> 底图 PMTiles、图片、音频：按内容哈希寻址，两个槽共享
  *
  * 差分包（PackageDelta）= 目标版本的 manifest.json + manifest.sig + delta.json + 新增与变化的文件。
@@ -22,6 +23,11 @@ import { z } from 'zod'
 export const PACKAGE_FORMAT = 'zhijing.package' as const
 export const PACKAGE_DELTA_FORMAT = 'zhijing.package.delta' as const
 export const PACKAGE_FORMAT_VERSION = 1 as const
+/**
+ * 格式修订号（v1.x 的 x）：只做向后兼容的增量（新增可选字段与文件），formatVersion 不变，旧终端照常读、忽略不认识的字段。
+ * 1 = v1.1：多语言讲解稿、语种设置与逐语种回退、讲解音频（opus / mp3）、点位图片与视频、设备层（devices/<设备位>.json）。
+ */
+export const PACKAGE_FORMAT_REVISION = 1 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -116,6 +122,33 @@ export const packageTerminalConfigSchema = z
   })
   .meta({ id: 'PackageTerminalConfig', title: '终端定制（主题、布局、模块、屏保、闲置）' })
 
+export const packageLanguageSchema = z
+  .object({
+    lang: langSchema,
+    /** 语种选择器上的自称（日本語、한국어） */
+    displayName: z.string(),
+    /** 这个语种缺内容时先回退到哪种语言；null = 直接走清单的 fallbackLanguages */
+    fallbackLang: langSchema.nullable(),
+  })
+  .meta({ id: 'PackageLanguage', title: '语种设置（v1.1）' })
+
+export const packageMediaTierSchema = z.enum(['compact', 'standard', 'full']).meta({
+  id: 'PackageMediaTier',
+  title: '媒体档位',
+  description:
+    'compact：只带 960 宽 WebP，不带视频；standard：1920 宽 WebP + 320 缩略图 + 视频；full：原图 + 320 缩略图 + 视频',
+})
+
+export const packageDeviceLayerSchema = z
+  .object({
+    slotId: z.string(),
+    /** devices/<slotId>.json */
+    file: pathSchema,
+    /** 发布时绑定在这个设备位上的设备（离线 U 盘导入、还没收到过下发指令时据此认领） */
+    deviceIds: z.array(z.string()),
+  })
+  .meta({ id: 'PackageDeviceLayer', title: '设备层引用（v1.1）' })
+
 export const packageManifestSchema = z
   .object({
     format: z.literal(PACKAGE_FORMAT),
@@ -136,6 +169,14 @@ export const packageManifestSchema = z
     timeZone: z.string(),
     terminal: packageTerminalConfigSchema,
     files: z.array(packageFileSchema),
+    /** v1.1：格式修订号（缺省 = 0，即 v1.0） */
+    formatRevision: z.int().nonnegative().optional(),
+    /** v1.1：每种语种的显示名与它自己的回退语种（项目语言设置）；缺省时只用 fallbackLanguages */
+    languageSettings: z.array(packageLanguageSchema).optional(),
+    /** v1.1：图片与视频的档位（打包时按它挑缩略图尺寸、是否带原图与视频） */
+    mediaTier: packageMediaTierSchema.optional(),
+    /** v1.1：设备层。每个设备位一份 devices/<设备位 ID>.json（也列在 files 里，签名覆盖），终端按下发时指定的设备位选用 */
+    deviceLayers: z.array(packageDeviceLayerSchema).optional(),
   })
   .meta({ id: 'PackageManifest', title: '内容包清单' })
 
@@ -194,6 +235,8 @@ export const packagePoiTextSchema = z
     title: z.string(),
     summary: z.string().nullable(),
     body: z.string().nullable(),
+    /** v1.1：讲解稿（朗读用；为空时音频按正文生成） */
+    script: z.string().nullable().optional(),
   })
   .meta({ id: 'PackagePoiText', title: '点位在一种语言下的文本' })
 
@@ -203,6 +246,21 @@ export const packageMediaRefSchema = z
     file: pathSchema,
     sha256: sha256Schema,
     durationMs: z.int().nonnegative().nullable(),
+    /** v1.1：文件格式（opus / mp3 / webp / avif / jpeg / png / mp4 …） */
+    format: z
+      .string()
+      .regex(/^[a-z0-9]{2,8}$/)
+      .optional(),
+    /** v1.1：文件字节数 */
+    size: z.int().nonnegative().optional(),
+    width: z.int().positive().nullable().optional(),
+    height: z.int().positive().nullable().optional(),
+    /** v1.1：图片与视频的用途 */
+    role: z.enum(['cover', 'gallery', 'video']).nullable().optional(),
+    /** v1.1：列表用的小图（320 宽 WebP）；视频为封面帧 */
+    thumbFile: pathSchema.nullable().optional(),
+    /** v1.1：视频封面帧（WebP） */
+    posterFile: pathSchema.nullable().optional(),
   })
   .meta({ id: 'PackageMediaRef', title: '音频 / 图片 / 视频引用（哈希寻址）' })
 
@@ -224,7 +282,10 @@ export const packagePoiSchema = z
     searchKeys: z.array(z.string()),
     openHours: z.array(packageTextSchema),
     images: z.array(packageMediaRefSchema),
+    /** 讲解音频：每个（语种 × 格式）一条；终端取 opus，H5 取 mp3 */
     audio: z.array(packageMediaRefSchema),
+    /** v1.1：视频（mediaTier = compact 时不带） */
+    videos: z.array(packageMediaRefSchema).optional(),
   })
   .meta({ id: 'PackagePoi', title: '点位' })
 
@@ -267,6 +328,10 @@ export const packageDeviceSchema = z
     headingDeg: z.number().nullable(),
     diagonalInches: z.number().nullable(),
     bottomHeightMm: z.int().nullable(),
+    /** v1.1：设备位 ID（设备层文件里有） */
+    slotId: z.string().nullable().optional(),
+    /** v1.1：屏幕方向（auto = 跟随传感器 / 系统设置） */
+    orientation: z.enum(['portrait', 'landscape', 'auto']).nullable().optional(),
   })
   .meta({ id: 'PackageDevice', title: 'device.json（设备专属）' })
 
@@ -332,6 +397,10 @@ export const updateContentParamsSchema = z
       .positive()
       .nullable()
       .meta({ description: '下载限速（字节/秒）；null 不限' }),
+    slotId: z.string().max(64).nullable().optional().meta({
+      description:
+        '内容包 v1.1 设备层：这台设备当前绑定的设备位（终端据此选用 devices/<slotId>.json）；null = 未绑定',
+    }),
   })
   .meta({ id: 'UpdateContentParams', title: '更新内容' })
 
@@ -372,6 +441,11 @@ export type PackageDevice = z.infer<typeof packageDeviceSchema>
 export type PackageDelta = z.infer<typeof packageDeltaSchema>
 export type PackageTerminalConfig = z.infer<typeof packageTerminalConfigSchema>
 export type PackageCategory = z.infer<typeof packageCategorySchema>
+export type PackageLanguage = z.infer<typeof packageLanguageSchema>
+export type PackageMediaRef = z.infer<typeof packageMediaRefSchema>
+export type PackageMediaTier = z.infer<typeof packageMediaTierSchema>
+export type PackageDeviceLayer = z.infer<typeof packageDeviceLayerSchema>
+export type PackagePoiText = z.infer<typeof packagePoiTextSchema>
 
 export const packageSchemas = {
   Manifest: packageManifestSchema,

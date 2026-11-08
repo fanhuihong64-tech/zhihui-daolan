@@ -1,0 +1,473 @@
+/**
+ * 内容包 v1.1 收集规则：多语言文本、语种设置与回退、讲解音频（opus / mp3）、图片与视频档位、设备层、差分。
+ * 用假的数据库（按 SQL 片段返回固定行）与内存对象存储，不连库；端到端的真实数据见 api 集成测试与 @release e2e。
+ * 点位名用中性示例名，音频与图片是测试字节，不是业务数据。
+ */
+import {
+  type PackageDevice,
+  type PackageManifest,
+  type PackagePoi,
+  packageDeviceSchema,
+  packageManifestSchema,
+  packagePoisSchema,
+} from '@zhijing/contract'
+import {
+  type CollectOptions,
+  collectPackage,
+  languageChain,
+  makeDelta,
+  pickAudio,
+  pickDeviceLayer,
+  privateKeyFromSeed,
+  type Queryable,
+  sha256Hex,
+} from '@zhijing/pack'
+import type { ObjectStorage } from '@zhijing/storage'
+import { describe, expect, it } from 'vitest'
+
+const KEY = privateKeyFromSeed(Buffer.alloc(32, 1))
+const P = '00000000-0000-7000-8000-000000000001'
+const S = '00000000-0000-7000-8000-0000000000a1'
+const POI_A = '00000000-0000-7000-8000-0000000000b1'
+const POI_B = '00000000-0000-7000-8000-0000000000b2'
+const SLOT_1 = '00000000-0000-7000-8000-0000000000c1'
+const SLOT_2 = '00000000-0000-7000-8000-0000000000c2'
+const DEV_1 = '00000000-0000-7000-8000-0000000000d1'
+
+interface Fixture {
+  languages: Array<{
+    lang: string
+    is_default: boolean
+    fallback_lang: string | null
+    display_name: string
+  }>
+  texts: Array<Record<string, string>>
+  audio: Array<{
+    poi_id: string
+    lang: string
+    format: 'opus' | 'mp3'
+    duration_ms: number
+    storage_key: string
+  }>
+  media: Array<Record<string, unknown>>
+  slots: Array<Record<string, unknown>>
+  objects: Record<string, Buffer>
+}
+
+function fixture(): Fixture {
+  return {
+    languages: [
+      { lang: 'zh-Hans', is_default: true, fallback_lang: null, display_name: '简体中文' },
+      { lang: 'en', is_default: false, fallback_lang: null, display_name: 'English' },
+      { lang: 'ja', is_default: false, fallback_lang: 'en', display_name: '日本語' },
+      { lang: 'ko', is_default: false, fallback_lang: 'ja', display_name: '한국어' },
+    ],
+    texts: [
+      text(POI_A, 'zh-Hans', '东门', '入口与售票', '正文：东门。', '讲解稿：欢迎从东门进入。'),
+      text(POI_A, 'en', 'East Gate', 'Entrance', 'Body: East Gate.', ''),
+      text(POI_A, 'fr', 'Porte Est', '', '', ''),
+      text(POI_B, 'zh-Hans', '展厅', '', '正文：展厅。', ''),
+    ],
+    audio: [
+      {
+        poi_id: POI_A,
+        lang: 'zh-Hans',
+        format: 'opus',
+        duration_ms: 1000,
+        storage_key: 'a/zh.opus',
+      },
+      { poi_id: POI_A, lang: 'zh-Hans', format: 'mp3', duration_ms: 1000, storage_key: 'a/zh.mp3' },
+      { poi_id: POI_A, lang: 'en', format: 'mp3', duration_ms: 1200, storage_key: 'a/en.mp3' },
+      // 同一段音频复用在另一个点位：只存一份
+      {
+        poi_id: POI_B,
+        lang: 'zh-Hans',
+        format: 'opus',
+        duration_ms: 1000,
+        storage_key: 'a/zh.opus',
+      },
+    ],
+    media: [
+      {
+        poi_id: POI_A,
+        role: 'cover',
+        kind: 'image',
+        width: 4000,
+        height: 3000,
+        duration_ms: null,
+        variants: [
+          { format: 'webp', width: 320, height: 240, assetId: 'v320' },
+          { format: 'webp', width: 960, height: 720, assetId: 'v960' },
+          { format: 'webp', width: 1920, height: 1440, assetId: 'v1920' },
+          { format: 'avif', width: 320, height: 240, assetId: 'a320' },
+        ],
+        storage_key: 'm/orig.jpg',
+        content_type: 'image/jpeg',
+        poster_key: null,
+      },
+      {
+        poi_id: POI_A,
+        role: 'video',
+        kind: 'video',
+        width: 1280,
+        height: 720,
+        duration_ms: 5000,
+        variants: [],
+        storage_key: 'm/clip.mp4',
+        content_type: 'video/mp4',
+        poster_key: 'm/poster.webp',
+      },
+    ],
+    slots: [
+      slot(SLOT_1, '入口机', 600, 480, 90, 'portrait', [DEV_1]),
+      slot(SLOT_2, '未落位机', null, null, null, 'landscape', []),
+    ],
+    objects: {
+      'basemap.pmtiles': Buffer.from('PMTiles-test'),
+      'a/zh.opus': Buffer.from('OggS-opus-zh'),
+      'a/zh.mp3': Buffer.from('ID3-mp3-zh'),
+      'a/en.mp3': Buffer.from('ID3-mp3-en'),
+      'm/orig.jpg': Buffer.from('jpeg-original'),
+      'm/clip.mp4': Buffer.from('mp4-video'),
+      'm/poster.webp': Buffer.from('webp-poster'),
+      'k/v320': Buffer.from('webp-320'),
+      'k/v960': Buffer.from('webp-960'),
+      'k/v1920': Buffer.from('webp-1920'),
+      'k/a320': Buffer.from('avif-320'),
+    },
+  }
+}
+
+function text(
+  poi: string,
+  lang: string,
+  title: string,
+  summary: string,
+  body: string,
+  script: string,
+) {
+  return { id: `${poi}-${lang}`, poi_id: poi, lang, title, summary, body, script }
+}
+
+function slot(
+  id: string,
+  name: string,
+  x: number | null,
+  y: number | null,
+  heading: number | null,
+  orientation: string,
+  deviceIds: string[],
+) {
+  return {
+    id,
+    name,
+    space_id: x == null ? null : S,
+    x,
+    y,
+    heading,
+    orientation,
+    screen: { diagonalInches: 55, bottomHeightMm: 800 },
+    device_ids: deviceIds,
+  }
+}
+
+function fakeDb(f: Fixture): Queryable {
+  return {
+    async query<R extends object>(sql: string) {
+      const rows = (r: unknown[]) => ({ rows: r as R[] })
+      if (sql.includes('from projects'))
+        return rows([
+          { id: P, name: { zh: '示例景区' }, time_zone: 'Asia/Shanghai', languages: ['zh'] },
+        ])
+      if (sql.includes('from project_languages')) return rows(f.languages)
+      if (sql.includes('from spaces s'))
+        return rows([
+          {
+            id: S,
+            name: { zh: '主图' },
+            georef: null,
+            width: 1600,
+            height: 900,
+            max_level: 2,
+            zoom_offset: 10,
+            tile_size: 512,
+            storage_key: 'basemap.pmtiles',
+          },
+        ])
+      if (sql.includes('from pois'))
+        return rows(
+          [POI_A, POI_B].map((id, i) => ({
+            id,
+            space_id: S,
+            code: `P${i + 1}`,
+            icon_key: 'ic_poi_scenic',
+            x: 100 + i * 100,
+            y: 200,
+            display_level: 'far',
+            name: { zh: i === 0 ? '东门' : '展厅' },
+            intro: null,
+            aliases: [],
+          })),
+        )
+      if (sql.includes('from poi_texts')) return rows(f.texts)
+      if (sql.includes('from audio_assets')) return rows(f.audio)
+      if (sql.includes('from poi_media')) return rows(f.media)
+      if (sql.includes('from assets where id = any'))
+        return rows(['v320', 'v960', 'v1920', 'a320'].map((id) => ({ id, storage_key: `k/${id}` })))
+      if (sql.includes('from device_slots')) return rows(f.slots)
+      throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
+    },
+  }
+}
+
+function memoryStorage(objects: Record<string, Buffer>): ObjectStorage {
+  return {
+    driver: 'fs',
+    async get(key: string) {
+      const body = objects[key]
+      return body
+        ? ({ body, contentType: 'application/octet-stream', size: body.length } as never)
+        : null
+    },
+  } as unknown as ObjectStorage
+}
+
+const collect = (f: Fixture, extra: Partial<CollectOptions> = {}) =>
+  collectPackage(fakeDb(f), memoryStorage(f.objects), {
+    projectId: P,
+    privateKey: KEY,
+    releaseSeq: 1,
+    labelPrinted: 'all',
+    deviceLayers: true,
+    generatedAt: '2026-11-08T00:00:00.000Z',
+    ...extra,
+  })
+
+const poisOf = (pkg: Awaited<ReturnType<typeof collect>>) =>
+  packagePoisSchema.parse(
+    JSON.parse(Buffer.from(pkg.entries.find((e) => e.path === 'pois.json')?.data ?? []).toString()),
+  ).pois
+const fileOf = (pkg: Awaited<ReturnType<typeof collect>>, path: string) =>
+  pkg.entries.find((e) => e.path === path)?.data
+
+describe('内容包 v1.1：多语言文本与语种设置', () => {
+  it('清单带修订号、语种设置（显示名、逐语种回退），schema 通过', async () => {
+    const pkg = await collect(fixture())
+    const m = packageManifestSchema.parse(pkg.manifest)
+    expect(m.formatVersion).toBe(1)
+    expect(m.formatRevision).toBe(1)
+    expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
+    expect(m.defaultLanguage).toBe('zh-Hans')
+    expect(m.languageSettings).toEqual([
+      { lang: 'zh-Hans', displayName: '简体中文', fallbackLang: null },
+      { lang: 'en', displayName: 'English', fallbackLang: null },
+      { lang: 'ja', displayName: '日本語', fallbackLang: 'en' },
+      { lang: 'ko', displayName: '한국어', fallbackLang: 'ja' },
+    ])
+  })
+
+  it('点位文本取自已发布的 poi_texts（含讲解稿），未启用的语种不进包', async () => {
+    const [a, b] = poisOf(await collect(fixture())) as [PackagePoi, PackagePoi]
+    expect(a.texts.map((t) => t.lang)).toEqual(['zh-Hans', 'en'])
+    expect(a.texts[0]).toEqual({
+      lang: 'zh-Hans',
+      title: '东门',
+      summary: '入口与售票',
+      body: '正文：东门。',
+      script: '讲解稿：欢迎从东门进入。',
+    })
+    expect(a.texts[1]?.script).toBeNull()
+    expect(b.texts[0]?.summary).toBeNull()
+    expect(a.searchKeys).toEqual(expect.arrayContaining(['dongmen', 'dm', 'eastgate', 'eg']))
+  })
+
+  it('没有 poi_texts 的点位回退到 pois.name（M0 数据照常进包）', async () => {
+    const f = fixture()
+    f.texts = []
+    const [a] = poisOf(await collect(f)) as [PackagePoi]
+    expect(a.texts).toEqual([
+      { lang: 'zh-Hans', title: '东门', summary: null, body: null, script: null },
+    ])
+  })
+
+  it('回退链：请求语种 → 逐级回退语种 → 清单回退链 → 默认语种（防环）', async () => {
+    const m = (await collect(fixture())).manifest
+    expect(languageChain(m, 'ko')).toEqual(['ko', 'ja', 'en', 'zh-Hans'])
+    expect(languageChain(m, 'ja')).toEqual(['ja', 'en', 'zh-Hans'])
+    expect(languageChain(m, 'zh-Hans')).toEqual(['zh-Hans', 'en'])
+    const loop = {
+      ...m,
+      languageSettings: [
+        { lang: 'ja', displayName: 'ja', fallbackLang: 'ko' },
+        { lang: 'ko', displayName: 'ko', fallbackLang: 'ja' },
+      ],
+    }
+    expect(languageChain(loop, 'ko')).toEqual(['ko', 'ja', 'en', 'zh-Hans'])
+  })
+})
+
+describe('内容包 v1.1：讲解音频', () => {
+  it('opus 与 mp3 都进包且哈希寻址；同一段音频跨点位只存一份', async () => {
+    const pkg = await collect(fixture())
+    const [a, b] = poisOf(pkg) as [PackagePoi, PackagePoi]
+    const zhOpus = `blobs/${sha256Hex('OggS-opus-zh')}.opus`
+    expect(a.audio.map((x) => [x.lang, x.format, x.file])).toEqual([
+      ['zh-Hans', 'opus', zhOpus],
+      ['zh-Hans', 'mp3', `blobs/${sha256Hex('ID3-mp3-zh')}.mp3`],
+      ['en', 'mp3', `blobs/${sha256Hex('ID3-mp3-en')}.mp3`],
+    ])
+    expect(b.audio[0]?.file).toBe(zhOpus)
+    expect(pkg.manifest.files.filter((f) => f.path === zhOpus)).toHaveLength(1)
+    expect(pkg.manifest.files.find((f) => f.path === zhOpus)?.role).toBe('audio')
+    expect(a.audio[0]?.size).toBe(Buffer.byteLength('OggS-opus-zh'))
+  })
+
+  it('终端选 opus、H5 选 mp3；缺首选格式用另一种；缺语种按回退链并标注', async () => {
+    const pkg = await collect(fixture())
+    const [a] = poisOf(pkg) as [PackagePoi]
+    const m = pkg.manifest
+    expect(pickAudio(m, a, 'zh-Hans')?.ref.format).toBe('opus')
+    expect(pickAudio(m, a, 'zh-Hans', 'h5')?.ref.format).toBe('mp3')
+    expect(pickAudio(m, a, 'en')).toMatchObject({
+      lang: 'en',
+      fallback: false,
+      ref: { format: 'mp3' },
+    })
+    // ko → ja → en：取英文，标注回退
+    expect(pickAudio(m, a, 'ko')).toMatchObject({ lang: 'en', fallback: true })
+    expect(pickAudio(m, { audio: [] }, 'ko')).toBeNull()
+  })
+
+  it('--audio-formats opus：只带 opus', async () => {
+    const pkg = await collect(fixture(), { audioFormats: ['opus'] })
+    const [a] = poisOf(pkg) as [PackagePoi]
+    expect(a.audio.map((x) => x.format)).toEqual(['opus'])
+    expect(pkg.manifest.files.some((f) => f.path.endsWith('.mp3'))).toBe(false)
+  })
+})
+
+describe('内容包 v1.1：图片与视频档位', () => {
+  it('standard：1920 宽 WebP + 320 缩略图 + 视频与封面帧', async () => {
+    const [a] = poisOf(await collect(fixture())) as [PackagePoi]
+    expect(a.images).toHaveLength(1)
+    expect(a.images[0]).toMatchObject({
+      file: `blobs/${sha256Hex('webp-1920')}.webp`,
+      thumbFile: `blobs/${sha256Hex('webp-320')}.webp`,
+      width: 1920,
+      role: 'cover',
+      format: 'webp',
+    })
+    expect(a.videos?.[0]).toMatchObject({
+      file: `blobs/${sha256Hex('mp4-video')}.mp4`,
+      posterFile: `blobs/${sha256Hex('webp-poster')}.webp`,
+      durationMs: 5000,
+      role: 'video',
+    })
+  })
+
+  it('compact：只带 960 宽 WebP，不带视频；full：原图', async () => {
+    const [c] = poisOf(await collect(fixture(), { mediaTier: 'compact' })) as [PackagePoi]
+    expect(c.images[0]).toMatchObject({
+      file: `blobs/${sha256Hex('webp-960')}.webp`,
+      thumbFile: null,
+    })
+    expect(c.videos).toEqual([])
+    const full = await collect(fixture(), { mediaTier: 'full' })
+    const [f] = poisOf(full) as [PackagePoi]
+    expect(f.images[0]).toMatchObject({
+      file: `blobs/${sha256Hex('jpeg-original')}.jpg`,
+      format: 'jpg',
+    })
+    expect(full.manifest.mediaTier).toBe('full')
+  })
+})
+
+describe('内容包 v1.1：设备层', () => {
+  it('每个设备位一份 devices/<设备位>.json，清单登记，签名覆盖', async () => {
+    const pkg = await collect(fixture())
+    expect(pkg.manifest.deviceLayers).toEqual([
+      { slotId: SLOT_1, file: `devices/${SLOT_1}.json`, deviceIds: [DEV_1] },
+      { slotId: SLOT_2, file: `devices/${SLOT_2}.json`, deviceIds: [] },
+    ])
+    const d1 = packageDeviceSchema.parse(
+      JSON.parse(Buffer.from(fileOf(pkg, `devices/${SLOT_1}.json`) ?? []).toString()),
+    )
+    expect(d1).toMatchObject({
+      slotId: SLOT_1,
+      hereSpaceId: S,
+      hereX: 600,
+      hereY: 480,
+      headingDeg: 90,
+      orientation: 'portrait',
+      diagonalInches: 55,
+      bottomHeightMm: 800,
+    })
+    const d2 = JSON.parse(
+      Buffer.from(fileOf(pkg, `devices/${SLOT_2}.json`) ?? []).toString(),
+    ) as PackageDevice
+    expect([d2.hereX, d2.hereY, d2.orientation]).toEqual([null, null, 'landscape'])
+    expect(pkg.manifest.files.find((f) => f.path === `devices/${SLOT_1}.json`)?.role).toBe('device')
+  })
+
+  it('选用：指令指定的设备位 → 登记了本机的设备位 → 包根 device.json → 无', async () => {
+    const m = (await collect(fixture())).manifest
+    expect(pickDeviceLayer(m, SLOT_2, DEV_1)).toBe(`devices/${SLOT_2}.json`)
+    expect(pickDeviceLayer(m, null, DEV_1)).toBe(`devices/${SLOT_1}.json`)
+    expect(pickDeviceLayer(m, 'nope', 'other')).toBeNull()
+    const single: Pick<PackageManifest, 'files'> = {
+      files: [{ path: 'device.json', sha256: '0'.repeat(64), size: 1, role: 'device' }],
+    }
+    expect(pickDeviceLayer(single, SLOT_1, DEV_1)).toBe('device.json')
+  })
+
+  it('不开设备层时清单不带 deviceLayers（与 v1.0 一样）', async () => {
+    const pkg = await collect(fixture(), { deviceLayers: false })
+    expect(pkg.manifest.deviceLayers).toBeUndefined()
+    expect(pkg.manifest.files.some((f) => f.path.startsWith('devices/'))).toBe(false)
+  })
+})
+
+describe('内容包 v1.1：确定性与差分', () => {
+  it('同样的数据两次收集字节相同', async () => {
+    const a = await collect(fixture())
+    const b = await collect(fixture())
+    expect(Buffer.compare(a.manifestBytes, b.manifestBytes)).toBe(0)
+  })
+
+  it('只挪一个设备位：差分只带那个设备层（加清单与签名）', async () => {
+    const base = await collect(fixture())
+    const f = fixture()
+    ;(f.slots[0] as { x: number }).x = 640
+    const target = await collect(f, { releaseSeq: 2 })
+    expect(target.manifest.contentHash).not.toBe(base.manifest.contentHash)
+    const { delta, entries } = makeDelta(
+      base.manifest,
+      target.manifest,
+      new Map(target.entries.map((e) => [e.path, e.data])),
+    )
+    expect(delta.added.map((x) => x.path)).toEqual([`devices/${SLOT_1}.json`])
+    expect(entries.map((e) => e.path)).toEqual([
+      'delta.json',
+      'manifest.json',
+      'manifest.sig',
+      `devices/${SLOT_1}.json`,
+    ])
+  })
+
+  it('换一段音频：差分带新音频与 pois.json，旧音频列入删除', async () => {
+    const base = await collect(fixture())
+    const f = fixture()
+    f.objects['a/en2.mp3'] = Buffer.from('ID3-mp3-en-v2')
+    ;(f.audio[2] as { storage_key: string }).storage_key = 'a/en2.mp3'
+    const target = await collect(f, { releaseSeq: 2 })
+    const { delta } = makeDelta(
+      base.manifest,
+      target.manifest,
+      new Map(target.entries.map((e) => [e.path, e.data])),
+    )
+    expect(delta.added.map((x) => x.path).sort()).toEqual(
+      [`blobs/${sha256Hex('ID3-mp3-en-v2')}.mp3`, 'pois.json'].sort(),
+    )
+    expect(delta.removed).toEqual([`blobs/${sha256Hex('ID3-mp3-en')}.mp3`])
+  })
+})

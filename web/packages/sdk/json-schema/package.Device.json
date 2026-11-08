@@ -38,6 +38,20 @@
               "type": "null"
             }
           ]
+        },
+        "slotId": {
+          "type": ["string", "null"]
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["portrait", "landscape", "auto"]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

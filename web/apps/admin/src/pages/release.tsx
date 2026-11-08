@@ -78,6 +78,48 @@ function ChangeLine({ r }: { r: Release }) {
   )
 }
 
+/** 文本与音频的变化计数与大小（内容包 v1.1 起有；更早的版本不显示这一行） */
+function ContentLine({ r }: { r: Release }) {
+  const t = r.changes?.texts
+  const a = r.changes?.audio
+  if (!t && !a) return null
+  const first = r.changes?.previousSeq == null
+  const delta = (x: { added: number; changed: number; removed: number }) => {
+    if (first) return ''
+    const parts = [
+      x.added ? `新增 ${x.added}` : null,
+      x.changed ? `改 ${x.changed}` : null,
+      x.removed ? `删 ${x.removed}` : null,
+    ].filter(Boolean)
+    return parts.length ? `（${parts.join(' · ')}）` : '（无变化）'
+  }
+  return (
+    <p className="text-small text-text-muted" data-testid="release-content-changes">
+      {t && (
+        <span>
+          文本 <span className="font-mono tabular-nums">{t.entries}</span> 条{delta(t)}
+          <span className="font-mono tabular-nums"> {formatBytes(t.bytes)}</span>
+        </span>
+      )}
+      {t && a && ' · '}
+      {a &&
+        (a.entries === 0 && a.removed === 0 ? (
+          <span>没有讲解音频</span>
+        ) : (
+          <span>
+            讲解音频 <span className="font-mono tabular-nums">{a.entries}</span> 段{delta(a)}
+            <span className="font-mono tabular-nums"> {formatBytes(a.bytes)}</span>
+            {!first && a.bytesNew > 0 && (
+              <>
+                ，需新下载 <span className="font-mono tabular-nums">{formatBytes(a.bytesNew)}</span>
+              </>
+            )}
+          </span>
+        ))}
+    </p>
+  )
+}
+
 function SizeLine({ r }: { r: Release }) {
   const full = r.artifacts.find((a) => a.kind === 'full')
   if (!full) return null
@@ -140,6 +182,7 @@ function ReleaseItem({
         {r.notes || '没有写发布说明'}
       </p>
       <ChangeLine r={r} />
+      <ContentLine r={r} />
       <SizeLine r={r} />
       {r.status === 'failed' && r.error && <Notice tone="danger">{r.error}</Notice>}
       {r.warnings.length > 0 && r.status === 'ready' && (

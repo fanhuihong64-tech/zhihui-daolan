@@ -104,6 +104,7 @@ export class VoiceService {
   readonly #secretKey: Buffer
   readonly #factory: ProviderFactory
   readonly #limiter: RateLimiter
+  readonly #testTone: boolean
   /** 生成批次建好后把单条任务交给队列（server.ts 接 pg-boss；单测直接 drain） */
   enqueue: ((items: { tenantId: string; itemId: string; key: string }[]) => Promise<void>) | null =
     null
@@ -115,6 +116,8 @@ export class VoiceService {
     secret: string
     factory?: ProviderFactory
     limiter?: RateLimiter
+    /** 端到端冒烟：没配提供方时自动配一个测试音调提供方（factory 也应换成 TestToneProvider；生产环境不允许） */
+    testTone?: boolean
   }) {
     this.#db = deps.db
     this.#storage = deps.storage
@@ -122,6 +125,7 @@ export class VoiceService {
     this.#secretKey = createHash('sha256').update(`zhijing:tenant-secrets:${deps.secret}`).digest()
     this.#factory = deps.factory ?? azureFactory
     this.#limiter = deps.limiter ?? new MemoryRateLimiter()
+    this.#testTone = deps.testTone ?? false
   }
 
   // ───────────────────────── 密钥（AES-256-GCM） ─────────────────────────
@@ -165,7 +169,21 @@ export class VoiceService {
   async #provider(
     tenantId: string,
   ): Promise<{ provider: TtsProvider; config: typeof speechProviderConfigs.$inferSelect } | null> {
-    const row = await this.#config(tenantId)
+    let row = await this.#config(tenantId)
+    if (!row && this.#testTone) {
+      await this.configure(
+        { tenantId, userId: null, scope: undefined },
+        {
+          cloud: 'global',
+          region: 'testtone',
+          key: 'test-tone-not-a-real-key',
+          enabled: true,
+          monthlyFreeChars: 500_000,
+          alertRatio: 0.8,
+        },
+      )
+      row = await this.#config(tenantId)
+    }
     if (!row?.config.enabled || !row.secret || !row.config.region) return null
     return {
       provider: this.#factory({

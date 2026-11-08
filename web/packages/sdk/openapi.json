@@ -73831,6 +73831,133 @@
                                     "type": "integer",
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991
+                                  },
+                                  "texts": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "entries": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "description": "本版共有多少条「点位 × 语种」文本"
+                                          },
+                                          "added": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "changed": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "removed": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "bytes": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "bytesBefore": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "entries",
+                                          "added",
+                                          "changed",
+                                          "removed",
+                                          "bytes",
+                                          "bytesBefore"
+                                        ],
+                                        "title": "文本变化计数与大小"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "多语言文本（点位 × 语种）的变化；内容包 v1.1 之前的版本为 null"
+                                  },
+                                  "audio": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "entries": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "description": "本版共有多少条讲解音频（点位 × 语种 × 格式）"
+                                          },
+                                          "added": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "changed": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "removed": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "bytes": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "description": "本版全部音频文件字节数"
+                                          },
+                                          "bytesBefore": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "bytesNew": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "entries",
+                                          "added",
+                                          "changed",
+                                          "removed",
+                                          "bytes",
+                                          "bytesBefore",
+                                          "bytesNew"
+                                        ],
+                                        "title": "音频变化计数与大小"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "讲解音频（点位 × 语种 × 格式）的变化；v1.1 之前的版本为 null"
                                   }
                                 },
                                 "required": [
@@ -73842,7 +73969,9 @@
                                   "filesChanged",
                                   "filesRemoved",
                                   "bytesBefore",
-                                  "bytesAfter"
+                                  "bytesAfter",
+                                  "texts",
+                                  "audio"
                                 ],
                                 "title": "相对上一版的变更摘要"
                               },
@@ -73864,7 +73993,9 @@
                                     "no_pois",
                                     "poi_unplaced",
                                     "poi_missing_default_text",
-                                    "poi_missing_language"
+                                    "poi_missing_language",
+                                    "poi_missing_script",
+                                    "audio_stale"
                                   ],
                                   "type": "string",
                                   "title": "发布前检查项"
@@ -74733,6 +74864,133 @@
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
+                            },
+                            "texts": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entries": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991,
+                                      "description": "本版共有多少条「点位 × 语种」文本"
+                                    },
+                                    "added": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "changed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "removed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "bytes": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "bytesBefore": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "entries",
+                                    "added",
+                                    "changed",
+                                    "removed",
+                                    "bytes",
+                                    "bytesBefore"
+                                  ],
+                                  "title": "文本变化计数与大小"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "多语言文本（点位 × 语种）的变化；内容包 v1.1 之前的版本为 null"
+                            },
+                            "audio": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entries": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991,
+                                      "description": "本版共有多少条讲解音频（点位 × 语种 × 格式）"
+                                    },
+                                    "added": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "changed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "removed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "bytes": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991,
+                                      "description": "本版全部音频文件字节数"
+                                    },
+                                    "bytesBefore": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "bytesNew": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "entries",
+                                    "added",
+                                    "changed",
+                                    "removed",
+                                    "bytes",
+                                    "bytesBefore",
+                                    "bytesNew"
+                                  ],
+                                  "title": "音频变化计数与大小"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "讲解音频（点位 × 语种 × 格式）的变化；v1.1 之前的版本为 null"
                             }
                           },
                           "required": [
@@ -74744,7 +75002,9 @@
                             "filesChanged",
                             "filesRemoved",
                             "bytesBefore",
-                            "bytesAfter"
+                            "bytesAfter",
+                            "texts",
+                            "audio"
                           ],
                           "title": "相对上一版的变更摘要"
                         },
@@ -74766,7 +75026,9 @@
                               "no_pois",
                               "poi_unplaced",
                               "poi_missing_default_text",
-                              "poi_missing_language"
+                              "poi_missing_language",
+                              "poi_missing_script",
+                              "audio_stale"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -75745,6 +76007,133 @@
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
+                            },
+                            "texts": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entries": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991,
+                                      "description": "本版共有多少条「点位 × 语种」文本"
+                                    },
+                                    "added": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "changed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "removed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "bytes": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "bytesBefore": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "entries",
+                                    "added",
+                                    "changed",
+                                    "removed",
+                                    "bytes",
+                                    "bytesBefore"
+                                  ],
+                                  "title": "文本变化计数与大小"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "多语言文本（点位 × 语种）的变化；内容包 v1.1 之前的版本为 null"
+                            },
+                            "audio": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entries": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991,
+                                      "description": "本版共有多少条讲解音频（点位 × 语种 × 格式）"
+                                    },
+                                    "added": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "changed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "removed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "bytes": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991,
+                                      "description": "本版全部音频文件字节数"
+                                    },
+                                    "bytesBefore": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "bytesNew": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "entries",
+                                    "added",
+                                    "changed",
+                                    "removed",
+                                    "bytes",
+                                    "bytesBefore",
+                                    "bytesNew"
+                                  ],
+                                  "title": "音频变化计数与大小"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "讲解音频（点位 × 语种 × 格式）的变化；v1.1 之前的版本为 null"
                             }
                           },
                           "required": [
@@ -75756,7 +76145,9 @@
                             "filesChanged",
                             "filesRemoved",
                             "bytesBefore",
-                            "bytesAfter"
+                            "bytesAfter",
+                            "texts",
+                            "audio"
                           ],
                           "title": "相对上一版的变更摘要"
                         },
@@ -75778,7 +76169,9 @@
                               "no_pois",
                               "poi_unplaced",
                               "poi_missing_default_text",
-                              "poi_missing_language"
+                              "poi_missing_language",
+                              "poi_missing_script",
+                              "audio_stale"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -76413,7 +76806,9 @@
                               "no_pois",
                               "poi_unplaced",
                               "poi_missing_default_text",
-                              "poi_missing_language"
+                              "poi_missing_language",
+                              "poi_missing_script",
+                              "audio_stale"
                             ],
                             "type": "string",
                             "title": "发布前检查项"

@@ -71,5 +71,235 @@
         "lat": -0.08239743253577304
       }
     ]
+  },
+  "v11": {
+    "description": "内容包 v1.1 选取规则：回退链、讲解音频选择（terminal 首选 opus，h5 首选 mp3）、设备层选用。Node（select.ts）与 Kotlin（GuideContent / DeviceLayers）各自重算比对。",
+    "manifest": {
+      "defaultLanguage": "zh-Hans",
+      "fallbackLanguages": ["en", "zh-Hans"],
+      "languageSettings": [
+        {
+          "lang": "zh-Hans",
+          "displayName": "简体中文",
+          "fallbackLang": null
+        },
+        {
+          "lang": "en",
+          "displayName": "English",
+          "fallbackLang": null
+        },
+        {
+          "lang": "ja",
+          "displayName": "日本語",
+          "fallbackLang": "en"
+        },
+        {
+          "lang": "ko",
+          "displayName": "한국어",
+          "fallbackLang": "ja"
+        },
+        {
+          "lang": "zh-Hant",
+          "displayName": "繁體中文",
+          "fallbackLang": "zh-Hans"
+        }
+      ],
+      "deviceLayers": [
+        {
+          "slotId": "slot-a",
+          "file": "devices/slot-a.json",
+          "deviceIds": ["dev-1"]
+        },
+        {
+          "slotId": "slot-b",
+          "file": "devices/slot-b.json",
+          "deviceIds": []
+        }
+      ],
+      "files": [
+        {
+          "path": "device.json"
+        },
+        {
+          "path": "devices/slot-a.json"
+        },
+        {
+          "path": "devices/slot-b.json"
+        }
+      ]
+    },
+    "chains": [
+      {
+        "lang": "zh-Hans",
+        "chain": ["zh-Hans", "en"]
+      },
+      {
+        "lang": "en",
+        "chain": ["en", "zh-Hans"]
+      },
+      {
+        "lang": "ja",
+        "chain": ["ja", "en", "zh-Hans"]
+      },
+      {
+        "lang": "ko",
+        "chain": ["ko", "ja", "en", "zh-Hans"]
+      },
+      {
+        "lang": "zh-Hant",
+        "chain": ["zh-Hant", "zh-Hans", "en"]
+      },
+      {
+        "lang": "fr",
+        "chain": ["fr", "en", "zh-Hans"]
+      }
+    ],
+    "audio": {
+      "poi": {
+        "audio": [
+          {
+            "lang": "zh-Hans",
+            "file": "blobs/1111111111111111111111111111111111111111111111111111111111111111.opus",
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "durationMs": 1000,
+            "format": "opus"
+          },
+          {
+            "lang": "zh-Hans",
+            "file": "blobs/2222222222222222222222222222222222222222222222222222222222222222.mp3",
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "durationMs": 1000,
+            "format": "mp3"
+          },
+          {
+            "lang": "en",
+            "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.mp3",
+            "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "durationMs": 1200,
+            "format": "mp3"
+          },
+          {
+            "lang": "ja",
+            "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.opus",
+            "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "durationMs": 900,
+            "format": "opus"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "lang": "zh-Hans",
+          "target": "terminal",
+          "file": "blobs/1111111111111111111111111111111111111111111111111111111111111111.opus",
+          "actualLang": "zh-Hans",
+          "fallback": false
+        },
+        {
+          "lang": "zh-Hans",
+          "target": "h5",
+          "file": "blobs/2222222222222222222222222222222222222222222222222222222222222222.mp3",
+          "actualLang": "zh-Hans",
+          "fallback": false
+        },
+        {
+          "lang": "en",
+          "target": "terminal",
+          "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.mp3",
+          "actualLang": "en",
+          "fallback": false
+        },
+        {
+          "lang": "en",
+          "target": "h5",
+          "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.mp3",
+          "actualLang": "en",
+          "fallback": false
+        },
+        {
+          "lang": "ja",
+          "target": "terminal",
+          "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.opus",
+          "actualLang": "ja",
+          "fallback": false
+        },
+        {
+          "lang": "ja",
+          "target": "h5",
+          "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.opus",
+          "actualLang": "ja",
+          "fallback": false
+        },
+        {
+          "lang": "ko",
+          "target": "terminal",
+          "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.opus",
+          "actualLang": "ja",
+          "fallback": true
+        },
+        {
+          "lang": "ko",
+          "target": "h5",
+          "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.opus",
+          "actualLang": "ja",
+          "fallback": true
+        },
+        {
+          "lang": "zh-Hant",
+          "target": "terminal",
+          "file": "blobs/1111111111111111111111111111111111111111111111111111111111111111.opus",
+          "actualLang": "zh-Hans",
+          "fallback": true
+        },
+        {
+          "lang": "zh-Hant",
+          "target": "h5",
+          "file": "blobs/2222222222222222222222222222222222222222222222222222222222222222.mp3",
+          "actualLang": "zh-Hans",
+          "fallback": true
+        },
+        {
+          "lang": "fr",
+          "target": "terminal",
+          "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.mp3",
+          "actualLang": "en",
+          "fallback": true
+        },
+        {
+          "lang": "fr",
+          "target": "h5",
+          "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.mp3",
+          "actualLang": "en",
+          "fallback": true
+        }
+      ]
+    },
+    "device": [
+      {
+        "slotId": "slot-b",
+        "deviceId": "dev-1",
+        "file": "devices/slot-b.json"
+      },
+      {
+        "slotId": null,
+        "deviceId": "dev-1",
+        "file": "devices/slot-a.json"
+      },
+      {
+        "slotId": "slot-x",
+        "deviceId": "dev-9",
+        "file": "device.json"
+      },
+      {
+        "slotId": null,
+        "deviceId": null,
+        "file": "device.json"
+      }
+    ],
+    "deviceNoRoot": {
+      "slotId": "slot-x",
+      "deviceId": "dev-9",
+      "file": null
+    }
   }
 }
