@@ -573,7 +573,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ accessToken: token, contentHash: null, trigger: 'command' }),
     })
-    const body = await viaApi.json()
+    const body = (await viaApi.json()) as { commandId: string | null }
     expect(viaApi.status, JSON.stringify(body)).toBe(200)
     expect(body).toMatchObject({ state: 'update', releaseId: release.id, releaseSeq: release.seq })
     expect(body.commandId).toBe((await target()).commandId)
@@ -582,7 +582,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ accessToken: `${token.slice(0, -4)}AAAA`, contentHash: null }),
     })
-    expect((await forged.json()).code).toBe('DEVICE_AUTH_FAILED')
+    expect(((await forged.json()) as { code: string }).code).toBe('DEVICE_AUTH_FAILED')
 
     // 后台设备详情：当前版本来自心跳，期望版本来自最新下发
     await admin.query('update devices set content_version = $2 where id = $1', [

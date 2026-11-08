@@ -408,7 +408,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       )
 
       t.key = nextKey
-      ids.credB = rotated.body.credentialId
+      ids.credB = rotated.body.credentialId as string
       const fresh = await call('POST', '/v1/device-auth/token', t.tokenBody(deviceId, ids.credB))
       expect(fresh.status).toBe(200)
       expect(signer.verify(fresh.body.accessToken, new Date())?.cid).toBe(ids.credB)
