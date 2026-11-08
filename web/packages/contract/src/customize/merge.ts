@@ -68,6 +68,10 @@ export const PLATFORM_CUSTOMIZATION: TerminalCustomization = {
   'standby.enabled': false,
   'standby.idleSeconds': 90,
   'standby.playlist': { items: [], periods: [] },
+  'standby.add': [],
+  'standby.remove': [],
+  'standby.caption': null,
+  'idle.recenterSeconds': 15,
   'idle.homeSeconds': 60,
   'idle.attractSeconds': 180,
   'sound.keySound': true,
@@ -298,7 +302,7 @@ export function checkResolved(
   if (def && !(enabled.length ? enabled : projectLanguages).includes(def))
     issues.push({ field: 'languages.default', message: '默认语言要在可选语言里' })
   if (values['standby.enabled']) {
-    const pl = values['standby.playlist']
+    const pl = effectiveStandby(values)
     if (!pl.items.length && !pl.periods.length)
       issues.push({
         field: 'standby.playlist',
@@ -390,8 +394,16 @@ export function toPackageTerminal(
     moduleOrder: values.modules.map((m) => m.key),
     attractHighlights: values['attract.highlights'],
     ...(values['standby.enabled']
-      ? { standby: toPackageStandby(values['standby.idleSeconds'], values['standby.playlist']) }
+      ? {
+          standby: toPackageStandby(
+            values['standby.idleSeconds'],
+            effectiveStandby(values),
+            values['standby.caption'],
+          ),
+        }
       : {}),
+    ...(values['standby.caption'] ? { attractCaption: values['standby.caption'] } : {}),
+    idleRecenterSeconds: values['idle.recenterSeconds'],
     attractCarouselMs: values['attract.carouselSeconds'] * 1000,
     ...(uiLanguages.length ? { uiLanguages } : {}),
     ...(uiDefaultLanguage ? { uiDefaultLanguage } : {}),
@@ -435,9 +447,14 @@ const toPackageStandbyItems = (items: StandbyItem[]): PackageStandbyItem[] =>
  * 定制的待机播放 → 内容包 terminal.standby。媒体只写 mediaId，发布打包时（@zhijing/pack）补上包内文件路径；
  * 终端只播放有 file 的媒体项与包里有的点位，缺的跳过。
  */
-export function toPackageStandby(idleSeconds: number, playlist: StandbyPlaylist): PackageStandby {
+export function toPackageStandby(
+  idleSeconds: number,
+  playlist: StandbyPlaylist,
+  caption: string | null = null,
+): PackageStandby {
   return {
     idleSeconds,
+    ...(caption ? { caption } : {}),
     items: toPackageStandbyItems(playlist.items),
     periods: playlist.periods.map((p) => ({
       from: p.from,
@@ -445,5 +462,19 @@ export function toPackageStandby(idleSeconds: number, playlist: StandbyPlaylist)
       weekdays: p.weekdays,
       items: toPackageStandbyItems(p.items),
     })),
+  }
+}
+
+/**
+ * 这一台最终生效的待机播放列表：上层合并来的 standby.playlist，去掉 standby.remove 里的项，再在「平时」列表末尾追加 standby.add。
+ * 单台要整份换一套时直接在本层写 standby.playlist（并清空 add / remove）。
+ */
+export function effectiveStandby(values: TerminalCustomization): StandbyPlaylist {
+  const removed = new Set(values['standby.remove'])
+  const keep = (items: StandbyItem[]) => items.filter((i) => !removed.has(i.id))
+  const pl = values['standby.playlist']
+  return {
+    items: [...keep(pl.items), ...values['standby.add'].filter((i) => !removed.has(i.id))],
+    periods: pl.periods.map((p) => ({ ...p, items: keep(p.items) })),
   }
 }

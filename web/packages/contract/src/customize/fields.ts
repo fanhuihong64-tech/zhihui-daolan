@@ -206,10 +206,28 @@ export const CUSTOMIZE_FIELDS = {
     schema: z.int().min(10).max(3600),
   },
   'standby.playlist': { group: 'standby', label: '播放列表', schema: standbyPlaylistSchema },
+  /** 在上层列表基础上追加（加在「平时」列表末尾）；整份替换时直接写 standby.playlist */
+  'standby.add': { group: 'standby', label: '追加的项', schema: standbyItems },
+  /** 在上层列表基础上去掉的项（按项 ID，对平时与各时段列表都生效） */
+  'standby.remove': {
+    group: 'standby',
+    label: '去掉的项',
+    schema: z.array(z.string().regex(/^[A-Za-z0-9_-]{4,36}$/)).max(60),
+  },
+  'standby.caption': {
+    group: 'standby',
+    label: '屏保与待机说明',
+    schema: z.string().trim().max(60).nullable(),
+  },
   'idle.homeSeconds': {
     group: 'schedule',
     label: '无操作回首页',
     schema: z.int().min(15).max(3600),
+  },
+  'idle.recenterSeconds': {
+    group: 'schedule',
+    label: '地图自动回中',
+    schema: z.int().min(0).max(3600),
   },
   'idle.attractSeconds': {
     group: 'schedule',

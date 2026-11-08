@@ -183,6 +183,8 @@ export const packageStandbySchema = z
   .object({
     /** 无人操作多少秒后进入待机播放（从最后一次触摸算起） */
     idleSeconds: z.int().min(10).max(3600),
+    /** 待机画面上的说明文字（缺省不显示） */
+    caption: z.string().max(60).optional(),
     /** 默认播放列表 */
     items: z.array(packageStandbyItemSchema),
     /** 按时段换的播放列表（项目时区）；按顺序第一个命中的生效，from > to 表示跨午夜 */
@@ -274,6 +276,10 @@ export const packageTerminalConfigSchema = z
     guide: packageGuideSchema.optional(),
     /** 待机播放（0018）：开着时取代地图漂移屏保；缺省 = 旧的屏保 */
     standby: packageStandbySchema.optional(),
+    /** 屏保 / 待机的说明文字（0018；缺省 = 项目名下的默认引导语） */
+    attractCaption: z.string().max(60).optional(),
+    /** 无人操作多少秒后地图自动回到「您在这里」（0 = 关闭；缺省 15，终端逻辑见 feat/map-recenter） */
+    idleRecenterSeconds: z.int().min(0).max(3600).optional(),
   })
   .meta({ id: 'PackageTerminalConfig', title: '终端定制（主题、布局、模块、屏保、闲置）' })
 

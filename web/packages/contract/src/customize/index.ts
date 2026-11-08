@@ -89,6 +89,8 @@ export const customizeSlotSchema = z
     orientation: z.enum(['portrait', 'landscape', 'auto']),
     /** 这个设备位自己有没有单台方案（有覆盖项） */
     customized: z.boolean(),
+    /** 这台用了自己的待机内容（单台层写了待机播放 / 追加 / 去掉 / 说明）：列表上标「单独设置」 */
+    ownStandby: z.boolean(),
   })
   .meta({ id: 'CustomizeSlot', title: '可定制的设备位' })
 

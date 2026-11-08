@@ -246,6 +246,15 @@
         },
         "standby": {
           "$ref": "#/$defs/PackageStandby"
+        },
+        "attractCaption": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "idleRecenterSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
         }
       },
       "required": [
@@ -476,6 +485,10 @@
           "type": "integer",
           "minimum": 10,
           "maximum": 3600
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 60
         },
         "items": {
           "type": "array",

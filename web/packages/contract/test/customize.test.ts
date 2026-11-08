@@ -8,6 +8,7 @@ import {
   customizeLayers,
   customizePatchSchema,
   diffCustomization,
+  effectiveStandby,
   PLATFORM_CUSTOMIZATION,
   resolveCustomization,
   terminalCustomizationSchema,
@@ -325,6 +326,44 @@ describe('终端定制第二版：设备类型 / 设备位层、待机播放', (
     expect(t.standby?.items[0]).toMatchObject({ kind: 'image', durationMs: 10_000, poiId: null })
     expect(t.standby?.periods[0]).toMatchObject({ from: '18:00', to: '08:00', weekdays: [6, 7] })
     expect(t.standby?.periods[0]?.items[0]?.durationMs).toBeNull()
+    expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+  })
+
+  it('单台在上层列表基础上去掉、追加几项；也能整份替换；说明文字与地图回中写进内容包', () => {
+    const base = {
+      items: [img('aaaa'), img('bbbb'), img('cccc')],
+      periods: [
+        { id: 'p1p1', from: '18:00', to: '22:00', weekdays: [], items: [img('bbbb'), img('dddd')] },
+      ],
+    }
+    const adjusted = resolveCustomization(
+      customizeLayers({
+        project: { 'standby.enabled': true, 'standby.playlist': base },
+        slot: {
+          id: 's1',
+          patch: {
+            'standby.remove': ['bbbb'],
+            'standby.add': [img('eeee')],
+            'standby.caption': '测试文本：一号',
+          },
+        },
+      }),
+    ).values
+    const eff = effectiveStandby(adjusted)
+    expect(eff.items.map((i) => i.id)).toEqual(['aaaa', 'cccc', 'eeee'])
+    expect(eff.periods[0]?.items.map((i) => i.id)).toEqual(['dddd'])
+    const replaced = resolveCustomization(
+      customizeLayers({
+        project: { 'standby.enabled': true, 'standby.playlist': base },
+        slot: { id: 's2', patch: { 'standby.playlist': { items: [img('ffff')], periods: [] } } },
+      }),
+    ).values
+    expect(effectiveStandby(replaced).items.map((i) => i.id)).toEqual(['ffff'])
+    const t = toPackageTerminal({ ...adjusted, 'idle.recenterSeconds': 0 }, ctx)
+    expect(t.standby?.caption).toBe('测试文本：一号')
+    expect(t.attractCaption).toBe('测试文本：一号')
+    expect(t.idleRecenterSeconds).toBe(0)
+    expect(t.standby?.items).toHaveLength(3)
     expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
   })
 })

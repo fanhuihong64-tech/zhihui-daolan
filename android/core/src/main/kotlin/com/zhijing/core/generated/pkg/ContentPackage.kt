@@ -521,6 +521,7 @@ data class PackageSpaces(
 @Serializable
 data class PackageStandby(
     val idleSeconds: Long,
+    val caption: String? = null,
     val items: List<PackageStandbyItem>,
     val periods: List<PackageStandbyPeriodsItem>,
 )
@@ -611,6 +612,8 @@ data class PackageTerminalConfig(
     val power: PackagePower? = null,
     val guide: PackageGuide? = null,
     val standby: PackageStandby? = null,
+    val attractCaption: String? = null,
+    val idleRecenterSeconds: Long? = null,
 )
 
 @Serializable

@@ -339,15 +339,17 @@ export class CustomizeService {
           name,
           slotCount,
         })),
-        slots: labels.slots.map(({ deviceTypeKey: _, ...sl }) => ({
-          ...sl,
-          customized: rows.some(
-            (r) =>
-              r.scopeKind === 'slot' &&
-              r.scopeSlotId === sl.id &&
-              (Object.keys(r.draft as object).length > 0 || r.published !== null),
-          ),
-        })),
+        slots: labels.slots.map(({ deviceTypeKey: _, ...sl }) => {
+          const own = rows.find((r) => r.scopeKind === 'slot' && r.scopeSlotId === sl.id)
+          const keys = own
+            ? [...Object.keys(own.draft as object), ...Object.keys((own.published as object) ?? {})]
+            : []
+          return {
+            ...sl,
+            customized: keys.length > 0,
+            ownStandby: keys.some((k) => k.startsWith('standby.') && k !== 'standby.enabled'),
+          }
+        }),
         devices: labels.devices.map((d) => {
           const screen = d.screen as { diagonalInches?: number | null } | null
           return {
