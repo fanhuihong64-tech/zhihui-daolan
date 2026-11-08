@@ -38,6 +38,7 @@ interface Loaded {
   manifest: DevicePreviewContent['manifest']
   spaces: DevicePreviewContent['spaces']
   pois: DevicePreviewContent['pois']
+  icons: DevicePreviewContent['icons']
   routes: DevicePreviewContent['routes']
   entries: Map<string, Uint8Array>
   builtAt: string
@@ -96,7 +97,7 @@ function screenOf(...candidates: unknown[]): DeviceScreen | null {
 }
 
 /**
- * 草稿内容的摘要：点位、文本、讲解、图片、设备位、路网、空间与底图、语言、定制、设备组、项目本身，
+ * 草稿内容的摘要：点位、文本、讲解、图片、设备位、路网、空间与底图、语言、定制、设备组、自定义图标、项目本身，
  * 任何一行增删改都会变。只算摘要不收集，预览页可以频繁轮询。
  */
 const DRAFT_REVISION_SQL = `
@@ -114,6 +115,7 @@ with parts as (
   union all select 'langs', string_agg(id::text || ':' || version || ':' || coalesce(deleted_at::text, ''), ',' order by id) from project_languages where project_id = $1
   union all select 'custom', string_agg(id::text || ':' || version || ':' || updated_at::text, ',' order by id) from terminal_customizations where project_id = $1
   union all select 'groups', string_agg(id::text || ':' || version || ':' || coalesce(deleted_at::text, ''), ',' order by id) from device_groups where project_id = $1
+  union all select 'icons', string_agg(id::text || ':' || version || ':' || coalesce(deleted_at::text, ''), ',' order by id) from project_poi_icons where project_id = $1
   union all select 'project', id::text || ':' || version from projects where id = $1
 )
 select md5(string_agg(k || '=' || coalesce(h, ''), '|' order by k)) as revision from parts`
@@ -206,6 +208,7 @@ export class DevicePreviewService {
         manifest: loaded.manifest,
         spaces: loaded.spaces,
         pois: loaded.pois,
+        ...(loaded.icons?.length ? { icons: loaded.icons } : {}),
         routes: loaded.routes,
         device,
       },
@@ -430,7 +433,10 @@ function parseEntries(entries: Map<string, Uint8Array>) {
   return {
     manifest: packageManifestSchema.parse(read('manifest.json')),
     spaces: packageSpacesSchema.parse(read('spaces.json')),
-    pois: packagePoisSchema.parse(read('pois.json')).pois,
+    ...(() => {
+      const pois = packagePoisSchema.parse(read('pois.json'))
+      return { pois: pois.pois, icons: pois.icons }
+    })(),
     routes: read('routes.json') ? packageRoutesSchema.parse(read('routes.json')) : null,
   }
 }
