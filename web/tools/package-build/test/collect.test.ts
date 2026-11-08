@@ -66,6 +66,8 @@ interface Fixture {
   phraseCategories?: Array<Record<string, unknown>>
   phrases?: Array<Record<string, unknown>>
   phraseTexts?: Array<Record<string, unknown>>
+  /** v1.5 现场求助：assist_settings 的救援电话（缺省为没配过） */
+  rescuePhone?: string | null
   objects: Record<string, Buffer>
 }
 
@@ -280,6 +282,8 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from phrase_categories')) return rows(f.phraseCategories ?? [])
       if (sql.includes('from phrases p')) return rows(f.phrases ?? [])
       if (sql.includes('from phrase_texts')) return rows(f.phraseTexts ?? [])
+      if (sql.includes('from assist_settings'))
+        return rows(f.rescuePhone === undefined ? [] : [{ rescue_phone: f.rescuePhone }])
       throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
     },
   }
@@ -320,7 +324,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(4)
+    expect(m.formatRevision).toBe(5)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -450,7 +454,7 @@ describe('内容包 v1.1：图片与视频档位', () => {
 describe('内容包 v1.4：点位图片视频播放编排', () => {
   it('没设置过：按播放顺序出 playback，图片默认 6 秒、视频播完下一项、自动轮播、播视频时暂停讲解', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(4)
+    expect(pkg.manifest.formatRevision).toBe(5)
     const [a, b] = poisOf(pkg) as [PackagePoi, PackagePoi]
     expect(a.playback).toEqual({
       advance: 'auto',
@@ -702,9 +706,9 @@ describe('内容包 v1.3：常用短语库 phrases.json', () => {
       JSON.parse(Buffer.from(fileOf(pkg, 'phrases.json') ?? []).toString()),
     )
 
-  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 4', async () => {
+  it('没有短语时不出 phrases.json，清单修订号为 5（v1.5 起）', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(4)
+    expect(pkg.manifest.formatRevision).toBe(5)
     expect(pkg.manifest.files.some((f) => f.path === 'phrases.json')).toBe(false)
   })
 
@@ -771,3 +775,18 @@ function phraseText(
     mp3_key: mp3Key,
   }
 }
+
+describe('内容包 v1.5：现场求助电话', () => {
+  it('没配过求助设置：assist 带 120，救援电话为 null', async () => {
+    const pkg = await collect(fixture())
+    const m = packageManifestSchema.parse(pkg.manifest)
+    expect(m.formatRevision).toBe(5)
+    expect(m.assist).toEqual({ emergencyPhone: '120', rescuePhone: null })
+  })
+
+  it('项目设置了救援电话：随清单下发，签名覆盖', async () => {
+    const pkg = await collect({ ...fixture(), rescuePhone: '0731-0000000' })
+    const m = packageManifestSchema.parse(pkg.manifest)
+    expect(m.assist).toEqual({ emergencyPhone: '120', rescuePhone: '0731-0000000' })
+  })
+})
