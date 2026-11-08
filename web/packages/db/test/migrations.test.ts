@@ -27,6 +27,8 @@ describe('迁移文件', () => {
       '0012_customize',
       '0014_live_translation',
       '0015_platform_console',
+      '0016_poi_content',
+      '0017_poi_media',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -75,16 +77,30 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0017_poi_media'])
+      expect((await admin.query(`select to_regclass('poi_playback') as t`)).rows[0].t).toBeNull()
+      expect(await migrator.down()).toEqual(['0016_poi_content'])
+      expect(
+        (await admin.query(`select to_regclass('project_poi_icons') as t`)).rows[0].t,
+      ).toBeNull()
       expect(await migrator.down()).toEqual(['0015_platform_console'])
       expect((await admin.query(`select to_regclass('device_types') as t`)).rows[0].t).toBeNull()
       expect(await migrator.down()).toEqual(['0014_live_translation'])
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0014_live_translation', '0015_platform_console'])
+      expect(await migrator.up()).toEqual([
+        '0014_live_translation',
+        '0015_platform_console',
+        '0016_poi_content',
+        '0017_poi_media',
+      ])
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBe(
         'phrase_texts',
       )
       expect((await admin.query(`select to_regclass('device_types') as t`)).rows[0].t).toBe(
         'device_types',
+      )
+      expect((await admin.query(`select to_regclass('poi_playback') as t`)).rows[0].t).toBe(
+        'poi_playback',
       )
       expect(await migrator.up()).toEqual([])
     })

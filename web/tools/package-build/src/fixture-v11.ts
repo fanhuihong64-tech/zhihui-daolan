@@ -344,6 +344,7 @@ const db: Queryable = {
     if (sql.includes('from poi_texts')) return rows(texts)
     if (sql.includes('from audio_assets')) return rows(audio)
     if (sql.includes('from poi_media')) return rows(media)
+    if (sql.includes('from poi_playback')) return rows([])
     if (sql.includes('from assets where id = any'))
       return rows(['cover-320', 'cover-960'].map((id) => ({ id, storage_key: id })))
     if (sql.includes('from device_slots'))

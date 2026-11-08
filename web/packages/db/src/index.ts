@@ -145,6 +145,8 @@ export type { DeviceTypeRow, PlatformTemplateRow } from './schema-platform.ts'
 export { deviceTypes, platformSettings, platformTemplates } from './schema-platform.ts'
 export type { ProjectPoiIconRow } from './schema-poi-content.ts'
 export { projectPoiIcons } from './schema-poi-content.ts'
+export type { PoiPlaybackRow } from './schema-poi-media.ts'
+export { poiPlayback } from './schema-poi-media.ts'
 export type {
   DeviceGroupRow,
   ReleaseArtifactRow,

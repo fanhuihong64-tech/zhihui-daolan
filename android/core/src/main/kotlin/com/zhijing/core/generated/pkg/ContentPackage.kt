@@ -346,6 +346,34 @@ data class PackagePhrasebook(
     val phrases: List<PackagePhrase>,
 )
 
+/** 点位播放顺序中的一项（v1.4） */
+@Serializable
+data class PackagePlaybackItem(
+    val kind: PackagePlaybackItemKind,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val file: String,
+    val durationMs: Long? = null,
+    val videoEnd: PackagePlaybackItemVideoEnd? = null,
+    val muted: Boolean? = null,
+    val captions: List<PackageText>? = null,
+)
+
+@Serializable
+enum class PackagePlaybackItemKind {
+    @SerialName("image")
+    IMAGE,
+    @SerialName("video")
+    VIDEO,
+}
+
+@Serializable
+enum class PackagePlaybackItemVideoEnd {
+    @SerialName("next")
+    NEXT,
+    @SerialName("loop")
+    LOOP,
+}
+
 /** 点位 */
 @Serializable
 data class PackagePoi(
@@ -364,9 +392,10 @@ data class PackagePoi(
     val images: List<PackageMediaRef>,
     val audio: List<PackageMediaRef>,
     val videos: List<PackageMediaRef>? = null,
+    val playback: PackagePoiPlayback? = null,
 )
 
-/** 项目自定义点位图标 */
+/** 项目自定义点位图标（v1.4） */
 @Serializable
 data class PackagePoiIcon(
     val iconKey: String,
@@ -379,6 +408,31 @@ data class PackagePoiIcon(
     val rasterFile: String? = null,
     val rasterSha256: String? = null,
 )
+
+/** 点位图片视频播放编排（v1.4） */
+@Serializable
+data class PackagePoiPlayback(
+    val advance: PackagePoiPlaybackAdvance,
+    val imageMs: Long,
+    val narration: PackagePoiPlaybackNarration,
+    val items: List<PackagePlaybackItem>,
+)
+
+@Serializable
+enum class PackagePoiPlaybackAdvance {
+    @SerialName("auto")
+    AUTO,
+    @SerialName("manual")
+    MANUAL,
+}
+
+@Serializable
+enum class PackagePoiPlaybackNarration {
+    @SerialName("pause_narration")
+    PAUSE_NARRATION,
+    @SerialName("mute_video")
+    MUTE_VIDEO,
+}
 
 /** 点位在一种语言下的文本 */
 @Serializable

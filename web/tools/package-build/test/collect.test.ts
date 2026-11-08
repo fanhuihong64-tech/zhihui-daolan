@@ -57,6 +57,8 @@ interface Fixture {
     storage_key: string
   }>
   media: Array<Record<string, unknown>>
+  /** v1.4 点位播放设置（poi_playback 行；缺省为空 = 默认设置） */
+  playback?: Array<Record<string, unknown>>
   slots: Array<Record<string, unknown>>
   /** v1.2 路网：route_networks / route_nodes / route_edges 三张表的行 */
   networks: Array<Record<string, unknown>>
@@ -272,6 +274,7 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from poi_texts')) return rows(f.texts)
       if (sql.includes('from audio_assets')) return rows(f.audio)
       if (sql.includes('from poi_media')) return rows(f.media)
+      if (sql.includes('from poi_playback')) return rows(f.playback ?? [])
       if (sql.includes('from assets where id = any'))
         return rows(['v320', 'v960', 'v1920', 'a320'].map((id) => ({ id, storage_key: `k/${id}` })))
       if (sql.includes('from device_slots')) return rows(f.slots)
@@ -322,7 +325,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(3)
+    expect(m.formatRevision).toBe(4)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -459,6 +462,84 @@ describe('内容包 v1.1：图片与视频档位', () => {
       format: 'jpg',
     })
     expect(full.manifest.mediaTier).toBe('full')
+  })
+})
+
+describe('内容包 v1.4：点位图片视频播放编排', () => {
+  it('没设置过：按播放顺序出 playback，图片默认 6 秒、视频播完下一项、自动轮播、播视频时暂停讲解', async () => {
+    const pkg = await collect(fixture())
+    expect(pkg.manifest.formatRevision).toBe(4)
+    const [a, b] = poisOf(pkg) as [PackagePoi, PackagePoi]
+    expect(a.playback).toEqual({
+      advance: 'auto',
+      imageMs: 6000,
+      narration: 'pause_narration',
+      items: [
+        {
+          kind: 'image',
+          file: `blobs/${sha256Hex('webp-1920')}.webp`,
+          durationMs: 6000,
+          videoEnd: null,
+          captions: [],
+        },
+        {
+          kind: 'video',
+          file: `blobs/${sha256Hex('mp4-video')}.mp4`,
+          durationMs: 5000,
+          videoEnd: 'next',
+          muted: false,
+          captions: [],
+        },
+      ],
+    })
+    // 没有图片视频的点位不出 playback（旧点位的包内容不变）
+    expect(b.playback).toBeUndefined()
+  })
+
+  it('按 sort 的顺序、每张停留、循环与静音、说明只带启用语种；转好的 H.264 优先；compact 档去掉视频项', async () => {
+    const f = fixture()
+    const [cover, video] = f.media as [Record<string, unknown>, Record<string, unknown>]
+    f.media = [
+      {
+        ...video,
+        video_end: 'loop',
+        muted: true,
+        caption: { 'zh-Hans': '测试文本：视频', fr: '测试文本：不启用', en: ' ' },
+        playback_key: 'm/clip-h264.mp4',
+      },
+      { ...cover, dwell_ms: 9000, caption: { zh: '测试文本：封面' } },
+    ]
+    f.objects['m/clip-h264.mp4'] = Buffer.from('mp4-h264')
+    f.playback = [{ poi_id: POI_A, advance: 'manual', image_ms: 8000, narration: 'mute_video' }]
+    const [a] = poisOf(await collect(f)) as [PackagePoi]
+    const h264 = `blobs/${sha256Hex('mp4-h264')}.mp4`
+    expect(a.videos?.[0]).toMatchObject({ file: h264, format: 'mp4' })
+    expect(a.playback).toEqual({
+      advance: 'manual',
+      imageMs: 8000,
+      narration: 'mute_video',
+      items: [
+        {
+          kind: 'video',
+          file: h264,
+          durationMs: 5000,
+          videoEnd: 'loop',
+          muted: true,
+          captions: [{ lang: 'zh-Hans', text: '测试文本：视频' }],
+        },
+        {
+          kind: 'image',
+          file: `blobs/${sha256Hex('webp-1920')}.webp`,
+          durationMs: 9000,
+          videoEnd: null,
+          captions: [{ lang: 'zh-Hans', text: '测试文本：封面' }],
+        },
+      ],
+    })
+    // images[] 仍把封面放第一张（旧终端按 images[0] 当头图）
+    expect(a.images[0]?.role).toBe('cover')
+    const [c] = poisOf(await collect(f, { mediaTier: 'compact' })) as [PackagePoi]
+    expect(c.playback?.items.map((i) => i.kind)).toEqual(['image'])
   })
 })
 
@@ -639,9 +720,9 @@ describe('内容包 v1.3：常用短语库 phrases.json', () => {
       JSON.parse(Buffer.from(fileOf(pkg, 'phrases.json') ?? []).toString()),
     )
 
-  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 3', async () => {
+  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 4', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(3)
+    expect(pkg.manifest.formatRevision).toBe(4)
     expect(pkg.manifest.files.some((f) => f.path === 'phrases.json')).toBe(false)
   })
 

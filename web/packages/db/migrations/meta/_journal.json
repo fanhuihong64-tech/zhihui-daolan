@@ -113,6 +113,13 @@
       "when": 1794210000000,
       "tag": "0016_poi_content",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794300000000,
+      "tag": "0017_poi_media",
+      "breakpoints": true
     }
   ]
 }

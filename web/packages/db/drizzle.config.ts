@@ -14,6 +14,7 @@ export default defineConfig({
     './src/schema-phrasebook.ts',
     './src/schema-platform.ts',
     './src/schema-poi-content.ts',
+    './src/schema-poi-media.ts',
   ],
   out: './migrations',
   strict: true,
