@@ -75,6 +75,18 @@ export const takeawayStopSchema = z
     audio: z.array(takeawayAudioSchema),
     /** 封面小图（320 宽 WebP；没有图片时为 null） */
     image: fileNameSchema.nullable(),
+    /**
+     * 点位图片（按后台排好的播放顺序，最多 8 张；内容包 v1.4 起有说明）。视频不进 H5（手机流量）。
+     * 旧快照没有这个字段。
+     */
+    gallery: z
+      .array(
+        z.object({
+          file: fileNameSchema,
+          captions: z.array(z.object({ lang: z.string(), text: z.string() })),
+        }),
+      )
+      .optional(),
   })
   .meta({ id: 'TakeawayStop', title: '一个目的地' })
 

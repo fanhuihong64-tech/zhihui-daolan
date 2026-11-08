@@ -1,0 +1,873 @@
+{
+  "description": "内容包 v1.4 点位图片视频播放编排：PackagePoi.playback（或旧包的 images / videos）展开成终端照着播的步骤。Node（@zhijing/pack playback.ts）与 Kotlin（PlaybackPlan）各自重算比对；两端是同一份字节。",
+  "manifest": {
+    "defaultLanguage": "zh-Hans",
+    "fallbackLanguages": ["en", "zh-Hans"],
+    "languageSettings": [
+      {
+        "lang": "zh-Hans",
+        "displayName": "简体中文",
+        "fallbackLang": null
+      },
+      {
+        "lang": "en",
+        "displayName": "English",
+        "fallbackLang": null
+      },
+      {
+        "lang": "ja",
+        "displayName": "日本語",
+        "fallbackLang": "en"
+      }
+    ]
+  },
+  "pois": [
+    {
+      "id": "p-v14",
+      "spaceId": "s1",
+      "code": null,
+      "iconKey": "ic_poi_scenic",
+      "x": 1,
+      "y": 2,
+      "displayLevel": "far",
+      "labelPrinted": false,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：点位",
+          "summary": null,
+          "body": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": [],
+      "openHours": [],
+      "images": [
+        {
+          "lang": null,
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "durationMs": null,
+          "format": "webp",
+          "size": 100,
+          "width": 1920,
+          "height": 1080,
+          "role": "cover",
+          "thumbFile": null,
+          "posterFile": null
+        },
+        {
+          "lang": null,
+          "file": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "durationMs": null,
+          "format": "webp",
+          "size": 100,
+          "width": 1920,
+          "height": 1080,
+          "role": "gallery",
+          "thumbFile": null,
+          "posterFile": null
+        }
+      ],
+      "audio": [],
+      "videos": [
+        {
+          "lang": null,
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "durationMs": 4000,
+          "format": "mp4",
+          "size": 1000,
+          "width": 1920,
+          "height": 1080,
+          "role": "video",
+          "thumbFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+          "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp"
+        }
+      ],
+      "playback": {
+        "advance": "auto",
+        "imageMs": 8000,
+        "narration": "pause_narration",
+        "items": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "durationMs": 4000,
+            "videoEnd": "next",
+            "muted": false,
+            "captions": [
+              {
+                "lang": "zh-Hans",
+                "text": "测试文本：视频"
+              },
+              {
+                "lang": "en",
+                "text": "Test text: video"
+              }
+            ]
+          },
+          {
+            "kind": "image",
+            "file": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp",
+            "durationMs": 9000,
+            "videoEnd": null,
+            "captions": []
+          },
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "durationMs": null,
+            "videoEnd": null,
+            "captions": [
+              {
+                "lang": "zh-Hans",
+                "text": "测试文本：封面"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "p-manual",
+      "spaceId": "s1",
+      "code": null,
+      "iconKey": "ic_poi_scenic",
+      "x": 1,
+      "y": 2,
+      "displayLevel": "far",
+      "labelPrinted": false,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：点位",
+          "summary": null,
+          "body": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": [],
+      "openHours": [],
+      "images": [
+        {
+          "lang": null,
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "durationMs": null,
+          "format": "webp",
+          "size": 100,
+          "width": 1920,
+          "height": 1080,
+          "role": "cover",
+          "thumbFile": null,
+          "posterFile": null
+        }
+      ],
+      "audio": [],
+      "videos": [
+        {
+          "lang": null,
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "durationMs": null,
+          "format": "mp4",
+          "size": 1000,
+          "width": 1920,
+          "height": 1080,
+          "role": "video",
+          "thumbFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+          "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp"
+        }
+      ],
+      "playback": {
+        "advance": "manual",
+        "imageMs": 6000,
+        "narration": "mute_video",
+        "items": [
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "durationMs": 6000,
+            "videoEnd": null,
+            "captions": []
+          },
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "durationMs": null,
+            "videoEnd": "loop",
+            "muted": false,
+            "captions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "p-loop",
+      "spaceId": "s1",
+      "code": null,
+      "iconKey": "ic_poi_scenic",
+      "x": 1,
+      "y": 2,
+      "displayLevel": "far",
+      "labelPrinted": false,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：点位",
+          "summary": null,
+          "body": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": [],
+      "openHours": [],
+      "images": [],
+      "audio": [],
+      "videos": [
+        {
+          "lang": null,
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "durationMs": 3000,
+          "format": "mp4",
+          "size": 1000,
+          "width": 1920,
+          "height": 1080,
+          "role": "video",
+          "thumbFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+          "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp"
+        },
+        {
+          "lang": null,
+          "file": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.mp4",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "durationMs": 2000,
+          "format": "mp4",
+          "size": 1000,
+          "width": 1920,
+          "height": 1080,
+          "role": "video",
+          "thumbFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+          "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp"
+        }
+      ],
+      "playback": {
+        "advance": "auto",
+        "imageMs": 6000,
+        "narration": "mute_video",
+        "items": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "durationMs": 3000,
+            "videoEnd": "loop",
+            "muted": false,
+            "captions": []
+          },
+          {
+            "kind": "video",
+            "file": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.mp4",
+            "durationMs": 2000,
+            "videoEnd": "next",
+            "muted": true,
+            "captions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "p-compact",
+      "spaceId": "s1",
+      "code": null,
+      "iconKey": "ic_poi_scenic",
+      "x": 1,
+      "y": 2,
+      "displayLevel": "far",
+      "labelPrinted": false,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：点位",
+          "summary": null,
+          "body": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": [],
+      "openHours": [],
+      "images": [
+        {
+          "lang": null,
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "durationMs": null,
+          "format": "webp",
+          "size": 100,
+          "width": 1920,
+          "height": 1080,
+          "role": "cover",
+          "thumbFile": null,
+          "posterFile": null
+        }
+      ],
+      "audio": [],
+      "videos": [],
+      "playback": {
+        "advance": "auto",
+        "imageMs": 5000,
+        "narration": "pause_narration",
+        "items": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "durationMs": 4000,
+            "videoEnd": "next",
+            "muted": false,
+            "captions": []
+          },
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "durationMs": null,
+            "videoEnd": null,
+            "captions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "p-legacy",
+      "spaceId": "s1",
+      "code": null,
+      "iconKey": "ic_poi_scenic",
+      "x": 1,
+      "y": 2,
+      "displayLevel": "far",
+      "labelPrinted": false,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：点位",
+          "summary": null,
+          "body": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": [],
+      "openHours": [],
+      "images": [
+        {
+          "lang": null,
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "durationMs": null,
+          "format": "webp",
+          "size": 100,
+          "width": 1920,
+          "height": 1080,
+          "role": "cover",
+          "thumbFile": null,
+          "posterFile": null
+        },
+        {
+          "lang": null,
+          "file": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "durationMs": null,
+          "format": "webp",
+          "size": 100,
+          "width": 1920,
+          "height": 1080,
+          "role": "gallery",
+          "thumbFile": null,
+          "posterFile": null
+        }
+      ],
+      "audio": [],
+      "videos": [
+        {
+          "lang": null,
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "durationMs": 4000,
+          "format": "mp4",
+          "size": 1000,
+          "width": 1920,
+          "height": 1080,
+          "role": "video",
+          "thumbFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+          "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp"
+        }
+      ]
+    },
+    {
+      "id": "p-legacy-unknown",
+      "spaceId": "s1",
+      "code": null,
+      "iconKey": "ic_poi_scenic",
+      "x": 1,
+      "y": 2,
+      "displayLevel": "far",
+      "labelPrinted": false,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：点位",
+          "summary": null,
+          "body": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": [],
+      "openHours": [],
+      "images": [],
+      "audio": [],
+      "videos": [
+        {
+          "lang": null,
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "durationMs": null,
+          "format": "mp4",
+          "size": 1000,
+          "width": 1920,
+          "height": 1080,
+          "role": "video",
+          "thumbFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+          "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp"
+        }
+      ]
+    },
+    {
+      "id": "p-empty",
+      "spaceId": "s1",
+      "code": null,
+      "iconKey": "ic_poi_scenic",
+      "x": 1,
+      "y": 2,
+      "displayLevel": "far",
+      "labelPrinted": false,
+      "texts": [
+        {
+          "lang": "zh-Hans",
+          "title": "测试文本：点位",
+          "summary": null,
+          "body": null
+        }
+      ],
+      "aliases": [],
+      "searchKeys": [],
+      "openHours": [],
+      "images": [],
+      "audio": [],
+      "videos": []
+    }
+  ],
+  "cases": [
+    {
+      "poiId": "p-v14",
+      "lang": "zh-Hans",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 4000,
+            "advance": "video_end",
+            "muted": false,
+            "pauseNarration": true,
+            "muteWhileNarrating": false,
+            "caption": "测试文本：视频"
+          },
+          {
+            "kind": "image",
+            "file": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp",
+            "posterFile": null,
+            "durationMs": 9000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 8000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": "测试文本：封面"
+          }
+        ],
+        "totalMs": 21000
+      }
+    },
+    {
+      "poiId": "p-v14",
+      "lang": "ja",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 4000,
+            "advance": "video_end",
+            "muted": false,
+            "pauseNarration": true,
+            "muteWhileNarrating": false,
+            "caption": "Test text: video"
+          },
+          {
+            "kind": "image",
+            "file": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp",
+            "posterFile": null,
+            "durationMs": 9000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 8000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": "测试文本：封面"
+          }
+        ],
+        "totalMs": 21000
+      }
+    },
+    {
+      "poiId": "p-manual",
+      "lang": "zh-Hans",
+      "plan": {
+        "mode": "manual",
+        "steps": [
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 6000,
+            "advance": "manual",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": null,
+            "advance": "manual",
+            "muted": false,
+            "pauseNarration": false,
+            "muteWhileNarrating": true,
+            "caption": null
+          }
+        ],
+        "totalMs": null
+      }
+    },
+    {
+      "poiId": "p-manual",
+      "lang": "ja",
+      "plan": {
+        "mode": "manual",
+        "steps": [
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 6000,
+            "advance": "manual",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": null,
+            "advance": "manual",
+            "muted": false,
+            "pauseNarration": false,
+            "muteWhileNarrating": true,
+            "caption": null
+          }
+        ],
+        "totalMs": null
+      }
+    },
+    {
+      "poiId": "p-loop",
+      "lang": "zh-Hans",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 3000,
+            "advance": "loop",
+            "muted": false,
+            "pauseNarration": false,
+            "muteWhileNarrating": true,
+            "caption": null
+          },
+          {
+            "kind": "video",
+            "file": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 2000,
+            "advance": "video_end",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": 5000
+      }
+    },
+    {
+      "poiId": "p-loop",
+      "lang": "ja",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 3000,
+            "advance": "loop",
+            "muted": false,
+            "pauseNarration": false,
+            "muteWhileNarrating": true,
+            "caption": null
+          },
+          {
+            "kind": "video",
+            "file": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 2000,
+            "advance": "video_end",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": 5000
+      }
+    },
+    {
+      "poiId": "p-compact",
+      "lang": "zh-Hans",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 5000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": 5000
+      }
+    },
+    {
+      "poiId": "p-compact",
+      "lang": "ja",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 5000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": 5000
+      }
+    },
+    {
+      "poiId": "p-legacy",
+      "lang": "zh-Hans",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 6000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "image",
+            "file": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp",
+            "posterFile": null,
+            "durationMs": 6000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 4000,
+            "advance": "video_end",
+            "muted": false,
+            "pauseNarration": true,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": 16000
+      }
+    },
+    {
+      "poiId": "p-legacy",
+      "lang": "ja",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "image",
+            "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "posterFile": null,
+            "durationMs": 6000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "image",
+            "file": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.webp",
+            "posterFile": null,
+            "durationMs": 6000,
+            "advance": "timer",
+            "muted": true,
+            "pauseNarration": false,
+            "muteWhileNarrating": false,
+            "caption": null
+          },
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": 4000,
+            "advance": "video_end",
+            "muted": false,
+            "pauseNarration": true,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": 16000
+      }
+    },
+    {
+      "poiId": "p-legacy-unknown",
+      "lang": "zh-Hans",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": null,
+            "advance": "video_end",
+            "muted": false,
+            "pauseNarration": true,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": null
+      }
+    },
+    {
+      "poiId": "p-legacy-unknown",
+      "lang": "ja",
+      "plan": {
+        "mode": "auto",
+        "steps": [
+          {
+            "kind": "video",
+            "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.mp4",
+            "posterFile": "blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.webp",
+            "durationMs": null,
+            "advance": "video_end",
+            "muted": false,
+            "pauseNarration": true,
+            "muteWhileNarrating": false,
+            "caption": null
+          }
+        ],
+        "totalMs": null
+      }
+    },
+    {
+      "poiId": "p-empty",
+      "lang": "zh-Hans",
+      "plan": {
+        "mode": "auto",
+        "steps": [],
+        "totalMs": 0
+      }
+    },
+    {
+      "poiId": "p-empty",
+      "lang": "ja",
+      "plan": {
+        "mode": "auto",
+        "steps": [],
+        "totalMs": 0
+      }
+    }
+  ]
+}

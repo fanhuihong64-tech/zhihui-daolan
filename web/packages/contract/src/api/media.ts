@@ -8,7 +8,14 @@ import {
   cursorPageSchema,
   idSchema,
 } from '../conventions/index.js'
-import { mediaKindSchema, mediaRefSchema, mediaSchema } from '../entities/content.js'
+import {
+  mediaKindSchema,
+  mediaRefSchema,
+  mediaSchema,
+  POI_MEDIA_DWELL_MAX_MS,
+  POI_MEDIA_DWELL_MIN_MS,
+  poiMediaStateSchema,
+} from '../entities/content.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -136,7 +143,8 @@ export const media = {
       method: 'POST',
       path: `${API_PREFIX}/pois/{poiId}/media`,
       summary: '关联到点位',
-      description: '封面（cover，每个点位一张，新的替换旧的）、图集（gallery）、视频（video）。',
+      description:
+        '封面（cover，每个点位一张；新封面上位后旧封面退回图集，仍在播放顺序里）、图集（gallery）、视频（video）。新关联的排在播放顺序最后。',
       tags: ['media'],
     })
     .errors(errorsFor('POI_NOT_FOUND', 'MEDIA_NOT_FOUND', 'MEDIA_INVALID'))
@@ -147,11 +155,7 @@ export const media = {
         role: z.enum(['cover', 'gallery', 'video']).default('gallery'),
       }),
     )
-    .output(
-      z.object({
-        items: z.array(mediaSchema.extend({ role: z.enum(['cover', 'gallery', 'video']) })),
-      }),
-    ),
+    .output(poiMediaStateSchema),
 
   detach: base
     .meta({ permission: 'media.asset.upload', idempotent: true })
@@ -163,11 +167,7 @@ export const media = {
     })
     .errors(errorsFor('POI_NOT_FOUND'))
     .input(z.object({ poiId: idSchema, mediaId: idSchema }))
-    .output(
-      z.object({
-        items: z.array(mediaSchema.extend({ role: z.enum(['cover', 'gallery', 'video']) })),
-      }),
-    ),
+    .output(poiMediaStateSchema),
 
   ofPoi: base
     .meta({ permission: 'media.asset.read' })
@@ -179,9 +179,66 @@ export const media = {
     })
     .errors(errorsFor('POI_NOT_FOUND'))
     .input(z.object({ poiId: idSchema }))
-    .output(
+    .output(poiMediaStateSchema),
+
+  updatePoiItem: base
+    .meta({ permission: 'media.asset.upload', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/pois/{poiId}/media/{mediaId}`,
+      summary: '改点位里一项的说明与播放',
+      description:
+        '说明按语种给（空字符串 = 删掉这个语种的说明）；dwellMs 只对图片有效，null = 用点位默认停留；videoEnd、muted 只对视频有效。',
+      tags: ['media'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND', 'MEDIA_NOT_FOUND', 'VALIDATION_FAILED'))
+    .input(
       z.object({
-        items: z.array(mediaSchema.extend({ role: z.enum(['cover', 'gallery', 'video']) })),
+        poiId: idSchema,
+        mediaId: idSchema,
+        caption: z.record(z.string().min(2).max(20), z.string().max(200)).optional(),
+        dwellMs: z
+          .int()
+          .min(POI_MEDIA_DWELL_MIN_MS)
+          .max(POI_MEDIA_DWELL_MAX_MS)
+          .nullable()
+          .optional(),
+        videoEnd: z.enum(['next', 'loop']).optional(),
+        muted: z.boolean().optional(),
       }),
-    ),
+    )
+    .output(poiMediaStateSchema),
+
+  reorderPoi: base
+    .meta({ permission: 'media.asset.upload', idempotent: true })
+    .route({
+      method: 'PUT',
+      path: `${API_PREFIX}/pois/{poiId}/media-order`,
+      summary: '调整点位图片视频的播放顺序',
+      description: 'mediaIds 必须正好是这个点位当前关联的全部媒体，按新的播放顺序排。',
+      tags: ['media'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND', 'VALIDATION_FAILED'))
+    .input(z.object({ poiId: idSchema, mediaIds: z.array(idSchema).max(200) }))
+    .output(poiMediaStateSchema),
+
+  setPlayback: base
+    .meta({ permission: 'media.asset.upload', idempotent: true })
+    .route({
+      method: 'PUT',
+      path: `${API_PREFIX}/pois/{poiId}/playback`,
+      summary: '点位图片视频的播放设置',
+      description: '自动轮播 / 手动翻页、图片默认停留、讲解音频与视频声音的关系。',
+      tags: ['media'],
+    })
+    .errors(errorsFor('POI_NOT_FOUND'))
+    .input(
+      z.object({
+        poiId: idSchema,
+        advance: z.enum(['auto', 'manual']).optional(),
+        imageMs: z.int().min(POI_MEDIA_DWELL_MIN_MS).max(POI_MEDIA_DWELL_MAX_MS).optional(),
+        narration: z.enum(['pause_narration', 'mute_video']).optional(),
+      }),
+    )
+    .output(poiMediaStateSchema),
 }

@@ -9,7 +9,7 @@
 | --------------------------- | ---------------------------- | ------------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Geist（可变，400–500）      | 西文与数字                   | `files/geist-variable.woff2`（67 KB，原样）            | SIL OFL 1.1，`licenses/OFL-Geist.txt`      | [vercel/geist-font v1.9.2](https://github.com/vercel/geist-font/releases/tag/v1.9.2)                                                                 |
 | Geist Mono（可变，400–500） | 设备码、版本号、IP、数字表格 | `files/geist-mono-variable.woff2`（69 KB，原样）       | 同上                                       | 同上                                                                                                                                                 |
-| ZJ Noto Sans SC 400 / 500   | 中文                         | `files/zj-noto-sans-sc-{400,500}.woff2`（各约 560 KB） | SIL OFL 1.1，`licenses/OFL-NotoSansSC.txt` | 思源黑体 Noto Sans SC 可变字体，[google/fonts@2894aab](https://github.com/google/fonts/tree/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc) |
+| ZJ Noto Sans SC 400 / 500   | 中文                         | `files/zj-noto-sans-sc-{400,500}.woff2`（各约 640 KB） | SIL OFL 1.1，`licenses/OFL-NotoSansSC.txt` | 思源黑体 Noto Sans SC 可变字体，[google/fonts@2894aab](https://github.com/google/fonts/tree/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc) |
 
 - 全部 `font-display: swap`；`html` 上设 `font-variant-numeric: tabular-nums`（数字等宽对齐）和 `font-synthesis-weight: none`（只有 400 / 500，不让浏览器伪造粗体）。
 - 字体栈在 `@zhijing/tokens`：Geist 在前，西文与数字走 Geist；中文落到子集；子集外的字回退到系统字体（HarmonyOS Sans SC → PingFang SC → 微软雅黑）。
@@ -17,7 +17,7 @@
 
 ## 子集字符集
 
-ASCII + GB2312 符号区的标点、序号（①⑴ⅰ）、全角字符与拼音字母 + **GB2312 一级汉字 3755 字** + 常用中文标点 + [`scripts/extra-chars.txt`](scripts/extra-chars.txt)（产品名、行业用字、常见地名人名用字、品牌色名），共 4225 字，清单见 `files/charset.txt`。
+ASCII + GB2312 符号区的标点、序号（①⑴ⅰ）、全角字符与拼音字母 + **GB2312 一级汉字 3755 字** + 常用中文标点 + [`scripts/extra-chars.txt`](scripts/extra-chars.txt)（产品名、行业用字、常见地名人名用字、品牌色名、终端网页预览的日文界面用字），共 4436 字，清单见 `files/charset.txt`。
 遇到缺字（会以系统字体显示，字形略有差异），把字加进 `extra-chars.txt` 后重新生成。
 
 ## 重新生成 / 获取全量字体
@@ -43,8 +43,13 @@ pnpm --filter @zhijing/fonts subset # 在 web/ 下执行
 
 | 字体栈                | 文件                                                                            | 来源与许可                                                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `Noto Sans SC Medium` | `glyphs/Noto Sans SC Medium/{start}-{end}.pbf`（94 个区段，4225 字，约 3.4 MB） | 思源黑体可变字体实例化为 500 字重，字符集与网页中文子集同一份（`files/charset.txt`）；SIL OFL 1.1，`licenses/OFL-NotoSansSC.txt` |
+| `Noto Sans SC Medium` | `glyphs/Noto Sans SC Medium/{start}-{end}.pbf`（95 个区段，4436 字，约 3.6 MB） | 思源黑体可变字体实例化为 500 字重，字符集与网页中文子集同一份（`files/charset.txt`）；SIL OFL 1.1，`licenses/OFL-NotoSansSC.txt` |
 
 - 生成：`python3 tools/glyphs/gen.py`（在 `web/` 下；先跑 `pnpm --filter @zhijing/fonts subset` 下载并校验源字体）。只依赖 fonttools，栅格化与 SDF（字号 24、边框 3、半径 8、阈值 0.25）都在脚本里，输出确定。清单见 `glyphs/manifest.json`。
 - 发布：后台构建时整目录拷进产物的 `/glyphs/`，开发与预览由 Vite 中间件直接读这里；样式 `glyphs` 写 `/glyphs/{fontstack}/{range}.pbf`。终端 MapLibre Native 读同一份文件（M3 随内容包带上）。
 - 只出一个字重：地图标签统一 500，省一半体积。子集外的字在地图上不显示（MapLibre 拿不到字形会跳过），遇到缺字把它加进 `scripts/extra-chars.txt`，重新子集化并重新生成字形。
+
+## 日文与韩文
+
+终端界面支持中、英、日、韩四种语言，后台的「终端预览」要按真机样子显示，所以子集额外收了平假名、片假名全集和预览文案里一级字之外的日文汉字（`extra-chars.txt` 末段，`unicode-range` 相应放宽到 `U+3000-30FF`）。
+韩文（谚文）思源黑体简体版本身不带，没法从这份字体里子集出来；预览里的韩文回退到系统字体（Noto Sans KR / Apple SD Gothic Neo / Malgun Gothic，视机器而定），字形与真机可能略有差异。若以后要求后台韩文也逐像素一致，需要另引入 Noto Sans KR 子集。

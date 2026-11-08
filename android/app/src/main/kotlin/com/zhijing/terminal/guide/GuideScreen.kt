@@ -165,7 +165,7 @@ fun BasemapCrop(source: TileSource, x: Double, y: Double, modifier: Modifier = M
     }
 }
 
-/** 景点详情（竖屏在地图下方，横屏为右侧 840 栏）：封面（没有时用底图裁切）、标题、位置、讲解播放条、多语言正文（栏内滚动）、开放时间 */
+/** 景点详情（竖屏在地图下方，横屏为右侧 840 栏）：图片视频轮播（没有时用底图裁切）、标题、位置、讲解播放条、多语言正文（栏内滚动）、开放时间 */
 @Composable
 fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, tiles: TileSource, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
@@ -180,7 +180,6 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
     val dir = content.mapDirection(poi)
     val here = content.here
     val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
-    val cover = content.images(poi).firstOrNull()
     val audio = content.audio(poi, lang)
     Column(modifier.padding(TerminalTokens.Safe.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -206,7 +205,8 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             .fillMaxWidth()
             .height(if (compact) 200.dp else 320.dp)
             .clip(RoundedCornerShape(24.dp))
-        if (cover != null) PoiImage(cover.file, mediaModifier) else BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
+        // 图片视频按后台编排轮播（PoiMedia.kt）；一项都没有时用底图裁切
+        if (!PoiMediaCarousel(content, poi, lang, mediaModifier)) BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
         Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
         Txt(title.text, TerminalType.title, c.textPrimary, maxLines = 2)
         if (title.isFallbackFor(lang)) {
