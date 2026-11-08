@@ -30,6 +30,7 @@ class AndroidTelemetry(
     private val context: Context,
     private val displayAudio: DisplayAudioController,
     private val network: () -> NetworkStatus,
+    private val contentVersion: () -> String? = { null },
 ) : Telemetry {
     override suspend fun heartbeat(seq: Long, clockSkewMs: Long?): DeviceHeartbeatPayload = withContext(Dispatchers.IO) {
         val stat = runCatching { StatFs(context.filesDir.path) }.getOrNull()
@@ -50,7 +51,7 @@ class AndroidTelemetry(
             brightness = (ScreenControl.windowBrightness.value ?: displayAudio.brightness())?.let { (it * 100).roundToLong() },
             screenOn = interactive && !ScreenControl.screenOff.value,
             appVersion = BuildConfig.VERSION_NAME,
-            contentVersion = null,
+            contentVersion = runCatching { contentVersion() }.getOrNull()?.take(64),
             clockSkewMs = clockSkewMs,
         )
     }
