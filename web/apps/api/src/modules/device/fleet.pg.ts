@@ -16,6 +16,7 @@ import {
   type DeviceCommandStatus,
   type DeviceHeartbeat,
   type DeviceHeartbeatPayload,
+  type DeviceOfflineSummary,
   type DeviceSlot,
   deviceRotateSigningInput,
   deviceTokenSigningInput,
@@ -49,6 +50,7 @@ import {
   inArray,
   isNull,
   lt,
+  lte,
   ne,
   type OutboxEvent,
   projects,
@@ -1748,6 +1750,59 @@ export class DeviceFleetService {
         ])
     })
     return assessment
+  }
+
+  /**
+   * 离线心跳补报（终端重连后以 offlineSummary 事件补交）：样本按时钟偏差校正到服务器时间后写进心跳历史，
+   * payload 带 backfilled 标记；不改设备当前状态、不跑健康规则、不发在线事件。
+   * 未来时间（超过 5 分钟）与 7 天前的样本丢弃；同一时刻已有记录的跳过（终端重发、多实例重复消费都不会重复入库）。
+   */
+  async offlineSummary(tenantId: string, deviceId: string, summary: DeviceOfflineSummary) {
+    const now = this.#now().getTime()
+    const samples = summary.samples
+      .map((s) => ({
+        at: new Date(Date.parse(s.at) - (s.heartbeat.clockSkewMs ?? 0)),
+        payload: s.heartbeat,
+      }))
+      .filter(
+        (s) =>
+          !Number.isNaN(s.at.getTime()) &&
+          s.at.getTime() <= now + 5 * 60_000 &&
+          s.at.getTime() >= now - 7 * 86_400_000,
+      )
+    return withTenant(this.#db, tenantId, async (tx) => {
+      const device = await this.#ref(tx, deviceId)
+      if (!device) return { stored: 0, skipped: summary.samples.length }
+      if (!samples.length) return { stored: 0, skipped: summary.samples.length }
+      const times = samples.map((s) => s.at.getTime())
+      const existing = await tx
+        .select({ receivedAt: deviceHeartbeats.receivedAt })
+        .from(deviceHeartbeats)
+        .where(
+          and(
+            eq(deviceHeartbeats.deviceId, deviceId),
+            gte(deviceHeartbeats.receivedAt, new Date(Math.min(...times))),
+            lte(deviceHeartbeats.receivedAt, new Date(Math.max(...times))),
+          ),
+        )
+      const seen = new Set(existing.map((e) => e.receivedAt.getTime()))
+      const fresh = samples.filter((s) => {
+        const t = s.at.getTime()
+        if (seen.has(t)) return false
+        seen.add(t)
+        return true
+      })
+      if (fresh.length)
+        await tx.insert(deviceHeartbeats).values(
+          fresh.map((s) => ({
+            tenantId,
+            deviceId,
+            receivedAt: s.at,
+            payload: { ...s.payload, backfilled: true },
+          })),
+        )
+      return { stored: fresh.length, skipped: summary.samples.length - fresh.length }
+    })
   }
 
   /** 回执：状态只向前推进；重复或过期回执忽略。返回是否推进。 */
