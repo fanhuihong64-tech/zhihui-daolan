@@ -132463,6 +132463,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "gallery": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "file": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{64}\\.(mp3|webp|jpg|png|pmtiles)$",
+                                  "description": "内容寻址文件名：<sha256>.<扩展名>，经 /v1/takeaways/{token}/files/{name} 读取"
+                                },
+                                "captions": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "lang": {
+                                        "type": "string"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "lang",
+                                      "text"
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "file",
+                                "captions"
+                              ]
+                            }
                           }
                         },
                         "required": [

@@ -149,6 +149,35 @@ function player(v: TakeawayView, stop: TakeawayStop, s: Strings) {
   )
 }
 
+/** 点位图片：按后台排好的顺序横向滑动，说明按语种回退链取 */
+function gallery(v: TakeawayView, items: NonNullable<TakeawayStop['gallery']>, s: Strings) {
+  const c = chain(v, lang)
+  const captionOf = (captions: { lang: string; text: string }[]) =>
+    c.map((l) => captions.find((x) => x.lang === l && x.text.trim())).find(Boolean)?.text ??
+    captions.find((x) => x.text.trim())?.text ??
+    null
+  return h(
+    'div',
+    { class: 'gallery', role: 'group', 'aria-label': s.photos, 'data-testid': 'gallery' },
+    ...items.map((g, i) => {
+      const caption = captionOf(g.captions)
+      return h(
+        'figure',
+        { class: 'gallery-item' },
+        h('img', {
+          src: fileUrl(g.file),
+          alt: caption ?? '',
+          loading: i === 0 ? 'eager' : 'lazy',
+        }),
+        caption ? h('figcaption', {}, caption) : null,
+        items.length > 1
+          ? h('span', { class: 'gallery-count' }, `${i + 1} / ${items.length}`)
+          : null,
+      )
+    }),
+  )
+}
+
 function stopCard(v: TakeawayView, stop: TakeawayStop, index: number, count: number, s: Strings) {
   const t = pickText(v, stop)
   const fallback = t && t.lang !== lang ? s.textFallback(languageName(lang, lang)) : null
@@ -156,9 +185,11 @@ function stopCard(v: TakeawayView, stop: TakeawayStop, index: number, count: num
   return h(
     'article',
     { class: 'stop-card' },
-    stop.image
-      ? h('img', { class: 'cover', src: fileUrl(stop.image), alt: '', loading: 'lazy' })
-      : null,
+    stop.gallery?.length
+      ? gallery(v, stop.gallery, s)
+      : stop.image
+        ? h('img', { class: 'cover', src: fileUrl(stop.image), alt: '', loading: 'lazy' })
+        : null,
     h(
       'div',
       { class: 'stop-head' },
