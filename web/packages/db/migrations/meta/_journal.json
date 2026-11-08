@@ -73,6 +73,13 @@
       "breakpoints": true
     },
     {
+      "idx": 10,
+      "version": "7",
+      "when": 1794099111575,
+      "tag": "0010_knowledge",
+      "breakpoints": true
+    },
+    {
       "idx": 11,
       "version": "7",
       "when": 1794101952782,

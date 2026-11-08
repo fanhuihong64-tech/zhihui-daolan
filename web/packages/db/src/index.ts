@@ -118,6 +118,18 @@ export {
   users,
 } from './schema.ts'
 export type {
+  KnowledgeChunkRow,
+  KnowledgeEntryRow,
+  KnowledgeKind,
+  KnowledgeSnapshot,
+} from './schema-knowledge.ts'
+export {
+  knowledgeChunks,
+  knowledgeEntries,
+  knowledgeRevisions,
+  vectorAny,
+} from './schema-knowledge.ts'
+export type {
   DeviceGroupRow,
   ReleaseArtifactRow,
   ReleaseRow,

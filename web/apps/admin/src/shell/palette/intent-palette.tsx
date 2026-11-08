@@ -4,6 +4,7 @@ import { Button, cx, icon, Kbd, Skeleton, usePresets } from '@zhijing/ui'
 import {
   AudioLines,
   Bell,
+  BookOpenText,
   Building2,
   ChartLine,
   CornerDownLeft,
@@ -38,6 +39,7 @@ const OBJECT_ICON: Record<IntentObject, typeof Search> = {
   content: FileText,
   introSheet: FileSpreadsheet,
   voice: AudioLines,
+  knowledge: BookOpenText,
   release: Send,
   insight: ChartLine,
   member: Users,

@@ -459,6 +459,23 @@ export const errorCatalog = {
     reason: '找不到这条讲解音频',
     action: '刷新语音面板后重试',
   },
+  // ── 知识库（M2 I5） ──
+  KNOWLEDGE_ENTRY_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条知识条目',
+    action: '刷新知识库后重试；它可能已被删除',
+  },
+  KNOWLEDGE_ENTRY_MANAGED: {
+    status: 409,
+    reason: '这条知识来自点位内容，随点位内容自动同步',
+    action: '到「内容」里改点位的多语言内容；这里只能改标签、适用语种、有效期或停用',
+  },
+  KNOWLEDGE_DOCUMENT_INVALID: {
+    status: 422,
+    reason: '无法读取这个文档',
+    action: '支持 txt、md、docx、pdf（带文字层，扫描件需先识别成文字），单个不超过 20 MB',
+    data: z.object({ detail: z.string() }),
+  },
   IDEMPOTENCY_KEY_REUSED: {
     status: 422,
     reason: '同一个操作标识被用于不同的提交内容',

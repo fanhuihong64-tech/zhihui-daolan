@@ -79,6 +79,7 @@ const VERB_IMPLIES: Partial<Record<IntentVerb, IntentObject>> = {
   disable: 'member',
   import: 'introSheet',
   generate: 'voice',
+  ask: 'knowledge',
 }
 
 interface LexEntry {
@@ -667,10 +668,47 @@ function toRef(e: EntityRecord): EntityRef {
 const round = (n: number) => Math.round(n * 1000) / 1000
 
 /** 默认规则解析器 */
+/**
+ * 「问：最近的厕所在哪」：冒号后面整句是要拿去问答试验台试的问题，不按动作词典拆。
+ * 只认开头的「问」「问问」「问一下」「ask」加冒号（全角半角都行），免得把普通句子误判成提问。
+ */
+const ASK_PREFIX = /^\s*(?:问一下|问问|问|ask)\s*[:：]\s*(.+?)\s*$/i
+
+export function parseAsk(
+  text: string,
+  ctx: IntentContext,
+  catalog: readonly ActionDef[],
+): Intent | null {
+  const m = ASK_PREFIX.exec(text)
+  const def = catalog.find((d) => d.id === 'knowledge.ask')
+  if (!m || !def) return null
+  const question = (m[1] as string).slice(0, 200)
+  const slots: IntentSlots = {
+    value: question,
+    ...(ctx.currentProject ? { project: ctx.currentProject } : {}),
+  }
+  return {
+    action: def.id,
+    verb: 'ask',
+    object: def.object,
+    slots,
+    confidence: 0.99,
+    explanation: `在问答试验台问「${question}」`,
+    sources: ['rules'],
+    ...(def.permission && !ctx.permissions.has(def.permission)
+      ? {
+          denied: `当前角色没有「${permissionCatalog[def.permission as keyof typeof permissionCatalog] ?? def.permission}」权限`,
+        }
+      : {}),
+  }
+}
+
 export const ruleProvider: IntentProvider = {
   id: 'rules',
   weight: 1,
   parse(text, ctx, catalog) {
+    const ask = parseAsk(text, ctx, catalog)
+    if (ask) return [ask]
     return scoreActions(analyze(text, ctx), ctx, catalog)
   },
 }

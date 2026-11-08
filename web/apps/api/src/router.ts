@@ -13,6 +13,8 @@ import type { DeviceGuards } from './modules/device/limits.js'
 import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
 import { createIdentityRouters } from './modules/identity/router.js'
+import { createKnowledgeRouter } from './modules/knowledge/router.js'
+import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
 import type { NotificationRepository } from './modules/notification/repository.js'
 import { createNotificationRouter } from './modules/notification/router.js'
@@ -59,6 +61,8 @@ export interface RouterDeps {
   media?: MediaLibrary | undefined
   /** 发布与下发（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   releases?: ReleaseService | undefined
+  /** 知识库与导览问答（M2 I5）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  knowledge?: KnowledgeService | undefined
   /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   takeaways?: TakeawayService | undefined
 }
@@ -96,6 +100,7 @@ export function createRouter(deps: RouterDeps) {
     deviceAuth: fleet.deviceAuth,
     asset: createAssetRouter(deps.assets, deps.storage),
     ...content,
+    knowledge: createKnowledgeRouter(deps.knowledge),
     release: publishing.release,
     rollout: publishing.rollout,
     deviceGroup: publishing.deviceGroup,

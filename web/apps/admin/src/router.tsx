@@ -106,6 +106,13 @@ const contentRoute = page(
   { module: 'content', crumbs: ['内容'] },
   ['tab', 'lang'],
 )
+const knowledgeRoute = page(
+  '/knowledge',
+  () => import('./pages/knowledge.tsx'),
+  'KnowledgePage',
+  { module: 'knowledge', crumbs: ['知识库'] },
+  ['tab', 'q', 'slot', 'entry'],
+)
 const devicesRoute = page(
   '/devices',
   () => import('./pages/devices.tsx'),
@@ -176,6 +183,7 @@ export const routeTree = rootRoute.addChildren([
     projectsRoute,
     spaceRoute,
     contentRoute,
+    knowledgeRoute,
     devicesRoute,
     claimRoute,
     releaseRoute,

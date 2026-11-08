@@ -238,6 +238,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @release
 
+      - name: 知识库冒烟（@knowledge：同步点位内容 → 新建 FAQ → 上传 md 看切块 → 试验台问「最近的厕所在哪」出路线，依赖 @routes 的路网与设备位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @knowledge
+
       - name: 扫码带走 H5 冒烟（@h5：终端身份生成短链 → 375 宽打开 /t/<token> → 路线图与讲解播放条，依赖 @routes / @devices / @release 的数据）
         working-directory: web/apps/h5
         env:

@@ -17,6 +17,7 @@ import type { VoiceService } from './modules/content/voice.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
 import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
+import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
 import {
   InMemoryNotificationRepository,
@@ -99,6 +100,8 @@ export interface BuildAppOptions {
   importer?: ContentImporter
   voice?: VoiceService
   media?: MediaLibrary
+  /** 知识库与导览问答（M2 I5） */
+  knowledge?: KnowledgeService
   version?: string
 }
 
@@ -192,6 +195,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     importer: options.importer,
     voice: options.voice,
     media: options.media,
+    knowledge: options.knowledge,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),
