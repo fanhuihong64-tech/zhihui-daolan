@@ -243,6 +243,21 @@ class GuideContentTest {
     }
 
     @Test
+    fun customizationFallsBackToPlatformDefaults() {
+        // 夹具是平台默认定制（只有基础字段）：扩展项全部回落，界面语言 = 项目语种，地图身份稳定
+        val c = content()
+        val custom = c.custom
+        assertEquals(com.zhijing.core.customize.ThemeMode.DARK, custom.themeMode)
+        assertEquals(com.zhijing.core.customize.FontTier.STANDARD, custom.fontTier)
+        assertEquals(c.manifest.terminal.categories, c.categories)
+        assertEquals(c.manifest.defaultLanguage, c.uiDefaultLanguage)
+        assertEquals(null, custom.volume)
+        assertEquals(null, custom.powerParams())
+        assertEquals(c.mapKey, content().mapKey)
+        assertTrue(c.highlights().all { it.images.isNotEmpty() })
+    }
+
+    @Test
     fun searchByNameAndInitials() {
         val c = content()
         val hits = c.search("ga", "zh-Hans")

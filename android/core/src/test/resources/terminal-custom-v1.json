@@ -1,0 +1,1349 @@
+{
+  "input": {
+    "ctx": {
+      "languages": ["zh-Hans", "en", "ja", "ko"],
+      "defaultLanguage": "zh-Hans"
+    },
+    "templateId": "day-light",
+    "project": {
+      "theme.brandColor": "#2B5F92",
+      "idle.homeSeconds": 90,
+      "categories": [
+        {
+          "key": "toilet",
+          "enabled": true,
+          "name": "卫生间"
+        },
+        {
+          "key": "scenic",
+          "enabled": true,
+          "name": null
+        },
+        {
+          "key": "venue",
+          "enabled": true,
+          "name": null
+        },
+        {
+          "key": "service",
+          "enabled": true,
+          "name": null
+        },
+        {
+          "key": "food",
+          "enabled": false,
+          "name": null
+        },
+        {
+          "key": "transport",
+          "enabled": true,
+          "name": null
+        }
+      ],
+      "sound.periods": [
+        {
+          "from": "08:00",
+          "to": "18:00",
+          "percent": 60
+        }
+      ],
+      "sound.otherPercent": 0
+    },
+    "groups": [
+      {
+        "id": "019a0000-0000-7000-8000-00000000a001",
+        "deviceIds": [
+          "019a0000-0000-7000-8000-00000000d002",
+          "019a0000-0000-7000-8000-00000000d003"
+        ],
+        "patch": {
+          "theme.mode": "timed",
+          "theme.lightFrom": "07:30",
+          "theme.darkFrom": "18:00"
+        }
+      },
+      {
+        "id": "019a0000-0000-7000-8000-00000000a002",
+        "deviceIds": ["019a0000-0000-7000-8000-00000000d003"],
+        "patch": {
+          "layout.portrait": "large",
+          "a11y.largeText": true,
+          "theme.mode": "dark"
+        }
+      }
+    ],
+    "devices": [
+      {
+        "id": "019a0000-0000-7000-8000-00000000d003",
+        "patch": {
+          "idle.homeSeconds": 120,
+          "power.enabled": true,
+          "power.offWeekdays": [1]
+        }
+      }
+    ],
+    "slots": [
+      {
+        "id": "019a0000-0000-7000-8000-00000000b001",
+        "deviceIds": ["019a0000-0000-7000-8000-00000000d001"]
+      },
+      {
+        "id": "019a0000-0000-7000-8000-00000000b002",
+        "deviceIds": ["019a0000-0000-7000-8000-00000000d002"]
+      },
+      {
+        "id": "019a0000-0000-7000-8000-00000000b003",
+        "deviceIds": ["019a0000-0000-7000-8000-00000000d003"]
+      },
+      {
+        "id": "019a0000-0000-7000-8000-00000000b004",
+        "deviceIds": []
+      }
+    ]
+  },
+  "expected": {
+    "common": {
+      "theme": "light",
+      "brandColor": "#2B5F92",
+      "layoutPortrait": "map",
+      "layoutLandscape": "map",
+      "modules": {
+        "search": true,
+        "categories": true,
+        "nearby": true,
+        "routes": false,
+        "time": true,
+        "weather": false,
+        "notices": false
+      },
+      "categories": [
+        {
+          "key": "toilet",
+          "iconKey": "ic_poi_toilet",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "卫生间"
+            },
+            {
+              "lang": "en",
+              "text": "Toilets"
+            },
+            {
+              "lang": "ja",
+              "text": "トイレ"
+            },
+            {
+              "lang": "ko",
+              "text": "화장실"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+        },
+        {
+          "key": "scenic",
+          "iconKey": "ic_poi_scenic",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "景点"
+            },
+            {
+              "lang": "en",
+              "text": "Sights"
+            },
+            {
+              "lang": "ja",
+              "text": "見どころ"
+            },
+            {
+              "lang": "ko",
+              "text": "명소"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+        },
+        {
+          "key": "venue",
+          "iconKey": "ic_poi_exhibition",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "场馆"
+            },
+            {
+              "lang": "en",
+              "text": "Venues"
+            },
+            {
+              "lang": "ja",
+              "text": "施設"
+            },
+            {
+              "lang": "ko",
+              "text": "전시관"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+        },
+        {
+          "key": "service",
+          "iconKey": "ic_poi_visitor_center",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "服务"
+            },
+            {
+              "lang": "en",
+              "text": "Services"
+            },
+            {
+              "lang": "ja",
+              "text": "サービス"
+            },
+            {
+              "lang": "ko",
+              "text": "서비스"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_visitor_center", "ic_poi_info", "ic_poi_ticket", "ic_poi_medical"]
+        },
+        {
+          "key": "transport",
+          "iconKey": "ic_poi_entrance",
+          "names": [
+            {
+              "lang": "zh-Hans",
+              "text": "出入口交通"
+            },
+            {
+              "lang": "en",
+              "text": "Gates & Transport"
+            },
+            {
+              "lang": "ja",
+              "text": "出入口・交通"
+            },
+            {
+              "lang": "ko",
+              "text": "출입구·교통"
+            }
+          ],
+          "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+        }
+      ],
+      "attractMode": "drift",
+      "attractDriftMs": 50000,
+      "idleHomeSeconds": 90,
+      "idleAttractSeconds": 180,
+      "themeSchedule": null,
+      "fontScale": "standard",
+      "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+      "attractHighlights": false,
+      "attractCarouselMs": 8000,
+      "accessibility": {
+        "largeText": false,
+        "voice": false,
+        "highContrast": false,
+        "reachBand": true
+      },
+      "sound": {
+        "keySound": true,
+        "otherPercent": 0,
+        "periods": [
+          {
+            "from": "08:00",
+            "to": "18:00",
+            "percent": 60
+          }
+        ]
+      },
+      "power": null,
+      "guide": {
+        "enabled": false,
+        "persona": "导览员",
+        "tone": "warm",
+        "offline": "local"
+      }
+    },
+    "layers": [
+      {
+        "slotId": "019a0000-0000-7000-8000-00000000b001",
+        "effective": {
+          "theme": "light",
+          "brandColor": "#2B5F92",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": {
+            "search": true,
+            "categories": true,
+            "nearby": true,
+            "routes": false,
+            "time": true,
+            "weather": false,
+            "notices": false
+          },
+          "categories": [
+            {
+              "key": "toilet",
+              "iconKey": "ic_poi_toilet",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "卫生间"
+                },
+                {
+                  "lang": "en",
+                  "text": "Toilets"
+                },
+                {
+                  "lang": "ja",
+                  "text": "トイレ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "화장실"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+            },
+            {
+              "key": "scenic",
+              "iconKey": "ic_poi_scenic",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "景点"
+                },
+                {
+                  "lang": "en",
+                  "text": "Sights"
+                },
+                {
+                  "lang": "ja",
+                  "text": "見どころ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "명소"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+            },
+            {
+              "key": "venue",
+              "iconKey": "ic_poi_exhibition",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "场馆"
+                },
+                {
+                  "lang": "en",
+                  "text": "Venues"
+                },
+                {
+                  "lang": "ja",
+                  "text": "施設"
+                },
+                {
+                  "lang": "ko",
+                  "text": "전시관"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+            },
+            {
+              "key": "service",
+              "iconKey": "ic_poi_visitor_center",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "服务"
+                },
+                {
+                  "lang": "en",
+                  "text": "Services"
+                },
+                {
+                  "lang": "ja",
+                  "text": "サービス"
+                },
+                {
+                  "lang": "ko",
+                  "text": "서비스"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_visitor_center",
+                "ic_poi_info",
+                "ic_poi_ticket",
+                "ic_poi_medical"
+              ]
+            },
+            {
+              "key": "transport",
+              "iconKey": "ic_poi_entrance",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "出入口交通"
+                },
+                {
+                  "lang": "en",
+                  "text": "Gates & Transport"
+                },
+                {
+                  "lang": "ja",
+                  "text": "出入口・交通"
+                },
+                {
+                  "lang": "ko",
+                  "text": "출입구·교통"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_entrance",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_accessible"
+              ]
+            }
+          ],
+          "attractMode": "drift",
+          "attractDriftMs": 50000,
+          "idleHomeSeconds": 90,
+          "idleAttractSeconds": 180,
+          "themeSchedule": null,
+          "fontScale": "standard",
+          "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+          "attractHighlights": false,
+          "attractCarouselMs": 8000,
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "sound": {
+            "keySound": true,
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        }
+      },
+      {
+        "slotId": "019a0000-0000-7000-8000-00000000b002",
+        "terminal": {
+          "theme": "dark",
+          "brandColor": "#2B5F92",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": {
+            "search": true,
+            "categories": true,
+            "nearby": true,
+            "routes": false,
+            "time": true,
+            "weather": false,
+            "notices": false
+          },
+          "categories": [
+            {
+              "key": "toilet",
+              "iconKey": "ic_poi_toilet",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "卫生间"
+                },
+                {
+                  "lang": "en",
+                  "text": "Toilets"
+                },
+                {
+                  "lang": "ja",
+                  "text": "トイレ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "화장실"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+            },
+            {
+              "key": "scenic",
+              "iconKey": "ic_poi_scenic",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "景点"
+                },
+                {
+                  "lang": "en",
+                  "text": "Sights"
+                },
+                {
+                  "lang": "ja",
+                  "text": "見どころ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "명소"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+            },
+            {
+              "key": "venue",
+              "iconKey": "ic_poi_exhibition",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "场馆"
+                },
+                {
+                  "lang": "en",
+                  "text": "Venues"
+                },
+                {
+                  "lang": "ja",
+                  "text": "施設"
+                },
+                {
+                  "lang": "ko",
+                  "text": "전시관"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+            },
+            {
+              "key": "service",
+              "iconKey": "ic_poi_visitor_center",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "服务"
+                },
+                {
+                  "lang": "en",
+                  "text": "Services"
+                },
+                {
+                  "lang": "ja",
+                  "text": "サービス"
+                },
+                {
+                  "lang": "ko",
+                  "text": "서비스"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_visitor_center",
+                "ic_poi_info",
+                "ic_poi_ticket",
+                "ic_poi_medical"
+              ]
+            },
+            {
+              "key": "transport",
+              "iconKey": "ic_poi_entrance",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "出入口交通"
+                },
+                {
+                  "lang": "en",
+                  "text": "Gates & Transport"
+                },
+                {
+                  "lang": "ja",
+                  "text": "出入口・交通"
+                },
+                {
+                  "lang": "ko",
+                  "text": "출입구·교통"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_entrance",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_accessible"
+              ]
+            }
+          ],
+          "attractMode": "drift",
+          "attractDriftMs": 50000,
+          "idleHomeSeconds": 90,
+          "idleAttractSeconds": 180,
+          "themeSchedule": {
+            "lightFrom": "07:30",
+            "darkFrom": "18:00"
+          },
+          "fontScale": "standard",
+          "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+          "attractHighlights": false,
+          "attractCarouselMs": 8000,
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "sound": {
+            "keySound": true,
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "effective": {
+          "theme": "dark",
+          "brandColor": "#2B5F92",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": {
+            "search": true,
+            "categories": true,
+            "nearby": true,
+            "routes": false,
+            "time": true,
+            "weather": false,
+            "notices": false
+          },
+          "categories": [
+            {
+              "key": "toilet",
+              "iconKey": "ic_poi_toilet",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "卫生间"
+                },
+                {
+                  "lang": "en",
+                  "text": "Toilets"
+                },
+                {
+                  "lang": "ja",
+                  "text": "トイレ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "화장실"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+            },
+            {
+              "key": "scenic",
+              "iconKey": "ic_poi_scenic",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "景点"
+                },
+                {
+                  "lang": "en",
+                  "text": "Sights"
+                },
+                {
+                  "lang": "ja",
+                  "text": "見どころ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "명소"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+            },
+            {
+              "key": "venue",
+              "iconKey": "ic_poi_exhibition",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "场馆"
+                },
+                {
+                  "lang": "en",
+                  "text": "Venues"
+                },
+                {
+                  "lang": "ja",
+                  "text": "施設"
+                },
+                {
+                  "lang": "ko",
+                  "text": "전시관"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+            },
+            {
+              "key": "service",
+              "iconKey": "ic_poi_visitor_center",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "服务"
+                },
+                {
+                  "lang": "en",
+                  "text": "Services"
+                },
+                {
+                  "lang": "ja",
+                  "text": "サービス"
+                },
+                {
+                  "lang": "ko",
+                  "text": "서비스"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_visitor_center",
+                "ic_poi_info",
+                "ic_poi_ticket",
+                "ic_poi_medical"
+              ]
+            },
+            {
+              "key": "transport",
+              "iconKey": "ic_poi_entrance",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "出入口交通"
+                },
+                {
+                  "lang": "en",
+                  "text": "Gates & Transport"
+                },
+                {
+                  "lang": "ja",
+                  "text": "出入口・交通"
+                },
+                {
+                  "lang": "ko",
+                  "text": "출입구·교통"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_entrance",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_accessible"
+              ]
+            }
+          ],
+          "attractMode": "drift",
+          "attractDriftMs": 50000,
+          "idleHomeSeconds": 90,
+          "idleAttractSeconds": 180,
+          "themeSchedule": {
+            "lightFrom": "07:30",
+            "darkFrom": "18:00"
+          },
+          "fontScale": "standard",
+          "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+          "attractHighlights": false,
+          "attractCarouselMs": 8000,
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "sound": {
+            "keySound": true,
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        }
+      },
+      {
+        "slotId": "019a0000-0000-7000-8000-00000000b003",
+        "terminal": {
+          "theme": "dark",
+          "brandColor": "#2B5F92",
+          "layoutPortrait": "large",
+          "layoutLandscape": "map",
+          "modules": {
+            "search": true,
+            "categories": true,
+            "nearby": true,
+            "routes": false,
+            "time": true,
+            "weather": false,
+            "notices": false
+          },
+          "categories": [
+            {
+              "key": "toilet",
+              "iconKey": "ic_poi_toilet",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "卫生间"
+                },
+                {
+                  "lang": "en",
+                  "text": "Toilets"
+                },
+                {
+                  "lang": "ja",
+                  "text": "トイレ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "화장실"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+            },
+            {
+              "key": "scenic",
+              "iconKey": "ic_poi_scenic",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "景点"
+                },
+                {
+                  "lang": "en",
+                  "text": "Sights"
+                },
+                {
+                  "lang": "ja",
+                  "text": "見どころ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "명소"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+            },
+            {
+              "key": "venue",
+              "iconKey": "ic_poi_exhibition",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "场馆"
+                },
+                {
+                  "lang": "en",
+                  "text": "Venues"
+                },
+                {
+                  "lang": "ja",
+                  "text": "施設"
+                },
+                {
+                  "lang": "ko",
+                  "text": "전시관"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+            },
+            {
+              "key": "service",
+              "iconKey": "ic_poi_visitor_center",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "服务"
+                },
+                {
+                  "lang": "en",
+                  "text": "Services"
+                },
+                {
+                  "lang": "ja",
+                  "text": "サービス"
+                },
+                {
+                  "lang": "ko",
+                  "text": "서비스"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_visitor_center",
+                "ic_poi_info",
+                "ic_poi_ticket",
+                "ic_poi_medical"
+              ]
+            },
+            {
+              "key": "transport",
+              "iconKey": "ic_poi_entrance",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "出入口交通"
+                },
+                {
+                  "lang": "en",
+                  "text": "Gates & Transport"
+                },
+                {
+                  "lang": "ja",
+                  "text": "出入口・交通"
+                },
+                {
+                  "lang": "ko",
+                  "text": "출입구·교통"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_entrance",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_accessible"
+              ]
+            }
+          ],
+          "attractMode": "drift",
+          "attractDriftMs": 50000,
+          "idleHomeSeconds": 120,
+          "idleAttractSeconds": 180,
+          "themeSchedule": null,
+          "fontScale": "standard",
+          "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+          "attractHighlights": false,
+          "attractCarouselMs": 8000,
+          "accessibility": {
+            "largeText": true,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "sound": {
+            "keySound": true,
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": {
+            "on": "07:30",
+            "off": "22:00",
+            "offWeekdays": [1]
+          },
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "effective": {
+          "theme": "dark",
+          "brandColor": "#2B5F92",
+          "layoutPortrait": "large",
+          "layoutLandscape": "map",
+          "modules": {
+            "search": true,
+            "categories": true,
+            "nearby": true,
+            "routes": false,
+            "time": true,
+            "weather": false,
+            "notices": false
+          },
+          "categories": [
+            {
+              "key": "toilet",
+              "iconKey": "ic_poi_toilet",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "卫生间"
+                },
+                {
+                  "lang": "en",
+                  "text": "Toilets"
+                },
+                {
+                  "lang": "ja",
+                  "text": "トイレ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "화장실"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+            },
+            {
+              "key": "scenic",
+              "iconKey": "ic_poi_scenic",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "景点"
+                },
+                {
+                  "lang": "en",
+                  "text": "Sights"
+                },
+                {
+                  "lang": "ja",
+                  "text": "見どころ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "명소"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+            },
+            {
+              "key": "venue",
+              "iconKey": "ic_poi_exhibition",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "场馆"
+                },
+                {
+                  "lang": "en",
+                  "text": "Venues"
+                },
+                {
+                  "lang": "ja",
+                  "text": "施設"
+                },
+                {
+                  "lang": "ko",
+                  "text": "전시관"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+            },
+            {
+              "key": "service",
+              "iconKey": "ic_poi_visitor_center",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "服务"
+                },
+                {
+                  "lang": "en",
+                  "text": "Services"
+                },
+                {
+                  "lang": "ja",
+                  "text": "サービス"
+                },
+                {
+                  "lang": "ko",
+                  "text": "서비스"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_visitor_center",
+                "ic_poi_info",
+                "ic_poi_ticket",
+                "ic_poi_medical"
+              ]
+            },
+            {
+              "key": "transport",
+              "iconKey": "ic_poi_entrance",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "出入口交通"
+                },
+                {
+                  "lang": "en",
+                  "text": "Gates & Transport"
+                },
+                {
+                  "lang": "ja",
+                  "text": "出入口・交通"
+                },
+                {
+                  "lang": "ko",
+                  "text": "출입구·교통"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_entrance",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_accessible"
+              ]
+            }
+          ],
+          "attractMode": "drift",
+          "attractDriftMs": 50000,
+          "idleHomeSeconds": 120,
+          "idleAttractSeconds": 180,
+          "themeSchedule": null,
+          "fontScale": "standard",
+          "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+          "attractHighlights": false,
+          "attractCarouselMs": 8000,
+          "accessibility": {
+            "largeText": true,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "sound": {
+            "keySound": true,
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": {
+            "on": "07:30",
+            "off": "22:00",
+            "offWeekdays": [1]
+          },
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        }
+      },
+      {
+        "slotId": "019a0000-0000-7000-8000-00000000b004",
+        "effective": {
+          "theme": "light",
+          "brandColor": "#2B5F92",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": {
+            "search": true,
+            "categories": true,
+            "nearby": true,
+            "routes": false,
+            "time": true,
+            "weather": false,
+            "notices": false
+          },
+          "categories": [
+            {
+              "key": "toilet",
+              "iconKey": "ic_poi_toilet",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "卫生间"
+                },
+                {
+                  "lang": "en",
+                  "text": "Toilets"
+                },
+                {
+                  "lang": "ja",
+                  "text": "トイレ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "화장실"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+            },
+            {
+              "key": "scenic",
+              "iconKey": "ic_poi_scenic",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "景点"
+                },
+                {
+                  "lang": "en",
+                  "text": "Sights"
+                },
+                {
+                  "lang": "ja",
+                  "text": "見どころ"
+                },
+                {
+                  "lang": "ko",
+                  "text": "명소"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+            },
+            {
+              "key": "venue",
+              "iconKey": "ic_poi_exhibition",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "场馆"
+                },
+                {
+                  "lang": "en",
+                  "text": "Venues"
+                },
+                {
+                  "lang": "ja",
+                  "text": "施設"
+                },
+                {
+                  "lang": "ko",
+                  "text": "전시관"
+                }
+              ],
+              "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+            },
+            {
+              "key": "service",
+              "iconKey": "ic_poi_visitor_center",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "服务"
+                },
+                {
+                  "lang": "en",
+                  "text": "Services"
+                },
+                {
+                  "lang": "ja",
+                  "text": "サービス"
+                },
+                {
+                  "lang": "ko",
+                  "text": "서비스"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_visitor_center",
+                "ic_poi_info",
+                "ic_poi_ticket",
+                "ic_poi_medical"
+              ]
+            },
+            {
+              "key": "transport",
+              "iconKey": "ic_poi_entrance",
+              "names": [
+                {
+                  "lang": "zh-Hans",
+                  "text": "出入口交通"
+                },
+                {
+                  "lang": "en",
+                  "text": "Gates & Transport"
+                },
+                {
+                  "lang": "ja",
+                  "text": "出入口・交通"
+                },
+                {
+                  "lang": "ko",
+                  "text": "출입구·교통"
+                }
+              ],
+              "poiIconKeys": [
+                "ic_poi_entrance",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_accessible"
+              ]
+            }
+          ],
+          "attractMode": "drift",
+          "attractDriftMs": 50000,
+          "idleHomeSeconds": 90,
+          "idleAttractSeconds": 180,
+          "themeSchedule": null,
+          "fontScale": "standard",
+          "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+          "attractHighlights": false,
+          "attractCarouselMs": 8000,
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "sound": {
+            "keySound": true,
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        }
+      }
+    ]
+  }
+}
