@@ -528,6 +528,7 @@ export type PackageMediaRef = z.infer<typeof packageMediaRefSchema>
 export type PackageMediaTier = z.infer<typeof packageMediaTierSchema>
 export type PackageDeviceLayer = z.infer<typeof packageDeviceLayerSchema>
 export type PackagePoiText = z.infer<typeof packagePoiTextSchema>
+export type PackageText = z.infer<typeof packageTextSchema>
 export type PackagePhrasebook = z.infer<typeof packagePhrasebookSchema>
 export type PackagePhrase = z.infer<typeof packagePhraseSchema>
 export type PackagePhraseCategory = z.infer<typeof packagePhraseCategorySchema>

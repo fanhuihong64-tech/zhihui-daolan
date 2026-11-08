@@ -8,7 +8,9 @@ import type {
   PackageDeviceLayer,
   PackageLanguage,
   PackageMediaRef,
+  PackagePhrase,
   PackagePoi,
+  PackageText,
 } from '@zhijing/contract'
 
 export interface ChainSource {
@@ -93,4 +95,51 @@ export const deviceLayerPath = (slotId: string) => `devices/${slotId}.json`
 /** 没有设定位置的设备层仍然下发（屏幕方向、尺寸有用），终端不画朱砂标记 */
 export function hasHere(d: PackageDevice | null | undefined) {
   return !!d && d.hereX != null && d.hereY != null
+}
+
+// ───────────────────────── v1.3 常用短语库 ─────────────────────────
+
+export interface PickedText {
+  text: string
+  /** 实际语种（回退时与请求语种不同） */
+  lang: string
+  fallback: boolean
+}
+
+/**
+ * 短语文字（也用于分类名称）：沿回退链取第一个有的；链上都没有再取任意有的（数组里第一条），并标回退。
+ * 游客端：pickText(游客语种)；给工作人员看：pickText(默认语种)。
+ */
+export function pickText(
+  source: ChainSource,
+  texts: readonly PackageText[],
+  lang: string,
+): PickedText | null {
+  for (const l of languageChain(source, lang)) {
+    const hit = texts.find((t) => t.lang === l && t.text.trim())
+    if (hit) return { text: hit.text, lang: l, fallback: l !== lang }
+  }
+  const any = texts.find((t) => t.text.trim())
+  return any ? { text: any.text, lang: any.lang, fallback: true } : null
+}
+
+/**
+ * 短语音频：跟着实际显示的那条文字的语种走（看到什么就听到什么，绝不出现「字幕是英文、读的是日文」）；
+ * 该语种没有音频就不出播放（终端有本地 TTS 时现场合成，见 §4.8）。同语种里终端首选 opus、H5 首选 mp3。
+ */
+export function pickPhraseAudio(
+  source: ChainSource,
+  phrase: Pick<PackagePhrase, 'texts' | 'audio'>,
+  lang: string,
+  target: AudioTarget = 'terminal',
+): PickedAudio | null {
+  const shown = pickText(source, phrase.texts, lang)
+  if (!shown) return null
+  const order = target === 'terminal' ? ['opus', 'mp3'] : ['mp3', 'opus']
+  const rank = (r: PackageMediaRef) => {
+    const i = order.indexOf(r.format ?? formatOf(r.file))
+    return i < 0 ? order.length : i
+  }
+  const hit = phrase.audio.filter((a) => a.lang === shown.lang).sort((a, b) => rank(a) - rank(b))[0]
+  return hit ? { ref: hit, lang: shown.lang, fallback: shown.fallback } : null
 }

@@ -5,6 +5,8 @@ import com.zhijing.core.generated.pkg.PackageCategory
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import com.zhijing.core.generated.pkg.PackageGeoref
 import com.zhijing.core.generated.pkg.PackageMediaRef
+import com.zhijing.core.generated.pkg.PackagePhrase
+import com.zhijing.core.generated.pkg.PackagePhrasebook
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.core.generated.pkg.PackageSpace
 import com.zhijing.core.generated.pkg.PackageText
@@ -148,6 +150,27 @@ class GuideContent(val pkg: LoadedPackage) {
 
     /** 语种选择器上的自称（项目语言设置的 displayName；v1.0 包为 null，由界面兜底） */
     fun displayName(lang: String): String? = manifest.languageSettings?.firstOrNull { it.lang == lang }?.displayName
+
+    /**
+     * v1.3 常用短语库（实时翻译的无模型降级）：包里没有 phrases.json（v1.2 及以前、或项目没有启用的短语）时为 null。
+     * 文件已随整包验过哈希；万一解析不了也只是不显示短语，不影响导览。
+     */
+    val phrasebook: PackagePhrasebook? by lazy {
+        if (manifest.files.none { it.path == ContentFormat.PHRASES }) {
+            null
+        } else {
+            runCatching { ContentFormat.parsePhrasebook(pkg.file(ContentFormat.PHRASES).readBytes()) }.getOrNull()
+        }
+    }
+
+    /** 短语文字：游客端传游客语种，给工作人员看传默认语种 */
+    fun phraseText(phrase: PackagePhrase, lang: String): PhraseSelect.PickedText? = PhraseSelect.pickText(chain(lang), phrase.texts, lang)
+
+    /** 短语音频（跟着显示的文字语种走，不跨语种）；本地文件不在时为 null */
+    fun phraseAudio(phrase: PackagePhrase, lang: String): GuideAudio? =
+        PhraseSelect.pickAudio(chain(lang), phrase, lang)
+            ?.let { GuideAudio(pkg.file(it.ref.file), it.ref, it.lang, it.fallback) }
+            ?.takeIf { it.file.isFile }
 
     /** 屏幕方向（设备层）；没有设定或 auto 时为 null，跟随系统 */
     val orientation: PackageDeviceOrientation? = pkg.device?.orientation?.takeIf { it != PackageDeviceOrientation.AUTO }

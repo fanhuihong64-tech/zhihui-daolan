@@ -12,7 +12,10 @@ const isoTime = timestampSchema
 export const phraseKeySchema = z
   .string()
   .regex(/^[a-z][a-z0-9_]{0,31}$/)
-  .meta({ description: '英文小写键（字母开头，字母、数字、下划线，≤ 32 位）', examples: ['toilet'] })
+  .meta({
+    description: '英文小写键（字母开头，字母、数字、下划线，≤ 32 位）',
+    examples: ['toilet'],
+  })
 
 /** 一种语言下的短语文字上限（屏幕上要一眼读完） */
 export const PHRASE_TEXT_MAX = 200
@@ -31,12 +34,10 @@ export const phraseCategorySchema = z
   })
   .meta({ id: 'PhraseCategory', title: '短语分类' })
 
-export const phraseAudioStateSchema = z
-  .enum(['none', 'pending', 'ready', 'stale', 'failed'])
-  .meta({
-    description:
-      'none 未生成 · pending 排队或合成中 · ready 可播放 · stale 文字或音色变了、音频未更新 · failed 失败（errorKey 说原因）',
-  })
+export const phraseAudioStateSchema = z.enum(['none', 'pending', 'ready', 'stale', 'failed']).meta({
+  description:
+    'none 未生成 · pending 排队或合成中 · ready 可播放 · stale 文字或音色变了、音频未更新 · failed 失败（errorKey 说原因）',
+})
 
 export const phraseTextSchema = z
   .object({
