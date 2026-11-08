@@ -144,6 +144,14 @@ const claimRoute = page(
   { module: 'device', crumbs: ['设备', '认领设备码'] },
   ['code'],
 )
+/** 终端预览：?slot= 哪个设备位，?source=published|draft，?orient=portrait|landscape，?debug=0 收起调试 */
+const devicePreviewRoute = page(
+  '/devices/preview',
+  () => import('./pages/device-preview/page.tsx'),
+  'DevicePreviewPage',
+  { module: 'device', crumbs: ['设备', '终端预览'] },
+  ['slot', 'source', 'orient', 'debug'],
+)
 const releaseRoute = page(
   '/release',
   () => import('./pages/release.tsx'),
@@ -250,6 +258,7 @@ export const routeTree = rootRoute.addChildren([
     phrasesRoute,
     devicesRoute,
     claimRoute,
+    devicePreviewRoute,
     releaseRoute,
     customizeRoute,
     insightRoute,

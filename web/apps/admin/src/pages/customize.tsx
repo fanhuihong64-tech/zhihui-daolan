@@ -57,6 +57,7 @@ import {
   TerminalPreview,
 } from './customize/preview.tsx'
 import { Segmented } from './customize/segmented.tsx'
+import { PreviewDevicePicker } from './device-preview/entry.tsx'
 import { formatMoment } from './format.ts'
 import { Page, RequirePermission } from './page.tsx'
 import { DEFAULT_ICON } from './space-editor/markers.ts'
@@ -583,6 +584,11 @@ export function CustomizePage() {
       actions={
         o && !noTarget && canEdit ? (
           <>
+            <PreviewDevicePicker
+              projectId={projectId}
+              source="draft"
+              deviceId={kind === 'device' ? (scopeId ?? undefined) : undefined}
+            />
             {(localDirty || scheme?.dirty) && (
               <Button variant="ghost" loading={busy === 'discard'} onClick={onDiscard}>
                 放弃草稿
