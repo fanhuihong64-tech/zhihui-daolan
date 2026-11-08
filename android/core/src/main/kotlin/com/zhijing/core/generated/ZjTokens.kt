@@ -275,9 +275,9 @@ object ZjTokens {
     /** 圆角：标签 · 控件 · 卡片 · 面板 · 圆形 */
     object Radius {
         val tag = 6.dp
-        val control = 8.dp
-        val card = 12.dp
-        val panel = 16.dp
+        val control = 10.dp
+        val card = 14.dp
+        val panel = 18.dp
         val round = 9999.dp
     }
 
@@ -339,6 +339,9 @@ object ZjTokens {
 
     /** 动效：全局一条曲线；时长 ms，上限 350 */
     object Motion {
+        const val durationFastMs = 120
+        const val durationBaseMs = 200
+        const val durationSlowMs = 320
         const val durationPressMs = 120
         const val durationHoverMs = 160
         const val durationMenuMs = 200

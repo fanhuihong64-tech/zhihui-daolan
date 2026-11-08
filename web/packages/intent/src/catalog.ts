@@ -10,8 +10,8 @@ export const ACTIONS: readonly ActionDef[] = [
     verbs: ['open'],
     object: 'home',
     defaultForObject: true,
-    explain: '打开工作台',
-    label: '工作台',
+    explain: '打开项目概览',
+    label: '概览',
   },
   {
     id: 'project.list',
@@ -19,8 +19,8 @@ export const ACTIONS: readonly ActionDef[] = [
     object: 'project',
     defaultForObject: true,
     permission: 'project.project.read',
-    explain: '打开项目列表',
-    label: '项目',
+    explain: '打开全部项目',
+    label: '全部项目',
   },
   {
     id: 'project.switch',

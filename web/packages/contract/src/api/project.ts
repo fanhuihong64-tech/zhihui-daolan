@@ -6,7 +6,12 @@ import {
   expectedVersionSchema,
   idSchema,
 } from '../conventions/index.js'
-import { projectDetailSchema, projectProgressSchema, projectSchema } from '../entities/project.js'
+import {
+  projectDetailSchema,
+  projectProgressSchema,
+  projectSchema,
+  projectSummarySchema,
+} from '../entities/project.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -80,4 +85,20 @@ export const project = {
     .errors(errorsFor('PROJECT_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(projectProgressSchema),
+
+  summaries: base
+    .meta({ permission: 'project.project.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/project-summaries`,
+      summary: '本单位的项目一览',
+      description:
+        '登录后第一屏：每个项目的点位、设备位、在线/离线设备、最近发布、是否有未发布改动与封面底图。只含当前账号能看的项目。',
+      tags: ['project'],
+    })
+    .output(
+      z
+        .object({ items: z.array(projectSummarySchema) })
+        .meta({ id: 'ProjectSummaryList', title: '项目一览' }),
+    ),
 }

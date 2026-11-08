@@ -21,9 +21,9 @@
 
   /* 圆角：标签 · 控件 · 卡片 · 面板；嵌套圆角 = 外圆角 − 内边距 */
   --zj-radius-tag: 6px;
-  --zj-radius-control: 8px;
-  --zj-radius-card: 12px;
-  --zj-radius-panel: 16px;
+  --zj-radius-control: 10px;
+  --zj-radius-card: 14px;
+  --zj-radius-panel: 18px;
   --zj-radius-round: 9999px;
 
   /* 焦点环 */
@@ -93,8 +93,9 @@
   --zj-control-lg: 44px;
 
   /* 后台布局尺寸：侧栏、图标栏、顶栏、抽屉与弹窗宽度（组件用 w-(--zj-layout-sheet) 这样的写法） */
-  --zj-layout-sidebar: 240px;
-  --zj-layout-rail: 64px;
+  --zj-layout-sidebar: 264px;
+  --zj-layout-rail: 72px;
+  --zj-layout-nav-item: 40px;
   --zj-layout-topbar: 56px;
   --zj-layout-bottom-nav: 56px;
   --zj-layout-sheet: 400px;
@@ -120,6 +121,9 @@
   --zj-z-tooltip: 1500;
 
   /* 动效：全局一条曲线；时长上限 350ms */
+  --zj-duration-fast: 120ms;
+  --zj-duration-base: 200ms;
+  --zj-duration-slow: 320ms;
   --zj-duration-press: 120ms;
   --zj-duration-hover: 160ms;
   --zj-duration-menu: 200ms;
@@ -488,6 +492,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) {
+    --zj-duration-base: 160ms;
+    --zj-duration-slow: 160ms;
     --zj-duration-menu: 160ms;
     --zj-duration-exit: 160ms;
     --zj-duration-enter: 160ms;
@@ -502,6 +508,8 @@
 }
 
 [data-motion="reduce"] {
+  --zj-duration-base: 160ms;
+  --zj-duration-slow: 160ms;
   --zj-duration-menu: 160ms;
   --zj-duration-exit: 160ms;
   --zj-duration-enter: 160ms;

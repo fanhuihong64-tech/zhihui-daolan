@@ -48,6 +48,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.NarrationSelect
 import com.zhijing.core.content.PlaybackPlan
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackagePoi
@@ -57,6 +58,7 @@ import com.zhijing.terminal.ui.theme.TerminalType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 一步要用到的本地文件（包里找不到文件的步骤在这里就丢掉，不留黑屏） */
 data class PoiMediaStep(val step: PlaybackPlan.Step, val file: File, val poster: File?)
@@ -215,6 +217,8 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
     val autoNext by rememberUpdatedState(current?.step?.advance == PlaybackPlan.Advance.VIDEO_END)
     var aspect by remember { mutableStateOf<Float?>(null) }
     var firstFrame by remember { mutableStateOf(false) }
+    // 轮播整个撤掉的标记（不参与重组，所以不用 State）
+    val leaving = remember { AtomicBoolean(false) }
 
     val player = remember { createVideoPlayer(context) }
     DisposableEffect(player) {
@@ -273,19 +277,21 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
             player.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(current.file)))
             player.prepare()
             player.play()
-            // 播这段时暂停讲解：讲解在放就先停，记下是谁的讲解，离开这段再接着放
+            // 播这段时暂停讲解：讲解在放就先停，记下是谁的讲解，这段换下后再接着放（与常用语共用播放器，规则在 :core NarrationSelect）
             val n = narration?.state?.value
-            if (st.pauseNarration && n != null && n.playing) {
+            if (n != null && NarrationSelect.pauseForVideo(n.key, n.playing, st.pauseNarration)) {
                 narration.toggle()
                 pausedNarrationKey = n.key
             }
         }
         onDispose {
-            val key = pausedNarrationKey ?: return@onDispose
             val now = narration?.state?.value ?: return@onDispose
-            if (now.key == key && !now.playing && !now.ended) narration.toggle()
+            // 整个轮播撤掉（离开详情、回首页、进屏保）时不接着放：GuideHost 按停止规则停掉讲解，免得先响一下再停
+            if (NarrationSelect.resumeAfterVideo(pausedNarrationKey, now.key, now.playing, now.ended, leaving.get())) narration.toggle()
         }
     }
+    // 声明在换项效果之后：撤掉时先于它执行（Compose 按声明的倒序释放），换项效果据此分辨「换下一项」与「离开详情」
+    DisposableEffect(player) { onDispose { leaving.set(true) } }
 
     // 音量：视频本身静音 → 0；讲解在放且这段要让声 → 0；否则 1
     val st = current?.step

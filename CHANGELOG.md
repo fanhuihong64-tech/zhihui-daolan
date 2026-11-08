@@ -20,6 +20,51 @@
 - 打开路线检查后地图一直处于忙碌状态（路网对象每次渲染都新建导致无限重渲染）。
 - 画到一半点「保存」会留一条拖线、画面跳动。
 
+**后台第三版：项目一览、项目概览与外壳视觉**（`feat/admin-ui-v3`：后台、api，无迁移）
+
+### 新增
+- 登录第一屏改为项目卡片一览（平台「项目一览」与单位首页同一组件）：底图缩略、点位数、设备位数、在线 / 离线、发布状态，数字变化时平滑过渡（减弱动效时直接跳到新值，读屏读最终值）。
+- 接口：`GET /v1/project-summaries`（本单位项目一览，遵守数据范围）；平台 `/v1/platform/projects` 同形状，多了离线数与封面；`GET /v1/assets/{id}/thumb` 与 `/v1/platform/projects/{id}/cover` 用 sharp 生成 WebP 缩略（240/480/960/1600 档，缓存进对象存储，并发只生成一次）；`GET /v1/devices/{id}/hardware` 读设备激活时上报的厂商、屏幕等硬件信息。
+- 设备完整配置页 `/devices/$deviceId`：基本信息、位置、硬件、最近截屏集中在一页，从项目概览和设备列表都能点进去。
+- 统一缩略组件：加载中、失败可重试，不再把几十 MB 的底图原图直接塞进页面。
+
+### 变更
+- 项目「工作台」改名「概览」：上面是项目数字与设备状态，开局引导（底图 → 点位 → 介绍与讲解 → 设备位 → 激活 → 发布）做完后自动收起。
+- 外壳：侧栏加宽，按钮与卡片圆角加大，新增动效时长与曲线 token（安卓 `ZjTokens` 同步生成）。
+
+**安卓终端「内容到听」阶段 B、C：讲解离线播放、常用语对话**（`feat/terminal-content`：安卓 core、安卓 app、打包工具夹具；无迁移）
+
+### 新增
+- 安卓 `:core` `NarrationSelect`：讲解音频沿回退链（所选 → 逐语种回退 → 清单回退链 → 默认语种）逐语种、逐格式（opus → mp3）只取本地在的文件，回退时标注；讲解 / 常用语共用播放器的 key、换轨与停止规则。
+- 安卓 `:core` `PhraseBoard`：`phrases.json` 按分类分组；「游客说」列表用游客语种、朗读默认语种，「工作人员说」反过来；音频跟大字实际显示的语种走、不跨语种，只放本地文件。`GuideContent` 新增 `phraseSections`、`phraseSpeak`、`isLocal`。
+- 安卓 `:app` 常用语页（「对话」最小版，多语言与语音 §6.4）：顶栏「常用语」入口（内容包带短语库才出现）、方向切换（非默认语种时加一行默认语种）、分类标签、短语列表、大字 + 原文小字 + 播放 / 暂停；没有该语种本地音频时写明「请看屏幕」。四语界面文字。
+- 打包工具夹具 `fixture-v11.ts --phrases` → `fixture-v13.zip`（短语库 v1.3 起有；现按 v1.4 契约生成，带平台预置问答与测试音调）；`:core` `PhraseFixtureTest`（真实导入后的常用语与讲解回落）、`NarrationSelectTest`、`PhraseBoardTest`，`:core` 共 140 例；`:app` `GuidePhrasesScreenshotTest`（产物 `android-m3-phrases-*`）。
+
+### 变更
+- 讲解音频首选格式的本地文件不在时，不再整条不出播放条：改放同语种另一种格式，再不行按回退链落到下一个语种直到默认语种。
+- 播放器停止规则统一：讲解只在该点位详情页放（换点位也停），常用语只在常用语页放；回首页（含闲置清理）、进屏保都停。闲置清理一并清掉常用语页状态。
+- 合入点位图片视频轮播（`feat/poi-media`）后，详情轮播的「播有声视频时暂停讲解」也走 `:core` `NarrationSelect`（`pauseForVideo` / `resumeAfterVideo`）：只暂停讲解、不碰常用语；视频换下且还是同一条讲解、停在原处才接着放；离开详情 / 回首页 / 进屏保时不先恢复再停，直接按停止规则停。
+- `fixture-v13.zip` 改用开发密钥（keyId `ef2bfba6b870c56f`）重新生成并签名，内容包修订号随 dev 升到 v1.4（`formatRevision` 4，点位不带 `playback`，终端按 `images` / `videos` 默认编排）；测试改信任 `DEV_KEY`，不再带临时测试公钥。
+
+### 已知问题
+- `GuidePhrasesScreenshotTest` 与其余 Robolectric 截图在 aarch64 沙箱跑不了，交 CI；APK 与真机未验证。
+- 没有音频时的本地 TTS 现场合成（§4.8）、按住说话与双语字幕（§6.1–6.2）未做。
+
+**安卓终端「内容到听」阶段 A：下载 / 刷新内容**（`feat/terminal-content`：安卓 core、安卓 app、device-sim；无迁移）
+
+### 新增
+- 安卓 `:core` 下载 / 刷新内容进度模型：`ContentSyncProgress` / `ContentSyncMonitor`（检查、下载、重试、校验、等空闲、切换、成功、失败；总进度按下载 80% / 逐文件校验 15% / 切换 5% 单调推进），`SpeedMeter`（5 秒滑动窗口算速度与剩余时间），`RefreshResult`（刷新内容对账结论）；`ContentReconciler.refresh` 把对账过程报给进度页，updateContent 先到时不回退。
+- 下载失败按 `RetryPolicy` 指数退避（1 s 起翻倍，单次不超过 30 s，连续 3 次无进展放弃、有进展清零），断点续传不变；`PackageStore` 报逐文件校验进度。
+- 安卓 `:app` 下载 / 刷新进度页 `ContentProgressScreen`（墨白，竖横屏）：总进度、当前文件、已下载、速度、剩余时间、逐文件校验计数、重试与失败原因。首个版本下载时代替「已激活」页；维护页新增「刷新内容」打开本页并对账，结束 10 秒后回导览；已有内容时后台更新照旧静默进行、空闲时热切换。
+- device-sim：下载改为同口径指数退避并报速度与剩余时间；新增离线场景 `tools/device-sim/download-check.ts`（真实内容包：断点续传 + 退避 → 逐文件校验 → 切换，逐文件哈希不符拒收、连续无进展放弃，失败都保留当前版本）。
+
+### 修复
+- 安卓 `PackageStore` 写 `state.json` 改为原子替换，不再先删旧指针（改名失败时会丢掉指向旧槽的指针）；指针写不进回 `SWITCH_FAILED`，当前槽不动。
+
+### 已知问题
+- 进度页 Robolectric 截图（`ContentProgressScreenshotTest`）在 aarch64 沙箱跑不了（Robolectric 原生图形不支持 Linux aarch64），交给 CI；APK 与真机未验证。
+- 讲解离线播放、实时翻译终端常用短语对话见上方阶段 B、C。
+
 **点位图片与视频播放**（`feat/poi-media`：数据库迁移 0017、api、内容包 v1.4、后台、H5、安卓）
 
 ### 新增
