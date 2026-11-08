@@ -235,10 +235,39 @@ export const voiceQuotaWarningEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'VoiceQuotaWarningEvent', title: '语音合成额度用量达到预警线' })
 
+// ── release：发布与下发（M3 I1）。进度事件按设备节流（终端每 5% 或 2 秒最多一次）──
+export const releaseVersionUpdatedEvent = eventEnvelopeSchema(
+  'release.version.updated',
+  z.object({
+    releaseId: idSchema,
+    projectId: idSchema,
+    seq: z.int(),
+    status: z.enum(['building', 'ready', 'failed']),
+    stage: z.string().nullable().meta({ description: '生成阶段：collect / sign / full / delta' }),
+  }),
+).meta({ id: 'ReleaseVersionUpdatedEvent', title: '发布版本状态变化' })
+
+export const releaseRolloutUpdatedEvent = eventEnvelopeSchema(
+  'release.rollout.updated',
+  z.object({
+    rolloutId: idSchema,
+    projectId: idSchema,
+    releaseId: idSchema,
+    status: z.string(),
+    deviceId: idSchema
+      .nullable()
+      .meta({ description: '哪台设备的状态变了；null 表示整体状态变化' }),
+    targetStatus: z.string().nullable(),
+    progress: z.int().nullable(),
+  }),
+).meta({ id: 'ReleaseRolloutUpdatedEvent', title: '下发进度变化' })
+
 export const eventSchemas = {
   'content.import.applied': contentImportAppliedEvent,
   'content.voice.job_created': voiceJobCreatedEvent,
   'content.voice.quota_warning': voiceQuotaWarningEvent,
+  'release.version.updated': releaseVersionUpdatedEvent,
+  'release.rollout.updated': releaseRolloutUpdatedEvent,
   'space.route.changed': routeNetworkChangedEvent,
   'space.poi.changed': poiChangedEvent,
   'space.space.changed': spaceChangedEvent,
@@ -269,6 +298,8 @@ export const eventReadPermission: Record<EventTypeKey, string> = {
   'content.import.applied': 'content.translation.read',
   'content.voice.job_created': 'content.voice.read',
   'content.voice.quota_warning': 'content.voice.read',
+  'release.version.updated': 'release.version.read',
+  'release.rollout.updated': 'release.rollout.read',
   'space.space.changed': 'space.space.read',
   'space.poi.changed': 'space.poi.read',
   'space.route.changed': 'space.route.read',

@@ -260,6 +260,55 @@ export const errorCatalog = {
     action: '按提示修改参数后重新下发',
     data: z.object({ kind: z.string(), issues: z.array(z.string()) }),
   },
+  RELEASE_NOT_FOUND: {
+    status: 404,
+    reason: '发布版本不存在',
+    action: '回到发布页刷新版本列表',
+    data: z.object({ releaseId: z.string() }),
+  },
+  RELEASE_NOT_READY: {
+    status: 409,
+    reason: '这个版本还没生成好或生成失败了',
+    action: '等生成完成；失败的版本看原因修好内容后重新发布',
+  },
+  RELEASE_CHECK_FAILED: {
+    status: 422,
+    reason: '发布前检查没通过',
+    action: '按清单把标出的问题改好后再发布',
+    data: z.object({ issues: z.array(z.object({ code: z.string(), message: z.string() })) }),
+  },
+  RELEASE_IN_PROGRESS: {
+    status: 409,
+    reason: '这个项目有一个版本正在生成',
+    action: '等它生成完再发布',
+  },
+  NO_PREVIOUS_RELEASE: {
+    status: 409,
+    reason: '没有可以回滚到的上一版',
+    action: '至少要有两个生成好的版本才能回滚',
+  },
+  ROLLOUT_NOT_FOUND: {
+    status: 404,
+    reason: '下发记录不存在',
+    action: '回到发布页刷新下发列表',
+    data: z.object({ rolloutId: z.string() }),
+  },
+  ROLLOUT_STATE_INVALID: {
+    status: 409,
+    reason: '下发当前的状态不能做这个操作',
+    action: '刷新后按页面上可用的按钮操作',
+    data: z.object({ status: z.string() }),
+  },
+  ROLLOUT_NO_TARGETS: {
+    status: 422,
+    reason: '选中的范围里没有在役设备',
+    action: '换一个目标范围，或先激活设备',
+  },
+  DEVICE_GROUP_NOT_FOUND: {
+    status: 404,
+    reason: '设备组不存在',
+    action: '回到下发面板重新选择设备组',
+  },
   ASSET_NOT_FOUND: {
     status: 404,
     reason: '文件不存在或已被删除',

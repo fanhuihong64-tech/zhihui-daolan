@@ -71,6 +71,7 @@ const LOCATIVE = new Set(['去', '在', '到', '进入', '前往', '回到'])
 /** 动词本身就指明了对象（"发布"即发布改动，"重启"必是设备） */
 const VERB_IMPLIES: Partial<Record<IntentVerb, IntentObject>> = {
   publish: 'release',
+  rollback: 'release',
   reboot: 'device',
   assign: 'member',
   invite: 'member',

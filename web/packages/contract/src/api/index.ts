@@ -1,3 +1,4 @@
+import { deviceGroup, release, rollout } from '../release/index.js'
 import { asset } from './asset.js'
 import { audit } from './audit.js'
 import { auth } from './auth.js'
@@ -58,6 +59,9 @@ export const contract = {
   contentImport,
   voice,
   media,
+  release,
+  rollout,
+  deviceGroup,
 }
 
 export type Contract = typeof contract

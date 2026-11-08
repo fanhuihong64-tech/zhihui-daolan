@@ -25,6 +25,18 @@ export interface UplinkLogger {
   error(obj: object, msg?: string): void
 }
 
+/** 回执的其他订阅方（发布模块按指令 ID 推进下发目标） */
+export type AckListener = (
+  tenantId: string,
+  deviceId: string,
+  ack: {
+    commandId: string
+    phase: string
+    error: { code: string; message: string } | null
+    result: Record<string, unknown> | null
+  },
+) => Promise<void>
+
 const HOUR = 3_600_000
 const SNAPSHOT_EVERY_MS = 5 * 60_000
 
@@ -41,9 +53,12 @@ export class UplinkProcessor {
   readonly #lastUptime = new Map<string, number>()
   readonly #lastSnapshot = new Map<string, number>()
 
-  constructor(fleet: DeviceFleetService, log: UplinkLogger) {
+  readonly #ackListeners: AckListener[]
+
+  constructor(fleet: DeviceFleetService, log: UplinkLogger, ackListeners: AckListener[] = []) {
     this.#fleet = fleet
     this.#log = log
+    this.#ackListeners = ackListeners
   }
 
   #recent(map: Map<string, number[]>, deviceId: string, now: number, add = false) {
@@ -112,6 +127,8 @@ export class UplinkProcessor {
           return
         }
         await this.#fleet.commandAck(entry.tenantId, entry.deviceId, parsed.data)
+        for (const listener of this.#ackListeners)
+          await listener(entry.tenantId, entry.deviceId, parsed.data)
         return
       }
       case 'event':

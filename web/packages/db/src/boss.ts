@@ -18,6 +18,8 @@ export const QUEUES = {
   /** 讲解音频合成（M2 I4）：一条语言内容一个任务；限速、熔断在服务里做；可重试错误指数退避 5 次 */
   ttsSynthesize: 'tts-synthesize',
   ttsSynthesizeDead: 'tts-synthesize-dead',
+  /** 发布版本生成（M3）：收集、签名、完整包与差分包进对象存储；失败重试 1 次 */
+  releaseBuild: 'release-build',
 } as const
 
 export interface CreateBossOptions {
@@ -69,6 +71,11 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     retryDelayMax: 600,
     expireInSeconds: 600,
     deadLetter: QUEUES.ttsSynthesizeDead,
+  })
+  await boss.createQueue(QUEUES.releaseBuild, {
+    retryLimit: 1,
+    retryDelay: 30,
+    expireInSeconds: 3600,
   })
 }
 

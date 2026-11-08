@@ -22,6 +22,9 @@ import { MediaLibrary } from './modules/media/library.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
+import { DownloadSigner } from './modules/release/downloads.js'
+import { ReleaseService } from './modules/release/service.pg.js'
+import { loadSigningKey } from './modules/release/signing.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
@@ -155,6 +158,21 @@ infra.events.on('space.basemap.uploaded', async (event) => {
   )
 })
 
+// 发布：平台签名私钥（终端内置对应公钥）。没配置时发布接口不可用（下发、查看历史照常）
+const signingKey = await loadSigningKey(config, logger)
+const downloads = new DownloadSigner(config.authSecret, config.apiPublicUrl)
+const releaseService = new ReleaseService({
+  db: infra.db,
+  storage: infra.storage,
+  fleet: deviceFleet,
+  downloads,
+  signingKey,
+  enqueueBuild: async (job) => {
+    await infra.boss.send(QUEUES.releaseBuild, job, { singletonKey: job.releaseId })
+  },
+  log: logger,
+})
+
 const app = await buildApp({
   auth,
   directory: new Directory(infra.db, auth),
@@ -170,6 +188,8 @@ const app = await buildApp({
   media,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
+  releases: releaseService,
+  artifactDownloads: { db: infra.db, storage: infra.storage, signer: downloads },
   deviceGuards: new RedisDeviceGuards(infra.redis),
   assets,
   notifications,
@@ -185,7 +205,9 @@ const app = await buildApp({
 const uplinkRedis = infra.redis.duplicate()
 const uplink = new UplinkConsumer(
   uplinkRedis,
-  new UplinkProcessor(deviceFleet, logger),
+  new UplinkProcessor(deviceFleet, logger, [
+    (tenantId, deviceId, ack) => releaseService.onCommandAck(tenantId, deviceId, ack),
+  ]),
   `${hostname()}-${process.pid}`,
   logger,
 )
@@ -197,7 +219,10 @@ async function startDeviceWorkers() {
     deviceFleet
       .tenantsWithDevices()
       .then((tenants) => deviceFleet.maintain(tenants))
-      .then((r) => (r.expired || r.redelivered ? logger.info(r, '设备维护完成') : undefined))
+      .then(async (r) => {
+        if (r.expired || r.redelivered) logger.info(r, '设备维护完成')
+        await releaseService.maintain(await deviceFleet.tenantsWithDevices())
+      })
       .catch((error: unknown) => logger.warn({ err: error }, '设备维护失败'))
   }, 60_000)
   logger.info('设备上行消费与维护已启动')
@@ -240,6 +265,13 @@ try {
         if (!job) return
         const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
         await voice.processItem(job.data.tenantId, job.data.itemId, attempt)
+      },
+    )
+    await infra.boss.work<{ tenantId: string; releaseId: string }>(
+      QUEUES.releaseBuild,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (job) await releaseService.build(job.data.tenantId, job.data.releaseId)
       },
     )
   }

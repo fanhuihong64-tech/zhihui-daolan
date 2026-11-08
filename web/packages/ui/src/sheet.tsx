@@ -67,7 +67,7 @@ export function Sheet({
                 initial="hidden"
                 animate="visible"
                 exit="exit"
-                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay"
+                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay will-change-transform"
               />
             </D.Overlay>
             <D.Content asChild forceMount {...(trigger ? {} : returnFocus)}>

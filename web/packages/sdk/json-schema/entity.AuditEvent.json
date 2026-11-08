@@ -70,7 +70,14 @@
             "poi.updated",
             "poi.deleted",
             "poi.restored",
-            "route.network_saved"
+            "route.network_saved",
+            "release.version.created",
+            "release.rollout.created",
+            "release.rollout.rollback",
+            "release.rollout.paused",
+            "release.rollout.resumed",
+            "release.rollout.cancelled",
+            "release.rollout.retried"
           ],
           "description": "审计动作"
         },

@@ -117,6 +117,20 @@ export {
   ttsUsage,
   users,
 } from './schema.ts'
+export type {
+  DeviceGroupRow,
+  ReleaseArtifactRow,
+  ReleaseRow,
+  RolloutRow,
+  RolloutTargetRow,
+} from './schema-release.ts'
+export {
+  deviceGroups,
+  releaseArtifacts,
+  releases,
+  rollouts,
+  rolloutTargets,
+} from './schema-release.ts'
 export * from './seed.ts'
 export * from './setup.ts'
 export * from './snapshot.ts'

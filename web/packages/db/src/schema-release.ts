@@ -1,0 +1,218 @@
+/**
+ * 发布与下发（M3 I1，迁移 0009）：版本快照、产物（完整包 / 差分包）、下发、每台设备的同步状态、设备组。
+ * 与 schema.ts 同样的约定（UUIDv7、tenant_id + RLS、timestamptz）；单独成文件，drizzle.config 同时读两份。
+ */
+
+import { sql } from 'drizzle-orm'
+import {
+  bigint,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
+import { devices, projects, tenants, users } from './schema.ts'
+
+const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
+
+const tenantColumn = () =>
+  uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id, { onDelete: 'restrict' })
+const projectColumn = () =>
+  uuid('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' })
+
+/** 设备组：下发目标之一。成员直接存设备 ID 数组（一个项目几十到几百台，够用）。 */
+export const deviceGroups = pgTable(
+  'device_groups',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    version: integer('version').notNull().default(0),
+    deletedAt: timestamptz('deleted_at'),
+    tenantId: tenantColumn(),
+    projectId: projectColumn(),
+    name: text('name').notNull(),
+    deviceIds: uuid('device_ids').array().notNull().default(sql`'{}'::uuid[]`),
+  },
+  (t) => [
+    uniqueIndex('device_groups_name_key')
+      .on(t.projectId, t.name)
+      .where(sql`${t.deletedAt} is null`),
+    index('device_groups_tenant_idx').on(t.tenantId, t.projectId),
+    check('device_groups_name_check', sql`char_length(${t.name}) between 1 and 60`),
+  ],
+)
+
+/**
+ * 发布版本：不可变快照。生成完成（ready）后 content_hash / manifest / signature 不再改动；
+ * status 只会 building → ready | failed。seq 项目内递增。
+ */
+export const releases = pgTable(
+  'releases',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    tenantId: tenantColumn(),
+    projectId: projectColumn(),
+    seq: integer('seq').notNull(),
+    status: text('status').notNull().default('building'),
+    stage: text('stage'),
+    contentHash: text('content_hash'),
+    keyId: text('key_id'),
+    signature: text('signature'),
+    manifest: jsonb('manifest'),
+    notes: text('notes').notNull().default(''),
+    error: text('error'),
+    stats: jsonb('stats'),
+    changes: jsonb('changes'),
+    warnings: jsonb('warnings').notNull().default(sql`'[]'::jsonb`),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    builtAt: timestamptz('built_at'),
+  },
+  (t) => [
+    uniqueIndex('releases_project_seq_key').on(t.projectId, t.seq),
+    index('releases_tenant_idx').on(t.tenantId, t.projectId, t.seq.desc()),
+    check('releases_status_check', sql`${t.status} in ('building', 'ready', 'failed')`),
+    check(
+      'releases_ready_check',
+      sql`${t.status} <> 'ready' or (${t.contentHash} is not null and ${t.signature} is not null and ${t.manifest} is not null)`,
+    ),
+    check('releases_notes_check', sql`char_length(${t.notes}) <= 500`),
+  ],
+)
+
+/** 版本产物：完整包（base_release_id 为空）与相对某个旧版本的差分包。本体在对象存储。 */
+export const releaseArtifacts = pgTable(
+  'release_artifacts',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    tenantId: tenantColumn(),
+    releaseId: uuid('release_id')
+      .notNull()
+      .references(() => releases.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    baseReleaseId: uuid('base_release_id').references(() => releases.id, { onDelete: 'cascade' }),
+    storageKey: text('storage_key').notNull(),
+    size: bigint('size', { mode: 'number' }).notNull(),
+    sha256: text('sha256').notNull(),
+  },
+  (t) => [
+    uniqueIndex('release_artifacts_full_key').on(t.releaseId).where(sql`${t.kind} = 'full'`),
+    uniqueIndex('release_artifacts_delta_key')
+      .on(t.releaseId, t.baseReleaseId)
+      .where(sql`${t.kind} = 'delta'`),
+    index('release_artifacts_tenant_idx').on(t.tenantId, t.releaseId),
+    check('release_artifacts_kind_check', sql`${t.kind} in ('full', 'delta')`),
+    check('release_artifacts_base_check', sql`(${t.kind} = 'full') = (${t.baseReleaseId} is null)`),
+  ],
+)
+
+/** 下发：把一个版本推到一组设备。回滚 = kind rollback 的一次新下发。 */
+export const rollouts = pgTable(
+  'rollouts',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    tenantId: tenantColumn(),
+    projectId: projectColumn(),
+    releaseId: uuid('release_id')
+      .notNull()
+      .references(() => releases.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull().default('deploy'),
+    targetKind: text('target_kind').notNull(),
+    targetGroupId: uuid('target_group_id').references(() => deviceGroups.id, {
+      onDelete: 'set null',
+    }),
+    targetDeviceId: uuid('target_device_id').references(() => devices.id, { onDelete: 'set null' }),
+    targetLabel: text('target_label').notNull(),
+    strategy: text('strategy').notNull().default('immediate'),
+    scheduledAt: timestamptz('scheduled_at'),
+    batchPercent: integer('batch_percent'),
+    failureThreshold: integer('failure_threshold').notNull().default(20),
+    switchWhen: text('switch_when').notNull().default('immediate'),
+    maxBytesPerSecond: integer('max_bytes_per_second'),
+    status: text('status').notNull().default('running'),
+    pausedReason: text('paused_reason'),
+    currentBatch: integer('current_batch').notNull().default(0),
+    batches: integer('batches').notNull().default(1),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    completedAt: timestamptz('completed_at'),
+  },
+  (t) => [
+    index('rollouts_tenant_idx').on(t.tenantId, t.projectId, t.id.desc()),
+    index('rollouts_open_idx')
+      .on(t.status, t.scheduledAt)
+      .where(sql`${t.status} in ('scheduled', 'running')`),
+    check('rollouts_kind_check', sql`${t.kind} in ('deploy', 'rollback')`),
+    check('rollouts_target_check', sql`${t.targetKind} in ('all', 'group', 'device')`),
+    check('rollouts_strategy_check', sql`${t.strategy} in ('immediate', 'scheduled', 'staged')`),
+    check(
+      'rollouts_status_check',
+      sql`${t.status} in ('scheduled', 'running', 'paused', 'completed', 'cancelled')`,
+    ),
+    check('rollouts_switch_check', sql`${t.switchWhen} in ('immediate', 'idle')`),
+    check(
+      'rollouts_batch_check',
+      sql`${t.batchPercent} is null or ${t.batchPercent} between 1 and 100`,
+    ),
+    check('rollouts_threshold_check', sql`${t.failureThreshold} between 0 and 100`),
+  ],
+)
+
+/** 每台设备在一次下发里的同步状态（终端回执驱动，只向前推进）。 */
+export const rolloutTargets = pgTable(
+  'rollout_targets',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: tenantColumn(),
+    rolloutId: uuid('rollout_id')
+      .notNull()
+      .references(() => rollouts.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    batch: integer('batch').notNull().default(0),
+    status: text('status').notNull().default('pending'),
+    progress: integer('progress').notNull().default(0),
+    bytes: bigint('bytes', { mode: 'number' }).notNull().default(0),
+    total: bigint('total', { mode: 'number' }).notNull().default(0),
+    via: text('via'),
+    commandId: uuid('command_id'),
+    errorCode: text('error_code'),
+    errorMessage: text('error_message'),
+    attempts: integer('attempts').notNull().default(0),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [
+    uniqueIndex('rollout_targets_device_key').on(t.rolloutId, t.deviceId),
+    index('rollout_targets_command_idx').on(t.commandId),
+    index('rollout_targets_device_idx').on(t.tenantId, t.deviceId),
+    check(
+      'rollout_targets_status_check',
+      sql`${t.status} in ('pending', 'queued', 'downloading', 'verifying', 'waiting_idle', 'switching', 'active', 'failed', 'cancelled', 'superseded')`,
+    ),
+    check('rollout_targets_progress_check', sql`${t.progress} between 0 and 100`),
+    check(
+      'rollout_targets_via_check',
+      sql`${t.via} is null or ${t.via} in ('delta', 'full', 'none')`,
+    ),
+  ],
+)
+
+export type DeviceGroupRow = typeof deviceGroups.$inferSelect
+export type ReleaseRow = typeof releases.$inferSelect
+export type ReleaseArtifactRow = typeof releaseArtifacts.$inferSelect
+export type RolloutRow = typeof rollouts.$inferSelect
+export type RolloutTargetRow = typeof rolloutTargets.$inferSelect

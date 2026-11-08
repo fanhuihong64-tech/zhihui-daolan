@@ -46,6 +46,7 @@ const (
 	DeviceCommandKindSetBrightness    DeviceCommandKind = "setBrightness"
 	DeviceCommandKindSetPowerSchedule DeviceCommandKind = "setPowerSchedule"
 	DeviceCommandKindRefreshContent   DeviceCommandKind = "refreshContent"
+	DeviceCommandKindUpdateContent    DeviceCommandKind = "updateContent"
 	DeviceCommandKindScreenOff        DeviceCommandKind = "screenOff"
 	DeviceCommandKindScreenOn         DeviceCommandKind = "screenOn"
 )
@@ -65,6 +66,7 @@ type DeviceCommandPhase string
 // DeviceCommandPhase 的取值。
 const (
 	DeviceCommandPhaseReceived  DeviceCommandPhase = "received"
+	DeviceCommandPhaseProgress  DeviceCommandPhase = "progress"
 	DeviceCommandPhaseSucceeded DeviceCommandPhase = "succeeded"
 	DeviceCommandPhaseFailed    DeviceCommandPhase = "failed"
 	DeviceCommandPhaseRejected  DeviceCommandPhase = "rejected"

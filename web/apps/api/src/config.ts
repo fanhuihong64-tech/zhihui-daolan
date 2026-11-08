@@ -33,6 +33,11 @@ export interface ApiConfig {
   deviceTokenKid: string
   /** 设备网关对外地址（DEVICE_GATEWAY_URL，如 wss://gw.example.com/v1/device/connect） */
   deviceGatewayUrl: string | null
+  /** 平台内容包签名种子（Ed25519 32 字节 base64，ZJ_PACKAGE_SIGNING_SEED）或密钥文件路径（ZJ_PACKAGE_SIGNING_KEY_FILE，内容为同样的 base64） */
+  packageSigningSeed: string | undefined
+  packageSigningKeyFile: string | undefined
+  /** api 对终端可达的地址（API_PUBLIC_URL），用来拼内容包下载链接；默认 http://127.0.0.1:<PORT> */
+  apiPublicUrl: string
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -76,5 +81,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     deviceTokenPrivateKey: env.DEVICE_TOKEN_PRIVATE_KEY || undefined,
     deviceTokenKid: env.DEVICE_TOKEN_KID || 'k1',
     deviceGatewayUrl: env.DEVICE_GATEWAY_URL || null,
+    packageSigningSeed: env.ZJ_PACKAGE_SIGNING_SEED || undefined,
+    packageSigningKeyFile: env.ZJ_PACKAGE_SIGNING_KEY_FILE || undefined,
+    apiPublicUrl: env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
   }
 }

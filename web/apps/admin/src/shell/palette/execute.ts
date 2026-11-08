@@ -7,7 +7,6 @@ import type { MotionPreference } from '@zhijing/ui'
  */
 export const UNAVAILABLE: Record<string, string> = {
   'poi.delete': '点位编辑随空间编辑器（M2）上线',
-  'release.publish': '发布审批随发布模块（M3）上线',
 }
 
 export interface ExecuteDeps {
@@ -74,6 +73,14 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
     case 'voice.generate':
       // 打开语音面板并预选语种；生成前面板会给出条数、去重与额度估算，由人点「生成」
       deps.go('/content', { tab: 'voice', lang: s.value }, project)
+      return
+    case 'release.publish':
+      // 打开发布框：先看发布前检查，「生成后下发到全部设备」默认勾上（面板里已确认过一次）
+      deps.go('/release', { publish: '1', all: '1' }, project)
+      return
+    case 'release.rollback':
+      // 危险操作：再弹一次回滚确认（写明回到哪一版、影响多少台）
+      deps.go('/release', { rollback: '1' }, project)
       return
     case 'release.list':
       deps.go('/release', range, project)

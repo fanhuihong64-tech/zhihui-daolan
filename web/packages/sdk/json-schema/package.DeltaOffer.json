@@ -1,0 +1,35 @@
+{
+  "$id": "https://zhijing.dev/schema/package.DeltaOffer.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageDeltaOffer",
+  "$defs": {
+    "PackageDeltaOffer": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "baseContentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "差分基线：终端当前槽的内容哈希等于它才能用这个差分包"
+        }
+      },
+      "required": ["url", "size", "sha256", "baseContentHash"],
+      "additionalProperties": false,
+      "title": "差分包下载地址"
+    }
+  }
+}

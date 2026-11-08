@@ -67,6 +67,8 @@ enum class DeviceCommandKind {
     SET_POWER_SCHEDULE,
     @SerialName("refreshContent")
     REFRESH_CONTENT,
+    @SerialName("updateContent")
+    UPDATE_CONTENT,
     @SerialName("screenOff")
     SCREEN_OFF,
     @SerialName("screenOn")
@@ -91,6 +93,8 @@ data class DeviceCommandPayload(
 enum class DeviceCommandPhase {
     @SerialName("received")
     RECEIVED,
+    @SerialName("progress")
+    PROGRESS,
     @SerialName("succeeded")
     SUCCEEDED,
     @SerialName("failed")

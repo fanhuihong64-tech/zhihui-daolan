@@ -42,8 +42,18 @@ describe('keysForEvent', () => {
   })
 
   it('设备事件：设备、设备位、指令分别失效', () => {
-    expect(keysForEvent('device.unit.online')).toEqual([['device'], ['deviceSlot']])
+    // 在线状态也显示在下发面板的设备列表里
+    expect(keysForEvent('device.unit.online')).toEqual([
+      ['device'],
+      ['deviceSlot'],
+      ['rollout', 'get'],
+    ])
     expect(keysForEvent('device.slot.updated')).toEqual([['deviceSlot']])
     expect(keysForEvent('device.command.updated')).toEqual([['deviceCommand']])
+  })
+
+  it('发布事件：版本与下发分别失效，下发变化顺带刷新版本列表', () => {
+    expect(keysForEvent('release.version.updated')).toEqual([['release']])
+    expect(keysForEvent('release.rollout.updated')).toEqual([['rollout'], ['release', 'list']])
   })
 })

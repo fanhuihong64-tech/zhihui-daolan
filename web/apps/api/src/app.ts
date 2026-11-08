@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { trace } from '@opentelemetry/api'
 import { AUTH_POLICY, SESSION_COOKIE } from '@zhijing/contract'
 import { IDEMPOTENCY_HEADER } from '@zhijing/core'
-import type { IdempotencyStore } from '@zhijing/db'
+import type { Database, IdempotencyStore } from '@zhijing/db'
 import { MemoryObjectStorage, type ObjectStorage } from '@zhijing/storage'
 import Fastify, { type FastifyBaseLogger, type FastifyServerOptions, LogController } from 'fastify'
 import { parseCookies, serializeCookie } from './auth/cookies.js'
@@ -24,6 +24,8 @@ import {
 } from './modules/notification/repository.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
+import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
+import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
@@ -66,6 +68,10 @@ export interface BuildAppOptions {
   deviceFleet?: DeviceFleetService
   /** 设备匿名接口的限流与防重放：生产为 Redis；不传时进程内 */
   deviceGuards?: DeviceGuards
+  /** 发布与下发服务（M3）；不传时发布接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  releases?: ReleaseService
+  /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
+  artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
   /** 资源元数据仓储：生产为 PgAssetRepository；不传时为空（仅单测） */
   assets?: AssetRepository
   /** 对象存储：生产按 STORAGE_DRIVER 选 fs / s3；不传时用内存驱动（仅单测） */
@@ -169,6 +175,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     routeNetwork: options.routeNetwork,
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
+    releases: options.releases,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
     assets: options.assets ?? new InMemoryAssetRepository(),
     storage: options.storage ?? new MemoryObjectStorage(),
@@ -195,6 +202,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
     },
   })
   const handler = createOpenApiHandler(router)
+
+  // 终端下载内容包：签名链接 + Range 续传，流式输出（不经 oRPC、不要会话）
+  if (options.artifactDownloads) registerArtifactDownloads(app, options.artifactDownloads)
 
   // oRPC 自己解析请求体（支持 JSON、表单、文件），在这个作用域里关闭 Fastify 的解析器
   await app.register(async (scope) => {

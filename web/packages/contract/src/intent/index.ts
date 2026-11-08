@@ -18,6 +18,7 @@ export const INTENT_VERBS = [
   'disable',
   'delete',
   'publish',
+  'rollback',
   'reboot',
   'switch',
   'set',

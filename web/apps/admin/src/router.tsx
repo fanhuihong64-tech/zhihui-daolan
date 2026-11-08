@@ -126,7 +126,7 @@ const releaseRoute = page(
   () => import('./pages/release.tsx'),
   'ReleasePage',
   { module: 'release', crumbs: ['发布'] },
-  RANGE,
+  [...RANGE, 'rollout', 'publish', 'rollback', 'all'],
 )
 const insightRoute = page(
   '/insight',

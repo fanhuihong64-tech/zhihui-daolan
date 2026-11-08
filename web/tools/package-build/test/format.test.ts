@@ -6,20 +6,22 @@ import {
   packagePoisSchema,
 } from '@zhijing/contract'
 import { pixelToPseudo } from '@zhijing/core'
-import { describe, expect, it } from 'vitest'
-import { DEFAULT_TERMINAL, normalizeLang, searchKeysOf } from '../src/build.ts'
-import { makeDelta } from '../src/delta.ts'
 import {
   contentHash,
+  DEFAULT_TERMINAL,
   keyIdOf,
+  makeDelta,
+  normalizeLang,
   privateKeyFromSeed,
   publicKeyBytes,
   readZip,
+  searchKeysOf,
   sha256Hex,
   signManifest,
   verifyManifest,
   writeZip,
-} from '../src/format.ts'
+} from '@zhijing/pack'
+import { describe, expect, it } from 'vitest'
 
 interface Vector {
   seedBase64: string

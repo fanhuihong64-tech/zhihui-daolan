@@ -14,6 +14,9 @@ export function keysForEvent(type: string): (readonly unknown[])[] {
   // 设备：上下线、激活、健康、设备位与指令回执；列表保留旧数据刷新，不闪
   if (type.startsWith('device.command.')) return [['deviceCommand']]
   if (type === 'device.slot.updated') return [['deviceSlot']]
-  if (type.startsWith('device.unit.')) return [['device'], ['deviceSlot']]
+  if (type.startsWith('device.unit.')) return [['device'], ['deviceSlot'], ['rollout', 'get']]
+  // 发布：版本生成阶段、下发每台设备的进度
+  if (type === 'release.version.updated') return [['release']]
+  if (type === 'release.rollout.updated') return [['rollout'], ['release', 'list']]
   return []
 }

@@ -30,6 +30,56 @@ export const keys = {
   session: (id: string) => ['device', 'session', id] as const,
   slots: (projectId: string | undefined) => ['deviceSlot', 'list', projectId ?? 'all'] as const,
   commands: (deviceId: string) => ['deviceCommand', 'list', deviceId] as const,
+  releases: (projectId: string) => ['release', 'list', projectId] as const,
+  releaseCheck: (projectId: string) => ['release', 'check', projectId] as const,
+  rollouts: (projectId: string) => ['rollout', 'list', projectId] as const,
+  rollout: (id: string) => ['rollout', 'get', id] as const,
+  deviceGroups: (projectId: string) => ['rollout', 'groups', projectId] as const,
+}
+
+export function useReleases(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.releases(projectId ?? ''),
+    queryFn: async () =>
+      (await api.release.list({ projectId: projectId as string, limit: 30 })).items,
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useReleaseCheck(projectId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: keys.releaseCheck(projectId ?? ''),
+    queryFn: () => api.release.check({ projectId: projectId as string }),
+    enabled: Boolean(projectId) && enabled,
+  })
+}
+
+export function useRollouts(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.rollouts(projectId ?? ''),
+    queryFn: async () =>
+      (await api.rollout.list({ projectId: projectId as string, limit: 20 })).items,
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useRollout(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.rollout(id ?? ''),
+    queryFn: () => api.rollout.get({ id: id as string }),
+    enabled: Boolean(id),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useDeviceGroups(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.deviceGroups(projectId ?? ''),
+    queryFn: async () => (await api.deviceGroup.list({ projectId: projectId as string })).items,
+    enabled: Boolean(projectId),
+  })
 }
 
 export function useProjects() {

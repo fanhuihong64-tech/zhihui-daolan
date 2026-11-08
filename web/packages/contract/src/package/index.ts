@@ -284,6 +284,84 @@ export const packageDeltaSchema = z
   })
   .meta({ id: 'PackageDelta', title: 'delta.json（差分包）' })
 
+/**
+ * 下发要约（M3 I1 同步引擎）：随设备指令 updateContent 下发，终端据此选差分或完整包下载、校验、切换。
+ * 下载地址是限时签名链接（GET，支持 Range 断点续传），不需要额外的认证头。
+ */
+export const packageDownloadSchema = z
+  .object({
+    url: z.string().min(1).max(2048).meta({ description: '限时签名下载地址（GET，支持 Range）' }),
+    size: z.int().nonnegative().meta({ description: '文件字节数' }),
+    sha256: sha256Schema.meta({ description: '整个 zip 文件的 SHA-256，下载完先比对' }),
+  })
+  .meta({ id: 'PackageDownload', title: '包下载地址' })
+
+export const packageDeltaOfferSchema = z
+  .object({
+    url: z.string().min(1).max(2048),
+    size: z.int().nonnegative(),
+    sha256: sha256Schema,
+    baseContentHash: sha256Schema.meta({
+      description: '差分基线：终端当前槽的内容哈希等于它才能用这个差分包',
+    }),
+  })
+  .meta({ id: 'PackageDeltaOffer', title: '差分包下载地址' })
+
+export const packageSwitchWhenSchema = z.enum(['immediate', 'idle']).meta({
+  id: 'PackageSwitchWhen',
+  title: '切换时机',
+  description: 'immediate 校验后立即切换；idle 等无人操作（回到主界面或屏保）时再切换',
+})
+
+export const updateContentParamsSchema = z
+  .object({
+    releaseId: z.string().min(1).max(64),
+    rolloutId: z.string().min(1).max(64),
+    releaseSeq: z.int().positive(),
+    contentHash: sha256Schema.meta({
+      description: '目标版本内容哈希；终端当前已是它则直接回执成功',
+    }),
+    full: packageDownloadSchema,
+    deltas: z
+      .array(packageDeltaOfferSchema)
+      .max(8)
+      .meta({ description: '相对仍在用的旧版本的差分包，按基线挑一个；都不匹配时下载完整包' }),
+    switchWhen: packageSwitchWhenSchema,
+    maxBytesPerSecond: z
+      .int()
+      .positive()
+      .nullable()
+      .meta({ description: '下载限速（字节/秒）；null 不限' }),
+  })
+  .meta({ id: 'UpdateContentParams', title: '更新内容' })
+
+export const packageSyncStageSchema = z
+  .enum(['downloading', 'verifying', 'waiting_idle', 'switching'])
+  .meta({ id: 'PackageSyncStage', title: '同步阶段' })
+
+/** 指令回执 phase = progress 时 result 的结构（终端每 5% 或每 2 秒最多报一次） */
+export const updateContentProgressSchema = z
+  .object({
+    stage: packageSyncStageSchema,
+    via: z.enum(['delta', 'full']),
+    bytes: z.int().nonnegative(),
+    total: z.int().nonnegative(),
+  })
+  .meta({ id: 'UpdateContentProgress', title: '更新进度' })
+
+/** 指令回执 phase = succeeded 时 result 的结构 */
+export const updateContentResultSchema = z
+  .object({
+    contentHash: sha256Schema,
+    releaseSeq: z.int().positive(),
+    via: z.enum(['delta', 'full', 'none']).meta({ description: 'none：本来就是这个版本' }),
+  })
+  .meta({ id: 'UpdateContentResult', title: '更新结果' })
+
+export type UpdateContentParams = z.infer<typeof updateContentParamsSchema>
+export type UpdateContentProgress = z.infer<typeof updateContentProgressSchema>
+export type UpdateContentResult = z.infer<typeof updateContentResultSchema>
+
 export type PackageManifest = z.infer<typeof packageManifestSchema>
 export type PackageFile = z.infer<typeof packageFileSchema>
 export type PackageSpaces = z.infer<typeof packageSpacesSchema>
@@ -302,4 +380,11 @@ export const packageSchemas = {
   Routes: packageRoutesSchema,
   Device: packageDeviceSchema,
   Delta: packageDeltaSchema,
+  Download: packageDownloadSchema,
+  DeltaOffer: packageDeltaOfferSchema,
+  SwitchWhen: packageSwitchWhenSchema,
+  UpdateContentParams: updateContentParamsSchema,
+  SyncStage: packageSyncStageSchema,
+  UpdateContentProgress: updateContentProgressSchema,
+  UpdateContentResult: updateContentResultSchema,
 } as const

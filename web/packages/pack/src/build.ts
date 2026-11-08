@@ -1,7 +1,7 @@
 /**
  * 从数据库生成内容包 v1（docs/内容包格式.md）。
  * 读：项目（名称、时区、语种）、空间与生效底图版本（PMTiles）、点位；用对象存储读底图文件。
- * M3 后端会把这里做成发布服务（content_releases），本工具先用于格式验证、离线 U 盘包与终端测试夹具。
+ * 两个使用方：api 的发布服务（collectPackage，产物进对象存储）与 tools/package-build（buildPackage，写目录与 zip）。
  */
 
 import type { KeyObject } from 'node:crypto'
@@ -21,7 +21,6 @@ import {
   packageManifestSchema,
 } from '@zhijing/contract'
 import type { ObjectStorage } from '@zhijing/storage'
-import type pg from 'pg'
 import { pinyin } from 'pinyin-pro'
 import {
   contentHash,
@@ -131,11 +130,16 @@ export function searchKeysOf(texts: readonly string[]): string[] {
   return [...keys]
 }
 
-export interface BuildOptions {
+/** 能执行参数化查询的连接（pg.Client / pg.PoolClient）；调用方负责事务与 app.tenant_id */
+export interface Queryable {
+  query<R extends object = Record<string, unknown>>(
+    text: string,
+    params?: unknown[],
+  ): Promise<{ rows: R[] }>
+}
+
+export interface CollectOptions {
   projectId: string
-  tenantId: string
-  outDir: string
-  zipPath?: string | undefined
   privateKey: KeyObject
   releaseSeq: number
   /** 终端语种（未给时取项目语种）；回退链默认 = 其余语种按项目默认在最后 */
@@ -147,6 +151,22 @@ export interface BuildOptions {
   generatedAt?: string | undefined
 }
 
+export interface BuildOptions extends CollectOptions {
+  tenantId: string
+  outDir: string
+  zipPath?: string | undefined
+}
+
+/** 收集好的一个完整包：清单、签名与全部条目（含 manifest.json / manifest.sig），尚未落盘 */
+export interface CollectedPackage {
+  manifest: PackageManifest
+  manifestBytes: Buffer
+  signature: string
+  entries: ZipEntry[]
+  pois: PackagePoi[]
+  spaces: number
+}
+
 interface ProjectRow {
   id: string
   name: string | Record<string, string>
@@ -154,20 +174,37 @@ interface ProjectRow {
   languages: string[]
 }
 
-export async function buildPackage(db: pg.ClientBase, storage: ObjectStorage, opts: BuildOptions) {
+/** 工具用：在一个事务里收集，写目录（与可选 zip） */
+export async function buildPackage(db: Queryable, storage: ObjectStorage, opts: BuildOptions) {
   await db.query('begin')
+  let pkg: CollectedPackage
   try {
     await db.query(`select set_config('app.tenant_id', $1, true)`, [opts.tenantId])
-    const result = await collect(db, storage, opts)
+    pkg = await collectPackage(db, storage, opts)
     await db.query('commit')
-    return result
   } catch (error) {
     await db.query('rollback')
     throw error
   }
+  await rm(opts.outDir, { recursive: true, force: true })
+  for (const entry of pkg.entries) {
+    const target = join(opts.outDir, entry.path)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, entry.data)
+  }
+  if (opts.zipPath) {
+    await mkdir(dirname(opts.zipPath), { recursive: true })
+    await writeFile(opts.zipPath, writeZip(pkg.entries))
+  }
+  return { manifest: pkg.manifest, pois: pkg.pois.length, spaces: pkg.spaces }
 }
 
-async function collect(db: pg.ClientBase, storage: ObjectStorage, opts: BuildOptions) {
+/** 收集一个完整包（不落盘）。调用方已在事务里设好 app.tenant_id。同样的数据与 generatedAt 产出同样的字节。 */
+export async function collectPackage(
+  db: Queryable,
+  storage: ObjectStorage,
+  opts: CollectOptions,
+): Promise<CollectedPackage> {
   const project = (
     await db.query<ProjectRow>(
       'select id, name, time_zone, languages from projects where id = $1 and deleted_at is null',
@@ -337,22 +374,13 @@ async function collect(db: pg.ClientBase, storage: ObjectStorage, opts: BuildOpt
     files,
   })
   const manifestBytes = json(manifest)
+  const signature = signManifest(manifestBytes, opts.privateKey)
   const all: ZipEntry[] = [
     { path: 'manifest.json', data: manifestBytes },
-    { path: 'manifest.sig', data: Buffer.from(signManifest(manifestBytes, opts.privateKey)) },
+    { path: 'manifest.sig', data: Buffer.from(signature) },
     ...entries.map((e) => ({ path: e.path, data: e.data })),
   ]
-  await rm(opts.outDir, { recursive: true, force: true })
-  for (const entry of all) {
-    const target = join(opts.outDir, entry.path)
-    await mkdir(dirname(target), { recursive: true })
-    await writeFile(target, entry.data)
-  }
-  if (opts.zipPath) {
-    await mkdir(dirname(opts.zipPath), { recursive: true })
-    await writeFile(opts.zipPath, writeZip(all))
-  }
-  return { manifest, pois: pois.length, spaces: spaces.spaces.length }
+  return { manifest, manifestBytes, signature, entries: all, pois, spaces: spaces.spaces.length }
 }
 
 function i18n(value: Record<string, string>) {

@@ -50,6 +50,13 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'media.uploaded': '上传媒体',
   'media.replaced': '替换媒体文件',
   'media.deleted': '删除媒体',
+  'release.version.created': '发布版本',
+  'release.rollout.created': '下发版本',
+  'release.rollout.rollback': '回滚版本',
+  'release.rollout.paused': '暂停下发',
+  'release.rollout.resumed': '继续下发',
+  'release.rollout.cancelled': '取消下发',
+  'release.rollout.retried': '重试下发',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

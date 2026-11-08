@@ -234,7 +234,7 @@ export function IntentPalette({
                 initial="hidden"
                 animate="visible"
                 exit="exit"
-                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay"
+                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay will-change-transform"
               />
             </D.Overlay>
             <div className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex justify-center px-4 pt-16 tablet:pt-24">
