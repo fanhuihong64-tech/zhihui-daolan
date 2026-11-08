@@ -118,10 +118,15 @@ export {
   users,
 } from './schema.ts'
 export type {
+  ProjectBrandRow,
   TerminalCustomizationRow,
   TerminalCustomizationVersionRow,
 } from './schema-customize.ts'
-export { terminalCustomizations, terminalCustomizationVersions } from './schema-customize.ts'
+export {
+  projectBrands,
+  terminalCustomizations,
+  terminalCustomizationVersions,
+} from './schema-customize.ts'
 export type {
   KnowledgeChunkRow,
   KnowledgeEntryRow,

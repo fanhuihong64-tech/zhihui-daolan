@@ -8,8 +8,9 @@ import { z } from 'zod'
 import { API_PREFIX, idSchema, timestampSchema, versionSchema } from '../conventions/index.js'
 import { deviceScreenSchema } from '../device/index.js'
 import { featureSchema } from '../entities/identity.js'
-import { projectKindSchema } from '../entities/project.js'
+import { projectKindSchema, projectSummarySchema } from '../entities/project.js'
 import { errorsFor } from '../errors/index.js'
+import { thumbOutputSchema, thumbWidthSchema } from './asset.js'
 import { loginIdentifierSchema } from './auth.js'
 import { base } from './base.js'
 
@@ -207,25 +208,11 @@ export const platformCustomerSchema = z
   })
   .meta({ id: 'PlatformCustomer', title: '客户（平台视角）' })
 
-export const platformProjectSchema = z
-  .object({
-    id: idSchema,
-    tenantId: idSchema,
-    tenantName: z.string(),
-    name: z.string(),
-    code: z.string(),
-    shortName: z.string().nullable(),
-    status: z.string(),
-    kind: z.string(),
-    pois: z.int().nonnegative(),
-    slots: z.int().nonnegative(),
-    devices: z.int().nonnegative(),
-    devicesOnline: z.int().nonnegative(),
-    lastReleaseAt: timestampSchema.nullable(),
-    pendingPublish: z.boolean(),
-    updatedAt: timestampSchema,
-  })
-  .meta({ id: 'PlatformProject', title: '项目（平台视角）' })
+/** 项目（平台视角）= 项目一览卡片（跨全部客户） */
+export const platformProjectSchema = projectSummarySchema.meta({
+  id: 'PlatformProject',
+  title: '项目（平台视角）',
+})
 
 export const platformDeviceSchema = z
   .object({
@@ -352,6 +339,20 @@ export const platform = {
         .object({ items: z.array(platformProjectSchema) })
         .meta({ id: 'PlatformProjectList', title: '全部项目' }),
     ),
+
+  projectCover: base
+    .meta({ permission: 'platform.tenant.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/platform/projects/{id}/cover`,
+      summary: '项目封面缩略图（平台）',
+      description: '任一客户项目的封面底图缩略图（WebP）。w 按 240/480/960/1600 档取最接近的。',
+      tags,
+      outputStructure: 'detailed',
+    })
+    .errors(errorsFor('PLATFORM_ONLY', 'PROJECT_NOT_FOUND', 'ASSET_NOT_FOUND'))
+    .input(z.object({ id: idSchema, w: thumbWidthSchema }))
+    .output(thumbOutputSchema),
 
   devices: base
     .meta({ permission: 'platform.tenant.read' })

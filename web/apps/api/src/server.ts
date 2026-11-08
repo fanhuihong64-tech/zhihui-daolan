@@ -13,6 +13,7 @@ import { PgAssetRepository } from './modules/content/repository.pg.js'
 import { TestToneProvider } from './modules/content/test-tone.js'
 import { ContentService } from './modules/content/texts.pg.js'
 import { RedisRateLimiter, VoiceService } from './modules/content/voice.pg.js'
+import { BrandService } from './modules/customize/brand.pg.js'
 import { CustomizeService } from './modules/customize/service.pg.js'
 import { RedisDeviceBus } from './modules/device/bus.js'
 import { DeviceFleetService } from './modules/device/fleet.pg.js'
@@ -255,6 +256,7 @@ const app = await buildApp({
   deviceFleet,
   releases: releaseService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
+  brand: new BrandService({ db: infra.db, storage: infra.storage }),
   platform: new PlatformService({
     db: infra.db,
     version: config.version,

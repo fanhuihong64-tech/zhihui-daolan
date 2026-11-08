@@ -115,7 +115,7 @@ function reducedMotion(model: Model): string[] {
   const m = model.motion
   const lines: string[] = []
   for (const k of Object.keys(m.duration)) {
-    if (k === 'press' || k === 'hover' || k === 'max' || k === 'reduced') continue
+    if (k === 'fast' || k === 'press' || k === 'hover' || k === 'max' || k === 'reduced') continue
     lines.push(decl(cssVarName.duration(k), `${m.duration.reduced}ms`))
   }
   for (const k of Object.keys(m.distance)) lines.push(decl(cssVarName.distance(k), '0px'))

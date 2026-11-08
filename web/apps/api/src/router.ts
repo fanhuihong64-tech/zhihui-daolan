@@ -6,8 +6,10 @@ import type { ContentImporter } from './modules/content/importer.pg.js'
 import type { AssetRepository } from './modules/content/repository.js'
 import { createAssetRouter } from './modules/content/router.js'
 import type { ContentService } from './modules/content/texts.pg.js'
+import { ThumbnailService } from './modules/content/thumbs.js'
 import type { VoiceService } from './modules/content/voice.pg.js'
-import { createCustomizeRouter } from './modules/customize/router.js'
+import type { BrandService } from './modules/customize/brand.pg.js'
+import { createBrandRouter, createCustomizeRouter } from './modules/customize/router.js'
 import type { CustomizeService } from './modules/customize/service.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { createDeviceFleetRouters } from './modules/device/fleet.router.js'
@@ -80,6 +82,8 @@ export interface RouterDeps {
   devicePreview?: DevicePreviewService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
+  /** 项目品牌（0018）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  brand?: BrandService | undefined
   /** 常用短语库（实时语音翻译第一期）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   phrasebook?: PhrasebookService | undefined
   /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -105,7 +109,8 @@ export function createRouter(deps: RouterDeps) {
   })
   const content = createContentRouters(deps)
   const publishing = createReleaseRouters(deps.releases)
-  const platform = createPlatformRouters(deps.platform)
+  const thumbs = new ThumbnailService(deps.storage)
+  const platform = createPlatformRouters(deps.platform, { assets: deps.assets, thumbs })
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
@@ -129,7 +134,7 @@ export function createRouter(deps: RouterDeps) {
     devicePreview: createDevicePreviewRouter(deps.devicePreview),
     deviceCommand: fleet.deviceCommand,
     deviceAuth: fleet.deviceAuth,
-    asset: createAssetRouter(deps.assets, deps.storage),
+    asset: createAssetRouter(deps.assets, deps.storage, thumbs),
     ...content,
     knowledge: createKnowledgeRouter(deps.knowledge),
     phrasebook: createPhrasebookRouter(deps.phrasebook),
@@ -139,6 +144,7 @@ export function createRouter(deps: RouterDeps) {
     deviceGroup: publishing.deviceGroup,
     takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
     customize: createCustomizeRouter(deps.customize),
+    brand: createBrandRouter(deps.brand),
     platform: platform.platform,
     deviceType: platform.deviceType,
   })

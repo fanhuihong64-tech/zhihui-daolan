@@ -18,7 +18,7 @@ import { Section } from './section.tsx'
 
 /** 总纲第 3 节：左侧 9 个一级模块 */
 const MODULES = [
-  { id: 'home', label: '工作台', icon: LayoutDashboard },
+  { id: 'home', label: '概览', icon: LayoutDashboard },
   { id: 'project', label: '项目', icon: FolderKanban },
   { id: 'space', label: '空间', icon: MapIcon },
   { id: 'content', label: '内容', icon: FileText },

@@ -1,6 +1,14 @@
 import type { Permission, Session } from '@zhijing/contract'
 import { describe, expect, it } from 'vitest'
-import { accessOf, NAV, SETTINGS_NAV, settingsEntry } from '../src/shell/nav.ts'
+import {
+  accessOf,
+  NAV,
+  PLATFORM_NAV,
+  PROJECTS_NAV,
+  SETTINGS_NAV,
+  settingsEntry,
+  visibleNav,
+} from '../src/shell/nav.ts'
 
 function session(permissions: Permission[], features: Session['features'] = []): Session {
   return { permissions, features } as unknown as Session
@@ -55,3 +63,47 @@ describe('settingsEntry', () => {
     expect(settingsEntry(session([])).access.state).toBe('denied')
   })
 })
+
+describe('第三版侧栏', () => {
+  it('项目工作区：最上面「全部项目」，接着「概览」，不再有「工作台」', () => {
+    expect(NAV.slice(0, 2).map((d) => [d.id, d.label, d.to])).toEqual([
+      ['project', '全部项目', '/projects'],
+      ['home', '概览', '/'],
+    ])
+    expect(NAV.some((d) => d.label === '工作台')).toBe(false)
+  })
+
+  it('「全部项目」与命令面板用的 PROJECTS_NAV 一致', () => {
+    const top = byId('project')
+    expect([top.label, top.to, top.anyOf]).toEqual([
+      PROJECTS_NAV.label,
+      PROJECTS_NAV.to,
+      PROJECTS_NAV.anyOf,
+    ])
+  })
+
+  it('没有项目读取权限时侧栏不显示「全部项目」，「概览」始终在', () => {
+    const ids = visibleNav(session([]), NAV).map((d) => d.id)
+    expect(ids).not.toContain('project')
+    expect(ids[0]).toBe('home')
+    const withRead = visibleNav(session(['project.project.read']), NAV).map((d) => d.id)
+    expect(withRead.slice(0, 2)).toEqual(['project', 'home'])
+  })
+
+  it('平台总控第一项是「项目一览」，指向 /platform', () => {
+    expect([PLATFORM_NAV[0]?.label, PLATFORM_NAV[0]?.to]).toEqual(['项目一览', '/platform'])
+  })
+
+  it('没做完的「数据」不出现在侧栏', () => {
+    const all = Object.keys(permissionAll()) as never[]
+    expect(visibleNav(session(all, ['release', 'voice']), NAV).map((d) => d.id)).not.toContain(
+      'insight',
+    )
+  })
+})
+
+function permissionAll(): Record<string, true> {
+  const out: Record<string, true> = {}
+  for (const d of NAV) for (const p of d.anyOf ?? []) out[p] = true
+  return out
+}

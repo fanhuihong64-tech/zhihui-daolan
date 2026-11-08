@@ -49,6 +49,7 @@ import com.zhijing.terminal.provisioning.WifiNetwork
 import com.zhijing.terminal.ui.components.LineTone
 import com.zhijing.terminal.ui.components.StatusTone
 import com.zhijing.terminal.ui.screens.ActivatedScreen
+import com.zhijing.terminal.ui.screens.ContentProgressScreen
 import com.zhijing.terminal.ui.screens.ActivationCodeScreen
 import com.zhijing.terminal.ui.screens.CodeFeedback
 import com.zhijing.terminal.ui.screens.DeviceCodeScreen
@@ -107,6 +108,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
     val hotspot by controller.hotspot.state.collectAsState()
     val screenOff by ScreenControl.screenOff.collectAsState()
     val guideContent by graph.contentSync.content.collectAsState()
+    val syncProgress by graph.contentMonitor.state.collectAsState()
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(1_000)
@@ -146,6 +148,8 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
     var pin by remember { mutableStateOf("") }
     var unlocked by remember { mutableStateOf(false) }
     var wrongPin by remember { mutableStateOf(false) }
+    // 维护页「刷新内容」打开的进度页
+    var contentPage by remember { mutableStateOf(false) }
 
     val creds = credentials
     val stage = when {
@@ -347,8 +351,24 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                 Stage.Activated -> (creds as? CredentialsState.Active)?.credentials?.let {
                     // 有已校验的内容包就进导览；没有就停在「已激活，等待后台发布导览内容」
                     val content = guideContent
-                    if (content != null && !justActivated) {
+                    val closeContentPage = {
+                        contentPage = false
+                        graph.contentMonitor.clear()
+                    }
+                    if (contentPage) {
+                        // 维护页打开：结束（成功或失败）10 秒后自动回导览
+                        ContentProgressScreen(syncProgress, content != null, info, onClose = closeContentPage)
+                        if (syncProgress?.finished == true) {
+                            LaunchedEffect(syncProgress) {
+                                delay(CONTENT_PAGE_LINGER_MS)
+                                closeContentPage()
+                            }
+                        }
+                    } else if (content != null && !justActivated) {
                         GuideHost(content, graph.takeawayLinks)
+                    } else if (content == null && !justActivated && syncProgress != null) {
+                        // 还没有内容、首个版本正在下载：进度页代替「等待后台发布」
+                        ContentProgressScreen(syncProgress, hasContent = false, info = info, onClose = null)
                     } else {
                         ActivatedScreen(it.projectName, it.slotName, gateway, justActivated, network, info, now)
                     }
@@ -384,6 +404,20 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                             unlocked = false
                             pin = ""
                         },
+                        onRefreshContent = if (creds is CredentialsState.Active) {
+                            {
+                                maintenance = false
+                                unlocked = false
+                                pin = ""
+                                contentPage = true
+                                scope.launch {
+                                    // 失败已由 refresh 报给进度页（reconcile_failed）
+                                    runCatching { graph.contentReconciler.refresh(graph.contentMonitor) }
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     ),
                 )
             }
@@ -401,3 +435,4 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
 }
 
 private const val MIN_SPLASH_MS = 900L
+private const val CONTENT_PAGE_LINGER_MS = 10_000L

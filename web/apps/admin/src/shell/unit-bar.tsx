@@ -6,7 +6,7 @@ import { useSession, useSwitchTenant } from '../auth/session.tsx'
 import { isPlatformSession } from './nav.ts'
 
 /**
- * 进入某个单位（会话切到该租户）后跳到它的工作台；projectId 给了就直接打开那个项目。
+ * 进入某个单位（会话切到该租户）后跳到它的项目概览；projectId 给了就直接打开那个项目。
  * 平台成员进入自己不是成员的客户单位 = 代客户操作（服务端审计 auth.tenant.entered）。
  */
 export function useEnterUnit() {

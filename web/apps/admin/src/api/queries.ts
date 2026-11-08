@@ -91,6 +91,25 @@ export function useProjects() {
   })
 }
 
+/** 本单位的项目一览（登录第一屏的项目卡）：设备在线状态会变，一分钟刷新一次 */
+export function useProjectSummaries() {
+  return useQuery({
+    queryKey: ['project-summaries'] as const,
+    queryFn: () => api.project.summaries(),
+    refetchInterval: 60_000,
+  })
+}
+
+/** 激活时上报的硬件信息（厂商、屏幕等）：不会变 */
+export function useDeviceHardware(deviceId: string | undefined) {
+  return useQuery({
+    queryKey: ['device-hardware', deviceId] as const,
+    queryFn: () => api.device.hardware({ id: deviceId as string }),
+    enabled: Boolean(deviceId),
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+}
+
 export function useProjectDetail(id: string | undefined) {
   return useQuery({
     queryKey: keys.project(id ?? ''),
@@ -240,7 +259,11 @@ export function usePlatformCustomers() {
 }
 
 export function usePlatformProjects() {
-  return useQuery({ queryKey: platformKeys.projects, queryFn: () => api.platform.projects() })
+  return useQuery({
+    queryKey: platformKeys.projects,
+    queryFn: () => api.platform.projects(),
+    refetchInterval: 60_000,
+  })
 }
 
 export function usePlatformDevices() {

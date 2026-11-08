@@ -249,6 +249,11 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
             LangSwitch(content.languages, session.lang) { session.lang = it }
             Spacer(Modifier.width(24.dp))
         }
+        // 常用语（「对话」最小版）：内容包带了短语库才出现
+        if (content.phrasebook?.phrases?.isNotEmpty() == true) {
+            PhrasesToggle(session)
+            Spacer(Modifier.width(16.dp))
+        }
         LargeTextToggle(session)
         Spacer(Modifier.width(32.dp))
         if (content.custom.has(PackageModuleKey.TIME)) {

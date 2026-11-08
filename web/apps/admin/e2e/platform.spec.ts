@@ -12,7 +12,7 @@ const password = process.env.E2E_PLATFORM_PASSWORD
 test.describe('平台层 @platform', () => {
   test.skip(!identifier || !password, '未配置 E2E_PLATFORM_IDENTIFIER / E2E_PLATFORM_PASSWORD')
 
-  test('登录落地平台总控 → 开通客户 → 进入项目 → 返回总控', async ({ page }) => {
+  test('登录落地项目一览 → 开通客户 → 进入项目概览 → 返回总控', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
 
@@ -22,8 +22,10 @@ test.describe('平台层 @platform', () => {
     await page.getByLabel('密码').fill(password as string)
     await page.getByRole('button', { name: '登录' }).click()
     await expect(page).toHaveURL(/\/platform$/)
-    await expect(page.getByRole('heading', { level: 1, name: '平台总控' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: '项目一览' })).toBeVisible()
     await expect(page.getByTestId('zj-unit-bar')).toContainText('平台总控')
+    // 第一屏是跨客户的项目卡片与汇总
+    await expect(page.getByRole('region', { name: '汇总' })).toBeVisible()
 
     // 总控侧栏只有平台入口，没有项目里的「空间与点位」
     const nav = page.getByRole('navigation').first()
@@ -54,13 +56,15 @@ test.describe('平台层 @platform', () => {
     const card = page.getByRole('list', { name: `${customer}的项目` })
     await expect(card.getByText(project)).toBeVisible()
     await card.getByRole('button', { name: '进入项目' }).click()
-    await expect(page.getByRole('heading', { level: 1, name: '工作台' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: '概览' })).toBeVisible()
     await expect(page.getByTestId('zj-unit-bar')).toContainText(customer)
     await expect(nav.getByRole('link', { name: '空间与点位' })).toBeVisible()
 
     // 返回总控
     await page.getByTestId('zj-back-to-console').click()
     await expect(page).toHaveURL(/\/platform$/)
-    await expect(page.getByRole('heading', { level: 1, name: '平台总控' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: '项目一览' })).toBeVisible()
+    // 新开通的项目以卡片出现在一览里
+    await expect(page.getByRole('article', { name: project })).toBeVisible()
   })
 })

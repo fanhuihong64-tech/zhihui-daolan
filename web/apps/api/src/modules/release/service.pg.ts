@@ -1141,6 +1141,45 @@ export class ReleaseService {
   }
 
   /**
+   * 0018：新激活（或从没收到过下发）的设备，自动加入项目最近一次「全部设备」下发，拿到最新内容与定制。
+   * 这样未激活时先定好的设备位定制，激活后对一次账就生效，不用再手动下发。
+   */
+  async #joinProjectWide(tx: Tx, deviceId: string) {
+    const [device] = await tx
+      .select({ projectId: devices.projectId, tenantId: devices.tenantId })
+      .from(devices)
+      .where(
+        and(eq(devices.id, deviceId), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
+      )
+    if (!device) return null
+    const [rollout] = await tx
+      .select()
+      .from(rollouts)
+      .where(
+        and(
+          eq(rollouts.projectId, device.projectId),
+          eq(rollouts.targetKind, 'all'),
+          inArray(rollouts.status, ['running', 'completed']),
+        ),
+      )
+      .orderBy(desc(rollouts.createdAt))
+      .limit(1)
+    if (!rollout) return null
+    const [target] = await tx
+      .insert(rolloutTargets)
+      .values({
+        tenantId: device.tenantId,
+        rolloutId: rollout.id,
+        deviceId,
+        batch: rollout.currentBatch,
+        status: 'pending',
+      })
+      .onConflictDoNothing()
+      .returning()
+    return target ? { rollout, target } : this.#latestTarget(tx, deviceId)
+  }
+
+  /**
    * 终端查自己应有的内容版本（「刷新内容」、开机、重连后对一次），并按期望版本触发下发：
    * - 与当前哈希一致 → current；目标还没完结（回执丢了、失败后自己补上）就按「无需下载」记为生效。
    * - 不一致且目标的 updateContent 指令还活着 → 重推这条指令，回 update + 它的 ID 与参数。
@@ -1163,7 +1202,11 @@ export class ReleaseService {
       commandId: null,
       params: null,
     }
-    const latest = await withTenant(this.#db, tenantId, (tx) => this.#latestTarget(tx, deviceId))
+    const latest = await withTenant(
+      this.#db,
+      tenantId,
+      async (tx) => (await this.#latestTarget(tx, deviceId)) ?? this.#joinProjectWide(tx, deviceId),
+    )
     if (!latest) return none
     const [release] = await withTenant(this.#db, tenantId, (tx) =>
       tx.select().from(releases).where(eq(releases.id, latest.rollout.releaseId)),

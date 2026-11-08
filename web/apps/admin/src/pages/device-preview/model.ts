@@ -396,11 +396,14 @@ export class GuideModel {
     if (!sb) return null
     const { minutes, weekday } = zonedClock(epochMs, this.manifest.timeZone)
     const period = (sb.periods ?? []).find((p) => {
-      if (p.weekdays?.length && !p.weekdays.includes(weekday)) return false
       const from = hhmmToMinutes(p.from)
       const to = hhmmToMinutes(p.to)
-      if (from == null || to == null) return false
-      return from <= to ? minutes >= from && minutes < to : minutes >= from || minutes < to
+      if (from == null || to == null || from === to) return false
+      const inside = from < to ? minutes >= from && minutes < to : minutes >= from || minutes < to
+      if (!inside) return false
+      // 跨午夜的时段，午夜后那段算前一天的星期（与终端 StandbyPlan.slidesAt 一致）
+      const day = from > to && minutes < to ? (weekday === 1 ? 7 : weekday - 1) : weekday
+      return !p.weekdays?.length || p.weekdays.includes(day)
     })
     const items: StandbyEntry[] = []
     for (const it of period?.items ?? sb.items ?? []) {

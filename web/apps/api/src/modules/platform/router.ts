@@ -1,6 +1,9 @@
 import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
+import type { AssetRepository } from '../content/repository.js'
+import { thumbResponse } from '../content/router.js'
+import type { ThumbnailService } from '../content/thumbs.js'
 import type { PlatformActor, PlatformService } from './service.pg.js'
 
 function actorOf(context: RequestContext): PlatformActor {
@@ -21,7 +24,10 @@ function need(service: PlatformService | undefined): PlatformService {
 }
 
 /** 平台总控与平台目录（设备类型、命名规则）。不传服务时返回 SERVICE_UNAVAILABLE（仅单测）。 */
-export function createPlatformRouters(service: PlatformService | undefined) {
+export function createPlatformRouters(
+  service: PlatformService | undefined,
+  covers?: { assets: AssetRepository; thumbs: ThumbnailService } | undefined,
+) {
   return {
     platform: {
       overview: guarded.platform.overview.handler(({ context }) =>
@@ -36,6 +42,11 @@ export function createPlatformRouters(service: PlatformService | undefined) {
       projects: guarded.platform.projects.handler(({ context }) =>
         need(service).projects(actorOf(context)),
       ),
+      projectCover: guarded.platform.projectCover.handler(async ({ input, context }) => {
+        if (!covers) throw contractError('SERVICE_UNAVAILABLE')
+        const { tenantId, assetId } = await need(service).projectCover(actorOf(context), input.id)
+        return thumbResponse(covers.assets, covers.thumbs, tenantId, assetId, input.w)
+      }),
       devices: guarded.platform.devices.handler(({ input, context }) =>
         need(service).devices(actorOf(context), input.limit),
       ),
@@ -69,6 +80,9 @@ export function createPlatformRouters(service: PlatformService | undefined) {
       ),
       progress: guarded.project.progress.handler(({ input, context }) =>
         need(service).progress(actorOf(context), input.id),
+      ),
+      summaries: guarded.project.summaries.handler(({ context }) =>
+        need(service).summaries(actorOf(context)),
       ),
     },
   }
