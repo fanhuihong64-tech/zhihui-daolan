@@ -76,7 +76,9 @@ export function useNetwork(
   const [, bump] = useState(0)
 
   const dirty = local !== null && local.spaceId === spaceId
-  const graph = dirty ? local.graph : remote.data ? toGraph(remote.data) : EMPTY
+  // 服务端那份要记住同一个对象：每次渲染都新建会让「跟着路网重算」的地方（路线检查）无限重渲染，地图一直在忙
+  const remoteGraph = useMemo(() => (remote.data ? toGraph(remote.data) : EMPTY), [remote.data])
+  const graph = dirty ? local.graph : remoteGraph
   const latest = useRef(graph)
   latest.current = graph
 

@@ -94,17 +94,25 @@ test.describe('路网与寻路引擎 @route-engine', () => {
         headers: idem(),
       })
     ).json()
-    const slotRes = await (
-      await page.request.post('/v1/device-slots', {
-        data: {
-          projectId: project.id,
-          name: '测试文本：路线检查设备',
-          spaceId,
-          position: { pixel: { x: 530, y: 200 }, floor: 0 },
-        },
-        headers: idem(),
-      })
-    ).json()
+    // 设备位停用要二次验证，测完不删：按名字复用上一次建的，避免越跑越多
+    const slotName = '测试文本：路线检查设备'
+    const existingSlots = (
+      await (await page.request.get(`/v1/device-slots?projectId=${project.id}`)).json()
+    ).items as { id: string; name: string }[] | undefined
+    const reuse = existingSlots?.find((x) => x.name === slotName)
+    const slotRes =
+      reuse ??
+      (await (
+        await page.request.post('/v1/device-slots', {
+          data: {
+            projectId: project.id,
+            name: slotName,
+            spaceId,
+            position: { pixel: { x: 530, y: 200 }, floor: 0 },
+          },
+          headers: idem(),
+        })
+      ).json())
     const slotId = (slotRes.slot?.id ?? slotRes.id) as string
     const edgesTab = (n: number) => page.getByRole('tab', { name: new RegExp(`路网\\s*${n}$`) })
 
@@ -139,6 +147,10 @@ test.describe('路网与寻路引擎 @route-engine', () => {
       await expect(edgesTab(base + 4)).toBeVisible()
 
       // ③ 还在画（橡皮筋线跟着鼠标）时点「保存」：结束这条线、不留拖线、画面不跳
+      // 撤销 / 重做后还在画路模式、但没有起点：点下一个起点，再带着橡皮筋线去点保存
+      const drawBtn = page.getByRole('button', { name: /^画路/ })
+      if ((await drawBtn.getAttribute('aria-pressed')) !== 'true') await drawBtn.click()
+      await click(page, 620, 200)
       const hover = await at(page, 620, 230)
       await page.mouse.move(hover.x, hover.y)
       expect(await call<number>(page, 'featureCount', 'draw')).toBeGreaterThan(0)
@@ -161,9 +173,7 @@ test.describe('路网与寻路引擎 @route-engine', () => {
       )
       expect(cross, '交点处应有路口节点').toBeTruthy()
       expect(
-        saved.edges.filter((e: { from: string; to: string }) =>
-          [e.from, e.to].includes(cross.id),
-        ),
+        saved.edges.filter((e: { from: string; to: string }) => [e.from, e.to].includes(cross.id)),
       ).toHaveLength(4)
 
       // ④ 删一段：单击选中两点之间那一小段
@@ -212,15 +222,14 @@ test.describe('路网与寻路引擎 @route-engine', () => {
         await page.request.get(`/v1/spaces/${spaceId}/route-network/slot-routes/${slotId}`)
       ).json()
       expect(routes.originOnNetwork).toBe(true)
-      expect(
-        routes.routes.find((x: { poiId: string }) => x.poiId === poi.id)?.reachable,
-      ).toBe(true)
+      expect(routes.routes.find((x: { poiId: string }) => x.poiId === poi.id)?.reachable).toBe(true)
 
       // ⑦ 显卡上下文丢了：自动恢复（不恢复就重建），最后地图回到正常
       await call(page, 'loseContext')
       await page.waitForFunction(
         () =>
-          (window as unknown as { __zjEditorMap?: EditorHook }).__zjEditorMap?.status() === 'ready' &&
+          (window as unknown as { __zjEditorMap?: EditorHook }).__zjEditorMap?.status() ===
+            'ready' &&
           (window as unknown as { __zjEditorMap?: EditorHook }).__zjEditorMap?.loaded(),
         null,
         { timeout: 30_000 },
@@ -240,7 +249,9 @@ test.describe('路网与寻路引擎 @route-engine', () => {
         headers: idem(),
       })
       const p = await (await page.request.get(`/v1/pois/${poi.id}`)).json()
-      await page.request.delete(`/v1/pois/${poi.id}?expectedVersion=${p.version}`, {
+      // DELETE 的参数走请求体，不是查询串
+      await page.request.delete(`/v1/pois/${poi.id}`, {
+        data: { expectedVersion: p.version },
         headers: idem(),
       })
     }
