@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { ASSIST_ESCALATE_SECONDS } from '@zhijing/contract'
 import { QUEUES } from '@zhijing/db'
 import { pino } from 'pino'
 import { buildApp } from './app.js'
@@ -8,6 +9,8 @@ import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
 import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
+import { InAppAssistChannel, UnconfiguredAssistChannel } from './modules/assist/channels.js'
+import { AssistService } from './modules/assist/service.pg.js'
 import { ContentImporter } from './modules/content/importer.pg.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
 import { TestToneProvider } from './modules/content/test-tone.js'
@@ -128,6 +131,35 @@ const notifier = new Notifier(
 )
 for (const type of Notifier.EVENT_TYPES) infra.events.on(type, notifier.handle)
 
+// 现场求助：站内通知通道（与通知同一个实时频道信号）；短信、微信只留接口不接（UnconfiguredAssistChannel）
+const notifySignal = async (
+  tenantId: string,
+  rows: { id: string; userId: string; category: 'device' | 'release' | 'system' | 'audit' }[],
+) => {
+  if (infra.redis.isReady)
+    await infra.redis.publish(
+      realtimeChannel(tenantId),
+      JSON.stringify({ kind: 'notification', rows }),
+    )
+}
+const assist = new AssistService({
+  db: infra.db,
+  bus: new RedisDeviceBus(infra.redis),
+  directory: new PgNotifyDirectory(infra.db),
+  channels: [
+    new InAppAssistChannel(notifications, notifySignal),
+    new UnconfiguredAssistChannel('sms'),
+    new UnconfiguredAssistChannel('wechat'),
+  ],
+  scheduleEscalation: async (job) => {
+    await infra.boss.send(QUEUES.assistEscalate, job, {
+      startAfter: ASSIST_ESCALATE_SECONDS,
+      singletonKey: job.requestId,
+    })
+  },
+  log: logger,
+})
+
 const projects = new PgProjectRepository(infra.db)
 const spaceRepository = new PgSpaceRepository(infra.db, assets)
 const spaceEditor = new SpaceEditor({
@@ -247,6 +279,7 @@ const app = await buildApp({
   deviceFleet,
   releases: releaseService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
+  assist,
   platform: new PlatformService({
     db: infra.db,
     version: config.version,
@@ -281,9 +314,19 @@ const app = await buildApp({
 const uplinkRedis = infra.redis.duplicate()
 const uplink = new UplinkConsumer(
   uplinkRedis,
-  new UplinkProcessor(deviceFleet, logger, [
-    (tenantId, deviceId, ack) => releaseService.onCommandAck(tenantId, deviceId, ack),
-  ]),
+  new UplinkProcessor(
+    deviceFleet,
+    logger,
+    [(tenantId, deviceId, ack) => releaseService.onCommandAck(tenantId, deviceId, ack)],
+    {
+      assist: async (tenantId, deviceId, payload, at) => {
+        await assist.raise(tenantId, deviceId, payload, at)
+      },
+      online: async (tenantId, deviceId) => {
+        await assist.resync(tenantId, deviceId)
+      },
+    },
+  ),
   `${hostname()}-${process.pid}`,
   logger,
 )
@@ -297,7 +340,10 @@ async function startDeviceWorkers() {
       .then((tenants) => deviceFleet.maintain(tenants))
       .then(async (r) => {
         if (r.expired || r.redelivered) logger.info(r, '设备维护完成')
-        await releaseService.maintain(await deviceFleet.tenantsWithDevices())
+        const tenants = await deviceFleet.tenantsWithDevices()
+        await releaseService.maintain(tenants)
+        // 求助超时升级的兜底（队列任务丢了、api 重启时）
+        for (const t of tenants) await assist.escalateOverdue(t)
       })
       .catch((error: unknown) => logger.warn({ err: error }, '设备维护失败'))
   }, 60_000)
@@ -331,6 +377,16 @@ try {
           { basemapId: job.data.basemapId, result, ms: Date.now() - started },
           '底图切片完成',
         )
+      },
+    )
+    // 现场求助超时升级：建单 60 秒后检查，仍待接则升级通知（并发安全，重复执行无副作用）
+    await infra.boss.work<{ tenantId: string; requestId: string }>(
+      QUEUES.assistEscalate,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const escalated = await assist.escalate(job.data.tenantId, job.data.requestId)
+        if (escalated) logger.info({ requestId: job.data.requestId }, '求助超时无人接，已升级通知')
       },
     )
     // 讲解音频合成：一条一个任务；可重试错误抛出由 pg-boss 指数退避（队列配置见 @zhijing/db boss.ts）

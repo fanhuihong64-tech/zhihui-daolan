@@ -25,6 +25,8 @@ export const QUEUES = {
   releaseBuild: 'release-build',
   /** 视频转 H.264 1080p（迁移 0017）：一条视频一个任务，单 worker 串行跑（ffmpeg 自己多线程）；失败在服务里记原因不重试 */
   mediaTranscode: 'media-transcode',
+  /** 现场求助超时升级（迁移 0020）：建单时排一个 60 秒后的检查；仍待接则升级通知更多人。失败重试 3 次 */
+  assistEscalate: 'assist-escalate',
 } as const
 
 export interface CreateBossOptions {
@@ -62,6 +64,7 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     deadLetter: QUEUES.domainEventsDead,
   })
   await boss.createQueue(QUEUES.maintenance, { retryLimit: 1 })
+  await boss.createQueue(QUEUES.assistEscalate, { retryLimit: 3, retryDelay: 5 })
   await boss.createQueue(QUEUES.mediaTranscode, { retryLimit: 1, expireInSeconds: 3600 })
   await boss.createQueue(QUEUES.basemapTiles, {
     retryLimit: 2,

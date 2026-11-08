@@ -1,6 +1,8 @@
 import type { ObjectStorage } from '@zhijing/storage'
 import type { Directory } from './auth/directory.js'
 import type { AuthService } from './auth/service.js'
+import { createAssistRouter } from './modules/assist/router.js'
+import type { AssistService } from './modules/assist/service.pg.js'
 import { createContentRouters } from './modules/content/content.router.js'
 import type { ContentImporter } from './modules/content/importer.pg.js'
 import type { AssetRepository } from './modules/content/repository.js'
@@ -84,6 +86,8 @@ export interface RouterDeps {
   speechTranslate?: SpeechTranslateService | undefined
   /** 平台总控与平台目录（后台第二版）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   platform?: PlatformService | undefined
+  /** 现场求助（feat/assist-call）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  assist?: AssistService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -137,6 +141,7 @@ export function createRouter(deps: RouterDeps) {
     customize: createCustomizeRouter(deps.customize),
     platform: platform.platform,
     deviceType: platform.deviceType,
+    assist: createAssistRouter(deps.assist),
   })
 }
 

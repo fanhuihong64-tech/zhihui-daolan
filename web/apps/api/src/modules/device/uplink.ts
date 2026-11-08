@@ -1,4 +1,7 @@
 import {
+  type AssistRaisePayload,
+  assistRaisePayloadSchema,
+  assistSignalPayloadSchema,
   DEVICE_REDIS_KEYS,
   deviceCommandAckSchema,
   deviceEventPayloadSchema,
@@ -39,6 +42,18 @@ export type AckListener = (
   },
 ) => Promise<void>
 
+/** 求助等其他上行的订阅方（现场求助模块）；不传时这类条目只记日志 */
+export interface UplinkHooks {
+  assist?: (
+    tenantId: string,
+    deviceId: string,
+    payload: AssistRaisePayload,
+    at: Date,
+  ) => Promise<void>
+  /** 设备上线（含重连）：现场求助据此把还没关闭的单的状态再推一次 */
+  online?: (tenantId: string, deviceId: string) => Promise<void>
+}
+
 const HOUR = 3_600_000
 const SNAPSHOT_EVERY_MS = 5 * 60_000
 
@@ -56,11 +71,18 @@ export class UplinkProcessor {
   readonly #lastSnapshot = new Map<string, number>()
 
   readonly #ackListeners: AckListener[]
+  readonly #hooks: UplinkHooks
 
-  constructor(fleet: DeviceFleetService, log: UplinkLogger, ackListeners: AckListener[] = []) {
+  constructor(
+    fleet: DeviceFleetService,
+    log: UplinkLogger,
+    ackListeners: AckListener[] = [],
+    hooks: UplinkHooks = {},
+  ) {
     this.#fleet = fleet
     this.#log = log
     this.#ackListeners = ackListeners
+    this.#hooks = hooks
   }
 
   #recent(map: Map<string, number[]>, deviceId: string, now: number, add = false) {
@@ -86,6 +108,7 @@ export class UplinkProcessor {
       case 'online':
         this.#recent(this.#connects, entry.deviceId, now, true)
         await this.#fleet.deviceOnline(entry.tenantId, entry.deviceId, entry.node, at)
+        await this.#hooks.online?.(entry.tenantId, entry.deviceId)
         return
       case 'offline': {
         const data = JSON.parse(entry.data || '{}') as { reason?: string }
@@ -131,6 +154,32 @@ export class UplinkProcessor {
         await this.#fleet.commandAck(entry.tenantId, entry.deviceId, parsed.data)
         for (const listener of this.#ackListeners)
           await listener(entry.tenantId, entry.deviceId, parsed.data)
+        return
+      }
+      case 'assist': {
+        const parsed = assistRaisePayloadSchema.safeParse(JSON.parse(entry.data))
+        if (!parsed.success) {
+          this.#log.warn({ deviceId: entry.deviceId }, '求助格式不对，已丢弃')
+          return
+        }
+        if (!this.#hooks.assist) {
+          this.#log.warn({ deviceId: entry.deviceId }, '没有登记求助处理，求助只记日志')
+          return
+        }
+        await this.#hooks.assist(entry.tenantId, entry.deviceId, parsed.data, at)
+        return
+      }
+      case 'signal': {
+        // 通话信令：阶段 2 接 WebRTC，本阶段只记日志
+        const parsed = assistSignalPayloadSchema.safeParse(JSON.parse(entry.data))
+        this.#log.info(
+          {
+            deviceId: entry.deviceId,
+            requestId: parsed.success ? parsed.data.requestId : null,
+            kind: parsed.success ? parsed.data.kind : null,
+          },
+          '通话信令（占位，未处理）',
+        )
         return
       }
       case 'event': {
