@@ -6,6 +6,12 @@
 ## [未发布]
 
 ### 新增
+- M3 I1 发布与同步：迁移 0009（`device_groups / releases / release_artifacts / rollouts / rollout_targets`，RLS，版本与产物对应用账号不可删，手写回退）；契约 `release / rollout / deviceGroup`，权限点 `release.version.* / release.rollout.*`，事件 `release.version.updated / release.rollout.updated`；设备指令 `updateContent` 与回执阶段 `progress`（Go / Kotlin 已生成）。
+- 新包 `@zhijing/pack`：内容包格式原语、差分与从数据库收集完整包，api 发布服务与 `tools/package-build` 共用。
+- api 发布服务：发布前检查（必须修改 / 提醒）、pg-boss 生成签名快照、对仍在用的旧版本生成差分包、全部 / 设备组 / 单台下发（立即、定时、分批与失败率自动暂停）、离线上线补发、回执推进、暂停 / 继续 / 取消 / 重试、整版回滚；签名下载链接 + Range 断点续传。
+- 后台发布页：版本列表（差异摘要、完整包与差分大小、签名 keyId、在用台数）、发布前检查弹窗、下发弹窗、每台设备实时进度（下载、校验、切换、失败原因）、回滚确认；⌘K「把最新内容发布到所有设备」「回滚到上一版」。
+- `tools/device-sim` 支持 `updateContent`：真实下载、验签、差分合成、本地切回上一版，可模拟慢网（`--throttle`）与错钥。
+- `@release` 端到端冒烟（发布 → 下发到协议测试终端 → 已切换 → 改点位再发布走差分 → 回滚），并入 CI（签名种子每次随机生成）。
 - M3 起步：内容包格式 v1（`docs/内容包格式.md`，契约 `package.*`，JSON Schema 与 Kotlin 生成物）：签名清单（Ed25519 覆盖 manifest.json 原始字节）+ 空间 / 点位 / 路网预留 / 设备专属 + 内容寻址 blobs；差分包；双槽原子切换与回滚。
 - `web/tools/package-build`：从数据库真实数据生成内容包（目录与确定性 zip）、差分包、开发密钥（种子只在 `web/.env`）；与 Kotlin 共用测试向量。
 - 安卓 `:core` 内容包管理：纯 Kotlin Ed25519 验签（Android 9 起可用）、逐文件哈希、双槽切换、自检失败自动翻回、回滚、差分包、U 盘 `zhijing-content.zip` 导入；PMTiles v3 读取；伪经纬度投影；语种回退、拼音 / 首字母搜索、附近；三级显示 + 碰撞避让 + 同类聚合。
@@ -26,6 +32,7 @@
 - `@space` 端到端冒烟（上传切片 → 落点 → 拖动撤销 → 属性面板，820 / 375 地图与列表），并入 CI e2e 任务；点位图标与终端图标逐字节一致的单测。
 
 ### 修复
+- 弹层遮罩下按 256px 瓦片分块的深浅色带（1440 宽右下角最明显）：遮罩淡入后被并回页面瓦片、混合取整不一致；dialog / sheet / 命令面板 / ⌘K 遮罩改为单独合成层。
 - api 构建不再产出声明文件（修 TS7056）。
 - 平板、手机上空间地图塌成 0 高，手机底图空白。
 - `poi.check` 补声明幂等（契约测试）。
@@ -34,6 +41,8 @@
 - 安卓 `OfflinePackageManager` 占位接口（由 `PackageStore` 取代）。
 
 ### 已知问题
+- 设备专属 `device.json`（「您在这里」等）还没进内容包，推到 M3 I3；当前包对同一项目的所有设备相同。
+- 安卓端接收 `updateContent` 在 `feat/m3-sync-android` 分支进行中；合入前真机只能用 U 盘导入内容包。
 - 两人同时编辑同一空间的路网，后保存的一方会收到版本冲突，需放弃修改后重画（M2 计划 §10.3）。
 - 内容包默认信任开发签名公钥；正式构建必须用 `-Pzhijing.packageKeys=` 换成平台发布密钥（M3 I1）。
 - 终端「到这去」在路网发布前不可用；附近按地图直线远近排序。
