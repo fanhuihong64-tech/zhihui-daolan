@@ -150,6 +150,44 @@ const insightRoute = page(
   { module: 'insight', crumbs: ['数据'] },
   RANGE,
 )
+// ── 平台总控（会话租户是平台方时；外壳会把客户会话挡回工作台）──
+const platformRoute = page(
+  '/platform',
+  () => import('./pages/platform/overview.tsx'),
+  'PlatformOverviewPage',
+  { module: 'platform', crumbs: ['总览'] },
+)
+const platformCustomersRoute = page(
+  '/platform/customers',
+  () => import('./pages/platform/customers.tsx'),
+  'PlatformCustomersPage',
+  { module: 'platform-customers', crumbs: ['客户与项目'] },
+  ['create'],
+)
+const platformDevicesRoute = page(
+  '/platform/devices',
+  () => import('./pages/platform/devices.tsx'),
+  'PlatformDevicesPage',
+  { module: 'platform-devices', crumbs: ['设备总表'] },
+)
+const platformTypesRoute = page(
+  '/platform/device-types',
+  () => import('./pages/platform/device-types.tsx'),
+  'PlatformDeviceTypesPage',
+  { module: 'platform-types', crumbs: ['设备类型'] },
+)
+const platformTemplatesRoute = page(
+  '/platform/templates',
+  () => import('./pages/platform/templates.tsx'),
+  'PlatformTemplatesPage',
+  { module: 'platform-templates', crumbs: ['模板库'] },
+)
+const platformSystemRoute = page(
+  '/platform/system',
+  () => import('./pages/platform/system.tsx'),
+  'PlatformSystemPage',
+  { module: 'platform-system', crumbs: ['系统'] },
+)
 const settingsIndexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/settings',
@@ -197,6 +235,12 @@ export const routeTree = rootRoute.addChildren([
     releaseRoute,
     customizeRoute,
     insightRoute,
+    platformRoute,
+    platformCustomersRoute,
+    platformDevicesRoute,
+    platformTypesRoute,
+    platformTemplatesRoute,
+    platformSystemRoute,
     settingsIndexRoute,
     membersRoute,
     rolesRoute,

@@ -1,41 +1,25 @@
 import { Link } from '@tanstack/react-router'
 import type { Device, Poi, Space } from '@zhijing/contract'
 import { buttonClass, cx, EmptyState, focusRing, icon } from '@zhijing/ui'
-import { ArrowRight, ChartLine, Cpu, MapPinned, MapPinOff, Send, WifiOff } from 'lucide-react'
+import { ArrowRight, Cpu, MapPinned, MapPinOff, WifiOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { assetUrl } from '../api/client.ts'
-import { useDevices, usePois, useProjectDetail, useSpaces } from '../api/queries.ts'
+import {
+  useDevices,
+  usePois,
+  useProjectDetail,
+  useProjectProgress,
+  useSpaces,
+} from '../api/queries.ts'
 import { useCurrentProject } from '../shell/project.ts'
-import { formatClock, formatMoment, formatNumber, formatToday, statusLabel } from './format.ts'
+import { formatClock, formatMoment, formatToday, statusLabel } from './format.ts'
 import { LoadError, RowsSkeleton } from './states.tsx'
+import { NextSteps } from './workbench-steps.tsx'
 
 /** 站内链接保留当前项目 ?p= */
 const keepP = ((prev: Record<string, unknown>) => ({ p: prev.p })) as never
 const toSpace = '/space' as const
 const toDevices = '/devices' as const
-
-function Stat({
-  label,
-  value,
-  unit,
-  note,
-}: {
-  label: string
-  value: ReactNode
-  unit?: ReactNode
-  note: ReactNode
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2 p-4 tablet:p-6">
-      <p className="text-small text-text-secondary">{label}</p>
-      <p className="flex items-baseline gap-1 font-mono tabular-nums">
-        <span className="text-headline text-text-primary tablet:text-display">{value}</span>
-        {unit && <span className="text-body text-text-muted tablet:text-title">{unit}</span>}
-      </p>
-      <p className="text-small text-text-muted tablet:truncate">{note}</p>
-    </div>
-  )
-}
 
 function Card({
   title,
@@ -274,16 +258,18 @@ function Dashboard() {
   const current = useCurrentProject()
   const projectId = current.project?.id
   const detail = useProjectDetail(projectId)
+  const progress = useProjectProgress(projectId)
   const spaces = useSpaces(projectId)
   const pois = usePois(projectId)
   const devices = useDevices(projectId)
   const space = spaces.data?.[0]
-  const stats = detail.data?.stats
 
-  const error = current.error ?? detail.error ?? spaces.error ?? pois.error ?? devices.error
+  const error =
+    current.error ?? detail.error ?? progress.error ?? spaces.error ?? pois.error ?? devices.error
   const retry = () => {
     current.refetch()
     void detail.refetch()
+    void progress.refetch()
     void spaces.refetch()
     void pois.refetch()
     void devices.refetch()
@@ -317,41 +303,17 @@ function Dashboard() {
         />
       ) : (
         <>
-          <section
-            aria-label="关键指标"
-            aria-busy={!stats}
-            className="grid grid-cols-2 rounded-card border border-line-hairline bg-surface-card desktop:grid-cols-4 [&>*+*]:border-line-hairline max-desktop:[&>*:nth-child(n+3)]:border-t max-desktop:[&>*:nth-child(even)]:border-l desktop:[&>*+*]:border-l"
-          >
-            <Stat
-              label="在线设备"
-              value={
-                stats && stats.devices > 0 ? (
-                  <span className="text-accent-primary">{stats.devicesOnline}</span>
-                ) : stats ? (
-                  0
-                ) : (
-                  '—'
-                )
-              }
-              unit={stats ? `/ ${stats.devices}` : undefined}
-              note={stats && stats.devices === 0 ? '还没有接入设备' : '5 分钟内有心跳为在线'}
-            />
-            <Stat
-              label="点位"
-              value={stats ? formatNumber(stats.pois) : '—'}
-              unit="个"
-              note={
-                stats ? `${stats.spaces} 个空间${stats.pois === 0 ? ' · 还没有点位' : ''}` : ' '
-              }
-            />
-            <Stat
-              label="道路"
-              value={stats ? formatNumber(stats.routes) : '—'}
-              unit="条"
-              note={stats && stats.routes === 0 ? '在空间编辑器里绘制' : '按空间汇总'}
-            />
-            <Stat label="今日导览次数" value="—" note="设备接入网关后开始统计" />
-          </section>
+          {progress.data ? (
+            <NextSteps progress={progress.data} />
+          ) : (
+            <section
+              aria-label="下一步"
+              aria-busy
+              className="rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6"
+            >
+              <RowsSkeleton rows={6} />
+            </section>
+          )}
 
           <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-5">
             <Card
@@ -385,37 +347,6 @@ function Dashboard() {
               className="desktop:col-span-2"
             >
               {devices.data && pois.data ? <TodoList todos={todos} /> : <RowsSkeleton />}
-            </Card>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-2">
-            <Card title="导览次数">
-              <div className="px-4 pb-4 tablet:px-6 tablet:pb-6">
-                <EmptyState
-                  icon={<ChartLine {...icon} aria-hidden />}
-                  title="还没有导览数据"
-                  description="终端接入知径设备网关（M1）后，这里按天统计每台设备的导览次数。现在没有数据，不显示估算值。"
-                  action={
-                    <Link to={toDevices} search={keepP} className={buttonClass('secondary', 'sm')}>
-                      查看设备
-                    </Link>
-                  }
-                />
-              </div>
-            </Card>
-            <Card title="最近发布">
-              <div className="px-4 pb-4 tablet:px-6 tablet:pb-6">
-                <EmptyState
-                  icon={<Send {...icon} aria-hidden />}
-                  title="还没有发布记录"
-                  description="发布在 M1 上线。上线前先核对空间与点位：名称、位置和介绍会原样下发到终端。"
-                  action={
-                    <Link to={toSpace} search={keepP} className={buttonClass('secondary', 'sm')}>
-                      核对点位
-                    </Link>
-                  }
-                />
-              </div>
             </Card>
           </div>
         </>

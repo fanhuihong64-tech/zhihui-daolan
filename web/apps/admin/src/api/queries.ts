@@ -206,3 +206,65 @@ export function useDeviceSession(deviceId: string | undefined, enabled = true) {
     placeholderData: keepPreviousData,
   })
 }
+
+// ───────────── 平台层（后台第二版）─────────────
+
+export const platformKeys = {
+  overview: ['platform', 'overview'] as const,
+  customers: ['platform', 'customers'] as const,
+  projects: ['platform', 'projects'] as const,
+  devices: ['platform', 'devices'] as const,
+  templates: ['platform', 'templates'] as const,
+  system: ['platform', 'system'] as const,
+  deviceTypes: (projectId: string | undefined, all: boolean) =>
+    ['deviceType', 'list', projectId ?? 'none', all] as const,
+  progress: (projectId: string) => ['project', 'progress', projectId] as const,
+}
+
+export function usePlatformOverview() {
+  return useQuery({ queryKey: platformKeys.overview, queryFn: () => api.platform.overview() })
+}
+
+export function usePlatformCustomers() {
+  return useQuery({ queryKey: platformKeys.customers, queryFn: () => api.platform.customers() })
+}
+
+export function usePlatformProjects() {
+  return useQuery({ queryKey: platformKeys.projects, queryFn: () => api.platform.projects() })
+}
+
+export function usePlatformDevices() {
+  return useQuery({
+    queryKey: platformKeys.devices,
+    queryFn: () => api.platform.devices({ limit: 500 }),
+  })
+}
+
+export function usePlatformTemplates() {
+  return useQuery({ queryKey: platformKeys.templates, queryFn: () => api.platform.templates() })
+}
+
+export function usePlatformSystem() {
+  return useQuery({ queryKey: platformKeys.system, queryFn: () => api.platform.system() })
+}
+
+/** 设备类型（平台目录）：带 projectId 时标出本项目隐藏的；includeDisabled 只对平台方生效 */
+export function useDeviceTypes(projectId?: string | undefined, includeDisabled = false) {
+  return useQuery({
+    queryKey: platformKeys.deviceTypes(projectId, includeDisabled),
+    queryFn: () =>
+      api.deviceType.list({
+        ...(projectId ? { projectId } : {}),
+        ...(includeDisabled ? { includeDisabled } : {}),
+      }),
+    staleTime: 60_000,
+  })
+}
+
+export function useProjectProgress(projectId: string | undefined) {
+  return useQuery({
+    queryKey: platformKeys.progress(projectId ?? ''),
+    queryFn: () => api.project.progress({ id: projectId as string }),
+    enabled: Boolean(projectId),
+  })
+}
