@@ -47,9 +47,17 @@ object IdlePolicy {
  * 一次游客会话的全部状态。回首页（闲置或点「首页」）时 [resetToHome] 清空：搜索词、选中、分类、语言恢复默认
  * （终端体验设计 §3.2「闲置回收与隐私清理」）。
  */
-class GuideSession(private val content: GuideContent, now: Long) {
+class GuideSession(initial: GuideContent, now: Long) {
+    /** 当前内容（热更新时换成新版本，会话与相机保留，见 [replaceContent]） */
+    var content by mutableStateOf(initial)
+        private set
     var mode by mutableStateOf(GuideMode.HOME)
-    var lang by mutableStateOf(content.defaultLanguage)
+    var lang by mutableStateOf(initial.uiDefaultLanguage)
+
+    /** 游客临时切换的无障碍选项（默认值来自终端定制，闲置回首页后复原） */
+    var largeText by mutableStateOf(initial.custom.a11y.largeText)
+    var highContrast by mutableStateOf(initial.custom.a11y.highContrast)
+    var voice by mutableStateOf(initial.custom.a11y.voice)
     var category by mutableStateOf<String?>(null)
     var selectedId by mutableStateOf<String?>(null)
     var query by mutableStateOf("")
@@ -77,8 +85,42 @@ class GuideSession(private val content: GuideContent, now: Long) {
 
     val selected get() = selectedId?.let { id -> content.pois.firstOrNull { it.id == id } }
 
-    val isClean get() = mode != GuideMode.ATTRACT && selectedId == null && query.isEmpty() && category == null && lang == content.defaultLanguage && mode == GuideMode.HOME &&
-        trip.isEmpty() && !stepFree && navStops.isEmpty() && !takeawayOpen
+    val isClean get() = mode != GuideMode.ATTRACT && selectedId == null && query.isEmpty() && category == null && lang == content.uiDefaultLanguage && mode == GuideMode.HOME &&
+        trip.isEmpty() && !stepFree && navStops.isEmpty() && !takeawayOpen && a11yAtDefaults
+
+    private val a11yAtDefaults get() = content.custom.a11y.let { largeText == it.largeText && highContrast == it.highContrast && voice == it.voice }
+
+    /**
+     * 收到新内容包（网络下发 / U 盘 / 换设备层）且底图没变：换内容、保留会话。
+     * 游客正在看的点位、导航目的地、顺路游里已经不存在的去掉；语言不再可选时回到默认语言；
+     * 首页是干净的（没人在用）时，无障碍选项跟着新定制的默认值走。
+     */
+    fun replaceContent(next: GuideContent) {
+        if (next === content) return
+        val wasClean = isClean
+        content = next
+        val ids = next.pois.mapTo(HashSet()) { it.id }
+        if (lang !in next.languages) lang = next.uiDefaultLanguage
+        if (category != null && next.categories.none { it.key == category }) category = null
+        trip = trip.filter { it in ids }
+        if (navStops.isNotEmpty() && navStops.any { it !in ids }) {
+            navStops = navStops.filter { it in ids }
+            if (navStops.isEmpty()) {
+                navTour = false
+                if (mode == GuideMode.NAV) mode = GuideMode.HOME
+            }
+        }
+        if (selectedId != null && selectedId !in ids) {
+            selectedId = null
+            if (mode == GuideMode.DETAIL) mode = GuideMode.HOME
+        }
+        if (wasClean) {
+            lang = next.uiDefaultLanguage
+            largeText = next.custom.a11y.largeText
+            highContrast = next.custom.a11y.highContrast
+            voice = next.custom.a11y.voice
+        }
+    }
 
     /** 触摸：屏保中的第一下只唤醒，不当作点击（返回 true 表示这一下被唤醒吃掉） */
     fun touch(now: Long): Boolean {
@@ -148,7 +190,10 @@ class GuideSession(private val content: GuideContent, now: Long) {
     /** 回首页并清空（闲置清理也走这里：退出导航、清掉顺路游与无障碍选择、关掉二维码） */
     fun resetToHome() {
         mode = GuideMode.HOME
-        lang = content.defaultLanguage
+        lang = content.uiDefaultLanguage
+        largeText = content.custom.a11y.largeText
+        highContrast = content.custom.a11y.highContrast
+        voice = content.custom.a11y.voice
         category = null
         selectedId = null
         query = ""

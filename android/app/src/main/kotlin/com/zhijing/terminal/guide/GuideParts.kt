@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.generated.pkg.PackageModuleKey
 import com.zhijing.core.generated.ZjTokens
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.MapInk
@@ -222,7 +223,7 @@ fun Pressable(
 fun clock(nowMs: Long, zone: String): String =
     runCatching { DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(nowMs).atZone(ZoneId.of(zone))) }.getOrDefault("")
 
-/** 顶栏 112：径印 + 项目名 + 「导览」；右侧语言切换与时间（时间是可开关模块） */
+/** 顶栏 112：径印 + 项目名 + 「导览」；右侧语言切换、大字开关与时间（时间是可开关模块） */
 @Composable
 fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
@@ -246,9 +247,11 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
         Spacer(Modifier.weight(1f))
         if (content.languages.size > 1) {
             LangSwitch(content.languages, session.lang) { session.lang = it }
-            Spacer(Modifier.width(32.dp))
+            Spacer(Modifier.width(24.dp))
         }
-        if (content.manifest.terminal.modules.time) {
+        LargeTextToggle(session)
+        Spacer(Modifier.width(32.dp))
+        if (content.custom.has(PackageModuleKey.TIME)) {
             Txt(clock(nowMs, content.manifest.timeZone), TerminalType.item.copy(fontFamily = ZjMono), c.textSecondary)
         }
     }

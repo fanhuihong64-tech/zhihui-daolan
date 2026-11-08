@@ -107,6 +107,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
                 withTimeoutOrNull(USB_POLL_MS) { usbWake.receive() }
             }
         }
+        graph.scope.launch(handler) { applyCustomization() }
         graph.scope.launch(handler) {
             runCatching { PowerAlarms.reschedule(context) }
             graph.serverConfig.load()
@@ -238,7 +239,33 @@ class TerminalController(private val context: Context, private val graph: AppGra
         }
     }
 
+    /**
+     * 终端定制里不在界面上的部分（终端体验设计 §12.3，按项目时区本地执行、不依赖网络）：
+     * - 开关机计划：内容包换了就存下来并重排闹钟（指令下发的计划优先）；
+     * - 时段音量：每 [VOLUME_TICK_MS] 算一次，变了才设系统媒体音量，所以后台临时调的音量保持到下一个时段边界。
+     * 内容包没给声音设置时不碰音量。新内容包到了（热更新）就按新配置重来。
+     */
+    private suspend fun applyCustomization() {
+        graph.contentSync.content.collectLatest { content ->
+            val custom = content?.custom
+            runCatching {
+                if (PowerAlarms.savePackage(context, custom?.powerParams())) PowerAlarms.reschedule(context)
+            }
+            if (custom?.volume == null) return@collectLatest
+            var last: Int? = null
+            while (true) {
+                val v = custom.volumeAt(System.currentTimeMillis())
+                if (v != null && v != last) {
+                    runCatching { graph.displayAudio.setVolume(v / 100f) }
+                    last = v
+                }
+                delay(VOLUME_TICK_MS)
+            }
+        }
+    }
+
     private companion object {
+        const val VOLUME_TICK_MS = 15_000L
         const val TAG = "Zhijing"
         const val USB_POLL_MS = 5_000L
         const val ROTATION_FIRST_CHECK_MS = 60_000L
