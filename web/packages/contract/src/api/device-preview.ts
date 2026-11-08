@@ -6,6 +6,7 @@ import { errorsFor } from '../errors/index.js'
 import {
   packageDeviceSchema,
   packageManifestSchema,
+  packagePoiIconSchema,
   packagePoiSchema,
   packageRoutesSchema,
   packageSpacesSchema,
@@ -41,6 +42,8 @@ export const devicePreviewContentSchema = z
     manifest: packageManifestSchema,
     spaces: packageSpacesSchema,
     pois: z.array(packagePoiSchema),
+    /** 项目自定义点位图标（内容包 pois.json 的 icons；没有时缺省）：预览按 file 原件的轮廓着色 */
+    icons: z.array(packagePoiIconSchema).optional(),
     routes: packageRoutesSchema.nullable(),
     /** 这个设备位的设备层（「您在这里」、朝向、合并好的终端定制）；没有设备层时为 null */
     device: packageDeviceSchema.nullable(),

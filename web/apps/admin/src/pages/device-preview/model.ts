@@ -159,10 +159,18 @@ export class GuideModel {
 
   readonly content: DevicePreviewContent
   readonly filesBase: string
+  /** 项目自定义点位图标：图标位 → 原件地址（限时签名）；没上传时为空，用内置墨白线性图标 */
+  readonly customIcons: ReadonlyMap<string, string>
 
   constructor(content: DevicePreviewContent, filesBase: string) {
     this.content = content
     this.filesBase = filesBase
+    this.customIcons = new Map(
+      (content.icons ?? []).flatMap((i) => {
+        const url = this.fileUrl(i.file)
+        return url ? [[i.iconKey, url] as const] : []
+      }),
+    )
     this.manifest = content.manifest
     const space = content.spaces.spaces[0]
     if (!space) throw new Error('内容包里没有空间')

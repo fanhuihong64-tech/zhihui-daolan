@@ -138,7 +138,7 @@
           "description": "图标集图标；为空时用类型的图标"
         },
         "code": {
-          "description": "编号（同一空间内唯一），如 A-03",
+          "description": "编号（同一空间内唯一）；新建时不给就按名称拼音首字母自动生成，如 韶山广场 → SSGC",
           "type": ["string", "null"]
         },
         "aliases": {
@@ -146,7 +146,14 @@
           "items": {
             "type": "string"
           },
-          "description": "检索别名（俗称、旧称、简称）"
+          "description": "搜索别名（用户填的俗称、旧称、简称）；名称、编号、拼音由系统自动加，见 searchTerms"
+        },
+        "searchTerms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "系统自动带上的搜索词（只读）：名称、编号、名称拼音全拼与首字母。终端搜索与后台查找都用，不用用户填"
         },
         "displayLevel": {
           "type": "string",
@@ -199,6 +206,7 @@
         "iconKey",
         "code",
         "aliases",
+        "searchTerms",
         "displayLevel",
         "status",
         "labelVisible",

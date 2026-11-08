@@ -24,6 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -43,6 +46,8 @@ import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
+import android.graphics.BitmapFactory
+import java.io.File
 import kotlin.math.roundToInt
 
 /** 地图叠加层的固定色（标记在任何主题下都不变色，终端体验设计 §5.2 / §10.2） */
@@ -81,13 +86,40 @@ fun poiIcon(key: String): Int = when (key) {
     else -> R.drawable.ic_poi_scenic
 }
 
+/**
+ * 点位图标：项目上传了这个图标位的（内容包 icons 的终端位图）就用它，否则用内置墨白线性图标。
+ * 调用方照旧用 ColorFilter.tint 着色：位图按单色剪影上色，和内置图标同一种颜色，换图不会跳出墨白风格。
+ * 大图按 2 的幂缩到不超过 256 像素再解码；读不了就用内置图标。
+ */
+@Composable
+fun poiIconPainter(iconKey: String, custom: File?): Painter {
+    val bitmap = remember(custom?.path) { custom?.let(::decodeIcon) }
+    return if (bitmap != null) remember(bitmap) { BitmapPainter(bitmap) } else painterResource(poiIcon(iconKey))
+}
+
+private fun decodeIcon(file: File) = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
+    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}.getOrNull()
+
 /** 名称牌宽度估算（设计单位）：中日韩字 1 em、其余 0.6 em，字号 30，左右内边距 20 */
 fun labelWidth(text: String, fontScale: Float): Float =
     (text.sumOf { (if (it.code > 0x2E80) 1.0 else 0.6) * 30 } * fontScale + 40).toFloat()
 
 /** 标记底板：圆角方底 + 白描边 + 白色下尖角（尖端指向确切位置） */
 @Composable
-fun MarkerPlate(iconKey: String, size: Dp, color: Color, modifier: Modifier = Modifier, count: Int = 1) {
+fun MarkerPlate(
+    iconKey: String,
+    size: Dp,
+    color: Color,
+    modifier: Modifier = Modifier,
+    count: Int = 1,
+    customIcon: File? = null,
+) {
     val stroke = if (size > 60.dp) 4.dp else 3.dp
     Box(modifier.size(size, size + MarkerPlanner.TIP.dp), contentAlignment = Alignment.TopCenter) {
         Canvas(Modifier.matchParentSize()) {
@@ -126,7 +158,7 @@ fun MarkerPlate(iconKey: String, size: Dp, color: Color, modifier: Modifier = Mo
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    painter = painterResource(poiIcon(iconKey)),
+                    painter = poiIconPainter(iconKey, customIcon),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(MapInk.icon),
                     modifier = Modifier.size(size * 0.54f),
@@ -254,6 +286,7 @@ fun MarkerLayer(
                 ) {
                     MarkerPlate(
                         iconKey = poi.iconKey,
+                        customIcon = content.customIcon(poi.iconKey),
                         size = size.dp,
                         color = if (m.selected) MapInk.selected else MapInk.plate,
                         count = m.count,

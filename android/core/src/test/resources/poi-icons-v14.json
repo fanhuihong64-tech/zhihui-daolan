@@ -1,0 +1,161 @@
+{
+  "description": "内容包 v1.4 pois.json 的 icons：终端选用哪张位图（@zhijing/pack iconRasterFiles 与安卓 PoiIcons.rasterFiles 对拍）。files 是清单登记的路径，present 是本地确实存在的文件；expected 是 图标键 → 包内路径，按 icons 顺序。",
+  "cases": [
+    {
+      "name": "旧包没有 icons",
+      "icons": null,
+      "files": [],
+      "present": [],
+      "expected": {}
+    },
+    {
+      "name": "同一张图给两个图标位，共用一个文件",
+      "icons": [
+        {
+          "iconKey": "ic_poi_food",
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "format": "svg",
+          "size": 10,
+          "rasterFile": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+          "rasterSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "iconKey": "ic_poi_scenic",
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "format": "svg",
+          "size": 10,
+          "rasterFile": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+          "rasterSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "iconKey": "ic_poi_toilet",
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "format": "png",
+          "size": 10,
+          "rasterFile": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "rasterSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "files": [
+        "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+        "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
+      ],
+      "present": [
+        "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+        "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
+      ],
+      "expected": {
+        "ic_poi_food": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+        "ic_poi_scenic": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+        "ic_poi_toilet": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
+      }
+    },
+    {
+      "name": "没有位图（SVG 没能转）、缺省 rasterFile、图标键不合法都跳过",
+      "icons": [
+        {
+          "iconKey": "ic_poi_parking",
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "format": "svg",
+          "size": 10,
+          "rasterFile": null,
+          "rasterSha256": null
+        },
+        {
+          "iconKey": "ic_poi_shop",
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "format": "svg",
+          "size": 10
+        },
+        {
+          "iconKey": "BAD",
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "format": "png",
+          "size": 10,
+          "rasterFile": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "rasterSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "iconKey": "ic_poi_bus",
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "format": "png",
+          "size": 10,
+          "rasterFile": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "rasterSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "files": ["blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"],
+      "present": ["blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"],
+      "expected": {
+        "ic_poi_bus": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
+      }
+    },
+    {
+      "name": "不在清单里或本地文件不在：回到内置",
+      "icons": [
+        {
+          "iconKey": "ic_poi_food",
+          "file": "blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "format": "svg",
+          "size": 10,
+          "rasterFile": "blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+          "rasterSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "iconKey": "ic_poi_toilet",
+          "file": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "format": "png",
+          "size": 10,
+          "rasterFile": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png",
+          "rasterSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "files": ["blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png"],
+      "present": [],
+      "expected": {}
+    },
+    {
+      "name": "同一图标位重复：以第一条为准",
+      "icons": [
+        {
+          "iconKey": "ic_poi_toilet",
+          "file": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "format": "png",
+          "size": 10,
+          "rasterFile": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+          "rasterSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "iconKey": "ic_poi_toilet",
+          "file": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "format": "png",
+          "size": 10,
+          "rasterFile": "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png",
+          "rasterSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "files": [
+        "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+        "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png"
+      ],
+      "present": [
+        "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+        "blobs/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png"
+      ],
+      "expected": {
+        "ic_poi_toilet": "blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png"
+      }
+    }
+  ]
+}

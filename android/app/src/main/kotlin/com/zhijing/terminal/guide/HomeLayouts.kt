@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
@@ -34,7 +33,7 @@ import com.zhijing.core.design.TerminalScale
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackageLayoutTemplate
 import com.zhijing.core.generated.pkg.PackageModuleKey
-import com.zhijing.terminal.guide.map.poiIcon
+import com.zhijing.terminal.guide.map.poiIconPainter
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
@@ -150,7 +149,7 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                     ) {
                         Row(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.foundation.Image(
-                                painter = painterResource(poiIcon(cat.iconKey)),
+                                painter = poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
                                 contentDescription = null,
                                 colorFilter = ColorFilter.tint(
                                     when {

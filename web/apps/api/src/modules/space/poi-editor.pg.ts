@@ -19,6 +19,7 @@ import {
   type Transaction,
   withTenant,
 } from '@zhijing/db'
+import { poiCodeBase, uniquePoiCode } from '@zhijing/pack'
 import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import { buildEvent } from '../../events.js'
@@ -139,8 +140,37 @@ export class PoiEditor {
     input: { spaceId: string; name: I18nText; pixel: { x: number; y: number } } & PoiPatch,
   ): Promise<Poi> {
     const space = await this.#spaces.space(actor, input.spaceId)
-    try {
+    // 不传编号：按名称拼音首字母生成；并发撞号时换下一个序号重试
+    const auto = input.code === undefined
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.#insert(actor, space, input, auto)
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error
+        if (!auto || attempt >= 3) throw contractError('POI_CODE_TAKEN', { code: input.code ?? '' })
+      }
+    }
+  }
+
+  async #takenCodes(tx: Transaction, spaceId: string) {
+    const rows = await tx
+      .select({ code: pois.code })
+      .from(pois)
+      .where(and(eq(pois.spaceId, spaceId), isNull(pois.deletedAt), isNotNull(pois.code)))
+    return rows.map((r) => r.code as string)
+  }
+
+  async #insert(
+    actor: SpaceActor,
+    space: Awaited<ReturnType<SpaceEditor['space']>>,
+    input: { spaceId: string; name: I18nText; pixel: { x: number; y: number } } & PoiPatch,
+    auto: boolean,
+  ): Promise<Poi> {
+    {
       const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+        const code = auto
+          ? uniquePoiCode(poiCodeBase(input.name.zh), await this.#takenCodes(tx, space.id))
+          : (input.code ?? null)
         const [inserted] = await tx
           .insert(pois)
           .values({
@@ -154,7 +184,7 @@ export class PoiEditor {
             floor: space.floor,
             typeId: input.typeId ?? null,
             iconKey: input.iconKey ?? null,
-            code: input.code ?? null,
+            code,
             aliases: input.aliases ?? [],
             displayLevel: input.displayLevel ?? 'far',
             status: input.status ?? 'active',
@@ -170,11 +200,70 @@ export class PoiEditor {
         return row
       })
       return (await this.#toPois(actor.tenantId, [row]))[0] as Poi
-    } catch (error) {
-      if (isUniqueViolation(error))
-        throw contractError('POI_CODE_TAKEN', { code: input.code ?? '' })
-      throw error
     }
+  }
+
+  /** 按名称重新生成编号（人确认后的批量操作）；dryRun 只算不写 */
+  async regenerateCodes(
+    actor: SpaceActor,
+    input: {
+      spaceId: string
+      ids?: string[] | undefined
+      onlyEmpty?: boolean | undefined
+      dryRun?: boolean | undefined
+    },
+  ) {
+    const space = await this.#spaces.space(actor, input.spaceId)
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const rows = await tx
+        .select()
+        .from(pois)
+        .where(and(eq(pois.spaceId, space.id), isNull(pois.deletedAt)))
+        .orderBy(pois.createdAt, pois.id)
+      const wanted = new Set(input.ids ?? rows.map((r) => r.id))
+      const missing = input.ids?.find((id) => !rows.some((r) => r.id === id))
+      if (missing) throw contractError('POI_NOT_FOUND', { poiId: missing })
+      const targets = rows.filter((r) => wanted.has(r.id) && (!input.onlyEmpty || r.code === null))
+      const targetIds = new Set(targets.map((r) => r.id))
+      // 不改的点位编号保持占用；要改的按创建顺序依次分配
+      const taken = rows.filter((r) => !targetIds.has(r.id) && r.code).map((r) => r.code as string)
+      const items = targets.map((r) => {
+        const after = uniquePoiCode(poiCodeBase((r.name as I18nText).zh), taken)
+        taken.push(after)
+        return { id: r.id, name: (r.name as I18nText).zh, before: r.code, after, row: r }
+      })
+      const changed = items.filter((i) => i.before !== i.after)
+      if (!input.dryRun && changed.length) {
+        // 先清空再写入，避免两两互换时撞唯一索引
+        await tx
+          .update(pois)
+          .set({ code: null })
+          .where(
+            inArray(
+              pois.id,
+              changed.map((i) => i.id),
+            ),
+          )
+        const updated: PoiRow[] = []
+        for (const i of changed) {
+          const [next] = await tx
+            .update(pois)
+            .set({ code: i.after, version: sql`${pois.version} + 1` })
+            .where(eq(pois.id, i.id))
+            .returning()
+          await this.#audit(tx, actor, 'poi.updated', next as PoiRow, {
+            before: { code: i.before },
+            after: { code: i.after, batch: true },
+          })
+          updated.push(next as PoiRow)
+        }
+        await appendToOutbox(tx, [this.#event(actor, 'updated', updated)])
+      }
+      return {
+        items: changed.map(({ row: _row, ...i }) => i),
+        applied: !input.dryRun && changed.length > 0,
+      }
+    })
   }
 
   async update(
