@@ -801,7 +801,8 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
         '-f',
         'lavfi',
         '-i',
-        'color=c=gray:size=320x240:rate=10:duration=2',
+        // 长边 2000 超过 1920：转码要缩到 1920×960，库里要记转码后的宽高
+        'color=c=gray:size=2000x1000:rate=10:duration=2',
         '-c:v',
         'mpeg4',
         '-f',
@@ -890,6 +891,9 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
       video = (await client.media.ofPoi({ poiId: ids.view })).items.find((x) => x.id === v.id)
     }
     expect(video?.transcode).toEqual({ status: 'ready', progress: 100, error: null })
+    expect(v).toMatchObject({ width: 2000, height: 1000 })
+    expect(video).toMatchObject({ width: 1920, height: 960 })
+    expect(await client.media.get({ id: v.id })).toMatchObject({ width: 1920, height: 960 })
 
     state = await client.media.detach({ poiId: ids.view, mediaId: b.id })
     expect(state.items.map((i) => i.id)).toEqual([v.id, a.id])

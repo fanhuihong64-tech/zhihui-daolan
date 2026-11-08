@@ -245,7 +245,23 @@ export class MediaLibrary {
         '.mp4',
         'playback.mp4',
       )
-      await set({ transcodeStatus: 'ready', transcodeProgress: 100, playbackAssetId: stored.id })
+      // 记转码后的规格：内容包与后台显示的宽高都应是终端实际播放的那份（4K 转完是 1920×1080，不是原尺寸）
+      const out = await this.#probe(bytes, 'playback.mp4')
+      await set({
+        transcodeStatus: 'ready',
+        transcodeProgress: 100,
+        playbackAssetId: stored.id,
+        ...(out.kind === 'video'
+          ? {
+              width: out.width,
+              height: out.height,
+              videoCodec: out.videoCodec,
+              audioCodec: out.audioCodec,
+              needsHevc: out.videoCodec === 'hevc',
+              durationMs: out.durationMs ?? row.media.durationMs,
+            }
+          : {}),
+      })
       return 'ready'
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
