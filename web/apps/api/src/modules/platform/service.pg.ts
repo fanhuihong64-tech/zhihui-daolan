@@ -680,8 +680,10 @@ export class PlatformService {
       const r = (
         await tx.execute<Row>(sql`
           select
-            (select count(distinct b.space_id) from basemap_versions b
-               where b.project_id = ${projectId} and b.deleted_at is null) as basemaps,
+            (select count(*) from spaces s where s.project_id = ${projectId} and s.deleted_at is null
+               and (s.basemap_asset_id is not null or exists (
+                 select 1 from basemap_versions b
+                  where b.space_id = s.id and b.deleted_at is null))) as basemaps,
             (select count(*) from pois p where p.project_id = ${projectId} and p.deleted_at is null) as pois,
             (select count(distinct t.poi_id) from poi_texts t join pois p on p.id = t.poi_id
                where p.project_id = ${projectId} and p.deleted_at is null and t.lang = ${lang}
