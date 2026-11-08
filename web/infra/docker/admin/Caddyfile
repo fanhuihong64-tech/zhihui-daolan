@@ -2,6 +2,11 @@
 {$ZJ_SITE_ADDRESS::80} {
 	encode zstd gzip
 
+	# 设备长连接（WebSocket）：转给设备网关，终端用 api 同域的 wss://<地址>/v1/device/connect 即可，
+	# 不用单独公开网关端口。比 /v1/* 更具体，Caddy 先匹配它；没启用 gateway 时这里返回 502
+	handle /v1/device/connect {
+		reverse_proxy {$ZJ_GATEWAY_UPSTREAM:gateway:8080}
+	}
 	# 业务接口与实时推送（SSE 不缓冲，flush_interval -1）
 	handle /v1/* {
 		reverse_proxy {$ZJ_API_UPSTREAM:api:3000} {
