@@ -12,6 +12,7 @@ import {
   deviceCommandKindSchema,
   deviceContentDesiredRequestSchema,
   deviceContentDesiredResponseSchema,
+  deviceHardwareSchema,
   devicePollRequestSchema,
   devicePollResponseSchema,
   deviceRegisterRequestSchema,
@@ -644,4 +645,25 @@ export const deviceOps = {
     .errors(errorsFor('DEVICE_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(deviceSessionSchema),
+
+  hardware: base
+    .meta({ permission: 'device.unit.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/devices/{id}/hardware`,
+      summary: '激活时上报的硬件信息',
+      description:
+        '终端注册（拿设备码）时上报的硬件：厂商、型号、序列号、MAC、系统、APP 版本、屏幕。M1 之前登记、没走注册的设备返回 null。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(
+      z
+        .object({
+          hardware: deviceHardwareSchema.omit({ fingerprint: true }).nullable(),
+          registeredAt: timestampSchema.nullable(),
+        })
+        .meta({ id: 'DeviceHardwareInfo', title: '设备硬件信息' }),
+    ),
 }

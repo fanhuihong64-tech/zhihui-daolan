@@ -2,7 +2,8 @@ import type { Space } from '@zhijing/contract'
 import { cx, focusRing, icon } from '@zhijing/ui'
 import { Navigation2 } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, useRef } from 'react'
-import { assetUrl } from '../../api/client.ts'
+import { thumbUrl } from '../../api/client.ts'
+import { Thumb } from '../thumb.tsx'
 
 export interface PixelPoint {
   x: number
@@ -70,11 +71,14 @@ export function PositionPicker({
       )}
       style={{ aspectRatio: `${width} / ${height}` }}
     >
-      <img
-        src={assetUrl(basemap.assetId)}
-        alt=""
-        draggable={false}
-        className="absolute inset-0 size-full object-contain select-none"
+      <Thumb
+        src={thumbUrl(basemap.assetId, 1600)}
+        width={width}
+        height={height}
+        fit="contain"
+        label="底图缩略图"
+        className="absolute inset-0 select-none"
+        imgClassName="pointer-events-none"
       />
       {value && (
         <span

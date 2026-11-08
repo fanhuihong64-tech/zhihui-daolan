@@ -5,6 +5,7 @@ import { FileAudio, Film, ImageIcon, Search, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
+import { Thumb } from '../thumb.tsx'
 import { formatBytes, formatDuration } from './shared.tsx'
 
 const KINDS = [
@@ -151,11 +152,13 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
               >
                 <span className="flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-card border border-line-hairline bg-surface-raised text-text-muted">
                   {m.thumbAssetId ? (
-                    <img
+                    <Thumb
                       src={assetUrl(m.thumbAssetId)}
-                      alt=""
-                      loading="lazy"
-                      className="size-full object-cover"
+                      width={4}
+                      height={3}
+                      label="缩略图"
+                      compact
+                      className="w-full"
                     />
                   ) : (
                     <KindIcon kind={m.kind} />
@@ -236,13 +239,16 @@ function MediaDetail({
         <div className="flex flex-col gap-4">
           <div className="overflow-hidden rounded-card border border-line-hairline bg-surface-raised">
             {m.kind === 'image' && (
-              <img
+              <Thumb
                 src={assetUrl(
                   m.variants.find((v) => v.format === 'webp' && v.width >= 900)?.assetId ??
                     m.assetId,
                 )}
                 alt={m.title}
-                className="w-full"
+                width={m.width ?? 4}
+                height={m.height ?? 3}
+                fit="contain"
+                label="图片"
               />
             )}
             {m.kind === 'video' && (

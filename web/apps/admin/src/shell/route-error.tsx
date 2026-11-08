@@ -7,7 +7,7 @@ import { isStaleBuildError, reloadForNewBuild } from './stale-build.ts'
 /**
  * 路由的错误页（替换路由库自带的英文 "Something went wrong!"）。在外壳的内容区里显示，侧栏照常可用。
  * - 页面包载入失败（发了新版本，旧标签页要的文件已不存在）：自动刷新一次载入新版本；刚刷新过就请人手动刷新。
- * - 其它错误：已由入口的错误上报记下，给「重试」与「回到工作台」。
+ * - 其它错误：已由入口的错误上报记下，给「重试」与「回到概览」。
  */
 export function RouteError({ error, reset }: ErrorComponentProps) {
   const stale = isStaleBuildError(error)
@@ -54,7 +54,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
       <EmptyState
         icon={<TriangleAlert {...icon} aria-hidden />}
         title="这一页出错了"
-        description="错误已自动上报。可以重试，或先回到工作台。"
+        description="错误已自动上报。可以重试，或先回到概览。"
         action={
           <Button size="sm" leading={<RotateCw {...icon} aria-hidden />} onClick={retry}>
             重试
@@ -67,7 +67,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
             className={buttonClass('secondary', 'sm')}
             onClick={reset}
           >
-            回到工作台
+            回到概览
           </Link>
         }
       />
