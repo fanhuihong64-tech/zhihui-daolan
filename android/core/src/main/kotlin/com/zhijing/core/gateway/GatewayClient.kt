@@ -115,6 +115,8 @@ class GatewayClient(
     private val offline: OfflineHeartbeats? = null,
     private val offlineSampleMs: Long = OFFLINE_SAMPLE_MS,
     private val onOnline: suspend (sessionId: String) -> Unit = {},
+    /** 现场求助下行（assist.ack / assist.reply / assist.signal），交给求助中心处理 */
+    private val onAssist: (DeviceMessageType, JsonObject) -> Unit = { _, _ -> },
 ) {
     private val client = http.newBuilder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -147,6 +149,12 @@ class GatewayClient(
     /** 上报一条终端事件（离线时排队） */
     fun report(event: DeviceEventPayload) {
         send(DeviceMessageType.EVENT, DeviceProtocol.payload(event))
+    }
+
+    /** 只在在线时发（不进通用离线队列）：现场求助自己排队、自己补发。发出去返回 true */
+    fun sendLive(type: DeviceMessageType, payload: JsonObject): Boolean {
+        val ws = live ?: return false
+        return ws.send(DeviceProtocol.encode(DeviceProtocol.envelope(type, payload, clock.nowMs())))
     }
 
     /** 凭据轮换后：用新凭据换令牌，在线时发 auth.refresh 续期（不断线）；离线时下次连接自然用新令牌 */
@@ -319,6 +327,8 @@ class GatewayClient(
                 val err = runCatching { DeviceProtocol.json.decodeFromJsonElement(DeviceErrorPayload.serializer(), env.payload) }.getOrNull()
                 log("网关错误 ${err?.code} close=${err?.closeCode}")
             }
+            DeviceMessageType.ASSIST_ACK, DeviceMessageType.ASSIST_REPLY, DeviceMessageType.ASSIST_SIGNAL ->
+                runCatching { onAssist(env.type, env.payload) }.onFailure { log("求助消息处理失败：${it.javaClass.simpleName}") }
             else -> Unit
         }
         return false

@@ -10,6 +10,7 @@ import android.os.StatFs
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.zhijing.core.gateway.Telemetry
+import com.zhijing.core.generated.protocol.DeviceCapabilities
 import com.zhijing.core.generated.protocol.DeviceHeartbeatPayload
 import com.zhijing.core.generated.protocol.DeviceNetwork
 import com.zhijing.core.generated.protocol.DeviceNetworkType
@@ -31,6 +32,8 @@ class AndroidTelemetry(
     private val displayAudio: DisplayAudioController,
     private val network: () -> NetworkStatus,
     private val contentVersion: () -> String? = { null },
+    /** 设备能力（[com.zhijing.terminal.assist.CapabilityMonitor]）；还没测完为 null，不带 */
+    private val capabilities: () -> DeviceCapabilities? = { null },
 ) : Telemetry {
     override suspend fun heartbeat(seq: Long, clockSkewMs: Long?): DeviceHeartbeatPayload = withContext(Dispatchers.IO) {
         val stat = runCatching { StatFs(context.filesDir.path) }.getOrNull()
@@ -53,6 +56,7 @@ class AndroidTelemetry(
             appVersion = BuildConfig.VERSION_NAME,
             contentVersion = runCatching { contentVersion() }.getOrNull()?.take(64),
             clockSkewMs = clockSkewMs,
+            capabilities = capabilities(),
         )
     }
 

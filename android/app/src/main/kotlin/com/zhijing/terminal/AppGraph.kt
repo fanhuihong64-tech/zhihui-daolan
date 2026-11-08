@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.zhijing.core.activation.DeviceAuthApi
+import com.zhijing.core.assist.AssistCenter
+import com.zhijing.core.assist.FileAssistQueueStore
 import com.zhijing.core.content.ContentUpdater
 import com.zhijing.core.content.PackageStore
 import com.zhijing.core.content.PackageTrust
@@ -33,6 +35,7 @@ import com.zhijing.hal.NetworkMonitor
 import com.zhijing.hal.PowerScheduler
 import com.zhijing.hal.ScreenInfoProvider
 import com.zhijing.hal.UnsupportedPowerScheduler
+import com.zhijing.terminal.assist.CapabilityMonitor
 import com.zhijing.terminal.device.AndroidCommandExecutor
 import com.zhijing.terminal.device.RegistrationBuilder
 import com.zhijing.terminal.guide.ContentSync
@@ -86,7 +89,12 @@ class AppGraph(context: Context) {
     /** 扫码带走：用设备访问令牌向 api 换一次性短链（断网时界面显示「联网后可用」） */
     val takeawayLinks = TakeawayApi(HttpClients.shared, { activatedApiBase ?: serverConfig.current.apiBase }, tokenProvider)
     val commandLedger = CommandLedger(File(app.filesDir, "zj_command_ledger.jsonl"))
-    val registration = RegistrationBuilder(app, signer, screenInfo)
+    /** 设备能力（摄像头、麦克风、扬声器、板卡）：启动与 USB / 音频设备插拔时重测，随注册与心跳上报 */
+    val capabilities = CapabilityMonitor(app, scope)
+
+    /** 现场求助：去重、断网排队（落盘）与补发；长连接在线时由 [TerminalController] 接上网关 */
+    val assist = AssistCenter(FileAssistQueueStore(File(app.filesDir, "assist-queue.json")), { capabilities.current.value })
+    val registration = RegistrationBuilder(app, signer, screenInfo) { capabilities.current.value }
 
     /** 内容包：信任构建时注入的签名公钥（-Pzhijing.packageKeys=，逗号分隔 base64），双槽存放在 files/content */
     val packageStore = PackageStore(File(app.filesDir, "content"), PackageTrust.parse(BuildConfig.ZJ_PACKAGE_KEYS))
