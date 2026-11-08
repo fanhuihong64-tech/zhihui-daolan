@@ -52,6 +52,7 @@ import { buildEvent } from '../../events.js'
 import { loadPublishedTerminal } from '../customize/resolve.js'
 import type { DeviceFleetService } from '../device/fleet.pg.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
+import { rasterizePoiIcon } from '../space/poi-icons.pg.js'
 import { checkProject } from './checks.js'
 import type { DownloadSigner } from './downloads.js'
 
@@ -412,6 +413,7 @@ export class ReleaseService {
           labelPrinted: 'all',
           deviceLayers: true,
           generatedAt: release.createdAt.toISOString(),
+          rasterizeIcon: rasterizePoiIcon,
         })
         await client.query('commit')
       } catch (error) {

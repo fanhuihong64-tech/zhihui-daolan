@@ -1,10 +1,12 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Button, Tabs } from '@zhijing/ui'
-import { FileUp } from 'lucide-react'
+import { FileUp, Languages } from 'lucide-react'
+import { useState } from 'react'
 import { useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { ImportWizard } from './content/import-wizard.tsx'
+import { ProjectLanguagesSheet } from './content/languages-sheet.tsx'
 import { ContentMatrixView, useContentMatrix } from './content/matrix.tsx'
 import { MediaLibraryView } from './content/media-library.tsx'
 import { VoicePanel } from './content/voice-panel.tsx'
@@ -32,6 +34,7 @@ export function ContentPage() {
       })) as never,
     })
   const matrix = useContentMatrix(project?.id)
+  const [langsOpen, setLangsOpen] = useState(false)
   const spaces = useSpaces(project?.id)
   const languages = matrix.data?.languages ?? []
   const items: { value: Tab; label: string }[] = [
@@ -49,17 +52,37 @@ export function ContentPage() {
       title="内容"
       description={project?.name ?? '—'}
       actions={
-        tab === 'texts' && can(session, 'content.translation.import') ? (
-          <Button
-            variant="secondary"
-            leading={<FileUp className="size-4" aria-hidden />}
-            onClick={() => setTab('import')}
-          >
-            导入介绍表
-          </Button>
+        tab === 'texts' ? (
+          <div className="flex gap-2">
+            {can(session, 'project.language.update') && project && (
+              <Button
+                variant="secondary"
+                leading={<Languages className="size-4" aria-hidden />}
+                onClick={() => setLangsOpen(true)}
+              >
+                项目语种
+              </Button>
+            )}
+            {can(session, 'content.translation.import') && (
+              <Button
+                variant="secondary"
+                leading={<FileUp className="size-4" aria-hidden />}
+                onClick={() => setTab('import')}
+              >
+                导入介绍表
+              </Button>
+            )}
+          </div>
         ) : undefined
       }
     >
+      {project && (
+        <ProjectLanguagesSheet
+          projectId={project.id}
+          open={langsOpen}
+          onOpenChange={setLangsOpen}
+        />
+      )}
       <RequirePermission permission="content.translation.read">
         <Tabs aria-label="内容分区" items={items} value={tab} onValueChange={setTab} />
         {!project ? (

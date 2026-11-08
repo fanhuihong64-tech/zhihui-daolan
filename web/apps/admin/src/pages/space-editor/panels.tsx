@@ -13,12 +13,13 @@ import {
   Tooltip,
   useToast,
 } from '@zhijing/ui'
-import { ArrowDown, ArrowUp, Plus, Trash2, Upload } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2, Upload } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { toUserMessage } from '../states.tsx'
 import type { Pixel } from './editor-map.tsx'
-import { POI_ICON_LABELS, POI_ICON_SVG, tintSvg } from './markers.ts'
+import { IconGlyph } from './icon-glyph.tsx'
+import { POI_ICON_LABELS } from './markers.ts'
 import { type EditorActions, type PoiPatch, uploadBasemap, useBasemaps } from './use-editor.ts'
 
 type PoiConflicts = Awaited<ReturnType<typeof api.poi.check>>
@@ -28,17 +29,6 @@ export const LEVEL_OPTIONS = [
   { value: 'mid', label: '放大一级后显示', description: '次要点位，远处会挤在一起时用' },
   { value: 'near', label: '贴近才显示', description: '厕所、垃圾桶一类的设施' },
 ] as const
-
-function IconGlyph({ name, className }: { name: PoiIconKey; className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cx('inline-flex size-6 [&>svg]:size-6', className)}
-      // 图标集 SVG 来自仓库（docs/assets/terminal-icons 同源），不是用户输入
-      dangerouslySetInnerHTML={{ __html: tintSvg(POI_ICON_SVG[name], 'currentColor') }}
-    />
-  )
-}
 
 /** 21 枚图标的选择格：方向键可在格子间移动（原生单选组） */
 export function IconPicker({
@@ -129,6 +119,21 @@ function useConflicts(
   return result
 }
 
+/**
+ * 编号预览（只在新建时给个样子）：取名称里的拉丁字母与数字首字，中文的拼音首字母由服务端生成。
+ * 这里不带拼音库，免得后台包变大；没有拉丁字母时显示通用示例。
+ */
+function codePreview(name: string) {
+  return /\p{Script=Han}/u.test(name)
+    ? ''
+    : name
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean)
+        .map((w) => (/^\d+$/.test(w) ? w : w[0]))
+        .join('')
+        .toUpperCase()
+}
+
 /** 新建或编辑一个点位。新建时 poi 为空、pixel 为落点位置 */
 export function PoiForm({
   spaceId,
@@ -176,9 +181,10 @@ export function PoiForm({
       ...(compact
         ? {}
         : {
-            code: code.trim() || null,
+            // 新建时编号留空 = 让系统按名称拼音首字母生成；改的时候清空 = 不要编号
+            ...(code.trim() ? { code: code.trim() } : poi ? { code: null } : {}),
             aliases: aliases
-              .split(/[、,，\s]+/)
+              .split(/[、,，/／\n]+/)
               .map((a) => a.trim())
               .filter(Boolean),
           }),
@@ -226,14 +232,67 @@ export function PoiForm({
         <IconPicker value={iconKey} onChange={setIconKey} />
       </div>
       {!compact && (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="编号" optional hint="同一空间内唯一">
-            <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="A-01" />
-          </Field>
-          <Field label="别名" optional hint="用顿号分隔">
-            <Input value={aliases} onChange={(e) => setAliases(e.target.value)} />
-          </Field>
-        </div>
+        <Field
+          label="编号"
+          optional
+          hint={poi ? '同一空间内唯一；终端里输编号也能搜到' : '留空就按名称拼音首字母自动生成'}
+        >
+          <Input
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder={
+              poi
+                ? ''
+                : codePreview(zh)
+                  ? `将生成 ${codePreview(zh)}`
+                  : '保存时按名称自动生成，如 韶山广场 → SSGC'
+            }
+            className="font-mono"
+          />
+        </Field>
+      )}
+      {!compact && (
+        <details
+          className="group rounded-control border border-line-hairline"
+          open={aliases !== ''}
+        >
+          <summary className="flex h-(--zj-control-lg) cursor-pointer list-none items-center justify-between px-3 text-small text-text-secondary">
+            搜索别名（选填）
+            <ChevronDown
+              {...icon}
+              aria-hidden
+              className="transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="flex flex-col gap-2 px-3 pb-3">
+            <p className="text-caption text-text-muted">
+              游客在终端搜这些词也能找到这个点，例如：毛主席故居 /
+              故居。名称、编号和拼音已自动加上，不用再填。
+            </p>
+            <Input
+              aria-label="搜索别名"
+              value={aliases}
+              placeholder="俗称、旧称、简称，用顿号或斜杠隔开"
+              onChange={(e) => setAliases(e.target.value)}
+            />
+            {poi && poi.searchTerms.length > 0 && (
+              <p
+                className="flex flex-wrap items-center gap-1 text-caption text-text-muted"
+                data-testid="auto-terms"
+              >
+                已自动加上：
+                {poi.searchTerms.map((t) => (
+                  <span
+                    key={t}
+                    className="rounded-round bg-surface-hover px-2 py-1 text-text-secondary"
+                  >
+                    {t}
+                  </span>
+                ))}
+              </p>
+            )}
+          </div>
+        </details>
       )}
       <div className="flex flex-col gap-2">
         <span className="text-small text-text-secondary">可见层级</span>
