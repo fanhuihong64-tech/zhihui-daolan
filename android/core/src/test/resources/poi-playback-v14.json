@@ -2,10 +2,7 @@
   "description": "内容包 v1.4 点位图片视频播放编排：PackagePoi.playback（或旧包的 images / videos）展开成终端照着播的步骤。Node（@zhijing/pack playback.ts）与 Kotlin（PlaybackPlan）各自重算比对；两端是同一份字节。",
   "manifest": {
     "defaultLanguage": "zh-Hans",
-    "fallbackLanguages": [
-      "en",
-      "zh-Hans"
-    ],
+    "fallbackLanguages": ["en", "zh-Hans"],
     "languageSettings": [
       {
         "lang": "zh-Hans",
