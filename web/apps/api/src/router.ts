@@ -7,6 +7,8 @@ import type { AssetRepository } from './modules/content/repository.js'
 import { createAssetRouter } from './modules/content/router.js'
 import type { ContentService } from './modules/content/texts.pg.js'
 import type { VoiceService } from './modules/content/voice.pg.js'
+import { createCustomizeRouter } from './modules/customize/router.js'
+import type { CustomizeService } from './modules/customize/service.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { createDeviceFleetRouters } from './modules/device/fleet.router.js'
 import type { DeviceGuards } from './modules/device/limits.js'
@@ -61,6 +63,8 @@ export interface RouterDeps {
   releases?: ReleaseService | undefined
   /** 知识库与导览问答（M2 I5）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   knowledge?: KnowledgeService | undefined
+  /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  customize?: CustomizeService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -100,6 +104,7 @@ export function createRouter(deps: RouterDeps) {
     release: publishing.release,
     rollout: publishing.rollout,
     deviceGroup: publishing.deviceGroup,
+    customize: createCustomizeRouter(deps.customize),
   })
 }
 
