@@ -71,17 +71,22 @@ function Row({
   children,
   inline,
   hint,
+  draftIssue,
 }: {
   ctx: Ctx
   field: CustomizeField
   children: (labelId: string) => ReactNode
   inline?: boolean
   hint?: ReactNode
+  /** 正在输入、还没提交的值不合法时的提示（边输边提示，不等失焦） */
+  draftIssue?: string | null | undefined
 }) {
   const id = useId()
   const own = Object.hasOwn(ctx.patch, field)
   const source: CustomizeSource = ctx.resolved.sources[field]
-  const issue = ctx.issues.find((i) => i.field === field)
+  const issue =
+    ctx.issues.find((i) => i.field === field) ??
+    (draftIssue ? { field, message: draftIssue } : undefined)
   const label = CUSTOMIZE_FIELDS[field].label
   return (
     <div
@@ -192,14 +197,25 @@ function IntInput({
   unit,
   disabled,
   labelId,
+  invalid,
+  onDraft,
 }: {
   value: number
   onCommit: (v: number) => void
   unit: string
   disabled: boolean
   labelId: string
+  /** 正在输入的值不合法（提示由所在的行显示） */
+  invalid?: boolean
+  /** 输入框里的文字变了（边输边校验用） */
+  onDraft?: (text: string) => void
 }) {
-  const [text, setText] = useState(String(value))
+  const [text, setTextState] = useState(String(value))
+  const setText = (next: string) => {
+    setTextState(next)
+    onDraft?.(next)
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在外部值变化时回填
   useEffect(() => setText(String(value)), [value])
   const commit = () => {
     const n = Number.parseInt(text, 10)
@@ -209,6 +225,7 @@ function IntInput({
   return (
     <Input
       aria-labelledby={labelId}
+      aria-invalid={invalid || undefined}
       inputMode="numeric"
       className="w-24"
       disabled={disabled}
@@ -232,8 +249,19 @@ function IntRow({
   unit: string
   hint?: ReactNode
 }) {
+  const [draftIssue, setDraftIssue] = useState<string | null>(null)
+  // 按契约里这个定制项的取值规则校验正在输入的数字（与发布前的校验同一份 schema）
+  const onDraft = (text: string) => {
+    const n = Number.parseInt(text, 10)
+    const parsed = Number.isFinite(n) ? CUSTOMIZE_FIELDS[field].schema.safeParse(n) : null
+    setDraftIssue(
+      parsed && !parsed.success
+        ? `${CUSTOMIZE_FIELDS[field].label}：${parsed.error.issues[0]?.message ?? '值不合法'}`
+        : null,
+    )
+  }
   return (
-    <Row ctx={ctx} field={field} inline hint={hint}>
+    <Row ctx={ctx} field={field} inline hint={hint} draftIssue={draftIssue}>
       {(labelId) => (
         <IntInput
           labelId={labelId}
@@ -241,6 +269,8 @@ function IntRow({
           disabled={ctx.readOnly}
           value={Number(ctx.resolved.values[field])}
           onCommit={(v) => ctx.onSet(field, v as never)}
+          invalid={draftIssue !== null}
+          onDraft={onDraft}
         />
       )}
     </Row>
@@ -864,7 +894,7 @@ export function CustomizeForm(props: CustomizeFormProps) {
             ctx={ctx}
             field="idle.recenterSeconds"
             unit="秒"
-            hint="游客拖走地图后，没人操作多久自动回到「您在这里」；0 为关闭"
+            hint="游客拖走地图后，没人操作多久自动回到「您在这里」；填 0 关闭，或填 5–600 秒"
           />
           <IntRow ctx={ctx} field="idle.attractSeconds" unit="秒" />
           <SwitchRow ctx={ctx} field="sound.keySound" />

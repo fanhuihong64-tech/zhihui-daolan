@@ -3,6 +3,7 @@
  * 下层只写和上层不同的叶子，按叶子路径逐个覆盖；每个叶子记下最后写它的是哪一层（「这个值来自哪一层」）。
  * 纯函数：后台预览、发布打包、测试向量都用它，结果只取决于输入。
  */
+import { recenterSecondsOf } from '@zhijing/core'
 import type {
   PackageCategory,
   PackageStandby,
@@ -403,7 +404,8 @@ export function toPackageTerminal(
         }
       : {}),
     ...(values['standby.caption'] ? { attractCaption: values['standby.caption'] } : {}),
-    idleRecenterSeconds: values['idle.recenterSeconds'],
+    // 旧数据里可能存着 0–3600 的任意值：按终端同一规则规整（0 关闭，5–600 照用，其余 15），包始终合法
+    idleRecenterSeconds: recenterSecondsOf(values['idle.recenterSeconds']),
     attractCarouselMs: values['attract.carouselSeconds'] * 1000,
     ...(uiLanguages.length ? { uiLanguages } : {}),
     ...(uiDefaultLanguage ? { uiDefaultLanguage } : {}),

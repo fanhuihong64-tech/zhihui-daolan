@@ -15,7 +15,8 @@ import {
   toPackageTerminal,
   validatePatch,
 } from '../src/customize/index.js'
-import { packageTerminalConfigSchema } from '../src/package/index.js'
+import { recenterSecondsOf } from '@zhijing/core'
+import { IDLE_RECENTER_SECONDS_HINT, packageTerminalConfigSchema } from '../src/package/index.js'
 
 const CATEGORIES = [
   {
@@ -365,5 +366,34 @@ describe('终端定制第二版：设备类型 / 设备位层、待机播放', (
     expect(t.idleRecenterSeconds).toBe(0)
     expect(t.standby?.items).toHaveLength(3)
     expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+  })
+})
+
+describe('地图自动回中秒数：0（关闭）或 5–600，与终端 recenterSecondsOf 一致', () => {
+  const RAW = [0, 1, 4, 5, 15, 600, 601, 3600]
+  it('定制项与内容包只收终端照用的值（终端原样执行的值 = 契约接受的值）', () => {
+    for (const raw of RAW) {
+      const accepted = validatePatch({ 'idle.recenterSeconds': raw }).issues.length === 0
+      expect(accepted, String(raw)).toBe(recenterSecondsOf(raw) === raw)
+      const t = toPackageTerminal({ ...PLATFORM_CUSTOMIZATION, 'idle.recenterSeconds': 0 }, CTX)
+      expect(
+        packageTerminalConfigSchema.safeParse({ ...t, idleRecenterSeconds: raw }).success,
+        String(raw),
+      ).toBe(accepted)
+    }
+  })
+  it('不合法时提示通俗的取值范围', () => {
+    for (const raw of [3, 601, 3600]) {
+      expect(validatePatch({ 'idle.recenterSeconds': raw }).issues).toEqual([
+        { field: 'idle.recenterSeconds', message: `地图自动回中：${IDLE_RECENTER_SECONDS_HINT}` },
+      ])
+    }
+  })
+  it('旧数据里超出范围的值打包时按终端规则规整（不让发布失败）', () => {
+    for (const raw of RAW) {
+      const t = toPackageTerminal({ ...PLATFORM_CUSTOMIZATION, 'idle.recenterSeconds': raw }, CTX)
+      expect(t.idleRecenterSeconds).toBe(recenterSecondsOf(raw))
+      expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+    }
   })
 })
