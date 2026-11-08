@@ -47,3 +47,17 @@ node --env-file=.env tools/device-sim/main.ts --path wait --serve              #
 ```bash
 node --env-file=.env tools/device-sim/main.ts --path code --serve --name 东门导览屏
 ```
+
+## 现场求助（feat/assist-call）
+
+模拟终端的求助入口，验收后台告警弹窗、求助记录与设备能力（见 `docs/现场求助与通话.md`）：
+
+```bash
+# 带视频能力上线，发一次「问路」求助并常驻：后台回文字、接单、解决时这里打印回复与状态变化
+node --env-file=.env tools/device-sim/main.ts --code ABCD-2345-EFGH --serve --capabilities video --assist directions
+# 断网排队：先断 3 秒，求助进本地排队，重连后补发（queued = true，保留按下时间）
+node --env-file=.env tools/device-sim/main.ts --code … --serve --capabilities voice --assist unwell --assist-offline
+```
+
+`--capabilities video|voice|text` 只决定心跳里的摄像头、麦克风、扬声器组合；测试客户端没有真实硬件，板卡如实报未识别（null）。
+通话信令（`assist.signal`）本阶段只打印，WebRTC 下一阶段接入。

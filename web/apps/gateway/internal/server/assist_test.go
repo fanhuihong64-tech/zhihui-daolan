@@ -42,7 +42,7 @@ var testCapabilities = map[string]any{
 	"cameraCount": 1,
 	"microphone":  "usb",
 	"speaker":     true,
-	"board":       map[string]any{"soc": "rk3568", "family": "rockchip"},
+	"board":       map[string]any{"soc": "rk3568", "key": "rk3568", "name": "RK3568", "notes": []string{}},
 	"tier":        "video",
 	"detectedAt":  "2026-11-09T00:00:00.000Z",
 }

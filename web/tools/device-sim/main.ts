@@ -12,6 +12,10 @@
  *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕；轮换凭据、刷新内容真实执行）；
  *            updateContent 真实下载（Range 分段续传）、验签、校验哈希、差分拼装、切换（见 content.ts）
  *   --name：新建设备位用的名称（默认「协议测试 SIM-xxxx」）
+ *   --capabilities video|voice|text：心跳带上设备能力（视频 = 外接摄像头 + USB 麦克风 + 扬声器；语音 = 无摄像头；
+ *     文字 = 无摄像头无麦克风）。测试客户端没有真实硬件，板卡一律报未识别（null），不编型号
+ *   --assist unwell|directions|lost|other：上线后发一次现场求助（带能力档），等 assist.ack；常驻时打印管理员回复与状态变化
+ *   --assist-offline：先断网 3 秒，求助进本地排队（保留按下时间），重连后补发（queued = true）
  *   --throttle：下载限速（字节/秒），模拟慢网络（覆盖下发里的限速）
  *   --screenshot <JPEG 文件>：收到截屏指令时把这个文件当作「屏幕画面」PUT 到 uploadUrl（验收后台原图查看；
  *            不给则如实回 rejected）。文件由调用方提供，例如终端界面的渲染截图
@@ -32,6 +36,9 @@ const { values: args } = parseArgs({
     name: { type: 'string' },
     throttle: { type: 'string' },
     screenshot: { type: 'string' },
+    capabilities: { type: 'string' },
+    assist: { type: 'string' },
+    'assist-offline': { type: 'boolean', default: false },
   },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
@@ -237,7 +244,15 @@ const inbox: Array<{ type: string; payload: Record<string, unknown> }> = []
 let waiter: (() => void) | null = null
 function wire(socket: WebSocket) {
   socket.addEventListener('message', (e) => {
-    inbox.push(JSON.parse(String(e.data)))
+    const m = JSON.parse(String(e.data)) as { type: string; payload: Record<string, unknown> }
+    if (m.type === 'assist.reply') step(`管理员回复：${m.payload.text}`)
+    else if (m.type === 'assist.ack')
+      step(
+        `求助单 ${m.payload.requestId} 状态 ${m.payload.status}${m.payload.handling ? `（${m.payload.handling}）` : ''}`,
+      )
+    else if (m.type === 'assist.signal')
+      step(`通话信令 ${m.payload.kind}（${m.payload.media}，通话下一阶段接入）`)
+    inbox.push(m)
     waiter?.()
   })
   socket.addEventListener('close', (e) => step(`连接关闭 ${e.code} ${e.reason}`))
@@ -264,6 +279,22 @@ step(`收到 hello：会话 ${hello.payload.sessionId}，心跳 ${hello.payload.
 // 终端状态：只有指令改得动的量（音量、亮度、亮屏），其余如实报 null（测试客户端读不到）
 const state = { seq: 0, volume: 40, brightness: 80, screenOn: true }
 const content = new SimContentStore(trustedKeys())
+// 设备能力（--capabilities）：只模拟三种组合，板卡如实报未识别
+const capabilityPresets = {
+  video: { camera: 'external', cameraCount: 1, microphone: 'usb', speaker: true },
+  voice: { camera: 'none', cameraCount: 0, microphone: 'builtin', speaker: true },
+  text: { camera: 'none', cameraCount: 0, microphone: 'none', speaker: false },
+} as const
+if (args.capabilities && !(args.capabilities in capabilityPresets))
+  fail('--capabilities 只能是 video、voice、text')
+const capabilities = args.capabilities
+  ? {
+      ...capabilityPresets[args.capabilities as keyof typeof capabilityPresets],
+      board: { soc: null, key: null, name: null, notes: [] },
+      tier: args.capabilities,
+      detectedAt: new Date().toISOString(),
+    }
+  : null
 // 时钟偏差在收到 hello 时估一次（终端时间减服务器时间），重连时再估
 let clockSkewMs = Date.now() - Date.parse(String(hello.payload.serverTime))
 const heartbeatPayload = () => ({
@@ -282,6 +313,7 @@ const heartbeatPayload = () => ({
   appVersion: '0.0.0-sim',
   contentVersion: content.releaseSeq ? `v${content.releaseSeq}` : null,
   clockSkewMs,
+  ...(capabilities ? { capabilities } : {}),
 })
 // 断网期间心跳不发、记进本地样本（重连后以 offlineSummary 事件补交）
 let offline: { from: string; samples: Array<{ at: string; heartbeat: unknown }> } | null = null
@@ -426,6 +458,44 @@ async function dropAndReconnect(offlineMs: number) {
   )
   heartbeat()
   return summary.samples.length
+}
+
+// ── 现场求助：确认一次即发出；断网时进本地排队，联网补发（同一本地去重键） ──
+const assistQueue: Array<Record<string, unknown>> = []
+function raiseAssist(reason: string) {
+  const reasons = ['unwell', 'directions', 'lost', 'other']
+  if (!reasons.includes(reason)) fail(`--assist 只能是 ${reasons.join('、')}`)
+  assistQueue.push({
+    localId: `sim${randomBytes(9).toString('base64url')}`,
+    reason,
+    tier: capabilities?.tier ?? 'text',
+    raisedAt: new Date().toISOString(),
+    queued: offline !== null,
+    lang: 'zh-Hans',
+    capabilities,
+  })
+}
+async function flushAssist() {
+  while (assistQueue.length) {
+    const item = assistQueue[0] as { localId: string; queued: boolean }
+    if (ws.readyState !== WebSocket.OPEN) return
+    ws.send(envelope('assist.raise', item))
+    const ack = await next('assist.ack', 15_000)
+    if (ack.payload.localId !== item.localId) fail('assist.ack 的本地去重键不一致')
+    assistQueue.shift()
+    step(
+      `已通知管理员，请在原地稍候（求助单 ${ack.payload.requestId}${item.queued ? '，断网补发' : ''}${ack.payload.merged ? '，并入 60 秒内的同一张单' : ''}）`,
+    )
+  }
+}
+if (args.assist) {
+  if (args['assist-offline']) {
+    const back = dropAndReconnect(3000)
+    raiseAssist(args.assist)
+    step('断网：求助进本地排队，屏上显示救援电话')
+    await back
+  } else raiseAssist(args.assist)
+  await flushAssist()
 }
 
 /** JPEG 的宽高：找第一个 SOF 段 */
