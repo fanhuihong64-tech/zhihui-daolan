@@ -27,6 +27,7 @@ import {
   type PackageTerminalConfig,
   packageManifestSchema,
 } from '@zhijing/contract'
+import { effectiveIconKey } from '@zhijing/core'
 import type { ObjectStorage } from '@zhijing/storage'
 import { pinyin } from 'pinyin-pro'
 import {
@@ -573,7 +574,8 @@ export async function collectPackage(
       id: p.id,
       spaceId: p.space_id,
       code: p.code,
-      iconKey: p.icon_key ?? 'ic_poi_scenic',
+      // 没选图标的按名称猜（停车场 → 停车），与后台分类计数同一规则；猜不到才算景点
+      iconKey: effectiveIconKey(p.icon_key, p.name.zh ?? ''),
       x: p.x as number,
       y: p.y as number,
       displayLevel: p.display_level,
@@ -582,7 +584,12 @@ export async function collectPackage(
         (Array.isArray(opts.labelPrinted) && opts.labelPrinted.includes(p.id)),
       texts,
       aliases: p.aliases,
-      searchKeys: searchKeysOf([...texts.map((t) => t.title), ...p.aliases]),
+      // 编号也能搜（SSGC）；名称拼音全拼与首字母由 searchKeysOf 生成
+      searchKeys: searchKeysOf([
+        ...texts.map((t) => t.title),
+        ...p.aliases,
+        ...(p.code ? [p.code] : []),
+      ]),
       openHours: [],
       images: imagesByPoi.get(p.id) ?? [],
       audio: audioByPoi.get(p.id) ?? [],

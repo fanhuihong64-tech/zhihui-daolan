@@ -83,8 +83,23 @@ export const poiSchema = z
     geoSource: geoSourceSchema.nullable(),
     icon: assetRefSchema.nullable().meta({ description: '点位自己的图标；为空时用类型图标' }),
     iconKey: poiIconKeySchema.nullable().meta({ description: '图标集图标；为空时用类型的图标' }),
-    code: z.string().nullable().meta({ description: '编号（同一空间内唯一），如 A-03' }),
-    aliases: z.array(z.string()).meta({ description: '检索别名（俗称、旧称、简称）' }),
+    code: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          '编号（同一空间内唯一）；新建时不给就按名称拼音首字母自动生成，如 韶山广场 → SSGC',
+      }),
+    aliases: z
+      .array(z.string())
+      .meta({
+        description:
+          '搜索别名（用户填的俗称、旧称、简称）；名称、编号、拼音由系统自动加，见 searchTerms',
+      }),
+    searchTerms: z.array(z.string()).meta({
+      description:
+        '系统自动带上的搜索词（只读）：名称、编号、名称拼音全拼与首字母。终端搜索与后台查找都用，不用用户填',
+    }),
     displayLevel: poiDisplayLevelSchema,
     status: poiStatusSchema,
     labelVisible: z

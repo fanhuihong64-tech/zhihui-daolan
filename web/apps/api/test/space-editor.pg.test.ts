@@ -401,6 +401,53 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
     expect(left.items.map((p) => p.name.zh).sort()).toEqual(['实测点', '推算点'])
   })
 
+  it('编号：不传按名称拼音首字母生成，重复加序号；搜索词自动带拼音；按名称批量重新生成', async () => {
+    const root = await client.space.get({ id: ids.root as string })
+    // 名称取自韶山底图上印着的地名
+    const a = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '韶山广场' },
+      pixel: { x: 900, y: 500 },
+    })
+    expect(a.code).toBe('SSGC')
+    expect(a.searchTerms).toEqual(['韶山广场', 'SSGC', 'shaoshanguangchang', 'ssgc'])
+    const b = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '韶山广场' },
+      pixel: { x: 990, y: 560 },
+    })
+    expect(b.code).toBe('SSGC2')
+    const none = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '滴水洞' },
+      pixel: { x: 1000, y: 600 },
+      code: null,
+    })
+    expect(none.code).toBeNull()
+    const manual = await client.poi.update({ id: b.id, expectedVersion: b.version, code: 'X-9' })
+    expect(manual.code).toBe('X-9')
+
+    const preview = await client.poi.regenerateCodes({
+      spaceId: root.id,
+      ids: [none.id, b.id],
+      dryRun: true,
+    })
+    expect(preview.applied).toBe(false)
+    expect(preview.items.map((i) => [i.before, i.after])).toEqual([
+      ['X-9', 'SSGC2'],
+      [null, 'DSD'],
+    ])
+    expect((await client.poi.get({ id: b.id })).code).toBe('X-9')
+    const onlyEmpty = await client.poi.regenerateCodes({
+      spaceId: root.id,
+      ids: [none.id, b.id],
+      onlyEmpty: true,
+    })
+    expect(onlyEmpty.items.map((i) => i.after)).toEqual(['DSD'])
+    expect((await client.poi.get({ id: none.id })).code).toBe('DSD')
+    await client.poi.batchDelete({ ids: [a.id, b.id, none.id] })
+  })
+
   it('跨租户：别家看不到空间与底图版本，RLS 下读不到版本行', async () => {
     const [version] = (await client.basemap.list({ spaceId: ids.root as string })).items
     const space = await other.space.get({ id: ids.root as string }).catch((e) => e)

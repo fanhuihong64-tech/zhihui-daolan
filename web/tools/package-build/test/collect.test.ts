@@ -13,9 +13,11 @@ import {
   packagePoisSchema,
   packageRoutesSchema,
 } from '@zhijing/contract'
+import { POI_CATEGORY_GROUPS } from '@zhijing/core'
 import {
   type CollectOptions,
   collectPackage,
+  DEFAULT_CATEGORIES,
   languageChain,
   makeDelta,
   pickAudio,
@@ -256,7 +258,7 @@ function fakeDb(f: Fixture): Queryable {
             id,
             space_id: S,
             code: `P${i + 1}`,
-            icon_key: 'ic_poi_scenic',
+            icon_key: i === 0 ? 'ic_poi_scenic' : null,
             x: 100 + i * 100,
             y: 200,
             display_level: 'far',
@@ -341,6 +343,19 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     expect(a.texts[1]?.script).toBeNull()
     expect(b.texts[0]?.summary).toBeNull()
     expect(a.searchKeys).toEqual(expect.arrayContaining(['dongmen', 'dm', 'eastgate', 'eg']))
+  })
+
+  it('没选图标的点位按名称配图标（展厅 → 展馆），编号可搜', async () => {
+    const [a, b] = poisOf(await collect(fixture())) as [PackagePoi, PackagePoi]
+    expect(a.iconKey).toBe('ic_poi_scenic')
+    expect(b.iconKey).toBe('ic_poi_exhibition')
+    expect(a.searchKeys).toContain('p1')
+  })
+
+  it('默认分类与后台分类分组是同一组', () => {
+    expect(DEFAULT_CATEGORIES.map((c) => [c.key, c.iconKey, c.poiIconKeys])).toEqual(
+      POI_CATEGORY_GROUPS.map((g) => [g.key, g.iconKey, [...g.poiIconKeys]]),
+    )
   })
 
   it('没有 poi_texts 的点位回退到 pois.name（M0 数据照常进包）', async () => {

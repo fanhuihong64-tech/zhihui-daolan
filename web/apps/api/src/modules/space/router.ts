@@ -170,6 +170,9 @@ export function createSpaceRouters(
       batchDelete: guarded.poi.batchDelete.handler(({ input, context }) =>
         poiNeed().batchDelete(actorOf(context), input.ids),
       ),
+      regenerateCodes: guarded.poi.regenerateCodes.handler(({ input, context }) =>
+        poiNeed().regenerateCodes(actorOf(context), input),
+      ),
       check: guarded.poi.check.handler(({ input, context }) =>
         poiNeed().check(actorOf(context), input),
       ),

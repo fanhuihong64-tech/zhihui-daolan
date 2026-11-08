@@ -237,7 +237,7 @@ export const poi = {
       path: `${API_PREFIX}/pois`,
       summary: '新建点位',
       description:
-        '在空间底图上落一个点位；空间已配准时按配准推算经纬度。重复与过近只提示（见 poi.check），不阻止。',
+        '在空间底图上落一个点位；空间已配准时按配准推算经纬度。重复与过近只提示（见 poi.check），不阻止。不传 code 时按名称拼音首字母自动生成编号（韶山广场 → SSGC，同空间重复加序号 SSGC2）；传 null 表示不要编号。',
       tags: ['space'],
     })
     .errors(errorsFor('SPACE_NOT_FOUND', 'POI_CODE_TAKEN'))
@@ -337,6 +337,41 @@ export const poi = {
     .errors(errorsFor('POI_NOT_FOUND'))
     .input(z.object({ ids: z.array(idSchema).min(1).max(500) }))
     .output(z.object({ ids: z.array(idSchema) })),
+
+  regenerateCodes: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{spaceId}/pois/regenerate-codes`,
+      summary: '按名称重新生成编号',
+      description:
+        '把选中的点位（不传 ids 为本空间全部）编号改成名称拼音首字母，重复的加序号。onlyEmpty 只给还没有编号的点位生成；dryRun 只返回会怎么改、不写库。已有编号不会被自动改，只在这里由人确认后批量改。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'POI_NOT_FOUND'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        ids: z.array(idSchema).min(1).max(2000).optional(),
+        onlyEmpty: z.boolean().optional(),
+        dryRun: z.boolean().optional(),
+      }),
+    )
+    .output(
+      z
+        .object({
+          items: z.array(
+            z.object({
+              id: idSchema,
+              name: z.string(),
+              before: z.string().nullable(),
+              after: z.string(),
+            }),
+          ),
+          applied: z.boolean(),
+        })
+        .meta({ id: 'PoiCodeRegeneration', title: '重新生成编号的结果' }),
+    ),
 
   // 只读检测走 POST（入参含别名数组与像素点）；只读天然幂等，按契约约定声明（键可选，SDK 每次新操作自动带）
   check: base
