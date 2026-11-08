@@ -71,6 +71,7 @@ cd apps/h5
 pnpm dev                       # http://127.0.0.1:4473/t/<token>，/v1 代理到 ZJ_API_URL（默认 http://127.0.0.1:3000）
 pnpm build                     # 产物 base 为 /t/，构建后检查首屏 < 60 KB gzip
 pnpm test:e2e --grep @h5       # 终端身份生成短链 → 375 宽打开 → 路线图与讲解播放条（需 API、DEVICE_TOKEN_PRIVATE_KEY，以及 @routes / @devices / @release 留下的数据）
+pnpm test:e2e --grep @voice-translate  # 常用短语页加载 → 导入预置 → 编辑一条 → 试听入口（需 API 与数据集项目；不依赖真实音频）
 ```
 
 - 没有 Playwright 自带浏览器的机器（如 linux-arm64）可用 `PW_CHROMIUM_PATH=/usr/bin/chromium` 指向系统 Chromium，只跑 `@a11y`。
