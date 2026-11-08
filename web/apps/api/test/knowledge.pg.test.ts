@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
-import { guideAnswerSchema, knowledgeEntrySchema } from '@zhijing/contract'
+import { guideAnswerSchema, knowledgeEntrySchema, type PoiIconKey } from '@zhijing/contract'
 import { uuidv7 } from '@zhijing/core'
 import { createDatabase, createPool } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
@@ -74,7 +74,10 @@ const fakeEmbedding: EmbeddingProvider = {
   async embed(texts) {
     return texts.map((t) => {
       const v = new Array<number>(8).fill(0)
-      for (const ch of t) v[(ch.codePointAt(0) ?? 0) % 8] += 1
+      for (const ch of t) {
+        const k = (ch.codePointAt(0) ?? 0) % 8
+        v[k] = (v[k] ?? 0) + 1
+      }
       const n = Math.hypot(...v) || 1
       return v.map((x) => x / n)
     })
@@ -168,7 +171,7 @@ describe.skipIf(!hasTestDatabase())('知识库与导览问答（PostgreSQL + SDK
     const poi = async (
       zh: string,
       en: string,
-      iconKey: string,
+      iconKey: PoiIconKey,
       x: number,
       y: number,
       aliases?: string[],
@@ -402,10 +405,12 @@ describe.skipIf(!hasTestDatabase())('知识库与导览问答（PostgreSQL + SDK
       projectId: ids.project,
       file: new File(
         [
-          (await tinyDocx([
-            { text: '交通说明（测试文本）', style: 'Heading1' },
-            { text: '测试文本：本段只用于检查 docx 抽取。' },
-          ])) as BlobPart,
+          new Uint8Array(
+            await tinyDocx([
+              { text: '交通说明（测试文本）', style: 'Heading1' },
+              { text: '测试文本：本段只用于检查 docx 抽取。' },
+            ]),
+          ),
         ],
         '交通.docx',
       ),
@@ -419,7 +424,7 @@ describe.skipIf(!hasTestDatabase())('知识库与导览问答（PostgreSQL + SDK
     const pdf = await client.knowledge.previewDocument({
       projectId: ids.project,
       file: new File(
-        [tinyPdf('Test text: lost items can be reported at the visitor center.') as BlobPart],
+        [new Uint8Array(tinyPdf('Test text: lost items can be reported at the visitor center.'))],
         'guide.pdf',
       ),
     })

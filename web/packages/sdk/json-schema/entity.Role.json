@@ -80,6 +80,8 @@
               "content.voice.generate",
               "content.voice.lexicon",
               "content.voice.provider",
+              "content.knowledge.read",
+              "content.knowledge.manage",
               "media.asset.read",
               "media.asset.upload",
               "media.asset.manage",

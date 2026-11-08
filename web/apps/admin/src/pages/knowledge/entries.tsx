@@ -231,7 +231,10 @@ function EntrySheet({
   const qc = useQueryClient()
   const { toast } = useToast()
   const [editing, setEditing] = useState(false)
-  const entry = useQuery({ queryKey: ['knowledge-entry', id], queryFn: () => api.knowledge.get({ id }) })
+  const entry = useQuery({
+    queryKey: ['knowledge-entry', id],
+    queryFn: () => api.knowledge.get({ id }),
+  })
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['knowledge-entry', id] })
     await qc.invalidateQueries({ queryKey: listKey(projectId) })
@@ -316,7 +319,10 @@ function EntrySheet({
           )}
           <ol aria-label="分块" className="flex flex-col gap-2">
             {e.chunks.map((c) => (
-              <li key={c.id} className="flex flex-col gap-1 rounded-card border border-line-hairline p-3">
+              <li
+                key={c.id}
+                className="flex flex-col gap-1 rounded-card border border-line-hairline p-3"
+              >
                 <div className="flex items-center gap-2 text-caption text-text-muted">
                   <span className="font-mono tabular-nums">#{c.seq + 1}</span>
                   {c.heading && <span className="truncate">{c.heading}</span>}

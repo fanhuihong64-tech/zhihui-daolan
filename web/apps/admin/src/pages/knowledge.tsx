@@ -58,7 +58,11 @@ export function KnowledgePage() {
             >
               上传文档
             </Button>
-            <Button leading={<Plus className="size-4" aria-hidden />} onClick={() => setCreating(true)}>
+            <Button
+              variant="primary"
+              leading={<Plus className="size-4" aria-hidden />}
+              onClick={() => setCreating(true)}
+            >
               新建 FAQ
             </Button>
           </>

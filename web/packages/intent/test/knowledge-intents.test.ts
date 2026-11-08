@@ -6,7 +6,12 @@ const engine = createIntentEngine()
 
 describe('知识库意图（M2 I5）', () => {
   it('「问：最近的厕所在哪」：冒号后整句进 value，直接去问答试验台', async () => {
-    for (const q of ['问：最近的厕所在哪', '问:最近的厕所在哪', '问一下：最近的厕所在哪', 'ask: 最近的厕所在哪']) {
+    for (const q of [
+      '问：最近的厕所在哪',
+      '问:最近的厕所在哪',
+      '问一下：最近的厕所在哪',
+      'ask: 最近的厕所在哪',
+    ]) {
       const r = await engine.parse(q, ctx())
       expect(r.top?.action, q).toBe('knowledge.ask')
       expect(r.top?.slots.value, q).toBe('最近的厕所在哪')

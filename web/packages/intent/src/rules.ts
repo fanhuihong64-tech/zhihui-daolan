@@ -674,12 +674,19 @@ const round = (n: number) => Math.round(n * 1000) / 1000
  */
 const ASK_PREFIX = /^\s*(?:问一下|问问|问|ask)\s*[:：]\s*(.+?)\s*$/i
 
-export function parseAsk(text: string, ctx: IntentContext, catalog: readonly ActionDef[]): Intent | null {
+export function parseAsk(
+  text: string,
+  ctx: IntentContext,
+  catalog: readonly ActionDef[],
+): Intent | null {
   const m = ASK_PREFIX.exec(text)
   const def = catalog.find((d) => d.id === 'knowledge.ask')
   if (!m || !def) return null
   const question = (m[1] as string).slice(0, 200)
-  const slots: IntentSlots = { value: question, ...(ctx.currentProject ? { project: ctx.currentProject } : {}) }
+  const slots: IntentSlots = {
+    value: question,
+    ...(ctx.currentProject ? { project: ctx.currentProject } : {}),
+  }
   return {
     action: def.id,
     verb: 'ask',

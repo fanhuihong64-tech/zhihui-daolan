@@ -44,7 +44,10 @@ export function UploadView({ projectId, onDone }: { projectId: string; onDone: (
       }),
     onSuccess: async (entry) => {
       await qc.invalidateQueries({ queryKey: ['knowledge', projectId] })
-      toast({ title: `已入库：${entry.title}`, description: `${entry.chunkCount} 块，马上可以检索` })
+      toast({
+        title: `已入库：${entry.title}`,
+        description: `${entry.chunkCount} 块，马上可以检索`,
+      })
       onDone()
     },
     onError: (e) => toast({ tone: 'danger', title: '入库没完成', description: toUserMessage(e) }),
@@ -121,7 +124,9 @@ export function UploadView({ projectId, onDone }: { projectId: string; onDone: (
                   >
                     <div className="flex items-center gap-2 text-caption text-text-muted">
                       <span className="font-mono tabular-nums">#{c.seq + 1}</span>
-                      {c.heading && <span className="truncate text-text-secondary">{c.heading}</span>}
+                      {c.heading && (
+                        <span className="truncate text-text-secondary">{c.heading}</span>
+                      )}
                       <span className="ml-auto">{langLabel(c.lang)}</span>
                       <span className="font-mono tabular-nums">{c.chars} 字</span>
                     </div>
