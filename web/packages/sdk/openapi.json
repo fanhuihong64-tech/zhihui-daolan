@@ -59842,6 +59842,113 @@
                                       ],
                                       "title": "音频 / 图片 / 视频引用（哈希寻址）"
                                     }
+                                  },
+                                  "playback": {
+                                    "type": "object",
+                                    "properties": {
+                                      "advance": {
+                                        "enum": [
+                                          "auto",
+                                          "manual"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "imageMs": {
+                                        "type": "integer",
+                                        "minimum": 1000,
+                                        "maximum": 120000
+                                      },
+                                      "narration": {
+                                        "enum": [
+                                          "pause_narration",
+                                          "mute_video"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "items": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "enum": [
+                                                "image",
+                                                "video"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "file": {
+                                              "type": "string",
+                                              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+                                              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+                                            },
+                                            "durationMs": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "videoEnd": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "next",
+                                                    "loop"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "muted": {
+                                              "type": "boolean"
+                                            },
+                                            "captions": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "lang": {
+                                                    "type": "string",
+                                                    "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                                                    "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+                                                  },
+                                                  "text": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "lang",
+                                                  "text"
+                                                ],
+                                                "title": "一段多语言短文本"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "file",
+                                            "durationMs"
+                                          ],
+                                          "title": "点位播放顺序中的一项（v1.4）"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "advance",
+                                      "imageMs",
+                                      "narration",
+                                      "items"
+                                    ],
+                                    "title": "点位图片视频播放编排（v1.4）"
                                   }
                                 },
                                 "required": [
