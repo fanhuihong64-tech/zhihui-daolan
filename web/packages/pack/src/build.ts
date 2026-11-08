@@ -29,6 +29,7 @@ import {
 } from '@zhijing/contract'
 import type { ObjectStorage } from '@zhijing/storage'
 import { pinyin } from 'pinyin-pro'
+import { collectBrand, makeStandbyFiller } from './brand.ts'
 import {
   contentHash,
   keyIdOf,
@@ -38,7 +39,6 @@ import {
   writeZip,
   type ZipEntry,
 } from './format.ts'
-import { collectBrand, makeStandbyFiller } from './brand.ts'
 import { deviceLayerPath } from './select.ts'
 
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)

@@ -131,6 +131,7 @@ export function MediaPicker({
             />
           </span>
           {kinds.length > 1 && (
+            // biome-ignore lint/a11y/useSemanticElements: 一组切换按钮，不是表单字段集
             <div className="flex gap-1" role="group" aria-label="类型">
               {(['', ...kinds] as const).map((k) => (
                 <Button
@@ -167,6 +168,7 @@ export function MediaPicker({
           />
         </div>
         {!!list.data?.tags.length && (
+          // biome-ignore lint/a11y/useSemanticElements: 一组切换按钮，不是表单字段集
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="分类">
             <span className="mr-1 text-small text-text-muted">分类</span>
             {list.data.tags.map((t) => (

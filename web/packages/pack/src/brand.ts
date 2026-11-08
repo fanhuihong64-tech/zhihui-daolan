@@ -102,7 +102,10 @@ export async function collectBrand(
 export function standbyMediaIds(configs: ReadonlyArray<PackageTerminalConfig | null | undefined>) {
   const ids = new Set<string>()
   for (const c of configs)
-    for (const list of [c?.standby?.items ?? [], ...(c?.standby?.periods ?? []).map((p) => p.items)])
+    for (const list of [
+      c?.standby?.items ?? [],
+      ...(c?.standby?.periods ?? []).map((p) => p.items),
+    ])
       for (const i of list) if (i.mediaId) ids.add(i.mediaId)
   return [...ids]
 }

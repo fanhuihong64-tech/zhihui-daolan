@@ -250,7 +250,7 @@ export function BrandPanel({
         </div>
         <div className="flex flex-col gap-2">
           {languages.map((lang) => (
-            <label key={lang} className="flex items-center gap-3">
+            <div key={lang} className="flex items-center gap-3">
               <span className="w-24 shrink-0 text-small text-text-secondary">
                 欢迎语 · {LANG_LABELS[lang]?.name ?? lang}
               </span>
@@ -264,7 +264,7 @@ export function BrandPanel({
                   onChange={(e) => setWelcome((w) => ({ ...w, [lang]: e.target.value }))}
                 />
               </span>
-            </label>
+            </div>
           ))}
         </div>
         {canEdit && (

@@ -5,7 +5,6 @@ import {
   type CustomizeIssue,
   type CustomizePatch,
   type CustomizeSource,
-  checkBrandColor,
   type ResolvedCustomization,
   sameValue,
   type TerminalCustomization,
@@ -23,7 +22,6 @@ import {
   WHITE,
 } from '@zhijing/ui'
 import { ChevronDown, ChevronUp, Plus, Trash2, Undo2 } from 'lucide-react'
-import { RadioGroup as R } from 'radix-ui'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import {
   CATEGORY_META,
@@ -288,7 +286,7 @@ function BrandRow({ ctx }: { ctx: Ctx }) {
       }
     >
       {(labelId) => (
-        <span aria-labelledby={labelId} className="flex">
+        <fieldset aria-labelledby={labelId} className="m-0 flex min-w-0 border-0 p-0">
           <ColorPicker
             label="品牌色"
             value={value}
@@ -303,7 +301,7 @@ function BrandRow({ ctx }: { ctx: Ctx }) {
             contrast={{ against: WHITE, min: 4.5, label: '白字' }}
             enforceContrast
           />
-        </span>
+        </fieldset>
       )}
     </Row>
   )
