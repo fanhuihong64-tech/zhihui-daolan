@@ -2,6 +2,7 @@ package com.zhijing.terminal.guide
 
 import android.content.Context
 import android.view.TextureView
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import com.zhijing.core.content.GuideContent
@@ -314,6 +316,8 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
     }
 }
 
+// 解码器回退与自定义渲染器工厂是 Media3 的「不稳定 API」（签名可能随版本变），只在这一处用
+@OptIn(UnstableApi::class)
 private fun createVideoPlayer(context: Context): ExoPlayer =
     ExoPlayer.Builder(
         context.applicationContext,
