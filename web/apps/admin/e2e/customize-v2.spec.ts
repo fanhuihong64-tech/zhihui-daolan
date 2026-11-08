@@ -356,6 +356,12 @@ test.describe('终端定制 v2 @customize-v2', () => {
   test('上传 Logo，取色器选品牌色并保存', async ({ page }) => {
     test.setTimeout(90_000)
     await login(page, 1440, 900)
+    // 同一个库反复跑：先把品牌色清回「没设」，否则取色后值没变，保存按钮一直是灰的
+    const current = await (await page.request.get(`/v1/projects/${ctx.projectId}/brand`)).json()
+    const reset = await page.request.put(`/v1/projects/${ctx.projectId}/brand`, {
+      data: { brandColor: null, welcome: current.welcome, expectedVersion: current.version },
+    })
+    expect(reset.ok()).toBe(true)
     await page.goto('/customize?tab=brand')
     const slot = page.getByTestId('logo-horizontalLight')
     await slot.getByRole('button', { name: /上传或选图|换一张/ }).click()
