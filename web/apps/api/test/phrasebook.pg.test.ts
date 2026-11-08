@@ -235,7 +235,7 @@ describe.skipIf(!hasTestDatabase())('常用短语库（PostgreSQL + SDK）', () 
       categoryId: misc.id,
       intent: 'test_phrase',
       texts: [
-        { lang: 'zh-Hans', text: '测试短语一。' },
+        { lang: 'zh-Hans', text: '测试文本：一。' },
         { lang: 'fr', text: 'Phrase de test.' },
       ],
     })

@@ -71,7 +71,7 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
   const sine = new SineProvider()
   const recognizer = new FakeRecognizer(['zh-Hans', 'en', 'ja'])
   const translator = new FakeTranslator(['zh-Hans', 'en', 'ja'], {
-    'zh-Hans>en:入口旁边有长椅吗': 'Is there a bench near the entrance?',
+    'zh-Hans>en:测试文本：甲': 'Test text: A',
   })
   const fake = fakeDescriptor({ recognizer, translator })
   let projectId = ''
@@ -218,14 +218,14 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
       projectId,
       from: 'zh-Hans',
       to: 'en',
-      text: '量子力学',
+      text: '测试文本：乙',
     })
     expect(none).toMatchObject({
       tier: 'phrasebook',
       outcome: 'no_match',
       reason: 'unconfigured',
       translation: null,
-      source: { text: '量子力学', lang: 'zh-Hans' },
+      source: { text: '测试文本：乙', lang: 'zh-Hans' },
     })
     expect(none.suggestions.every((s) => s.score >= 0.2)).toBe(true)
     const partial = await bare.speechTranslate.turn({
@@ -351,14 +351,14 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
       projectId,
       from: 'zh-Hans',
       to: 'en',
-      text: '入口旁边有长椅吗',
+      text: '测试文本：甲',
     })
     expect(r).toMatchObject({
       tier: 'cloud',
       outcome: 'translated',
       reason: null,
-      source: { text: '入口旁边有长椅吗', lang: 'zh-Hans' },
-      translation: { text: 'Is there a bench near the entrance?', lang: 'en', fallback: false },
+      source: { text: '测试文本：甲', lang: 'zh-Hans' },
+      translation: { text: 'Test text: A', lang: 'en', fallback: false },
       audio: { mime: 'audio/mpeg', mp3AssetId: null, opusAssetId: null },
       warnings: [],
     })
@@ -381,14 +381,14 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
       projectId,
       from: 'zh-Hans',
       to: 'ja',
-      audio: pcmBase64('这里可以拍照吗'),
+      audio: pcmBase64('测试文本：丙'),
       speak: false,
     })
     expect(r).toMatchObject({
       tier: 'cloud',
       outcome: 'translated',
-      source: { text: '这里可以拍照吗', lang: 'zh-Hans', confidence: 0.9 },
-      translation: { text: '[ja] 这里可以拍照吗', lang: 'ja' },
+      source: { text: '测试文本：丙', lang: 'zh-Hans', confidence: 0.9 },
+      translation: { text: '[ja] 测试文本：丙', lang: 'ja' },
       audio: null,
     })
     expect(r.timings.recognizeMs).not.toBeNull()

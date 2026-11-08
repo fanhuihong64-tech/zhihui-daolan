@@ -58,7 +58,7 @@ describe('短语匹配（无模型降级）', () => {
     const near = similarity('洗手间在哪里', '请问洗手间在哪里')
     expect(near).toBeGreaterThanOrEqual(MATCH_THRESHOLD)
     expect(near).toBeLessThan(1)
-    expect(similarity('今天天气', '请问洗手间在哪里')).toBeLessThan(0.2)
+    expect(similarity('测试文本：乙', '请问洗手间在哪里')).toBeLessThan(0.2)
     expect(similarity('', 'x')).toBe(0)
   })
 
@@ -92,7 +92,7 @@ class EchoSynth implements SpeechSynthesizer {
     return { langs: ['zh-Hans', 'en', 'ja'], source: 'pipeline' as const }
   }
   async synthesize(req: { text: string }) {
-    if (this.fail) throw new Error('合成坏了')
+    if (this.fail) throw new Error('测试用合成失败')
     return {
       audio: new TextEncoder().encode(req.text),
       mime: 'audio/mpeg' as const,
@@ -104,7 +104,7 @@ class EchoSynth implements SpeechSynthesizer {
 describe('CompositeSpeechTranslate（识别 + 翻译 + 合成）', () => {
   const make = (opts: { recognizer?: boolean; timeoutMs?: number } = {}) => {
     const translator = new FakeTranslator(['zh-Hans', 'en', 'ja'], {
-      'zh-Hans>en:请稍等': 'One moment, please.',
+      'zh-Hans>en:测试文本：甲': 'Test text: A',
     })
     const synth = new EchoSynth()
     const provider = new CompositeSpeechTranslate({
@@ -138,10 +138,10 @@ describe('CompositeSpeechTranslate（识别 + 翻译 + 合成）', () => {
 
   it('文字轮：跳过识别，翻译后朗读，记各段耗时', async () => {
     const { provider } = make()
-    const r = await provider.turn({ text: ' 请稍等 ', from: ['zh-Hans'], to: 'en' })
-    expect(r.source).toEqual({ text: '请稍等', lang: 'zh-Hans', confidence: null })
-    expect(r.translation).toEqual({ text: 'One moment, please.', lang: 'en' })
-    expect(new TextDecoder().decode(r.audio?.audio)).toBe('One moment, please.')
+    const r = await provider.turn({ text: ' 测试文本：甲 ', from: ['zh-Hans'], to: 'en' })
+    expect(r.source).toEqual({ text: '测试文本：甲', lang: 'zh-Hans', confidence: null })
+    expect(r.translation).toEqual({ text: 'Test text: A', lang: 'en' })
+    expect(new TextDecoder().decode(r.audio?.audio)).toBe('Test text: A')
     expect(r.timings.recognizeMs).toBeNull()
     expect(r.timings.translateMs).toBeGreaterThanOrEqual(0)
     expect(r.timings.synthesizeMs).toBeGreaterThanOrEqual(0)
@@ -151,13 +151,13 @@ describe('CompositeSpeechTranslate（识别 + 翻译 + 合成）', () => {
   it('音频轮：识别 → 翻译 → 朗读；speak = false 时不合成', async () => {
     const { provider } = make()
     const r = await provider.turn({
-      audio: encodeText('请稍等'),
+      audio: encodeText('测试文本：甲'),
       from: ['zh-Hans'],
       to: 'en',
       speak: false,
     })
-    expect(r.source).toMatchObject({ text: '请稍等', lang: 'zh-Hans', confidence: 0.9 })
-    expect(r.translation.text).toBe('One moment, please.')
+    expect(r.source).toMatchObject({ text: '测试文本：甲', lang: 'zh-Hans', confidence: 0.9 })
+    expect(r.translation.text).toBe('Test text: A')
     expect(r.audio).toBeNull()
     expect(r.timings.synthesizeMs).toBeNull()
     expect(r.timings.recognizeMs).toBeGreaterThanOrEqual(0)
@@ -166,16 +166,18 @@ describe('CompositeSpeechTranslate（识别 + 翻译 + 合成）', () => {
   it('合成失败不让整轮失败：译文照常，audio 为空并记 warning', async () => {
     const { provider, synth } = make()
     synth.fail = true
-    const r = await provider.turn({ text: '请稍等', from: ['zh-Hans'], to: 'en' })
-    expect(r.translation.text).toBe('One moment, please.')
+    const r = await provider.turn({ text: '测试文本：甲', from: ['zh-Hans'], to: 'en' })
+    expect(r.translation.text).toBe('Test text: A')
     expect(r.audio).toBeNull()
     expect(r.warnings).toEqual(['synthesize_failed'])
   })
 
   it('同语种直接原样返回，不调翻译', async () => {
     const { provider, translator } = make()
-    expect(await provider.translate({ text: '你好', from: 'zh-Hans', to: 'zh-Hans' })).toEqual({
-      text: '你好',
+    expect(
+      await provider.translate({ text: '测试文本：丁', from: 'zh-Hans', to: 'zh-Hans' }),
+    ).toEqual({
+      text: '测试文本：丁',
     })
     expect(translator.calls).toBe(0)
   })
@@ -193,12 +195,12 @@ describe('CompositeSpeechTranslate（识别 + 翻译 + 合成）', () => {
     ).rejects.toMatchObject({ key: 'ST_UNSUPPORTED' })
     translator.delayMs = 500
     await expect(
-      provider.turn({ text: '请稍等', from: ['zh-Hans'], to: 'en' }),
+      provider.turn({ text: '测试文本：甲', from: ['zh-Hans'], to: 'en' }),
     ).rejects.toMatchObject({ key: 'ST_TIMEOUT' })
     translator.delayMs = 0
     translator.fail = 'ST_QUOTA_EXCEEDED'
     const err = await provider
-      .turn({ text: '请稍等', from: ['zh-Hans'], to: 'en' })
+      .turn({ text: '测试文本：甲', from: ['zh-Hans'], to: 'en' })
       .catch((e: unknown) => e)
     expect(err).toBeInstanceOf(SpeechTranslateError)
     expect(err).toMatchObject({ key: 'ST_QUOTA_EXCEEDED' })
