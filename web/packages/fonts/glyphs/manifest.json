@@ -2,7 +2,7 @@
   "fontstack": "Noto Sans SC Medium",
   "source": "Noto Sans SC (google/fonts@2894aab) wght=500",
   "license": "SIL OFL 1.1, packages/fonts/licenses/OFL-NotoSansSC.txt",
-  "glyphs": 4225,
+  "glyphs": 4436,
   "ranges": [
     "0-255",
     "256-511",
@@ -86,6 +86,7 @@
     "36864-37119",
     "37120-37375",
     "37376-37631",
+    "37632-37887",
     "37888-38143",
     "38144-38399",
     "38400-38655",
@@ -99,7 +100,7 @@
     "40704-40959",
     "65280-65535"
   ],
-  "bytes": 3582352,
+  "bytes": 3738836,
   "missing": [],
   "sdf": {
     "size": 24,

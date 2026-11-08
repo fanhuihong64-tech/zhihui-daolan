@@ -20,11 +20,14 @@ import {
   type PackageMediaRef,
   type PackageMediaTier,
   type PackagePhrasebook,
+  type PackagePlaybackItem,
   type PackagePoi,
   type PackagePoiText,
   type PackageRoutes,
   type PackageSpaces,
   type PackageTerminalConfig,
+  type PackageText,
+  POI_MEDIA_DEFAULT_IMAGE_MS,
   packageManifestSchema,
 } from '@zhijing/contract'
 import type { ObjectStorage } from '@zhijing/storage'
@@ -456,7 +459,8 @@ export async function collectPackage(
     audioByPoi.set(a.poi_id, list)
   }
 
-  // 图片与视频：poi_media → media_assets（缩略 WebP 按档位挑；视频带封面帧）
+  // 图片与视频：poi_media → media_assets（缩略 WebP 按档位挑；视频带封面帧；转好的 H.264 优先）。
+  // 查询按播放顺序（pm.sort）；images[] 仍把封面放第一张，旧终端看到的和以前一样
   const mediaRows = poiIds.length
     ? (
         await db.query<{
@@ -470,20 +474,43 @@ export async function collectPackage(
           storage_key: string
           content_type: string
           poster_key: string | null
+          playback_key: string | null
+          caption: Record<string, string> | null
+          dwell_ms: number | null
+          video_end: 'next' | 'loop' | null
+          muted: boolean | null
         }>(
           `select pm.poi_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
-                  a.storage_key, a.content_type, pa.storage_key as poster_key
+                  a.storage_key, a.content_type, pa.storage_key as poster_key,
+                  case when m.transcode_status = 'ready' then va.storage_key end as playback_key,
+                  pm.caption, pm.dwell_ms, pm.video_end, pm.muted
              from poi_media pm
              join media_assets m on m.id = pm.media_id and m.deleted_at is null
              join assets a on a.id = m.asset_id
              left join assets pa on pa.id = m.poster_asset_id
+             left join assets va on va.id = m.playback_asset_id
             where pm.project_id = $1 and pm.poi_id = any($2::uuid[])
-            order by pm.poi_id, case pm.role when 'cover' then 0 when 'gallery' then 1 else 2 end,
-                     pm.sort, pm.created_at, pm.id`,
+            order by pm.poi_id, pm.sort, pm.created_at, pm.id`,
           [opts.projectId, poiIds],
         )
       ).rows
     : []
+  const playbackRows = new Map(
+    poiIds.length
+      ? (
+          await db.query<{
+            poi_id: string
+            advance: 'auto' | 'manual'
+            image_ms: number
+            narration: 'pause_narration' | 'mute_video'
+          }>(
+            `select poi_id, advance, image_ms, narration from poi_playback
+              where project_id = $1 and poi_id = any($2::uuid[])`,
+            [opts.projectId, poiIds],
+          )
+        ).rows.map((r) => [r.poi_id, r])
+      : [],
+  )
   const variantIds = [
     ...new Set(mediaRows.flatMap((m) => (m.variants ?? []).map((v) => v.assetId))),
   ]
@@ -499,6 +526,14 @@ export async function collectPackage(
   )
   const imagesByPoi = new Map<string, PackageMediaRef[]>()
   const videosByPoi = new Map<string, PackageMediaRef[]>()
+  const itemsByPoi = new Map<string, PackagePlaybackItem[]>()
+  const captionsOf = (caption: Record<string, string> | null): PackageText[] =>
+    languages.flatMap((lang) => {
+      const text = Object.entries(caption ?? {}).find(
+        ([k, v]) => normalizeLang(k) === lang && v.trim(),
+      )?.[1]
+      return text ? [{ lang, text: text.trim() }] : []
+    })
   for (const m of mediaRows) {
     const webp = (m.variants ?? [])
       .filter((v) => v.format === 'webp' && variantKeys.has(v.assetId))
@@ -532,8 +567,20 @@ export async function collectPackage(
         posterFile: null,
       })
       imagesByPoi.set(m.poi_id, list)
+      const items = itemsByPoi.get(m.poi_id) ?? []
+      items.push({
+        kind: 'image',
+        file: main.path,
+        durationMs:
+          m.dwell_ms ?? playbackRows.get(m.poi_id)?.image_ms ?? POI_MEDIA_DEFAULT_IMAGE_MS,
+        videoEnd: null,
+        captions: captionsOf(m.caption),
+      })
+      itemsByPoi.set(m.poi_id, items)
     } else if (m.kind === 'video' && mediaTier !== 'compact') {
-      const video = await blobFromStorage(m.storage_key, extOf(m.content_type, 'mp4'), 'video')
+      const video = m.playback_key
+        ? await blobFromStorage(m.playback_key, 'mp4', 'video')
+        : await blobFromStorage(m.storage_key, extOf(m.content_type, 'mp4'), 'video')
       const poster = m.poster_key ? await blobFromStorage(m.poster_key, 'webp', 'image') : null
       const list = videosByPoi.get(m.poi_id) ?? []
       list.push({
@@ -541,7 +588,7 @@ export async function collectPackage(
         file: video.path,
         sha256: video.sha,
         durationMs: m.duration_ms,
-        format: extOf(m.content_type, 'mp4'),
+        format: m.playback_key ? 'mp4' : extOf(m.content_type, 'mp4'),
         size: video.size,
         width: m.width,
         height: m.height,
@@ -550,9 +597,35 @@ export async function collectPackage(
         posterFile: poster?.path ?? null,
       })
       videosByPoi.set(m.poi_id, list)
+      const items = itemsByPoi.get(m.poi_id) ?? []
+      items.push({
+        kind: 'video',
+        file: video.path,
+        durationMs: m.duration_ms,
+        videoEnd: m.video_end ?? 'next',
+        muted: m.muted ?? false,
+        captions: captionsOf(m.caption),
+      })
+      itemsByPoi.set(m.poi_id, items)
     }
   }
+  // 旧终端按 images[0] 当头图：封面放第一张（播放顺序在 playback.items 里）
+  for (const list of imagesByPoi.values())
+    list.sort((a, b) => (a.role === 'cover' ? 0 : 1) - (b.role === 'cover' ? 0 : 1))
 
+  const playbackOf = (poiId: string): Pick<PackagePoi, 'playback'> => {
+    const items = itemsByPoi.get(poiId)
+    if (!items?.length) return {}
+    const row = playbackRows.get(poiId)
+    return {
+      playback: {
+        advance: row?.advance ?? 'auto',
+        imageMs: row?.image_ms ?? POI_MEDIA_DEFAULT_IMAGE_MS,
+        narration: row?.narration ?? 'pause_narration',
+        items,
+      },
+    }
+  }
   const pois: PackagePoi[] = included.map((p) => {
     const titles = i18n(p.name).filter((t) => enabled.has(t.lang))
     const intros = p.intro ? i18n(p.intro) : []
@@ -588,6 +661,7 @@ export async function collectPackage(
       images: imagesByPoi.get(p.id) ?? [],
       audio: audioByPoi.get(p.id) ?? [],
       videos: videosByPoi.get(p.id) ?? [],
+      ...playbackOf(p.id),
     }
   })
 

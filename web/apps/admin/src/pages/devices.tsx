@@ -3,7 +3,9 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 import type { Device, IssuedActivationCode, Space } from '@zhijing/contract'
 import {
   Button,
+  buttonClass,
   type Column,
+  cx,
   DataTable,
   EmptyState,
   IconButton,
@@ -33,6 +35,7 @@ import { useDeviceSlots, useDevices, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
+import { PreviewDeviceLink } from './device-preview/entry.tsx'
 import { BatchCommandDialog } from './devices/batch.tsx'
 import { ClaimDialog } from './devices/claim-dialog.tsx'
 import { CreateSlotsDialog, IssuedCodesDialog } from './devices/create-slots.tsx'
@@ -350,18 +353,32 @@ function Devices() {
         <SlotDetail slot={open.slot} space={openSpace} now={now} />
       ) : null
     ) : null
+    const previewSlotId = open ? (open.slot?.id ?? open.device?.slotId ?? null) : null
+    const previewLink = previewSlotId ? (
+      <PreviewDeviceLink
+        projectId={projectId}
+        slotId={previewSlotId}
+        className={cx(buttonClass('secondary', 'md'), 'w-full justify-center')}
+      />
+    ) : null
     const detailActions = open ? (
       open.device ? (
-        <DeviceActions device={open.device} />
+        <div className="flex w-full flex-col gap-3">
+          {previewLink}
+          <DeviceActions device={open.device} />
+        </div>
       ) : open.slot ? (
-        <SlotActions
-          slot={open.slot}
-          onIssued={setIssued}
-          onClaim={() => {
-            setClaimSlotId(open.slot?.id)
-            setClaiming(true)
-          }}
-        />
+        <div className="flex w-full flex-col gap-3">
+          {previewLink}
+          <SlotActions
+            slot={open.slot}
+            onIssued={setIssued}
+            onClaim={() => {
+              setClaimSlotId(open.slot?.id)
+              setClaiming(true)
+            }}
+          />
+        </div>
       ) : null
     ) : null
     body = (

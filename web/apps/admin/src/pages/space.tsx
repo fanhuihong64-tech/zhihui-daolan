@@ -30,6 +30,7 @@ import { type BasemapSource, EditorMap, type Pixel } from './space-editor/editor
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
 import { BasemapPanel, MultiPanel, PoiForm, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
+import { PoiMediaPanel } from './space-editor/poi-media-panel.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
 import { useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
@@ -177,7 +178,11 @@ function SpacePage() {
   const session = useSession()
   const canNarration = can(session, 'content.translation.read')
   const [poiTab, setPoiTab] = useState(() =>
-    params().get('panel') === 'narration' ? 'narration' : 'props',
+    params().get('panel') === 'narration'
+      ? 'narration'
+      : params().get('panel') === 'media'
+        ? 'media'
+        : 'props',
   )
   const [focusLang] = useState(() => ({ poi: params().get('poi'), lang: params().get('lang') }))
   const [tier, setTier] = useState<'far' | 'mid' | 'near'>('far')
@@ -492,6 +497,11 @@ function SpacePage() {
                   focusLang={focusLang.poi === one.id ? (focusLang.lang ?? undefined) : undefined}
                 />
               ),
+            },
+            {
+              value: 'media',
+              label: '图片与视频',
+              content: <PoiMediaPanel projectId={projectId} poiId={one.id} />,
             },
           ]}
         />

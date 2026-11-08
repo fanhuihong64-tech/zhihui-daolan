@@ -30,7 +30,9 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  * 2 = v1.2：routes.json 填入路网（节点伪经纬度、点位 / 设备位挂接、路段类型 / 单向 / 通行时段、米制长度、每个空间的速度与台阶惩罚）。
  * 3 = v1.3：phrases.json 常用短语库（实时翻译的无模型降级）。files[].role 是 v1.0 定下的封闭枚举，旧终端遇到不认识的值会整包拒收，
  *     所以 phrases.json 登记为 role = pois（文本类 JSON，终端按路径识别），短语音频登记为 role = audio。
- * 4 = v1.4：设备层 devices/<设备位>.json 加 routes：发布时预计算的「这台设备到每个点位」的路线（折线、米数、步行分钟）。
+ * 4 = v1.4：点位图片视频播放编排（PackagePoi.playback：顺序、每张停留、视频播完下一项或循环、静音、每项说明、
+ *     自动轮播 / 手动翻页、讲解与视频声音的关系）。全部可选：旧终端忽略 playback，照旧按 images / videos 显示。
+ *     同一修订还有：设备层 devices/<设备位>.json 加 routes（发布时预计算的「这台设备到每个点位」的路线：折线、米数、步行分钟）。
  */
 export const PACKAGE_FORMAT_REVISION = 4 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
@@ -350,6 +352,35 @@ export const packageMediaRefSchema = z
   })
   .meta({ id: 'PackageMediaRef', title: '音频 / 图片 / 视频引用（哈希寻址）' })
 
+export const packagePlaybackItemSchema = z
+  .object({
+    kind: z.enum(['image', 'video']),
+    /** 指向本点位 images[].file 或 videos[].file（同一个包内路径） */
+    file: pathSchema,
+    /** 图片停留毫秒（已按点位默认值填好）；视频为片长（可能未知） */
+    durationMs: z.int().nonnegative().nullable(),
+    /** 视频播完：next = 下一项；loop = 循环这一段（自动轮播时也不往下走）。图片为 null */
+    videoEnd: z.enum(['next', 'loop']).nullable().optional(),
+    /** 视频静音播放（narration = mute_video 时终端在讲解进行中也会静音） */
+    muted: z.boolean().optional(),
+    /** 每项说明（按启用语种，可为空数组） */
+    captions: z.array(packageTextSchema).optional(),
+  })
+  .meta({ id: 'PackagePlaybackItem', title: '点位播放顺序中的一项（v1.4）' })
+
+export const packagePoiPlaybackSchema = z
+  .object({
+    /** auto = 自动轮播；manual = 游客自己翻页 */
+    advance: z.enum(['auto', 'manual']),
+    /** 图片默认停留毫秒（items 里已逐项填好，这里留作终端新加图片时的缺省） */
+    imageMs: z.int().min(1000).max(120_000),
+    /** pause_narration = 播视频（有声）时暂停讲解；mute_video = 讲解照常、视频静音 */
+    narration: z.enum(['pause_narration', 'mute_video']),
+    /** 按播放顺序排好；compact 档不带视频时视频项也会被去掉 */
+    items: z.array(packagePlaybackItemSchema),
+  })
+  .meta({ id: 'PackagePoiPlayback', title: '点位图片视频播放编排（v1.4）' })
+
 export const packagePoiSchema = z
   .object({
     id: z.string(),
@@ -372,6 +403,8 @@ export const packagePoiSchema = z
     audio: z.array(packageMediaRefSchema),
     /** v1.1：视频（mediaTier = compact 时不带） */
     videos: z.array(packageMediaRefSchema).optional(),
+    /** v1.4：图片视频播放编排；点位没有图片视频时不出这个字段 */
+    playback: packagePoiPlaybackSchema.optional(),
   })
   .meta({ id: 'PackagePoi', title: '点位' })
 
@@ -629,6 +662,8 @@ export type PackageTerminalConfig = z.infer<typeof packageTerminalConfigSchema>
 export type PackageCategory = z.infer<typeof packageCategorySchema>
 export type PackageLanguage = z.infer<typeof packageLanguageSchema>
 export type PackageMediaRef = z.infer<typeof packageMediaRefSchema>
+export type PackagePoiPlayback = z.infer<typeof packagePoiPlaybackSchema>
+export type PackagePlaybackItem = z.infer<typeof packagePlaybackItemSchema>
 export type PackageMediaTier = z.infer<typeof packageMediaTierSchema>
 export type PackageDeviceLayer = z.infer<typeof packageDeviceLayerSchema>
 export type PackagePoiText = z.infer<typeof packagePoiTextSchema>
