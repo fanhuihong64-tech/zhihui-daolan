@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import type { Device, IssuedActivationCode, Space } from '@zhijing/contract'
-import { toUserFacingError } from '@zhijing/sdk'
 import {
   Button,
   type Column,
@@ -17,13 +16,24 @@ import {
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import { CircleDashed, Cpu, Link2, Plus, RefreshCw, RotateCw, Search, X } from 'lucide-react'
+import {
+  Camera,
+  CircleDashed,
+  Cpu,
+  KeyRound,
+  Link2,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  Search,
+  X,
+} from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { api } from '../api/client.ts'
 import { useDeviceSlots, useDevices, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
+import { BatchCommandDialog } from './devices/batch.tsx'
 import { ClaimDialog } from './devices/claim-dialog.tsx'
 import { CreateSlotsDialog, IssuedCodesDialog } from './devices/create-slots.tsx'
 import {
@@ -34,6 +44,10 @@ import {
   SlotDetail,
 } from './devices/detail.tsx'
 import {
+  BATCH_KINDS,
+  type BatchKind,
+  COMMAND_LABEL,
+  commandPermissions,
   countByFilter,
   FILTER_LABEL,
   type FleetFilter,
@@ -46,6 +60,13 @@ import {
 } from './devices/fleet.ts'
 import { DISPLAY_TIME_ZONE, formatMoment } from './format.ts'
 import { LoadError } from './states.tsx'
+
+const BATCH_ICON: Record<BatchKind, typeof RotateCw> = {
+  reboot: RotateCw,
+  refreshContent: RefreshCw,
+  screenshot: Camera,
+  rotateCredentials: KeyRound,
+}
 
 const FILTERS: FleetFilter[] = ['all', 'pending', 'online', 'offline', 'alert']
 
@@ -174,7 +195,7 @@ function Devices() {
   const canSlots = can(session, 'device.slot.read')
   const canManage = can(session, 'device.slot.manage')
   const canActivate = can(session, 'device.unit.activate')
-  const canReboot = can(session, 'device.command.create') && can(session, 'device.unit.reboot')
+  const hasAll = (perms: readonly string[]) => perms.every((x) => can(session, x as never))
   const devices = useDevices(projectId)
   const slots = useDeviceSlots(projectId, canSlots)
   const spaces = useSpaces(projectId)
@@ -192,7 +213,7 @@ function Devices() {
   )
   const [claimSlotId, setClaimSlotId] = useState<string | undefined>()
   const [issued, setIssued] = useState<IssuedActivationCode[] | null>(null)
-  const [batchBusy, setBatchBusy] = useState(false)
+  const [batchKind, setBatchKind] = useState<BatchKind | null>(null)
   const claimCode = clean(search().get('code')) ?? undefined
 
   // 一次性的入口参数（⌘K、二维码）用过就从地址栏拿掉，刷新页面不会再弹
@@ -247,34 +268,11 @@ function Devices() {
     .filter((r) => selected.has(r.id) && r.device)
     .map((r) => r.device as Device)
 
-  const sendBatch = async (kind: 'reboot' | 'refreshContent') => {
-    setBatchBusy(true)
-    const results = await Promise.allSettled(
-      selectedDevices.map((d) =>
-        api.deviceCommand.create(
-          { deviceId: d.id, kind, params: {} },
-          { context: { idempotencyKey: crypto.randomUUID() } },
-        ),
-      ),
-    )
-    setBatchBusy(false)
-    const failed = results.filter((r) => r.status === 'rejected')
-    const ok = results.length - failed.length
-    toast(
-      failed.length
-        ? {
-            title: `${ok} 台已下发，${failed.length} 台失败`,
-            description: toUserFacingError((failed[0] as PromiseRejectedResult).reason).reason,
-            tone: 'danger',
-          }
-        : {
-            title: `已向 ${ok} 台下发「${kind === 'reboot' ? '重启' : '刷新内容'}」`,
-            tone: 'success',
-          },
-    )
-    void client.invalidateQueries({ queryKey: ['deviceCommand'] })
-  }
-
+  const clearButton = (
+    <IconButton label="清除选择" size="sm" onClick={() => setSelected(new Set())}>
+      <X {...icon} aria-hidden />
+    </IconButton>
+  )
   const createButton = canManage && projectId && (
     <Button
       variant="primary"
@@ -353,42 +351,38 @@ function Devices() {
             <div
               role="toolbar"
               aria-label="批量操作"
-              className="flex flex-wrap items-center gap-2 rounded-control border border-line-hairline bg-surface-card px-3 py-2"
+              className="flex flex-col gap-2 rounded-control border border-line-hairline bg-surface-card px-3 py-2 tablet:flex-row tablet:items-center"
             >
-              <span className="text-small text-text-secondary">
-                已选 <span className="font-mono tabular-nums">{selected.size}</span> 个
-                {selectedDevices.length < selected.size && (
-                  <span className="text-text-muted">
-                    （其中 {selected.size - selectedDevices.length} 个待安装，不下发）
-                  </span>
-                )}
-              </span>
-              <span className="flex-1" />
-              {canReboot && selectedDevices.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={batchBusy}
-                  leading={<RotateCw {...icon} aria-hidden />}
-                  onClick={() => void sendBatch('reboot')}
-                >
-                  重启
-                </Button>
+              <div className="flex min-w-0 items-center gap-2 tablet:flex-1">
+                <span className="min-w-0 flex-1 text-small text-text-secondary">
+                  已选 <span className="font-mono tabular-nums">{selected.size}</span> 个
+                  {selectedDevices.length < selected.size && (
+                    <span className="text-text-muted">
+                      （其中 {selected.size - selectedDevices.length} 个待安装，不下发）
+                    </span>
+                  )}
+                </span>
+                {bp === 'mobile' && clearButton}
+              </div>
+              {selectedDevices.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 tablet:flex tablet:items-center">
+                  {BATCH_KINDS.filter((k) => hasAll(commandPermissions(k))).map((k) => {
+                    const Icon = BATCH_ICON[k]
+                    return (
+                      <Button
+                        key={k}
+                        size="sm"
+                        variant="secondary"
+                        leading={<Icon {...icon} aria-hidden />}
+                        onClick={() => setBatchKind(k)}
+                      >
+                        {COMMAND_LABEL[k]}
+                      </Button>
+                    )
+                  })}
+                </div>
               )}
-              {can(session, 'device.command.create') && selectedDevices.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={batchBusy}
-                  leading={<RefreshCw {...icon} aria-hidden />}
-                  onClick={() => void sendBatch('refreshContent')}
-                >
-                  刷新内容
-                </Button>
-              )}
-              <IconButton label="清除选择" size="sm" onClick={() => setSelected(new Set())}>
-                <X {...icon} aria-hidden />
-              </IconButton>
+              {bp !== 'mobile' && clearButton}
             </div>
           )}
           <DataTable
@@ -550,6 +544,11 @@ function Devices() {
           />
         </>
       )}
+      <BatchCommandDialog
+        kind={batchKind}
+        devices={selectedDevices}
+        onClose={() => setBatchKind(null)}
+      />
       <IssuedCodesDialog
         codes={issued}
         onClose={() => setIssued(null)}
