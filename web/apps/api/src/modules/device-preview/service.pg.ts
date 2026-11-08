@@ -57,11 +57,12 @@ interface SlotRow {
   typeScreen: unknown
 }
 
-export const PREVIEW_FILE_PATH = '/v1/device-preview/files/:token/:name'
+/** 预览文件：/v1/device-preview/files/{签名}/{文件名} */
+export const PREVIEW_FILE_PATH = '/v1/device-preview/files/*'
 /** 文件链接有效期：一次预览会话够用；过期后页面重新读预览拿新链接 */
 const FILE_TTL_MS = 6 * 60 * 60 * 1000
 /** 内存里最多留几份（每份含底图，几十 MB 级） */
-const CACHE_MAX = 4
+const CACHE_MAX = 2
 
 const CONTENT_TYPES: Record<string, string> = {
   pmtiles: 'application/octet-stream',

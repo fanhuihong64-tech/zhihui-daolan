@@ -234,13 +234,14 @@
 
 /* 「您在这里」：朱砂圆点 + 白圈 + 名牌（终端体验设计 §4.2） */
 .zj-dp-here {
-  width: 0;
-  height: 0;
+  width: 2px;
+  height: 2px;
   pointer-events: none;
 }
 
 .zj-dp-here i {
   position: absolute;
+  margin: 1px;
   width: calc(88 * var(--u));
   height: calc(88 * var(--u));
   left: calc(-44 * var(--u));
@@ -900,7 +901,7 @@
 /* ── 预览页外框（后台样式，不随终端主题） ── */
 .zj-dp-stage {
   position: relative;
-  flex: 1;
+  flex: none;
   min-height: 0;
   min-width: 0;
   display: flex;

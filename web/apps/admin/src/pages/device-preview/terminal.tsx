@@ -35,6 +35,7 @@ import {
   roundMeters,
   walkMinutes,
 } from './model.ts'
+import { recenterSecondsOf, shouldRecenter } from './recenter.ts'
 import { type GuideActions, type GuideSession, TRIP_MAX } from './session.ts'
 import { languageName, stringsOf, switchLabel, type TermStrings } from './strings.ts'
 import '../customize/terminal-preview.css'
@@ -125,6 +126,23 @@ export function TerminalScreen(props: TerminalScreenProps) {
     farFromHere: false,
   })
   const selected = s.selectedId ? (model.pois.find((p) => p.id === s.selectedId) ?? null) : null
+
+  // 无操作 N 秒后地图回中（每段闲置只回一次；触摸后重新计时）
+  const recentered = useRef(0)
+  const recenterSeconds = recenterSecondsOf(model.terminal)
+  useEffect(() => {
+    if (
+      shouldRecenter({
+        seconds: recenterSeconds,
+        idleMs: now - s.lastTouch,
+        home: s.mode === 'home' && !s.selectedId,
+        alreadyDone: recentered.current === s.lastTouch,
+      })
+    ) {
+      recentered.current = s.lastTouch
+      mapRef.current?.home()
+    }
+  }, [now, s.lastTouch, s.mode, s.selectedId, recenterSeconds])
 
   const nav = useMemo(() => {
     if (!s.navStops.length) return null
@@ -479,7 +497,7 @@ function RouteBar({ model, s, act, t, u }: PartProps) {
         onClick={act.toggleStepFree}
       >
         <Accessibility {...ic(36, u)} />
-        <span>{stringsOf(s.lang).stepFree}</span>
+        <span>{t.accessible}</span>
       </Press>
       <Press
         hit="顺路游"

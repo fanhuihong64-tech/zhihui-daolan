@@ -29,11 +29,13 @@ export function createDevicePreviewRouter(service: DevicePreviewService | undefi
 
 /** 预览文件（底图 PMTiles、讲解、图片）：签名放行、单段 Range（MapLibre 读 PMTiles 按 Range 取瓦片） */
 export function registerDevicePreviewFiles(app: FastifyInstance, service: DevicePreviewService) {
-  app.get<{ Params: { token: string; name: string } }>(
+  // 签名比 find-my-way 默认的路径参数上限（100 字符）长，用通配再自己拆「签名/文件名」
+  app.get<{ Params: { '*': string } }>(
     PREVIEW_FILE_PATH,
     { logLevel: 'warn' },
     async (request, reply) => {
-      const file = await service.file(request.params.token, request.params.name)
+      const [token = '', name = '', ...rest] = request.params['*'].split('/')
+      const file = rest.length ? null : await service.file(token, name)
       if (!file)
         return reply
           .code(410)

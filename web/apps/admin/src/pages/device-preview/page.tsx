@@ -209,13 +209,14 @@ function PreviewBody() {
       >
         <div style={{ width: 224 }}>{toolbarSlot}</div>
         <Segmented<Source>
+          className="shrink-0"
           aria-label="看哪份内容"
           testId="preview-source"
           value={source}
           onChange={(v) => setSearch({ source: v })}
           options={[
             { value: 'published', label: '已发布' },
-            { value: 'draft', label: '草稿（未发布的改动）' },
+            { value: 'draft', label: '草稿' },
           ]}
         />
       </div>
@@ -356,6 +357,7 @@ function Previewer({
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3" role="toolbar" aria-label="屏幕设置">
           <Segmented<Orient>
+            className="shrink-0"
             aria-label="屏幕方向"
             testId="preview-orient"
             value={orientation}
@@ -375,23 +377,25 @@ function Previewer({
             />
           </div>
           <Segmented<ThemeChoice>
+            className="shrink-0"
             aria-label="时段"
             testId="preview-theme"
             value={theme}
             onChange={setTheme}
             options={[
-              { value: 'auto', label: '跟随时间' },
+              { value: 'auto', label: '自动' },
               { value: 'light', label: '白天' },
               { value: 'dark', label: '夜间' },
             ]}
           />
           <Segmented<FontChoice>
+            className="shrink-0"
             aria-label="字体档"
             testId="preview-font"
             value={font}
             onChange={setFont}
             options={[
-              { value: 'auto', label: '按定制' },
+              { value: 'auto', label: '默认' },
               { value: 'standard', label: '标准' },
               { value: 'large', label: '大' },
               { value: 'xlarge', label: '特大' },
@@ -427,7 +431,7 @@ function Previewer({
         <div
           ref={stage}
           className="zj-dp-stage rounded-card border border-line-hairline bg-surface-sunken p-4"
-          style={{ height: 'calc(100dvh - 260px)', minHeight: 420 }}
+          style={{ height: 'calc(100dvh - 300px)', minHeight: 420 }}
         >
           {fit.u > 0 && (
             // biome-ignore lint/a11y/noStaticElementInteractions: 只在捕获阶段记录点击命中，交互在里面的按钮上
