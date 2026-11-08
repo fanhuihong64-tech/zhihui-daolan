@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
-import type { Device, Poi, Space } from '@zhijing/contract'
+import type { Device, Poi, Release, Space } from '@zhijing/contract'
 import { buttonClass, cx, EmptyState, focusRing, icon } from '@zhijing/ui'
-import { ArrowRight, Cpu, MapPinned, MapPinOff, WifiOff } from 'lucide-react'
+import { ArrowRight, Cpu, MapPinned, MapPinOff, Send, WifiOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { assetUrl } from '../api/client.ts'
 import {
@@ -9,8 +9,10 @@ import {
   usePois,
   useProjectDetail,
   useProjectProgress,
+  useReleases,
   useSpaces,
 } from '../api/queries.ts'
+import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { formatClock, formatMoment, formatToday, statusLabel } from './format.ts'
 import { LoadError, RowsSkeleton } from './states.tsx'
@@ -20,6 +22,7 @@ import { NextSteps } from './workbench-steps.tsx'
 const keepP = ((prev: Record<string, unknown>) => ({ p: prev.p })) as never
 const toSpace = '/space' as const
 const toDevices = '/devices' as const
+const toRelease = '/release' as const
 
 function Card({
   title,
@@ -56,7 +59,13 @@ function Card({
   )
 }
 
-function TextLink({ to, children }: { to: '/space' | '/devices'; children: ReactNode }) {
+function TextLink({
+  to,
+  children,
+}: {
+  to: '/space' | '/devices' | '/release'
+  children: ReactNode
+}) {
   return (
     <Link
       to={to}
@@ -221,7 +230,7 @@ function deriveTodos(devices: readonly Device[], space: Space | undefined, pois:
       icon: <Cpu {...icon} aria-hidden />,
       tone: 'text-text-secondary',
       title: '接入第一台终端',
-      meta: '设备激活与设备网关随 M1 上线',
+      meta: '在设备页新建设备位，把激活码填到终端上即可接入',
       to: toDevices,
       action: '去设备',
     })
@@ -251,6 +260,74 @@ function TodoList({ todos }: { todos: readonly Todo[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+const RELEASE_STATUS: Record<Release['status'], string> = {
+  building: '生成中',
+  ready: '可下发',
+  failed: '生成失败',
+}
+
+/** 最近发布：最新 3 个版本（读发布接口）；没有发布权限或没开通发布时只给核对点位的提示 */
+function RecentReleases({ projectId }: { projectId: string | undefined }) {
+  const session = useSession()
+  const allowed = session.features.includes('release') && can(session, 'release.version.read')
+  const releases = useReleases(allowed ? projectId : undefined)
+  const items = releases.data?.slice(0, 3) ?? []
+  const now = new Date()
+  let body: ReactNode
+  if (allowed && releases.isPending) body = <RowsSkeleton rows={3} />
+  else if (allowed && releases.isError)
+    body = <LoadError error={releases.error} onRetry={() => void releases.refetch()} />
+  else if (items.length > 0)
+    body = (
+      <ul className="flex flex-col px-2 pb-2">
+        {items.map((r) => (
+          <li
+            key={r.id}
+            className="flex items-center gap-3 px-2 py-3 tablet:px-4 [&+&]:border-t [&+&]:border-line-hairline"
+          >
+            <span className="w-12 shrink-0 font-mono text-body text-text-primary tabular-nums">
+              v{r.seq}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <p
+                className={cx(
+                  'truncate text-body',
+                  r.status === 'failed' ? 'text-status-danger' : 'text-text-primary',
+                )}
+              >
+                {RELEASE_STATUS[r.status]}
+                {r.notes ? ` · ${r.notes}` : ''}
+              </p>
+              <p className="truncate text-small text-text-muted">
+                {r.createdByName ?? '—'} · {formatMoment(r.createdAt, now)}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    )
+  else
+    body = (
+      <div className="px-4 pb-4 tablet:px-6 tablet:pb-6">
+        <EmptyState
+          icon={<Send {...icon} aria-hidden />}
+          title="还没有发布记录"
+          description="发布前先核对空间与点位：名称、位置和介绍会原样下发到终端。"
+          action={
+            <Link to={toSpace} search={keepP} className={buttonClass('secondary', 'sm')}>
+              核对点位
+            </Link>
+          }
+        />
+      </div>
+    )
+  return (
+    <Card title="最近发布" action={allowed ? <TextLink to={toRelease}>发布</TextLink> : undefined}>
+      {body}
+    </Card>
   )
 }
 
@@ -299,7 +376,7 @@ function Dashboard() {
       ) : !current.isPending && !current.project ? (
         <EmptyState
           title="还没有项目"
-          description="用数据集导入工具把现场项目导进来：在 web/ 下运行 pnpm dataset:import <数据集目录>。"
+          description="项目由平台开通客户时一起建，或用数据集导入工具导入。"
         />
       ) : (
         <>
@@ -349,6 +426,8 @@ function Dashboard() {
               {devices.data && pois.data ? <TodoList todos={todos} /> : <RowsSkeleton />}
             </Card>
           </div>
+
+          <RecentReleases projectId={projectId} />
         </>
       )}
     </main>

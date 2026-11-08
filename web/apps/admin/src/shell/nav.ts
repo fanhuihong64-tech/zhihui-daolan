@@ -1,4 +1,4 @@
-import type { Feature, Permission, Session } from '@zhijing/contract'
+import type { Feature, Intent, Permission, Session } from '@zhijing/contract'
 import { featureCatalog, permissionCatalog } from '@zhijing/contract'
 import {
   BookOpenText,
@@ -243,6 +243,35 @@ export const SETTINGS_ROOT: NavDef = {
   label: '设置',
   icon: Settings,
   to: '/settings/members',
+}
+
+/**
+ * ⌘K 空输入时每个入口对应的"打开"意图（动作 id、对象）。按入口 id 穷举：
+ * 新加侧栏入口不在这里登记，类型检查就会报错，避免入口在建议列表里漏掉（之前漏过知识库）。
+ */
+/** 平台总控的导航项（只在平台方会话里出现，没有对应的 ⌘K 意图） */
+export type PlatformNavId = Extract<ModuleId, `platform${string}`>
+export function isPlatformNavId(id: NavDef['id']): id is PlatformNavId {
+  return id === 'platform' || id.startsWith('platform-')
+}
+
+export const NAV_INTENTS: Record<
+  Exclude<NavDef['id'], 'settings' | PlatformNavId>,
+  readonly [string, Intent['object']]
+> = {
+  home: ['home.open', 'home'],
+  project: ['project.list', 'project'],
+  space: ['space.open', 'space'],
+  content: ['content.open', 'content'],
+  knowledge: ['knowledge.open', 'knowledge'],
+  device: ['device.list', 'device'],
+  release: ['release.list', 'release'],
+  customize: ['terminal.open', 'terminal'],
+  insight: ['insight.open', 'insight'],
+  members: ['member.list', 'member'],
+  roles: ['role.list', 'role'],
+  audit: ['audit.list', 'audit'],
+  org: ['org.open', 'org'],
 }
 
 /** 手机底部 5 个常用入口（其余进"更多"） */

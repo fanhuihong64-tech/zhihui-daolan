@@ -17,7 +17,7 @@ export function InsightPage() {
       <EmptyState
         icon={<ChartLine {...icon} aria-hidden />}
         title="还没有数据"
-        description="终端接入后，这里按天统计客流、互动与热门点位；设备接入随 M1 上线"
+        description="数据统计还在开发中：终端上报后，这里按天统计客流、互动与热门点位"
         action={
           <Link
             to="/devices"
