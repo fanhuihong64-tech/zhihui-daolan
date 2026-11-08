@@ -61,6 +61,7 @@ pnpm dev                       # 开发服务器，组件预览页 http://localh
 pnpm build:design              # 带 /_design 的预览构建（输出 dist-design/，只给 e2e 与截图用）
 pnpm test:e2e --grep @a11y     # 键盘可达性冒烟：Tab 顺序、⌘K、对话框、菜单、表格
 pnpm test:e2e --grep @visual   # 视觉回归：375 / 820 / 1440 × 浅 / 深，比对 e2e/__screenshots__
+pnpm test:e2e --grep @release  # 发布 → 下发到 device-sim → 差分 → 回滚（需 api、网关、ZJ_PACKAGE_SIGNING_SEED）
 ```
 
 - 没有 Playwright 自带浏览器的机器（如 linux-arm64）可用 `PW_CHROMIUM_PATH=/usr/bin/chromium` 指向系统 Chromium，只跑 `@a11y`。

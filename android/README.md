@@ -7,8 +7,8 @@
 
 | 模块 | 内容 | 依赖 |
 |---|---|---|
-| `app/` | 终端 App：Compose 入口与终端主题、首次启动流程（启动页 → 联网引导 / 设备码 / 激活码 → 激活成功）、`TerminalController`（按凭据切换激活与长连接）、远程指令执行与健康上报（`device/`）、配网（`provisioning/`：Wi‑Fi 大键盘、扫码配网、U 盘）、Kiosk（`kiosk/`：Device Owner + LockTask、看门狗、开机自启、崩溃重启、四角维护入口） | `:core`、`:hal` |
-| `core/` | 设计 token、自适应规则；设备协议（`generated/protocol` 生成物 + `protocol/` 编解码与时钟校准）、激活流程（`activation/`）、Keystore 设备密钥（`device/DeviceKeys.kt`）、加密凭据（`credentials/`）、令牌与网关长连接（`gateway/`）、服务器地址与配网文件（`server/`）、开关机计划（`power/`）、HTTP 客户端、离线包接口 | 无 |
+| `app/` | 终端 App：导览主界面（`guide/`：MapLibre / Compose 两种底图引擎、标记叠加层、首页、搜索、详情、屏保、闲置、U 盘内容导入）；Compose 入口与终端主题、首次启动流程（启动页 → 联网引导 / 设备码 / 激活码 → 激活成功）、`TerminalController`（按凭据切换激活与长连接）、远程指令执行与健康上报（`device/`）、配网（`provisioning/`：Wi‑Fi 大键盘、扫码配网、U 盘）、Kiosk（`kiosk/`：Device Owner + LockTask、看门狗、开机自启、崩溃重启、四角维护入口） | `:core`、`:hal` |
+| `core/` | 设计 token、自适应规则；设备协议（`generated/protocol` 生成物 + `protocol/` 编解码与时钟校准）、激活流程（`activation/`）、Keystore 设备密钥（`device/DeviceKeys.kt`）、加密凭据（`credentials/`）、令牌与网关长连接（`gateway/`）、服务器地址与配网文件（`server/`）、开关机计划（`power/`）、HTTP 客户端；内容包（`generated/pkg` 生成物 + `content/`：Ed25519 验签、`PackageStore` 双槽、PMTiles 读取、投影、`GuideContent`、`MarkerPlanner`） | 无 |
 | `hal/` | 硬件抽象：屏幕信息（像素、dpi、报告的物理尺寸）、网络状态、亮度音量、按周规则的硬件定时开关机；各接口都有默认实现，主板 SDK 适配以插件替换 | 无 |
 
 依赖方向 `app → core`、`app → hal`，`core` 与 `hal` 互不依赖。
@@ -93,7 +93,8 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 | 音量 / 亮度 | 媒体音量；亮度 Device Owner `setSystemSetting` → WRITE_SETTINGS → 只调导览窗口 | 回执 `result.method` 说明用的哪种 |
 | 开 / 关屏 | 软关屏：黑色遮罩 + 窗口亮度最低（长连接不中断） | 切背光需主板 SDK |
 | 定时开关机 | 计划存本地，闹钟到点软关屏 / 亮屏；硬件开关机经 hal | 默认 hal 不支持：`result.hardwarePower = "unsupported"` |
-| 刷新内容 | 内容下发在 M2 | `rejected`（not_implemented） |
+| 更新内容（updateContent） | 网络下发：差分优先、Range 续传、校验、双槽切换，阶段进度回执（见下「网络下发」） | 失败回 `failed` + 错误键（后台按错误目录给原因与下一步） |
+| 刷新内容 | 由「更新内容」替代（后台发布 / 下发）；I2 改为主动拉取期望版本 | `rejected`（not_implemented） |
 
 ## 设备要求与装机
 
@@ -128,8 +129,53 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 启动页（`values/themes_splash.xml`：黛蓝底 + 「径印」居中，Android 12 SplashScreen）由 `web/packages/icons` 生成，勿手改。
 点位图标 `drawable/ic_poi_*.xml` 源在 `docs/assets/terminal-icons/`；联网方式图标 `drawable/ic_net_*.xml` 为手写，同一风格（24 网格、线宽 2）。
 
+## 内容包与导览（M3 起步）
+
+格式见 [内容包格式](../docs/内容包格式.md)。
+
+- **信任的签名公钥**：`-Pzhijing.packageKeys=<base64>[,<base64>]`；不给时默认信任开发密钥（keyId `ef2bfba6b870c56f`，私钥只在开发机 `web/.env`）。**正式交付前必须换成平台发布密钥。**
+- **装内容**：U 盘根目录放 `zhijing-content.zip`（完整包）或 `zhijing-content-delta.zip`（差分包），插上 5 秒内导入；校验全过才切换，失败保持当前版本（`adb logcat -s ContentSync` 看原因）。Android 11+ 读 U 盘同样需要 `MANAGE_EXTERNAL_STORAGE`（见上）。
+- **存储**：`files/content/slots/{a,b}` 双槽 + `files/content/blobs` 内容寻址共享 + `state.json`（临时文件 + fsync + rename）。
+- **底图渲染**：正式用 MapLibre Native，栅格源 `pmtiles://file://<绝对路径>` 直接读包里的 PMTiles（不复制、不联网）；MapLibre 初始化失败时退到 Compose 后备渲染器（`TileMapEngine`，自己读 PMTiles 解码瓦片）。点位、「您在这里」由 Compose 叠加层按同一相机画（中文名称牌进 symbol 层要等 glyph PBF，见 M3 计划 §3.4）。
+- **截图**：`GuideScreenshotTest` 用 `src/test/resources/fixture-v1.zip`（打包工具从端到端测试项目真实生成）走完整导入流程后渲染，产物 `android-m3-*.png`。
+
+## 网络下发（M3 I1）
+
+后台「发布 → 下发」后，网关给终端发 `updateContent` 指令（参数 `UpdateContentParams`：目标版本序号与内容哈希、完整包与若干差分包的限时签名地址、`switchWhen`、`maxBytesPerSecond`）。终端（`ContentUpdater` + `RangeDownloader`，在 `:core/content`）按下面的顺序处理：
+
+1. **已是目标**（当前槽内容哈希 = 目标）→ 直接回成功，`via = none`。
+2. **回滚**（上一槽就是目标）→ 不下载，复核签名后翻回上一槽（秒切），`via = none`；回执只有一条 `switching`。
+3. **选包**：有差分包的 `baseContentHash` 等于当前槽内容哈希就下差分，否则下完整包。
+4. **下载**到 `files/content-download/<sha256>.part`：每次 `Range: bytes=<已有>-`，断线自动续传；进程被杀 / 整机重启后同一个包（按 SHA-256）从已下字节继续；连续 3 次没有任何进展回 `DOWNLOAD_FAILED`。开始前查空间：剩余要下的字节 + 整包大小（解包落盘）放不下回 `DISK_FULL`。`maxBytesPerSecond` 限速。下完比对整包 SHA-256（`HASH_MISMATCH`，坏文件删掉）。
+5. **预检**（`PackageStore.precheck`）：验签、内容哈希与下发要求一致、差分基线等于当前版本。差分基线不符（`DELTA_BASE_MISMATCH` / `DELTA_NO_BASE`）自动改下完整包。
+6. **空闲时切换**（`switchWhen = idle`）：等「没人在用」——屏保中，或主界面干净（首页、默认语言、没有选中与搜索）且 10 秒无操作；导览界面不在前台也算空闲。
+7. **切换**：交给 `PackageStore` 导入（逐文件哈希 → 备用槽 → 原子翻转 → 自检，失败翻回），主界面随 `ContentSync.content` 热重载，不重启 App。
+
+**回执**：`received` → `progress`（`{stage, via, bytes, total}`：`downloading` 每 5% 或 2 秒最多一次、`verifying`、`waiting_idle`、`switching`）→ `succeeded`（`{contentHash, releaseSeq, via}`）或 `failed`（`error.code` 是错误键）。中间进度只在在线时发；最终回执离线时排队，上线补发。更新内容是长任务：不受 60 秒指令超时（上限 24 小时）、不随一次断线取消；执行中进程没了，同一指令再次下发时重新执行（从断点续传），不回 `interrupted`。新的下发进来时，进行中的那次在下一块数据处停下（`SUPERSEDED`），已下部分保留复用。
+
+**心跳**：`contentVersion = "v<序号> <内容哈希前 12 位>"`，没有内容为 null。
+
+**错误键**：`DOWNLOAD_FAILED`、`DISK_FULL`、`HASH_MISMATCH`、`SIGNATURE_INVALID`、`KEY_UNKNOWN`（包存储的 `SIGNATURE_UNTRUSTED`）、`FORMAT_UNSUPPORTED`、`FILE_MISSING`、`DELTA_BASE_MISMATCH`、`SWITCH_FAILED`（包存储的 `SELF_CHECK_FAILED`，已自动翻回）、`PACKAGE_INVALID`、`PACKAGE_UNREADABLE`、`SUPERSEDED`。
+
+### 故障排查
+
+| 现象 | 看什么 / 怎么办 |
+|---|---|
+| 一直停在「下载中」 | `adb logcat -s ContentUpdater`；终端网络（心跳里的 network）；限速是否太低。断网恢复后会自己续传，不用重发 |
+| `DOWNLOAD_FAILED` | 连续 3 次没进展：多半是网络或签名链接过期（指令有效期 7 天）。后台点「重试」会生成新链接，已下部分按哈希复用 |
+| `DISK_FULL` | 设备详情的可用存储；需要「剩余下载量 + 整包大小」。`adb shell du -sh /data/data/com.zhijing.terminal/files/content*` 看占用；旧版本只保留上一版 |
+| `HASH_MISMATCH` | 传输损坏或 CDN 缓存了旧文件：坏文件已删，重试会从头下载；反复出现查中间代理 |
+| `KEY_UNKNOWN` / `SIGNATURE_INVALID` | 终端内置公钥（`-Pzhijing.packageKeys`）与平台发布密钥不一致；开发包不能装到正式构建上 |
+| 一直「等空闲切换」 | 有人在用或界面停在非首页；闲置计时到点会回首页，10 秒后切换。急用就用「立即切换」重发 |
+| 回滚没秒切 | 上一槽不是目标版本（中间又更新过）：会按正常流程下载目标版本 |
+| 下载区残留 | `files/content-download` 只留当前与最近 2 个包，其余在下次下载前清掉 |
+
+下载地址是限时签名链接：不写日志、不落盘（断点续传只靠 `.part` 文件本身）。
+
 ## 现状与下一步
 
 已完成（M0）：工程骨架、三模块、启动页 / 联网引导 / 设备码三屏（竖横屏）、Kiosk 基础、单测与截图。
 已完成（M1 I5）：激活客户端（两种路径）、加密凭据、网关长连接与指令执行、健康上报、Device Owner + LockTask、看门狗、维护入口、Wi‑Fi 大键盘、扫码配网、U 盘配网；截图测试覆盖设备码 / 激活码 / 冷却 / 激活成功 / Wi‑Fi 键盘 / 扫码配网（竖横屏）。
-未做：下载内容页与离线包（M2）、BLE 配网、凭据轮换（`device-auth/rotate`）、后台一次性维护码、心跳断网补发、后台设备位下发屏幕尺寸；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。
+已完成（M3 I0）：内容包 v1 管理（验签、双槽、回滚、差分、U 盘导入）与导览主界面（竖横屏首页、分类、附近、语言回退、搜索、详情、屏保、闲置清理）。
+已完成（M3 I1 安卓侧）：网络下发（差分优先、Range 断点续传、限速、空间预检、等空闲切换、回滚本地切回、阶段回执、心跳内容版本）。
+未做：下载进度页、「刷新内容」主动拉取（M3 I2）、导航与讲解音频（M3 I4）、BLE 配网、凭据轮换（`device-auth/rotate`）、后台一次性维护码、心跳断网补发、后台设备位下发屏幕尺寸；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。

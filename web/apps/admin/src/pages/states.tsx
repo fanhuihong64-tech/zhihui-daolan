@@ -2,6 +2,12 @@ import { toUserFacingError } from '@zhijing/sdk'
 import { Button, EmptyState, icon, Skeleton } from '@zhijing/ui'
 import { CloudOff, RotateCw } from 'lucide-react'
 
+/** 写操作失败时的一句话：原因 + 下一步（界面不出现错误码） */
+export function toUserMessage(error: unknown): string {
+  const e = toUserFacingError(error)
+  return e.status === 0 ? '连不上知径 API，稍后重试' : `${e.reason}：${e.action}`
+}
+
 /** 读接口失败：原因 + 下一步（界面不出现错误码） */
 export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const e = toUserFacingError(error)

@@ -14,8 +14,18 @@ export const i18nTextSchema = z
 
 export type I18nText = z.infer<typeof i18nTextSchema>
 
-/** 项目支持的语种（BCP 47 主语言子标签） */
-export const languageSchema = z.enum(['zh', 'en']).meta({ description: '语种' })
+/**
+ * 内容语种（BCP 47，规范化后）：中文必须带书写系统（zh-Hans / zh-Hant），其他语种只用主语言子标签（en、ja、ko……）。
+ * M2 I4 起放宽（多语言与语音 §2.1）；存量的 zh 已由迁移 0008 改写为 zh-Hans。
+ */
+export const languageSchema = z
+  .string()
+  .regex(/^(zh-Hans|zh-Hant|[a-z]{2,3})$/)
+  .meta({
+    id: 'ContentLanguage',
+    description: '内容语种（BCP 47）',
+    examples: ['zh-Hans', 'en', 'ja', 'ko'],
+  })
 
 /** WGS-84 经纬度（EPSG:4326）。库内与接口一律用 WGS-84；GCJ-02 / BD-09 只在导入时出现并被转换。 */
 export const geoPointSchema = z

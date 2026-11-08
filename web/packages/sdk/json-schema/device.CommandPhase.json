@@ -5,8 +5,9 @@
   "$defs": {
     "DeviceCommandPhase": {
       "type": "string",
-      "enum": ["received", "succeeded", "failed", "rejected"],
-      "title": "回执阶段"
+      "enum": ["received", "progress", "succeeded", "failed", "rejected"],
+      "title": "回执阶段",
+      "description": "progress：长任务（更新内容）的中间进度，result 带进度，可多次；不改变指令的完结状态"
     }
   }
 }

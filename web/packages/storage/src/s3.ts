@@ -33,7 +33,13 @@ export class S3ObjectStorage implements ObjectStorage {
     return new URL(`${base}/${encodeRfc3986(this.#options.bucket)}/${encodeRfc3986(key, true)}`)
   }
 
-  async #send(method: string, key: string, body?: Uint8Array, contentType?: string) {
+  async #send(
+    method: string,
+    key: string,
+    body?: Uint8Array,
+    contentType?: string,
+    extra: Record<string, string> = {},
+  ) {
     const url = this.#url(key)
     const payloadHash = body ? sha256Hex(body) : EMPTY_PAYLOAD_HASH
     const amzDate = toAmzDate((this.#options.now ?? (() => new Date()))())
@@ -42,6 +48,7 @@ export class S3ObjectStorage implements ObjectStorage {
       'x-amz-date': amzDate,
       'x-amz-content-sha256': payloadHash,
       ...(contentType ? { 'content-type': contentType } : {}),
+      ...extra,
     }
     const { authorization } = signRequest(
       { method, url, headers, payloadHash },
@@ -88,6 +95,19 @@ export class S3ObjectStorage implements ObjectStorage {
       byteSize: body.byteLength,
       body,
     }
+  }
+
+  async getRange(key: string, offset: number, length: number) {
+    if (length <= 0) return new Uint8Array(0)
+    const res = await this.#send('GET', key, undefined, undefined, {
+      range: `bytes=${offset}-${offset + length - 1}`,
+    })
+    if (res.status === 404) return null
+    if (res.status === 416) return new Uint8Array(0)
+    if (!res.ok) throw new Error(`对象存储读取失败（${res.status}）：${key}`)
+    const body = new Uint8Array(await res.arrayBuffer())
+    // 不支持 Range 的实现会返回整个对象（200），这里自己截
+    return res.status === 206 ? body : body.slice(offset, offset + length)
   }
 
   async delete(key: string) {

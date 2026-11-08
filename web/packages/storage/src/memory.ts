@@ -22,6 +22,11 @@ export class MemoryObjectStorage implements ObjectStorage {
     return object ? { key, contentType: object.contentType, byteSize: object.byteSize } : null
   }
 
+  async getRange(key: string, offset: number, length: number) {
+    const object = await this.get(key)
+    return object ? object.body.slice(offset, offset + length) : null
+  }
+
   async delete(key: string) {
     assertObjectKey(key)
     this.#objects.delete(key)

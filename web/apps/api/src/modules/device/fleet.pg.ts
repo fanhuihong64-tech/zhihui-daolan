@@ -968,6 +968,68 @@ export class DeviceFleetService {
     return (await this.#decorateSlots(actor.tenantId, [row]))[0] as DeviceSlot
   }
 
+  /** 批量设定设备位位置（空间编辑器拖动「您在这里」）：同一事务，任何一个版本冲突整批回滚 */
+  async placeSlots(
+    actor: Actor,
+    items: {
+      id: string
+      expectedVersion: number
+      spaceId: string
+      pixel: { x: number; y: number }
+      floor: number
+    }[],
+  ) {
+    const rows = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const out: (typeof deviceSlots.$inferSelect)[] = []
+      for (const item of items) {
+        const current = await this.#slotRow(tx, actor, item.id)
+        await this.#assertProjectAndSpace(tx, actor, current.projectId, item.spaceId)
+        const [updated] = await tx
+          .update(deviceSlots)
+          .set({
+            ...this.#slotValues({
+              spaceId: item.spaceId,
+              position: { pixel: item.pixel, floor: item.floor },
+            }),
+            version: sql`${deviceSlots.version} + 1`,
+          })
+          .where(and(eq(deviceSlots.id, item.id), eq(deviceSlots.version, item.expectedVersion)))
+          .returning()
+        if (!updated)
+          throw contractError('VERSION_CONFLICT', {
+            currentVersion: current.version,
+            updatedAt: current.updatedAt.toISOString(),
+            updatedBy: null,
+          })
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'device.slot.updated',
+          targetType: 'device_slot',
+          targetId: item.id,
+          targetLabel: updated.name,
+          before: { spaceId: current.spaceId, x: current.x, y: current.y },
+          after: { spaceId: item.spaceId, x: item.pixel.x, y: item.pixel.y },
+          ...(actor.ip ? { ip: actor.ip } : {}),
+          userAgent: actor.userAgent,
+        })
+        out.push(updated)
+      }
+      await appendToOutbox(
+        tx,
+        out.map((slot) =>
+          this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+            slotId: slot.id,
+            projectId: slot.projectId,
+            change: 'updated',
+          }),
+        ),
+      )
+      return out
+    })
+    return this.#decorateSlots(actor.tenantId, rows)
+  }
+
   async reissueCode(actor: Actor, id: string, ttlDays?: number): Promise<IssuedActivationCode> {
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       const slot = await this.#slotRow(tx, actor, id)
@@ -1514,25 +1576,27 @@ export class DeviceFleetService {
     deviceId: string,
     ack: {
       commandId: string
-      phase: 'received' | 'succeeded' | 'failed' | 'rejected'
+      phase: 'received' | 'progress' | 'succeeded' | 'failed' | 'rejected'
       error: { code: string; message: string } | null
       result: Record<string, unknown> | null
     },
   ): Promise<boolean> {
     const now = this.#now()
+    // progress（长任务的中间进度）对指令本身等同于「已收到」：不完结，进度由发布模块记在下发目标上
+    const received = ack.phase === 'received' || ack.phase === 'progress'
     return withTenant(this.#db, tenantId, async (tx) => {
-      const allowed = ack.phase === 'received' ? ['queued', 'delivered'] : [...OPEN_STATUSES]
+      const allowed = received ? ['queued', 'delivered'] : [...OPEN_STATUSES]
       const [updated] = await tx
         .update(deviceCommands)
         .set(
-          ack.phase === 'received'
+          received
             ? {
                 status: 'acknowledged',
                 acknowledgedAt: now,
                 deliveredAt: sql`coalesce(${deviceCommands.deliveredAt}, ${now})`,
               }
             : {
-                status: ack.phase,
+                status: ack.phase as 'succeeded' | 'failed' | 'rejected',
                 completedAt: now,
                 acknowledgedAt: sql`coalesce(${deviceCommands.acknowledgedAt}, ${now})`,
                 result: ack.result,

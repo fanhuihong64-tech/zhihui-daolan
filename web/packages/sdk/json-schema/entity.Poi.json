@@ -102,6 +102,66 @@
           ],
           "description": "点位自己的图标；为空时用类型图标"
         },
+        "iconKey": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "ic_poi_scenic",
+                "ic_poi_exhibition",
+                "ic_poi_memorial",
+                "ic_poi_visitor_center",
+                "ic_poi_ticket",
+                "ic_poi_toilet",
+                "ic_poi_toilet_accessible",
+                "ic_poi_nursery",
+                "ic_poi_parking",
+                "ic_poi_bus",
+                "ic_poi_entrance",
+                "ic_poi_food",
+                "ic_poi_shop",
+                "ic_poi_medical",
+                "ic_poi_rest",
+                "ic_poi_viewpoint",
+                "ic_poi_photo",
+                "ic_poi_charging",
+                "ic_poi_water",
+                "ic_poi_info",
+                "ic_poi_accessible"
+              ],
+              "description": "图标集里的图标"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "图标集图标；为空时用类型的图标"
+        },
+        "code": {
+          "description": "编号（同一空间内唯一），如 A-03",
+          "type": ["string", "null"]
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "检索别名（俗称、旧称、简称）"
+        },
+        "displayLevel": {
+          "type": "string",
+          "enum": ["far", "mid", "near"],
+          "description": "最远可见档：far 远中近都显示；mid 中近；near 只在近处"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "hidden"],
+          "description": "active 正常；hidden 终端不显示（后台仍可编辑）"
+        },
+        "labelVisible": {
+          "type": "boolean",
+          "description": "地图上显示名称标签；底图已印着这个地名时设为 false，避免重复"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -136,6 +196,12 @@
         "geo",
         "geoSource",
         "icon",
+        "iconKey",
+        "code",
+        "aliases",
+        "displayLevel",
+        "status",
+        "labelVisible",
         "createdAt",
         "updatedAt",
         "version"

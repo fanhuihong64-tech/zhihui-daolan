@@ -164,6 +164,34 @@ export const deviceSlot = {
     )
     .output(deviceSlotSchema),
 
+  place: base
+    .meta({ permission: 'device.slot.manage', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-slots/place`,
+      summary: '批量设定设备位位置（「您在这里」）',
+      description: '空间编辑器里拖动设备位后一次提交；逐个按版本号校验，任何一个冲突则整批不生效。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_SLOT_NOT_FOUND', 'SPACE_NOT_FOUND', 'VERSION_CONFLICT'))
+    .input(
+      z.object({
+        items: z
+          .array(
+            z.object({
+              id: idSchema,
+              expectedVersion: expectedVersionSchema,
+              spaceId: idSchema,
+              pixel: pixelPointSchema,
+              floor: z.int().default(0),
+            }),
+          )
+          .min(1)
+          .max(200),
+      }),
+    )
+    .output(z.object({ items: z.array(deviceSlotSchema) })),
+
   reissueCode: base
     .meta({ permission: 'device.slot.manage', idempotent: true })
     .route({

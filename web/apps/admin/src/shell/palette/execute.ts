@@ -7,7 +7,6 @@ import type { MotionPreference } from '@zhijing/ui'
  */
 export const UNAVAILABLE: Record<string, string> = {
   'poi.delete': '点位编辑随空间编辑器（M2）上线',
-  'release.publish': '发布审批随发布模块（M3）上线',
 }
 
 export interface ExecuteDeps {
@@ -45,7 +44,12 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
       deps.go('/space', { poi: s.poi?.id }, project)
       return
     case 'poi.create':
-      deps.go('/space', { create: '1' }, project)
+      // 进入编辑器落点模式，名称预填；点一下底图放下（名称只能是底图上印着的，由人确认）
+      deps.go('/space', { create: '1', name: s.name, space: s.space?.id }, project)
+      return
+    case 'poi.move':
+      // 编辑器打开后执行移动（可撤销）；没说参照点时只选中它，等人拖
+      deps.go('/space', s.near ? { move: s.poi?.id, near: s.near.id } : { poi: s.poi?.id }, project)
       return
     case 'device.list':
       deps.go('/devices', s.status ? { status: s.status } : {}, project)
@@ -62,6 +66,28 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
       return
     case 'content.open':
       deps.go('/content', {}, project)
+      return
+    case 'content.import':
+      deps.go('/content', { tab: 'import' }, project)
+      return
+    case 'voice.generate':
+      // 打开语音面板并预选语种；生成前面板会给出条数、去重与额度估算，由人点「生成」
+      deps.go('/content', { tab: 'voice', lang: s.value }, project)
+      return
+    case 'knowledge.open':
+      deps.go('/knowledge', {}, project)
+      return
+    case 'knowledge.ask':
+      // 打开问答试验台并带上问题：自动按第一个挂在路网上的设备位作为「您在这里」去问
+      deps.go('/knowledge', { tab: 'ask', q: s.value }, project)
+      return
+    case 'release.publish':
+      // 打开发布框：先看发布前检查，「生成后下发到全部设备」默认勾上（面板里已确认过一次）
+      deps.go('/release', { publish: '1', all: '1' }, project)
+      return
+    case 'release.rollback':
+      // 危险操作：再弹一次回滚确认（写明回到哪一版、影响多少台）
+      deps.go('/release', { rollback: '1' }, project)
       return
     case 'release.list':
       deps.go('/release', range, project)

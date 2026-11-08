@@ -31,3 +31,147 @@ export const routeSchema = z
   .meta({ id: 'Route', title: '路线' })
 
 export type Route = z.infer<typeof routeSchema>
+
+// ───────────────────────── 路网（M2 I3）：节点 / 边图 ─────────────────────────
+
+export const routeEdgeKindSchema = z
+  .enum(['walkway', 'road', 'stairs', 'ramp'])
+  .meta({ description: 'walkway 步道；road 车行道；stairs 台阶；ramp 坡道' })
+
+const hhmm = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, '时间格式为 HH:MM')
+
+export const routeNodeSchema = z
+  .object({
+    id: idSchema.meta({ description: '节点 ID（UUID，编辑器本地生成，保存时原样入库）' }),
+    x: z.number().meta({ description: '底图像素 x' }),
+    y: z.number().meta({ description: '底图像素 y' }),
+    poiId: idSchema.nullable().default(null).meta({ description: '挂接的点位（入口节点）' }),
+    slotId: idSchema.nullable().default(null).meta({ description: '挂接的设备位（出发点）' }),
+  })
+  .meta({ id: 'RouteNode', title: '路网节点' })
+
+export const routeEdgeSchema = z
+  .object({
+    id: idSchema,
+    from: idSchema,
+    to: idSchema,
+    kind: routeEdgeKindSchema,
+    accessible: z.boolean().meta({ description: '无障碍可通行；台阶一律为 false' }),
+    oneway: z.boolean().meta({ description: '单向：只能从 from 走到 to' }),
+    openHours: z
+      .object({ from: hhmm, to: hhmm })
+      .nullable()
+      .default(null)
+      .meta({ description: '通行时段（当地时间，可跨午夜）；为空表示全天' }),
+  })
+  .meta({ id: 'RouteEdge', title: '路网路段' })
+
+export const routeNetworkSettingsSchema = z
+  .object({
+    metersPerPixel: z
+      .number()
+      .positive()
+      .nullable()
+      .meta({ description: '未配准时的比例尺（每像素米数）；已配准时以配准为准' }),
+    walkSpeed: z.number().min(0.3).max(3).meta({ description: '步行速度（米 / 秒），默认 1.1' }),
+    accessibleSpeed: z
+      .number()
+      .min(0.2)
+      .max(3)
+      .meta({ description: '无障碍步行速度（米 / 秒），默认 0.8' }),
+    stairsPenalty: z.number().min(1).max(20).meta({ description: '台阶代价倍数，默认 3' }),
+  })
+  .meta({ id: 'RouteNetworkSettings', title: '路网设置' })
+
+export const routeNetworkSchema = z
+  .object({
+    spaceId: idSchema,
+    projectId: idSchema,
+    version: z.int().nonnegative().meta({ description: '乐观锁版本；从未保存过为 0' }),
+    settings: routeNetworkSettingsSchema,
+    scale: z
+      .enum(['georef', 'manual', 'none'])
+      .meta({ description: '长度从哪来：配准 / 手填比例尺 / 没有（只有像素）' }),
+    nodes: z.array(routeNodeSchema),
+    edges: z.array(
+      routeEdgeSchema.extend({
+        lengthPx: z.number().nonnegative(),
+        lengthM: z.number().nonnegative().nullable(),
+      }),
+    ),
+    updatedAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: 'RouteNetwork', title: '路网' })
+
+export type RouteNetwork = z.infer<typeof routeNetworkSchema>
+export type RouteNodeInput = z.infer<typeof routeNodeSchema>
+export type RouteEdgeInput = z.infer<typeof routeEdgeSchema>
+
+const pixelAt = z.object({ x: z.number(), y: z.number() })
+
+export const routeIssueSchema = z
+  .discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('isolated'),
+      nodeIds: z.array(idSchema),
+      edgeIds: z.array(idSchema),
+      at: pixelAt,
+    }),
+    z.object({ kind: z.literal('unattached_poi'), poiId: idSchema, at: pixelAt }),
+    z.object({ kind: z.literal('unattached_slot'), slotId: idSchema, at: pixelAt }),
+    z.object({ kind: z.literal('unreachable_poi'), poiId: idSchema, at: pixelAt }),
+    z.object({ kind: z.literal('unreachable_slot'), slotId: idSchema, at: pixelAt }),
+    z.object({
+      kind: z.literal('near_nodes'),
+      nodeIds: z.tuple([idSchema, idSchema]),
+      at: pixelAt,
+      distancePx: z.number(),
+    }),
+    z.object({ kind: z.literal('dead_end'), nodeId: idSchema, at: pixelAt }),
+    z.object({ kind: z.literal('broken_edge'), edgeId: idSchema }),
+  ])
+  .meta({ id: 'RouteIssue', title: '路网检查问题' })
+
+export const routeEndpointSchema = z
+  .union([
+    z.object({ poiId: idSchema }),
+    z.object({ slotId: idSchema }),
+    z.object({ nodeId: idSchema }),
+  ])
+  .meta({ id: 'RouteEndpoint', title: '路线端点（点位 / 设备位 / 节点）' })
+
+export const routePlanSchema = z
+  .discriminatedUnion('reachable', [
+    z.object({
+      reachable: z.literal(true),
+      accessible: z.boolean(),
+      order: z.array(z.int().nonnegative()).meta({ description: '目的地实际访问顺序（入参下标）' }),
+      meters: z.number().nullable(),
+      seconds: z.number().nullable(),
+      lengthPx: z.number(),
+      hasStairs: z.boolean(),
+      legs: z.array(
+        z.object({
+          from: routeEndpointSchema,
+          to: routeEndpointSchema,
+          nodeIds: z.array(idSchema),
+          edgeIds: z.array(idSchema),
+          points: z.array(pixelVertexSchema),
+          meters: z.number().nullable(),
+          seconds: z.number().nullable(),
+          hasStairs: z.boolean(),
+        }),
+      ),
+    }),
+    z.object({
+      reachable: z.literal(false),
+      accessible: z.boolean(),
+      reason: z.enum(['start_not_on_network', 'stop_not_on_network', 'no_path']).meta({
+        description: '起点没挂上路网 / 某个目的地没挂上 / 路不通（含无障碍下没有不走台阶的路）',
+      }),
+      stop: z.int().nonnegative().nullable(),
+    }),
+  ])
+  .meta({ id: 'RoutePlan', title: '路线规划结果' })
+
+export type RoutePlanResult = z.infer<typeof routePlanSchema>

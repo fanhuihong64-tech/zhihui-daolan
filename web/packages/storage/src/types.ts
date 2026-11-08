@@ -20,6 +20,11 @@ export interface ObjectStorage {
   put(key: string, body: Uint8Array, options: { contentType: string }): Promise<StoredObjectInfo>
   get(key: string): Promise<StoredObject | null>
   head(key: string): Promise<StoredObjectInfo | null>
+  /**
+   * 按字节范围读（PMTiles 等按偏移取的大文件）。范围越过文件末尾时返回实际读到的部分；
+   * 对象不存在返回 null。
+   */
+  getRange(key: string, offset: number, length: number): Promise<Uint8Array | null>
   delete(key: string): Promise<void>
 }
 

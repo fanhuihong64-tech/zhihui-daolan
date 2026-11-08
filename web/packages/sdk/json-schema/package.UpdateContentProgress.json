@@ -1,0 +1,37 @@
+{
+  "$id": "https://zhijing.dev/schema/package.UpdateContentProgress.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/UpdateContentProgress",
+  "$defs": {
+    "UpdateContentProgress": {
+      "type": "object",
+      "properties": {
+        "stage": {
+          "$ref": "#/$defs/PackageSyncStage"
+        },
+        "via": {
+          "type": "string",
+          "enum": ["delta", "full"]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["stage", "via", "bytes", "total"],
+      "additionalProperties": false,
+      "title": "更新进度"
+    },
+    "PackageSyncStage": {
+      "type": "string",
+      "enum": ["downloading", "verifying", "waiting_idle", "switching"],
+      "title": "同步阶段"
+    }
+  }
+}

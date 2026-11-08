@@ -78,7 +78,11 @@ jobs:
             exit 1
           fi
 
-      - name: 单元与集成测试（含 RLS 隔离、Outbox、仓储、幂等，以及 ui 组件库与 admin 单测）
+      # 媒体库与语音管线测试要用 ffmpeg/ffprobe 转码与读时长（runner 镜像不自带）
+      - name: 安装 ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: 单元与集成测试（含 RLS 隔离、Outbox、仓储、幂等、媒体转码，以及 ui 组件库与 admin 单测）
         run: pnpm test
 
       - name: 生成物漂移检查（契约与设计 token：pnpm gen 后 web/ 与 android/ 都不得有差异）
@@ -140,14 +144,24 @@ jobs:
           node tools/device-sim/keys.ts > /tmp/device-keys.env
           while IFS= read -r line; do echo "::add-mask::${line#*=}"; done < /tmp/device-keys.env
           cat /tmp/device-keys.env >> "$GITHUB_ENV"
+          # 内容包签名种子（一次性，@release 冒烟）：与 package-build keygen 相同，32 字节随机数的 base64；
+          # api 用它签名，协议测试终端由它推出信任的公钥。真实密钥不入库
+          seed="$(openssl rand -base64 32)"
+          echo "::add-mask::$seed"
+          {
+            echo "ZJ_PACKAGE_SIGNING_SEED=$seed"
+            echo "API_PUBLIC_URL=http://127.0.0.1:3000"
+          } >> "$GITHUB_ENV"
 
-      - name: 迁移与种子账号（db:setup），构建并在后台启动 API
+      - name: 迁移与种子账号（db:setup），构建并在后台启动 API（媒体上传转码需要 ffmpeg）
         run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           pnpm db:setup
           pnpm turbo run build --filter=@zhijing/api --filter=@zhijing/dataset-import^...
           # @devices 冒烟需要一个项目：只有一张纯色底图的测试数据集
+          # ZJ_TTS_TEST_TONE=1：@release 的讲解音频用 ffmpeg 测试音调代替 Azure（非生产才生效）
           pnpm dataset:import apps/admin/e2e/fixtures/dataset
-          (cd apps/api && RUN_WORKERS=true LOG_LEVEL=warn DEVICE_GATEWAY_URL=ws://127.0.0.1:8080/v1/device/connect nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
+          (cd apps/api && RUN_WORKERS=true LOG_LEVEL=warn ZJ_TTS_TEST_TONE=1 DEVICE_GATEWAY_URL=ws://127.0.0.1:8080/v1/device/connect nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/healthz > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:3000/healthz
 
@@ -207,6 +221,26 @@ jobs:
       - name: 设备闭环冒烟（@devices：新建位 → 激活码 → device-sim 激活 → 在线 → 重启回执，375 / 820 / 1440）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @devices
+
+      - name: 空间编辑器冒烟（@space：上传底图切片 → 落点 → 拖动撤销 → 属性面板，1440；820 / 375 地图与列表）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @space
+
+      - name: 路网冒烟（@routes：沿测试底图的路画两段 → 挂接 → 保存 → 试走出路线与步行时间，依赖 @space 的底图与点位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @routes
+
+      - name: 内容冒烟（@content：启用中英日韩 → 上传介绍表 → 对列 → 差异 → 导入 → 撤销；语音面板未配置态，1440）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @content
+
+      - name: 发布与下发冒烟（@release：发布 → 下发到协议测试终端 → 已切换 → 改点位再发布走差分 → 回滚，依赖 @space 的底图与点位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @release
+
+      - name: 知识库冒烟（@knowledge：同步点位内容 → 新建 FAQ → 上传 md 看切块 → 试验台问「最近的厕所在哪」出路线，依赖 @routes 的路网与设备位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @knowledge
 
       - name: 失败时输出 API 与网关日志
         if: failure()
@@ -308,4 +342,5 @@ jobs:
         working-directory: web
         run: |
           docker run --rm zhijing-api:ci sh -c 'test -f dist/server.js && test -f dist/observability/instrument.js && test -f /app/packages/db/src/cli.ts && test -f /app/tools/dataset-import/src/main.ts'
+          docker run --rm zhijing-api:ci sh -c 'ffmpeg -version > /dev/null && ffprobe -version > /dev/null'
           docker run --rm zhijing-api:ci node -e "import('@zhijing/db').then((m) => { if (!m.bootstrapTenant) process.exit(1) })"

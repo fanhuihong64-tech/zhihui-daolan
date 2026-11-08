@@ -1,6 +1,7 @@
 import type { Feature, Permission, Session } from '@zhijing/contract'
 import { featureCatalog, permissionCatalog } from '@zhijing/contract'
 import {
+  BookOpenText,
   Building2,
   ChartLine,
   Cpu,
@@ -20,6 +21,7 @@ export type ModuleId =
   | 'project'
   | 'space'
   | 'content'
+  | 'knowledge'
   | 'device'
   | 'release'
   | 'insight'
@@ -30,6 +32,7 @@ export type AppPath =
   | '/projects'
   | '/space'
   | '/content'
+  | '/knowledge'
   | '/devices'
   | '/release'
   | '/insight'
@@ -68,7 +71,20 @@ export const NAV: readonly NavDef[] = [
     to: '/space',
     anyOf: ['space.space.read'],
   },
-  { id: 'content', label: '内容', icon: FileText, to: '/content', anyOf: ['content.asset.read'] },
+  {
+    id: 'content',
+    label: '内容',
+    icon: FileText,
+    to: '/content',
+    anyOf: ['content.asset.read', 'content.translation.read'],
+  },
+  {
+    id: 'knowledge',
+    label: '知识库',
+    icon: BookOpenText,
+    to: '/knowledge',
+    anyOf: ['content.knowledge.read'],
+  },
   { id: 'device', label: '设备', icon: Cpu, to: '/devices', anyOf: ['device.unit.read'] },
   {
     id: 'release',

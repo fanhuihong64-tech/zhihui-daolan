@@ -1,0 +1,12 @@
+{
+  "$id": "https://zhijing.dev/schema/package.SyncStage.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackageSyncStage",
+  "$defs": {
+    "PackageSyncStage": {
+      "type": "string",
+      "enum": ["downloading", "verifying", "waiting_idle", "switching"],
+      "title": "同步阶段"
+    }
+  }
+}

@@ -13,6 +13,13 @@ export const QUEUES = {
   domainEventsDead: 'domain-events-dead',
   /** 定时维护：清理已投递的 outbox 与过期幂等键 */
   maintenance: 'maintenance',
+  /** 底图切片（M2）：一张图一个任务，单 worker 串行跑（libvips 自己多线程）；失败重试 2 次 */
+  basemapTiles: 'basemap-tiles',
+  /** 讲解音频合成（M2 I4）：一条语言内容一个任务；限速、熔断在服务里做；可重试错误指数退避 5 次 */
+  ttsSynthesize: 'tts-synthesize',
+  ttsSynthesizeDead: 'tts-synthesize-dead',
+  /** 发布版本生成（M3）：收集、签名、完整包与差分包进对象存储；失败重试 1 次 */
+  releaseBuild: 'release-build',
 } as const
 
 export interface CreateBossOptions {
@@ -50,6 +57,26 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     deadLetter: QUEUES.domainEventsDead,
   })
   await boss.createQueue(QUEUES.maintenance, { retryLimit: 1 })
+  await boss.createQueue(QUEUES.basemapTiles, {
+    retryLimit: 2,
+    retryDelay: 30,
+    // 20000 像素级的大图切片要几分钟，给足一小时
+    expireInSeconds: 3600,
+  })
+  await boss.createQueue(QUEUES.ttsSynthesizeDead, { retentionSeconds: 14 * 24 * 3600 })
+  await boss.createQueue(QUEUES.ttsSynthesize, {
+    retryLimit: 4,
+    retryDelay: 5,
+    retryBackoff: true,
+    retryDelayMax: 600,
+    expireInSeconds: 600,
+    deadLetter: QUEUES.ttsSynthesizeDead,
+  })
+  await boss.createQueue(QUEUES.releaseBuild, {
+    retryLimit: 1,
+    retryDelay: 30,
+    expireInSeconds: 3600,
+  })
 }
 
 /**

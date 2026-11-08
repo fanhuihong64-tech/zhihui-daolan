@@ -156,7 +156,123 @@ export const deviceCommandUpdatedEvent = eventEnvelopeSchema(
   z.object({ commandId: idSchema, deviceId: idSchema, status: z.string() }),
 ).meta({ id: 'DeviceCommandUpdatedEvent', title: '指令状态已变化' })
 
+// ── space：空间树与底图（后台据此刷新空间树、底图版本列表；底图上传后由 worker 切片）──
+export const spaceChangedEvent = eventEnvelopeSchema(
+  'space.space.changed',
+  z.object({
+    spaceId: idSchema,
+    projectId: idSchema,
+    change: z.enum(['created', 'updated', 'moved', 'deleted', 'georef']),
+    actorUserId: actor,
+  }),
+).meta({ id: 'SpaceChangedEvent', title: '空间已变化' })
+
+export const basemapUploadedEvent = eventEnvelopeSchema(
+  'space.basemap.uploaded',
+  z.object({ basemapId: idSchema, spaceId: idSchema, projectId: idSchema, seq: z.int() }),
+).meta({ id: 'BasemapUploadedEvent', title: '底图已上传（待切片）' })
+
+export const basemapUpdatedEvent = eventEnvelopeSchema(
+  'space.basemap.updated',
+  z.object({
+    basemapId: idSchema,
+    spaceId: idSchema,
+    projectId: idSchema,
+    status: z.enum(['queued', 'processing', 'ready', 'failed']),
+    active: z.boolean(),
+  }),
+).meta({ id: 'BasemapUpdatedEvent', title: '底图版本状态变化' })
+
+export const poiChangedEvent = eventEnvelopeSchema(
+  'space.poi.changed',
+  z.object({
+    poiIds: z.array(idSchema),
+    spaceId: idSchema,
+    projectId: idSchema,
+    change: z.enum(['created', 'updated', 'deleted', 'restored']),
+    actorUserId: actor,
+  }),
+).meta({ id: 'PoiChangedEvent', title: '点位已变化' })
+
+export const routeNetworkChangedEvent = eventEnvelopeSchema(
+  'space.route.changed',
+  z.object({
+    spaceId: idSchema,
+    projectId: idSchema,
+    version: z.int(),
+    nodeCount: z.int(),
+    edgeCount: z.int(),
+    actorUserId: actor,
+  }),
+).meta({ id: 'RouteNetworkChangedEvent', title: '路网已保存' })
+
+export const contentImportAppliedEvent = eventEnvelopeSchema(
+  'content.import.applied',
+  z.object({
+    batchId: idSchema,
+    projectId: idSchema,
+    created: z.int(),
+    updated: z.int(),
+    newPois: z.int(),
+    undone: z.boolean(),
+    actorUserId: actor,
+  }),
+).meta({ id: 'ContentImportAppliedEvent', title: '介绍表已导入 / 已撤销' })
+
+export const voiceJobCreatedEvent = eventEnvelopeSchema(
+  'content.voice.job_created',
+  z.object({ jobId: idSchema, projectId: idSchema, items: z.int() }),
+).meta({ id: 'VoiceJobCreatedEvent', title: '语音生成批次已创建（待入队）' })
+
+export const voiceQuotaWarningEvent = eventEnvelopeSchema(
+  'content.voice.quota_warning',
+  z.object({
+    provider: z.string(),
+    period: z.string(),
+    chars: z.int(),
+    freeChars: z.int(),
+    ratio: z.number(),
+  }),
+).meta({ id: 'VoiceQuotaWarningEvent', title: '语音合成额度用量达到预警线' })
+
+// ── release：发布与下发（M3 I1）。进度事件按设备节流（终端每 5% 或 2 秒最多一次）──
+export const releaseVersionUpdatedEvent = eventEnvelopeSchema(
+  'release.version.updated',
+  z.object({
+    releaseId: idSchema,
+    projectId: idSchema,
+    seq: z.int(),
+    status: z.enum(['building', 'ready', 'failed']),
+    stage: z.string().nullable().meta({ description: '生成阶段：collect / sign / full / delta' }),
+  }),
+).meta({ id: 'ReleaseVersionUpdatedEvent', title: '发布版本状态变化' })
+
+export const releaseRolloutUpdatedEvent = eventEnvelopeSchema(
+  'release.rollout.updated',
+  z.object({
+    rolloutId: idSchema,
+    projectId: idSchema,
+    releaseId: idSchema,
+    status: z.string(),
+    deviceId: idSchema
+      .nullable()
+      .meta({ description: '哪台设备的状态变了；null 表示整体状态变化' }),
+    targetStatus: z.string().nullable(),
+    progress: z.int().nullable(),
+  }),
+).meta({ id: 'ReleaseRolloutUpdatedEvent', title: '下发进度变化' })
+
 export const eventSchemas = {
+  'content.import.applied': contentImportAppliedEvent,
+  'content.voice.job_created': voiceJobCreatedEvent,
+  'content.voice.quota_warning': voiceQuotaWarningEvent,
+  'release.version.updated': releaseVersionUpdatedEvent,
+  'release.rollout.updated': releaseRolloutUpdatedEvent,
+  'space.route.changed': routeNetworkChangedEvent,
+  'space.poi.changed': poiChangedEvent,
+  'space.space.changed': spaceChangedEvent,
+  'space.basemap.uploaded': basemapUploadedEvent,
+  'space.basemap.updated': basemapUpdatedEvent,
   'device.unit.activated': deviceActivatedEvent,
   'device.unit.online': deviceOnlineEvent,
   'device.unit.offline': deviceOfflineEvent,
@@ -179,6 +295,16 @@ export const eventSchemas = {
  * 实时推送时谁能收到这类事件：订阅者必须有对应的读权限点（事件载荷虽只有 ID，也不该让无权者知道"发生了什么"）。
  */
 export const eventReadPermission: Record<EventTypeKey, string> = {
+  'content.import.applied': 'content.translation.read',
+  'content.voice.job_created': 'content.voice.read',
+  'content.voice.quota_warning': 'content.voice.read',
+  'release.version.updated': 'release.version.read',
+  'release.rollout.updated': 'release.rollout.read',
+  'space.space.changed': 'space.space.read',
+  'space.poi.changed': 'space.poi.read',
+  'space.route.changed': 'space.route.read',
+  'space.basemap.uploaded': 'space.space.read',
+  'space.basemap.updated': 'space.space.read',
   'device.unit.activated': 'device.unit.read',
   'device.unit.online': 'device.unit.read',
   'device.unit.offline': 'device.unit.read',

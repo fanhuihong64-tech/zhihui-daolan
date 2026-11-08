@@ -1,0 +1,9 @@
+{
+  "name": "@zhijing/glyphs-tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MapLibre 字形（glyph PBF）生成：思源黑体子集 → SDF → packages/fonts/glyphs（产物入库，后台 /glyphs/ 静态发布，终端读同一份）",
+  "scripts": {
+    "glyphs": "python3 gen.py"
+  }
+}

@@ -102,7 +102,7 @@ export const projects = pgTable(
     kind: text('kind').notNull().default('other'),
     address: text('address'),
     center: geoPoint('center'),
-    languages: text('languages').array().notNull().default(sql`'{zh}'::text[]`),
+    languages: text('languages').array().notNull().default(sql`'{zh-Hans}'::text[]`),
     /** 所属区域（行政区划代码或自定义区域名），数据范围"指定区域"按它过滤 */
     region: text('region'),
     /** 创建人，数据范围"仅自己创建的"按它过滤 */
@@ -183,6 +183,11 @@ export const spaces = pgTable(
     entranceGeo: geoPoint('entrance_geo'),
     entranceX: doublePrecision('entrance_x'),
     entranceY: doublePrecision('entrance_y'),
+    // M2（0006）：当前生效的底图版本（瓦片）与控制点配准
+    basemapVersionId: uuid('basemap_version_id').references((): AnyPgColumn => basemapVersions.id, {
+      onDelete: 'set null',
+    }),
+    georef: jsonb('georef').$type<SpaceGeorefValue>(),
   },
   (t) => [
     uniqueIndex('spaces_project_import_key')
@@ -204,6 +209,62 @@ export const spaces = pgTable(
   ],
 )
 
+/** 控制点配准（spaces.georef）：像素 → 局部平面米的 2×3 矩阵，原点为控制点的经纬度质心。 */
+export interface SpaceGeorefValue {
+  method: 'similarity' | 'affine' | 'corners'
+  controlPoints: { pixel: { x: number; y: number }; geo: { lng: number; lat: number } }[]
+  transform: {
+    origin: { lng: number; lat: number }
+    matrix: [number, number, number, number, number, number]
+  }
+  residualsMeters: number[]
+  rmsMeters: number
+}
+
+/**
+ * 底图版本（M2）：每次上传一张底图生成一个版本，后台任务切成 512 瓦片金字塔并打包成单文件 PMTiles。
+ * 空间通过 basemap_version_id 指向当前生效的版本；旧版本保留，可切回。
+ */
+export const basemapVersions = pgTable(
+  'basemap_versions',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    sourceAssetId: uuid('source_asset_id')
+      .notNull()
+      .references(() => assets.id, { onDelete: 'restrict' }),
+    archiveAssetId: uuid('archive_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    maxLevel: integer('max_level').notNull(),
+    zoomOffset: integer('zoom_offset').notNull(),
+    tileSize: integer('tile_size').notNull().default(512),
+    tileCount: integer('tile_count').notNull().default(0),
+    status: text('status').notNull().default('queued'),
+    stage: text('stage'),
+    progress: doublePrecision('progress').notNull().default(0),
+    error: text('error'),
+    activateOnReady: boolean('activate_on_ready').notNull().default(true),
+    createdBy: uuid('created_by'),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [
+    uniqueIndex('basemap_versions_space_seq_key').on(t.spaceId, t.seq),
+    index('basemap_versions_space_idx').on(t.tenantId, t.spaceId, t.seq),
+    check(
+      'basemap_versions_status_check',
+      sql`${t.status} in ('queued', 'processing', 'ready', 'failed')`,
+    ),
+    check('basemap_versions_progress_check', sql`${t.progress} >= 0 and ${t.progress} <= 1`),
+    check('basemap_versions_size_check', sql`${t.width} > 0 and ${t.height} > 0`),
+  ],
+)
+
 /** 点位类型（图例）。 */
 export const poiTypes = pgTable(
   'poi_types',
@@ -213,6 +274,8 @@ export const poiTypes = pgTable(
     name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
     iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
     sort: integer('sort').notNull().default(0),
+    // M2（0006）：图标集里的图标（ic_poi_*），终端与后台同一套 SVG
+    iconKey: text('icon_key'),
   },
   (t) => [
     uniqueIndex('poi_types_project_import_key')
@@ -240,6 +303,16 @@ export const pois = pgTable(
     location: geoPoint('location'),
     geoSource: text('geo_source'),
     iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    // M2（0006）：编号、检索别名、图标集图标、最远可见档、状态
+    code: text('code'),
+    aliases: text('aliases').array().notNull().default(sql`'{}'::text[]`),
+    iconKey: text('icon_key'),
+    displayLevel: text('display_level').notNull().default('far'),
+    status: text('status').notNull().default('active'),
+    // M2 I3（0007）：底图上已印着名字时设为 false，地图上不再叠文字标签（图标照常显示）
+    labelVisible: boolean('label_visible').notNull().default(true),
+    // M2 I4（0008）：false = 导入时一键新建的「待落位」点位（x / y 暂为 0，不进地图层，内容可编辑与搜索）
+    placed: boolean('placed').notNull().default(true),
   },
   (t) => [
     uniqueIndex('pois_project_import_key')
@@ -253,6 +326,108 @@ export const pois = pgTable(
       sql`${t.geoSource} is null or ${t.geoSource} in ('surveyed', 'georef')`,
     ),
     check('pois_geo_pair_check', sql`(${t.location} is null) = (${t.geoSource} is null)`),
+    check('pois_display_level_check', sql`${t.displayLevel} in ('far', 'mid', 'near')`),
+    check('pois_status_check', sql`${t.status} in ('active', 'hidden')`),
+    check('pois_icon_key_check', sql`${t.iconKey} is null or ${t.iconKey} ~ '^ic_poi_[a-z_]+$'`),
+    uniqueIndex('pois_space_code_key')
+      .on(t.spaceId, t.code)
+      .where(sql`${t.code} is not null and ${t.deletedAt} is null`),
+  ],
+)
+
+/**
+ * 路网（M2 I3，0007）：每个空间一张节点 / 边图。整图保存（编辑器本地撤销重做，保存时整张替换，version 乐观锁）。
+ * 像素坐标为准；lng / lat 是保存时按生效底图算的伪经纬度（终端 MapLibre 直接用，换底图版本时重算）。
+ */
+export const routeNetworks = pgTable(
+  'route_networks',
+  {
+    ...entityColumns(),
+    ...projectScopedColumns(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    /** 未配准时的比例尺（每像素米数）；已配准时以配准为准 */
+    metersPerPixel: doublePrecision('meters_per_pixel'),
+    walkSpeed: doublePrecision('walk_speed').notNull().default(1.1),
+    accessibleSpeed: doublePrecision('accessible_speed').notNull().default(0.8),
+    stairsPenalty: doublePrecision('stairs_penalty').notNull().default(3),
+    nodeCount: integer('node_count').notNull().default(0),
+    edgeCount: integer('edge_count').notNull().default(0),
+    savedBy: uuid('saved_by'),
+  },
+  (t) => [
+    uniqueIndex('route_networks_space_key').on(t.spaceId),
+    index('route_networks_tenant_idx').on(t.tenantId, t.projectId),
+    check('route_networks_mpp_check', sql`${t.metersPerPixel} is null or ${t.metersPerPixel} > 0`),
+    check(
+      'route_networks_speed_check',
+      sql`${t.walkSpeed} > 0 and ${t.accessibleSpeed} > 0 and ${t.stairsPenalty} >= 1`,
+    ),
+  ],
+)
+
+export const routeNodes = pgTable(
+  'route_nodes',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    networkId: uuid('network_id')
+      .notNull()
+      .references(() => routeNetworks.id, { onDelete: 'cascade' }),
+    x: doublePrecision('x').notNull(),
+    y: doublePrecision('y').notNull(),
+    lng: doublePrecision('lng'),
+    lat: doublePrecision('lat'),
+    poiId: uuid('poi_id').references(() => pois.id, { onDelete: 'set null' }),
+    slotId: uuid('slot_id'),
+  },
+  (t) => [
+    index('route_nodes_network_idx').on(t.networkId),
+    uniqueIndex('route_nodes_poi_key').on(t.networkId, t.poiId).where(sql`${t.poiId} is not null`),
+    uniqueIndex('route_nodes_slot_key')
+      .on(t.networkId, t.slotId)
+      .where(sql`${t.slotId} is not null`),
+  ],
+)
+
+export const routeEdges = pgTable(
+  'route_edges',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    networkId: uuid('network_id')
+      .notNull()
+      .references(() => routeNetworks.id, { onDelete: 'cascade' }),
+    fromNode: uuid('from_node')
+      .notNull()
+      .references(() => routeNodes.id, { onDelete: 'cascade' }),
+    toNode: uuid('to_node')
+      .notNull()
+      .references(() => routeNodes.id, { onDelete: 'cascade' }),
+    /** walkway 步道 / road 车行道 / stairs 台阶 / ramp 坡道 */
+    kind: text('kind').notNull().default('walkway'),
+    accessible: boolean('accessible').notNull().default(true),
+    oneway: boolean('oneway').notNull().default(false),
+    lengthPx: doublePrecision('length_px').notNull(),
+    /** 按配准（或比例尺）算出的米数；都没有时为空 */
+    lengthM: doublePrecision('length_m'),
+    openFrom: text('open_from'),
+    openTo: text('open_to'),
+  },
+  (t) => [
+    index('route_edges_network_idx').on(t.networkId),
+    check('route_edges_kind_check', sql`${t.kind} in ('walkway', 'road', 'stairs', 'ramp')`),
+    check('route_edges_distinct_check', sql`${t.fromNode} <> ${t.toNode}`),
+    check('route_edges_stairs_check', sql`${t.kind} <> 'stairs' or not ${t.accessible}`),
+    check(
+      'route_edges_hours_check',
+      sql`(${t.openFrom} is null) = (${t.openTo} is null) and (${t.openFrom} is null or (${t.openFrom} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.openTo} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'))`,
+    ),
   ],
 )
 
@@ -767,6 +942,550 @@ export const notifications = pgTable(
   ],
 )
 
+// ═══════════════════════ M2 I4（0008）：多语言内容、媒体库、介绍表导入、TTS ═══════════════════════
+
+const hashCheck = (col: unknown) => sql`${col} ~ '^[0-9a-f]{64}$'`
+
+/** 租户 + 项目两列（多语言、媒体、导入、语音表共用；不带 import_key） */
+function contentScopedColumns() {
+  return {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+  }
+}
+
+/** 项目语言设置（多语言与语音 §2.4）：一行 = 项目的一种语言；projects.languages 由它派生 */
+export const projectLanguages = pgTable(
+  'project_languages',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    lang: text('lang').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    isDefault: boolean('is_default').notNull().default(false),
+    sort: integer('sort').notNull().default(0),
+    fallbackLang: text('fallback_lang'),
+    displayName: text('display_name').notNull(),
+    voiceProvider: text('voice_provider'),
+    voice: text('voice'),
+    voiceLocale: text('voice_locale'),
+    rate: doublePrecision('rate').notNull().default(1),
+    pitch: doublePrecision('pitch').notNull().default(0),
+    style: text('style'),
+    formats: text('formats').array().notNull().default(sql`'{opus,mp3}'::text[]`),
+    loudnessTarget: doublePrecision('loudness_target').notNull().default(-16),
+  },
+  (t) => [
+    uniqueIndex('project_languages_lang_key').on(t.projectId, t.lang),
+    uniqueIndex('project_languages_default_key').on(t.projectId).where(sql`${t.isDefault}`),
+    index('project_languages_tenant_idx').on(t.tenantId, t.projectId, t.sort),
+    check('project_languages_rate_check', sql`${t.rate} between 0.5 and 2`),
+    check(
+      'project_languages_fallback_check',
+      sql`${t.fallbackLang} is null or ${t.fallbackLang} <> ${t.lang}`,
+    ),
+  ],
+)
+
+/** 点位多语言内容（§2.2）：一行 = 一个点位的一种语言 */
+export const poiTexts = pgTable(
+  'poi_texts',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    poiId: uuid('poi_id')
+      .notNull()
+      .references(() => pois.id, { onDelete: 'cascade' }),
+    lang: text('lang').notNull(),
+    title: text('title').notNull().default(''),
+    summary: text('summary').notNull().default(''),
+    body: text('body').notNull().default(''),
+    script: text('script').notNull().default(''),
+    status: text('status').notNull().default('draft'),
+    source: text('source').notNull().default('manual'),
+    sourceRef: text('source_ref'),
+    detectedLang: text('detected_lang'),
+    detectConfidence: doublePrecision('detect_confidence'),
+    contentHash: text('content_hash').notNull(),
+    scriptHash: text('script_hash').notNull(),
+    revision: integer('revision').notNull().default(1),
+    createdBy: uuid('created_by'),
+    updatedBy: uuid('updated_by'),
+  },
+  (t) => [
+    uniqueIndex('poi_texts_poi_lang_key').on(t.poiId, t.lang).where(sql`${t.deletedAt} is null`),
+    index('poi_texts_project_idx').on(t.tenantId, t.projectId, t.lang),
+    check(
+      'poi_texts_status_check',
+      sql`${t.status} in ('draft', 'machine', 'review', 'approved', 'locked')`,
+    ),
+    check(
+      'poi_texts_source_check',
+      sql`${t.source} in ('manual', 'import', 'mt', 'rewrite', 'migrated')`,
+    ),
+    check('poi_texts_content_hash_check', hashCheck(t.contentHash)),
+    check('poi_texts_script_hash_check', hashCheck(t.scriptHash)),
+  ],
+)
+
+export interface PoiTextSnapshot {
+  title: string
+  summary: string
+  body: string
+  script: string
+  status: string
+  source: string
+  /** 这次修订写入后的内容哈希（撤销导入时判断之后有没有被人改过） */
+  afterHash?: string
+  /** 修订前这条内容不存在（导入新增） */
+  created?: boolean
+}
+
+/** 修订历史（只追加）：每次 revision +1 都把改前的内容写一份快照 */
+export const poiTextRevisions = pgTable(
+  'poi_text_revisions',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    poiTextId: uuid('poi_text_id')
+      .notNull()
+      .references(() => poiTexts.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull(),
+    snapshot: jsonb('snapshot').$type<PoiTextSnapshot>().notNull(),
+    importBatchId: uuid('import_batch_id'),
+    createdBy: uuid('created_by'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('poi_text_revisions_text_idx').on(t.poiTextId, t.revision)],
+)
+
+/** 点位别名（分语种），供导入匹配与终端搜索 */
+export const poiAliases = pgTable(
+  'poi_aliases',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    poiId: uuid('poi_id')
+      .notNull()
+      .references(() => pois.id, { onDelete: 'cascade' }),
+    lang: text('lang'),
+    alias: text('alias').notNull(),
+    aliasNorm: text('alias_norm').notNull(),
+  },
+  (t) => [
+    uniqueIndex('poi_aliases_norm_key')
+      .on(t.projectId, t.aliasNorm)
+      .where(sql`${t.deletedAt} is null`),
+    index('poi_aliases_poi_idx').on(t.poiId),
+  ],
+)
+
+export interface MediaVariantValue {
+  format: 'webp' | 'avif'
+  width: number
+  height: number
+  assetId: string
+  byteSize: number
+}
+
+/**
+ * 媒体库：图片 / 视频 / 音频。本体是 assets（按 SHA-256 去重），这里记媒体元数据、缩略图、标签与引用计数。
+ * 「替换」只换 asset_id，媒体 ID 不变，所以引用处（点位图片、视频）不用改。
+ */
+export const mediaAssets = pgTable(
+  'media_assets',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    kind: text('kind').notNull(),
+    assetId: uuid('asset_id')
+      .notNull()
+      .references(() => assets.id, { onDelete: 'restrict' }),
+    sha256: text('sha256').notNull(),
+    title: text('title').notNull(),
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    width: integer('width'),
+    height: integer('height'),
+    durationMs: integer('duration_ms'),
+    videoCodec: text('video_codec'),
+    audioCodec: text('audio_codec'),
+    /** 视频封面帧（WebP） */
+    posterAssetId: uuid('poster_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    /** 多尺寸缩略图（WebP、AVIF） */
+    variants: jsonb('variants').$type<MediaVariantValue[]>().notNull().default(sql`'[]'::jsonb`),
+    /** 视频是 H.265 编码（终端按硬件档案确认能否硬解） */
+    needsHevc: boolean('needs_hevc').notNull().default(false),
+    refCount: integer('ref_count').notNull().default(0),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    uniqueIndex('media_assets_project_sha_key')
+      .on(t.projectId, t.sha256)
+      .where(sql`${t.deletedAt} is null`),
+    index('media_assets_project_idx').on(t.tenantId, t.projectId, t.id),
+    check('media_assets_kind_check', sql`${t.kind} in ('image', 'video', 'audio')`),
+    check('media_assets_sha_check', hashCheck(t.sha256)),
+  ],
+)
+
+/** 点位关联的媒体（封面、图集、视频）：引用的是媒体 ID，替换媒体文件不用改这里 */
+export const poiMedia = pgTable(
+  'poi_media',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    ...contentScopedColumns(),
+    poiId: uuid('poi_id')
+      .notNull()
+      .references(() => pois.id, { onDelete: 'cascade' }),
+    mediaId: uuid('media_id')
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: 'cascade' }),
+    role: text('role').notNull().default('gallery'),
+    sort: integer('sort').notNull().default(0),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('poi_media_key').on(t.poiId, t.mediaId),
+    index('poi_media_media_idx').on(t.mediaId),
+    check('poi_media_role_check', sql`${t.role} in ('cover', 'gallery', 'video')`),
+  ],
+)
+
+/** 介绍表导入批次（§2.5） */
+export const importBatches = pgTable(
+  'import_batches',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    fileAssetId: uuid('file_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    fileName: text('file_name').notNull(),
+    encoding: text('encoding'),
+    layout: text('layout'),
+    /** 解析结果：工作表、列映射、语种投票、样例行（向导「对列」步用） */
+    mapping: jsonb('mapping').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    stats: jsonb('stats').$type<Record<string, number>>().notNull().default(sql`'{}'::jsonb`),
+    status: text('status').notNull().default('parsing'),
+    error: text('error'),
+    /** 未匹配点位一键新建时落在哪个空间 */
+    spaceId: uuid('space_id').references(() => spaces.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by'),
+    appliedAt: timestamptz('applied_at'),
+    appliedBy: uuid('applied_by'),
+    undoneAt: timestamptz('undone_at'),
+  },
+  (t) => [
+    index('import_batches_project_idx').on(t.tenantId, t.projectId, t.id),
+    check(
+      'import_batches_status_check',
+      sql`${t.status} in ('parsing', 'ready', 'applied', 'undone', 'failed')`,
+    ),
+    check(
+      'import_batches_layout_check',
+      sql`${t.layout} is null or ${t.layout} in ('wide', 'long', 'sheets')`,
+    ),
+  ],
+)
+
+/** 解析后的每个「点位 × 语种」单元 */
+export const importRows = pgTable(
+  'import_rows',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => importBatches.id, { onDelete: 'cascade' }),
+    sheet: text('sheet').notNull(),
+    rowNo: integer('row_no').notNull(),
+    /** 点位键（code / name / alias）与字段值（title / summary / body / script） */
+    raw: jsonb('raw').$type<Record<string, string>>().notNull(),
+    lang: text('lang'),
+    langConfidence: doublePrecision('lang_confidence'),
+    langDecidedBy: text('lang_decided_by').notNull().default('auto'),
+    matchPoiId: uuid('match_poi_id'),
+    matchMethod: text('match_method'),
+    matchScore: doublePrecision('match_score'),
+    candidates: jsonb('candidates').$type<{ poiId: string; title: string; score: number }[]>(),
+    diff: text('diff'),
+    resolution: text('resolution'),
+    /** 应用时实际写入的点位与内容（新建的待落位点位也记在这里） */
+    appliedPoiId: uuid('applied_poi_id'),
+    appliedTextId: uuid('applied_text_id'),
+  },
+  (t) => [
+    index('import_rows_batch_idx').on(t.batchId, t.rowNo),
+    check(
+      'import_rows_match_check',
+      sql`${t.matchMethod} is null or ${t.matchMethod} in ('code', 'import_key', 'name', 'alias', 'fuzzy', 'new', 'user')`,
+    ),
+    check(
+      'import_rows_diff_check',
+      sql`${t.diff} is null or ${t.diff} in ('new', 'update', 'unchanged', 'conflict', 'unmatched')`,
+    ),
+    check(
+      'import_rows_resolution_check',
+      sql`${t.resolution} is null or ${t.resolution} in ('apply', 'skip', 'create', 'overwrite', 'keep')`,
+    ),
+  ],
+)
+
+/** 项目记住的列映射（按表头签名） */
+export const importTemplates = pgTable(
+  'import_templates',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    signature: text('signature').notNull(),
+    mapping: jsonb('mapping').$type<Record<string, unknown>>().notNull(),
+    usedCount: integer('used_count').notNull().default(1),
+  },
+  (t) => [uniqueIndex('import_templates_sig_key').on(t.projectId, t.signature)],
+)
+
+/** 术语表（§7.2）：不译 / 固定译法 / 禁用写法 */
+export const glossaryTerms = pgTable(
+  'glossary_terms',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    term: text('term').notNull(),
+    sourceLang: text('source_lang').notNull(),
+    targetLang: text('target_lang'),
+    mode: text('mode').notNull(),
+    translation: text('translation'),
+    caseSensitive: boolean('case_sensitive').notNull().default(false),
+    note: text('note'),
+  },
+  (t) => [
+    index('glossary_terms_project_idx').on(t.tenantId, t.projectId),
+    check('glossary_terms_mode_check', sql`${t.mode} in ('keep', 'fixed', 'forbid')`),
+    check(
+      'glossary_terms_fixed_check',
+      sql`${t.mode} <> 'fixed' or (${t.translation} is not null and ${t.targetLang} is not null)`,
+    ),
+  ],
+)
+
+/** 读音词典（§4.3） */
+export const lexiconEntries = pgTable(
+  'lexicon_entries',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    lang: text('lang').notNull(),
+    grapheme: text('grapheme').notNull(),
+    kind: text('kind').notNull().default('alias'),
+    value: text('value').notNull(),
+    alphabet: text('alphabet'),
+    note: text('note'),
+  },
+  (t) => [
+    uniqueIndex('lexicon_entries_key')
+      .on(t.projectId, t.lang, t.grapheme)
+      .where(sql`${t.deletedAt} is null`),
+    check('lexicon_entries_kind_check', sql`${t.kind} in ('alias', 'phoneme')`),
+  ],
+)
+
+/** 租户密钥（AES-256-GCM 密文；接口永不返回明文，只显示末 4 位） */
+export const tenantSecrets = pgTable(
+  'tenant_secrets',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    kind: text('kind').notNull(),
+    label: text('label').notNull(),
+    ciphertext: text('ciphertext').notNull(),
+    last4: text('last4').notNull(),
+    createdBy: uuid('created_by'),
+    rotatedAt: timestamptz('rotated_at'),
+  },
+  (t) => [index('tenant_secrets_tenant_idx').on(t.tenantId, t.kind)],
+)
+
+/** 语音 / 翻译提供方配置（租户级） */
+export const speechProviderConfigs = pgTable(
+  'speech_provider_configs',
+  {
+    ...entityColumns(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    kind: text('kind').notNull(),
+    cloud: text('cloud').notNull().default('global'),
+    region: text('region'),
+    endpoint: text('endpoint'),
+    secretId: uuid('secret_id').references(() => tenantSecrets.id, { onDelete: 'set null' }),
+    enabled: boolean('enabled').notNull().default(true),
+    monthlyFreeChars: integer('monthly_free_chars').notNull().default(500_000),
+    alertRatio: doublePrecision('alert_ratio').notNull().default(0.8),
+    rateLimit: jsonb('rate_limit')
+      .$type<{ rps: number; concurrency: number }>()
+      .notNull()
+      .default(sql`'{"rps": 5, "concurrency": 2}'::jsonb`),
+    circuit: jsonb('circuit')
+      .$type<{ failures: number; openUntil: string | null }>()
+      .notNull()
+      .default(sql`'{"failures": 0, "openUntil": null}'::jsonb`),
+  },
+  (t) => [
+    uniqueIndex('speech_provider_configs_kind_key')
+      .on(t.tenantId, t.kind)
+      .where(sql`${t.deletedAt} is null`),
+    check(
+      'speech_provider_configs_kind_check',
+      sql`${t.kind} in ('azure-speech', 'edge-readaloud', 'mt')`,
+    ),
+    check('speech_provider_configs_cloud_check', sql`${t.cloud} in ('global', 'china')`),
+    check('speech_provider_configs_alert_check', sql`${t.alertRatio} > 0 and ${t.alertRatio} <= 1`),
+  ],
+)
+
+/** 讲解音频（§2.3） */
+export const audioAssets = pgTable(
+  'audio_assets',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    poiTextId: uuid('poi_text_id')
+      .notNull()
+      .references(() => poiTexts.id, { onDelete: 'cascade' }),
+    lang: text('lang').notNull(),
+    origin: text('origin').notNull().default('tts'),
+    provider: text('provider').notNull(),
+    voice: text('voice').notNull(),
+    voiceLocale: text('voice_locale').notNull(),
+    rate: doublePrecision('rate').notNull().default(1),
+    pitch: doublePrecision('pitch').notNull().default(0),
+    style: text('style'),
+    lexiconHash: text('lexicon_hash').notNull(),
+    ssmlHash: text('ssml_hash').notNull(),
+    synthHash: text('synth_hash').notNull(),
+    format: text('format').notNull(),
+    assetId: uuid('asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    durationMs: integer('duration_ms'),
+    loudnessLufs: doublePrecision('loudness_lufs'),
+    truePeakDb: doublePrecision('true_peak_db'),
+    peaks: jsonb('peaks').$type<number[]>(),
+    status: text('status').notNull().default('pending'),
+    isCurrent: boolean('is_current').notNull().default(false),
+    locked: boolean('locked').notNull().default(false),
+    jobId: uuid('job_id'),
+    errorKey: text('error_key'),
+  },
+  (t) => [
+    uniqueIndex('audio_assets_synth_key').on(t.tenantId, t.poiTextId, t.synthHash, t.format),
+    uniqueIndex('audio_assets_current_key').on(t.poiTextId, t.format).where(sql`${t.isCurrent}`),
+    index('audio_assets_project_idx').on(t.tenantId, t.projectId, t.lang),
+    index('audio_assets_synth_idx').on(t.tenantId, t.synthHash, t.format),
+    check('audio_assets_origin_check', sql`${t.origin} in ('tts', 'human')`),
+    check('audio_assets_format_check', sql`${t.format} in ('opus', 'mp3')`),
+    check(
+      'audio_assets_status_check',
+      sql`${t.status} in ('pending', 'generating', 'ready', 'failed', 'stale')`,
+    ),
+    check('audio_assets_synth_check', hashCheck(t.synthHash)),
+  ],
+)
+
+/** 一次批量生成 */
+export const ttsJobs = pgTable(
+  'tts_jobs',
+  {
+    ...entityColumns(),
+    ...contentScopedColumns(),
+    scope: jsonb('scope').$type<Record<string, unknown>>().notNull(),
+    requestedBy: uuid('requested_by'),
+    provider: text('provider').notNull(),
+    total: integer('total').notNull().default(0),
+    done: integer('done').notNull().default(0),
+    skipped: integer('skipped').notNull().default(0),
+    failed: integer('failed').notNull().default(0),
+    charsEstimated: integer('chars_estimated').notNull().default(0),
+    charsBilled: integer('chars_billed').notNull().default(0),
+    status: text('status').notNull().default('queued'),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [
+    index('tts_jobs_project_idx').on(t.tenantId, t.projectId, t.id),
+    check(
+      'tts_jobs_status_check',
+      sql`${t.status} in ('queued', 'running', 'paused_quota', 'done', 'cancelled')`,
+    ),
+  ],
+)
+
+export const ttsJobItems = pgTable(
+  'tts_job_items',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => ttsJobs.id, { onDelete: 'cascade' }),
+    poiTextId: uuid('poi_text_id')
+      .notNull()
+      .references(() => poiTexts.id, { onDelete: 'cascade' }),
+    format: text('format').notNull(),
+    synthHash: text('synth_hash').notNull(),
+    status: text('status').notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    errorKey: text('error_key'),
+    audioAssetId: uuid('audio_asset_id'),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('tts_job_items_job_idx').on(t.jobId, t.status),
+    check(
+      'tts_job_items_status_check',
+      sql`${t.status} in ('queued', 'running', 'done', 'skipped', 'failed')`,
+    ),
+  ],
+)
+
+/** 按自然月 × 提供方累计的用量（额度预警读它） */
+export const ttsUsage = pgTable(
+  'tts_usage',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    period: text('period').notNull(),
+    provider: text('provider').notNull(),
+    chars: integer('chars').notNull().default(0),
+    requests: integer('requests').notNull().default(0),
+    audioSeconds: integer('audio_seconds').notNull().default(0),
+    alertedAt: timestamptz('alerted_at'),
+  },
+  (t) => [
+    uniqueIndex('tts_usage_key').on(t.tenantId, t.period, t.provider),
+    check('tts_usage_period_check', sql`${t.period} ~ '^[0-9]{4}-[0-9]{2}$'`),
+  ],
+)
+
+export type ProjectLanguageRow = typeof projectLanguages.$inferSelect
+export type PoiTextRow = typeof poiTexts.$inferSelect
+export type MediaAssetRow = typeof mediaAssets.$inferSelect
+export type ImportBatchRow = typeof importBatches.$inferSelect
+export type ImportRowRow = typeof importRows.$inferSelect
+export type AudioAssetRow = typeof audioAssets.$inferSelect
+export type TtsJobRow = typeof ttsJobs.$inferSelect
+export type SpeechProviderConfigRow = typeof speechProviderConfigs.$inferSelect
+
 export type NotificationRow = typeof notifications.$inferSelect
 export type DeviceRegistrationRow = typeof deviceRegistrations.$inferSelect
 export type DeviceSlotRow = typeof deviceSlots.$inferSelect
@@ -782,9 +1501,13 @@ export type RoleRow = typeof roles.$inferSelect
 export type AuditEventRow = typeof auditEvents.$inferSelect
 export type AssetRow = typeof assets.$inferSelect
 export type SpaceRow = typeof spaces.$inferSelect
+export type BasemapVersionRow = typeof basemapVersions.$inferSelect
 export type PoiTypeRow = typeof poiTypes.$inferSelect
 export type PoiRow = typeof pois.$inferSelect
 export type RouteRow = typeof routes.$inferSelect
+export type RouteNetworkRow = typeof routeNetworks.$inferSelect
+export type RouteNodeRow = typeof routeNodes.$inferSelect
+export type RouteEdgeRow = typeof routeEdges.$inferSelect
 export type DeviceRow = typeof devices.$inferSelect
 export type ProjectRow = typeof projects.$inferSelect
 export type NewProjectRow = typeof projects.$inferInsert

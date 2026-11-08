@@ -31,12 +31,16 @@ export const permissionCatalog = {
   'project.project.update': '修改项目',
   'project.project.archive': '归档项目',
   'project.project.delete': '删除项目',
+  'project.language.read': '查看项目语言设置',
+  'project.language.update': '增删语种、改默认语种、回退链与默认音色',
   // space：空间、点位、路线（总纲 ③）
   'space.space.read': '查看空间与底图',
+  'space.space.manage': '新建、修改、排序、删除空间；上传与切换底图；地理配准',
   'space.poi.read': '查看点位与点位类型',
   'space.route.read': '查看道路与游线',
   'space.poi.create': '在底图上新建、编辑点位',
   'space.poi.delete': '删除点位',
+  'space.route.manage': '绘制与编辑路网（道路、台阶、无障碍属性），挂接点位与设备位',
   // device：设备（总纲 ⑥）
   'device.unit.read': '查看设备与在线状态',
   'device.unit.activate': '激活设备与配网',
@@ -51,10 +55,29 @@ export const permissionCatalog = {
   // content：媒体与资源文件（总纲 ④）
   'content.asset.read': '读取资源文件（底图、图标等）',
   'content.asset.upload': '上传资源文件与安装照片',
+  'content.translation.read': '查看点位多语言内容与修订历史',
+  'content.translation.edit': '编辑点位多语言内容',
+  'content.translation.import': '导入介绍表、撤销导入',
+  'content.translation.review': '审核通过、锁定 / 解锁多语言内容',
+  'content.translation.machine': '发起机器翻译草稿',
+  'content.glossary.manage': '维护术语表（不译、固定译法、禁用写法）',
+  'content.voice.read': '试听讲解音频、查看生成记录与额度',
+  'content.voice.generate': '发起语音生成、逐条重生成、锁定音频',
+  'content.voice.lexicon': '维护读音词典',
+  'content.voice.provider': '配置语音提供方与密钥（需二次验证）',
+  'content.knowledge.read': '查看知识库、使用问答试验台',
+  'content.knowledge.manage': '编辑 FAQ、上传文档、同步点位内容到知识库',
+  // media：媒体库（图片、视频、音频）
+  'media.asset.read': '查看媒体库与引用处',
+  'media.asset.upload': '上传媒体、替换文件、关联到点位',
+  'media.asset.manage': '修改媒体标题与标签、删除未被引用的媒体',
   // release：发布（总纲 ⑦）
   'release.version.read': '查看发布记录',
   'release.version.submit': '提交发布申请',
-  'release.version.publish': '审批并发布',
+  'release.version.publish': '审批并发布（生成不可变版本快照）',
+  'release.rollout.read': '查看下发进度与每台设备的同步状态',
+  'release.rollout.manage': '下发版本到设备、暂停 / 继续 / 重试下发、管理设备组',
+  'release.rollout.rollback': '一键回滚到上一版',
   // ops：运维（总纲 ⑧）
   'ops.alert.read': '查看告警',
   'ops.ticket.manage': '处理工单',
@@ -77,6 +100,7 @@ export const featureCatalog = {
   release: '发布与审核',
   ops: '运维：告警与工单',
   ai: 'AI 向导员',
+  voice: '多语言语音：讲解音频生成、实时语音翻译',
   scene3d: '3D 场景',
   openapi: '开放平台',
   agent: '代理商体系',
@@ -98,10 +122,21 @@ export const moduleFeature: Record<string, Feature> = {
   space: 'core',
   device: 'core',
   content: 'core',
+  media: 'core',
+  ai: 'ai',
   release: 'release',
   ops: 'ops',
   agent: 'agent',
   platform: 'platform',
+}
+
+/**
+ * 对象级覆盖（先于模块级）：权限点前两段 → 功能包。语音合成与实时翻译要能单独开通（多语言与语音 §2.8）。
+ * 契约测试检查覆盖表里的键都是已登记权限点的前缀。
+ */
+export const objectFeature: Record<string, Feature> = {
+  'content.voice': 'voice',
+  'ai.livetranslate': 'voice',
 }
 
 /** 数据范围（第 3 道闸，人级）：全部 / 指定项目 / 指定区域 / 仅自己创建的。 */
@@ -115,7 +150,8 @@ export function permissionModule(permission: Permission): string {
 
 /** 权限点所属功能包；模块未登记时返回 undefined（契约测试会拦下）。 */
 export function permissionFeature(permission: Permission): Feature | undefined {
-  return moduleFeature[permissionModule(permission)]
+  const object = permission.slice(0, permission.lastIndexOf('.'))
+  return objectFeature[object] ?? moduleFeature[permissionModule(permission)]
 }
 
 /** 只保留租户已开通功能包下的权限点。core 恒开通。 */

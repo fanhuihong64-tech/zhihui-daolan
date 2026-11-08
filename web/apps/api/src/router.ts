@@ -1,19 +1,31 @@
 import type { ObjectStorage } from '@zhijing/storage'
 import type { Directory } from './auth/directory.js'
 import type { AuthService } from './auth/service.js'
+import { createContentRouters } from './modules/content/content.router.js'
+import type { ContentImporter } from './modules/content/importer.pg.js'
 import type { AssetRepository } from './modules/content/repository.js'
 import { createAssetRouter } from './modules/content/router.js'
+import type { ContentService } from './modules/content/texts.pg.js'
+import type { VoiceService } from './modules/content/voice.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { createDeviceFleetRouters } from './modules/device/fleet.router.js'
 import type { DeviceGuards } from './modules/device/limits.js'
 import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
 import { createIdentityRouters } from './modules/identity/router.js'
+import { createKnowledgeRouter } from './modules/knowledge/router.js'
+import type { KnowledgeService } from './modules/knowledge/service.pg.js'
+import type { MediaLibrary } from './modules/media/library.pg.js'
 import type { NotificationRepository } from './modules/notification/repository.js'
 import { createNotificationRouter } from './modules/notification/router.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
+import { createReleaseRouters } from './modules/release/router.js'
+import type { ReleaseService } from './modules/release/service.pg.js'
+import type { SpaceEditor } from './modules/space/editor.pg.js'
+import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import type { SpaceRepository } from './modules/space/repository.js'
+import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { createSpaceRouters } from './modules/space/router.js'
 import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
 import { os } from './orpc/implementer.js'
@@ -25,6 +37,10 @@ export interface RouterDeps {
   systemDeps?: SystemDeps | undefined
   projects: ProjectRepository
   spaces: SpaceRepository
+  /** 空间编辑与底图（M2）；不传时写接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  spaceEditor?: SpaceEditor | undefined
+  poiEditor?: PoiEditor | undefined
+  routeNetwork?: RouteNetworkEditor | undefined
   devices: DeviceRepository
   /** 设备闭环（M1）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   deviceFleet?: DeviceFleetService | undefined
@@ -36,13 +52,30 @@ export interface RouterDeps {
   notifications: NotificationRepository
   realtime?: RealtimeHub | undefined
   realtimeOptions?: RealtimeOptions | undefined
+  /** 多语言内容、导入、语音、媒体库（M2 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  content?: ContentService | undefined
+  importer?: ContentImporter | undefined
+  voice?: VoiceService | undefined
+  media?: MediaLibrary | undefined
+  /** 发布与下发（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  releases?: ReleaseService | undefined
+  /** 知识库与导览问答（M2 I5）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  knowledge?: KnowledgeService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
 export function createRouter(deps: RouterDeps) {
-  const spatial = createSpaceRouters(deps.spaces, deps.projects)
+  const spatial = createSpaceRouters(
+    deps.spaces,
+    deps.projects,
+    deps.spaceEditor,
+    deps.poiEditor,
+    deps.routeNetwork,
+  )
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards)
+  const content = createContentRouters(deps)
+  const publishing = createReleaseRouters(deps.releases)
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
@@ -53,13 +86,20 @@ export function createRouter(deps: RouterDeps) {
     realtime: createRealtimeRouter(deps.realtime, deps.realtimeOptions),
     project: createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
     space: spatial.space,
+    basemap: spatial.basemap,
     poi: spatial.poi,
     route: spatial.route,
+    routeNetwork: spatial.routeNetwork,
     device: { ...createDeviceRouter(deps.devices, deps.deviceFleet), ...fleet.deviceOps },
     deviceSlot: fleet.deviceSlot,
     deviceCommand: fleet.deviceCommand,
     deviceAuth: fleet.deviceAuth,
     asset: createAssetRouter(deps.assets, deps.storage),
+    ...content,
+    knowledge: createKnowledgeRouter(deps.knowledge),
+    release: publishing.release,
+    rollout: publishing.rollout,
+    deviceGroup: publishing.deviceGroup,
   })
 }
 

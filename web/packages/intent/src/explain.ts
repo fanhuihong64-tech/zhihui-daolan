@@ -27,6 +27,10 @@ function slotText(def: ActionDef, slots: IntentSlots, name: string): string | un
       return slots.timeRange?.label
     case 'count':
       return slots.count ? String(slots.count) : undefined
+    case 'name':
+      return slots.name ? `「${slots.name}」` : undefined
+    case 'near':
+      return slots.near ? `「${slots.near.name}」` : undefined
     case 'value':
       return slots.value ? valueLabel(def.object, slots.value) : undefined
     default:

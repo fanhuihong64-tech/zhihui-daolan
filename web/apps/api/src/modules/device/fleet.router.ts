@@ -37,6 +37,8 @@ const KIND_PERMISSION = {
   screenOn: 'device.unit.reboot',
   setPowerSchedule: 'device.unit.reboot',
   screenshot: 'device.unit.screenshot',
+  // 更新内容由下发面板发起（带签名下载地址）；手动下发需要下发权限
+  updateContent: 'release.rollout.manage',
 } as const
 
 export function createDeviceFleetRouters(
@@ -65,6 +67,9 @@ export function createDeviceFleetRouters(
     update: guarded.deviceSlot.update.handler(({ input, context }) =>
       need(fleet).updateSlot(actorOf(context), input),
     ),
+    place: guarded.deviceSlot.place.handler(async ({ input, context }) => ({
+      items: await need(fleet).placeSlots(actorOf(context), input.items),
+    })),
     reissueCode: guarded.deviceSlot.reissueCode.handler(({ input, context }) =>
       need(fleet).reissueCode(actorOf(context), input.id, input.activationCodeTtlDays),
     ),

@@ -43,6 +43,41 @@
       "when": 1794080226279,
       "tag": "0005_device_core",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794084978722,
+      "tag": "0006_space_editing",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794090135866,
+      "tag": "0007_route_network",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794093798512,
+      "tag": "0008_i18n_media_voice",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794093899000,
+      "tag": "0009_release_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794099111575,
+      "tag": "0010_knowledge",
+      "breakpoints": true
     }
   ]
 }

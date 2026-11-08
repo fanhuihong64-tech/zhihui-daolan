@@ -125,6 +125,64 @@ export const errorCatalog = {
     action: '返回空间列表重新选择',
     data: z.object({ spaceId: z.string() }),
   },
+  SPACE_NOT_EMPTY: {
+    status: 409,
+    reason: '这个空间下还有子空间或点位',
+    action: '先移走或删除其中的子空间与点位，再删除这个空间',
+    data: z.object({ spaceId: z.string(), children: z.int(), pois: z.int() }),
+  },
+  SPACE_TREE_INVALID: {
+    status: 422,
+    reason: '空间层级不合法（不能放到自己或自己的下级里，也不能跨项目）',
+    action: '换一个上级空间',
+  },
+  BASEMAP_NOT_FOUND: {
+    status: 404,
+    reason: '底图版本不存在或已被删除',
+    action: '刷新底图版本列表后重新选择',
+    data: z.object({ basemapId: z.string() }),
+  },
+  BASEMAP_INVALID: {
+    status: 422,
+    reason: '无法识别这张底图',
+    action: '换成 JPEG、PNG、WebP 或 TIFF 格式的图片（不超过 5 亿像素）再上传',
+    data: z.object({ detail: z.string() }),
+  },
+  BASEMAP_NOT_READY: {
+    status: 409,
+    reason: '这一版底图还没切片完成',
+    action: '等切片完成后再切换到这一版',
+    data: z.object({ basemapId: z.string(), status: z.string() }),
+  },
+  TILE_NOT_FOUND: {
+    status: 404,
+    reason: '没有这块瓦片',
+    action: '地图会自动用上一级瓦片补位，无需处理',
+  },
+  GEOREF_INVALID: {
+    status: 422,
+    reason: '控制点无法求出配准',
+    action: '至少给两个不重合的点；三个及以上时不要放在一条直线上',
+    data: z.object({ detail: z.string() }),
+  },
+  POI_NOT_FOUND: {
+    status: 404,
+    reason: '点位不存在或已被删除',
+    action: '刷新地图后重新选择',
+    data: z.object({ poiId: z.string() }),
+  },
+  POI_CODE_TAKEN: {
+    status: 409,
+    reason: '这个编号在本空间里已被占用',
+    action: '换一个编号，或先改掉占用它的点位',
+    data: z.object({ code: z.string() }),
+  },
+  ROUTE_NETWORK_INVALID: {
+    status: 422,
+    reason: '路网数据不完整',
+    action: '刷新编辑器后重画出问题的路段再保存',
+    data: z.object({ detail: z.string() }),
+  },
   DEVICE_NOT_FOUND: {
     status: 404,
     reason: '设备不存在或已被删除',
@@ -202,6 +260,55 @@ export const errorCatalog = {
     action: '按提示修改参数后重新下发',
     data: z.object({ kind: z.string(), issues: z.array(z.string()) }),
   },
+  RELEASE_NOT_FOUND: {
+    status: 404,
+    reason: '发布版本不存在',
+    action: '回到发布页刷新版本列表',
+    data: z.object({ releaseId: z.string() }),
+  },
+  RELEASE_NOT_READY: {
+    status: 409,
+    reason: '这个版本还没生成好或生成失败了',
+    action: '等生成完成；失败的版本看原因修好内容后重新发布',
+  },
+  RELEASE_CHECK_FAILED: {
+    status: 422,
+    reason: '发布前检查没通过',
+    action: '按清单把标出的问题改好后再发布',
+    data: z.object({ issues: z.array(z.object({ code: z.string(), message: z.string() })) }),
+  },
+  RELEASE_IN_PROGRESS: {
+    status: 409,
+    reason: '这个项目有一个版本正在生成',
+    action: '等它生成完再发布',
+  },
+  NO_PREVIOUS_RELEASE: {
+    status: 409,
+    reason: '没有可以回滚到的上一版',
+    action: '至少要有两个生成好的版本才能回滚',
+  },
+  ROLLOUT_NOT_FOUND: {
+    status: 404,
+    reason: '下发记录不存在',
+    action: '回到发布页刷新下发列表',
+    data: z.object({ rolloutId: z.string() }),
+  },
+  ROLLOUT_STATE_INVALID: {
+    status: 409,
+    reason: '下发当前的状态不能做这个操作',
+    action: '刷新后按页面上可用的按钮操作',
+    data: z.object({ status: z.string() }),
+  },
+  ROLLOUT_NO_TARGETS: {
+    status: 422,
+    reason: '选中的范围里没有在役设备',
+    action: '换一个目标范围，或先激活设备',
+  },
+  DEVICE_GROUP_NOT_FOUND: {
+    status: 404,
+    reason: '设备组不存在',
+    action: '回到下发面板重新选择设备组',
+  },
   ASSET_NOT_FOUND: {
     status: 404,
     reason: '文件不存在或已被删除',
@@ -244,6 +351,114 @@ export const errorCatalog = {
       updatedAt: z.string(),
       updatedBy: z.string().nullable(),
     }),
+  },
+  // ── 多语言内容、介绍表导入、媒体库、语音（M2 I4） ──
+  LANGUAGE_INVALID: {
+    status: 422,
+    reason: '语种设置不正确',
+    action: '保证恰好一个默认语种、语种标签合法，回退链不要指向自己或绕成圈',
+    data: z.object({ detail: z.string() }),
+  },
+  POI_TEXT_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条多语言内容',
+    action: '刷新内容表后重试；它可能已被导入撤销或删除',
+  },
+  MEDIA_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这个媒体文件',
+    action: '刷新媒体库后重试',
+  },
+  MEDIA_INVALID: {
+    status: 422,
+    reason: '无法识别这个媒体文件',
+    action: '图片用 JPEG、PNG、WebP、AVIF，视频用 MP4（H.264 / H.265），音频用 MP3、M4A、Ogg、WAV',
+    data: z.object({ detail: z.string() }),
+  },
+  MEDIA_IN_USE: {
+    status: 409,
+    reason: '这个媒体还被点位引用着',
+    action: '先在引用处换掉或移除，再删除；也可以直接「替换文件」，引用处会自动用上新文件',
+    data: z.object({ refCount: z.int() }),
+  },
+  IMPORT_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这次导入',
+    action: '回到内容页重新上传介绍表',
+  },
+  IMPORT_FILE_INVALID: {
+    status: 422,
+    reason: '读不出这张介绍表',
+    action: '用 xlsx 或 csv 格式（不超过 20 MB、5 万行），第一页要有表头',
+    data: z.object({ detail: z.string() }),
+  },
+  IMPORT_NOT_READY: {
+    status: 409,
+    reason: '这次导入的状态不允许这个操作',
+    action: '已应用的导入不能再改映射；已撤销的导入不能再应用，请重新上传',
+    data: z.object({ status: z.string() }),
+  },
+  IMPORT_UNDO_UNAVAILABLE: {
+    status: 409,
+    reason: '只能撤销项目最近一次已应用的导入',
+    action: '如需回退更早的导入，在内容表里逐条查看修订历史并恢复',
+  },
+  TTS_NOT_CONFIGURED: {
+    status: 409,
+    reason: '还没有配置语音提供方',
+    action: '在「设置 → 语音提供方」填入 Azure 语音服务的密钥与区域后再生成',
+  },
+  TTS_AUTH_FAILED: {
+    status: 502,
+    reason: '语音提供方拒绝了密钥',
+    action: '在「设置 → 语音提供方」检查密钥与区域是否对应同一个 Azure 语音资源',
+  },
+  TTS_QUOTA_EXCEEDED: {
+    status: 429,
+    reason: '语音合成额度已用完',
+    action: '批次已暂停，额度恢复（下个自然月）或在 Azure 侧升级后可继续',
+  },
+  TTS_RATE_LIMITED: {
+    status: 429,
+    reason: '语音提供方限速',
+    action: '系统会自动退避重试，无需处理',
+  },
+  TTS_BAD_SSML: {
+    status: 422,
+    reason: '讲解稿里有无法朗读的内容',
+    action: '检查讲解稿与读音词典里的特殊符号后重新生成',
+  },
+  TTS_PROVIDER_DOWN: {
+    status: 503,
+    reason: '语音提供方暂时不可用',
+    action: '系统会自动重试；持续失败时稍后在语音面板里点「重试」',
+  },
+  MT_NOT_CONFIGURED: {
+    status: 409,
+    reason: '还没有配置机器翻译',
+    action: '可以先导出翻译工作表交给译员填写，再用导入介绍表导回；机器翻译在模型网关接入后开放',
+  },
+  AUDIO_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条讲解音频',
+    action: '刷新语音面板后重试',
+  },
+  // ── 知识库（M2 I5） ──
+  KNOWLEDGE_ENTRY_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条知识条目',
+    action: '刷新知识库后重试；它可能已被删除',
+  },
+  KNOWLEDGE_ENTRY_MANAGED: {
+    status: 409,
+    reason: '这条知识来自点位内容，随点位内容自动同步',
+    action: '到「内容」里改点位的多语言内容；这里只能改标签、适用语种、有效期或停用',
+  },
+  KNOWLEDGE_DOCUMENT_INVALID: {
+    status: 422,
+    reason: '无法读取这个文档',
+    action: '支持 txt、md、docx、pdf（带文字层，扫描件需先识别成文字），单个不超过 20 MB',
+    data: z.object({ detail: z.string() }),
   },
   IDEMPOTENCY_KEY_REUSED: {
     status: 422,

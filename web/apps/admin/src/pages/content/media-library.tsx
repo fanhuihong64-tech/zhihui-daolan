@@ -1,0 +1,349 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { Media } from '@zhijing/contract'
+import { Button, cx, EmptyState, focusRing, Input, icon, Sheet, useToast } from '@zhijing/ui'
+import { FileAudio, Film, ImageIcon, Search, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { api, assetUrl } from '../../api/client.ts'
+import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
+import { formatBytes, formatDuration } from './shared.tsx'
+
+const KINDS = [
+  { value: '', label: '全部' },
+  { value: 'image', label: '图片' },
+  { value: 'video', label: '视频' },
+  { value: 'audio', label: '音频' },
+] as const
+
+function KindIcon({ kind }: { kind: Media['kind'] }) {
+  if (kind === 'video') return <Film {...icon} aria-hidden />
+  if (kind === 'audio') return <FileAudio {...icon} aria-hidden />
+  return <ImageIcon {...icon} aria-hidden />
+}
+
+/** 媒体库：上传、按类型 / 标签 / 标题筛选、缩略图网格；详情里看引用处、改标签、替换文件 */
+export function MediaLibraryView({ projectId }: { projectId: string }) {
+  const [kind, setKind] = useState<'' | Media['kind']>('')
+  const [tag, setTag] = useState('')
+  const [q, setQ] = useState('')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const { toast } = useToast()
+  const qc = useQueryClient()
+  const list = useQuery({
+    queryKey: ['media', projectId, kind, tag, q],
+    queryFn: () =>
+      api.media.list({
+        projectId,
+        limit: 100,
+        ...(kind ? { kind } : {}),
+        ...(tag ? { tag } : {}),
+        ...(q ? { q } : {}),
+      }),
+  })
+  const upload = useMutation({
+    mutationFn: async (files: File[]) => {
+      for (const file of files) await api.media.upload({ projectId, file })
+      return files.length
+    },
+    onSuccess: async (n) => {
+      await qc.invalidateQueries({ queryKey: ['media', projectId] })
+      toast({ title: `已上传 ${n} 个文件`, description: '同样内容的文件只存一份' })
+    },
+    onError: (e) => toast({ tone: 'danger', title: '上传没完成', description: toUserMessage(e) }),
+  })
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {/* biome-ignore lint/a11y/useSemanticElements: 一组切换按钮，不是表单字段集 */}
+        <div className="flex gap-1" role="group" aria-label="类型">
+          {KINDS.map((k) => (
+            <button
+              key={k.value}
+              type="button"
+              aria-pressed={kind === k.value}
+              onClick={() => setKind(k.value)}
+              className={cx(
+                focusRing,
+                'h-(--zj-control-sm) rounded-control border px-3 text-small transition-colors',
+                kind === k.value
+                  ? 'border-text-primary bg-surface-inverse text-text-inverse'
+                  : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
+              )}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full tablet:w-(--zj-layout-tooltip)">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-muted"
+            aria-hidden
+          />
+          <Input
+            aria-label="按标题搜索"
+            placeholder="搜索标题"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="pl-8"
+          />
+        </div>
+        <Button
+          className="tablet:ml-auto"
+          leading={<Upload className="size-4" aria-hidden />}
+          loading={upload.isPending}
+          onClick={() => input.current?.click()}
+        >
+          上传
+        </Button>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          accept="image/*,video/*,audio/*"
+          className="sr-only"
+          onChange={(e) => upload.mutate([...(e.target.files ?? [])])}
+        />
+      </div>
+      {list.data && list.data.tags.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: 一组切换按钮，不是表单字段集
+        <div className="flex flex-wrap gap-2" role="group" aria-label="标签">
+          {list.data.tags.map((t) => (
+            <button
+              key={t.tag}
+              type="button"
+              aria-pressed={tag === t.tag}
+              onClick={() => setTag(tag === t.tag ? '' : t.tag)}
+              className={cx(
+                focusRing,
+                'rounded-control px-2 py-1 text-small',
+                tag === t.tag
+                  ? 'bg-surface-inverse text-text-inverse'
+                  : 'bg-surface-raised text-text-secondary hover:bg-surface-hover',
+              )}
+            >
+              {t.tag} <span className="font-mono text-caption opacity-70">{t.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {list.isPending ? (
+        <RowsSkeleton rows={4} />
+      ) : list.isError ? (
+        <LoadError error={list.error} onRetry={() => list.refetch()} />
+      ) : !list.data.items.length ? (
+        <EmptyState
+          icon={<ImageIcon {...icon} aria-hidden />}
+          title="媒体库是空的"
+          description="上传点位照片、讲解视频或真人录音；图片会自动生成多尺寸缩略图"
+          action={<Button onClick={() => input.current?.click()}>上传</Button>}
+        />
+      ) : (
+        <ul
+          className="grid grid-cols-2 gap-3 tablet:grid-cols-4 desktop:grid-cols-6"
+          aria-label="媒体"
+        >
+          {list.data.items.map((m) => (
+            <li key={m.id}>
+              <button
+                type="button"
+                onClick={() => setOpenId(m.id)}
+                className={cx(focusRing, 'flex w-full flex-col gap-2 rounded-card text-left')}
+              >
+                <span className="flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-card border border-line-hairline bg-surface-raised text-text-muted">
+                  {m.thumbAssetId ? (
+                    <img
+                      src={assetUrl(m.thumbAssetId)}
+                      alt=""
+                      loading="lazy"
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <KindIcon kind={m.kind} />
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-col gap-1 px-1">
+                  <span className="truncate text-small text-text-primary">{m.title}</span>
+                  <span className="flex items-center gap-2 font-mono text-caption text-text-muted tabular-nums">
+                    <KindIcon kind={m.kind} />
+                    {m.width && m.height ? `${m.width}×${m.height}` : formatDuration(m.durationMs)}
+                    {m.refCount > 0 && <span>· 引用 {m.refCount}</span>}
+                    {m.needsHevc && <span className="text-status-warning">H.265</span>}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {openId && <MediaDetail id={openId} projectId={projectId} onClose={() => setOpenId(null)} />}
+    </div>
+  )
+}
+
+function MediaDetail({
+  id,
+  projectId,
+  onClose,
+}: {
+  id: string
+  projectId: string
+  onClose: () => void
+}) {
+  const detail = useQuery({ queryKey: ['media', 'get', id], queryFn: () => api.media.get({ id }) })
+  const [tags, setTags] = useState<string | null>(null)
+  const replaceInput = useRef<HTMLInputElement>(null)
+  const { toast } = useToast()
+  const qc = useQueryClient()
+  const refresh = () => qc.invalidateQueries({ queryKey: ['media'] })
+  const save = useMutation({
+    mutationFn: () =>
+      api.media.update({
+        id,
+        expectedVersion: detail.data?.version ?? 0,
+        tags: (tags ?? '').split(/[,，、\s]+/).filter(Boolean),
+      }),
+    onSuccess: async () => {
+      setTags(null)
+      await refresh()
+    },
+    onError: (e) => toast({ tone: 'danger', title: '没保存成功', description: toUserMessage(e) }),
+  })
+  const replace = useMutation({
+    mutationFn: (file: File) => api.media.replace({ id, file }),
+    onSuccess: async () => {
+      await refresh()
+      toast({ title: '已替换文件', description: '引用处会自动用上新文件' })
+    },
+    onError: (e) => toast({ tone: 'danger', title: '替换没完成', description: toUserMessage(e) }),
+  })
+  const remove = useMutation({
+    mutationFn: () => api.media.remove({ id }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['media', projectId] })
+      onClose()
+    },
+    onError: (e) => toast({ tone: 'danger', title: '不能删除', description: toUserMessage(e) }),
+  })
+  const m = detail.data
+  return (
+    <Sheet
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={m?.title ?? '媒体'}
+      description={m ? `${m.contentType} · ${formatBytes(m.byteSize)}` : undefined}
+    >
+      {m && (
+        <div className="flex flex-col gap-4">
+          <div className="overflow-hidden rounded-card border border-line-hairline bg-surface-raised">
+            {m.kind === 'image' && (
+              <img
+                src={assetUrl(
+                  m.variants.find((v) => v.format === 'webp' && v.width >= 900)?.assetId ??
+                    m.assetId,
+                )}
+                alt={m.title}
+                className="w-full"
+              />
+            )}
+            {m.kind === 'video' && (
+              <video
+                controls
+                preload="metadata"
+                poster={m.posterAssetId ? assetUrl(m.posterAssetId) : undefined}
+                src={assetUrl(m.assetId)}
+                className="w-full"
+              >
+                <track kind="captions" />
+              </video>
+            )}
+            {m.kind === 'audio' && (
+              <audio controls preload="none" src={assetUrl(m.assetId)} className="w-full">
+                <track kind="captions" />
+              </audio>
+            )}
+          </div>
+          <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-small">
+            <dt className="text-text-muted">尺寸</dt>
+            <dd className="col-span-2 font-mono text-text-primary tabular-nums">
+              {m.width && m.height ? `${m.width}×${m.height}` : '—'}
+            </dd>
+            <dt className="text-text-muted">时长</dt>
+            <dd className="col-span-2 font-mono text-text-primary tabular-nums">
+              {formatDuration(m.durationMs)}
+            </dd>
+            {m.videoCodec && (
+              <>
+                <dt className="text-text-muted">编码</dt>
+                <dd className="col-span-2 text-text-primary">
+                  {m.videoCodec === 'hevc'
+                    ? 'H.265（终端需支持 HEVC 硬解）'
+                    : m.videoCodec === 'h264'
+                      ? 'H.264'
+                      : m.videoCodec}
+                </dd>
+              </>
+            )}
+            <dt className="text-text-muted">缩略图</dt>
+            <dd className="col-span-2 font-mono text-text-primary">
+              {m.variants.length
+                ? m.variants.map((v) => `${v.format.toUpperCase()} ${v.width}`).join(' · ')
+                : '—'}
+            </dd>
+            <dt className="text-text-muted">引用处</dt>
+            <dd className="col-span-2 text-text-primary">
+              {m.refs.length
+                ? m.refs
+                    .map(
+                      (r) =>
+                        `${r.poiName}（${r.role === 'cover' ? '封面' : r.role === 'video' ? '视频' : '图集'}）`,
+                    )
+                    .join('、')
+                : '没有被引用'}
+            </dd>
+          </dl>
+          <div className="flex items-end gap-2">
+            <div className="flex flex-1 flex-col gap-1 text-small text-text-muted">
+              标签（逗号分隔）
+              <Input
+                aria-label="标签"
+                value={tags ?? m.tags.join('，')}
+                onChange={(e) => setTags(e.target.value)}
+              />
+            </div>
+            <Button
+              variant="secondary"
+              disabled={tags === null}
+              loading={save.isPending}
+              onClick={() => save.mutate()}
+            >
+              保存
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              loading={replace.isPending}
+              onClick={() => replaceInput.current?.click()}
+            >
+              替换文件
+            </Button>
+            <input
+              ref={replaceInput}
+              type="file"
+              className="sr-only"
+              onChange={(e) => e.target.files?.[0] && replace.mutate(e.target.files[0])}
+            />
+            <Button
+              variant="ghost"
+              disabled={m.refCount > 0}
+              loading={remove.isPending}
+              onClick={() => remove.mutate()}
+            >
+              {m.refCount > 0 ? `被 ${m.refCount} 处引用，不能删除` : '删除'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Sheet>
+  )
+}

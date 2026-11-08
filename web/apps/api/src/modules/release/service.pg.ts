@@ -1,0 +1,1490 @@
+import type { KeyObject } from 'node:crypto'
+import {
+  type DeviceGroup,
+  type EventType,
+  type Release,
+  type ReleaseChanges,
+  type ReleaseCheckIssue,
+  type ReleaseCheckReport,
+  ROLLOUT_IN_FLIGHT,
+  type Rollout,
+  type RolloutDetail,
+  type RolloutTargetStatus,
+  type UpdateContentParams,
+  updateContentProgressSchema,
+  updateContentResultSchema,
+} from '@zhijing/contract'
+import { uuidv7 } from '@zhijing/core'
+import {
+  and,
+  appendToOutbox,
+  type Database,
+  type DeviceGroupRow,
+  desc,
+  deviceCommands,
+  deviceGroups,
+  devices,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  type OutboxEvent,
+  projects,
+  type ReleaseArtifactRow,
+  type ReleaseRow,
+  type RolloutRow,
+  releaseArtifacts,
+  releases,
+  rollouts,
+  rolloutTargets,
+  sql,
+  type Transaction,
+  users,
+  withTenant,
+} from '@zhijing/db'
+import { collectPackage, makeDelta, sha256Hex, writeZip } from '@zhijing/pack'
+import type { ObjectStorage } from '@zhijing/storage'
+import { appendAudit } from '../../auth/access.js'
+import { contractError } from '../../auth/errors.js'
+import type { ProjectScope } from '../../context.js'
+import { buildEvent } from '../../events.js'
+import type { DeviceFleetService } from '../device/fleet.pg.js'
+import { projectScopeCondition } from '../project/repository.pg.js'
+import { checkProject } from './checks.js'
+import type { DownloadSigner } from './downloads.js'
+
+export interface ReleaseActor {
+  tenantId: string
+  userId: string | null
+  scope: ProjectScope | undefined
+  ip?: string | undefined
+  userAgent?: string | undefined
+  traceId?: string | undefined
+}
+
+export interface ReleaseServiceOptions {
+  db: Database
+  storage: ObjectStorage
+  fleet: DeviceFleetService
+  downloads: DownloadSigner
+  /** 平台发布私钥；null 时发布接口返回 SERVICE_UNAVAILABLE */
+  signingKey: KeyObject | null
+  /** 把生成任务交给 worker（pg-boss）；不给时在请求之后就地生成（单测与无 worker 的开发进程） */
+  enqueueBuild?: (job: { tenantId: string; releaseId: string }) => Promise<void>
+  log?: { warn(obj: object, msg?: string): void; info(obj: object, msg?: string): void }
+  now?: () => Date
+}
+
+type Tx = Transaction
+type PoiDigest = Record<string, [name: string, hash: string]>
+/** 键 `点位|语种`（文本）或 `点位|语种|格式`（音频）→ [哈希, 字节数] */
+type SizedDigest = Record<string, [hash: string, bytes: number]>
+interface StoredStats {
+  spaces: number
+  pois: number
+  files: number
+  bytes: number
+  languages: string[]
+  poiDigest?: PoiDigest
+  /** 内容包 v1.1 起记录：变更摘要按它算文本与音频的增删改与大小 */
+  textDigest?: SizedDigest
+  audioDigest?: SizedDigest
+  devices?: number
+}
+
+const FINAL_TARGET: readonly RolloutTargetStatus[] = ['active', 'failed', 'cancelled', 'superseded']
+const STAGE_STATUS = {
+  downloading: 'downloading',
+  verifying: 'verifying',
+  waiting_idle: 'waiting_idle',
+  switching: 'switching',
+} as const
+const STAGE_FLOOR = { downloading: 0, verifying: 92, waiting_idle: 95, switching: 97 } as const
+const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null)
+
+/**
+ * 发布与下发服务（docs/M3-实施计划.md §2 I1–I2、§3.1）。
+ * 版本：发布前检查 → building 行 → worker 生成签名完整包与差分包 → ready（不可变）。
+ * 下发：解析目标设备 → 分批 → 每台一条 updateContent 指令（离线上线补发）→ 回执推进每台状态 → 本批结束后按失败率决定下一批或暂停。
+ */
+export class ReleaseService {
+  readonly #db: Database
+  readonly #storage: ObjectStorage
+  readonly #fleet: DeviceFleetService
+  readonly #downloads: DownloadSigner
+  readonly #key: KeyObject | null
+  readonly #enqueue: ((job: { tenantId: string; releaseId: string }) => Promise<void>) | undefined
+  readonly #log: NonNullable<ReleaseServiceOptions['log']>
+  readonly #now: () => Date
+
+  constructor(options: ReleaseServiceOptions) {
+    this.#db = options.db
+    this.#storage = options.storage
+    this.#fleet = options.fleet
+    this.#downloads = options.downloads
+    this.#key = options.signingKey
+    this.#enqueue = options.enqueueBuild
+    this.#log = options.log ?? { warn() {}, info() {} }
+    this.#now = options.now ?? (() => new Date())
+  }
+
+  #event<T extends EventType>(
+    type: T,
+    tenantId: string,
+    traceId: string | undefined,
+    payload: unknown,
+  ) {
+    return buildEvent(type, { tenantId, traceId, payload: payload as never }) as OutboxEvent
+  }
+
+  async #project(tx: Tx, actor: ReleaseActor, projectId: string) {
+    const [row] = await tx
+      .select({ id: projects.id, name: projects.name, languages: projects.languages })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.id, projectId),
+          isNull(projects.deletedAt),
+          projectScopeCondition(actor.scope),
+        ),
+      )
+    if (!row) throw contractError('PROJECT_NOT_FOUND', { projectId })
+    return row
+  }
+
+  // ── 版本 ────────────────────────────────────────────
+
+  async check(actor: ReleaseActor, projectId: string): Promise<ReleaseCheckReport> {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const project = await this.#project(tx, actor, projectId)
+      return checkProject(tx, this.#storage, project)
+    })
+  }
+
+  async #activeCounts(tx: Tx, releaseIds: string[]) {
+    if (releaseIds.length === 0) return new Map<string, number>()
+    const rows = (
+      await tx.execute(sql`
+        select release_id, count(*)::int as n from (
+          select distinct on (t.device_id) t.device_id, r.release_id
+            from rollout_targets t join rollouts r on r.id = t.rollout_id
+            join devices d on d.id = t.device_id and d.lifecycle = 'active' and d.deleted_at is null
+           where t.status = 'active'
+           order by t.device_id, t.finished_at desc nulls last
+        ) cur where release_id in ${sql`(${sql.join(
+          releaseIds.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )})`}
+        group by release_id`)
+    ).rows as Array<{ release_id: string; n: number }>
+    return new Map(rows.map((r) => [r.release_id, r.n]))
+  }
+
+  async #toReleases(tx: Tx, rows: ReleaseRow[]): Promise<Release[]> {
+    if (rows.length === 0) return []
+    const ids = rows.map((r) => r.id)
+    const artifacts = await tx
+      .select()
+      .from(releaseArtifacts)
+      .where(inArray(releaseArtifacts.releaseId, ids))
+    const seqOf = new Map<string, number>()
+    const baseIds = [
+      ...new Set(artifacts.map((a) => a.baseReleaseId).filter((x): x is string => !!x)),
+    ]
+    if (baseIds.length)
+      for (const b of await tx
+        .select({ id: releases.id, seq: releases.seq })
+        .from(releases)
+        .where(inArray(releases.id, baseIds)))
+        seqOf.set(b.id, b.seq)
+    const userIds = [...new Set(rows.map((r) => r.createdBy).filter((x): x is string => !!x))]
+    const names = new Map<string, string>()
+    if (userIds.length)
+      for (const u of await tx
+        .select({ id: users.id, name: users.displayName })
+        .from(users)
+        .where(inArray(users.id, userIds)))
+        names.set(u.id, u.name)
+    const active = await this.#activeCounts(tx, ids)
+    return rows.map((r) => {
+      const stats = r.stats as StoredStats | null
+      return {
+        id: r.id,
+        projectId: r.projectId,
+        seq: r.seq,
+        status: r.status as Release['status'],
+        stage: r.stage,
+        contentHash: r.contentHash,
+        keyId: r.keyId,
+        notes: r.notes,
+        error: r.error,
+        createdAt: r.createdAt.toISOString(),
+        createdBy: r.createdBy,
+        createdByName: r.createdBy ? (names.get(r.createdBy) ?? null) : null,
+        builtAt: iso(r.builtAt),
+        stats: stats
+          ? {
+              spaces: stats.spaces,
+              pois: stats.pois,
+              files: stats.files,
+              bytes: stats.bytes,
+              languages: stats.languages,
+            }
+          : null,
+        changes: r.changes
+          ? { texts: null, audio: null, ...(r.changes as Omit<ReleaseChanges, 'texts' | 'audio'>) }
+          : null,
+        warnings: (r.warnings as ReleaseCheckIssue[]) ?? [],
+        artifacts: artifacts
+          .filter((a) => a.releaseId === r.id)
+          .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'full' ? -1 : 1))
+          .map((a) => ({
+            id: a.id,
+            kind: a.kind as 'full' | 'delta',
+            baseReleaseId: a.baseReleaseId,
+            baseSeq: a.baseReleaseId ? (seqOf.get(a.baseReleaseId) ?? null) : null,
+            size: a.size,
+            sha256: a.sha256,
+          })),
+        activeDevices: active.get(r.id) ?? 0,
+      }
+    })
+  }
+
+  async list(actor: ReleaseActor, projectId: string, limit: number) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#project(tx, actor, projectId)
+      const rows = await tx
+        .select()
+        .from(releases)
+        .where(eq(releases.projectId, projectId))
+        .orderBy(desc(releases.seq))
+        .limit(limit)
+      return { items: await this.#toReleases(tx, rows) }
+    })
+  }
+
+  async #releaseRow(tx: Tx, actor: ReleaseActor, id: string) {
+    const [row] = await tx.select().from(releases).where(eq(releases.id, id))
+    if (!row) throw contractError('RELEASE_NOT_FOUND', { releaseId: id })
+    try {
+      await this.#project(tx, actor, row.projectId)
+    } catch {
+      throw contractError('RELEASE_NOT_FOUND', { releaseId: id })
+    }
+    return row
+  }
+
+  async get(actor: ReleaseActor, id: string): Promise<Release> {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [release] = await this.#toReleases(tx, [await this.#releaseRow(tx, actor, id)])
+      return release as Release
+    })
+  }
+
+  async create(actor: ReleaseActor, input: { projectId: string; notes: string }): Promise<Release> {
+    if (!this.#key) throw contractError('SERVICE_UNAVAILABLE')
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const project = await this.#project(tx, actor, input.projectId)
+      // 同一项目的发布串行：锁项目行，避免两个人同时点发布拿到同一个序号
+      await tx.execute(sql`select id from projects where id = ${project.id} for update`)
+      const report = await checkProject(tx, this.#storage, project)
+      if (report.blocking)
+        throw contractError('RELEASE_CHECK_FAILED', {
+          issues: report.issues
+            .filter((i) => i.severity === 'blocker')
+            .map((i) => ({ code: i.code, message: i.message })),
+        })
+      const [building] = await tx
+        .select({ id: releases.id })
+        .from(releases)
+        .where(and(eq(releases.projectId, project.id), eq(releases.status, 'building')))
+      if (building) throw contractError('RELEASE_IN_PROGRESS')
+      const [{ next } = { next: 1 }] = (
+        await tx.execute(
+          sql`select coalesce(max(seq), 0) + 1 as next from releases where project_id = ${project.id}`,
+        )
+      ).rows as Array<{ next: number }>
+      const [created] = await tx
+        .insert(releases)
+        .values({
+          id: uuidv7(this.#now().getTime()),
+          tenantId: actor.tenantId,
+          projectId: project.id,
+          seq: Number(next),
+          status: 'building',
+          stage: 'collect',
+          notes: input.notes,
+          warnings: report.issues.filter((i) => i.severity === 'warning'),
+          createdBy: actor.userId,
+          createdAt: this.#now(),
+        })
+        .returning()
+      const release = created as ReleaseRow
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.version.created',
+        targetType: 'project',
+        targetId: project.id,
+        targetLabel: `${project.name} v${release.seq}`,
+        after: { releaseId: release.id, seq: release.seq, notes: input.notes },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      await appendToOutbox(tx, [this.#versionEvent(release, actor.traceId)])
+      return release
+    })
+    if (this.#enqueue) await this.#enqueue({ tenantId: actor.tenantId, releaseId: row.id })
+    else
+      queueMicrotask(() => {
+        this.build(actor.tenantId, row.id).catch((error: unknown) =>
+          this.#log.warn({ err: error, releaseId: row.id }, '版本生成失败'),
+        )
+      })
+    return this.get(actor, row.id)
+  }
+
+  #versionEvent(r: ReleaseRow, traceId?: string) {
+    return this.#event('release.version.updated', r.tenantId, traceId, {
+      releaseId: r.id,
+      projectId: r.projectId,
+      seq: r.seq,
+      status: r.status,
+      stage: r.stage,
+    })
+  }
+
+  async #stage(tenantId: string, release: ReleaseRow, stage: string) {
+    await withTenant(this.#db, tenantId, async (tx) => {
+      await tx.update(releases).set({ stage }).where(eq(releases.id, release.id))
+      await appendToOutbox(tx, [
+        this.#event('release.version.updated', tenantId, undefined, {
+          releaseId: release.id,
+          projectId: release.projectId,
+          seq: release.seq,
+          status: 'building',
+          stage,
+        }),
+      ])
+    })
+  }
+
+  /**
+   * 生成（worker）：收集 → 签名 → 完整包进对象存储 → 对每个仍在用的旧版本生成差分包 → ready。
+   * generatedAt 取版本创建时间：同样的数据重跑得到逐字节相同的包（内容哈希与签名都不变）。
+   */
+  async build(tenantId: string, releaseId: string) {
+    const [release] = await withTenant(this.#db, tenantId, (tx) =>
+      tx.select().from(releases).where(eq(releases.id, releaseId)),
+    )
+    if (!release || release.status !== 'building') return
+    if (!this.#key) throw new Error('未配置平台发布私钥')
+    try {
+      const client = await this.#db.$client.connect()
+      let pkg: Awaited<ReturnType<typeof collectPackage>>
+      try {
+        await client.query('begin')
+        await client.query(`select set_config('app.tenant_id', $1, true)`, [tenantId])
+        pkg = await collectPackage(client, this.#storage, {
+          projectId: release.projectId,
+          privateKey: this.#key,
+          releaseSeq: release.seq,
+          labelPrinted: 'all',
+          deviceLayers: true,
+          generatedAt: release.createdAt.toISOString(),
+        })
+        await client.query('commit')
+      } catch (error) {
+        await client.query('rollback').catch(() => {})
+        throw error
+      } finally {
+        client.release()
+      }
+      await this.#stage(tenantId, release, 'full')
+      const fullZip = writeZip(pkg.entries)
+      const prefix = `t/${tenantId}/releases/${release.id}`
+      await this.#storage.put(`${prefix}/full.zip`, fullZip, { contentType: 'application/zip' })
+      const artifacts: Array<Omit<ReleaseArtifactRow, 'id' | 'createdAt'>> = [
+        {
+          tenantId,
+          releaseId: release.id,
+          kind: 'full',
+          baseReleaseId: null,
+          storageKey: `${prefix}/full.zip`,
+          size: fullZip.length,
+          sha256: sha256Hex(fullZip),
+        },
+      ]
+
+      const poiDigest: PoiDigest = {}
+      const lang = pkg.manifest.defaultLanguage
+      for (const p of pkg.pois)
+        poiDigest[p.id] = [
+          (p.texts.find((t) => t.lang === lang) ?? p.texts[0])?.title ?? p.id,
+          sha256Hex(JSON.stringify(p)).slice(0, 16),
+        ]
+      const textDigest: SizedDigest = {}
+      const audioDigest: SizedDigest = {}
+      for (const p of pkg.pois) {
+        for (const t of p.texts) {
+          const raw = JSON.stringify(t)
+          textDigest[`${p.id}|${t.lang}`] = [
+            sha256Hex(raw).slice(0, 16),
+            Buffer.byteLength(
+              [t.title, t.summary ?? '', t.body ?? '', t.script ?? ''].join(''),
+              'utf8',
+            ),
+          ]
+        }
+        for (const a of p.audio)
+          audioDigest[`${p.id}|${a.lang}|${a.format ?? 'audio'}`] = [a.sha256, a.size ?? 0]
+      }
+      const stats: StoredStats = {
+        spaces: pkg.spaces,
+        pois: pkg.pois.length,
+        files: pkg.manifest.files.length,
+        bytes: pkg.manifest.files.reduce((n, f) => n + f.size, 0),
+        languages: pkg.manifest.languages,
+        poiDigest,
+        textDigest,
+        audioDigest,
+        devices: pkg.devices,
+      }
+
+      // 差分基线：上一版 + 当前有设备在跑的版本（最多 4 个，新的优先）
+      await this.#stage(tenantId, release, 'delta')
+      const bases = await withTenant(this.#db, tenantId, async (tx) => {
+        const inUse = (
+          await tx.execute(sql`
+            select distinct cur.release_id from (
+              select distinct on (t.device_id) r.release_id
+                from rollout_targets t join rollouts r on r.id = t.rollout_id
+               where t.status = 'active' and r.project_id = ${release.projectId}
+               order by t.device_id, t.finished_at desc nulls last
+            ) cur`)
+        ).rows.map((r) => (r as { release_id: string }).release_id)
+        const rows = await tx
+          .select()
+          .from(releases)
+          .where(
+            and(
+              eq(releases.projectId, release.projectId),
+              eq(releases.status, 'ready'),
+              lt(releases.seq, release.seq),
+            ),
+          )
+          .orderBy(desc(releases.seq))
+        const previous = rows[0]
+        const picked = rows.filter((r) => r === previous || inUse.includes(r.id)).slice(0, 4)
+        return { previous, picked }
+      })
+      const files = new Map(pkg.entries.map((e) => [e.path, e.data]))
+      for (const base of bases.picked) {
+        const baseManifest = base.manifest as Parameters<typeof makeDelta>[0]
+        if (!baseManifest || baseManifest.contentHash === pkg.manifest.contentHash) continue
+        const { entries } = makeDelta(baseManifest, pkg.manifest, files)
+        const zip = writeZip(entries)
+        const key = `${prefix}/delta-from-${base.id}.zip`
+        await this.#storage.put(key, zip, { contentType: 'application/zip' })
+        artifacts.push({
+          tenantId,
+          releaseId: release.id,
+          kind: 'delta',
+          baseReleaseId: base.id,
+          storageKey: key,
+          size: zip.length,
+          sha256: sha256Hex(zip),
+        })
+      }
+
+      const changes = summarizeChanges(bases.previous, pkg.manifest, stats)
+      await withTenant(this.#db, tenantId, async (tx) => {
+        await tx.insert(releaseArtifacts).values(artifacts)
+        const [done] = await tx
+          .update(releases)
+          .set({
+            status: 'ready',
+            stage: null,
+            contentHash: pkg.manifest.contentHash,
+            keyId: pkg.manifest.keyId,
+            signature: pkg.signature.trim(),
+            manifest: pkg.manifest,
+            stats,
+            changes,
+            builtAt: this.#now(),
+          })
+          .where(and(eq(releases.id, release.id), eq(releases.status, 'building')))
+          .returning()
+        if (done) await appendToOutbox(tx, [this.#versionEvent(done)])
+      })
+      this.#log.info({ releaseId, seq: release.seq, artifacts: artifacts.length }, '版本生成完成')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      await withTenant(this.#db, tenantId, async (tx) => {
+        const [failed] = await tx
+          .update(releases)
+          .set({ status: 'failed', stage: null, error: message.slice(0, 500) })
+          .where(and(eq(releases.id, release.id), eq(releases.status, 'building')))
+          .returning()
+        if (failed) await appendToOutbox(tx, [this.#versionEvent(failed)])
+      })
+      throw error
+    }
+  }
+
+  // ── 设备组 ──────────────────────────────────────────
+
+  #toGroup(r: DeviceGroupRow): DeviceGroup {
+    return {
+      id: r.id,
+      projectId: r.projectId,
+      name: r.name,
+      deviceIds: r.deviceIds,
+      createdAt: r.createdAt.toISOString(),
+      version: r.version,
+    }
+  }
+
+  async #assertDevices(tx: Tx, projectId: string, ids: string[]) {
+    if (ids.length === 0) return
+    const found = await tx
+      .select({ id: devices.id })
+      .from(devices)
+      .where(
+        and(inArray(devices.id, ids), eq(devices.projectId, projectId), isNull(devices.deletedAt)),
+      )
+    const ok = new Set(found.map((f) => f.id))
+    const missing = ids.find((id) => !ok.has(id))
+    if (missing) throw contractError('DEVICE_NOT_FOUND', { deviceId: missing })
+  }
+
+  async listGroups(actor: ReleaseActor, projectId: string) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#project(tx, actor, projectId)
+      const rows = await tx
+        .select()
+        .from(deviceGroups)
+        .where(and(eq(deviceGroups.projectId, projectId), isNull(deviceGroups.deletedAt)))
+        .orderBy(deviceGroups.name)
+      return { items: rows.map((r) => this.#toGroup(r)) }
+    })
+  }
+
+  async createGroup(
+    actor: ReleaseActor,
+    input: { projectId: string; name: string; deviceIds: string[] },
+  ) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#project(tx, actor, input.projectId)
+      const ids = [...new Set(input.deviceIds)]
+      await this.#assertDevices(tx, input.projectId, ids)
+      const [row] = await tx
+        .insert(deviceGroups)
+        .values({
+          tenantId: actor.tenantId,
+          projectId: input.projectId,
+          name: input.name,
+          deviceIds: ids,
+        })
+        .returning()
+      return this.#toGroup(row as DeviceGroupRow)
+    })
+  }
+
+  async #groupRow(tx: Tx, actor: ReleaseActor, id: string) {
+    const [row] = await tx
+      .select()
+      .from(deviceGroups)
+      .where(and(eq(deviceGroups.id, id), isNull(deviceGroups.deletedAt)))
+    if (!row) throw contractError('DEVICE_GROUP_NOT_FOUND')
+    await this.#project(tx, actor, row.projectId).catch(() => {
+      throw contractError('DEVICE_GROUP_NOT_FOUND')
+    })
+    return row
+  }
+
+  async updateGroup(
+    actor: ReleaseActor,
+    input: {
+      id: string
+      expectedVersion: number
+      name?: string | undefined
+      deviceIds?: string[] | undefined
+    },
+  ) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const row = await this.#groupRow(tx, actor, input.id)
+      const ids = input.deviceIds ? [...new Set(input.deviceIds)] : undefined
+      if (ids) await this.#assertDevices(tx, row.projectId, ids)
+      const [updated] = await tx
+        .update(deviceGroups)
+        .set({
+          ...(input.name ? { name: input.name } : {}),
+          ...(ids ? { deviceIds: ids } : {}),
+          version: sql`${deviceGroups.version} + 1`,
+        })
+        .where(and(eq(deviceGroups.id, row.id), eq(deviceGroups.version, input.expectedVersion)))
+        .returning()
+      if (!updated)
+        throw contractError('VERSION_CONFLICT', { currentVersion: row.version } as never)
+      return this.#toGroup(updated)
+    })
+  }
+
+  async deleteGroup(actor: ReleaseActor, id: string) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const row = await this.#groupRow(tx, actor, id)
+      await tx
+        .update(deviceGroups)
+        .set({ deletedAt: this.#now() })
+        .where(eq(deviceGroups.id, row.id))
+      return { id }
+    })
+  }
+
+  // ── 下发 ────────────────────────────────────────────
+
+  async #rolloutRow(tx: Tx, actor: ReleaseActor, id: string) {
+    const [row] = await tx.select().from(rollouts).where(eq(rollouts.id, id))
+    if (!row) throw contractError('ROLLOUT_NOT_FOUND', { rolloutId: id })
+    await this.#project(tx, actor, row.projectId).catch(() => {
+      throw contractError('ROLLOUT_NOT_FOUND', { rolloutId: id })
+    })
+    return row
+  }
+
+  async #toRollouts(tx: Tx, rows: RolloutRow[]): Promise<Rollout[]> {
+    if (rows.length === 0) return []
+    const ids = rows.map((r) => r.id)
+    const counts = (
+      await tx.execute(sql`
+        select rollout_id, status, count(*)::int as n from rollout_targets
+         where rollout_id in ${sql`(${sql.join(
+           ids.map((id) => sql`${id}::uuid`),
+           sql`, `,
+         )})`}
+         group by rollout_id, status`)
+    ).rows as Array<{ rollout_id: string; status: RolloutTargetStatus; n: number }>
+    const seqs = new Map(
+      (
+        await tx
+          .select({ id: releases.id, seq: releases.seq })
+          .from(releases)
+          .where(inArray(releases.id, [...new Set(rows.map((r) => r.releaseId))]))
+      ).map((r) => [r.id, r.seq]),
+    )
+    const userIds = [...new Set(rows.map((r) => r.createdBy).filter((x): x is string => !!x))]
+    const names = new Map<string, string>()
+    if (userIds.length)
+      for (const u of await tx
+        .select({ id: users.id, name: users.displayName })
+        .from(users)
+        .where(inArray(users.id, userIds)))
+        names.set(u.id, u.name)
+    return rows.map((r) => {
+      const mine = counts.filter((c) => c.rollout_id === r.id)
+      const sum = (pred: (s: RolloutTargetStatus) => boolean) =>
+        mine.filter((c) => pred(c.status)).reduce((n, c) => n + c.n, 0)
+      return {
+        id: r.id,
+        projectId: r.projectId,
+        releaseId: r.releaseId,
+        releaseSeq: seqs.get(r.releaseId) ?? 0,
+        kind: r.kind as Rollout['kind'],
+        targetKind: r.targetKind as Rollout['targetKind'],
+        targetGroupId: r.targetGroupId,
+        targetDeviceId: r.targetDeviceId,
+        targetLabel: r.targetLabel,
+        strategy: r.strategy as Rollout['strategy'],
+        scheduledAt: iso(r.scheduledAt),
+        batchPercent: r.batchPercent,
+        failureThreshold: r.failureThreshold,
+        switchWhen: r.switchWhen as Rollout['switchWhen'],
+        maxBytesPerSecond: r.maxBytesPerSecond,
+        status: r.status as Rollout['status'],
+        pausedReason: r.pausedReason,
+        currentBatch: r.currentBatch,
+        batches: r.batches,
+        createdAt: r.createdAt.toISOString(),
+        createdBy: r.createdBy,
+        createdByName: r.createdBy ? (names.get(r.createdBy) ?? null) : null,
+        completedAt: iso(r.completedAt),
+        counts: {
+          total: sum((s) => s !== 'superseded'),
+          pending: sum((s) => s === 'pending'),
+          inFlight: sum((s) => ROLLOUT_IN_FLIGHT.includes(s)),
+          active: sum((s) => s === 'active'),
+          failed: sum((s) => s === 'failed'),
+          cancelled: sum((s) => s === 'cancelled' || s === 'superseded'),
+        },
+      }
+    })
+  }
+
+  async #detail(tx: Tx, row: RolloutRow): Promise<RolloutDetail> {
+    const [rollout] = await this.#toRollouts(tx, [row])
+    const targets = await tx
+      .select({
+        t: rolloutTargets,
+        name: devices.name,
+        lastSeenAt: devices.lastSeenAt,
+        lastDisconnectedAt: devices.lastDisconnectedAt,
+      })
+      .from(rolloutTargets)
+      .innerJoin(devices, eq(devices.id, rolloutTargets.deviceId))
+      .where(eq(rolloutTargets.rolloutId, row.id))
+      .orderBy(rolloutTargets.batch, devices.name)
+    const now = this.#now().getTime()
+    return {
+      ...(rollout as Rollout),
+      targets: targets.map(({ t, name, lastSeenAt, lastDisconnectedAt }) => ({
+        deviceId: t.deviceId,
+        deviceName: name,
+        online:
+          !!lastSeenAt &&
+          now - lastSeenAt.getTime() < 300_000 &&
+          (!lastDisconnectedAt || lastDisconnectedAt < lastSeenAt),
+        batch: t.batch,
+        status: t.status as RolloutTargetStatus,
+        progress: t.progress,
+        bytes: t.bytes,
+        total: t.total,
+        via: t.via as 'delta' | 'full' | 'none' | null,
+        errorCode: t.errorCode,
+        errorMessage: t.errorMessage,
+        attempts: t.attempts,
+        updatedAt: t.updatedAt.toISOString(),
+      })),
+    }
+  }
+
+  async listRollouts(
+    actor: ReleaseActor,
+    input: { projectId: string; releaseId?: string | undefined; limit: number },
+  ) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#project(tx, actor, input.projectId)
+      const rows = await tx
+        .select()
+        .from(rollouts)
+        .where(
+          and(
+            eq(rollouts.projectId, input.projectId),
+            input.releaseId ? eq(rollouts.releaseId, input.releaseId) : undefined,
+          ),
+        )
+        .orderBy(desc(rollouts.id))
+        .limit(input.limit)
+      return { items: await this.#toRollouts(tx, rows) }
+    })
+  }
+
+  async getRollout(actor: ReleaseActor, id: string) {
+    return withTenant(this.#db, actor.tenantId, async (tx) =>
+      this.#detail(tx, await this.#rolloutRow(tx, actor, id)),
+    )
+  }
+
+  async createRollout(
+    actor: ReleaseActor,
+    input: {
+      releaseId: string
+      targetKind: 'all' | 'group' | 'device'
+      targetGroupId?: string | null | undefined
+      targetDeviceId?: string | null | undefined
+      strategy: 'immediate' | 'scheduled' | 'staged'
+      scheduledAt?: string | null | undefined
+      batchPercent?: number | null | undefined
+      failureThreshold: number
+      switchWhen: 'immediate' | 'idle'
+      maxBytesPerSecond?: number | null | undefined
+    },
+    kind: 'deploy' | 'rollback' = 'deploy',
+  ): Promise<RolloutDetail> {
+    const now = this.#now()
+    const created = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const release = await this.#releaseRow(tx, actor, input.releaseId)
+      if (release.status !== 'ready') throw contractError('RELEASE_NOT_READY')
+      const project = await this.#project(tx, actor, release.projectId)
+      let deviceIds: string[]
+      let label: string
+      const activeDevices = and(
+        eq(devices.projectId, project.id),
+        eq(devices.lifecycle, 'active'),
+        isNull(devices.deletedAt),
+      )
+      if (input.targetKind === 'group') {
+        if (!input.targetGroupId) throw contractError('DEVICE_GROUP_NOT_FOUND')
+        const group = await this.#groupRow(tx, actor, input.targetGroupId)
+        const rows = group.deviceIds.length
+          ? await tx
+              .select({ id: devices.id })
+              .from(devices)
+              .where(and(activeDevices, inArray(devices.id, group.deviceIds)))
+          : []
+        deviceIds = rows.map((r) => r.id)
+        label = `设备组「${group.name}」`
+      } else if (input.targetKind === 'device') {
+        if (!input.targetDeviceId) throw contractError('DEVICE_NOT_FOUND', { deviceId: '' })
+        const [row] = await tx
+          .select({ id: devices.id, name: devices.name })
+          .from(devices)
+          .where(and(activeDevices, eq(devices.id, input.targetDeviceId)))
+        if (!row) throw contractError('DEVICE_NOT_FOUND', { deviceId: input.targetDeviceId })
+        deviceIds = [row.id]
+        label = row.name
+      } else {
+        deviceIds = (
+          await tx
+            .select({ id: devices.id })
+            .from(devices)
+            .where(activeDevices)
+            .orderBy(devices.name)
+        ).map((r) => r.id)
+        label = '全部设备'
+      }
+      if (deviceIds.length === 0) throw contractError('ROLLOUT_NO_TARGETS')
+
+      const staged = input.strategy === 'staged' && input.batchPercent && input.batchPercent < 100
+      const batchSize = staged
+        ? Math.max(1, Math.ceil((deviceIds.length * (input.batchPercent as number)) / 100))
+        : deviceIds.length
+      const batches = Math.ceil(deviceIds.length / batchSize)
+      const scheduledAt =
+        input.strategy === 'scheduled' && input.scheduledAt ? new Date(input.scheduledAt) : null
+      const status = scheduledAt && scheduledAt > now ? 'scheduled' : 'running'
+      const [rollout] = await tx
+        .insert(rollouts)
+        .values({
+          id: uuidv7(now.getTime()),
+          tenantId: actor.tenantId,
+          projectId: project.id,
+          releaseId: release.id,
+          kind,
+          targetKind: input.targetKind,
+          targetGroupId: input.targetKind === 'group' ? (input.targetGroupId ?? null) : null,
+          targetDeviceId: input.targetKind === 'device' ? (input.targetDeviceId ?? null) : null,
+          targetLabel: label,
+          strategy: input.strategy,
+          scheduledAt,
+          batchPercent: staged ? (input.batchPercent ?? null) : null,
+          failureThreshold: input.failureThreshold,
+          switchWhen: input.switchWhen,
+          maxBytesPerSecond: input.maxBytesPerSecond ?? null,
+          status,
+          batches,
+          createdBy: actor.userId,
+          createdAt: now,
+        })
+        .returning()
+      const r = rollout as RolloutRow
+      // 同一台设备上还没完结的旧下发：让位给新下发（排队中的旧指令一并撤回）
+      const old = await tx
+        .update(rolloutTargets)
+        .set({ status: 'superseded', updatedAt: now, finishedAt: now })
+        .where(
+          and(
+            inArray(rolloutTargets.deviceId, deviceIds),
+            inArray(rolloutTargets.status, ['pending', ...ROLLOUT_IN_FLIGHT]),
+          ),
+        )
+        .returning({ commandId: rolloutTargets.commandId, rolloutId: rolloutTargets.rolloutId })
+      const oldCommands = old.map((o) => o.commandId).filter((x): x is string => !!x)
+      if (oldCommands.length)
+        await tx
+          .update(deviceCommands)
+          .set({ status: 'cancelled', completedAt: now })
+          .where(and(inArray(deviceCommands.id, oldCommands), eq(deviceCommands.status, 'queued')))
+      await tx.insert(rolloutTargets).values(
+        deviceIds.map((deviceId, i) => ({
+          tenantId: actor.tenantId,
+          rolloutId: r.id,
+          deviceId,
+          batch: Math.floor(i / batchSize),
+          updatedAt: now,
+        })),
+      )
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: kind === 'rollback' ? 'release.rollout.rollback' : 'release.rollout.created',
+        targetType: 'project',
+        targetId: project.id,
+        targetLabel: `${project.name} v${release.seq} → ${label}`,
+        after: {
+          rolloutId: r.id,
+          releaseId: release.id,
+          seq: release.seq,
+          devices: deviceIds.length,
+          strategy: input.strategy,
+        },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      await appendToOutbox(tx, [this.#rolloutEvent(r, null, null, null, actor.traceId)])
+      return { r, touched: [...new Set(old.map((o) => o.rolloutId))] }
+    })
+    for (const other of created.touched) await this.advance(actor.tenantId, other)
+    await this.advance(actor.tenantId, created.r.id)
+    return this.getRollout(actor, created.r.id)
+  }
+
+  #rolloutEvent(
+    r: RolloutRow,
+    deviceId: string | null,
+    targetStatus: string | null,
+    progress: number | null,
+    traceId?: string,
+  ) {
+    return this.#event('release.rollout.updated', r.tenantId, traceId, {
+      rolloutId: r.id,
+      projectId: r.projectId,
+      releaseId: r.releaseId,
+      status: r.status,
+      deviceId,
+      targetStatus,
+      progress,
+    })
+  }
+
+  /** 推进一次下发：派发本批未发的设备；本批全部完结后按失败率进入下一批、暂停或完成。幂等，可随时调用。 */
+  async advance(tenantId: string, rolloutId: string): Promise<void> {
+    const toDispatch = await withTenant(this.#db, tenantId, async (tx) => {
+      const [row] = await tx.select().from(rollouts).where(eq(rollouts.id, rolloutId)).for('update')
+      if (!row || row.status !== 'running') return []
+      const targets = await tx
+        .select({
+          id: rolloutTargets.id,
+          deviceId: rolloutTargets.deviceId,
+          batch: rolloutTargets.batch,
+          status: rolloutTargets.status,
+        })
+        .from(rolloutTargets)
+        .where(eq(rolloutTargets.rolloutId, row.id))
+      let batch = row.currentBatch
+      const events: OutboxEvent[] = []
+      for (;;) {
+        const current = targets.filter((t) => t.batch === batch && t.status !== 'superseded')
+        const pending = current.filter((t) => t.status === 'pending')
+        if (pending.length > 0) {
+          if (batch !== row.currentBatch)
+            await tx.update(rollouts).set({ currentBatch: batch }).where(eq(rollouts.id, row.id))
+          return pending.map((t) => ({
+            targetId: t.id,
+            deviceId: t.deviceId,
+            rollout: { ...row, currentBatch: batch },
+          }))
+        }
+        const open = current.some((t) => !FINAL_TARGET.includes(t.status as RolloutTargetStatus))
+        if (open) return []
+        const counted = current.filter((t) => t.status === 'active' || t.status === 'failed')
+        const failed = counted.filter((t) => t.status === 'failed').length
+        const more = targets.some((t) => t.batch > batch && t.status !== 'superseded')
+        if (more && counted.length > 0 && (failed * 100) / counted.length > row.failureThreshold) {
+          const [paused] = await tx
+            .update(rollouts)
+            .set({
+              status: 'paused',
+              currentBatch: batch,
+              pausedReason: `第 ${batch + 1} 批 ${counted.length} 台里有 ${failed} 台失败（${Math.round((failed * 100) / counted.length)}%），超过 ${row.failureThreshold}% 的阈值，已自动暂停`,
+            })
+            .where(eq(rollouts.id, row.id))
+            .returning()
+          if (paused) events.push(this.#rolloutEvent(paused, null, null, null))
+          await appendToOutbox(tx, events)
+          return []
+        }
+        if (more) {
+          batch += 1
+          continue
+        }
+        const [done] = await tx
+          .update(rollouts)
+          .set({ status: 'completed', currentBatch: batch, completedAt: this.#now() })
+          .where(eq(rollouts.id, row.id))
+          .returning()
+        if (done) await appendToOutbox(tx, [this.#rolloutEvent(done, null, null, null)])
+        return []
+      }
+    })
+    for (const item of toDispatch)
+      await this.#dispatch(tenantId, item.rollout, item.targetId, item.deviceId)
+  }
+
+  async #dispatch(tenantId: string, rollout: RolloutRow, targetId: string, deviceId: string) {
+    const ttlSeconds = 7 * 86_400
+    const expiresAt = new Date(this.#now().getTime() + ttlSeconds * 1000)
+    const { release, artifacts } = await withTenant(this.#db, tenantId, async (tx) => {
+      const [release] = await tx.select().from(releases).where(eq(releases.id, rollout.releaseId))
+      const artifacts = await tx
+        .select()
+        .from(releaseArtifacts)
+        .where(eq(releaseArtifacts.releaseId, rollout.releaseId))
+      return { release: release as ReleaseRow, artifacts }
+    })
+    const full = artifacts.find((a) => a.kind === 'full')
+    if (!full || !release.contentHash) return
+    const baseHashes = await withTenant(this.#db, tenantId, async (tx) => {
+      const ids = artifacts.map((a) => a.baseReleaseId).filter((x): x is string => !!x)
+      if (!ids.length) return new Map<string, string>()
+      const rows = await tx
+        .select({ id: releases.id, hash: releases.contentHash })
+        .from(releases)
+        .where(inArray(releases.id, ids))
+      return new Map(rows.map((r) => [r.id, r.hash ?? '']))
+    })
+    // 设备层（内容包 v1.1）：按下发这一刻的绑定选设备位，终端据此读 devices/<slotId>.json
+    const slotId = await withTenant(this.#db, tenantId, async (tx) => {
+      const [d] = await tx
+        .select({ slotId: devices.slotId })
+        .from(devices)
+        .where(eq(devices.id, deviceId))
+      return d?.slotId ?? null
+    })
+    const params: UpdateContentParams = {
+      releaseId: release.id,
+      rolloutId: rollout.id,
+      releaseSeq: release.seq,
+      contentHash: release.contentHash,
+      full: {
+        url: this.#downloads.url(tenantId, full.id, deviceId, expiresAt),
+        size: full.size,
+        sha256: full.sha256,
+      },
+      deltas: artifacts
+        .filter((a) => a.kind === 'delta' && a.baseReleaseId && baseHashes.get(a.baseReleaseId))
+        .map((a) => ({
+          url: this.#downloads.url(tenantId, a.id, deviceId, expiresAt),
+          size: a.size,
+          sha256: a.sha256,
+          baseContentHash: baseHashes.get(a.baseReleaseId as string) as string,
+        })),
+      switchWhen: rollout.switchWhen as 'immediate' | 'idle',
+      maxBytesPerSecond: rollout.maxBytesPerSecond,
+      slotId,
+    }
+    let commandId: string
+    try {
+      const command = await this.#fleet.createCommand(
+        { tenantId, userId: rollout.createdBy, scope: undefined },
+        { deviceId, kind: 'updateContent', params, ttlSeconds },
+      )
+      commandId = command.id
+    } catch (error) {
+      await this.#finishTarget(tenantId, targetId, 'failed', {
+        errorCode: 'DISPATCH_FAILED',
+        errorMessage: error instanceof Error ? error.message : '指令没能创建',
+      })
+      return
+    }
+    await withTenant(this.#db, tenantId, async (tx) => {
+      const [t] = await tx
+        .update(rolloutTargets)
+        .set({
+          status: 'queued',
+          commandId,
+          attempts: sql`${rolloutTargets.attempts} + 1`,
+          progress: 0,
+          bytes: 0,
+          total: 0,
+          errorCode: null,
+          errorMessage: null,
+          updatedAt: this.#now(),
+        })
+        .where(and(eq(rolloutTargets.id, targetId), eq(rolloutTargets.status, 'pending')))
+        .returning()
+      if (t) await appendToOutbox(tx, [this.#rolloutEvent(rollout, deviceId, 'queued', 0)])
+    })
+  }
+
+  async #finishTarget(
+    tenantId: string,
+    targetId: string,
+    status: 'failed' | 'active',
+    fields: { errorCode?: string; errorMessage?: string; via?: string },
+  ) {
+    const rolloutId = await withTenant(this.#db, tenantId, async (tx) => {
+      const [t] = await tx
+        .update(rolloutTargets)
+        .set({
+          status,
+          ...(status === 'active' ? { progress: 100 } : {}),
+          errorCode: fields.errorCode ?? null,
+          errorMessage: fields.errorMessage ?? null,
+          ...(fields.via ? { via: fields.via } : {}),
+          updatedAt: this.#now(),
+          finishedAt: this.#now(),
+        })
+        .where(
+          and(
+            eq(rolloutTargets.id, targetId),
+            inArray(rolloutTargets.status, ['pending', ...ROLLOUT_IN_FLIGHT]),
+          ),
+        )
+        .returning()
+      if (!t) return null
+      const [r] = await tx.select().from(rollouts).where(eq(rollouts.id, t.rolloutId))
+      if (r) await appendToOutbox(tx, [this.#rolloutEvent(r, t.deviceId, status, t.progress)])
+      return t.rolloutId
+    })
+    if (rolloutId) await this.advance(tenantId, rolloutId)
+  }
+
+  /** 终端回执（上行消费调用）：只处理 updateContent 指令；状态只向前推进，被接替或取消的目标忽略。 */
+  async onCommandAck(
+    tenantId: string,
+    deviceId: string,
+    ack: {
+      commandId: string
+      phase: string
+      error: { code: string; message: string } | null
+      result: Record<string, unknown> | null
+    },
+  ) {
+    const [target] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select()
+        .from(rolloutTargets)
+        .where(
+          and(eq(rolloutTargets.commandId, ack.commandId), eq(rolloutTargets.deviceId, deviceId)),
+        ),
+    )
+    if (!target || FINAL_TARGET.includes(target.status as RolloutTargetStatus)) return
+    if (ack.phase === 'progress') {
+      const parsed = updateContentProgressSchema.safeParse(ack.result)
+      if (!parsed.success) return
+      const p = parsed.data
+      const status = STAGE_STATUS[p.stage]
+      const floor = STAGE_FLOOR[p.stage]
+      const progress =
+        p.stage === 'downloading'
+          ? Math.min(90, p.total > 0 ? Math.floor((p.bytes * 90) / p.total) : 0)
+          : floor
+      await withTenant(this.#db, tenantId, async (tx) => {
+        const [t] = await tx
+          .update(rolloutTargets)
+          .set({
+            status,
+            progress: sql`greatest(${rolloutTargets.progress}, ${progress})`,
+            bytes: p.bytes,
+            total: p.total,
+            via: p.via,
+            updatedAt: this.#now(),
+          })
+          .where(
+            and(
+              eq(rolloutTargets.id, target.id),
+              inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT]),
+            ),
+          )
+          .returning()
+        if (!t) return
+        const [r] = await tx.select().from(rollouts).where(eq(rollouts.id, t.rolloutId))
+        if (r) await appendToOutbox(tx, [this.#rolloutEvent(r, deviceId, status, t.progress)])
+      })
+      return
+    }
+    if (ack.phase === 'succeeded') {
+      const parsed = updateContentResultSchema.safeParse(ack.result)
+      await this.#finishTarget(
+        tenantId,
+        target.id,
+        'active',
+        parsed.success ? { via: parsed.data.via } : {},
+      )
+      return
+    }
+    if (ack.phase === 'failed' || ack.phase === 'rejected')
+      await this.#finishTarget(tenantId, target.id, 'failed', {
+        errorCode: ack.error?.code ?? 'UNKNOWN',
+        errorMessage: ack.error?.message ?? '终端没有给出原因',
+      })
+  }
+
+  async #transition(
+    actor: ReleaseActor,
+    id: string,
+    from: readonly string[],
+    set: Partial<typeof rollouts.$inferInsert>,
+    action: 'release.rollout.paused' | 'release.rollout.resumed' | 'release.rollout.cancelled',
+  ) {
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const row = await this.#rolloutRow(tx, actor, id)
+      if (!from.includes(row.status))
+        throw contractError('ROLLOUT_STATE_INVALID', { status: row.status })
+      const [updated] = await tx.update(rollouts).set(set).where(eq(rollouts.id, id)).returning()
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action,
+        targetType: 'project',
+        targetId: row.projectId,
+        targetLabel: row.targetLabel,
+        after: { rolloutId: id, status: updated?.status },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+      })
+      if (updated)
+        await appendToOutbox(tx, [this.#rolloutEvent(updated, null, null, null, actor.traceId)])
+      return updated as RolloutRow
+    })
+    return row
+  }
+
+  async pause(actor: ReleaseActor, id: string) {
+    await this.#transition(
+      actor,
+      id,
+      ['running', 'scheduled'],
+      { status: 'paused', pausedReason: '手动暂停' },
+      'release.rollout.paused',
+    )
+    return this.getRollout(actor, id)
+  }
+
+  async resume(actor: ReleaseActor, id: string) {
+    await this.#transition(
+      actor,
+      id,
+      ['paused'],
+      { status: 'running', pausedReason: null },
+      'release.rollout.resumed',
+    )
+    // 自动暂停后继续：越过失败的那一批
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [row] = await tx.select().from(rollouts).where(eq(rollouts.id, id))
+      if (!row) return
+      const open = (
+        await tx.execute(
+          sql`select count(*)::int as n from rollout_targets where rollout_id = ${id} and batch = ${row.currentBatch} and status in ('pending', 'queued', 'downloading', 'verifying', 'waiting_idle', 'switching')`,
+        )
+      ).rows[0] as { n: number }
+      if (open.n === 0 && row.currentBatch + 1 < row.batches)
+        await tx
+          .update(rollouts)
+          .set({ currentBatch: row.currentBatch + 1 })
+          .where(eq(rollouts.id, id))
+    })
+    await this.advance(actor.tenantId, id)
+    return this.getRollout(actor, id)
+  }
+
+  async cancel(actor: ReleaseActor, id: string) {
+    const now = this.#now()
+    await this.#transition(
+      actor,
+      id,
+      ['running', 'scheduled', 'paused'],
+      { status: 'cancelled', completedAt: now },
+      'release.rollout.cancelled',
+    )
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const cancelled = await tx
+        .update(rolloutTargets)
+        .set({ status: 'cancelled', updatedAt: now, finishedAt: now })
+        .where(
+          and(
+            eq(rolloutTargets.rolloutId, id),
+            inArray(rolloutTargets.status, ['pending', 'queued']),
+          ),
+        )
+        .returning({ commandId: rolloutTargets.commandId })
+      const ids = cancelled.map((c) => c.commandId).filter((x): x is string => !!x)
+      if (ids.length)
+        await tx
+          .update(deviceCommands)
+          .set({ status: 'cancelled', completedAt: now })
+          .where(and(inArray(deviceCommands.id, ids), eq(deviceCommands.status, 'queued')))
+    })
+    return this.getRollout(actor, id)
+  }
+
+  async retry(actor: ReleaseActor, id: string, deviceIds?: string[]) {
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const row = await this.#rolloutRow(tx, actor, id)
+      if (row.status === 'cancelled')
+        throw contractError('ROLLOUT_STATE_INVALID', { status: row.status })
+      const retried = await tx
+        .update(rolloutTargets)
+        .set({
+          status: 'pending',
+          errorCode: null,
+          errorMessage: null,
+          progress: 0,
+          finishedAt: null,
+          updatedAt: this.#now(),
+        })
+        .where(
+          and(
+            eq(rolloutTargets.rolloutId, id),
+            eq(rolloutTargets.status, 'failed'),
+            deviceIds?.length ? inArray(rolloutTargets.deviceId, deviceIds) : undefined,
+          ),
+        )
+        .returning({ batch: rolloutTargets.batch })
+      if (retried.length === 0)
+        throw contractError('ROLLOUT_STATE_INVALID', { status: 'no_failed' })
+      const minBatch = Math.min(...retried.map((r) => r.batch))
+      await tx
+        .update(rollouts)
+        .set({
+          status: 'running',
+          pausedReason: null,
+          completedAt: null,
+          currentBatch: Math.min(row.currentBatch, minBatch),
+        })
+        .where(eq(rollouts.id, id))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.rollout.retried',
+        targetType: 'project',
+        targetId: row.projectId,
+        targetLabel: row.targetLabel,
+        after: { rolloutId: id, devices: retried.length },
+        userAgent: actor.userAgent,
+      })
+    })
+    await this.advance(actor.tenantId, id)
+    return this.getRollout(actor, id)
+  }
+
+  /**
+   * 一键回滚：目标默认是「当前在用版本」的上一个生成好的版本。
+   * 当前在用 = 最近一次下发的版本（含取消、暂停的：发错了正是要回滚的时候）；没有下发过时取最新的生成好的版本。
+   */
+  async rollback(
+    actor: ReleaseActor,
+    input: { projectId: string; toReleaseId?: string | undefined },
+  ) {
+    const targetId = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#project(tx, actor, input.projectId)
+      if (input.toReleaseId) return (await this.#releaseRow(tx, actor, input.toReleaseId)).id
+      const ready = await tx
+        .select({ id: releases.id, seq: releases.seq })
+        .from(releases)
+        .where(and(eq(releases.projectId, input.projectId), eq(releases.status, 'ready')))
+        .orderBy(desc(releases.seq))
+      const [last] = await tx
+        .select({ releaseId: rollouts.releaseId })
+        .from(rollouts)
+        .where(eq(rollouts.projectId, input.projectId))
+        .orderBy(desc(rollouts.createdAt), desc(rollouts.id))
+        .limit(1)
+      const currentSeq = ready.find((r) => r.id === last?.releaseId)?.seq ?? ready[0]?.seq
+      const previous = ready.find((r) => currentSeq !== undefined && r.seq < currentSeq)
+      if (!previous) throw contractError('NO_PREVIOUS_RELEASE')
+      return previous.id
+    })
+    return this.createRollout(
+      actor,
+      {
+        releaseId: targetId,
+        targetKind: 'all',
+        strategy: 'immediate',
+        failureThreshold: 100,
+        switchWhen: 'immediate',
+      },
+      'rollback',
+    )
+  }
+
+  /** 每分钟（worker）：到点的定时下发开跑、过期指令的目标标失败、补推进行中的下发。 */
+  async maintain(tenantIds: readonly string[]) {
+    const now = this.#now()
+    for (const tenantId of tenantIds) {
+      const open = await withTenant(this.#db, tenantId, async (tx) => {
+        await tx
+          .update(rollouts)
+          .set({ status: 'running' })
+          .where(and(eq(rollouts.status, 'scheduled'), lte(rollouts.scheduledAt, now)))
+        const expired = (
+          await tx.execute(sql`
+            update rollout_targets t set status = 'failed', error_code = 'EXPIRED',
+                   error_message = '设备超过 7 天没上线，指令过期', updated_at = ${now}, finished_at = ${now}
+              from device_commands c
+             where c.id = t.command_id and c.status = 'expired'
+               and t.status in ('queued', 'downloading', 'verifying', 'waiting_idle', 'switching')
+            returning t.rollout_id`)
+        ).rows as Array<{ rollout_id: string }>
+        const running = await tx
+          .select({ id: rollouts.id })
+          .from(rollouts)
+          .where(eq(rollouts.status, 'running'))
+        return [...new Set([...running.map((r) => r.id), ...expired.map((e) => e.rollout_id)])]
+      })
+      for (const id of open) await this.advance(tenantId, id)
+    }
+  }
+}
+
+function summarizeChanges(
+  previous: ReleaseRow | undefined,
+  manifest: { files: Array<{ path: string; sha256: string; size: number }> },
+  stats: StoredStats,
+): ReleaseChanges {
+  const after = stats.poiDigest ?? {}
+  const prevStats = previous?.stats as StoredStats | undefined
+  const before = prevStats?.poiDigest ?? {}
+  const item = (id: string, d: PoiDigest) => ({ id, name: d[id]?.[0] ?? id })
+  const prevFiles = new Map(
+    (
+      (previous?.manifest as { files?: Array<{ path: string; sha256: string }> } | null)?.files ??
+      []
+    ).map((f) => [f.path, f.sha256]),
+  )
+  const nextFiles = new Set(manifest.files.map((f) => f.path))
+  return {
+    previousSeq: previous?.seq ?? null,
+    poisAdded: Object.keys(after)
+      .filter((id) => !before[id])
+      .map((id) => item(id, after)),
+    poisModified: Object.keys(after)
+      .filter((id) => before[id] && before[id][1] !== after[id]?.[1])
+      .map((id) => item(id, after)),
+    poisRemoved: Object.keys(before)
+      .filter((id) => !after[id])
+      .map((id) => item(id, before)),
+    filesAdded: manifest.files.filter((f) => !prevFiles.has(f.path)).length,
+    filesChanged: manifest.files.filter(
+      (f) => prevFiles.has(f.path) && prevFiles.get(f.path) !== f.sha256,
+    ).length,
+    filesRemoved: [...prevFiles.keys()].filter((p) => !nextFiles.has(p)).length,
+    bytesBefore: prevStats ? prevStats.bytes : null,
+    bytesAfter: stats.bytes,
+    texts: sizedChanges(stats.textDigest, prevStats?.textDigest, !!previous),
+    audio: (() => {
+      const base = sizedChanges(stats.audioDigest, prevStats?.audioDigest, !!previous)
+      if (!base) return null
+      const known = new Set(Object.values(prevStats?.audioDigest ?? {}).map(([h]) => h))
+      const fresh = new Map<string, number>()
+      for (const [hash, bytes] of Object.values(stats.audioDigest ?? {}))
+        if (!known.has(hash)) fresh.set(hash, bytes)
+      return { ...base, bytesNew: [...fresh.values()].reduce((n, b) => n + b, 0) }
+    })(),
+  }
+}
+
+/** 文本 / 音频的增删改计数与大小；本版没有摘要（v1.1 之前生成的）时为 null。上一版没有摘要时全算新增、bytesBefore 为 null */
+function sizedChanges(
+  after: SizedDigest | undefined,
+  before: SizedDigest | undefined,
+  hasPrevious: boolean,
+) {
+  if (!after) return null
+  const prev = before ?? {}
+  const keys = Object.keys(after)
+  const sum = (d: SizedDigest) => Object.values(d).reduce((n, [, b]) => n + b, 0)
+  return {
+    entries: keys.length,
+    added: keys.filter((k) => !prev[k]).length,
+    changed: keys.filter((k) => prev[k] && prev[k][0] !== after[k]?.[0]).length,
+    removed: Object.keys(prev).filter((k) => !after[k]).length,
+    bytes: sum(after),
+    bytesBefore: hasPrevious && before ? sum(before) : null,
+  }
+}

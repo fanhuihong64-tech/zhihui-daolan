@@ -2,6 +2,46 @@ import { z } from 'zod'
 import { auditFieldsSchema, idSchema } from '../conventions/index.js'
 import { assetRefSchema, geoPointSchema, i18nTextSchema, pixelPointSchema } from './common.js'
 
+/** 图标集（终端体验设计 §9.2，docs/assets/terminal-icons/）：后台 SVG 与终端 VectorDrawable 同源。 */
+export const POI_ICON_KEYS = [
+  'ic_poi_scenic',
+  'ic_poi_exhibition',
+  'ic_poi_memorial',
+  'ic_poi_visitor_center',
+  'ic_poi_ticket',
+  'ic_poi_toilet',
+  'ic_poi_toilet_accessible',
+  'ic_poi_nursery',
+  'ic_poi_parking',
+  'ic_poi_bus',
+  'ic_poi_entrance',
+  'ic_poi_food',
+  'ic_poi_shop',
+  'ic_poi_medical',
+  'ic_poi_rest',
+  'ic_poi_viewpoint',
+  'ic_poi_photo',
+  'ic_poi_charging',
+  'ic_poi_water',
+  'ic_poi_info',
+  'ic_poi_accessible',
+] as const
+
+export const poiIconKeySchema = z.enum(POI_ICON_KEYS).meta({ description: '图标集里的图标' })
+export type PoiIconKey = z.infer<typeof poiIconKeySchema>
+
+/**
+ * 最远可见档（终端体验设计 §5.1 的三档）：far 远中近都显示；mid 中、近显示；near 只在近处显示。
+ * 远处标记过密时，后台把次要点位设成 mid / near。
+ */
+export const poiDisplayLevelSchema = z
+  .enum(['far', 'mid', 'near'])
+  .meta({ description: '最远可见档：far 远中近都显示；mid 中近；near 只在近处' })
+
+export const poiStatusSchema = z
+  .enum(['active', 'hidden'])
+  .meta({ description: 'active 正常；hidden 终端不显示（后台仍可编辑）' })
+
 /** 点位类型（分类与图例，总纲 ③）。 */
 export const poiTypeSchema = z
   .object({
@@ -10,6 +50,7 @@ export const poiTypeSchema = z
     projectId: idSchema,
     name: i18nTextSchema,
     icon: assetRefSchema.nullable().meta({ description: '类型图标' }),
+    iconKey: poiIconKeySchema.nullable(),
     sort: z.int().meta({ description: '图例排序，小的在前' }),
     poiCount: z.int().nonnegative().meta({ description: '该类型的点位数' }),
   })
@@ -41,6 +82,14 @@ export const poiSchema = z
     geo: geoPointSchema.nullable().meta({ description: 'WGS-84 位置' }),
     geoSource: geoSourceSchema.nullable(),
     icon: assetRefSchema.nullable().meta({ description: '点位自己的图标；为空时用类型图标' }),
+    iconKey: poiIconKeySchema.nullable().meta({ description: '图标集图标；为空时用类型的图标' }),
+    code: z.string().nullable().meta({ description: '编号（同一空间内唯一），如 A-03' }),
+    aliases: z.array(z.string()).meta({ description: '检索别名（俗称、旧称、简称）' }),
+    displayLevel: poiDisplayLevelSchema,
+    status: poiStatusSchema,
+    labelVisible: z
+      .boolean()
+      .meta({ description: '地图上显示名称标签；底图已印着这个地名时设为 false，避免重复' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'Poi', title: '点位' })

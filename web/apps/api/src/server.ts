@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { QUEUES } from '@zhijing/db'
 import { pino } from 'pino'
 import { buildApp } from './app.js'
 import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js'
@@ -7,17 +8,30 @@ import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
 import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
+import { ContentImporter } from './modules/content/importer.pg.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
+import { TestToneProvider } from './modules/content/test-tone.js'
+import { ContentService } from './modules/content/texts.pg.js'
+import { RedisRateLimiter, VoiceService } from './modules/content/voice.pg.js'
 import { RedisDeviceBus } from './modules/device/bus.js'
 import { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { RedisDeviceGuards } from './modules/device/limits.js'
 import { PgDeviceRepository } from './modules/device/repository.pg.js'
 import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
+import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
+import { KnowledgeService } from './modules/knowledge/service.pg.js'
+import { MediaLibrary } from './modules/media/library.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
+import { DownloadSigner } from './modules/release/downloads.js'
+import { ReleaseService } from './modules/release/service.pg.js'
+import { loadSigningKey } from './modules/release/signing.js'
+import { SpaceEditor } from './modules/space/editor.pg.js'
+import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
+import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()
@@ -104,14 +118,95 @@ const notifier = new Notifier(
 )
 for (const type of Notifier.EVENT_TYPES) infra.events.on(type, notifier.handle)
 
+const projects = new PgProjectRepository(infra.db)
+const spaceRepository = new PgSpaceRepository(infra.db, assets)
+const spaceEditor = new SpaceEditor({
+  db: infra.db,
+  storage: infra.storage,
+  assets,
+  spaces: spaceRepository,
+  projects,
+})
+const poiEditor = new PoiEditor({ db: infra.db, assets, spaces: spaceEditor })
+const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
+// 多语言内容、介绍表导入、语音、媒体库（M2 I4）
+const content = new ContentService({ db: infra.db, projects })
+const importer = new ContentImporter({ db: infra.db, storage: infra.storage, content })
+const media = new MediaLibrary({ db: infra.db, storage: infra.storage, content })
+// 知识库（M2 I5）：没配置 EMBEDDING_BASE_URL / EMBEDDING_MODEL 时只用关键词检索
+const knowledge = new KnowledgeService({
+  db: infra.db,
+  storage: infra.storage,
+  projects,
+  routes: routeNetwork,
+  embedding: createEmbeddingProvider(),
+  log: logger,
+})
+const voice = new VoiceService({
+  db: infra.db,
+  storage: infra.storage,
+  content,
+  secret: config.authSecret,
+  limiter: new RedisRateLimiter(infra.redis as never),
+  // 端到端冒烟（CI 的 @release）：ZJ_TTS_TEST_TONE=1 时用 ffmpeg 测试音调代替 Azure；生产环境忽略
+  ...(process.env.ZJ_TTS_TEST_TONE === '1' && config.env !== 'production'
+    ? { testTone: true, factory: () => new TestToneProvider() }
+    : {}),
+})
+voice.enqueue = async (items) => {
+  for (const item of items)
+    await infra.boss.send(
+      QUEUES.ttsSynthesize,
+      { tenantId: item.tenantId, itemId: item.itemId },
+      { singletonKey: item.key },
+    )
+}
+infra.events.on('content.voice.job_created', async (event) => {
+  await voice.dispatchJob(event.tenantId, (event.payload as { jobId: string }).jobId)
+})
+// 底图上传（Outbox 事件，与版本行同事务）→ 切片队列；切片在 worker 里串行跑
+infra.events.on('space.basemap.uploaded', async (event) => {
+  const payload = event.payload as { basemapId: string }
+  await infra.boss.send(
+    QUEUES.basemapTiles,
+    { tenantId: event.tenantId, basemapId: payload.basemapId },
+    { singletonKey: payload.basemapId },
+  )
+})
+
+// 发布：平台签名私钥（终端内置对应公钥）。没配置时发布接口不可用（下发、查看历史照常）
+const signingKey = await loadSigningKey(config, logger)
+const downloads = new DownloadSigner(config.authSecret, config.apiPublicUrl)
+const releaseService = new ReleaseService({
+  db: infra.db,
+  storage: infra.storage,
+  fleet: deviceFleet,
+  downloads,
+  signingKey,
+  enqueueBuild: async (job) => {
+    await infra.boss.send(QUEUES.releaseBuild, job, { singletonKey: job.releaseId })
+  },
+  log: logger,
+})
+
 const app = await buildApp({
   auth,
   directory: new Directory(infra.db, auth),
   loggerInstance: logger,
-  projects: new PgProjectRepository(infra.db),
-  spaces: new PgSpaceRepository(infra.db, assets),
+  projects,
+  spaces: spaceRepository,
+  spaceEditor,
+  poiEditor,
+  routeNetwork,
+  content,
+  importer,
+  voice,
+  media,
+  knowledge,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
+  releases: releaseService,
+  artifactDownloads: { db: infra.db, storage: infra.storage, signer: downloads },
   deviceGuards: new RedisDeviceGuards(infra.redis),
   assets,
   notifications,
@@ -127,7 +222,9 @@ const app = await buildApp({
 const uplinkRedis = infra.redis.duplicate()
 const uplink = new UplinkConsumer(
   uplinkRedis,
-  new UplinkProcessor(deviceFleet, logger),
+  new UplinkProcessor(deviceFleet, logger, [
+    (tenantId, deviceId, ack) => releaseService.onCommandAck(tenantId, deviceId, ack),
+  ]),
   `${hostname()}-${process.pid}`,
   logger,
 )
@@ -139,7 +236,10 @@ async function startDeviceWorkers() {
     deviceFleet
       .tenantsWithDevices()
       .then((tenants) => deviceFleet.maintain(tenants))
-      .then((r) => (r.expired || r.redelivered ? logger.info(r, '设备维护完成') : undefined))
+      .then(async (r) => {
+        if (r.expired || r.redelivered) logger.info(r, '设备维护完成')
+        await releaseService.maintain(await deviceFleet.tenantsWithDevices())
+      })
       .catch((error: unknown) => logger.warn({ err: error }, '设备维护失败'))
   }, 60_000)
   logger.info('设备上行消费与维护已启动')
@@ -161,6 +261,36 @@ try {
   if (config.runWorkers) {
     await infra.startWorkers(app.log)
     await startDeviceWorkers()
+    await infra.boss.work<{ tenantId: string; basemapId: string }>(
+      QUEUES.basemapTiles,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const started = Date.now()
+        const result = await spaceEditor.processBasemap(job.data.tenantId, job.data.basemapId)
+        logger.info(
+          { basemapId: job.data.basemapId, result, ms: Date.now() - started },
+          '底图切片完成',
+        )
+      },
+    )
+    // 讲解音频合成：一条一个任务；可重试错误抛出由 pg-boss 指数退避（队列配置见 @zhijing/db boss.ts）
+    await infra.boss.work<{ tenantId: string; itemId: string }>(
+      QUEUES.ttsSynthesize,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
+        await voice.processItem(job.data.tenantId, job.data.itemId, attempt)
+      },
+    )
+    await infra.boss.work<{ tenantId: string; releaseId: string }>(
+      QUEUES.releaseBuild,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (job) await releaseService.build(job.data.tenantId, job.data.releaseId)
+      },
+    )
   }
   await app.listen({ host: config.host, port: config.port })
 } catch (error) {

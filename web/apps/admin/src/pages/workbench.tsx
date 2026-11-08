@@ -181,7 +181,7 @@ function deriveTodos(devices: readonly Device[], space: Space | undefined, pois:
     }
   }
   const ref = space?.georef
-  if (ref) {
+  if (ref?.topLeft && ref.bottomRight) {
     const [west, east] = [ref.topLeft.lng, ref.bottomRight.lng].sort((a, b) => a - b) as [
       number,
       number,

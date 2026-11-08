@@ -1,22 +1,31 @@
+import { deviceGroup, release, rollout } from '../release/index.js'
 import { asset } from './asset.js'
 import { audit } from './audit.js'
 import { auth } from './auth.js'
+import { basemap } from './basemap.js'
+import { contentImport, glossary, language, lexicon, poiText, voice } from './content.js'
 import { device } from './device.js'
 import { deviceAuth, deviceCommand, deviceSlot } from './device-fleet.js'
+import { knowledge } from './knowledge.js'
+import { media } from './media.js'
 import { member } from './member.js'
 import { notification } from './notification.js'
 import { project } from './project.js'
 import { realtime } from './realtime.js'
 import { role } from './role.js'
-import { poi, route, space } from './space.js'
+import { poi, route, routeNetwork, space } from './space.js'
 import { system } from './system.js'
 
 export * from './asset.js'
 export * from './audit.js'
 export * from './auth.js'
 export * from './base.js'
+export * from './basemap.js'
+export * from './content.js'
 export * from './device.js'
 export * from './device-fleet.js'
+export * from './knowledge.js'
+export * from './media.js'
 export * from './member.js'
 export * from './notification.js'
 export * from './project.js'
@@ -36,13 +45,26 @@ export const contract = {
   realtime,
   project,
   space,
+  basemap,
   poi,
   route,
+  routeNetwork,
   device,
   deviceSlot,
   deviceCommand,
   deviceAuth,
   asset,
+  language,
+  poiText,
+  glossary,
+  lexicon,
+  contentImport,
+  voice,
+  media,
+  knowledge,
+  release,
+  rollout,
+  deviceGroup,
 }
 
 export type Contract = typeof contract

@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { trace } from '@opentelemetry/api'
 import { AUTH_POLICY, SESSION_COOKIE } from '@zhijing/contract'
 import { IDEMPOTENCY_HEADER } from '@zhijing/core'
-import type { IdempotencyStore } from '@zhijing/db'
+import type { Database, IdempotencyStore } from '@zhijing/db'
 import { MemoryObjectStorage, type ObjectStorage } from '@zhijing/storage'
 import Fastify, { type FastifyBaseLogger, type FastifyServerOptions, LogController } from 'fastify'
 import { parseCookies, serializeCookie } from './auth/cookies.js'
@@ -10,17 +10,27 @@ import type { Directory } from './auth/directory.js'
 import type { AuthService, ResolvedSession } from './auth/service.js'
 import { loadConfig } from './config.js'
 import type { CookieJar, Principal, RequestContext, ResolvePrincipal } from './context.js'
+import type { ContentImporter } from './modules/content/importer.pg.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
+import type { ContentService } from './modules/content/texts.pg.js'
+import type { VoiceService } from './modules/content/voice.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
 import { type DeviceRepository, InMemoryDeviceRepository } from './modules/device/repository.js'
+import type { KnowledgeService } from './modules/knowledge/service.pg.js'
+import type { MediaLibrary } from './modules/media/library.pg.js'
 import {
   InMemoryNotificationRepository,
   type NotificationRepository,
 } from './modules/notification/repository.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
+import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
+import type { ReleaseService } from './modules/release/service.pg.js'
+import type { SpaceEditor } from './modules/space/editor.pg.js'
+import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
+import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
 import { createOpenApiHandler } from './orpc/handler.js'
@@ -47,12 +57,22 @@ export interface BuildAppOptions {
   projects?: ProjectRepository
   /** 空间、点位、路线仓储：生产为 PgSpaceRepository；不传时为空（仅单测） */
   spaces?: SpaceRepository
+  /** 空间编辑与底图（M2）：生产为 SpaceEditor；不传时这些写接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  spaceEditor?: SpaceEditor
+  /** 点位编辑（M2）；不传时点位写接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  poiEditor?: PoiEditor
+  /** 路网（M2 I3）；不传时路网接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  routeNetwork?: RouteNetworkEditor
   /** 设备仓储：生产为 PgDeviceRepository；不传时为空（仅单测） */
   devices?: DeviceRepository
   /** 设备闭环服务（设备位、激活、指令、匿名期接口）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   deviceFleet?: DeviceFleetService
   /** 设备匿名接口的限流与防重放：生产为 Redis；不传时进程内 */
   deviceGuards?: DeviceGuards
+  /** 发布与下发服务（M3）；不传时发布接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  releases?: ReleaseService
+  /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
+  artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
   /** 资源元数据仓储：生产为 PgAssetRepository；不传时为空（仅单测） */
   assets?: AssetRepository
   /** 对象存储：生产按 STORAGE_DRIVER 选 fs / s3；不传时用内存驱动（仅单测） */
@@ -71,6 +91,13 @@ export interface BuildAppOptions {
   metricsSources?: MetricsSources
   /** /metrics 访问令牌（Authorization: Bearer）；不传时取 METRICS_TOKEN，都没有则不校验（只在内网暴露） */
   metricsToken?: string
+  /** 多语言内容、导入、语音、媒体库（M2 I4）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  content?: ContentService
+  importer?: ContentImporter
+  voice?: VoiceService
+  media?: MediaLibrary
+  /** 知识库与导览问答（M2 I5） */
+  knowledge?: KnowledgeService
   version?: string
 }
 
@@ -146,8 +173,12 @@ export async function buildApp(options: BuildAppOptions = {}) {
     systemDeps: { countClientError: (kind) => metrics.clientErrors.inc({ kind }) },
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
     spaces: options.spaces ?? new InMemorySpaceRepository(),
+    spaceEditor: options.spaceEditor,
+    poiEditor: options.poiEditor,
+    routeNetwork: options.routeNetwork,
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
+    releases: options.releases,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
     assets: options.assets ?? new InMemoryAssetRepository(),
     storage: options.storage ?? new MemoryObjectStorage(),
@@ -155,6 +186,11 @@ export async function buildApp(options: BuildAppOptions = {}) {
     directory: options.directory,
     notifications: options.notifications ?? new InMemoryNotificationRepository(),
     realtime: options.realtime,
+    content: options.content,
+    importer: options.importer,
+    voice: options.voice,
+    media: options.media,
+    knowledge: options.knowledge,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),
@@ -170,6 +206,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
     },
   })
   const handler = createOpenApiHandler(router)
+
+  // 终端下载内容包：签名链接 + Range 续传，流式输出（不经 oRPC、不要会话）
+  if (options.artifactDownloads) registerArtifactDownloads(app, options.artifactDownloads)
 
   // oRPC 自己解析请求体（支持 JSON、表单、文件），在这个作用域里关闭 Fastify 的解析器
   await app.register(async (scope) => {

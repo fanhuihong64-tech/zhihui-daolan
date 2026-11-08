@@ -99,10 +99,20 @@ const spaceRoute = page(
   { module: 'space', crumbs: ['空间与点位'] },
   ['poi', 'create'],
 )
-const contentRoute = page('/content', () => import('./pages/content.tsx'), 'ContentPage', {
-  module: 'content',
-  crumbs: ['内容'],
-})
+const contentRoute = page(
+  '/content',
+  () => import('./pages/content.tsx'),
+  'ContentPage',
+  { module: 'content', crumbs: ['内容'] },
+  ['tab', 'lang'],
+)
+const knowledgeRoute = page(
+  '/knowledge',
+  () => import('./pages/knowledge.tsx'),
+  'KnowledgePage',
+  { module: 'knowledge', crumbs: ['知识库'] },
+  ['tab', 'q', 'slot', 'entry'],
+)
 const devicesRoute = page(
   '/devices',
   () => import('./pages/devices.tsx'),
@@ -123,7 +133,7 @@ const releaseRoute = page(
   () => import('./pages/release.tsx'),
   'ReleasePage',
   { module: 'release', crumbs: ['发布'] },
-  RANGE,
+  [...RANGE, 'rollout', 'publish', 'rollback', 'all'],
 )
 const insightRoute = page(
   '/insight',
@@ -173,6 +183,7 @@ export const routeTree = rootRoute.addChildren([
     projectsRoute,
     spaceRoute,
     contentRoute,
+    knowledgeRoute,
     devicesRoute,
     claimRoute,
     releaseRoute,
