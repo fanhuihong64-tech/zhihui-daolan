@@ -2,10 +2,7 @@
   "description": "内容包 v1.3 常用短语库 phrases.json 的选取规则：文字与分类名沿回退链取、链上没有取任意有的并标回退；音频跟着实际显示的文字语种走（不跨语种），终端首选 opus、H5 首选 mp3。Node（@zhijing/pack select.ts）与 Kotlin（PhraseSelect）各自重算比对；两端是同一份字节。",
   "manifest": {
     "defaultLanguage": "zh-Hans",
-    "fallbackLanguages": [
-      "en",
-      "zh-Hans"
-    ],
+    "fallbackLanguages": ["en", "zh-Hans"],
     "languageSettings": [
       {
         "lang": "zh-Hans",
@@ -612,42 +609,23 @@
   "chains": [
     {
       "lang": "zh-Hans",
-      "chain": [
-        "zh-Hans",
-        "en"
-      ]
+      "chain": ["zh-Hans", "en"]
     },
     {
       "lang": "en",
-      "chain": [
-        "en",
-        "zh-Hans"
-      ]
+      "chain": ["en", "zh-Hans"]
     },
     {
       "lang": "ja",
-      "chain": [
-        "ja",
-        "en",
-        "zh-Hans"
-      ]
+      "chain": ["ja", "en", "zh-Hans"]
     },
     {
       "lang": "ko",
-      "chain": [
-        "ko",
-        "ja",
-        "en",
-        "zh-Hans"
-      ]
+      "chain": ["ko", "ja", "en", "zh-Hans"]
     },
     {
       "lang": "fr",
-      "chain": [
-        "fr",
-        "en",
-        "zh-Hans"
-      ]
+      "chain": ["fr", "en", "zh-Hans"]
     }
   ]
 }
