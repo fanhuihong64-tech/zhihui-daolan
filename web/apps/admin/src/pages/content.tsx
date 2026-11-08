@@ -71,12 +71,18 @@ export function ContentPage() {
               languages={languages.filter((l) => l.enabled)}
               spaces={(spaces.data ?? []).map((s) => ({ id: s.id, name: s.name.zh }))}
               onDone={() => setTab('texts')}
+              onVoice={can(session, 'content.voice.read') ? () => setTab('voice') : undefined}
             />
           ) : (
             <RowsSkeleton rows={4} />
           )
         ) : tab === 'voice' ? (
-          <VoicePanel projectId={project.id} languages={languages} initialLang={search.lang} />
+          <VoicePanel
+            projectId={project.id}
+            languages={languages}
+            initialLang={search.lang}
+            onImport={() => setTab('import')}
+          />
         ) : tab === 'media' ? (
           <MediaLibraryView projectId={project.id} />
         ) : (

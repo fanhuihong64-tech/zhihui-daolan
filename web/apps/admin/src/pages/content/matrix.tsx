@@ -1,23 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ContentMatrix, PoiText, ProjectLanguage } from '@zhijing/contract'
-import {
-  Button,
-  cx,
-  EmptyState,
-  Field,
-  focusRing,
-  Input,
-  icon,
-  Sheet,
-  Tabs,
-  Textarea,
-  useBreakpoint,
-  useToast,
-} from '@zhijing/ui'
-import { FileSpreadsheet, Languages, MapPinOff } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import type { ContentMatrix, ProjectLanguage } from '@zhijing/contract'
+import { Button, cx, EmptyState, focusRing, icon, Tabs, useBreakpoint } from '@zhijing/ui'
+import { FileSpreadsheet, MapPinOff } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { api, assetUrl } from '../../api/client.ts'
-import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
+import { api } from '../../api/client.ts'
+import { TextSheet } from '../space-editor/narration-panel.tsx'
+import { LoadError, RowsSkeleton } from '../states.tsx'
 import {
   AUDIO_META,
   type Cell,
@@ -120,7 +109,22 @@ export function ContentMatrixView({
   const query = useContentMatrix(projectId)
   const bp = useBreakpoint()
   const [filter, setFilter] = useState<Filter>('all')
+  // 待落位的点位在地图上选不中，就地用同一个编辑抽屉；其余跳到点位面板「介绍与讲解」，保持一处编辑
   const [open, setOpen] = useState<{ poiId: string; lang: string } | null>(null)
+  const navigate = useNavigate()
+  const edit = (row: ContentMatrix['rows'][number], lang: string) => {
+    if (!row.placed) return setOpen({ poiId: row.poiId, lang })
+    void navigate({
+      to: '/space',
+      search: ((prev: Record<string, unknown>) => ({
+        p: prev.p,
+        space: row.spaceId,
+        poi: row.poiId,
+        panel: 'narration',
+        lang,
+      })) as never,
+    })
+  }
   const [mobileLang, setMobileLang] = useState<string>('')
   const matrix = query.data
   const langs = useMemo(() => matrix?.languages.filter((l) => l.enabled) ?? [], [matrix])
@@ -211,7 +215,7 @@ export function ContentMatrixView({
                 <MatrixCell
                   cell={r.cells[mobileLang]}
                   label={`${r.name} ${langName(mobileLang)}`}
-                  onOpen={() => setOpen({ poiId: r.poiId, lang: mobileLang })}
+                  onOpen={() => edit(r, mobileLang)}
                 />
               </li>
             ))}
@@ -267,7 +271,7 @@ export function ContentMatrixView({
                       <MatrixCell
                         cell={r.cells[l.lang]}
                         label={`${r.name} ${langName(l.lang)}`}
-                        onOpen={() => setOpen({ poiId: r.poiId, lang: l.lang })}
+                        onOpen={() => edit(r, l.lang)}
                       />
                     </td>
                   ))}
@@ -277,190 +281,15 @@ export function ContentMatrixView({
           </table>
         </div>
       )}
-      {open && (
-        <TextEditor
-          projectId={projectId}
-          matrix={matrix}
-          poiId={open.poiId}
+      {open && matrix.rows.find((r) => r.poiId === open.poiId) && (
+        <TextSheet
+          row={matrix.rows.find((r) => r.poiId === open.poiId) as ContentMatrix['rows'][number]}
+          languages={langs}
           lang={open.lang}
           onLang={(lang) => setOpen({ ...open, lang })}
           onClose={() => setOpen(null)}
         />
       )}
     </div>
-  )
-}
-
-const FIELDS: {
-  key: 'title' | 'summary' | 'body' | 'script'
-  label: string
-  rows?: number
-  hint?: string
-}[] = [
-  { key: 'title', label: '标题' },
-  { key: 'summary', label: '简介', rows: 2, hint: '列表、卡片、屏保用的一两句' },
-  { key: 'body', label: '正文', rows: 5 },
-  {
-    key: 'script',
-    label: '讲解稿',
-    rows: 5,
-    hint: '朗读用；留空时朗读正文。「[停顿 1 秒]」会转成停顿',
-  },
-]
-
-/** 编辑抽屉：逐语种；左侧对照默认语种原文 */
-function TextEditor({
-  projectId,
-  matrix,
-  poiId,
-  lang,
-  onLang,
-  onClose,
-}: {
-  projectId: string
-  matrix: ContentMatrix
-  poiId: string
-  lang: string
-  onLang: (lang: string) => void
-  onClose: () => void
-}) {
-  const row = matrix.rows.find((r) => r.poiId === poiId)
-  const defaultLang = matrix.languages.find((l) => l.isDefault)?.lang ?? 'zh-Hans'
-  const cell = row?.cells[lang]
-  const source = row?.cells[defaultLang]?.text
-  const [draft, setDraft] = useState<Pick<PoiText, 'title' | 'summary' | 'body' | 'script'>>({
-    title: '',
-    summary: '',
-    body: '',
-    script: '',
-  })
-  useEffect(() => {
-    const t = cell?.text
-    setDraft({
-      title: t?.title ?? '',
-      summary: t?.summary ?? '',
-      body: t?.body ?? '',
-      script: t?.script ?? '',
-    })
-  }, [cell?.text])
-  const qc = useQueryClient()
-  const { toast } = useToast()
-  const save = useMutation({
-    mutationFn: () =>
-      api.poiText.upsert({
-        poiId,
-        lang,
-        ...draft,
-        ...(cell?.text ? { expectedVersion: cell.text.version } : {}),
-      }),
-    onSuccess: async (t) => {
-      await qc.invalidateQueries({ queryKey: contentKeys.matrix(projectId) })
-      toast({
-        title: `已保存${langName(lang)}`,
-        description: `修订 ${t.revision}${cell?.audio.status === 'ready' ? '；讲解稿有变化时音频会标为过期' : ''}`,
-      })
-    },
-    onError: (e) => toast({ tone: 'danger', title: '没保存成功', description: toUserMessage(e) }),
-  })
-  const dirty = (['title', 'summary', 'body', 'script'] as const).some(
-    (k) => draft[k] !== (cell?.text?.[k] ?? ''),
-  )
-  return (
-    <Sheet
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={row?.name ?? '点位'}
-      description={row?.code ?? undefined}
-      footer={
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-caption text-text-muted">
-            {cell?.text ? STATUS_META[cell.text.status].label : '新建'}
-          </span>
-          <Button
-            disabled={!dirty || save.isPending || cell?.text?.status === 'locked'}
-            onClick={() => save.mutate()}
-          >
-            保存{langName(lang)}
-          </Button>
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <Tabs
-          aria-label="语种"
-          items={matrix.languages
-            .filter((l) => l.enabled)
-            .map((l) => ({ value: l.lang, label: langName(l.lang) }))}
-          value={lang}
-          onValueChange={onLang}
-        />
-        {lang !== defaultLang && source && (
-          <section
-            aria-label="原文对照"
-            className="flex flex-col gap-1 rounded-control bg-surface-raised p-3"
-          >
-            <span className="flex items-center gap-1 text-caption text-text-muted">
-              <Languages {...icon} aria-hidden />
-              {langName(defaultLang)}原文
-            </span>
-            <span className="text-body text-text-primary">{source.title}</span>
-            {(source.summary || source.body) && (
-              <span className="line-clamp-4 text-small text-text-secondary">
-                {source.summary || source.body}
-              </span>
-            )}
-          </section>
-        )}
-        {cell?.text?.status === 'locked' && (
-          <p className="text-small text-text-muted">这条内容已锁定，解锁后才能编辑</p>
-        )}
-        {FIELDS.map((f) => (
-          <Field key={f.key} label={f.label} hint={f.hint}>
-            {f.rows ? (
-              <Textarea
-                rows={f.rows}
-                value={draft[f.key]}
-                onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-              />
-            ) : (
-              <Input
-                value={draft[f.key]}
-                onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-              />
-            )}
-          </Field>
-        ))}
-        {cell?.text && cell.text.issues.length > 0 && (
-          <section aria-label="质检" className="flex flex-col gap-1">
-            <span className="text-caption text-text-muted">质检</span>
-            {cell.text.issues.map((i) => (
-              <span
-                key={`${i.rule}-${i.field}-${i.message}`}
-                className={cx(
-                  'text-small',
-                  i.level === 'error' ? 'text-status-danger' : 'text-status-warning',
-                )}
-              >
-                {FIELDS.find((f) => f.key === i.field)?.label}：{i.message}
-              </span>
-            ))}
-          </section>
-        )}
-        {cell?.audio.assetId && (
-          <section aria-label="讲解音频" className="flex flex-col gap-2">
-            <span className="flex items-center justify-between text-caption text-text-muted">
-              讲解音频
-              <StatusLabel meta={AUDIO_META[cell.audio.status]} />
-            </span>
-            <audio controls preload="none" src={assetUrl(cell.audio.assetId)} className="w-full">
-              <track kind="captions" />
-            </audio>
-            <span className="font-mono text-caption text-text-muted tabular-nums">
-              {formatDuration(cell.audio.durationMs)}
-            </span>
-          </section>
-        )}
-      </div>
-    </Sheet>
   )
 }

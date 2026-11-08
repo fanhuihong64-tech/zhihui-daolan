@@ -165,21 +165,18 @@ test.describe('内容 @content', () => {
     expect(await importedCells(page.request, projectId)).toBe(before)
   })
 
-  test('语音面板未配置：给出开通步骤，生成按钮不可用', async ({ page }) => {
+  test('讲解语音页：只讲 Edge 朗读与「导入 → 生成 → 发布 → 离线播放」流程，不出现其他提供方', async ({
+    page,
+  }) => {
     const projectId = await setup(page)
-    const status = await (await page.request.get('/v1/voice/status')).json()
-    test.skip(
-      JSON.stringify(status).includes('"configured":true'),
-      '这个库已配置语音提供方，未配置态无从检查',
-    )
     await page.goto(`/content?p=${projectId}`)
     // 演示租户开通了语音功能包：分区里有「讲解语音」
     await page.getByRole('tab', { name: '讲解语音' }).click()
-    const provider = page.getByRole('complementary', { name: '语音提供方' })
-    await expect(provider).toBeVisible()
-    await expect(provider.getByText('未配置', { exact: true })).toBeVisible()
-    await expect(provider.getByText(/定价层选免费 F0/)).toBeVisible()
-    await expect(page.getByText('配置语音提供方后可用')).toBeVisible()
-    await expect(page.getByRole('button', { name: /生成.*讲解音频/ })).toBeDisabled()
+    await expect(page.getByRole('list', { name: '讲解语音流程' })).toContainText('终端离线播放')
+    const edge = page.getByRole('complementary', { name: 'Edge 朗读' })
+    await expect(edge).toBeVisible()
+    await expect(edge.getByText(/^(可用|不可用)$/)).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(/Azure/)).toHaveCount(0)
+    await expect(page.getByText(/密钥/)).toHaveCount(0)
   })
 })

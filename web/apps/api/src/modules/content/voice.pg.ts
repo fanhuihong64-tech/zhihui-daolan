@@ -372,6 +372,9 @@ export class VoiceService {
   async health(actor: ContentActor) {
     const checkedAt = new Date().toISOString()
     const base = { version: null, retryAt: null, checkedAt }
+    // 端到端冒烟（非生产）：没有边车时用测试音调合成，按可用算
+    if (!this.#edgeUrl && this.#testTone)
+      return { ...base, version: 'test-tone', available: true, reason: null, detail: null }
     if (!this.#edgeUrl)
       return {
         ...base,
