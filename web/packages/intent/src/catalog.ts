@@ -179,6 +179,16 @@ export const ACTIONS: readonly ActionDef[] = [
     label: '问答试验台',
   },
   {
+    id: 'phrasebook.open',
+    verbs: ['open', 'list'],
+    object: 'phrasebook',
+    defaultForObject: true,
+    accepts: ['project'],
+    permission: 'ai.livetranslate.use',
+    explain: '打开{<project>的}常用短语',
+    label: '常用短语',
+  },
+  {
     id: 'release.list',
     verbs: ['list', 'open'],
     object: 'release',

@@ -26,6 +26,7 @@ import {
   InMemoryNotificationRepository,
   type NotificationRepository,
 } from './modules/notification/repository.js'
+import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import type { PlatformService } from './modules/platform/service.pg.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
@@ -37,6 +38,7 @@ import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/r
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { registerTakeawayFiles } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
+import type { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
 import { createOpenApiHandler } from './orpc/handler.js'
@@ -110,6 +112,10 @@ export interface BuildAppOptions {
   knowledge?: KnowledgeService
   /** 终端定制（M3） */
   customize?: CustomizeService
+  /** 常用短语库（实时语音翻译第一期） */
+  phrasebook?: PhrasebookService
+  /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步） */
+  speechTranslate?: SpeechTranslateService
   /** 平台总控与平台目录（后台第二版）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   platform?: PlatformService
   version?: string
@@ -221,6 +227,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
     media: options.media,
     knowledge: options.knowledge,
     customize: options.customize,
+    phrasebook: options.phrasebook,
+    speechTranslate: options.speechTranslate,
     platform: options.platform,
     realtimeOptions: {
       open: openStreams,

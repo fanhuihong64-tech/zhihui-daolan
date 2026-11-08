@@ -9,6 +9,7 @@ import {
   type PackagePoi,
   packageDeviceSchema,
   packageManifestSchema,
+  packagePhrasebookSchema,
   packagePoisSchema,
   packageRoutesSchema,
 } from '@zhijing/contract'
@@ -19,6 +20,8 @@ import {
   makeDelta,
   pickAudio,
   pickDeviceLayer,
+  pickPhraseAudio,
+  pickText,
   planPackageRoute,
   privateKeyFromSeed,
   type Queryable,
@@ -57,6 +60,10 @@ interface Fixture {
   networks: Array<Record<string, unknown>>
   nodes: Array<Record<string, unknown>>
   edges: Array<Record<string, unknown>>
+  /** v1.3 常用短语库：phrase_categories / phrases / phrase_texts（缺省为空，不出 phrases.json） */
+  phraseCategories?: Array<Record<string, unknown>>
+  phrases?: Array<Record<string, unknown>>
+  phraseTexts?: Array<Record<string, unknown>>
   objects: Record<string, Buffer>
 }
 
@@ -267,6 +274,9 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from route_networks')) return rows(f.networks)
       if (sql.includes('from route_nodes')) return rows(f.nodes)
       if (sql.includes('from route_edges')) return rows(f.edges)
+      if (sql.includes('from phrase_categories')) return rows(f.phraseCategories ?? [])
+      if (sql.includes('from phrases p')) return rows(f.phrases ?? [])
+      if (sql.includes('from phrase_texts')) return rows(f.phraseTexts ?? [])
       throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
     },
   }
@@ -307,7 +317,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(2)
+    expect(m.formatRevision).toBe(3)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -575,3 +585,108 @@ describe('内容包 v1.1：确定性与差分', () => {
     expect(delta.removed).toEqual([`blobs/${sha256Hex('ID3-mp3-en')}.mp3`])
   })
 })
+
+describe('内容包 v1.3：常用短语库 phrases.json', () => {
+  const C1 = '00000000-0000-7000-8000-0000000000f1'
+  const C2 = '00000000-0000-7000-8000-0000000000f2'
+  const PH1 = '00000000-0000-7000-8000-0000000000f3'
+  const PH2 = '00000000-0000-7000-8000-0000000000f4'
+  const withPhrases = (): Fixture => ({
+    ...fixture(),
+    phraseCategories: [
+      { id: C1, key: 'facilities', names: { 'zh-Hans': '设施', en: 'Facilities', fr: 'Services' } },
+      { id: C2, key: 'empty', names: { 'zh-Hans': '空分类' } },
+    ],
+    phrases: [
+      { id: PH1, category_id: C1, intent: 'toilet' },
+      { id: PH2, category_id: C1, intent: 'no_text' },
+    ],
+    phraseTexts: [
+      phraseText(PH1, 'en', 'Where is the restroom?', 'ready', 'p/en.opus', 'p/en.mp3'),
+      phraseText(PH1, 'zh-Hans', '请问洗手间在哪里？', 'ready', 'p/zh.opus', 'p/zh.mp3'),
+      phraseText(PH1, 'ja', 'トイレはどこですか？', 'pending', null, null),
+      phraseText(PH1, 'fr', 'Où sont les toilettes ?', 'ready', 'p/fr.opus', null),
+    ],
+    objects: {
+      ...fixture().objects,
+      'p/zh.opus': Buffer.from('OggS-phrase-zh'),
+      'p/zh.mp3': Buffer.from('ID3-phrase-zh'),
+      'p/en.opus': Buffer.from('OggS-phrase-en'),
+      'p/en.mp3': Buffer.from('ID3-phrase-en'),
+      'p/fr.opus': Buffer.from('OggS-phrase-fr'),
+    },
+  })
+  const bookOf = (pkg: Awaited<ReturnType<typeof collect>>) =>
+    packagePhrasebookSchema.parse(
+      JSON.parse(Buffer.from(fileOf(pkg, 'phrases.json') ?? []).toString()),
+    )
+
+  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 3', async () => {
+    const pkg = await collect(fixture())
+    expect(pkg.manifest.formatRevision).toBe(3)
+    expect(pkg.manifest.files.some((f) => f.path === 'phrases.json')).toBe(false)
+  })
+
+  it('phrases.json 登记为 role = pois（不扩 v1.0 的封闭枚举），音频 role = audio，签名覆盖', async () => {
+    const pkg = await collect(withPhrases())
+    const file = pkg.manifest.files.find((f) => f.path === 'phrases.json')
+    expect(file?.role).toBe('pois')
+    const book = bookOf(pkg)
+    const audio = book.phrases[0]?.audio ?? []
+    for (const a of audio)
+      expect(pkg.manifest.files.find((f) => f.path === a.file)?.role).toBe('audio')
+    expect(packageManifestSchema.parse(pkg.manifest).files).toHaveLength(pkg.manifest.files.length)
+  })
+
+  it('只含启用语种（按项目语种顺序）、只含有文字的短语与有短语的分类；音频只取 ready 的', async () => {
+    const book = bookOf(await collect(withPhrases()))
+    expect(book.categories.map((c) => c.key)).toEqual(['facilities'])
+    expect(book.categories[0]?.names.map((n) => n.lang)).toEqual(['zh-Hans', 'en'])
+    expect(book.phrases.map((p) => p.intent)).toEqual(['toilet'])
+    const toilet = book.phrases[0]
+    expect(toilet?.texts.map((t) => t.lang)).toEqual(['zh-Hans', 'en', 'ja'])
+    expect(toilet?.audio.map((a) => `${a.lang}.${a.format}`)).toEqual([
+      'zh-Hans.opus',
+      'zh-Hans.mp3',
+      'en.opus',
+      'en.mp3',
+    ])
+  })
+
+  it('选取：日文有字没音频时不播别的语种；韩文回退到日文文字', async () => {
+    const pkg = await collect(withPhrases())
+    const toilet = bookOf(pkg).phrases[0]
+    if (!toilet) throw new Error('缺短语')
+    expect(pickPhraseAudio(pkg.manifest, toilet, 'ja')).toBeNull()
+    expect(pickText(pkg.manifest, toilet.texts, 'ko')).toEqual({
+      text: 'トイレはどこですか？',
+      lang: 'ja',
+      fallback: true,
+    })
+    expect(pickPhraseAudio(pkg.manifest, toilet, 'en', 'h5')?.ref.format).toBe('mp3')
+  })
+
+  it('--audio-formats opus：短语音频也只带 opus', async () => {
+    const book = bookOf(await collect(withPhrases(), { audioFormats: ['opus'] }))
+    expect(book.phrases[0]?.audio.every((a) => a.format === 'opus')).toBe(true)
+  })
+})
+
+function phraseText(
+  phraseId: string,
+  lang: string,
+  textValue: string,
+  status: string,
+  opusKey: string | null,
+  mp3Key: string | null,
+) {
+  return {
+    phrase_id: phraseId,
+    lang,
+    text: textValue,
+    audio_status: status,
+    duration_ms: status === 'ready' ? 900 : null,
+    opus_key: opusKey,
+    mp3_key: mp3Key,
+  }
+}

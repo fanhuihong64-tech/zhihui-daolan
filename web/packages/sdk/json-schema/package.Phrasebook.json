@@ -1,0 +1,202 @@
+{
+  "$id": "https://zhijing.dev/schema/package.Phrasebook.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/PackagePhrasebook",
+  "$defs": {
+    "PackagePhrasebook": {
+      "type": "object",
+      "properties": {
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackagePhraseCategory"
+          }
+        },
+        "phrases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackagePhrase"
+          }
+        }
+      },
+      "required": ["categories", "phrases"],
+      "additionalProperties": false,
+      "title": "phrases.json（常用短语库，v1.3）"
+    },
+    "PackagePhraseCategory": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        }
+      },
+      "required": ["key", "names"],
+      "additionalProperties": false,
+      "title": "短语分类（v1.3，数组顺序即显示顺序）"
+    },
+    "PackageText": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["lang", "text"],
+      "additionalProperties": false,
+      "title": "一段多语言短文本"
+    },
+    "PackagePhrase": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "categoryKey": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "intent": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "texts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageMediaRef"
+          }
+        }
+      },
+      "required": ["id", "categoryKey", "intent", "texts", "audio"],
+      "additionalProperties": false,
+      "title": "常用短语（v1.3）"
+    },
+    "PackageMediaRef": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+              "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{2,8}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["cover", "gallery", "video"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thumbFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posterFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["lang", "file", "sha256", "durationMs"],
+      "additionalProperties": false,
+      "title": "音频 / 图片 / 视频引用（哈希寻址）"
+    }
+  }
+}

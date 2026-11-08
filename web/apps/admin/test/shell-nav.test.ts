@@ -29,6 +29,14 @@ describe('accessOf', () => {
     })
   })
 
+  it('实时翻译跟着「多语言语音」功能包：没开通隐藏，开通后按 ai.livetranslate.use 判断', () => {
+    expect(accessOf(session(['ai.livetranslate.use'], []), byId('translate')).state).toBe('hidden')
+    expect(accessOf(session(['ai.livetranslate.use'], ['voice']), byId('translate'))).toEqual({
+      state: 'ok',
+    })
+    expect(accessOf(session([], ['voice']), byId('translate')).state).toBe('denied')
+  })
+
   it('缺权限点时置灰并用中文说明缺哪个权限', () => {
     const a = accessOf(session([]), byId('device'))
     expect(a.state).toBe('denied')

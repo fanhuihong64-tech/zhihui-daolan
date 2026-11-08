@@ -25,6 +25,7 @@ describe('迁移文件', () => {
       '0010_knowledge',
       '0011_takeaway',
       '0012_customize',
+      '0014_live_translation',
       '0015_platform_console',
     ])
     for (const migration of migrations) {
@@ -76,7 +77,12 @@ describe.skipIf(!dbAvailable)(
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
       expect(await migrator.down()).toEqual(['0015_platform_console'])
       expect((await admin.query(`select to_regclass('device_types') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0015_platform_console'])
+      expect(await migrator.down()).toEqual(['0014_live_translation'])
+      expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBeNull()
+      expect(await migrator.up()).toEqual(['0014_live_translation', '0015_platform_console'])
+      expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBe(
+        'phrase_texts',
+      )
       expect((await admin.query(`select to_regclass('device_types') as t`)).rows[0].t).toBe(
         'device_types',
       )

@@ -134,6 +134,13 @@ export {
   knowledgeRevisions,
   vectorAny,
 } from './schema-knowledge.ts'
+export type {
+  PhraseAudioStatus,
+  PhraseCategoryRow,
+  PhraseRow,
+  PhraseTextRow,
+} from './schema-phrasebook.ts'
+export { phraseCategories, phrases, phraseTexts } from './schema-phrasebook.ts'
 export type { DeviceTypeRow, PlatformTemplateRow } from './schema-platform.ts'
 export { deviceTypes, platformSettings, platformTemplates } from './schema-platform.ts'
 export type {

@@ -8,6 +8,7 @@ import {
   FileText,
   FolderKanban,
   Gauge,
+  Languages,
   LayoutDashboard,
   LayoutTemplate,
   MapPinned,
@@ -27,6 +28,7 @@ export type ModuleId =
   | 'space'
   | 'content'
   | 'knowledge'
+  | 'translate'
   | 'device'
   | 'release'
   | 'customize'
@@ -45,6 +47,7 @@ export type AppPath =
   | '/space'
   | '/content'
   | '/knowledge'
+  | '/translate/phrases'
   | '/devices'
   | '/release'
   | '/customize'
@@ -106,6 +109,16 @@ export const NAV: readonly NavDef[] = [
     icon: BookOpenText,
     to: '/knowledge',
     anyOf: ['content.knowledge.read'],
+    parent: 'content',
+  },
+  {
+    id: 'translate',
+    label: '实时翻译',
+    short: '翻译',
+    icon: Languages,
+    to: '/translate/phrases',
+    feature: 'voice',
+    anyOf: ['ai.livetranslate.use'],
     parent: 'content',
   },
   { id: 'device', label: '设备', icon: Cpu, to: '/devices', anyOf: ['device.unit.read'] },
@@ -264,6 +277,7 @@ export const NAV_INTENTS: Record<
   space: ['space.open', 'space'],
   content: ['content.open', 'content'],
   knowledge: ['knowledge.open', 'knowledge'],
+  translate: ['phrasebook.open', 'phrasebook'],
   device: ['device.list', 'device'],
   release: ['release.list', 'release'],
   customize: ['terminal.open', 'terminal'],

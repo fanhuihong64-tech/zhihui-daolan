@@ -5,6 +5,22 @@
 
 ## [未发布]
 
+**实时语音翻译第一期**（`feat/voice-translate`：后台、api、内容包、安卓 core）
+
+### 新增
+- 常用短语库（无模型降级，多语言与语音 §6.4）：迁移 0014（`phrase_categories`、`phrases`、`phrase_texts`，RLS）；权限点 `ai.livetranslate.use` / `ai.livetranslate.configure`（归 `voice` 功能包）；接口 `phrasebook.*`、审计 `phrasebook.*`；平台预置 7 类 30 条景区常用问答（中英日韩，按预置键幂等导入）。
+- 短语音频复用讲解音频 TTS 管线（去重、限速、熔断、响度归一、opus + mp3）；没有提供方时返回 `unconfigured` 不报错。
+- 内容包 v1.3（`formatRevision` 3，向后兼容）：`phrases.json`（分类、短语、各语种文字与音频引用）；Node `pickText` / `pickPhraseAudio` 与 Kotlin `PhraseSelect` 共用测试向量 `phrases-v13.json`。
+- 后台「实时翻译 → 常用短语」页：分类、各语种文字与试听、编辑抽屉、导入预置、生成音频；PC / 平板 / 手机三档。Playwright `@voice-translate` 冒烟。
+- 语音翻译提供方抽象（多语言与语音 §6.3）：`SpeechTranslateProvider` 契约、`CompositeSpeechTranslate`（识别 + 翻译 + 朗读串联，朗读复用讲解音频 TTS 管线、译音内联不落存储，每段限时 8 s）；迁移 0014 给 `speech_provider_configs` 加 `speech-translate` 种类与 `provider` / `options` 两列；接口 `speechTranslate.status / configure / remove / turn`。生产登记表为空（不接付费或要实名的服务），没有提供方或提供方出错时自动走常用短语库，不报错。
+- 语音翻译设置放在「实时翻译 → 常用短语」页内（识别、翻译、朗读、兜底四项状态）；提供方只列免费档（常用短语库、本地档），付费云端档不在界面显示。
+
+### 修复
+- api 测试「组合档：文字轮 翻译 → 朗读」全量并发时偶发 `synthesize_failed`：测试把每段限时压到 2 s，CPU 吃满时真实 ffmpeg 后处理超时；改用生产默认限时。
+
+### 已知问题
+- 后台实时翻译测试台（按住说话）、会话元数据表、安卓终端对话界面未做（第二期）。
+
 **后台第二版：平台层与项目层**（`feat/platform-console`：后台、api、数据库迁移 0015）
 
 ### 新增

@@ -89,6 +89,8 @@
               "release.rollout.manage",
               "release.rollout.rollback",
               "release.customize.edit",
+              "ai.livetranslate.use",
+              "ai.livetranslate.configure",
               "ops.alert.read",
               "ops.ticket.manage"
             ],

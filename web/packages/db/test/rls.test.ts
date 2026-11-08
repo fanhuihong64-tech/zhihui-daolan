@@ -95,6 +95,9 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         'tts_jobs',
         'tts_job_items',
         'tts_usage',
+        'phrase_categories',
+        'phrases',
+        'phrase_texts',
       ]),
     )
     for (const row of rows) {

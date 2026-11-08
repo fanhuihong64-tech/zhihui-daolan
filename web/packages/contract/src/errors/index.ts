@@ -453,18 +453,17 @@ export const errorCatalog = {
   TTS_NOT_CONFIGURED: {
     status: 409,
     reason: '还没有配置语音提供方',
-    action:
-      '部署时启用 Edge 朗读边车（TTS_EDGE_URL），或在「语音提供方」填入 Azure 语音服务的密钥与区域后再生成',
+    action: '部署时启用 Edge 朗读边车（TTS_EDGE_URL）后再生成；启用前请联系平台管理员',
   },
   TTS_AUTH_FAILED: {
     status: 502,
     reason: '语音提供方拒绝了密钥',
-    action: '在「设置 → 语音提供方」检查密钥与区域是否对应同一个 Azure 语音资源',
+    action: '朗读服务拒绝了凭据，请联系平台管理员检查语音配置',
   },
   TTS_QUOTA_EXCEEDED: {
     status: 429,
     reason: '语音合成额度已用完',
-    action: '批次已暂停，额度恢复（下个自然月）或在 Azure 侧升级后可继续',
+    action: '批次已暂停，额度恢复（下个自然月）或平台管理员调整朗读服务额度后可继续',
   },
   TTS_RATE_LIMITED: {
     status: 429,
@@ -480,7 +479,7 @@ export const errorCatalog = {
     status: 503,
     reason: '语音提供方暂时不可用',
     action:
-      '系统会自动重试；持续失败时稍后在语音面板里点「重试」。用 Edge 朗读时多半是微软改了接口：升级边车（pip install -U edge-tts 或重建 tts-edge 镜像），或切到 Azure 语音',
+      '系统会自动重试；持续失败时稍后在语音面板里点「重试」。用 Edge 朗读时多半是微软改了接口：升级边车（pip install -U edge-tts 或重建 tts-edge 镜像）',
   },
   MT_NOT_CONFIGURED: {
     status: 409,
@@ -491,6 +490,42 @@ export const errorCatalog = {
     status: 404,
     reason: '找不到这条讲解音频',
     action: '刷新语音面板后重试',
+  },
+  // ── 常用短语库（实时语音翻译第一期） ──
+  PHRASE_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条短语',
+    action: '刷新短语库后重试；它可能已被删除',
+  },
+  PHRASE_CATEGORY_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这个短语分类',
+    action: '刷新短语库后重试；它可能已被删除',
+  },
+  PHRASE_CATEGORY_NOT_EMPTY: {
+    status: 409,
+    reason: '分类里还有短语',
+    action: '先把这些短语移到别的分类或删除，再删分类',
+    data: z.object({ phrases: z.int().nonnegative() }),
+  },
+  PHRASE_KEY_TAKEN: {
+    status: 409,
+    reason: '这个键在项目里已经有了',
+    action: '分类键与短语意图键在项目内不能重复，换一个英文小写键',
+    data: z.object({ key: z.string() }),
+  },
+  // ── 语音翻译提供方（实时语音翻译第一期第 2 步） ──
+  TRANSLATE_PROVIDER_UNKNOWN: {
+    status: 400,
+    reason: '当前部署没有这个语音翻译提供方',
+    action: '刷新页面，从列表里重新选择；没有可选的提供方时翻译会自动使用常用短语库',
+    data: z.object({ provider: z.string() }),
+  },
+  TRANSLATE_PROVIDER_INCOMPLETE: {
+    status: 400,
+    reason: '语音翻译提供方的设置没填完整',
+    action: '补上标出的必填项后再保存',
+    data: z.object({ fields: z.array(z.string()) }),
   },
   // ── 知识库（M2 I5） ──
   KNOWLEDGE_ENTRY_NOT_FOUND: {

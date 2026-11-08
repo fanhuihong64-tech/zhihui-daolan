@@ -19,6 +19,7 @@ import {
   type PackageManifest,
   type PackageMediaRef,
   type PackageMediaTier,
+  type PackagePhrasebook,
   type PackagePoi,
   type PackagePoiText,
   type PackageRoutes,
@@ -646,10 +647,19 @@ export async function collectPackage(
   }
 
   const routes = await collectRoutes(db, opts.projectId, spaceIds, new Set(pois.map((p) => p.id)))
+  const phrasebook = await collectPhrasebook(db, opts.projectId, languages, async (key, format) => {
+    if (!audioFormats.has(format)) return null
+    return blobFromStorage(key, format, 'audio')
+  })
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
     { path: 'spaces.json', data: json(spaces), role: 'spaces' },
     { path: 'pois.json', data: json({ pois }), role: 'pois' },
     { path: 'routes.json', data: json(routes), role: 'routes' },
+    // v1.3 常用短语库：没有启用的短语时不出这个文件（老项目的内容哈希不变）。role 用 pois：files[].role 是 v1.0 的封闭枚举，
+    // 旧终端遇到不认识的值会整包拒收；终端按路径 phrases.json 识别它
+    ...(phrasebook
+      ? [{ path: 'phrases.json', data: json(phrasebook), role: 'pois' as const }]
+      : []),
     ...(opts.device
       ? [{ path: 'device.json', data: json(opts.device), role: 'device' as const }]
       : []),
@@ -698,6 +708,115 @@ export async function collectPackage(
     pois,
     spaces: spaces.spaces.length,
     devices: layers.length,
+  }
+}
+
+/**
+ * v1.3 常用短语库（多语言与语音 §6.4）：启用的短语按分类顺序、分类内排序排好；文字只取终端语种；音频只取 ready 的
+ * （文字改过时服务端已清掉旧音频，所以包里的音频一定读的是当前文字；音色或读音词典变了的「过期」音频照样进包）。
+ * 没有任何带文字的启用短语时返回 null（不出 phrases.json）。
+ */
+export async function collectPhrasebook(
+  db: Queryable,
+  projectId: string,
+  languages: readonly string[],
+  blob: (
+    storageKey: string,
+    format: 'opus' | 'mp3',
+  ) => Promise<{ path: string; sha: string; size: number } | null>,
+): Promise<PackagePhrasebook | null> {
+  const rank = new Map(languages.map((l, i) => [l, i]))
+  const categories = (
+    await db.query<{ id: string; key: string; names: Record<string, string> }>(
+      `select id, key, names from phrase_categories
+        where project_id = $1 and deleted_at is null
+        order by sort, key`,
+      [projectId],
+    )
+  ).rows
+  const phraseRows = (
+    await db.query<{ id: string; category_id: string; intent: string }>(
+      `select p.id, p.category_id, p.intent
+         from phrases p join phrase_categories c on c.id = p.category_id and c.deleted_at is null
+        where p.project_id = $1 and p.deleted_at is null and p.enabled
+        order by c.sort, c.key, p.sort, p.intent`,
+      [projectId],
+    )
+  ).rows
+  if (!phraseRows.length) return null
+  const texts = (
+    await db.query<{
+      phrase_id: string
+      lang: string
+      text: string
+      audio_status: string
+      duration_ms: number | null
+      opus_key: string | null
+      mp3_key: string | null
+    }>(
+      `select t.phrase_id, t.lang, t.text, t.audio_status, t.duration_ms,
+              o.storage_key as opus_key, m.storage_key as mp3_key
+         from phrase_texts t
+         left join assets o on o.id = t.opus_asset_id
+         left join assets m on m.id = t.mp3_asset_id
+        where t.project_id = $1 and t.deleted_at is null and t.phrase_id = any($2::uuid[])`,
+      [projectId, phraseRows.map((p) => p.id)],
+    )
+  ).rows
+  const byPhrase = new Map<string, typeof texts>()
+  for (const t of texts) {
+    const lang = normalizeLang(t.lang)
+    if (!rank.has(lang)) continue
+    byPhrase.set(t.phrase_id, [...(byPhrase.get(t.phrase_id) ?? []), { ...t, lang }])
+  }
+  const order = (a: { lang: string }, b: { lang: string }) =>
+    (rank.get(a.lang) ?? 0) - (rank.get(b.lang) ?? 0)
+  const keyOf = new Map(categories.map((c) => [c.id, c.key]))
+  const phrases: PackagePhrasebook['phrases'] = []
+  for (const p of phraseRows) {
+    const list = (byPhrase.get(p.id) ?? []).sort(order)
+    if (!list.length) continue
+    const audio: PackageMediaRef[] = []
+    for (const t of list) {
+      if (t.audio_status !== 'ready') continue
+      for (const [format, key] of [
+        ['opus', t.opus_key],
+        ['mp3', t.mp3_key],
+      ] as const) {
+        if (!key) continue
+        const b = await blob(key, format)
+        if (b)
+          audio.push({
+            lang: t.lang,
+            file: b.path,
+            sha256: b.sha,
+            durationMs: t.duration_ms,
+            format,
+            size: b.size,
+          })
+      }
+    }
+    phrases.push({
+      id: p.id,
+      categoryKey: keyOf.get(p.category_id) as string,
+      intent: p.intent,
+      texts: list.map((t) => ({ lang: t.lang, text: t.text })),
+      audio,
+    })
+  }
+  if (!phrases.length) return null
+  const used = new Set(phrases.map((p) => p.categoryKey))
+  return {
+    categories: categories
+      .filter((c) => used.has(c.key))
+      .map((c) => ({
+        key: c.key,
+        names: Object.entries(c.names ?? {})
+          .map(([lang, text]) => ({ lang: normalizeLang(lang), text }))
+          .filter((n) => rank.has(n.lang) && n.text.trim())
+          .sort(order),
+      })),
+    phrases,
   }
 }
 

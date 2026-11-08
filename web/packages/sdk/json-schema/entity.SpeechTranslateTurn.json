@@ -1,0 +1,291 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.SpeechTranslateTurn.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/SpeechTranslateTurn",
+  "$defs": {
+    "SpeechTranslateTurn": {
+      "type": "object",
+      "properties": {
+        "tier": {
+          "type": "string",
+          "enum": ["cloud", "phrasebook"]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["translated", "matched", "no_match", "needs_selection"],
+          "description": "translated 提供方译出 · matched 命中短语 · no_match 短语库里没有相近的（给出建议或请点选）· needs_selection 没有识别能力，请点选短语"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["unconfigured", "unsupported", "provider_failed", "exact_phrase"]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "为什么走短语库：未配置提供方 · 提供方不支持这一段或这对语种 · 提供方出错（当次降级）· 原话正好是一条短语（直接用人工维护的译文与预生成音频）"
+        },
+        "errorKey": {
+          "type": ["string", "null"]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "lang": {
+                  "$ref": "#/$defs/ContentLanguage"
+                },
+                "confidence": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["text", "lang", "confidence"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "translation": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "lang": {
+                  "$ref": "#/$defs/ContentLanguage"
+                },
+                "fallback": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["text", "lang", "fallback"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpeechTranslateAudio"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phrase": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                "intent": {
+                  "type": "string"
+                },
+                "categoryId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                "score": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": ["id", "intent", "categoryId", "score"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpeechTranslateSuggestion"
+          }
+        },
+        "timings": {
+          "type": "object",
+          "properties": {
+            "recognizeMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "translateMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "synthesizeMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "totalMs": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["recognizeMs", "translateMs", "synthesizeMs", "totalMs"],
+          "additionalProperties": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tier",
+        "outcome",
+        "reason",
+        "errorKey",
+        "source",
+        "translation",
+        "audio",
+        "phrase",
+        "suggestions",
+        "timings",
+        "warnings"
+      ],
+      "additionalProperties": false,
+      "title": "一轮语音翻译的结果"
+    },
+    "ContentLanguage": {
+      "type": "string",
+      "pattern": "^(zh-Hans|zh-Hant|[a-z]{2,3})$",
+      "description": "内容语种（BCP 47）",
+      "examples": ["zh-Hans", "en", "ja", "ko"]
+    },
+    "SpeechTranslateAudio": {
+      "type": "object",
+      "properties": {
+        "mime": {
+          "type": "string",
+          "enum": ["audio/mpeg", "audio/ogg"]
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mp3AssetId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opusAssetId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "base64": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["mime", "durationMs", "mp3AssetId", "opusAssetId", "base64"],
+      "additionalProperties": false,
+      "title": "译音"
+    },
+    "SpeechTranslateSuggestion": {
+      "type": "object",
+      "properties": {
+        "phraseId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "lang": {
+          "$ref": "#/$defs/ContentLanguage"
+        },
+        "translation": {
+          "type": ["string", "null"]
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": ["phraseId", "intent", "text", "lang", "translation", "score"],
+      "additionalProperties": false,
+      "title": "可能想说的短语"
+    }
+  }
+}

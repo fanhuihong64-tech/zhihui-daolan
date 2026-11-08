@@ -18,6 +18,9 @@ export const QUEUES = {
   /** 讲解音频合成（M2 I4）：一条语言内容一个任务；限速、熔断在服务里做；可重试错误指数退避 5 次 */
   ttsSynthesize: 'tts-synthesize',
   ttsSynthesizeDead: 'tts-synthesize-dead',
+  /** 常用短语音频合成（实时语音翻译第一期）：一条「短语 × 语种」一个任务；与讲解音频同样退避 5 次 */
+  phraseSynthesize: 'phrase-synthesize',
+  phraseSynthesizeDead: 'phrase-synthesize-dead',
   /** 发布版本生成（M3）：收集、签名、完整包与差分包进对象存储；失败重试 1 次 */
   releaseBuild: 'release-build',
 } as const
@@ -71,6 +74,15 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     retryDelayMax: 600,
     expireInSeconds: 600,
     deadLetter: QUEUES.ttsSynthesizeDead,
+  })
+  await boss.createQueue(QUEUES.phraseSynthesizeDead, { retentionSeconds: 14 * 24 * 3600 })
+  await boss.createQueue(QUEUES.phraseSynthesize, {
+    retryLimit: 4,
+    retryDelay: 5,
+    retryBackoff: true,
+    retryDelayMax: 600,
+    expireInSeconds: 600,
+    deadLetter: QUEUES.phraseSynthesizeDead,
   })
   await boss.createQueue(QUEUES.releaseBuild, {
     retryLimit: 1,

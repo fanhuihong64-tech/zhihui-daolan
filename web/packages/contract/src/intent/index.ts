@@ -52,6 +52,7 @@ export const INTENT_OBJECTS = [
   'voice',
   'knowledge',
   'terminal',
+  'phrasebook',
 ] as const
 export type IntentObject = (typeof INTENT_OBJECTS)[number]
 

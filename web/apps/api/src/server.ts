@@ -26,6 +26,7 @@ import { KnowledgeService } from './modules/knowledge/service.pg.js'
 import { MediaLibrary } from './modules/media/library.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
+import { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import { PlatformService } from './modules/platform/service.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { DownloadSigner } from './modules/release/downloads.js'
@@ -36,6 +37,7 @@ import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { TakeawayService } from './modules/takeaway/service.pg.js'
+import { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 
 const config = loadConfig()
@@ -173,6 +175,27 @@ voice.enqueue = async (items) => {
 infra.events.on('content.voice.job_created', async (event) => {
   await voice.dispatchJob(event.tenantId, (event.payload as { jobId: string }).jobId)
 })
+// 常用短语库（实时语音翻译第一期）：音频与讲解音频走同一条 TTS 管线（VoiceService），每条一个队列任务
+const phrasebook = new PhrasebookService({ db: infra.db, content, voice })
+phrasebook.enqueue = async (items) => {
+  for (const item of items)
+    await infra.boss.send(
+      QUEUES.phraseSynthesize,
+      { tenantId: item.tenantId, textId: item.textId },
+      { singletonKey: item.textId },
+    )
+}
+infra.events.on('ai.phrasebook.audio_queued', async (event) => {
+  await phrasebook.dispatch(event.tenantId, (event.payload as { textIds: string[] }).textIds)
+})
+// 语音翻译（第 2 步 提供方抽象）：生产登记表为空时一律走常用短语库；密钥与语音提供方同一把部署密钥
+const speechTranslate = new SpeechTranslateService({
+  db: infra.db,
+  content,
+  voice,
+  phrasebook,
+  secret: config.authSecret,
+})
 // 底图上传（Outbox 事件，与版本行同事务）→ 切片队列；切片在 worker 里串行跑
 infra.events.on('space.basemap.uploaded', async (event) => {
   const payload = event.payload as { basemapId: string }
@@ -212,6 +235,8 @@ const app = await buildApp({
   voice,
   media,
   knowledge,
+  phrasebook,
+  speechTranslate,
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   releases: releaseService,
@@ -305,6 +330,16 @@ try {
         if (!job) return
         const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
         await voice.processItem(job.data.tenantId, job.data.itemId, attempt)
+      },
+    )
+    // 短语音频：同上，一条一个任务；可重试错误由 pg-boss 指数退避
+    await infra.boss.work<{ tenantId: string; textId: string }>(
+      QUEUES.phraseSynthesize,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
+        await phrasebook.processText(job.data.tenantId, job.data.textId, attempt)
       },
     )
     await infra.boss.work<{ tenantId: string; releaseId: string }>(
