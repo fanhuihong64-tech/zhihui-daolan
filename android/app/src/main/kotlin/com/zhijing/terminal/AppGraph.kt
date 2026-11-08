@@ -13,7 +13,11 @@ import com.zhijing.core.content.RangeDownloader
 import com.zhijing.core.credentials.EncryptedCredentialStore
 import com.zhijing.core.credentials.KeystoreAesGcm
 import com.zhijing.core.device.DeviceIdentityRepository
-import com.zhijing.core.device.KeystoreDeviceSigner
+import com.zhijing.core.content.ContentReconciler
+import com.zhijing.core.credentials.CredentialRotator
+import com.zhijing.core.credentials.DeviceCredentials
+import com.zhijing.core.device.KeyringSigner
+import com.zhijing.core.device.KeystoreSignerFactory
 import com.zhijing.core.gateway.CommandLedger
 import com.zhijing.core.content.TakeawayApi
 import com.zhijing.core.gateway.DeviceTokenProvider
@@ -64,7 +68,9 @@ class AppGraph(context: Context) {
     )
 
     val clock = ServerClock()
-    val signer = KeystoreDeviceSigner()
+    /** 设备密钥：别名跟着凭据走（轮换后换新别名） */
+    val signerFactory = KeystoreSignerFactory()
+    val signer = KeyringSigner(signerFactory)
     val credentialStore = EncryptedCredentialStore(
         File(app.filesDir, "datastore/zj_credentials.enc"),
         KeystoreAesGcm(),
@@ -97,7 +103,36 @@ class AppGraph(context: Context) {
         isIdle = GuideIdle::isIdle,
         log = { Log.i("ContentUpdater", it) },
     )
-    val commandExecutor = AndroidCommandExecutor(app, displayAudio, powerScheduler, HttpClients.shared, contentUpdater)
+    /** 凭据轮换成功后的回调（长连接在线时由 [TerminalController] 挂上：换令牌并 auth.refresh 续期） */
+    @Volatile
+    var onCredentialsRotated: (suspend () -> Unit)? = null
+
+    /** 凭据轮换：30 天定期 + rotateCredentials 指令；成功后切到新密钥别名、作废缓存的令牌 */
+    val rotator = CredentialRotator(
+        store = credentialStore,
+        signers = signerFactory,
+        transport = authApi,
+        clock = clock,
+        onRotated = { c: DeviceCredentials ->
+            signer.use(c.keyAlias)
+            tokenProvider.clear()
+            runCatching { onCredentialsRotated?.invoke() }
+                .onFailure { Log.w("Zhijing", "轮换后在线续期失败，下次重连用新令牌：${it.javaClass.simpleName}") }
+        },
+    )
+
+    /** 内容对账：按本机当前内容哈希问 api 期望版本（刷新内容指令、开机、重连） */
+    val contentReconciler = ContentReconciler(authApi, tokenProvider) { contentSync.activeContentHash() }
+
+    val commandExecutor = AndroidCommandExecutor(
+        app,
+        displayAudio,
+        powerScheduler,
+        HttpClients.shared,
+        contentUpdater,
+        rotator,
+        contentReconciler,
+    )
 
     fun terminalInfo(): TerminalInfo = TerminalInfo.from(DeviceHardware.current(), screenInfo.current(), BuildConfig.VERSION_NAME)
 }

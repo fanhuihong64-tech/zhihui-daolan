@@ -45,7 +45,12 @@ import {
   voiceSettingsFor,
 } from './speech.js'
 import { storeAsset } from './store.js'
-import type { ContentActor, ContentService } from './texts.pg.js'
+import {
+  type ContentActor,
+  type ContentService,
+  overridesOf,
+  type VoiceOverride,
+} from './texts.pg.js'
 
 /** 令牌桶限速（每个提供方每秒请求数）；生产用 Redis 共享，单测与单实例用进程内 */
 export interface RateLimiter {
@@ -151,6 +156,7 @@ export class VoiceService {
   readonly #limiter: RateLimiter
   readonly #testTone: boolean
   readonly #edgeUrl: string | null
+  readonly #fetch: typeof fetch
   /** 生成批次建好后把单条任务交给队列（server.ts 接 pg-boss；单测直接 drain） */
   enqueue: ((items: { tenantId: string; itemId: string; key: string }[]) => Promise<void>) | null =
     null
@@ -166,7 +172,10 @@ export class VoiceService {
     testTone?: boolean
     /** Edge 朗读边车地址（TTS_EDGE_URL）；配置了就默认用 Edge */
     edgeUrl?: string | null | undefined
+    /** 探活用（单测可换） */
+    fetch?: typeof fetch
   }) {
+    this.#fetch = deps.fetch ?? fetch
     this.#db = deps.db
     this.#storage = deps.storage
     this.#content = deps.content
@@ -528,6 +537,58 @@ export class VoiceService {
     }
   }
 
+  /**
+   * Edge 朗读可用性：没部署边车 → not_deployed；探 /healthz（3 秒）不通 → unreachable；连续失败熔断中 → circuit_open。
+   * 界面只展示 Edge（Azure 只在后端保留，不在界面暴露）。
+   */
+  async health(actor: ContentActor) {
+    const checkedAt = new Date().toISOString()
+    const base = { version: null, retryAt: null, checkedAt }
+    // 端到端冒烟（非生产）：没有边车时用测试音调合成，按可用算
+    if (!this.#edgeUrl && this.#testTone)
+      return { ...base, version: 'test-tone', available: true, reason: null, detail: null }
+    if (!this.#edgeUrl)
+      return {
+        ...base,
+        available: false,
+        reason: 'not_deployed' as const,
+        detail: '部署时没有启用 Edge 朗读服务（TTS_EDGE_URL），请运维按部署说明打开',
+      }
+    const edge = await this.#config(actor.tenantId, 'edge-readaloud')
+    const openUntil = edge?.config.circuit.openUntil
+      ? new Date(edge.config.circuit.openUntil)
+      : null
+    let version: string | null = null
+    let reachable = false
+    try {
+      const res = await this.#fetch(`${this.#edgeUrl.replace(/\/$/, '')}/healthz`, {
+        signal: AbortSignal.timeout(3000),
+      })
+      if (res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { edgeTts?: string }
+        version = body.edgeTts ?? null
+        reachable = true
+      }
+    } catch {}
+    if (!reachable)
+      return {
+        ...base,
+        available: false,
+        reason: 'unreachable' as const,
+        detail: '连不上 Edge 朗读服务，请检查服务是否在运行',
+      }
+    if (openUntil && openUntil > new Date())
+      return {
+        ...base,
+        version,
+        available: false,
+        reason: 'circuit_open' as const,
+        detail: '最近连续合成失败，已暂停，到点自动重试；多半是微软改了接口，升级朗读服务即可恢复',
+        retryAt: openUntil.toISOString(),
+      }
+    return { ...base, version, available: true, reason: null, detail: null }
+  }
+
   /** 选择提供方：所选不可用时 TTS_NOT_CONFIGURED；选择记在 edge 行的 enabled 上 */
   async select(actor: ContentActor, kind: ProviderKind) {
     const active = await this.#active(actor.tenantId)
@@ -663,6 +724,7 @@ export class VoiceService {
       mode: 'selected' | 'stale' | 'missing' | 'all'
       poiIds?: string[] | undefined
       langs?: string[] | undefined
+      force?: boolean | undefined
     },
     overrides: { voice?: string | undefined; rate?: number | undefined } = {},
   ) {
@@ -705,6 +767,9 @@ export class VoiceService {
               ),
             )
         : []
+      // 没有显式给声音时，沿用这一条之前单独选过的声音
+      const sticky: Map<string, VoiceOverride> =
+        overrides.voice === undefined ? await overridesOf(tx, current) : new Map()
       const out: {
         textId: string
         lang: string
@@ -723,10 +788,11 @@ export class VoiceService {
         if (!script) continue
         const settings = enabled.find((l) => l.lang === t.lang)
         if (!settings) continue
+        const stuck = sticky.get(t.id)
         const voice = voiceSettingsFor({
           ...settings,
-          voice: overrides.voice ?? settings.voice,
-          rate: overrides.rate ?? settings.rate,
+          voice: overrides.voice ?? stuck?.voice ?? settings.voice,
+          rate: overrides.rate ?? stuck?.rate ?? settings.rate,
         })
         const built = buildSsml(script, voice, lexicon.filter((e) => e.lang === t.lang) as never)
         const synth = synthHash(providerKind, voice, built.ssmlHash, settings.loudnessTarget)
@@ -735,10 +801,11 @@ export class VoiceService {
         if (cur.some((a) => a.locked)) continue
         const isCurrentFresh =
           cur.length > 0 && cur.every((a) => a.synthHash === synth && a.status === 'ready')
+        const fresh = isCurrentFresh && !scope.force
         if (scope.mode === 'missing' && cur.length) continue
-        if (scope.mode === 'stale' && (!cur.length || isCurrentFresh)) continue
-        if (scope.mode === 'all' && isCurrentFresh) continue
-        if (scope.mode === 'selected' && isCurrentFresh) continue
+        if (scope.mode === 'stale' && (!cur.length || fresh)) continue
+        if (scope.mode === 'all' && fresh) continue
+        if (scope.mode === 'selected' && fresh) continue
         out.push({
           textId: t.id,
           lang: t.lang,
@@ -761,7 +828,7 @@ export class VoiceService {
             .from(audioAssets)
             .where(and(inArray(audioAssets.synthHash, synths), eq(audioAssets.status, 'ready')))
         : []
-      const readySet = new Set(ready.map((r) => r.synth))
+      const readySet = new Set(scope.force ? [] : ready.map((r) => r.synth))
       const firstOf = new Set<string>()
       for (const o of out) {
         if (readySet.has(o.synth) || firstOf.has(o.synth)) o.reuse = true
@@ -811,7 +878,12 @@ export class VoiceService {
         id: jobId,
         tenantId: actor.tenantId,
         projectId: input.projectId,
-        scope: { ...input, voice: input.voice ?? null, rate: input.rate ?? null },
+        scope: {
+          ...input,
+          voice: input.voice ?? null,
+          rate: input.rate ?? null,
+          voiceIsDefault: input.voice !== undefined && (await this.#isDefaultVoice(actor, input)),
+        },
         requestedBy: actor.userId,
         provider: provider.config.kind,
         total: items.length,
@@ -837,6 +909,21 @@ export class VoiceService {
       ])
     })
     return { outcome: 'queued' as const, job: await this.job(actor, jobId), estimate }
+  }
+
+  /** 给的声音是不是这些语种的默认声音（是 → 恢复跟随默认，不记为单独选的声音） */
+  async #isDefaultVoice(
+    actor: ContentActor,
+    input: { projectId: string; langs?: string[] | undefined; voice?: string | undefined },
+  ) {
+    const project = await this.#content.project(actor, input.projectId)
+    const langs = await this.#content.languagesOf(
+      actor.tenantId,
+      input.projectId,
+      project.languages,
+    )
+    const scoped = langs.filter((l) => l.enabled && (!input.langs || input.langs.includes(l.lang)))
+    return scoped.length > 0 && scoped.every((l) => voiceSettingsFor(l).voice === input.voice)
   }
 
   /** Outbox 事件 → 队列：每条一个任务，singletonKey = 内容 ID + 去重键（并发提交同一条不会重复合成） */
@@ -934,10 +1021,20 @@ export class VoiceService {
     if (ctx.job.status === 'cancelled') return 'noop'
     const { item, job, text } = ctx
     const actor: ContentActor = { tenantId, userId: job.requestedBy, scope: undefined }
-    const scope = job.scope as { voice?: string | null; rate?: number | null }
+    const scope = job.scope as {
+      voice?: string | null
+      rate?: number | null
+      force?: boolean
+    }
     const targets = await this.targets(
       actor,
-      { projectId: job.projectId, mode: 'all', poiIds: [text.poiId], langs: [text.lang] },
+      {
+        projectId: job.projectId,
+        mode: 'all',
+        poiIds: [text.poiId],
+        langs: [text.lang],
+        force: scope.force,
+      },
       { voice: scope.voice ?? undefined, rate: scope.rate ?? undefined },
     )
     const target = targets.find((t) => t.textId === text.id && t.synth === item.synthHash)
@@ -959,7 +1056,7 @@ export class VoiceService {
           ),
         ),
     )
-    if (reuse.length) {
+    if (reuse.length && !scope.force) {
       const ids = await this.#setAudio(tenantId, job, text.id, text.lang, target, reuse, null)
       await this.#finishItem(tenantId, itemId, job.id, 'skipped', { audioAssetId: ids[0] ?? null })
       return 'skipped'
@@ -1164,6 +1261,34 @@ export class VoiceService {
         .where(and(eq(ttsJobItems.jobId, id), eq(ttsJobItems.status, 'failed')))
         .limit(200),
     )
+    const counts = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select({
+          lang: poiTexts.lang,
+          status: ttsJobItems.status,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(ttsJobItems)
+        .innerJoin(poiTexts, eq(poiTexts.id, ttsJobItems.poiTextId))
+        .where(eq(ttsJobItems.jobId, id))
+        .groupBy(poiTexts.lang, ttsJobItems.status),
+    )
+    const project = await this.#content.project(actor, row.projectId)
+    const order = (
+      await this.#content.languagesOf(actor.tenantId, row.projectId, project.languages)
+    ).map((l) => l.lang)
+    const byLang = new Map<
+      string,
+      { lang: string; total: number; done: number; skipped: number; failed: number }
+    >()
+    for (const c of counts) {
+      const b = byLang.get(c.lang) ?? { lang: c.lang, total: 0, done: 0, skipped: 0, failed: 0 }
+      b.total += c.n
+      if (c.status === 'done' || c.status === 'skipped' || c.status === 'failed') b[c.status] += c.n
+      byLang.set(c.lang, b)
+    }
+    const rank = (l: string) => (order.indexOf(l) === -1 ? 999 : order.indexOf(l))
+    const scopePois = (row.scope as { poiIds?: string[] } | null)?.poiIds
     return {
       id: row.id,
       projectId: row.projectId,
@@ -1182,7 +1307,30 @@ export class VoiceService {
         format: f.format as 'opus',
         errorKey: f.errorKey,
       })),
+      byLang: [...byLang.values()].sort((a, b) => rank(a.lang) - rank(b.lang)),
+      poiIds: scopePois?.length ? scopePois : null,
     }
+  }
+
+  /** 最近的生成批次（新的在前，最多 10 个）；给 poiId 只看包含它的 */
+  async jobs(actor: ContentActor, projectId: string, poiId?: string) {
+    await this.#content.project(actor, projectId)
+    const rows = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select({ id: ttsJobs.id })
+        .from(ttsJobs)
+        .where(
+          and(
+            eq(ttsJobs.projectId, projectId),
+            poiId
+              ? sql`exists (select 1 from ${ttsJobItems} i join ${poiTexts} t on t.id = i.poi_text_id where i.job_id = ${ttsJobs.id} and t.poi_id = ${poiId})`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(ttsJobs.createdAt))
+        .limit(10),
+    )
+    return Promise.all(rows.map((r) => this.job(actor, r.id)))
   }
 
   #toAudio(a: AudioAssetRow): AudioAsset {

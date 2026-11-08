@@ -97,7 +97,7 @@ const spaceRoute = page(
   () => import('./pages/space.tsx'),
   'SpacePage',
   { module: 'space', crumbs: ['空间与点位'] },
-  ['poi', 'create'],
+  ['poi', 'create', 'space', 'panel', 'lang'],
 )
 const contentRoute = page(
   '/content',

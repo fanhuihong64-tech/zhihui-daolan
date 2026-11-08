@@ -446,8 +446,7 @@ export class ContentImporter {
       return { diff: 'unchanged', resolution: null, conflictReason: null }
     if (existing.status === 'locked')
       return { diff: 'conflict', resolution: 'keep', conflictReason: 'locked' }
-    if (existing.status === 'approved')
-      return { diff: 'conflict', resolution: 'keep', conflictReason: 'approved' }
+    // 介绍表是客户自己写的文字：已审内容照常更新（导入即已审），只有锁定与导入后又手工改过的进冲突
     if (existing.source === 'manual' && imported.has(existing.id))
       return { diff: 'conflict', resolution: 'keep', conflictReason: 'edited_after_import' }
     return { diff: 'update', resolution: 'apply', conflictReason: null }
@@ -884,7 +883,8 @@ export class ContentImporter {
           poiId,
           lang: r.lang,
           fields,
-          status: 'review',
+          // 导入的是客户自己写的人工文本：直接已审、可发布；只有机器译稿要审
+          status: 'approved',
           source: 'import',
           sourceRef: batch.id,
           detectedLang: r.lang,

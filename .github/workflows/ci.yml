@@ -247,6 +247,10 @@ jobs:
           ZJ_H5_SHOTS: ${{ github.workspace }}/web/apps/h5/test-results/shots
         run: pnpm exec playwright test --grep @h5
 
+      - name: 介绍与讲解冒烟（@narration，放在最后不影响前面冒烟的数据：点位面板四语种已审 → 一键生成音频（测试音调）→ 改讲解稿提示可更新；内容表跳转；讲解语音批量页 375 / 1440）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @narration
+
       - name: 上传 H5 截图
         if: always()
         uses: actions/upload-artifact@v5

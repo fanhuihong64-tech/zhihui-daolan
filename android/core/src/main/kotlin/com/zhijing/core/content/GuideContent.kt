@@ -1,5 +1,7 @@
 package com.zhijing.core.content
 
+import com.zhijing.core.customize.TerminalCustomization
+import com.zhijing.core.customize.TerminalCustomizations
 import com.zhijing.core.generated.pkg.PackageBasemap
 import com.zhijing.core.generated.pkg.PackageCategory
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
@@ -95,9 +97,18 @@ class GuideContent(val pkg: LoadedPackage) {
     val basemapFile: File = pkg.file(basemap.file)
     val georef: PackageGeoref? = space.georef
     val pois: List<PackagePoi> = pkg.pois.pois.filter { it.spaceId == space.id }
-    val categories: List<PackageCategory> = manifest.terminal.categories
-    val languages: List<String> = manifest.languages.ifEmpty { listOf(manifest.defaultLanguage) }
+    /** 终端定制（设备层有 terminal 就整体用它，否则用清单的；缺字段已回落平台默认） */
+    val custom: TerminalCustomization = TerminalCustomizations.of(manifest, pkg.device)
+    val categories: List<PackageCategory> = custom.categories
+
+    /** 终端界面可选语言（定制的可选语言，只含项目已启用的；没定制时 = 项目语种） */
+    val languages: List<String> = custom.languages
+
+    /** 内容的默认语种（回退链的终点）；界面开机 / 闲置回首页时的语言见 [uiDefaultLanguage] */
     val defaultLanguage: String = manifest.defaultLanguage
+
+    /** 界面默认语言（定制的默认语言；没定制时 = 项目默认语种） */
+    val uiDefaultLanguage: String = custom.defaultLanguage
 
     /** 「您在这里」（只认本空间；未设定返回 null，不显示朱砂标记） */
     val here: Pair<Double, Double>? = pkg.device?.let { d ->
@@ -174,6 +185,23 @@ class GuideContent(val pkg: LoadedPackage) {
 
     /** 屏幕方向（设备层）；没有设定或 auto 时为 null，跟随系统 */
     val orientation: PackageDeviceOrientation? = pkg.device?.orientation?.takeIf { it != PackageDeviceOrientation.AUTO }
+
+    /** 设备位上填的屏幕对角线英寸与下沿离地高度（字号系数、低位操作带用；没填为 null） */
+    val diagonalInches: Double? = pkg.device?.diagonalInches
+    val bottomHeightMm: Long? = pkg.device?.bottomHeightMm
+
+    /**
+     * 地图身份：空间 + 底图文件哈希。新内容包只改了定制、点位或文字时它不变，导览宿主据此保留会话与相机、
+     * 地图视图不重建（热更新）；换了底图才整体重来。
+     */
+    val mapKey: String = "${space.id}|${basemap.sha256}"
+
+    /**
+     * 屏保亮点轮播的点位：有图片的点位，远看级（far）在前，最多 [HIGHLIGHT_MAX] 个。
+     * 后台还没有「亮点」字段，只用有图的点位，不编内容；一个都没有时屏保不轮播。
+     */
+    fun highlights(): List<PackagePoi> =
+        pois.filter { it.images.isNotEmpty() }.sortedBy { it.displayLevel.ordinal }.take(HIGHLIGHT_MAX)
 
     /** 屏幕朝向（度，顺时针，0 = 底图上方）；只用于说明文字，地图不旋转 */
     val headingDeg: Double? = pkg.device?.headingDeg
@@ -279,6 +307,8 @@ class GuideContent(val pkg: LoadedPackage) {
     }
 
     companion object {
+        const val HIGHLIGHT_MAX = 12
+
         fun normalize(s: String): String = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
         /** 原标题里与查询对应的字符区间：直接包含时取那一段；中文按首字母命中时取对应的字 */

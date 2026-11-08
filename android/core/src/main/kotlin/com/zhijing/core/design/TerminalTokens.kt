@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.generated.ZjTokens
 
 /** 终端语义色（深 / 浅两套字段一致）。 */
-class TerminalColors(
+data class TerminalColors(
     val surfacePage: Color,
     val surfacePanel: Color,
     val surfaceRaised: Color,
@@ -113,5 +113,30 @@ object TerminalTokens {
     object Idle {
         const val homeSeconds = 60
         const val attractSeconds = 180
+    }
+
+    /**
+     * 按定制取配色（终端体验设计 §12.2）：
+     * - [brand] 品牌色只换主操作底（「到这去 / 开始导航」）与品牌位，白字；关键数字仍是朱砂；
+     *   「您在这里」在地图标记层用固定朱砂，不经过这里，任何定制都改不了；
+     * - [highContrast] 高对比：次文字提到主文字、弱文字提到次文字、细线加重。
+     */
+    fun colorsFor(light: Boolean, brand: Color? = null, highContrast: Boolean = false): TerminalColors {
+        var c = if (light) Light else Dark
+        if (brand != null) c = c.copy(actionFill = brand, actionOnFill = Color.White)
+        if (highContrast) {
+            c = c.copy(
+                textSecondary = c.textPrimary,
+                textMuted = c.textSecondary,
+                lineHairline = c.textPrimary.copy(alpha = if (light) 0.24f else 0.28f),
+            )
+        }
+        return c
+    }
+
+    /** #RRGGBB → Color；不合法返回 null */
+    fun parseHex(hex: String?): Color? {
+        if (hex == null || !Regex("^#[0-9A-Fa-f]{6}$").matches(hex)) return null
+        return Color(0xFF000000 or hex.substring(1).toLong(16))
     }
 }

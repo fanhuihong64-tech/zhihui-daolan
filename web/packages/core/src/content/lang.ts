@@ -105,6 +105,28 @@ export const LANGUAGE_INFO: Record<
   },
 }
 
+/** 各语种默认音色（神经网络预置音色名，Azure 与 Edge 通用，按声音区域；可在项目语种里改） */
+export const DEFAULT_VOICES: Record<string, string> = {
+  'zh-CN': 'zh-CN-XiaoxiaoNeural',
+  'zh-TW': 'zh-TW-HsiaoChenNeural',
+  'en-US': 'en-US-JennyNeural',
+  'ja-JP': 'ja-JP-NanamiNeural',
+  'ko-KR': 'ko-KR-SunHiNeural',
+  'fr-FR': 'fr-FR-DeniseNeural',
+  'de-DE': 'de-DE-KatjaNeural',
+  'es-ES': 'es-ES-ElviraNeural',
+}
+
+/** 语种的默认声音：项目语种里设了就用设的，否则按区域取 DEFAULT_VOICES */
+export function defaultVoiceOf(lang: {
+  lang: string
+  voice: string | null
+  voiceLocale: string | null
+}) {
+  const locale = lang.voiceLocale ?? LANGUAGE_INFO[lang.lang]?.voiceLocale ?? lang.lang
+  return lang.voice ?? DEFAULT_VOICES[locale] ?? `${locale}-Neural`
+}
+
 export function languageLabel(lang: string): string {
   return LANGUAGE_INFO[lang]?.zhName ?? lang
 }

@@ -100,7 +100,8 @@ describe.skipIf(!dbAvailable)(
 
     it('"升级 → 回退 → 再升级"检查通过', async () => {
       const result = await checkRollback({ adminUrl: testAdminUrl() as string })
-      expect(result.migrations).toHaveLength(14)
+      // 与 journal 一致（新增迁移不用再改这里）
+      expect(result.migrations).toHaveLength((await loadMigrations()).length)
     }, 60_000)
 
     it('回退脚本漏删对象时，检查能发现', async () => {

@@ -277,7 +277,9 @@ describe.skipIf(!hasTestDatabase())('通知（领域事件生成）与实时通�
   })
 
   it('实时通道：未登录 401；按租户与权限点过滤事件；通知只推给收件人', async () => {
-    expect((await fetch(`${baseUrl}/v1/realtime/stream`)).status).toBe(401)
+    const anonymous = await fetch(`${baseUrl}/v1/realtime/stream`)
+    expect(anonymous.status).toBe(401)
+    await anonymous.body?.cancel()
 
     const a2 = openStream(baseUrl, await login('admin2@n.test'))
     const other = openStream(baseUrl, await login('other@n.test'))
@@ -334,6 +336,7 @@ describe.skipIf(!hasTestDatabase())('通知（领域事件生成）与实时通�
     expect((await call('POST', '/v1/auth/logout', {}, token)).status).toBe(200)
     expect(await s.waitFor(() => s.done, 3000)).toBe(true)
     expect(s.text).toContain('UNAUTHENTICATED')
+    s.close()
     expect(hub.listenerCount(TENANT_A)).toBeLessThanOrEqual(1)
   })
 })

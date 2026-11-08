@@ -89,7 +89,10 @@ export function createRouter(deps: RouterDeps) {
     deps.routeNetwork,
   )
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
-  const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards)
+  const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards, {
+    releases: deps.releases,
+    storage: deps.storage,
+  })
   const content = createContentRouters(deps)
   const publishing = createReleaseRouters(deps.releases)
   return os.router({

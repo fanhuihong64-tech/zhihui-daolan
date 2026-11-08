@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } fr
 import {
   DEVICE_REDIS_KEYS,
   deviceCommandSchema,
+  deviceRotateSigningInput,
   deviceSchema,
   deviceSlotSchema,
   deviceTokenSigningInput,
@@ -9,6 +10,7 @@ import {
 } from '@zhijing/contract'
 import { createDatabase, createPool } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
+import { MemoryObjectStorage } from '@zhijing/storage'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
 import { createClient } from 'redis'
@@ -21,6 +23,7 @@ import { RedisDeviceGuards } from '../src/modules/device/limits.js'
 import { PgDeviceRepository } from '../src/modules/device/repository.pg.js'
 import { DeviceTokenSigner } from '../src/modules/device/tokens.js'
 import { UplinkProcessor } from '../src/modules/device/uplink.js'
+import { UploadSigner } from '../src/modules/device/uploads.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000f1'
 const OTHER = '019a5d00-0000-7000-8000-0000000000f2'
@@ -29,7 +32,7 @@ const redisUrl = process.env.TEST_REDIS_URL
 
 /** 一台测试终端：P-256 密钥对 + 硬件指纹（协议测试客户端的最小实现） */
 class Terminal {
-  readonly key: KeyObject
+  key: KeyObject
   readonly spki: string
   readonly fingerprint: string
   registrationId = ''
@@ -56,6 +59,37 @@ class Terminal {
         screen: { widthPx: 1080, heightPx: 1920, densityDpi: 160, diagonalInches: 43 },
       },
       publicKey: { algorithm: 'ES256', spki: this.spki },
+    }
+  }
+  /** 轮换：生成新密钥对，旧私钥与新私钥各签同一原文；返回请求体与新私钥（轮换成功后替换） */
+  rotateBody(deviceId: string, credentialId: string, overrides: { forgeNew?: boolean } = {}) {
+    const next = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    const spki = next.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
+    const timestamp = new Date().toISOString()
+    const nonce = randomBytes(16).toString('base64url')
+    const message = Buffer.from(
+      deviceRotateSigningInput({
+        deviceId,
+        credentialId,
+        timestamp,
+        nonce,
+        newPublicKey: { algorithm: 'ES256', spki },
+      }),
+    )
+    const sig = (key: KeyObject) =>
+      sign('sha256', message, { key, dsaEncoding: 'der' }).toString('base64')
+    return {
+      body: {
+        deviceId,
+        credentialId,
+        timestamp,
+        nonce,
+        newPublicKey: { algorithm: 'ES256' as const, spki },
+        signature: sig(this.key),
+        // 伪造：拿旧私钥冒充新私钥签名（不持有新私钥）
+        newSignature: sig(overrides.forgeNew ? this.key : next.privateKey),
+      },
+      nextKey: next.privateKey,
     }
   }
   tokenBody(
@@ -89,6 +123,8 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     let uplink: UplinkProcessor
     let quota: number | null = null
     const signer = DeviceTokenSigner.ephemeral('t1')
+    const storage = new MemoryObjectStorage()
+    const uploadSigner = new UploadSigner('test-upload-secret', 'http://api.test')
     const ids: Record<string, string> = {}
     let permissions = new Set(PERMISSIONS)
 
@@ -147,6 +183,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
         deviceQuota: async () => quota,
         gatewayUrl: 'ws://127.0.0.1:8080/v1/device/connect',
         adminUrl: 'http://localhost:5173',
+        uploads: uploadSigner,
       })
       const guards = new RedisDeviceGuards(redis)
       const runId = randomBytes(4).toString('hex')
@@ -155,6 +192,8 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
         logger: false,
         devices: new PgDeviceRepository(db),
         deviceFleet: fleet,
+        storage,
+        screenshotUploads: { storage, signer: uploadSigner },
         deviceGuards: {
           // 每次运行独立的限流键（inject 的来源 IP 都是 127.0.0.1，计数会跨运行累积）
           hit: (key, limit, window) => guards.hit(`${runId}:${key}`, limit, window),
@@ -332,6 +371,47 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       expect((await call('POST', '/v1/device-auth/token', forged)).body.code).toBe(
         'DEVICE_AUTH_FAILED',
       )
+    })
+
+    it('凭据轮换：旧新私钥双签通过后换成新凭据；旧凭据吊销并进网关吊销表；重放与伪造都拒绝', async () => {
+      const t = (globalThis as Record<string, unknown>).terminalB as Terminal
+      const deviceId = ids.deviceB as string
+      const oldCred = ids.credB as string
+
+      const forged = t.rotateBody(deviceId, oldCred, { forgeNew: true })
+      expect((await call('POST', '/v1/device-auth/rotate', forged.body)).body.code).toBe(
+        'DEVICE_AUTH_FAILED',
+      )
+
+      const { body, nextKey } = t.rotateBody(deviceId, oldCred)
+      const rotated = await call('POST', '/v1/device-auth/rotate', body)
+      expect(rotated.status, JSON.stringify(rotated.body)).toBe(200)
+      expect(rotated.body.credentialId).not.toBe(oldCred)
+      // 同一 nonce 重放：拒绝（即便旧凭据已不是 active，也先被 nonce 拦下）
+      expect((await call('POST', '/v1/device-auth/rotate', body)).body.code).toBe(
+        'DEVICE_AUTH_FAILED',
+      )
+      expect(await redis.exists(DEVICE_REDIS_KEYS.revoked(oldCred))).toBe(1)
+      const creds = await admin.query<{ id: string; status: string }>(
+        'select id, status from device_credentials where device_id = $1 order by issued_at',
+        [deviceId],
+      )
+      expect(creds.rows.map((r) => r.status)).toEqual(['rotated', 'active'])
+
+      // 旧凭据（旧私钥签名正确）换令牌：明确告诉它已吊销
+      const stale = await call('POST', '/v1/device-auth/token', t.tokenBody(deviceId, oldCred))
+      expect(stale.body.code).toBe('DEVICE_CREDENTIAL_REVOKED')
+      // 旧凭据再轮换一次：也拒绝
+      const again = t.rotateBody(deviceId, oldCred)
+      expect((await call('POST', '/v1/device-auth/rotate', again.body)).body.code).toBe(
+        'DEVICE_CREDENTIAL_REVOKED',
+      )
+
+      t.key = nextKey
+      ids.credB = rotated.body.credentialId as string
+      const fresh = await call('POST', '/v1/device-auth/token', t.tokenBody(deviceId, ids.credB))
+      expect(fresh.status).toBe(200)
+      expect(signer.verify(fresh.body.accessToken, new Date())?.cid).toBe(ids.credB)
     })
 
     it('路径 A：终端显示设备码 → 后台认领并当场新建设备位 → 长轮询秒级返回激活结果', async () => {
@@ -631,6 +711,164 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
           'device.unit.health_changed',
         ]),
       )
+    })
+
+    it('批量指令：按设备分别返回，未知设备单独报错不影响其他台；坏参数整批拒绝', async () => {
+      const unknown = '019a5d00-0000-7000-8000-00000000dead'
+      const batch = await call('POST', '/v1/device-commands/batch', {
+        deviceIds: [ids.deviceA, unknown, ids.deviceA],
+        kind: 'setVolume',
+        params: { level: 40 },
+      })
+      expect(batch.status, JSON.stringify(batch.body)).toBe(200)
+      expect(batch.body.items).toHaveLength(2)
+      const [ok, bad] = batch.body.items
+      expect(ok).toMatchObject({ deviceId: ids.deviceA, error: null })
+      expect(deviceCommandSchema.parse(ok.command)).toMatchObject({ kind: 'setVolume' })
+      expect(bad).toMatchObject({
+        deviceId: unknown,
+        command: null,
+        error: { code: 'DEVICE_NOT_FOUND' },
+      })
+
+      const invalid = await call('POST', '/v1/device-commands/batch', {
+        deviceIds: [ids.deviceA],
+        kind: 'setVolume',
+        params: { level: 300 },
+      })
+      expect(invalid.body.code).toBe('INVALID_COMMAND_PARAMS')
+
+      permissions = new Set([...PERMISSIONS].filter((p) => p !== 'device.unit.reboot'))
+      const denied = await call('POST', '/v1/device-commands/batch', {
+        deviceIds: [ids.deviceA],
+        kind: 'reboot',
+        params: {},
+      })
+      permissions = new Set(PERMISSIONS)
+      expect(denied.body.code).toBe('PERMISSION_DENIED')
+    })
+
+    it('截屏原图：指令带签名上传地址；终端 PUT JPEG；后台拿到 10 分钟查看地址；签名用途互不通用', async () => {
+      const created = await call('POST', `/v1/devices/${ids.deviceA}/commands`, {
+        kind: 'screenshot',
+        params: { maxWidth: 1280 },
+      })
+      expect(created.status, JSON.stringify(created.body)).toBe(200)
+      const uploadUrl = new URL(created.body.params.uploadUrl as string)
+      expect(uploadUrl.origin).toBe('http://api.test')
+      expect(uploadUrl.searchParams.get('m')).toBe('put')
+      const path = `${uploadUrl.pathname}${uploadUrl.search}`
+
+      const none = await call('GET', `/v1/device-commands/${created.body.id}/screenshot`)
+      expect(none.body).toEqual({ url: null, expiresAt: null, objectKey: null, bytes: null })
+
+      const notJpeg = await app.inject({
+        method: 'PUT',
+        url: path,
+        headers: { 'content-type': 'image/jpeg' },
+        payload: Buffer.from('not an image'),
+      })
+      expect(notJpeg.statusCode).toBe(400)
+      // 构造的最小 JPEG 字节（SOI + APP0 头），不是真实截图
+      const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2048)])
+      const put = await app.inject({
+        method: 'PUT',
+        url: path,
+        headers: { 'content-type': 'image/jpeg' },
+        payload: jpeg,
+      })
+      expect(put.statusCode, put.body).toBe(201)
+      // 上传地址不能拿来读
+      expect((await app.inject({ method: 'GET', url: path })).statusCode).toBe(403)
+
+      const shot = await call('GET', `/v1/device-commands/${created.body.id}/screenshot`)
+      expect(shot.body).toMatchObject({ bytes: jpeg.length })
+      expect(shot.body.objectKey).toContain(created.body.id)
+      const view = new URL(shot.body.url as string)
+      const got = await app.inject({ method: 'GET', url: `${view.pathname}${view.search}` })
+      expect(got.statusCode).toBe(200)
+      expect(got.headers['content-type']).toBe('image/jpeg')
+      expect(Buffer.compare(got.rawPayload, jpeg)).toBe(0)
+      // 查看地址也不能拿来写
+      const overwrite = await app.inject({
+        method: 'PUT',
+        url: `${view.pathname}${view.search}`,
+        headers: { 'content-type': 'image/jpeg' },
+        payload: jpeg,
+      })
+      expect(overwrite.statusCode).toBe(403)
+      await call('POST', `/v1/device-commands/${created.body.id}/cancel`, {})
+    })
+
+    it('离线心跳补报：按时钟偏差校正后入历史并标 backfilled；不改当前状态；重复补报不重复入库', async () => {
+      const before = await call('GET', `/v1/devices/${ids.deviceA}`)
+      const base = Date.now() - 3 * 3_600_000
+      const sample = (i: number) => ({
+        at: new Date(base + i * 300_000 + 2000).toISOString(),
+        heartbeat: {
+          seq: 100 + i,
+          uptimeSeconds: 600 + i * 300,
+          network: { type: 'ethernet', signal: null, ip: null },
+          storageTotalMb: null,
+          storageFreeMb: null,
+          memoryTotalMb: null,
+          memoryFreeMb: null,
+          cpuPercent: null,
+          temperatureC: null,
+          volume: 30,
+          brightness: 70,
+          screenOn: true,
+          appVersion: '0.3.1',
+          contentVersion: null,
+          clockSkewMs: 2000,
+        },
+      })
+      const summary = {
+        offlineFrom: new Date(base).toISOString(),
+        offlineTo: new Date(base + 3_600_000).toISOString(),
+        samples: [
+          sample(0),
+          sample(1),
+          sample(2),
+          { ...sample(3), at: new Date(Date.now() + 86_400_000).toISOString() },
+        ],
+        dropped: 0,
+        reboots: 0,
+      }
+      const entry = (id: string) => ({
+        id,
+        kind: 'event' as const,
+        deviceId: ids.deviceA as string,
+        tenantId: TENANT,
+        node: 'n',
+        at: new Date().toISOString(),
+        data: JSON.stringify({
+          kind: 'offlineSummary',
+          level: 'info',
+          message: '离线补报',
+          data: summary,
+        }),
+      })
+      await uplink.handle(entry(`u-${Date.now()}-off1`))
+      // 终端重发（不同条目 id）：同一时刻的样本跳过
+      await uplink.handle(entry(`u-${Date.now()}-off2`))
+
+      const snaps = await call(
+        'GET',
+        `/v1/devices/${ids.deviceA}/heartbeats?since=${encodeURIComponent(new Date(base - 60_000).toISOString())}&limit=50`,
+      )
+      const backfilled = snaps.body.items.filter((h: { backfilled: boolean }) => h.backfilled)
+      expect(backfilled).toHaveLength(3)
+      // 终端时钟快 2 秒：入库时间校正回整 5 分钟
+      expect(
+        backfilled
+          .map((h: { receivedAt: string }) => Date.parse(h.receivedAt) - base)
+          .sort((a: number, b: number) => a - b),
+      ).toEqual([0, 300_000, 600_000])
+      expect(backfilled[0].payload).not.toHaveProperty('backfilled')
+      const after = await call('GET', `/v1/devices/${ids.deviceA}`)
+      expect(after.body.lastSeenAt).toBe(before.body.lastSeenAt)
+      expect(after.body.health).toBe(before.body.health)
     })
 
     it('吊销与退役：凭据失效、设备位回到待安装；数据范围外的设备按 ID 取不到', async () => {

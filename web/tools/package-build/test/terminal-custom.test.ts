@@ -11,9 +11,9 @@ import { DEFAULT_CATEGORIES, DEFAULT_TERMINAL, pickTerminal } from '@zhijing/pac
 import { describe, expect, it } from 'vitest'
 
 /**
- * 终端定制测试向量（docs/内容包格式.md §5.2）：五层方案 → 清单 terminal（公共）+ 每个设备层的 terminal（与公共不同才有）
- * → 终端按「设备层有就整体用它，否则用清单的」选用。Node 在这里重算并比对；Kotlin（安卓阶段）读同一份文件，
- * 只需校验能解析 expected 里的每个 terminal、并按 pickTerminal 规则选出 effective。
+ * 终端定制测试向量（docs/内容包格式.md §5.3）：五层方案 → 清单 terminal（公共）+ 每个设备层的 terminal（与公共不同才有）
+ * → 终端按「设备层有就整体用它，否则用清单的」选用。Node 在这里重算并比对；Kotlin（TerminalCustomizationTest）读同一份文件，
+ * 校验能解析 expected 里的每个 terminal、并按 pickTerminal 规则选出 effective。
  * 重新生成：UPDATE_VECTORS=1 pnpm --filter @zhijing/package-build test terminal-custom
  */
 const FILE = new URL('./vectors/terminal-custom-v1.json', import.meta.url)

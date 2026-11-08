@@ -229,6 +229,9 @@ export const deviceHeartbeatSchema = z
     deviceId: idSchema,
     receivedAt: timestampSchema,
     payload: deviceHeartbeatPayloadSchema,
+    backfilled: z.boolean().meta({
+      description: '终端重连后补报的离线期样本（receivedAt 为终端记录时间，已按时钟偏差校正）',
+    }),
   })
   .meta({ id: 'DeviceHeartbeat', title: '心跳快照' })
 

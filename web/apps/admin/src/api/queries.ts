@@ -28,6 +28,7 @@ export const keys = {
   device: (id: string) => ['device', 'get', id] as const,
   heartbeats: (id: string) => ['device', 'heartbeats', id] as const,
   session: (id: string) => ['device', 'session', id] as const,
+  content: (id: string) => ['device', 'content', id] as const,
   slots: (projectId: string | undefined) => ['deviceSlot', 'list', projectId ?? 'all'] as const,
   commands: (deviceId: string) => ['deviceCommand', 'list', deviceId] as const,
   releases: (projectId: string) => ['release', 'list', projectId] as const,
@@ -169,6 +170,11 @@ export function useDeviceCommands(deviceId: string | undefined, enabled = true) 
     queryFn: async (): Promise<DeviceCommand[]> =>
       (await api.deviceCommand.list({ deviceId: deviceId as string, limit: 30 })).items,
     placeholderData: keepPreviousData,
+    // 有未完结的指令时 3 秒复查，全部完结就停
+    refetchInterval: (q) =>
+      q.state.data?.some((c) => ['queued', 'delivered', 'acknowledged'].includes(c.status))
+        ? 3000
+        : false,
   })
 }
 
@@ -178,6 +184,17 @@ export function useDeviceHeartbeats(deviceId: string | undefined, enabled = true
     queryKey: keys.heartbeats(deviceId ?? ''),
     queryFn: async () => (await api.device.heartbeats({ id: deviceId as string, limit: 60 })).items,
     placeholderData: keepPreviousData,
+  })
+}
+
+/** 当前内容版本与期望版本；终端在更新时 10 秒复查一次 */
+export function useDeviceContent(deviceId: string | undefined, enabled = true) {
+  return useQuery({
+    enabled: enabled && Boolean(deviceId),
+    queryKey: keys.content(deviceId ?? ''),
+    queryFn: () => api.device.content({ id: deviceId as string }),
+    placeholderData: keepPreviousData,
+    refetchInterval: 10_000,
   })
 }
 

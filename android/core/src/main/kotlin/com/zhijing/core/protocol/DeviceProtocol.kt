@@ -35,6 +35,28 @@ object DeviceProtocol {
     fun tokenSigningInput(deviceId: String, credentialId: String, timestamp: String, nonce: String): String =
         listOf(TOKEN_SIGNING_PREFIX, deviceId, credentialId, timestamp, nonce).joinToString("\n")
 
+    /** 凭据轮换签名原文的前缀（与 @zhijing/contract 的 DEVICE_ROTATE_SIGNING_PREFIX 一致，与换令牌分开，签名不能互相挪用） */
+    const val ROTATE_SIGNING_PREFIX = "zhijing-device-rotate"
+
+    /** 终端定期轮换凭据的周期（天），与 DEVICE_CREDENTIAL_ROTATE_DAYS 一致 */
+    const val CREDENTIAL_ROTATE_DAYS = 30L
+
+    /** 离线补报单次最多带的样本数，与 DEVICE_OFFLINE_SAMPLES_MAX 一致 */
+    const val OFFLINE_SAMPLES_MAX = 288
+
+    /**
+     * 轮换签名原文：`zhijing-device-rotate\n设备ID\n旧凭据ID\n时间戳\nnonce\nES256\n新公钥 SPKI base64`，UTF-8。
+     * 旧私钥与新私钥各签一次同一原文。
+     */
+    fun rotateSigningInput(
+        deviceId: String,
+        credentialId: String,
+        timestamp: String,
+        nonce: String,
+        algorithm: String,
+        spki: String,
+    ): String = listOf(ROTATE_SIGNING_PREFIX, deviceId, credentialId, timestamp, nonce, algorithm, spki).joinToString("\n")
+
     fun iso(epochMs: Long): String = Instant.ofEpochMilli(epochMs).toString()
 
     /** 兼容 `2026-11-08T04:10:00Z`、带毫秒与 `+00:00` 偏移的写法 */

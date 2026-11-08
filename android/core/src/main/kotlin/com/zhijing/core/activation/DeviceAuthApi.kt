@@ -1,10 +1,14 @@
 package com.zhijing.core.activation
 
 import com.zhijing.core.generated.protocol.DeviceActivateRequest
+import com.zhijing.core.generated.protocol.DeviceContentDesiredRequest
+import com.zhijing.core.generated.protocol.DeviceContentDesiredResponse
 import com.zhijing.core.generated.protocol.DevicePollRequest
 import com.zhijing.core.generated.protocol.DevicePollResponse
 import com.zhijing.core.generated.protocol.DeviceRegisterRequest
 import com.zhijing.core.generated.protocol.DeviceRegisterResponse
+import com.zhijing.core.generated.protocol.DeviceRotateRequest
+import com.zhijing.core.generated.protocol.DeviceRotateResponse
 import com.zhijing.core.generated.protocol.DeviceTokenRequest
 import com.zhijing.core.generated.protocol.DeviceTokenResponse
 import com.zhijing.core.protocol.DeviceProtocol
@@ -32,6 +36,12 @@ interface DeviceAuthTransport {
     suspend fun poll(request: DevicePollRequest): DevicePollResponse
     suspend fun activate(request: DeviceActivateRequest): DevicePollResponse
     suspend fun token(request: DeviceTokenRequest): DeviceTokenResponse
+}
+
+/** 激活后的维护接口：凭据轮换（双签）、本机应有的内容版本。与 [DeviceAuthTransport] 分开，单测各自替身。 */
+interface DeviceUpkeepTransport {
+    suspend fun rotate(request: DeviceRotateRequest): DeviceRotateResponse
+    suspend fun content(request: DeviceContentDesiredRequest): DeviceContentDesiredResponse
 }
 
 /** 服务端按错误目录返回的错误：只带 key（code）与参数。 */
@@ -72,7 +82,7 @@ class DeviceAuthApi(
     http: OkHttpClient,
     private val baseUrl: () -> String?,
     private val clock: ServerClock,
-) : DeviceAuthTransport {
+) : DeviceAuthTransport, DeviceUpkeepTransport {
     private val client = http.newBuilder().readTimeout(40, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build()
 
     override suspend fun register(request: DeviceRegisterRequest): DeviceRegisterResponse =
@@ -86,6 +96,12 @@ class DeviceAuthApi(
 
     override suspend fun token(request: DeviceTokenRequest): DeviceTokenResponse =
         post("/v1/device-auth/token", request, DeviceTokenRequest.serializer(), DeviceTokenResponse.serializer())
+
+    override suspend fun rotate(request: DeviceRotateRequest): DeviceRotateResponse =
+        post("/v1/device-auth/rotate", request, DeviceRotateRequest.serializer(), DeviceRotateResponse.serializer())
+
+    override suspend fun content(request: DeviceContentDesiredRequest): DeviceContentDesiredResponse =
+        post("/v1/device-auth/content", request, DeviceContentDesiredRequest.serializer(), DeviceContentDesiredResponse.serializer())
 
     private suspend fun <Req, Res> post(path: String, body: Req, reqSer: KSerializer<Req>, resSer: KSerializer<Res>): Res {
         val base = baseUrl()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: throw ServerNotConfiguredException()

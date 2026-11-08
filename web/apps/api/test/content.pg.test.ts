@@ -322,10 +322,11 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     const pending = matrix.rows.find((r) => r.name === '湖边亭')
     expect(pending?.placed).toBe(false)
     expect(pending?.cells.ja?.text?.summary).toContain('あずまや')
-    expect(matrix.rows.find((r) => r.poiId === ids.hall)?.cells.ko?.text?.status).toBe('review')
+    // 介绍表是客户自己写的文字：导入即已审，可直接发布
+    expect(matrix.rows.find((r) => r.poiId === ids.hall)?.cells.ko?.text?.status).toBe('approved')
   })
 
-  it('同一张表再导一次：套用记住的映射，全部无变化；改一格只有一条更新；已审内容进冲突默认保留', async () => {
+  it('同一张表再导一次：套用记住的映射，全部无变化；改一格只有一条更新（已审内容照常更新）', async () => {
     const again = await client.contentImport.upload({ projectId: ids.project, file: await wide() })
     expect(again.templateApplied).toBe(true)
     expect(again.stats).toMatchObject({ new: 0, update: 0, conflict: 0, unchanged: 12 })
@@ -359,7 +360,15 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     expect(en?.body).toBe('Test text: the north entrance of the park.')
   })
 
-  it('长表 + GBK 编码 csv：语种列、点位按名称与别名匹配；已审内容冲突默认保留', async () => {
+  it('长表 + GBK 编码 csv：语种列、点位按名称与别名匹配；锁定内容冲突默认保留', async () => {
+    const gateZh = (await client.poiText.matrix({ projectId: ids.project })).rows.find(
+      (r) => r.poiId === ids.gate,
+    )?.cells['zh-Hans']?.text
+    await client.poiText.setStatus({
+      projectId: ids.project,
+      ids: [gateZh?.id as string],
+      status: 'locked',
+    })
     const csv = [
       '编号,语种,标题,简介',
       'A-01,中文,北门,测试文本：换了一种说法的出入口介绍。',
@@ -376,7 +385,7 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     const gate = rows.items.find((r) => r.key === 'A-01')
     expect([gate?.diff, gate?.conflictReason, gate?.resolution]).toEqual([
       'conflict',
-      'approved',
+      'locked',
       'keep',
     ])
     // 日文行的名称与已有点位同名（按名称匹配）
@@ -398,6 +407,11 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     expect(matrix.rows.find((r) => r.poiId === ids.gate)?.cells['zh-Hans']?.text?.summary).toBe(
       '测试文本：园区北侧的出入口。',
     )
+    await client.poiText.setStatus({
+      projectId: ids.project,
+      ids: [gateZh?.id as string],
+      status: 'approved',
+    })
   })
 
   it('分表（每语种一张工作表）按编号对齐', async () => {
@@ -581,6 +595,119 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
         code: 'TTS_NOT_CONFIGURED',
       })
       expect((await voice.status(actor)).active).toBe('azure-speech')
+    } finally {
+      await fake.close()
+    }
+  }, 120_000)
+
+  it('点位面板「介绍与讲解」：单点内容、人写即已审、单条换声音沿用、重新生成、各语种进度、Edge 可用性', async () => {
+    const fake = await startFakeTtsEdge()
+    try {
+      const edgeVoice = new VoiceService({
+        ...deps,
+        secret: 'test-secret-0123456789abcdef0123456789',
+        edgeUrl: fake.url,
+      })
+      const actor = { tenantId: TENANT, userId: null, scope: undefined }
+      await edgeVoice.select(actor, 'edge-readaloud')
+      // 一个点位的内容：与内容表同一套格子
+      const one = await client.poiText.ofPoi({ poiId: ids.view })
+      expect(one.row.poiId).toBe(ids.view)
+      expect(one.languages.map((l) => l.lang)).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
+      // 人写的文字保存即已审；机器译稿改了仍待审
+      const ko = await client.poiText.upsert({
+        poiId: ids.hall,
+        lang: 'ko',
+        summary: '테스트용 문장입니다. 길을 물어볼 수 있습니다.',
+      })
+      expect(ko.status).toBe('approved')
+      await admin.query(`update poi_texts set status = 'machine' where id = $1`, [ko.id])
+      const edited = await client.poiText.upsert({
+        poiId: ids.hall,
+        lang: 'ko',
+        summary: '테스트용 문장입니다. 여기서 길을 물어보세요.',
+      })
+      expect(edited.status).toBe('machine')
+      for (const [lang, script] of [
+        ['zh-Hans', '测试文本：这里地势高，可以看看四周。'],
+        ['en', 'Test text: a raised spot to look around.'],
+        ['ja', 'テスト用の文章です。周りを見渡せる場所です。'],
+      ] as const)
+        await client.poiText.upsert({ poiId: ids.view, lang, script })
+      // 为本点位生成全部语种
+      const all = await edgeVoice.generate(actor, {
+        projectId: ids.project,
+        mode: 'selected',
+        poiIds: [ids.view],
+      })
+      expect(all.outcome).toBe('queued')
+      await edgeVoice.drain(TENANT, all.job?.id as string)
+      const job = await edgeVoice.job(actor, all.job?.id as string)
+      expect(job.poiIds).toEqual([ids.view])
+      expect(job.byLang.map((b) => b.lang)).toEqual(
+        ['zh-Hans', 'en', 'ja', 'ko'].filter((l) => job.byLang.some((b) => b.lang === l)),
+      )
+      expect(job.byLang.reduce((s, b) => s + b.done + b.skipped, 0)).toBe(job.total)
+      const jobs = await client.voice.jobs({ projectId: ids.project, poiId: ids.view })
+      expect(jobs.items[0]?.id).toBe(job.id)
+      // 日语单独换一个声音：记住，之后批量生成沿用，不算过期
+      const before = fake.requests.length
+      const ja = await edgeVoice.generate(actor, {
+        projectId: ids.project,
+        mode: 'selected',
+        poiIds: [ids.view],
+        langs: ['ja'],
+        voice: 'ja-JP-KeitaNeural',
+      })
+      await edgeVoice.drain(TENANT, ja.job?.id as string)
+      expect(fake.requests.at(-1)?.voice).toBe('ja-JP-KeitaNeural')
+      const afterVoice = await client.poiText.ofPoi({ poiId: ids.view })
+      expect(afterVoice.row.cells.ja?.audio).toMatchObject({
+        status: 'ready',
+        voice: 'ja-JP-KeitaNeural',
+        voiceOverride: true,
+      })
+      expect(
+        (await edgeVoice.generate(actor, { projectId: ids.project, mode: 'all', langs: ['ja'] }))
+          .outcome,
+      ).toBe('nothing')
+      // 重新生成（force）：已是最新也重新合成，声音照旧
+      const redo = await edgeVoice.generate(actor, {
+        projectId: ids.project,
+        mode: 'selected',
+        poiIds: [ids.view],
+        langs: ['ja'],
+        force: true,
+      })
+      expect(redo.outcome).toBe('queued')
+      await edgeVoice.drain(TENANT, redo.job?.id as string)
+      expect(fake.requests.length).toBe(before + 2)
+      expect(fake.requests.at(-1)?.voice).toBe('ja-JP-KeitaNeural')
+      // 选回语种默认声音：恢复跟随默认
+      const back = await edgeVoice.generate(actor, {
+        projectId: ids.project,
+        mode: 'selected',
+        poiIds: [ids.view],
+        langs: ['ja'],
+        voice: 'ja-JP-NanamiNeural',
+      })
+      await edgeVoice.drain(TENANT, back.job?.id as string)
+      expect((await client.poiText.ofPoi({ poiId: ids.view })).row.cells.ja?.audio).toMatchObject({
+        voice: 'ja-JP-NanamiNeural',
+        voiceOverride: false,
+      })
+      // Edge 可用性：边车通 → 可用；没部署 → not_deployed；连不上 → unreachable
+      expect(await edgeVoice.health(actor)).toMatchObject({ available: true, reason: null })
+      expect(await voice.health(actor)).toMatchObject({
+        available: false,
+        reason: 'not_deployed',
+      })
+      const dead = new VoiceService({
+        ...deps,
+        secret: 'test-secret-0123456789abcdef0123456789',
+        edgeUrl: 'http://127.0.0.1:9',
+      })
+      expect(await dead.health(actor)).toMatchObject({ available: false, reason: 'unreachable' })
     } finally {
       await fake.close()
     }

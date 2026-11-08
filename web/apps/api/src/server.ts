@@ -20,6 +20,7 @@ import { RedisDeviceGuards } from './modules/device/limits.js'
 import { PgDeviceRepository } from './modules/device/repository.pg.js'
 import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
+import { UploadSigner } from './modules/device/uploads.js'
 import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
 import { KnowledgeService } from './modules/knowledge/service.pg.js'
 import { MediaLibrary } from './modules/media/library.pg.js'
@@ -87,6 +88,8 @@ if (!config.deviceTokenPrivateKey) {
     '未配置 DEVICE_TOKEN_PRIVATE_KEY，已生成临时设备令牌密钥（重启后设备需重新换令牌）；网关 GATEWAY_TOKEN_PUBLIC_KEYS 设为上面的值',
   )
 }
+// 截屏原图签名链接：终端 PUT 到 api 同域（API_PUBLIC_URL），后台查看也走这里
+const screenshotSigner = new UploadSigner(config.authSecret, config.apiPublicUrl)
 const deviceFleet = new DeviceFleetService({
   db: infra.db,
   signer,
@@ -94,6 +97,7 @@ const deviceFleet = new DeviceFleetService({
   deviceQuota: async () => licensedDevices,
   gatewayUrl: config.deviceGatewayUrl,
   adminUrl: config.adminUrl,
+  uploads: screenshotSigner,
 })
 
 const assets = new PgAssetRepository(infra.db)
@@ -237,6 +241,7 @@ const app = await buildApp({
   releases: releaseService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   artifactDownloads: { db: infra.db, storage: infra.storage, signer: downloads },
+  screenshotUploads: { storage: infra.storage, signer: screenshotSigner },
   takeaways: new TakeawayService({
     db: infra.db,
     storage: infra.storage,

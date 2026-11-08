@@ -104,22 +104,30 @@ export const contentCellSchema = z.object({
     assetId: idSchema.nullable().meta({ description: '当前 mp3（试听用）' }),
     durationMs: z.int().nullable(),
     errorKey: z.string().nullable(),
+    voice: z.string().nullable().meta({ description: '当前音频用的声音（提供方音色名）' }),
+    voiceOverride: z
+      .boolean()
+      .meta({ description: '这一条单独选过声音（不跟语种默认声音走，批量重生成时沿用）' }),
   }),
 })
+
+export const contentRowSchema = z
+  .object({
+    poiId: idSchema,
+    spaceId: idSchema,
+    code: z.string().nullable(),
+    name: z.string(),
+    placed: z.boolean(),
+    cells: z.record(z.string(), contentCellSchema),
+  })
+  .meta({ id: 'ContentRow', title: '一个点位的各语种内容' })
+
+export type ContentRow = z.infer<typeof contentRowSchema>
 
 export const contentMatrixSchema = z
   .object({
     languages: z.array(projectLanguageSchema),
-    rows: z.array(
-      z.object({
-        poiId: idSchema,
-        spaceId: idSchema,
-        code: z.string().nullable(),
-        name: z.string(),
-        placed: z.boolean(),
-        cells: z.record(z.string(), contentCellSchema),
-      }),
-    ),
+    rows: z.array(contentRowSchema),
     coverage: z.record(
       z.string(),
       z.object({
@@ -336,6 +344,22 @@ export const voiceStatusSchema = z
   })
   .meta({ id: 'VoiceStatus', title: '语音能力状态' })
 
+export const voiceHealthSchema = z
+  .object({
+    available: z.boolean(),
+    reason: z
+      .enum(['not_deployed', 'unreachable', 'circuit_open'])
+      .nullable()
+      .meta({ description: '不可用原因：部署没启用边车 · 边车连不上 · 连续失败暂停中' }),
+    detail: z.string().nullable().meta({ description: '给人看的一句说明' }),
+    version: z.string().nullable().meta({ description: '边车里 edge-tts 库的版本' }),
+    retryAt: isoTime.nullable().meta({ description: '暂停到什么时候（circuit_open 时）' }),
+    checkedAt: isoTime,
+  })
+  .meta({ id: 'VoiceHealth', title: 'Edge 朗读可用性' })
+
+export type VoiceHealth = z.infer<typeof voiceHealthSchema>
+
 export const voiceOptionSchema = z
   .object({
     name: z.string(),
@@ -351,6 +375,9 @@ export const voiceScopeSchema = z
     mode: z.enum(['selected', 'stale', 'missing', 'all']),
     poiIds: z.array(idSchema).max(5000).optional(),
     langs: z.array(languageSchema).max(30).optional(),
+    force: z.boolean().optional().meta({
+      description: '连已是最新的也重新合成（不复用去重缓存）；「重新生成」与「全部」范围用',
+    }),
   })
   .meta({ id: 'VoiceScope', title: '语音生成范围' })
 
@@ -387,6 +414,21 @@ export const ttsJobSchema = z
     failures: z.array(
       z.object({ poiTextId: idSchema, format: audioFormatSchema, errorKey: z.string().nullable() }),
     ),
+    byLang: z
+      .array(
+        z.object({
+          lang: z.string(),
+          total: z.int(),
+          done: z.int(),
+          skipped: z.int(),
+          failed: z.int(),
+        }),
+      )
+      .meta({ description: '各语种进度（按项目语种顺序）' }),
+    poiIds: z
+      .array(idSchema)
+      .nullable()
+      .meta({ description: '只针对这些点位的批次；整项目批次为 null' }),
   })
   .meta({ id: 'TtsJob', title: '语音生成批次' })
 

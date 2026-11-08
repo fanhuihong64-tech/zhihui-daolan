@@ -83,18 +83,22 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 - 「使用激活码」：12 位，大键盘只有字母表里的 32 个字符；容忍小写、空格、连字符，含 0 / O / 1 / I 时明确提示核对标签；输错 5 次冷却 10 分钟（服务端限流时间更长时以服务端为准）。
 - 激活结果（设备 ID、凭据 ID、项目、设备位、网关地址）用 Keystore AES-GCM 加密存进 DataStore；令牌只在内存。
 - 长连接：签名换令牌（时间戳按校准后的服务器时间）→ `Authorization: Bearer` 连网关 → 收到 hello 才算在线，按服务端给的周期发心跳；到期前 5 分钟 `auth.refresh`；断开按关闭码处理（4401 换令牌重连、4403 清凭据回设备码页、4409 不抢回、4429 至少等 30 秒、1012 退避重连），网络恢复立即重连；指令按 ID 去重（最近 500 条落盘）。令牌、pollToken、Wi‑Fi 密码不进日志。
+- 凭据轮换（`core/credentials/CredentialRotation.kt`）：从上次轮换（没有则激活时间）起满 30 天，或收到 `rotateCredentials` 指令时，在新的 Keystore 别名下生成新密钥，旧私钥与新私钥各签同一原文调 `device-auth/rotate`；成功后把新凭据 ID、密钥别名、轮换时间写回加密凭据，删旧密钥，用新凭据换令牌并 `auth.refresh`（长连接不断）。失败删掉新密钥，旧凭据照常可用。连上后 1 分钟查一次是否到期，之后每小时查。已知窗口：服务端已换凭据、终端写盘前断电，只剩已吊销的旧凭据，需重新激活。
+- 内容对账（`core/content/ContentReconciler.kt`）：每次连上（进程里第一次为 `boot`，之后 `reconnect`）与收到「刷新内容」（`command`）时，把当前内容哈希报给 `device-auth/content`；要更新时 api 下发 `updateContent`、网关推送，终端按指令 ID 去重执行。
+- 离线心跳补报（`core/gateway/OfflineHeartbeats.kt`）：失联后每 5 分钟记一条心跳样本（最多 288 条约 24 小时，超出从最旧的丢并计数），重连后作为 `offlineSummary` 事件一次补交；只在内存，离线期间重启的样本不保留（`reboots` 报 null）。
 
 ## 远程指令与降级
 
 | 指令 | 实现 | 做不到时 |
 |---|---|---|
 | 重启 | Device Owner `DevicePolicyManager.reboot`，先回执再重启 | 非 Device Owner：`rejected`（not_device_owner） |
-| 截屏 | PixelCopy 截自身窗口，按 maxWidth 缩放，JPEG PUT 到 `uploadUrl` | `uploadUrl` 为 null：小图（≤640 宽、≤120 KB）内联进回执 `result.image` |
+| 截屏 | PixelCopy 截自身窗口，按 maxWidth 等比缩小（不放大），JPEG（质量 85）PUT 到 `uploadUrl`；网络错与 5xx 重试 2 次，4xx 不重试；回执 `{uploaded, width, height, bytes}` | `uploadUrl` 为 null（旧 api）：小图（≤640 宽、≤120 KB）内联进回执 `result.image` |
 | 音量 / 亮度 | 媒体音量；亮度 Device Owner `setSystemSetting` → WRITE_SETTINGS → 只调导览窗口 | 回执 `result.method` 说明用的哪种 |
 | 开 / 关屏 | 软关屏：黑色遮罩 + 窗口亮度最低（长连接不中断） | 切背光需主板 SDK |
 | 定时开关机 | 计划存本地，闹钟到点软关屏 / 亮屏；硬件开关机经 hal | 默认 hal 不支持：`result.hardwarePower = "unsupported"` |
 | 更新内容（updateContent） | 网络下发：差分优先、Range 续传、校验、双槽切换，阶段进度回执（见下「网络下发」） | 失败回 `failed` + 错误键（后台按错误目录给原因与下一步） |
-| 刷新内容 | 由「更新内容」替代（后台发布 / 下发）；I2 改为主动拉取期望版本 | `rejected`（not_implemented） |
+| 刷新内容 | 按期望版本对账（`device-auth/content`，`trigger: command`），回执 `{state, releaseSeq, contentHash, commandId}`；要更新时由随后推来的 `updateContent` 执行 | 查询失败回 `failed`（reconcile_failed / network） |
+| 轮换凭据 | 立即双签轮换，回执 `{credentialId, rotatedAt}`；在线续期不断线 | 服务端拒绝回 `failed`（rotate_failed），旧凭据不受影响 |
 
 ## 设备要求与装机
 
@@ -178,4 +182,5 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 已完成（M1 I5）：激活客户端（两种路径）、加密凭据、网关长连接与指令执行、健康上报、Device Owner + LockTask、看门狗、维护入口、Wi‑Fi 大键盘、扫码配网、U 盘配网；截图测试覆盖设备码 / 激活码 / 冷却 / 激活成功 / Wi‑Fi 键盘 / 扫码配网（竖横屏）。
 已完成（M3 I0）：内容包 v1 管理（验签、双槽、回滚、差分、U 盘导入）与导览主界面（竖横屏首页、分类、附近、语言回退、搜索、详情、屏保、闲置清理）。
 已完成（M3 I1 安卓侧）：网络下发（差分优先、Range 断点续传、限速、空间预检、等空闲切换、回滚本地切回、阶段回执、心跳内容版本）。
-未做：下载进度页、「刷新内容」主动拉取（M3 I2）、导航与讲解音频（M3 I4）、BLE 配网、凭据轮换（`device-auth/rotate`）、后台一次性维护码、心跳断网补发、后台设备位下发屏幕尺寸；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。
+已完成（设备加固）：凭据 30 天轮换（双签，指令可立即轮换）、刷新内容按期望版本对账（开机、重连、指令）、离线心跳补报、截屏原图 PUT 上传（重试）；JVM 单测见 `core/src/test/.../credentials/CredentialRotationTest.kt`、`content/ContentReconcilerTest.kt`、`gateway/OfflineHeartbeatsTest.kt`、`network/ScreenshotUploadTest.kt`。
+未做：下载进度页、BLE 配网、后台一次性维护码、后台设备位下发屏幕尺寸、离线样本落盘（跨重启保留）；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。

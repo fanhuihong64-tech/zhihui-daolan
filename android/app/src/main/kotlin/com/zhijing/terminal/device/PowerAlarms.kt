@@ -12,12 +12,13 @@ import com.zhijing.core.power.PowerEvent
 import com.zhijing.core.power.PowerPlans
 
 /**
- * 定时开关机计划的本地执行：计划存本地，按下一次开 / 关事件设闹钟；到点按计划关屏或亮屏，再排下一次。
+ * 定时开关机计划的本地执行（来源：指令下发的计划优先，其次内容包定制里的计划）：计划存本地，按下一次开 / 关事件设闹钟；到点按计划关屏或亮屏，再排下一次。
  * Android 12+ 精确闹钟要权限：有就用精确闹钟，没有退到允许空闲时触发的普通闹钟（可能晚几分钟）。
  */
 object PowerAlarms {
     private const val PREFS = "zj_power"
     private const val KEY_PLAN = "plan"
+    private const val KEY_PACKAGE_PLAN = "package_plan"
 
     fun save(context: Context, params: SetPowerScheduleParams?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -27,6 +28,22 @@ object PowerAlarms {
 
     fun load(context: Context): SetPowerScheduleParams? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PLAN, null)
+            ?.let { runCatching { PowerPlans.decode(it) }.getOrNull() }
+
+    /**
+     * 内容包定制里的开关机计划（终端定制 power，按项目时区）。与指令下发的计划分开存：
+     * 指令计划优先（[PowerPlans.effective]），指令取消后回到内容包的计划。返回是否有变化。
+     */
+    fun savePackage(context: Context, params: SetPowerScheduleParams?): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val encoded = params?.takeIf { it.rules.isNotEmpty() }?.let(PowerPlans::encode)
+        if (prefs.getString(KEY_PACKAGE_PLAN, null) == encoded) return false
+        prefs.edit().apply { if (encoded == null) remove(KEY_PACKAGE_PLAN) else putString(KEY_PACKAGE_PLAN, encoded) }.apply()
+        return true
+    }
+
+    fun loadPackage(context: Context): SetPowerScheduleParams? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PACKAGE_PLAN, null)
             ?.let { runCatching { PowerPlans.decode(it) }.getOrNull() }
 
     data class Scheduled(val next: PowerEvent?, val exact: Boolean)
@@ -41,7 +58,7 @@ object PowerAlarms {
             Intent(context, PowerAlarmReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val params = load(context)
+        val params = PowerPlans.effective(load(context), loadPackage(context))
         val plan = params?.let { runCatching { PowerPlans.from(it) }.getOrNull() }
         if (plan == null) {
             am.cancel(pending)

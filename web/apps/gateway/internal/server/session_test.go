@@ -272,3 +272,30 @@ func TestRateLimiter(t *testing.T) {
 		t.Fatalf("令牌桶放行 %d 个，应为 3", ok)
 	}
 }
+
+// 凭据轮换：在线会话用新凭据的令牌续期不断线；离线补报事件写进上行流；拿已吊销的旧凭据令牌续期被 4401 断开。
+func TestRotatedCredentialRefresh(t *testing.T) {
+	f := newFixture(t)
+	device := "dev-" + hub.NewID()
+	oldCred, newCred := "cred-old-"+device, "cred-new-"+device
+	c, _, err := f.dial(f.token(device, oldCred, time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hello := read(t, c); hello.Type != "hello" {
+		t.Fatalf("hello = %+v", hello)
+	}
+	// api 轮换成功：旧凭据进吊销表，终端用新凭据换的令牌续期
+	if err := f.rdb.Set(context.Background(), "zj:dev:revoked:"+oldCred, "1", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	send(t, c, "auth.refresh", map[string]any{"token": f.token(device, newCred, time.Hour)})
+	send(t, c, "event", map[string]any{"kind": "offlineSummary", "level": "info", "message": "离线补报", "data": map[string]any{"samples": []any{}}})
+	waitFor(t, "上行流里有 online / event（续期没有断线）", func() bool {
+		return strings.Join(f.uplinks(device), ",") == "online,event"
+	})
+	send(t, c, "auth.refresh", map[string]any{"token": f.token(device, oldCred, time.Hour)})
+	if code := closeCode(t, c); code != 4401 {
+		t.Fatalf("旧凭据续期关闭码 = %d，应为 4401", code)
+	}
+}

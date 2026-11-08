@@ -21,9 +21,13 @@
         },
         "payload": {
           "$ref": "#/$defs/DeviceHeartbeatPayload"
+        },
+        "backfilled": {
+          "type": "boolean",
+          "description": "终端重连后补报的离线期样本（receivedAt 为终端记录时间，已按时钟偏差校正）"
         }
       },
-      "required": ["deviceId", "receivedAt", "payload"],
+      "required": ["deviceId", "receivedAt", "payload", "backfilled"],
       "additionalProperties": false,
       "title": "心跳快照"
     },

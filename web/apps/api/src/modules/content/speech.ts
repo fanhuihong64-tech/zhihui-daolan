@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LANGUAGE_INFO, normalizeContent } from '@zhijing/core'
+import { DEFAULT_VOICES, LANGUAGE_INFO, normalizeContent } from '@zhijing/core'
 
 export type TtsErrorKey =
   | 'TTS_AUTH_FAILED'
@@ -299,17 +299,8 @@ export class EdgeProvider implements TtsProvider {
   }
 }
 
-/** 各语种默认音色（神经网络预置音色名，Azure 与 Edge 通用，见官方语言与音色支持列表；可在项目语种里改） */
-export const DEFAULT_VOICES: Record<string, string> = {
-  'zh-CN': 'zh-CN-XiaoxiaoNeural',
-  'zh-TW': 'zh-TW-HsiaoChenNeural',
-  'en-US': 'en-US-JennyNeural',
-  'ja-JP': 'ja-JP-NanamiNeural',
-  'ko-KR': 'ko-KR-SunHiNeural',
-  'fr-FR': 'fr-FR-DeniseNeural',
-  'de-DE': 'de-DE-KatjaNeural',
-  'es-ES': 'es-ES-ElviraNeural',
-}
+/** 各语种默认音色：放在 @zhijing/core（后台界面也要显示「默认」），这里转出保持原导入路径 */
+export { DEFAULT_VOICES }
 
 export interface VoiceSettings {
   voice: string
