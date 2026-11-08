@@ -8,7 +8,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * 地图默认视角与自动回中（终端体验设计「地图默认视角与自动回中」）。
+ * 地图默认视角与自动回中（终端体验设计 §5.3「地图默认视角与自动回中」）。
  *
  * 纯函数，逐行照抄 web/packages/core/src/map-viewport.ts（网页预览用同一算法），
  * 用测试向量 map-viewport-v1.json 对拍（MapViewportTest，两边差 ≤ 1e-6）。

@@ -7,6 +7,13 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.map.CameraView
+import com.zhijing.core.map.MapViewport
+import com.zhijing.core.map.ScaleRange
+import com.zhijing.core.map.ViewPoint
+import com.zhijing.core.map.ViewportInput
+import com.zhijing.core.map.ViewportOptions
+import com.zhijing.core.map.ViewportResult
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -220,6 +227,7 @@ class GuideSession(initial: GuideContent, now: Long) {
 /**
  * 地图相机：中心（底图像素）+ 缩放（每底图像素多少屏幕像素）。所有引擎共用：
  * Compose 后备渲染器直接按它画；MapLibre 引擎在 [revision] 变化时跟随它，手势再把结果写回来（[report]）。
+ * 默认视角、夹取、留白与自动回中的规则在 :core 的 [MapViewport]（与网页预览同一算法，终端体验设计 §5.3）。
  */
 class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
     var cx by mutableDoubleStateOf(basemapWidth / 2)
@@ -232,9 +240,27 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
     var revision by mutableIntStateOf(0)
     var initialized by mutableStateOf(false)
 
-    /** 下限：整张底图刚好铺满视口；上限：原图 ×2（终端体验设计 §5） */
-    val minScale get() = if (viewWidth <= 0) 1.0 else max(viewWidth / basemapWidth, viewHeight / basemapHeight)
-    val maxScale get() = max(2.0, minScale)
+    /** 屏幕短边的物理长度（毫米），按它决定「周边看多远」；不知道为 null */
+    var shortSideMm: Double? = null
+
+    /** 底图外留白的填色（底图边缘主色，大写 #RRGGBB）；没取到为 null，用页面底色 */
+    var edgeColor by mutableStateOf<String?>(null)
+
+    /** 最近一次手指碰地图（含地图上的按钮、点位）的时刻；0 = 开机后还没人碰过 */
+    var lastTouchMs by mutableLongStateOf(0L)
+
+    /** 当前视角由程序摆好（可能为保「您在这里」可见露了一点边），引擎不回弹；手指一碰就变 false */
+    var programmatic by mutableStateOf(true)
+
+    /** 回中动画的目标与序号：[animRevision] +1 时引擎用 600 ms 缓动飞过去；被触摸打断时目标清空 */
+    var animTarget by mutableStateOf<CameraView?>(null)
+    var animRevision by mutableIntStateOf(0)
+
+    private val range get() = if (viewWidth <= 0) ScaleRange(1.0, 2.0) else MapViewport.scaleRange(basemapWidth, basemapHeight, viewWidth, viewHeight)
+
+    /** 下限：整张底图铺满视口（底图太小、铺满会糊时停在最大清晰缩放并留白）；上限：最大清晰缩放（原图 ×2） */
+    val minScale get() = range.min
+    val maxScale get() = range.max
 
     fun setView(width: Double, height: Double) {
         if (width == viewWidth && height == viewHeight) return
@@ -246,10 +272,10 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
     }
 
     private fun clampCenter() {
-        val hw = viewWidth / 2 / scale
-        val hh = viewHeight / 2 / scale
-        cx = if (hw * 2 >= basemapWidth) basemapWidth / 2 else cx.coerceIn(hw, basemapWidth - hw)
-        cy = if (hh * 2 >= basemapHeight) basemapHeight / 2 else cy.coerceIn(hh, basemapHeight - hh)
+        if (viewWidth <= 0) return
+        val p = MapViewport.settleCenter(basemapWidth, basemapHeight, viewWidth, viewHeight, scale, cx, cy)
+        cx = p.x
+        cy = p.y
     }
 
     fun screenX(x: Double) = (x - cx) * scale + viewWidth / 2
@@ -258,10 +284,21 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
     fun mapY(sy: Double) = (sy - viewHeight / 2) / scale + cy
 
     fun moveTo(x: Double, y: Double, newScale: Double = scale) {
+        animTarget = null
         scale = newScale.coerceIn(minScale, maxScale)
         cx = x
         cy = y
         clampCenter()
+        revision++
+    }
+
+    /** 直接摆到算好的视角（不再夹取：默认视角可能为保「您在这里」可见露一点边） */
+    fun place(view: CameraView) {
+        animTarget = null
+        scale = view.scale
+        cx = view.cx
+        cy = view.cy
+        programmatic = true
         revision++
     }
 
@@ -284,36 +321,68 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
         scale = newScale
     }
 
+    /** 手指碰到地图：记时刻、打断回中动画、之后由引擎负责回弹 */
+    fun touched(nowMs: Long) {
+        lastTouchMs = nowMs
+        programmatic = false
+        animTarget = null
+    }
+
     val canZoomIn get() = scale < maxScale - 1e-6
     val canZoomOut get() = scale > minScale + 1e-6
 
     /**
-     * 首页视野：以「您在这里」为中心偏上（竖屏偏上 1/6 视口），缩放到能看到最近 3–5 个点位（终端体验设计 §4.2）。
+     * 算默认视角：[fit] 为空时以「您在这里」为中心，缩放到能看清周边（有比例尺按米，否则至少看到最近 4 个点位）；
+     * [fit] 不为空时把这些点（路线、选中的点位）连同「您在这里」整段放进视野。
      */
+    fun defaultView(content: GuideContent, fit: List<Pair<Double, Double>> = emptyList()): ViewportResult {
+        val here = content.here?.let { ViewPoint(it.first, it.second) }
+        val near = if (here == null) emptyList() else content.nearby().take(ViewportOptions().nearestCount).map { ViewPoint(it.poi.x, it.poi.y) }
+        return MapViewport.defaultViewport(
+            ViewportInput(
+                basemapWidth = basemapWidth,
+                basemapHeight = basemapHeight,
+                viewWidth = viewWidth,
+                viewHeight = viewHeight,
+                here = here,
+                nearby = near,
+                metersPerPixel = content.georef?.metersPerPixel,
+                viewShortSideMm = shortSideMm,
+                fit = fit.map { ViewPoint(it.first, it.second) },
+            ),
+        )
+    }
+
+    /** 首页视野 / 「回到您在这里」按钮：立即摆到默认视角 */
+    @Suppress("UNUSED_PARAMETER")
     fun home(content: GuideContent, portrait: Boolean) {
-        val here = content.here ?: (basemapWidth / 2 to basemapHeight / 2)
-        val near = content.nearby().take(4)
-        var target = minScale
-        if (near.isNotEmpty() && viewWidth > 0) {
-            val xs = near.map { it.poi.x } + here.first
-            val ys = near.map { it.poi.y } + here.second
-            val w = (xs.max() - xs.min()) * 1.5 + 200
-            val h = (ys.max() - ys.min()) * 1.5 + 200
-            target = min(viewWidth / w, viewHeight / h)
-        }
-        val s = target.coerceIn(minScale, maxScale)
-        val offset = if (portrait) viewHeight / 6 / s else 0.0
-        moveTo(here.first, here.second + offset, s)
+        if (viewWidth <= 0) return
+        place(defaultView(content).camera)
         initialized = true
     }
 
-    /** 导航：缩放到能完整看到全程（底图像素外接框 + 留白），开始导航时调用 */
-    fun fit(xs: List<Double>, ys: List<Double>, padding: Double = 0.18) {
-        if (xs.isEmpty() || viewWidth <= 0) return
-        val w = (xs.max() - xs.min()).coerceAtLeast(40.0)
-        val h = (ys.max() - ys.min()).coerceAtLeast(40.0)
-        val s = min(viewWidth / (w * (1 + padding * 2)), viewHeight / (h * (1 + padding * 2)))
-        moveTo((xs.max() + xs.min()) / 2, (ys.max() + ys.min()) / 2, s)
+    /** 导航：把全程（路线、各站、您在这里）整段放进视野，开始导航时调用 */
+    fun fit(content: GuideContent, points: List<Pair<Double, Double>>) {
+        if (points.isEmpty() || viewWidth <= 0) return
+        place(defaultView(content, points).camera)
+    }
+
+    /** 自动回中：600 ms 缓动飞到目标（已经在附近就不动）；触摸会打断 */
+    fun recenter(target: CameraView) {
+        if (viewWidth <= 0) return
+        if (MapViewport.near(CameraView(cx, cy, scale), target)) return
+        animTarget = target
+        animRevision++
+    }
+
+    /** 回中动画走完（或 MapLibre 动画结束）：落到目标、视角算程序摆的 */
+    fun finishAnimation(view: CameraView) {
+        if (animTarget != view) return
+        animTarget = null
+        cx = view.cx
+        cy = view.cy
+        scale = view.scale
+        programmatic = true
     }
 
     /** 选中点位：让它落在可视区中上部 */
