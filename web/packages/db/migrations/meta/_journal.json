@@ -106,6 +106,13 @@
       "when": 1794200000000,
       "tag": "0015_platform_console",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794300000000,
+      "tag": "0018_brand_standby",
+      "breakpoints": true
     }
   ]
 }
