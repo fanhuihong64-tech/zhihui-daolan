@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { expect, type Page, test } from '@playwright/test'
 
@@ -8,6 +10,7 @@ import { expect, type Page, test } from '@playwright/test'
  * 3. 品牌与素材：上传 Logo，用取色器选品牌色并保存；
  * 4. 375 宽手机下两页都不横向溢出。
  * 素材经接口上传（标题与分类都标「测试素材」，图片由代码生成纯色 PNG）；设备位用中性名「E2E 待机 A/B/C」，可重复执行。
+ * 发布要求空间已有底图：库里还没切片时上传 ZJ_BASEMAP_FILE（本地用韶山底图），没设时用 fixtures/space-basemap.png。
  * 设了 SCREENS_DIR 时截图 r3-customize2-*.png。
  */
 const identifier = process.env.DEV_ADMIN_IDENTIFIER
@@ -116,8 +119,40 @@ async function ensureMedia(
   return ((await r.json()) as { id: string }).id
 }
 
+/** 发布前检查要底图：空间还没切片就上传一张并等切片完成（与 @device-preview 相同） */
+async function ensureBasemap(page: Page, projectId: string) {
+  const spaces = async () =>
+    (await (await page.request.get(`/v1/spaces?projectId=${projectId}`)).json()).items as {
+      id: string
+      tiles: unknown
+    }[]
+  const space = (await spaces())[0]
+  if (!space) throw new Error('项目没有空间')
+  if (space.tiles) return
+  const file =
+    process.env.ZJ_BASEMAP_FILE ?? join(import.meta.dirname, 'fixtures', 'space-basemap.png')
+  const upload = await page.request.post(`/v1/spaces/${space.id}/basemaps`, {
+    headers: idem(),
+    multipart: {
+      file: {
+        name: file.split('/').pop() as string,
+        mimeType: file.endsWith('.png') ? 'image/png' : 'image/jpeg',
+        buffer: readFileSync(file),
+      },
+    },
+  })
+  expect(upload.ok(), `上传底图 ${upload.status()} ${await upload.text()}`).toBe(true)
+  await expect
+    .poll(async () => Boolean((await spaces())[0]?.tiles), {
+      timeout: 120_000,
+      message: '底图一直没切片完成',
+    })
+    .toBe(true)
+}
+
 /** 准备三台还没激活的设备位（A、B 同一类型，C 另一类型）、两张素材，并清掉它们上次留下的单台设置 */
 async function prepare(page: Page, projectId: string): Promise<Ctx> {
+  await ensureBasemap(page, projectId)
   const types = (await (await page.request.get(`/v1/device-types?projectId=${projectId}`)).json())
     .items as { id: string; name: string; enabled?: boolean; hidden?: boolean }[]
   const usable = types.filter((t) => t.enabled !== false && !t.hidden)
@@ -189,7 +224,7 @@ test.describe('终端定制 v2 @customize-v2', () => {
   test('未激活设备位单独设置待机 → 发布 → 下发结果 → 标「单独设置」→ 复制到另一台', async ({
     page,
   }) => {
-    test.setTimeout(150_000)
+    test.setTimeout(270_000)
     const project = await login(page, 1440, 900)
     test.skip(!project, '库里没有项目：先导入数据集')
     ctx = await prepare(page, project?.id as string)
