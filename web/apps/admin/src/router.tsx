@@ -5,6 +5,7 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
+import { RouteError } from './shell/route-error.tsx'
 
 /**
  * 路由（TanStack Router，类型化）：
@@ -13,7 +14,8 @@ import {
  * - app 布局：后台外壳（未登录跳登录页），当前项目在 ?p=
  * - /_design：组件预览页，只在开发环境与 --mode design 的预览构建里有页面；生产构建这条路由显示"不存在"，
  *   页面代码被摇掉（scripts/check-prod-bundle.ts 校验）
- * 每个页面单独成包（lazyRouteComponent），主包只有 React、路由与入口。
+ * 每个页面单独成包（lazyRouteComponent），主包只有 React、路由、入口与路由错误页。
+ * 错误页不能按需加载：它要处理的正是"发版后旧标签页的页面包载入失败"，那时再去要新文件同样会失败。
  */
 export const DESIGN_ENABLED = import.meta.env.DEV || import.meta.env.MODE === 'design'
 
@@ -164,6 +166,44 @@ const insightRoute = page(
   { module: 'insight', crumbs: ['数据'] },
   RANGE,
 )
+// ── 平台总控（会话租户是平台方时；外壳会把客户会话挡回工作台）──
+const platformRoute = page(
+  '/platform',
+  () => import('./pages/platform/overview.tsx'),
+  'PlatformOverviewPage',
+  { module: 'platform', crumbs: ['总览'] },
+)
+const platformCustomersRoute = page(
+  '/platform/customers',
+  () => import('./pages/platform/customers.tsx'),
+  'PlatformCustomersPage',
+  { module: 'platform-customers', crumbs: ['客户与项目'] },
+  ['create'],
+)
+const platformDevicesRoute = page(
+  '/platform/devices',
+  () => import('./pages/platform/devices.tsx'),
+  'PlatformDevicesPage',
+  { module: 'platform-devices', crumbs: ['设备总表'] },
+)
+const platformTypesRoute = page(
+  '/platform/device-types',
+  () => import('./pages/platform/device-types.tsx'),
+  'PlatformDeviceTypesPage',
+  { module: 'platform-types', crumbs: ['设备类型'] },
+)
+const platformTemplatesRoute = page(
+  '/platform/templates',
+  () => import('./pages/platform/templates.tsx'),
+  'PlatformTemplatesPage',
+  { module: 'platform-templates', crumbs: ['模板库'] },
+)
+const platformSystemRoute = page(
+  '/platform/system',
+  () => import('./pages/platform/system.tsx'),
+  'PlatformSystemPage',
+  { module: 'platform-system', crumbs: ['系统'] },
+)
 const settingsIndexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/settings',
@@ -213,6 +253,12 @@ export const routeTree = rootRoute.addChildren([
     releaseRoute,
     customizeRoute,
     insightRoute,
+    platformRoute,
+    platformCustomersRoute,
+    platformDevicesRoute,
+    platformTypesRoute,
+    platformTemplatesRoute,
+    platformSystemRoute,
     settingsIndexRoute,
     membersRoute,
     rolesRoute,
@@ -224,6 +270,8 @@ export const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  // 页面出错（含发版后页面包失效）时的中文错误页，替换路由库自带的英文页
+  defaultErrorComponent: RouteError,
   // 页面包加载超过 300ms 才显示骨架，避免快速切换时闪一下
   defaultPendingMs: 300,
 })

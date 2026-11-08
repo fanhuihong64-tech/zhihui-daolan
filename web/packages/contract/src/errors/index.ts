@@ -119,6 +119,22 @@ export const errorCatalog = {
     action: '返回项目列表重新选择',
     data: z.object({ projectId: z.string() }),
   },
+  DEVICE_TYPE_NOT_FOUND: {
+    status: 404,
+    reason: '设备类型不存在、已停用或本项目不用',
+    action: '重新选择一个设备类型',
+  },
+  NAME_TAKEN: {
+    status: 409,
+    reason: '这个名称或标识已经被占用',
+    action: '换一个名称或标识后重新提交',
+    data: z.object({ field: z.string() }),
+  },
+  PLATFORM_ONLY: {
+    status: 403,
+    reason: '这项操作只能在平台总控里进行',
+    action: '回到平台总控后再操作',
+  },
   SPACE_NOT_FOUND: {
     status: 404,
     reason: '空间不存在或已被删除',

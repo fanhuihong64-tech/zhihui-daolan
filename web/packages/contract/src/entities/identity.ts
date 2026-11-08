@@ -64,6 +64,16 @@ export const sessionSchema = z
     permissions: z.array(permissionSchema),
     features: z.array(featureSchema),
     dataScope: dataScopeSchema,
+    platform: z
+      .object({ tenantId: idSchema, tenantName: z.string(), role: roleRefSchema })
+      .nullable()
+      .meta({
+        description:
+          '账号是平台方成员时的平台身份：后台据此显示「返回总控」，并允许进入任一客户单位（代客户操作）',
+      }),
+    onBehalf: z
+      .boolean()
+      .meta({ description: '当前是以平台方身份进入的客户单位（不是这个单位的成员，全程审计）' }),
     preview: roleRefSchema
       .nullable()
       .meta({ description: '正在以哪个角色的视角预览（只读）；null 表示没有预览' }),
@@ -199,6 +209,10 @@ export const AUDIT_ACTIONS = [
   'release.customize.saved',
   'release.customize.published',
   'release.customize.discarded',
+  'auth.tenant.entered',
+  'platform.customer.created',
+  'platform.device_type.saved',
+  'platform.naming.saved',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })

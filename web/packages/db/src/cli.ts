@@ -6,12 +6,13 @@
  *   node src/cli.ts status             各迁移执行状态
  *   node src/cli.ts seed               确保演示租户存在（幂等；真实项目用 tools/dataset-import 导入）
  *   node src/cli.ts check-rollback     临时库上验证"升级 → 回退 → 再升级"
- *   node src/cli.ts bootstrap --tenant-name <名称> --tenant-slug <slug> --admin <手机号或邮箱> [--features a,b]
+ *   node src/cli.ts bootstrap --tenant-name <名称> --tenant-slug <slug> --admin <手机号或邮箱> [--features a,b] [--platform-admin <手机号或邮箱>]
+ *   node src/cli.ts bootstrap --platform-admin <手机号或邮箱>   只建平台方并设平台超级管理员（已有账号不改密码）
  *                                      私有化首次安装：建首个客户与客户管理员（初始密码取 BOOTSTRAP_ADMIN_PASSWORD，不走命令行参数）
  * 连接串见 src/env.ts（DATABASE_ADMIN_URL / DATABASE_URL / DATABASE_RELAY_URL）。
  */
 import { parseArgs } from 'node:util'
-import { bootstrapTenant } from './bootstrap.ts'
+import { bootstrapPlatformAdmin, bootstrapTenant } from './bootstrap.ts'
 import { loadDatabaseEnv } from './env.ts'
 import { devAdminFromEnv } from './identity.ts'
 import { loadMigrations, Migrator } from './migrator.ts'
@@ -32,6 +33,7 @@ const { positionals, values } = parseArgs({
     admin: { type: 'string' },
     'admin-name': { type: 'string' },
     features: { type: 'string' },
+    'platform-admin': { type: 'string' },
   },
 })
 
@@ -107,8 +109,23 @@ async function main() {
       const tenantSlug = values['tenant-slug']?.trim()
       const identifier = values.admin?.trim()
       const password = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? ''
+      const platformAdmin = values['platform-admin']?.trim()
+      if (platformAdmin && !tenantName && !tenantSlug && !identifier) {
+        const p = await withAdminClient(env.adminUrl, (client) =>
+          bootstrapPlatformAdmin(client, { identifier: platformAdmin, password }),
+        )
+        console.log(`✓ 平台方已就绪：${p.tenantId}`)
+        console.log(
+          p.createdUser
+            ? `✓ 平台超级管理员已创建：${platformAdmin}（首次登录后请立即修改密码并开启双因素）`
+            : `✓ 平台超级管理员已就绪：${platformAdmin}（未修改其密码）`,
+        )
+        return
+      }
       if (!tenantName || !tenantSlug || !identifier)
-        throw new Error('bootstrap 需要 --tenant-name、--tenant-slug、--admin')
+        throw new Error(
+          'bootstrap 需要 --tenant-name、--tenant-slug、--admin（或只给 --platform-admin）',
+        )
       if (!password) throw new Error('请用环境变量 BOOTSTRAP_ADMIN_PASSWORD 提供管理员初始密码')
       const features = (values.features ?? '')
         .split(',')
@@ -128,6 +145,13 @@ async function main() {
           ? `✓ 客户管理员已创建：${identifier}（首次登录后请立即修改密码并开启双因素）`
           : `✓ 客户管理员已存在：${identifier}（未修改其密码，只确保了管理员身份）`,
       )
+      if (platformAdmin) {
+        // 平台超级管理员同时保留他在首个客户的客户管理员身份（上面已确保）
+        const p = await withAdminClient(env.adminUrl, (client) =>
+          bootstrapPlatformAdmin(client, { identifier: platformAdmin, password }),
+        )
+        console.log(`✓ 平台方已就绪：${p.tenantId}；平台超级管理员：${platformAdmin}`)
+      }
       return
     }
     case 'check-rollback': {

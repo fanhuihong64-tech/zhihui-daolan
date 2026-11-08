@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderKanban,
+  Languages,
   LayoutDashboard,
   MapPin,
   MapPinned,
@@ -51,6 +52,7 @@ const OBJECT_ICON: Record<IntentObject, typeof Search> = {
   theme: Moon,
   motion: Waves,
   terminal: Palette,
+  phrasebook: Languages,
 }
 
 const SLOT_LABEL: Record<string, string> = {

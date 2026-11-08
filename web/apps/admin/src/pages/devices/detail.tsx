@@ -139,6 +139,7 @@ export function SlotDetail({
         )}
       </div>
       <dl className={propList}>
+        <Prop label="设备类型">{slot.deviceType.name}</Prop>
         <Prop label="所属空间">{space?.name.zh ?? '暂未指定'}</Prop>
         <Prop label="位置">
           {slot.position ? (
@@ -612,7 +613,17 @@ function Upkeep({ device, now }: { device: Device; now: Date }) {
   )
 }
 
-function Overview({ device, space, now }: { device: Device; space: Space | undefined; now: Date }) {
+function Overview({
+  device,
+  space,
+  now,
+  typeName,
+}: {
+  device: Device
+  space: Space | undefined
+  now: Date
+  typeName?: string | undefined
+}) {
   const session = useDeviceSession(device.id, device.lifecycle === 'active')
   const health = healthSummary(device)
   const t = device.telemetry
@@ -690,6 +701,7 @@ function Overview({ device, space, now }: { device: Device; space: Space | undef
         <Prop label="激活于" mono>
           {device.activatedAt ? formatMoment(device.activatedAt, now) : '—'}
         </Prop>
+        <Prop label="设备类型">{typeName ?? '—'}</Prop>
         <Prop label="所属空间">{space?.name.zh ?? '暂未指定'}</Prop>
         <Prop label="型号">{device.model ?? '—'}</Prop>
         <Prop label="序列号" mono>
@@ -741,10 +753,13 @@ export function DeviceDetail({
   device,
   space,
   now,
+  typeName,
 }: {
   device: Device
   space: Space | undefined
   now: Date
+  /** 设备位的设备类型名 */
+  typeName?: string | undefined
 }) {
   const [tab, setTab] = useState('overview')
   return (
@@ -759,7 +774,9 @@ export function DeviceDetail({
           { value: 'heartbeats', label: '心跳' },
         ]}
       />
-      {tab === 'overview' && <Overview device={device} space={space} now={now} />}
+      {tab === 'overview' && (
+        <Overview device={device} space={space} now={now} typeName={typeName} />
+      )}
       {tab === 'commands' && <Commands device={device} now={now} />}
       {tab === 'heartbeats' && <Heartbeats device={device} now={now} />}
     </div>

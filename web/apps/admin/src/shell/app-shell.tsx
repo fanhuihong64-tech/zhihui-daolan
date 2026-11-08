@@ -21,7 +21,6 @@ import {
   useToast,
 } from '@zhijing/ui'
 import {
-  ArrowLeftRight,
   Check,
   ChevronRight,
   ChevronsUpDown,
@@ -35,23 +34,24 @@ import {
 import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
-import {
-  RequireSession,
-  useLogout,
-  usePreview,
-  useSession,
-  useSwitchTenant,
-} from '../auth/session.tsx'
+import { RequireSession, useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
 import {
   type Access,
   accessOf,
+  isPlatformNavId,
+  isPlatformSession,
+  MOBILE_PLATFORM,
   MOBILE_PRIMARY,
   type ModuleId,
   NAV,
+  NAV_INTENTS,
   type NavDef,
+  PLATFORM_NAV,
+  PROJECTS_NAV,
   SETTINGS_NAV,
   settingsEntry,
+  visibleNav,
 } from './nav.ts'
 import { NotificationBell, NotificationDrawer, useMarkRead } from './notifications.tsx'
 import { useIntentContext } from './palette/context.ts'
@@ -66,6 +66,7 @@ import {
   useSwitchProject,
 } from './project.ts'
 import { useRealtime } from './realtime.ts'
+import { UnitBar } from './unit-bar.tsx'
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -130,11 +131,14 @@ function SideItem({
   current,
   rail,
   access,
+  child = false,
 }: {
   def: NavDef
   current: boolean
   rail: boolean
   access: Access
+  /** 挂在上一个入口下的子项（缩进、小一号图标位） */
+  child?: boolean
 }) {
   const Icon = def.icon
   const link = (
@@ -145,7 +149,9 @@ function SideItem({
       label={rail ? def.label : undefined}
       className={cx(
         'relative flex items-center gap-3 rounded-control text-body transition-colors',
-        rail ? 'size-(--zj-control-lg) justify-center' : 'h-(--zj-control-sm) w-full px-3',
+        rail
+          ? 'size-(--zj-control-lg) justify-center'
+          : cx('h-(--zj-control-sm) w-full px-3', child && 'pl-12 text-small'),
         current
           ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
           : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
@@ -157,7 +163,7 @@ function SideItem({
           className="absolute inset-y-2 left-0 border-l-2 border-(--zj-nav-item-selected-indicator)"
         />
       )}
-      <Icon {...(rail ? iconLg : icon)} aria-hidden className="shrink-0" />
+      {(rail || !child) && <Icon {...(rail ? iconLg : icon)} aria-hidden className="shrink-0" />}
       {!rail && <span className="min-w-0 flex-1 truncate text-left">{def.label}</span>}
     </NavLink>
   )
@@ -173,6 +179,8 @@ function SideItem({
 function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
   const session = useSession()
   const settings = settingsEntry(session)
+  const platform = isPlatformSession(session)
+  const items = visibleNav(session, platform ? PLATFORM_NAV : NAV)
   const path = useRouterState({ select: (s) => s.location.pathname })
   return (
     <nav
@@ -195,13 +203,16 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
         )}
       </div>
       <div className={cx('flex flex-1 flex-col gap-1', rail ? 'items-center px-2' : 'px-3')}>
-        {NAV.map((d) => {
-          const access = accessOf(session, d)
-          if (access.state === 'hidden') return null
-          return (
-            <SideItem key={d.id} def={d} current={d.id === module} rail={rail} access={access} />
-          )
-        })}
+        {items.map((d) => (
+          <SideItem
+            key={d.id}
+            def={d}
+            current={d.id === module}
+            rail={rail}
+            access={{ state: 'ok' }}
+            child={Boolean(d.parent)}
+          />
+        ))}
       </div>
       <div
         className={cx(
@@ -209,17 +220,19 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
           rail ? 'items-center px-2' : 'px-3',
         )}
       >
-        <SideItem
-          def={settings.def}
-          current={module === 'settings' && rail}
-          rail={rail}
-          access={settings.access}
-        />
+        {settings.access.state === 'ok' && (
+          <SideItem
+            def={platform ? { ...settings.def, label: '账号与权限' } : settings.def}
+            current={module === 'settings' && rail}
+            rail={rail}
+            access={settings.access}
+          />
+        )}
         {!rail && module === 'settings' && (
           <div className="flex flex-col gap-1 pb-2 pl-6">
             {SETTINGS_NAV.map((d) => {
               const access = accessOf(session, d)
-              if (access.state === 'hidden') return null
+              if (access.state !== 'ok') return null
               const current = path.startsWith(d.to)
               return (
                 <NavLink
@@ -242,8 +255,12 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
         )}
         {!rail && (
           <div className="flex flex-col gap-1 px-3 pt-2">
-            <p className="truncate text-small text-text-secondary">{session.tenant.name}</p>
-            <p className="truncate text-caption text-text-muted">{session.role.name}</p>
+            <p className="truncate text-small text-text-secondary">{session.user.displayName}</p>
+            <p className="truncate text-caption text-text-muted">
+              {session.onBehalf && session.platform
+                ? session.platform.role.name
+                : session.role.name}
+            </p>
           </div>
         )}
       </div>
@@ -254,9 +271,12 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
 /** 手机底部：5 个常用入口 + 更多（其余模块、设置、主题） */
 function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void }) {
   const session = useSession()
-  const primary = MOBILE_PRIMARY.map((id) => NAV.find((n) => n.id === id)).filter(
-    (d): d is NavDef => Boolean(d) && accessOf(session, d as NavDef).state !== 'hidden',
-  )
+  const platform = isPlatformSession(session)
+  const ids = platform ? MOBILE_PLATFORM : MOBILE_PRIMARY
+  const shown = visibleNav(session, platform ? PLATFORM_NAV : NAV)
+  const primary = ids
+    .map((id) => shown.find((n) => n.id === id))
+    .filter((d): d is NavDef => Boolean(d))
   return (
     <nav
       aria-label="主导航"
@@ -293,9 +313,7 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
         className={cx(
           focusRing,
           'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
-          !MOBILE_PRIMARY.includes(module)
-            ? 'text-accent-primary'
-            : 'text-text-muted hover:text-text-primary',
+          !ids.includes(module) ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary',
         )}
       >
         <Ellipsis {...iconLg} aria-hidden />
@@ -316,10 +334,15 @@ function MoreSheet({
 }) {
   const session = useSession()
   const settings = useSettings()
+  const platform = isPlatformSession(session)
+  const ids = platform ? MOBILE_PLATFORM : MOBILE_PRIMARY
   const rest = [
-    ...NAV.filter((d) => !MOBILE_PRIMARY.includes(d.id as ModuleId)),
-    ...SETTINGS_NAV,
-  ].filter((d) => accessOf(session, d).state !== 'hidden')
+    ...visibleNav(session, platform ? PLATFORM_NAV : NAV).filter(
+      (d) => !ids.includes(d.id as ModuleId),
+    ),
+    ...(platform ? [] : visibleNav(session, [PROJECTS_NAV])),
+    ...visibleNav(session, SETTINGS_NAV),
+  ]
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="更多">
       <ul className="flex flex-col gap-1" aria-label="更多入口">
@@ -338,9 +361,6 @@ function MoreSheet({
               >
                 <Icon {...icon} aria-hidden className="text-text-muted" />
                 <span className="flex-1 text-left">{d.label}</span>
-                {access.state === 'denied' && (
-                  <span className="text-small text-text-muted">无权限</span>
-                )}
               </NavLink>
             </li>
           )
@@ -405,6 +425,16 @@ function ProjectSwitcher({ compact }: { compact: boolean }) {
                 onSelect: () => switchProject(p.id),
               },
             ]),
+            { type: 'separator' as const },
+            {
+              label: '全部项目与项目设置',
+              icon: <span aria-hidden className="size-4" />,
+              onSelect: () =>
+                void navigate({
+                  to: '/projects',
+                  search: ((prev: Record<string, unknown>) => ({ p: prev.p })) as never,
+                } as never),
+            },
           ]
   return (
     <Menu
@@ -455,27 +485,19 @@ function Breadcrumbs({ crumbs }: { crumbs: readonly string[] }) {
 function AccountMenu() {
   const session = useSession()
   const logout = useLogout()
-  const switchTenant = useSwitchTenant()
   const settings = useSettings()
-  const others = session.tenants.filter((t) => t.id !== session.tenant.id)
   return (
     <Menu
       aria-label="账户"
       align="end"
       items={[
         { type: 'label', label: session.user.displayName },
-        { type: 'label', label: `${session.tenant.name} · ${session.role.name}` },
-        ...(others.length
-          ? [
-              { type: 'separator' as const },
-              { type: 'label' as const, label: '切换单位' },
-              ...others.map((t) => ({
-                label: t.name,
-                icon: <ArrowLeftRight {...icon} aria-hidden />,
-                onSelect: () => switchTenant.mutate(t.id),
-              })),
-            ]
-          : []),
+        {
+          type: 'label',
+          label: session.onBehalf
+            ? `${session.tenant.name} · 以平台身份管理`
+            : `${session.tenant.name} · ${session.role.name}`,
+        },
         { type: 'separator' },
         {
           type: 'checkbox',
@@ -575,38 +597,24 @@ function useSuggestions(session: Session, projectName: string | undefined): Inte
         explanation,
         sources: ['rules'],
       })
-    for (const d of NAV) {
-      if (accessOf(session, d).state !== 'ok') continue
-      const map: Record<string, [string, Intent['object']]> = {
-        home: ['home.open', 'home'],
-        project: ['project.list', 'project'],
-        space: ['space.open', 'space'],
-        content: ['content.open', 'content'],
-        device: ['device.list', 'device'],
-        release: ['release.list', 'release'],
-        customize: ['terminal.open', 'terminal'],
-        insight: ['insight.open', 'insight'],
-      }
-      const m = map[d.id]
-      if (m)
-        nav(
-          m[0],
-          m[1],
-          projectName && d.id !== 'home' && d.id !== 'project'
-            ? `${d.label} · ${projectName}`
-            : d.label,
-        )
+    // 平台总控里不出项目模块的跳转；平台页面没有对应意图（NAV_INTENTS 只穷举项目与设置模块）
+    for (const d of isPlatformSession(session) ? [] : visibleNav(session, [...NAV, PROJECTS_NAV])) {
+      const id = d.id
+      if (id === 'settings' || isPlatformNavId(id)) continue
+      const [action, object] = NAV_INTENTS[id]
+      nav(
+        action,
+        object,
+        projectName && d.id !== 'home' && d.id !== 'project'
+          ? `${d.label} · ${projectName}`
+          : d.label,
+      )
     }
     for (const d of SETTINGS_NAV) {
-      if (accessOf(session, d).state !== 'ok') continue
-      const map: Record<string, [string, Intent['object']]> = {
-        members: ['member.list', 'member'],
-        roles: ['role.list', 'role'],
-        audit: ['audit.list', 'audit'],
-        org: ['org.open', 'org'],
-      }
-      const m = map[d.id]
-      if (m) nav(m[0], m[1], `设置 · ${d.label}`)
+      const id = d.id
+      if (id === 'settings' || isPlatformNavId(id) || accessOf(session, d).state !== 'ok') continue
+      const [action, object] = NAV_INTENTS[id]
+      nav(action, object, `设置 · ${d.label}`)
     }
     out.push(
       {
@@ -663,6 +671,15 @@ function Shell() {
   const frecency = useFrecency(session)
   const ctx = useIntentContext(session, current, frecency, palette)
   const suggestions = useSuggestions(session, current.project?.name)
+
+  // 平台总控与项目工作区各走各的页面：平台会话打开项目页 → 回总控；客户会话打开平台页 → 回工作台
+  const platform = isPlatformSession(session)
+  useEffect(() => {
+    const inPlatform = module.startsWith('platform')
+    if (platform && !inPlatform && module !== 'settings')
+      void navigate({ to: '/platform', replace: true } as never)
+    else if (!platform && inPlatform) void navigate({ to: '/', replace: true } as never)
+  }, [platform, module, navigate])
 
   // 当前项目记进"最近使用"
   useEffect(() => {
@@ -735,7 +752,8 @@ function Shell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-(--zj-layout-topbar) shrink-0 items-center gap-2 border-b border-line-hairline px-4 tablet:gap-3 tablet:px-6">
           {mobile && <LogoMark title="知径" className="size-6 shrink-0" />}
-          <ProjectSwitcher compact={mobile} />
+          <UnitBar compact={mobile} />
+          {!isPlatformSession(session) && <ProjectSwitcher compact={mobile} />}
           {bp === 'desktop' && <Breadcrumbs crumbs={crumbs} />}
           <div className="ml-auto flex items-center gap-1">
             {mobile ? (

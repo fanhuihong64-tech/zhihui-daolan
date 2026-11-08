@@ -27,6 +27,7 @@ import { MediaLibrary } from './modules/media/library.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PhrasebookService } from './modules/phrasebook/service.pg.js'
+import { PlatformService } from './modules/platform/service.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { DownloadSigner } from './modules/release/downloads.js'
 import { ReleaseService } from './modules/release/service.pg.js'
@@ -240,6 +241,12 @@ const app = await buildApp({
   deviceFleet,
   releases: releaseService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
+  platform: new PlatformService({
+    db: infra.db,
+    version: config.version,
+    ttsEdgeUrl: config.ttsEdgeUrl,
+    storageEnv: config.storageEnv,
+  }),
   artifactDownloads: { db: infra.db, storage: infra.storage, signer: downloads },
   screenshotUploads: { storage: infra.storage, signer: screenshotSigner },
   takeaways: new TakeawayService({

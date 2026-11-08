@@ -460,7 +460,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     expect(manifest.languages).toEqual(['zh-Hans', 'en', 'ja'])
     expect(manifest.languageSettings?.find((l) => l.lang === 'ja')?.fallbackLang).toBe('en')
     expect(manifest.deviceLayers).toEqual([
-      { slotId: slot, file: `devices/${slot}.json`, deviceIds: [ids.dev1] },
+      { slotId: slot, file: `devices/${slot}.json`, deviceType: 'guide', deviceIds: [ids.dev1] },
     ])
     const layer = JSON.parse(
       Buffer.from(files.get(`devices/${slot}.json`) as Uint8Array).toString(),

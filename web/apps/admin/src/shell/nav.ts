@@ -1,4 +1,4 @@
-import type { Feature, Permission, Session } from '@zhijing/contract'
+import type { Feature, Intent, Permission, Session } from '@zhijing/contract'
 import { featureCatalog, permissionCatalog } from '@zhijing/contract'
 import {
   BookOpenText,
@@ -7,12 +7,16 @@ import {
   Cpu,
   FileText,
   FolderKanban,
+  Gauge,
   Languages,
   LayoutDashboard,
+  LayoutTemplate,
   MapPinned,
+  MonitorSmartphone,
   Palette,
   ScrollText,
   Send,
+  Server,
   Settings,
   ShieldCheck,
   Users,
@@ -30,6 +34,12 @@ export type ModuleId =
   | 'customize'
   | 'insight'
   | 'settings'
+  | 'platform'
+  | 'platform-customers'
+  | 'platform-devices'
+  | 'platform-types'
+  | 'platform-templates'
+  | 'platform-system'
 
 export type AppPath =
   | '/'
@@ -46,6 +56,12 @@ export type AppPath =
   | '/settings/roles'
   | '/settings/audit'
   | '/settings/org'
+  | '/platform'
+  | '/platform/customers'
+  | '/platform/devices'
+  | '/platform/device-types'
+  | '/platform/templates'
+  | '/platform/system'
 
 export interface NavDef {
   id: ModuleId | 'members' | 'roles' | 'audit' | 'org'
@@ -56,19 +72,21 @@ export interface NavDef {
   to: AppPath
   /** 套餐功能包：没开通的模块整个不出现 */
   feature?: Feature
-  /** 需要的权限点（任一）：没有时置灰并说明原因 */
+  /** 需要的权限点（任一）：没有时侧栏不显示（直接输入地址时页面说明缺哪个权限） */
   anyOf?: readonly Permission[]
+  /** 侧栏里挂在哪个入口下面（子项缩进显示），如知识库挂在「内容与讲解」下 */
+  parent?: ModuleId
+  /** 还没做完的页面：侧栏不显示，路由仍可达并显示明确的空状态 */
+  unfinished?: boolean
 }
 
+/**
+ * 项目工作区侧栏：按做事顺序 工作台 → 空间与点位 → 内容与讲解（知识库挂在下面）→ 设备 → 终端定制 → 发布 → 数据；
+ * 设置在底部。项目在顶栏切换，不占侧栏。
+ * 「实时翻译」（feat/voice-translate）加在「内容与讲解」组下：{ parent: 'content', … }，排在知识库后面。
+ */
 export const NAV: readonly NavDef[] = [
   { id: 'home', label: '工作台', icon: LayoutDashboard, to: '/' },
-  {
-    id: 'project',
-    label: '项目',
-    icon: FolderKanban,
-    to: '/projects',
-    anyOf: ['project.project.read'],
-  },
   {
     id: 'space',
     label: '空间与点位',
@@ -79,7 +97,8 @@ export const NAV: readonly NavDef[] = [
   },
   {
     id: 'content',
-    label: '内容',
+    label: '内容与讲解',
+    short: '内容',
     icon: FileText,
     to: '/content',
     anyOf: ['content.asset.read', 'content.translation.read'],
@@ -90,6 +109,7 @@ export const NAV: readonly NavDef[] = [
     icon: BookOpenText,
     to: '/knowledge',
     anyOf: ['content.knowledge.read'],
+    parent: 'content',
   },
   {
     id: 'translate',
@@ -99,16 +119,9 @@ export const NAV: readonly NavDef[] = [
     to: '/translate/phrases',
     feature: 'voice',
     anyOf: ['ai.livetranslate.use'],
+    parent: 'content',
   },
   { id: 'device', label: '设备', icon: Cpu, to: '/devices', anyOf: ['device.unit.read'] },
-  {
-    id: 'release',
-    label: '发布',
-    icon: Send,
-    to: '/release',
-    feature: 'release',
-    anyOf: ['release.version.read', 'release.version.submit', 'release.version.publish'],
-  },
   {
     id: 'customize',
     label: '终端定制',
@@ -118,8 +131,94 @@ export const NAV: readonly NavDef[] = [
     feature: 'release',
     anyOf: ['release.version.read', 'release.customize.edit'],
   },
-  { id: 'insight', label: '数据', icon: ChartLine, to: '/insight' },
+  {
+    id: 'release',
+    label: '发布',
+    icon: Send,
+    to: '/release',
+    feature: 'release',
+    anyOf: ['release.version.read', 'release.version.submit', 'release.version.publish'],
+  },
+  // 数据（客流、互动统计）还没做：侧栏不显示，/insight 仍显示空状态
+  { id: 'insight', label: '数据', icon: ChartLine, to: '/insight', unfinished: true },
 ]
+
+/** 项目列表页不在侧栏（顶栏切换项目），保留给命令面板与「全部项目」 */
+export const PROJECTS_NAV: NavDef = {
+  id: 'project',
+  label: '项目',
+  icon: FolderKanban,
+  to: '/projects',
+  anyOf: ['project.project.read'],
+}
+
+/** 平台总控侧栏（系统主人登录后默认落地；会话租户是平台方时显示） */
+export const PLATFORM_NAV: readonly NavDef[] = [
+  {
+    id: 'platform',
+    label: '总览',
+    icon: Gauge,
+    to: '/platform',
+    anyOf: ['platform.tenant.read'],
+  },
+  {
+    id: 'platform-customers',
+    label: '客户与项目',
+    short: '客户',
+    icon: Building2,
+    to: '/platform/customers',
+    anyOf: ['platform.tenant.read'],
+  },
+  {
+    id: 'platform-devices',
+    label: '设备总表',
+    short: '设备',
+    icon: Cpu,
+    to: '/platform/devices',
+    anyOf: ['platform.tenant.read'],
+  },
+  {
+    id: 'platform-types',
+    label: '设备类型',
+    short: '类型',
+    icon: MonitorSmartphone,
+    to: '/platform/device-types',
+    anyOf: ['platform.tenant.read'],
+  },
+  {
+    id: 'platform-templates',
+    label: '模板库',
+    short: '模板',
+    icon: LayoutTemplate,
+    to: '/platform/templates',
+    anyOf: ['platform.tenant.read'],
+  },
+  {
+    id: 'platform-system',
+    label: '系统',
+    icon: Server,
+    to: '/platform/system',
+    anyOf: ['platform.tenant.read'],
+  },
+]
+
+/** 手机底部常用入口（平台总控） */
+export const MOBILE_PLATFORM: readonly ModuleId[] = [
+  'platform',
+  'platform-customers',
+  'platform-devices',
+  'platform-types',
+]
+
+/** 当前会话在平台总控（会话租户是平台方） */
+export function isPlatformSession(session: Session): boolean {
+  return session.tenant.kind === 'platform'
+}
+
+/** 侧栏里显示的入口：没开通、没权限、没做完的都不显示 */
+export function visibleNav(session: Session, defs: readonly NavDef[]): NavDef[] {
+  return defs.filter((d) => !d.unfinished && accessOf(session, d).state === 'ok')
+}
 
 export const SETTINGS_NAV: readonly NavDef[] = [
   {
@@ -159,8 +258,38 @@ export const SETTINGS_ROOT: NavDef = {
   to: '/settings/members',
 }
 
+/**
+ * ⌘K 空输入时每个入口对应的"打开"意图（动作 id、对象）。按入口 id 穷举：
+ * 新加侧栏入口不在这里登记，类型检查就会报错，避免入口在建议列表里漏掉（之前漏过知识库）。
+ */
+/** 平台总控的导航项（只在平台方会话里出现，没有对应的 ⌘K 意图） */
+export type PlatformNavId = Extract<ModuleId, `platform${string}`>
+export function isPlatformNavId(id: NavDef['id']): id is PlatformNavId {
+  return id === 'platform' || id.startsWith('platform-')
+}
+
+export const NAV_INTENTS: Record<
+  Exclude<NavDef['id'], 'settings' | PlatformNavId>,
+  readonly [string, Intent['object']]
+> = {
+  home: ['home.open', 'home'],
+  project: ['project.list', 'project'],
+  space: ['space.open', 'space'],
+  content: ['content.open', 'content'],
+  knowledge: ['knowledge.open', 'knowledge'],
+  translate: ['phrasebook.open', 'phrasebook'],
+  device: ['device.list', 'device'],
+  release: ['release.list', 'release'],
+  customize: ['terminal.open', 'terminal'],
+  insight: ['insight.open', 'insight'],
+  members: ['member.list', 'member'],
+  roles: ['role.list', 'role'],
+  audit: ['audit.list', 'audit'],
+  org: ['org.open', 'org'],
+}
+
 /** 手机底部 5 个常用入口（其余进"更多"） */
-export const MOBILE_PRIMARY: readonly ModuleId[] = ['home', 'space', 'device', 'content', 'release']
+export const MOBILE_PRIMARY: readonly ModuleId[] = ['home', 'space', 'content', 'device', 'release']
 
 export type Access = { state: 'ok' } | { state: 'hidden' } | { state: 'denied'; reason: string }
 

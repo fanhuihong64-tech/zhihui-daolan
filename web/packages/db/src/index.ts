@@ -134,6 +134,8 @@ export {
   knowledgeRevisions,
   vectorAny,
 } from './schema-knowledge.ts'
+export type { DeviceTypeRow, PlatformTemplateRow } from './schema-platform.ts'
+export { deviceTypes, platformSettings, platformTemplates } from './schema-platform.ts'
 export type {
   PhraseAudioStatus,
   PhraseCategoryRow,

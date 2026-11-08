@@ -2,6 +2,7 @@ import {
   AUTH_POLICY,
   checkPasswordStrength,
   type Feature,
+  ROLE_TEMPLATE_BY_KEY,
   type Session,
   type TenantKind,
 } from '@zhijing/contract'
@@ -202,7 +203,7 @@ export class AuthService {
     tenants: MembershipTenant[],
     origin: Origin,
   ): Promise<LoginOutcome> {
-    const tenant = tenants[0] as MembershipTenant
+    const tenant = this.#landingTenant(user, tenants)
     const now = this.#now()
     const token = newToken()
     const [session] = await this.#db
@@ -405,8 +406,19 @@ export class AuthService {
             isNull(memberships.deletedAt),
           ),
         )
-      if (!membership) return null
-      const role = await resolveRole(tx, tenant, membership.roleKey)
+      let roleKey = membership?.roleKey
+      let dataScopeRaw: unknown = membership?.dataScope
+      let onBehalf = false
+      if (!membership) {
+        // 平台成员代客户进入：不是这个单位的成员，按平台角色代入客户角色
+        if (tenant.kind !== 'customer') return null
+        const platform = await this.platformRole(row.userId)
+        if (!platform) return null
+        roleKey = AuthService.actingRoleFor(platform.roleKey)
+        dataScopeRaw = { kind: 'all', projectIds: [], regions: [] }
+        onBehalf = true
+      }
+      const role = await resolveRole(tx, tenant, roleKey as string)
       if (!role) return null
       const preview = row.previewRoleKey ? await resolveRole(tx, tenant, row.previewRoleKey) : null
       const acting = preview ?? role
@@ -417,9 +429,10 @@ export class AuthService {
         roleKey: role.key,
         permissions: new Set(effectivePermissions(acting, tenant)),
         features: new Set<Feature>(['core', ...tenant.features]),
-        dataScope: parseDataScope(membership.dataScope),
+        dataScope: parseDataScope(dataScopeRaw),
         previewRoleKey: preview?.key ?? null,
         stepUpAt: row.stepUpAt,
+        onBehalf,
       }
       return { principal, session: row, renewed: false }
     })
@@ -431,6 +444,10 @@ export class AuthService {
     const user = await this.#userById(principal.userId)
     if (!user) throw contractError('UNAUTHENTICATED')
     const tenants = await this.userTenants(principal.userId)
+    const platform = await this.platformRole(principal.userId)
+    const platformTenant = platform
+      ? tenants.find((t) => t.tenantId === platform.tenantId)
+      : undefined
     const { tenant, role, preview } = await withTenant(this.#db, principal.tenantId, async (tx) => {
       const tenant = (await readTenant(tx, principal.tenantId)) as TenantInfo
       const role = await resolveRole(tx, tenant, principal.roleKey)
@@ -451,7 +468,22 @@ export class AuthService {
         twoFactorEnabled: user.totpEnabledAt !== null,
       },
       tenant: { id: tenant.id, name: tenant.name, kind: tenant.kind },
-      tenants: tenants.map((t) => ({ id: t.tenantId, name: t.tenantName, kind: t.tenantKind })),
+      tenants: [
+        ...tenants.map((t) => ({ id: t.tenantId, name: t.tenantName, kind: t.tenantKind })),
+        ...(principal.onBehalf ? [{ id: tenant.id, name: tenant.name, kind: tenant.kind }] : []),
+      ],
+      platform:
+        platform && platformTenant
+          ? {
+              tenantId: platform.tenantId,
+              tenantName: platformTenant.tenantName,
+              role: {
+                key: platform.roleKey,
+                name: ROLE_TEMPLATE_BY_KEY.get(platform.roleKey)?.name ?? platform.roleKey,
+              },
+            }
+          : null,
+      onBehalf: principal.onBehalf === true,
       role: { key: principal.roleKey, name: role?.name ?? principal.roleKey },
       permissions: [...principal.permissions].sort(),
       features: [...principal.features].sort(),
@@ -474,6 +506,36 @@ export class AuthService {
     })
   }
 
+  /**
+   * 登录落地：有平台角色 → 平台总控；否则 → 上次使用的单位（还是成员时）；再否则第一个客户单位。
+   */
+  #landingTenant(user: UserRow, tenants: MembershipTenant[]): MembershipTenant {
+    const platform = tenants.find((t) => t.tenantKind === 'platform')
+    if (platform) return platform
+    const last = user.lastTenantId
+      ? tenants.find((t) => t.tenantId === user.lastTenantId)
+      : undefined
+    if (last) return last
+    return (tenants.find((t) => t.tenantKind === 'customer') ?? tenants[0]) as MembershipTenant
+  }
+
+  /** 账号在平台方租户里的有效角色（SECURITY DEFINER 函数 app_user_platform_role）；不是平台成员为 null */
+  async platformRole(userId: string): Promise<{ tenantId: string; roleKey: string } | null> {
+    const result = await this.#db.execute<{ tenant_id: string; role_key: string }>(
+      sql`select * from app_user_platform_role(${userId}::uuid)`,
+    )
+    const row = result.rows[0]
+    return row ? { tenantId: row.tenant_id, roleKey: row.role_key } : null
+  }
+
+  /**
+   * 平台成员进入一个自己不是成员的客户单位时，按平台角色代入的客户角色：
+   * 平台超级管理员 → 客户管理员；其余平台角色 → 只读查看。全程记审计（auth.tenant.entered）。
+   */
+  static actingRoleFor(platformRoleKey: string): string {
+    return platformRoleKey === 'platform.superadmin' ? 'tenant.admin' : 'tenant.viewer'
+  }
+
   /** 账号有效成员资格所在的租户（唯一的跨租户读，走 SECURITY DEFINER 函数 app_user_tenants）。 */
   async userTenants(userId: string): Promise<MembershipTenant[]> {
     const result = await this.#db.execute<{
@@ -492,9 +554,23 @@ export class AuthService {
 
   async switchTenant(principal: Principal, tenantId: string, origin: Origin) {
     const tenants = await this.userTenants(principal.userId)
-    if (!principal.sessionId || !tenants.some((t) => t.tenantId === tenantId)) {
-      throw contractError('NOT_A_MEMBER')
+    const member = tenants.find((t) => t.tenantId === tenantId)
+    let onBehalf = false
+    if (!member) {
+      // 平台成员可以进入任一客户单位（代客户操作）：先在平台方事务里确认这个单位存在且是客户
+      const platform = await this.platformRole(principal.userId)
+      const target = platform
+        ? await withTenant(this.#db, platform.tenantId, async (tx) => {
+            const r = await tx.execute<{ id: string; kind: string }>(
+              sql`select id, kind from app_platform_tenant(${tenantId}::uuid)`,
+            )
+            return r.rows[0]
+          })
+        : undefined
+      if (!target || target.kind !== 'customer') throw contractError('NOT_A_MEMBER')
+      onBehalf = true
     }
+    if (!principal.sessionId) throw contractError('NOT_A_MEMBER')
     const [row] = await this.#db
       .update(sessions)
       .set({ activeTenantId: tenantId, previewRoleKey: null, stepUpAt: null })
@@ -502,10 +578,17 @@ export class AuthService {
       .returning()
     const resolved = row ? await this.#resolveRow(row) : null
     if (!resolved) throw contractError('NOT_A_MEMBER')
+    // 记住上次使用的客户单位（登录落地用）；平台方租户不记
+    if (member?.tenantKind !== 'platform')
+      await this.#db
+        .update(users)
+        .set({ lastTenantId: tenantId })
+        .where(eq(users.id, principal.userId))
     await this.#audit({
       tenantId,
       actorUserId: principal.userId,
-      action: 'auth.tenant.switched',
+      action: onBehalf ? 'auth.tenant.entered' : 'auth.tenant.switched',
+      onBehalf,
       before: { tenantId: principal.tenantId },
       after: { tenantId },
       ...originFields(origin),

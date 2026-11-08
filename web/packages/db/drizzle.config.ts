@@ -12,6 +12,7 @@ export default defineConfig({
     './src/schema-knowledge.ts',
     './src/schema-customize.ts',
     './src/schema-phrasebook.ts',
+    './src/schema-platform.ts',
   ],
   out: './migrations',
   strict: true,

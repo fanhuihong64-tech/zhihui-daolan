@@ -177,7 +177,7 @@ function List({
       <EmptyState
         icon={<BellOff {...icon} aria-hidden />}
         title={category === 'all' ? '没有通知' : `没有${notificationCategoryLabels[category]}通知`}
-        description="成员邀请、角色变更会在这里提醒；设备离线与发布审批随 M1、M3 接入"
+        description="成员邀请、角色变更、设备激活与在线状态变化会在这里提醒"
         action={
           canInvite && category !== 'device' && category !== 'release' ? (
             <Button

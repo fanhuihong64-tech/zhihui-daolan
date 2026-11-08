@@ -83,9 +83,14 @@ if [[ -n "${BOOTSTRAP_TENANT_NAME:-}" ]]; then
   out="$("${DC[@]}" run --rm --no-deps -T -e BOOTSTRAP_ADMIN_PASSWORD api \
     node /app/packages/db/src/cli.ts bootstrap \
     --tenant-name "$BOOTSTRAP_TENANT_NAME" --tenant-slug "$BOOTSTRAP_TENANT_SLUG" \
-    --admin "$BOOTSTRAP_ADMIN" --features "${BOOTSTRAP_FEATURES:-}")"
+    --admin "$BOOTSTRAP_ADMIN" --features "${BOOTSTRAP_FEATURES:-}" \
+    ${BOOTSTRAP_PLATFORM_ADMIN:+--platform-admin "$BOOTSTRAP_PLATFORM_ADMIN"})"
   echo "$out"
   TENANT_ID="$(echo "$out" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)"
+elif [[ -n "${BOOTSTRAP_PLATFORM_ADMIN:-}" ]]; then
+  # 只建平台方（已有客户的升级场景）：已有账号不改密码
+  "${DC[@]}" run --rm --no-deps -T -e BOOTSTRAP_ADMIN_PASSWORD api \
+    node /app/packages/db/src/cli.ts bootstrap --platform-admin "$BOOTSTRAP_PLATFORM_ADMIN"
 fi
 
 if [[ -n "$DATASET" ]]; then

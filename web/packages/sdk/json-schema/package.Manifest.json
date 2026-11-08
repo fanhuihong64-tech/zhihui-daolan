@@ -544,6 +544,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "deviceType": {
+          "type": "string"
         }
       },
       "required": ["slotId", "file", "deviceIds"],

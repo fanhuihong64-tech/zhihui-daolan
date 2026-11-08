@@ -1,41 +1,28 @@
 import { Link } from '@tanstack/react-router'
-import type { Device, Poi, Space } from '@zhijing/contract'
+import type { Device, Poi, Release, Space } from '@zhijing/contract'
 import { buttonClass, cx, EmptyState, focusRing, icon } from '@zhijing/ui'
-import { ArrowRight, ChartLine, Cpu, MapPinned, MapPinOff, Send, WifiOff } from 'lucide-react'
+import { ArrowRight, Cpu, MapPinned, MapPinOff, Send, WifiOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { assetUrl } from '../api/client.ts'
-import { useDevices, usePois, useProjectDetail, useSpaces } from '../api/queries.ts'
+import {
+  useDevices,
+  usePois,
+  useProjectDetail,
+  useProjectProgress,
+  useReleases,
+  useSpaces,
+} from '../api/queries.ts'
+import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
-import { formatClock, formatMoment, formatNumber, formatToday, statusLabel } from './format.ts'
+import { formatClock, formatMoment, formatToday, statusLabel } from './format.ts'
 import { LoadError, RowsSkeleton } from './states.tsx'
+import { NextSteps } from './workbench-steps.tsx'
 
 /** 站内链接保留当前项目 ?p= */
 const keepP = ((prev: Record<string, unknown>) => ({ p: prev.p })) as never
 const toSpace = '/space' as const
 const toDevices = '/devices' as const
-
-function Stat({
-  label,
-  value,
-  unit,
-  note,
-}: {
-  label: string
-  value: ReactNode
-  unit?: ReactNode
-  note: ReactNode
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2 p-4 tablet:p-6">
-      <p className="text-small text-text-secondary">{label}</p>
-      <p className="flex items-baseline gap-1 font-mono tabular-nums">
-        <span className="text-headline text-text-primary tablet:text-display">{value}</span>
-        {unit && <span className="text-body text-text-muted tablet:text-title">{unit}</span>}
-      </p>
-      <p className="text-small text-text-muted tablet:truncate">{note}</p>
-    </div>
-  )
-}
+const toRelease = '/release' as const
 
 function Card({
   title,
@@ -72,7 +59,13 @@ function Card({
   )
 }
 
-function TextLink({ to, children }: { to: '/space' | '/devices'; children: ReactNode }) {
+function TextLink({
+  to,
+  children,
+}: {
+  to: '/space' | '/devices' | '/release'
+  children: ReactNode
+}) {
   return (
     <Link
       to={to}
@@ -237,7 +230,7 @@ function deriveTodos(devices: readonly Device[], space: Space | undefined, pois:
       icon: <Cpu {...icon} aria-hidden />,
       tone: 'text-text-secondary',
       title: '接入第一台终端',
-      meta: '设备激活与设备网关随 M1 上线',
+      meta: '在设备页新建设备位，把激活码填到终端上即可接入',
       to: toDevices,
       action: '去设备',
     })
@@ -258,10 +251,10 @@ function TodoList({ todos }: { todos: readonly Todo[] }) {
         >
           <span className={cx('flex size-4 shrink-0 self-start pt-1', t.tone)}>{t.icon}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="truncate text-body text-text-primary">{t.title}</p>
-            <p className="text-small text-text-muted tablet:truncate">{t.meta}</p>
+            <p className="text-body text-text-primary">{t.title}</p>
+            <p className="text-small text-pretty text-text-muted">{t.meta}</p>
           </div>
-          <Link to={t.to} search={keepP} className={buttonClass('secondary', 'sm')}>
+          <Link to={t.to} search={keepP} className={cx(buttonClass('secondary', 'sm'), 'shrink-0')}>
             {t.action}
           </Link>
         </li>
@@ -270,20 +263,90 @@ function TodoList({ todos }: { todos: readonly Todo[] }) {
   )
 }
 
+const RELEASE_STATUS: Record<Release['status'], string> = {
+  building: '生成中',
+  ready: '可下发',
+  failed: '生成失败',
+}
+
+/** 最近发布：最新 3 个版本（读发布接口）；没有发布权限或没开通发布时只给核对点位的提示 */
+function RecentReleases({ projectId }: { projectId: string | undefined }) {
+  const session = useSession()
+  const allowed = session.features.includes('release') && can(session, 'release.version.read')
+  const releases = useReleases(allowed ? projectId : undefined)
+  const items = releases.data?.slice(0, 3) ?? []
+  const now = new Date()
+  let body: ReactNode
+  if (allowed && releases.isPending) body = <RowsSkeleton rows={3} />
+  else if (allowed && releases.isError)
+    body = <LoadError error={releases.error} onRetry={() => void releases.refetch()} />
+  else if (items.length > 0)
+    body = (
+      <ul className="flex flex-col px-2 pb-2">
+        {items.map((r) => (
+          <li
+            key={r.id}
+            className="flex items-center gap-3 px-2 py-3 tablet:px-4 [&+&]:border-t [&+&]:border-line-hairline"
+          >
+            <span className="w-12 shrink-0 font-mono text-body text-text-primary tabular-nums">
+              v{r.seq}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <p
+                className={cx(
+                  'truncate text-body',
+                  r.status === 'failed' ? 'text-status-danger' : 'text-text-primary',
+                )}
+              >
+                {RELEASE_STATUS[r.status]}
+                {r.notes ? ` · ${r.notes}` : ''}
+              </p>
+              <p className="truncate text-small text-text-muted">
+                {r.createdByName ?? '—'} · {formatMoment(r.createdAt, now)}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    )
+  else
+    body = (
+      <div className="px-4 pb-4 tablet:px-6 tablet:pb-6">
+        <EmptyState
+          icon={<Send {...icon} aria-hidden />}
+          title="还没有发布记录"
+          description="发布前先核对空间与点位：名称、位置和介绍会原样下发到终端。"
+          action={
+            <Link to={toSpace} search={keepP} className={buttonClass('secondary', 'sm')}>
+              核对点位
+            </Link>
+          }
+        />
+      </div>
+    )
+  return (
+    <Card title="最近发布" action={allowed ? <TextLink to={toRelease}>发布</TextLink> : undefined}>
+      {body}
+    </Card>
+  )
+}
+
 function Dashboard() {
   const current = useCurrentProject()
   const projectId = current.project?.id
   const detail = useProjectDetail(projectId)
+  const progress = useProjectProgress(projectId)
   const spaces = useSpaces(projectId)
   const pois = usePois(projectId)
   const devices = useDevices(projectId)
   const space = spaces.data?.[0]
-  const stats = detail.data?.stats
 
-  const error = current.error ?? detail.error ?? spaces.error ?? pois.error ?? devices.error
+  const error =
+    current.error ?? detail.error ?? progress.error ?? spaces.error ?? pois.error ?? devices.error
   const retry = () => {
     current.refetch()
     void detail.refetch()
+    void progress.refetch()
     void spaces.refetch()
     void pois.refetch()
     void devices.refetch()
@@ -313,45 +376,21 @@ function Dashboard() {
       ) : !current.isPending && !current.project ? (
         <EmptyState
           title="还没有项目"
-          description="用数据集导入工具把现场项目导进来：在 web/ 下运行 pnpm dataset:import <数据集目录>。"
+          description="项目由平台开通客户时一起建，或用数据集导入工具导入。"
         />
       ) : (
         <>
-          <section
-            aria-label="关键指标"
-            aria-busy={!stats}
-            className="grid grid-cols-2 rounded-card border border-line-hairline bg-surface-card desktop:grid-cols-4 [&>*+*]:border-line-hairline max-desktop:[&>*:nth-child(n+3)]:border-t max-desktop:[&>*:nth-child(even)]:border-l desktop:[&>*+*]:border-l"
-          >
-            <Stat
-              label="在线设备"
-              value={
-                stats && stats.devices > 0 ? (
-                  <span className="text-accent-primary">{stats.devicesOnline}</span>
-                ) : stats ? (
-                  0
-                ) : (
-                  '—'
-                )
-              }
-              unit={stats ? `/ ${stats.devices}` : undefined}
-              note={stats && stats.devices === 0 ? '还没有接入设备' : '5 分钟内有心跳为在线'}
-            />
-            <Stat
-              label="点位"
-              value={stats ? formatNumber(stats.pois) : '—'}
-              unit="个"
-              note={
-                stats ? `${stats.spaces} 个空间${stats.pois === 0 ? ' · 还没有点位' : ''}` : ' '
-              }
-            />
-            <Stat
-              label="道路"
-              value={stats ? formatNumber(stats.routes) : '—'}
-              unit="条"
-              note={stats && stats.routes === 0 ? '在空间编辑器里绘制' : '按空间汇总'}
-            />
-            <Stat label="今日导览次数" value="—" note="设备接入网关后开始统计" />
-          </section>
+          {progress.data ? (
+            <NextSteps progress={progress.data} />
+          ) : (
+            <section
+              aria-label="下一步"
+              aria-busy
+              className="rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6"
+            >
+              <RowsSkeleton rows={6} />
+            </section>
+          )}
 
           <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-5">
             <Card
@@ -388,36 +427,7 @@ function Dashboard() {
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-2">
-            <Card title="导览次数">
-              <div className="px-4 pb-4 tablet:px-6 tablet:pb-6">
-                <EmptyState
-                  icon={<ChartLine {...icon} aria-hidden />}
-                  title="还没有导览数据"
-                  description="终端接入知径设备网关（M1）后，这里按天统计每台设备的导览次数。现在没有数据，不显示估算值。"
-                  action={
-                    <Link to={toDevices} search={keepP} className={buttonClass('secondary', 'sm')}>
-                      查看设备
-                    </Link>
-                  }
-                />
-              </div>
-            </Card>
-            <Card title="最近发布">
-              <div className="px-4 pb-4 tablet:px-6 tablet:pb-6">
-                <EmptyState
-                  icon={<Send {...icon} aria-hidden />}
-                  title="还没有发布记录"
-                  description="发布在 M1 上线。上线前先核对空间与点位：名称、位置和介绍会原样下发到终端。"
-                  action={
-                    <Link to={toSpace} search={keepP} className={buttonClass('secondary', 'sm')}>
-                      核对点位
-                    </Link>
-                  }
-                />
-              </div>
-            </Card>
-          </div>
+          <RecentReleases projectId={projectId} />
         </>
       )}
     </main>

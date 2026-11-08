@@ -26,6 +26,8 @@ export interface Principal {
   previewRoleKey: string | null
   /** 最近一次二次验证的时间 */
   stepUpAt: Date | null
+  /** 以平台方身份进入的客户单位（不是这个单位的成员）；缺省 false */
+  onBehalf?: boolean
 }
 
 /** 单测用：构造一个身份，缺省为全部权限、全部功能包、全部数据范围。 */

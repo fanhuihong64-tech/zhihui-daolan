@@ -5,6 +5,7 @@ import { IDEMPOTENCY_HEADER } from '@zhijing/core'
 import type { Database, IdempotencyStore } from '@zhijing/db'
 import { MemoryObjectStorage, type ObjectStorage } from '@zhijing/storage'
 import Fastify, { type FastifyBaseLogger, type FastifyServerOptions, LogController } from 'fastify'
+import { auditScope } from './auth/access.js'
 import { parseCookies, serializeCookie } from './auth/cookies.js'
 import type { Directory } from './auth/directory.js'
 import type { AuthService, ResolvedSession } from './auth/service.js'
@@ -26,6 +27,7 @@ import {
   type NotificationRepository,
 } from './modules/notification/repository.js'
 import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
+import type { PlatformService } from './modules/platform/service.pg.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
@@ -114,6 +116,8 @@ export interface BuildAppOptions {
   phrasebook?: PhrasebookService
   /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步） */
   speechTranslate?: SpeechTranslateService
+  /** 平台总控与平台目录（后台第二版）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  platform?: PlatformService
   version?: string
 }
 
@@ -225,6 +229,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     customize: options.customize,
     phrasebook: options.phrasebook,
     speechTranslate: options.speechTranslate,
+    platform: options.platform,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),
@@ -307,7 +312,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
         auth: options.auth,
         session,
       }
-      const { matched } = await handler.handle(request, reply, { context })
+      const { matched } = await auditScope.run({ onBehalf: principal?.onBehalf === true }, () =>
+        handler.handle(request, reply, { context }),
+      )
       if (!matched) {
         await reply
           .code(404)

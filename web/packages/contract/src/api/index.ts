@@ -12,6 +12,7 @@ import { media } from './media.js'
 import { member } from './member.js'
 import { notification } from './notification.js'
 import { phrasebook } from './phrasebook.js'
+import { deviceType, platform } from './platform.js'
 import { project } from './project.js'
 import { realtime } from './realtime.js'
 import { role } from './role.js'
@@ -33,6 +34,7 @@ export * from './media.js'
 export * from './member.js'
 export * from './notification.js'
 export * from './phrasebook.js'
+export * from './platform.js'
 export * from './project.js'
 export * from './realtime.js'
 export * from './role.js'
@@ -76,6 +78,8 @@ export const contract = {
   deviceGroup,
   takeaway,
   customize,
+  platform,
+  deviceType,
 }
 
 export type Contract = typeof contract

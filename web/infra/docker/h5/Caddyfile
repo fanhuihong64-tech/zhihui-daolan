@@ -14,14 +14,22 @@
 		respond 404
 	}
 
-	# 构建产物 base 是 /t/：资源在 /t/assets/（带哈希，长缓存），其余回退到 index.html
+	# 构建产物 base 是 /t/：资源在 /t/assets/（带哈希，存在就长缓存；不存在直接 404，不回退成 index.html，
+	# 否则发版后旧页面拿到的是 200 text/html，既认不出版本过期又会被长缓存记住），其余回退到 index.html 且每次确认
 	handle_path /t/* {
 		root * /srv/h5
-		@hashed path /assets/*
-		header @hashed Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
-		try_files {path} /index.html
-		file_server
+		handle /assets/* {
+			@found file
+			header @found Cache-Control "public, max-age=31536000, immutable"
+			@missing not file
+			header @missing Cache-Control "no-store"
+			file_server
+		}
+		handle {
+			header Cache-Control "no-cache"
+			try_files {path} /index.html
+			file_server
+		}
 	}
 	handle {
 		respond 404

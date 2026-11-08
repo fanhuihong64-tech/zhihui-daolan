@@ -162,6 +162,13 @@ function makeColumns(
         ),
     },
     {
+      key: 'type',
+      header: '类型',
+      grow: 1,
+      mobile: 'meta',
+      cell: (r) => r.slot?.deviceType.name ?? '—',
+    },
+    {
       key: 'space',
       header: '空间',
       grow: 1.2,
@@ -201,6 +208,7 @@ function Devices() {
   const spaces = useSpaces(projectId)
 
   const [filter, setFilter] = useState<FleetFilter>(() => filterFromStatus(search().get('status')))
+  const [typeFilter, setTypeFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [openId, setOpenId] = useState<string | null | undefined>(
@@ -239,8 +247,14 @@ function Devices() {
   )
   const spaceName = (id: string | null) => (id ? (spaceById.get(id)?.name.zh ?? '—') : '—')
   const rows = useMemo(
-    () => all.filter((r) => matchesFilter(r, filter) && matchesQuery(r, query)),
-    [all, filter, query],
+    () =>
+      all.filter(
+        (r) =>
+          matchesFilter(r, filter) &&
+          matchesQuery(r, query) &&
+          (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
+      ),
+    [all, filter, query, typeFilter],
   )
 
   // 打开的行：按行 ID，或按设备 ID（⌘K、通知带来的是设备 ID）
@@ -325,7 +339,13 @@ function Devices() {
   } else {
     const detailBody = open ? (
       open.device ? (
-        <DeviceDetail key={open.device.id} device={open.device} space={openSpace} now={now} />
+        <DeviceDetail
+          key={open.device.id}
+          device={open.device}
+          space={openSpace}
+          now={now}
+          typeName={open.slot?.deviceType.name}
+        />
       ) : open.slot ? (
         <SlotDetail slot={open.slot} space={openSpace} now={now} />
       ) : null
@@ -440,6 +460,17 @@ function Devices() {
     )
   }
 
+  // 类型筛选：只列这个项目里实际出现的类型
+  const typeOptions = [
+    { value: 'all', label: '全部类型' },
+    ...[
+      ...new Map(
+        all.flatMap((r) =>
+          r.slot ? [[r.slot.deviceType.id, r.slot.deviceType.name] as const] : [],
+        ),
+      ),
+    ].map(([value, label]) => ({ value, label })),
+  ]
   const filterBar = all.length > 0 && (
     <div className="flex flex-col gap-3 tablet:flex-row tablet:items-center tablet:justify-between">
       {bp === 'mobile' ? (
@@ -457,14 +488,26 @@ function Devices() {
           items={FILTERS.map((f) => ({ value: f, label: FILTER_LABEL[f], count: counts[f] }))}
         />
       )}
-      <div className="tablet:w-(--zj-layout-popover)">
-        <Input
-          aria-label="搜索设备"
-          placeholder="名称、序列号、IP"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          leading={<Search {...icon} aria-hidden />}
-        />
+      <div className="flex gap-2 tablet:w-auto">
+        {typeOptions.length > 2 && (
+          <div className="w-(--zj-layout-menu) shrink-0">
+            <Select
+              aria-label="按类型筛选"
+              value={typeFilter}
+              onValueChange={setTypeFilter}
+              options={typeOptions}
+            />
+          </div>
+        )}
+        <div className="min-w-0 flex-1 tablet:w-(--zj-layout-popover) tablet:flex-none">
+          <Input
+            aria-label="搜索设备"
+            placeholder="名称、序列号、IP"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            leading={<Search {...icon} aria-hidden />}
+          />
+        </div>
       </div>
     </div>
   )

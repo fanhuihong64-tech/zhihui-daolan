@@ -604,8 +604,10 @@ export async function collectPackage(
         orientation: 'portrait' | 'landscape' | 'auto'
         screen: { diagonalInches?: number | null; bottomHeightMm?: number | null } | null
         device_ids: string[] | null
+        device_type: string | null
       }>(
         `select s.id, s.name, s.space_id, s.x, s.y, s.heading, s.orientation, s.screen,
+                (select t.key from device_types t where t.id = s.device_type_id) as device_type,
                 array(select d.id::text from devices d
                        where d.slot_id = s.id and d.deleted_at is null order by d.id) as device_ids
            from device_slots s
@@ -633,7 +635,12 @@ export async function collectPackage(
       if (own && JSON.stringify(own) !== JSON.stringify(opts.terminal?.common))
         device.terminal = own
       layers.push({
-        layer: { slotId: s.id, file: deviceLayerPath(s.id), deviceIds: s.device_ids ?? [] },
+        layer: {
+          slotId: s.id,
+          file: deviceLayerPath(s.id),
+          deviceIds: s.device_ids ?? [],
+          ...(s.device_type ? { deviceType: s.device_type } : {}),
+        },
         data: json(device),
       })
     }
