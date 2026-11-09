@@ -19,6 +19,7 @@ import {
   type PackageManifest,
   type PackageMediaRef,
   type PackageMediaTier,
+  type PackageNotice,
   type PackagePhrasebook,
   type PackagePlaybackItem,
   type PackagePoi,
@@ -686,6 +687,60 @@ export async function collectPackage(
   })
 
   const routes = await collectRoutes(db, opts.projectId, spaceIds, new Set(pois.map((p) => p.id)))
+  // v1.5 公告：未删除的都进包，已过期超过 30 天的剔除（免得包越积越大）；
+  // notices.json 装全量，设备层按设备位预过滤（全部 / 设备组 / 单个设备位）
+  const generatedAtMs = new Date(opts.generatedAt ?? new Date().toISOString()).getTime()
+  const noticeCutoff = generatedAtMs - 30 * 24 * 3600 * 1000
+  const noticeRows = (
+    await db.query<{
+      id: string
+      title: Record<string, string>
+      body: Record<string, string>
+      level: 'normal' | 'important'
+      starts_at: Date | string
+      ends_at: Date | string | null
+      scope_kind: 'all' | 'group' | 'slot'
+      scope_group_id: string | null
+      scope_slot_id: string | null
+    }>(
+      `select id, title, body, level, starts_at, ends_at, scope_kind, scope_group_id, scope_slot_id
+         from notices
+        where project_id = $1 and deleted_at is null
+        order by starts_at, id`,
+      [opts.projectId],
+    )
+  ).rows.filter((r) => r.ends_at == null || new Date(r.ends_at).getTime() >= noticeCutoff)
+  const noticeItems = noticeRows.map((r) => ({
+    scopeKind: r.scope_kind,
+    scopeGroupId: r.scope_group_id,
+    scopeSlotId: r.scope_slot_id,
+    notice: {
+      id: r.id,
+      titles: i18n(r.title).filter((t) => enabled.has(t.lang)),
+      bodies: i18n(r.body).filter((t) => enabled.has(t.lang)),
+      level: r.level,
+      startsAt: isoWithTz(new Date(r.starts_at), project.time_zone),
+      endsAt: r.ends_at == null ? null : isoWithTz(new Date(r.ends_at), project.time_zone),
+    } satisfies PackageNotice,
+  }))
+  const groupDevices = new Map<string, Set<string>>(
+    (
+      await db.query<{ id: string; device_ids: string[] | null }>(
+        `select id, device_ids from device_groups where project_id = $1 and deleted_at is null`,
+        [opts.projectId],
+      )
+    ).rows.map((g) => [g.id, new Set(g.device_ids ?? [])]),
+  )
+  const noticesForSlot = (slotId: string, deviceIds: string[]): PackageNotice[] =>
+    noticeItems
+      .filter(
+        (n) =>
+          n.scopeKind === 'all' ||
+          n.scopeSlotId === slotId ||
+          (n.scopeGroupId != null &&
+            [...(groupDevices.get(n.scopeGroupId) ?? [])].some((id) => deviceIds.includes(id))),
+      )
+      .map((n) => n.notice)
   // 设备层：每个设备位一份（未设定位置的也发：屏幕方向与尺寸照样有用）
   const layers: Array<{ layer: PackageDeviceLayer; data: Uint8Array }> = []
   if (opts.deviceLayers) {
@@ -739,6 +794,9 @@ export async function collectPackage(
         })
         if (precomputed) device.routes = precomputed
       }
+      // v1.5：作用到这个设备位的公告（全部 + 它所在的设备组 + 单个设备位）
+      const slotNotices = noticesForSlot(s.id, s.device_ids ?? [])
+      if (slotNotices.length) device.notices = slotNotices
       const own = opts.terminal?.forSlot?.({
         id: s.id,
         deviceIds: s.device_ids ?? [],
@@ -773,6 +831,23 @@ export async function collectPackage(
   })
   const commonTerminal = await fillStandby(opts.terminal?.common ?? DEFAULT_TERMINAL)
   const brand = await collectBrand(db, opts.projectId, blobFromStorage)
+  // 单设备打包（device.json）：带上这个设备位的公告；不知道设备位时带全量（操作工具场景，终端按时间过滤照样对）
+  let rootDevice = opts.device
+  if (rootDevice && noticeItems.length) {
+    const forRoot = rootDevice.slotId
+      ? noticesForSlot(
+          rootDevice.slotId,
+          (
+            await db.query<{ device_ids: string[] | null }>(
+              `select array(select d.id::text from devices d
+                        where d.slot_id = $1 and d.deleted_at is null order by d.id) as device_ids`,
+              [rootDevice.slotId],
+            )
+          ).rows[0]?.device_ids ?? [],
+        )
+      : noticeItems.map((n) => n.notice)
+    if (forRoot.length) rootDevice = { ...rootDevice, notices: forRoot }
+  }
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
     { path: 'spaces.json', data: json(spaces), role: 'spaces' },
     { path: 'pois.json', data: json(icons.length ? { pois, icons } : { pois }), role: 'pois' },
@@ -782,8 +857,18 @@ export async function collectPackage(
     ...(phrasebook
       ? [{ path: 'phrases.json', data: json(phrasebook), role: 'pois' as const }]
       : []),
-    ...(opts.device
-      ? [{ path: 'device.json', data: json(opts.device), role: 'device' as const }]
+    // v1.5 公告：没有公告时不出这个文件（老项目的内容哈希不变）。role 用 pois，终端按路径 notices.json 识别
+    ...(noticeItems.length
+      ? [
+          {
+            path: 'notices.json',
+            data: json({ notices: noticeItems.map((n) => n.notice) }),
+            role: 'pois' as const,
+          },
+        ]
+      : []),
+    ...(rootDevice
+      ? [{ path: 'device.json', data: json(rootDevice), role: 'device' as const }]
       : []),
     ...layers.map((l) => ({ path: l.layer.file, data: l.data, role: 'device' as const })),
     ...[...blobs.values()],
@@ -1138,4 +1223,34 @@ function i18n(value: Record<string, string>) {
   return Object.entries(value)
     .filter(([, text]) => typeof text === 'string' && text.trim() !== '')
     .map(([lang, text]) => ({ lang: normalizeLang(lang), text }))
+}
+
+/** 带时区偏移的 ISO 8601（如 2026-11-09T08:00:00+08:00）：偏移按给定时区在该时刻的实际偏移算（含夏令时） */
+function isoWithTz(value: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(value)
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0')
+  const asUTC = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second'),
+  )
+  const offsetMin = Math.round((asUTC - Math.floor(value.getTime() / 1000) * 1000) / 60000)
+  const shifted = new Date(value.getTime() + offsetMin * 60000)
+  const sign = offsetMin < 0 ? '-' : '+'
+  const abs = Math.abs(offsetMin)
+  const oh = String(Math.floor(abs / 60)).padStart(2, '0')
+  const om = String(abs % 60).padStart(2, '0')
+  return `${shifted.toISOString().replace(/\.\d{3}Z$/, '')}${sign}${oh}:${om}`
 }

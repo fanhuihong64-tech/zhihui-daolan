@@ -165,7 +165,15 @@ const releaseRoute = page(
   () => import('./pages/release.tsx'),
   'ReleasePage',
   { module: 'release', crumbs: ['发布'] },
-  [...RANGE, 'rollout', 'publish', 'rollback', 'all'],
+  [...RANGE, 'rollout', 'publish', 'rollback', 'all', 'notes'],
+)
+/** 公告：项目级临时通知（闭园、线路封闭、活动），保存后要发布才上大屏 */
+const noticesRoute = page(
+  '/release/notices',
+  () => import('./pages/release/notices.tsx'),
+  'NoticesPage',
+  { module: 'release', crumbs: ['发布', '公告'] },
+  ['notice', 'create'],
 )
 /** 终端定制：?scope=group|device&id= 编辑哪一层，?group= 分组；⌘K 带 ?set=（定制覆盖 JSON）与 ?device= */
 const customizeRoute = page(
@@ -269,6 +277,7 @@ export const routeTree = rootRoute.addChildren([
     deviceRoute,
     devicePreviewRoute,
     releaseRoute,
+    noticesRoute,
     customizeRoute,
     insightRoute,
     platformRoute,

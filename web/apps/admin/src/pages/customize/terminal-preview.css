@@ -18,6 +18,7 @@
   --term-key: #e3e8ee; /* check-styles-ignore 终端深色次操作底（中性反色，§10.2） */
   --term-on-key: #141b24; /* check-styles-ignore 次操作上的深字 dai.950（§10.2） */
   --term-primary: #c0462c; /* check-styles-ignore 终端深色主操作 cinnabar.500（§10.2） */
+  --term-warning: #e6b24f; /* check-styles-ignore 终端深色警告 status.warning（§10.2） */
   --term-plate: #1f2a37; /* check-styles-ignore 地图标记底板 dai.875（§10.6） */
   --term-plate-stroke: #ffffff; /* check-styles-ignore 标记白描边 gray.0（§10.6） */
   --term-here: #b4412a; /* check-styles-ignore 「您在这里」始终朱砂 cinnabar.600（§4.2、§10.2） */
@@ -48,6 +49,7 @@
   --term-key: #171715; /* check-styles-ignore 浅色次操作底（中性反色，§10.2） */
   --term-on-key: #ffffff; /* check-styles-ignore 浅色次操作白字（§10.2） */
   --term-primary: #b4412a; /* check-styles-ignore 终端浅色主操作 cinnabar.600（§10.2） */
+  --term-warning: #8a5e00; /* check-styles-ignore 终端浅色警告 status.warning（§10.2） */
 }
 
 .zj-term[data-term-contrast="high"] {
@@ -431,6 +433,64 @@
   border: 1px solid var(--term-line);
   font-size: calc(24 * var(--u) * var(--fs));
   color: var(--term-text-3);
+}
+
+/* 公告模块真实渲染（v1.5）：首页最多 3 条，重要标记用警示色 */
+.zj-term-notices {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--u));
+}
+.zj-term-notice-item {
+  display: flex;
+  gap: calc(16 * var(--u));
+  align-items: flex-start;
+  padding: calc(16 * var(--u)) calc(24 * var(--u));
+  border-radius: calc(16 * var(--u));
+  background: var(--term-panel);
+  border: 1px solid var(--term-line);
+  color: var(--term-text);
+}
+.zj-term-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--u));
+  min-width: 0;
+}
+.zj-term-notice-text b {
+  font-size: calc(26 * var(--u) * var(--fs));
+  font-weight: 500;
+}
+.zj-term-notice-text span {
+  font-size: calc(24 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+.zj-term-notice-flag {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--term-warning);
+  margin-right: calc(10 * var(--u));
+}
+.zj-term-standby-notice {
+  position: absolute;
+  left: calc(64 * var(--u));
+  right: calc(64 * var(--u));
+  bottom: calc(200 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--u));
+  padding: calc(28 * var(--u)) calc(40 * var(--u));
+  border-radius: calc(24 * var(--u));
+  background: var(--term-panel);
+  color: var(--term-text);
+}
+.zj-term-standby-notice b {
+  font-size: calc(34 * var(--u) * var(--fs));
+  font-weight: 500;
+}
+.zj-term-standby-notice span {
+  font-size: calc(28 * var(--u) * var(--fs));
+  color: var(--term-text-2);
 }
 
 /* 大按钮模板：四个大按钮（看景点 / 找厕所 / 出入口 / 问路） */

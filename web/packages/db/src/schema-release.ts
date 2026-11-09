@@ -16,7 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import { devices, projects, tenants, users } from './schema.ts'
+import { deviceSlots, devices, projects, tenants, users } from './schema.ts'
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
 
@@ -248,3 +248,87 @@ export const takeaways = pgTable(
   ],
 )
 export type TakeawayRow = typeof takeaways.$inferSelect
+
+/**
+ * 项目公告（迁移 0021）：闭园、线路封闭、活动等临时通知。多语言标题 / 正文（jsonb 语种 → 文字）、级别、
+ * 生效窗口（timestamptz，UTC）、作用范围（全部 / 设备组 / 单个设备位）。软删；随内容包 v1.5 下发，
+ * 发布时按范围预过滤进设备层，终端按本机时间显示与撤下。设备组改成员后要重新发布才生效（包里是发布时刻的过滤结果）。
+ */
+export const notices = pgTable(
+  'notices',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    version: integer('version').notNull().default(0),
+    deletedAt: timestamptz('deleted_at'),
+    tenantId: tenantColumn(),
+    projectId: projectColumn(),
+    title: jsonb('title').notNull(),
+    body: jsonb('body').notNull().default(sql`'{}'::jsonb`),
+    level: text('level').notNull().default('normal'),
+    startsAt: timestamptz('starts_at').notNull(),
+    endsAt: timestamptz('ends_at'),
+    scopeKind: text('scope_kind').notNull().default('all'),
+    scopeGroupId: uuid('scope_group_id').references(() => deviceGroups.id, {
+      onDelete: 'set null',
+    }),
+    scopeSlotId: uuid('scope_slot_id').references(() => deviceSlots.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    index('notices_tenant_idx').on(t.tenantId, t.projectId, t.startsAt),
+    check('notices_level_check', sql`${t.level} in ('normal', 'important')`),
+    check('notices_scope_kind_check', sql`${t.scopeKind} in ('all', 'group', 'slot')`),
+    check(
+      'notices_scope_check',
+      sql`(${t.scopeKind} = 'all' and ${t.scopeGroupId} is null and ${t.scopeSlotId} is null)
+        or (${t.scopeKind} = 'group' and ${t.scopeGroupId} is not null and ${t.scopeSlotId} is null)
+        or (${t.scopeKind} = 'slot' and ${t.scopeSlotId} is not null and ${t.scopeGroupId} is null)`,
+    ),
+    check('notices_window_check', sql`${t.endsAt} is null or ${t.endsAt} > ${t.startsAt}`),
+    check(
+      'notices_json_check',
+      sql`jsonb_typeof(${t.title}) = 'object' and jsonb_typeof(${t.body}) = 'object'`,
+    ),
+  ],
+)
+
+/**
+ * 定时发布（迁移 0021）：约好时间生成一个版本（auto_rollout 非空时生成好自动下发，形状同 releases.auto_rollout，
+ * 另带 switchWhen）。状态 pending → executing（条件更新抢占，防多实例重复执行）→ executed | failed；
+ * 可取消（cancelled）。执行时重新核对创建人的权限与账号状态；失败不自动重试，原因落在 error。
+ */
+export const scheduledPublishes = pgTable(
+  'scheduled_publishes',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    version: integer('version').notNull().default(0),
+    tenantId: tenantColumn(),
+    projectId: projectColumn(),
+    scheduledAt: timestamptz('scheduled_at').notNull(),
+    notes: text('notes').notNull().default(''),
+    autoRollout: jsonb('auto_rollout'),
+    status: text('status').notNull().default('pending'),
+    releaseId: uuid('release_id').references(() => releases.id, { onDelete: 'set null' }),
+    error: text('error'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    executedAt: timestamptz('executed_at'),
+  },
+  (t) => [
+    index('scheduled_publishes_tenant_idx').on(t.tenantId, t.projectId, t.scheduledAt),
+    index('scheduled_publishes_due_idx')
+      .on(t.status, t.scheduledAt)
+      .where(sql`${t.status} = 'pending'`),
+    check(
+      'scheduled_publishes_status_check',
+      sql`${t.status} in ('pending', 'executing', 'executed', 'cancelled', 'failed')`,
+    ),
+    check('scheduled_publishes_notes_check', sql`char_length(${t.notes}) <= 500`),
+  ],
+)
+
+export type NoticeRow = typeof notices.$inferSelect
+export type ScheduledPublishRow = typeof scheduledPublishes.$inferSelect

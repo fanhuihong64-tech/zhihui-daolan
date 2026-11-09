@@ -30,6 +30,7 @@ import { createPlatformRouters } from './modules/platform/router.js'
 import type { PlatformService } from './modules/platform/service.pg.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
+import type { NoticeService } from './modules/release/notices.pg.js'
 import { createReleaseRouters } from './modules/release/router.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
@@ -75,6 +76,8 @@ export interface RouterDeps {
   media?: MediaLibrary | undefined
   /** 发布与下发（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   releases?: ReleaseService | undefined
+  /** 项目公告（迁移 0021）；不传时公告接口返回 SERVICE_UNAVAILABLE */
+  notices?: NoticeService | undefined
   /** 知识库与导览问答（M2 I5）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   knowledge?: KnowledgeService | undefined
   /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -108,7 +111,7 @@ export function createRouter(deps: RouterDeps) {
     storage: deps.storage,
   })
   const content = createContentRouters(deps)
-  const publishing = createReleaseRouters(deps.releases)
+  const publishing = createReleaseRouters(deps.releases, deps.notices)
   const thumbs = new ThumbnailService(deps.storage)
   const platform = createPlatformRouters(deps.platform, { assets: deps.assets, thumbs })
   return os.router({
@@ -142,6 +145,8 @@ export function createRouter(deps: RouterDeps) {
     release: publishing.release,
     rollout: publishing.rollout,
     deviceGroup: publishing.deviceGroup,
+    notice: publishing.notice,
+    scheduledPublish: publishing.scheduledPublish,
     takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
     customize: createCustomizeRouter(deps.customize),
     brand: createBrandRouter(deps.brand),

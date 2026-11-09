@@ -9,6 +9,8 @@
  *   pois.json            PackagePois：点位（多语言文本、分类、坐标、显示级别、底图已印标签）
  *   routes.json          PackageRoutes：路网（v1.2 起填写：节点、路段属性、米制长度、点位与设备位挂接、每个空间的寻路设置）
  *   phrases.json         PackagePhrasebook：v1.3 常用短语库（分类、短语、各语种文字与音频引用），没有短语时不出这个文件
+ *   notices.json         PackageNotices：v1.5 公告（多语言标题正文、级别、带时区的生效/失效时间），没有公告时不出这个文件；
+ *                        设备层里另有按设备位预过滤的 notices 字段，终端优先用设备层的
  *   device.json          PackageDevice：设备专属（您在这里、朝向、屏幕参数），单设备打包时用，可缺省
  *   devices/<slot>.json  v1.1 设备层：每个设备位一份 PackageDevice，清单 deviceLayers 列出，终端按下发指定的设备位选用
  *   blobs/<sha256>.<ext> 底图 PMTiles、图片、音频：按内容哈希寻址，两个槽共享
@@ -34,8 +36,12 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  *     自动轮播 / 手动翻页、讲解与视频声音的关系）；pois.json 的 icons 项目自定义点位图标（原件 + 终端用位图，哈希寻址）。
  *     全部可选：旧终端忽略 playback 与 icons，照旧按 images / videos 显示、用内置图标。
  *     同一修订还有：设备层 devices/<设备位>.json 加 routes（发布时预计算的「这台设备到每个点位」的路线：折线、米数、步行分钟）。
+ * 5 = v1.5：notices.json 公告（标题/正文多语言、级别 normal/important、生效与失效时间，均为带项目时区偏移的 ISO 8601）；
+ *     设备层与 device.json 加可选字段 notices（按该设备位的作用范围预过滤：全部 / 它所在的设备组 / 单个设备位）。
+ *     notices.json 装项目全部未删除公告（已过期超过 30 天的剔除，免得包越积越大）；没有公告时不出文件、设备层不带字段，
+ *     旧项目的内容哈希不变。role 同 phrases 登记为 pois，终端按路径 notices.json 识别。旧终端忽略不认识的字段与文件，照常读包。
  */
-export const PACKAGE_FORMAT_REVISION = 4 as const
+export const PACKAGE_FORMAT_REVISION = 5 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -595,6 +601,29 @@ export const packageRoutesSchema = z
   })
   .meta({ id: 'PackageRoutes', title: 'routes.json（路网，v1.2 起填写）' })
 
+export const packageNoticeSchema = z
+  .object({
+    id: z.string(),
+    /** 各语种标题（只含项目启用语种，至少有项目默认语言） */
+    titles: z.array(packageTextSchema),
+    /** 各语种正文（只含项目启用语种） */
+    bodies: z.array(packageTextSchema),
+    /** 级别：普通 / 重要（重要公告在首页排前、屏保也显示最新一条） */
+    level: z.enum(['normal', 'important']),
+    /** 生效时间：带项目时区偏移的 ISO 8601（如 2026-11-09T08:00:00+08:00） */
+    startsAt: z.string(),
+    /** 失效时间：同上；为 null 表示一直有效（不到期） */
+    endsAt: z.string().nullable(),
+  })
+  .meta({ id: 'PackageNotice', title: '公告（v1.5）' })
+
+export const packageNoticesSchema = z
+  .object({
+    /** 项目全部未删除公告（已过期超过 30 天的已剔除）；作用范围不在这里，设备层已按设备位预过滤 */
+    notices: z.array(packageNoticeSchema),
+  })
+  .meta({ id: 'PackageNotices', title: 'notices.json（公告，v1.5）' })
+
 export const packageDeviceRouteSchema = z
   .object({
     poiId: z.string(),
@@ -630,6 +659,11 @@ export const packageDeviceSchema = z
      * 缺省（旧包）或路网改过时终端用本地寻路。path 为底图像素折线 [x0, y0, x1, y1, …]。
      */
     routes: z.array(packageDeviceRouteSchema).optional(),
+    /**
+     * v1.5：作用到这台设备的公告（发布时按设备位预过滤，含「全部」与它所在设备组的公告），
+     * 与 notices.json 同形状；终端优先用这里的，没有才回退 notices.json。没有适用公告时不带这个字段。
+     */
+    notices: z.array(packageNoticeSchema).optional(),
     /** 终端定制的设备层覆盖：这台设备（设备组 / 单台层合并后）与清单 terminal 不同时才有，是完整配置，整体替换清单的 */
     terminal: packageTerminalConfigSchema.optional(),
   })
@@ -789,6 +823,8 @@ export type PackageText = z.infer<typeof packageTextSchema>
 export type PackagePhrasebook = z.infer<typeof packagePhrasebookSchema>
 export type PackagePhrase = z.infer<typeof packagePhraseSchema>
 export type PackagePhraseCategory = z.infer<typeof packagePhraseCategorySchema>
+export type PackageNotice = z.infer<typeof packageNoticeSchema>
+export type PackageNotices = z.infer<typeof packageNoticesSchema>
 
 export const packageSchemas = {
   Manifest: packageManifestSchema,
@@ -797,6 +833,7 @@ export const packageSchemas = {
   Routes: packageRoutesSchema,
   Device: packageDeviceSchema,
   Phrasebook: packagePhrasebookSchema,
+  Notices: packageNoticesSchema,
   Standby: packageStandbySchema,
   Brand: packageBrandSchema,
   Delta: packageDeltaSchema,

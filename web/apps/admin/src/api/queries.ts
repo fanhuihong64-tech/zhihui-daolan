@@ -35,6 +35,8 @@ export const keys = {
   commands: (deviceId: string) => ['deviceCommand', 'list', deviceId] as const,
   releases: (projectId: string) => ['release', 'list', projectId] as const,
   releaseCheck: (projectId: string) => ['release', 'check', projectId] as const,
+  notices: (projectId: string) => ['release', 'notices', projectId] as const,
+  scheduledPublishes: (projectId: string) => ['release', 'schedules', projectId] as const,
   rollouts: (projectId: string) => ['rollout', 'list', projectId] as const,
   rollout: (id: string) => ['rollout', 'get', id] as const,
   deviceGroups: (projectId: string) => ['rollout', 'groups', projectId] as const,
@@ -55,6 +57,30 @@ export function useReleaseCheck(projectId: string | undefined, enabled = true) {
     queryKey: keys.releaseCheck(projectId ?? ''),
     queryFn: () => api.release.check({ projectId: projectId as string }),
     enabled: Boolean(projectId) && enabled,
+  })
+}
+
+export function useNotices(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.notices(projectId ?? ''),
+    queryFn: () => api.notice.list({ projectId: projectId as string }),
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useScheduledPublishes(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.scheduledPublishes(projectId ?? ''),
+    queryFn: async () =>
+      (await api.scheduledPublish.list({ projectId: projectId as string, limit: 50 })).items,
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+    // 有待执行或执行中的，页面开着时定期刷新（到点执行后能及时看到结果）
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((s) => s.status === 'pending' || s.status === 'executing')
+        ? 15_000
+        : false,
   })
 }
 

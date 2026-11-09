@@ -159,6 +159,7 @@ fun StandbyScreen(content: GuideContent, plan: StandbyPlan, nowMs: Long, dark: B
                 .padding(horizontal = 64.dp, vertical = 48.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            StandbyNoticeBanner(content, nowMs, ui)
             Txt(plan.caption ?: content.projectName(ui), TerminalType.title, c.textPrimary, maxLines = 2)
             Txt(GuideStrings.of(ui).touchToStart, TerminalType.body, c.textSecondary)
         }

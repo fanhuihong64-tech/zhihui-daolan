@@ -34,6 +34,7 @@ import type { PlatformService } from './modules/platform/service.pg.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
+import type { NoticeService } from './modules/release/notices.pg.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
@@ -85,6 +86,8 @@ export interface BuildAppOptions {
   deviceGuards?: DeviceGuards
   /** 发布与下发服务（M3）；不传时发布接口返回 SERVICE_UNAVAILABLE（仅单测） */
   releases?: ReleaseService
+  /** 项目公告服务（迁移 0021）；不传时公告接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  notices?: NoticeService
   /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
   artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
   /** 截屏原图上传与查看（签名链接，不经 oRPC）；与 deviceFleet 的 uploads 用同一个签名器 */
@@ -224,6 +227,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
     releases: options.releases,
+    notices: options.notices,
     takeaways: options.takeaways,
     devicePreview: options.devicePreview,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),

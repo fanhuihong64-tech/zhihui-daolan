@@ -262,6 +262,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @release
 
+      - name: 定时发布与公告冒烟（@schedule-notices：公告新建 → 未发布提示 → 去发布预填说明；待发布改时间与取消）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @schedule-notices
+
       - name: 终端预览冒烟（@device-preview：后台网页预览终端画面与定制效果，依赖 @devices 的设备位）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @device-preview

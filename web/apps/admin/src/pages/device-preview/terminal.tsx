@@ -309,7 +309,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
   else if (s.mode === 'detail' && selected)
     panel = <DetailPanel {...{ model, s, act, t, u, poi: selected }} />
   else if (s.mode === 'search') panel = <SearchPanel {...{ model, s, act, t, u, portrait }} />
-  else panel = <HomePanel {...{ model, s, act, t, u, portrait, template }} />
+  else panel = <HomePanel {...{ model, s, act, t, u, portrait, template, now }} />
 
   return (
     <CustomIconsContext.Provider value={model.customIcons}>
@@ -549,6 +549,29 @@ function RouteBar({ model, s, act, t, u }: PartProps) {
   )
 }
 
+function NoticesModule({ model, s, t, now }: PartProps & { now: number }) {
+  const items = model.homeNotices(now, s.lang)
+  if (!items.length) return null
+  return (
+    <section className="zj-dp-notices" aria-label="公告" data-testid="term-notices">
+      {items.map(({ notice, title, body }) => (
+        <div
+          key={notice.id}
+          className={cx('zj-dp-notice-item', notice.level === 'important' && 'is-important')}
+        >
+          <span className="zj-dp-near-text">
+            <span className="zj-dp-notice-title">
+              {notice.level === 'important' && <em className="zj-dp-notice-flag">{t.important}</em>}
+              {title?.text}
+            </span>
+            {body && <span>{body.text}</span>}
+          </span>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function HomePanel({
   model,
   s,
@@ -557,7 +580,8 @@ function HomePanel({
   u,
   portrait,
   template,
-}: PartProps & { portrait: boolean; template: 'map' | 'large' | 'list' }) {
+  now,
+}: PartProps & { portrait: boolean; template: 'map' | 'large' | 'list'; now: number }) {
   const large = template === 'large'
   const list = template === 'list'
   const nearbyMax = large ? 2 : list ? (portrait ? 8 : 7) : portrait ? 3 : 4
@@ -577,7 +601,9 @@ function HomePanel({
       )
     else if (m === 'nearby')
       parts.push(<NearbyList key={m} {...{ model, s, act, t, u }} max={nearbyMax} fill={fill} />)
-    // 推荐路线、天气、公告：内容包里还没有数据来源，开了也不显示（同终端，不编内容）
+    else if (m === 'notices')
+      parts.push(<NoticesModule key={m} {...{ model, s, act, t, u }} now={now} />)
+    // 推荐路线、天气：内容包里还没有数据来源，开了也不显示（同终端，不编内容）
   }
   return (
     <div className={cx('zj-dp-home', large && 'is-large')} data-testid="term-home">
@@ -1032,6 +1058,8 @@ function Attract({
   const logo = model.brandLogo(theme, 'screensaver')
   const caption = model.attractCaption()
   const welcome = model.welcome(ui)
+  // 屏保上也显示最新 1 条重要公告（与终端同一套选取规则）
+  const attractNotice = model.standbyNotice(now, ui)
   return (
     <div className="zj-dp-attract" data-testid="term-attract" data-standby={standby ? 'on' : 'off'}>
       {media &&
@@ -1056,6 +1084,15 @@ function Attract({
             <b>{model.title(hl, ui).text}</b>
             {model.summary(hl, ui) && <span>{model.summary(hl, ui)?.text}</span>}
           </div>
+        </div>
+      )}
+      {attractNotice && (
+        <div className="zj-dp-attract-notice" data-testid="term-attract-notice">
+          <span className="zj-dp-attract-notice-title">
+            <em className="zj-dp-notice-flag">{t.important}</em>
+            {attractNotice.title?.text}
+          </span>
+          {attractNotice.body && <span>{attractNotice.body.text}</span>}
         </div>
       )}
       <div className="zj-dp-touch">

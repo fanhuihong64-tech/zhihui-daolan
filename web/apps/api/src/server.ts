@@ -32,6 +32,7 @@ import { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import { PlatformService } from './modules/platform/service.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { DownloadSigner } from './modules/release/downloads.js'
+import { NoticeService } from './modules/release/notices.pg.js'
 import { ReleaseService } from './modules/release/service.pg.js'
 import { loadSigningKey } from './modules/release/signing.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
@@ -231,8 +232,19 @@ const releaseService = new ReleaseService({
   enqueueBuild: async (job) => {
     await infra.boss.send(QUEUES.releaseBuild, job, { singletonKey: job.releaseId })
   },
+  enqueueSchedule: async (job) => {
+    await infra.boss.send(
+      QUEUES.releaseSchedule,
+      { tenantId: job.tenantId, scheduleId: job.scheduleId },
+      {
+        startAfter: job.scheduledAt,
+        singletonKey: `${job.scheduleId}:${job.scheduledAt.toISOString()}`,
+      },
+    )
+  },
   log: logger,
 })
+const noticeService = new NoticeService({ db: infra.db })
 
 const app = await buildApp({
   auth,
@@ -254,6 +266,7 @@ const app = await buildApp({
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   releases: releaseService,
+  notices: noticeService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   brand: new BrandService({ db: infra.db, storage: infra.storage }),
   platform: new PlatformService({
@@ -376,6 +389,14 @@ try {
       { batchSize: 1 },
       async ([job]) => {
         if (job) await releaseService.build(job.data.tenantId, job.data.releaseId)
+      },
+    )
+    // 定时发布：延时任务到点唤醒执行；未到期（改期）时服务会按新时间重新投递，维护循环另有兜底
+    await infra.boss.work<{ tenantId: string; scheduleId: string }>(
+      QUEUES.releaseSchedule,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (job) await releaseService.executeDueSchedule(job.data.tenantId, job.data.scheduleId)
       },
     )
   }

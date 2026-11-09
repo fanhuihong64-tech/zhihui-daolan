@@ -423,6 +423,60 @@
   color: var(--term-text-2);
 }
 
+/* 公告模块（v1.5）：首页最多 3 条，重要在前；重要标记用警示色，不用朱砂 */
+.zj-dp-notices {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+  min-height: 0;
+}
+
+.zj-dp-notice-item {
+  display: flex;
+  align-items: center;
+  gap: calc(20 * var(--u));
+  padding: calc(14 * var(--u)) calc(20 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-panel);
+  box-shadow: 0 0 0 1px var(--term-line);
+  flex: none;
+}
+
+.zj-dp-notice-title {
+  font-size: calc(32 * var(--u) * var(--fs));
+  font-weight: 500;
+  color: var(--term-text);
+}
+
+.zj-dp-notice-flag {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--term-warning);
+  margin-right: calc(12 * var(--u));
+}
+
+/* 屏保上的重要公告（最新 1 条） */
+.zj-dp-attract-notice {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+  padding: calc(24 * var(--u)) calc(28 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: var(--term-panel);
+  box-shadow: 0 0 0 1px var(--term-line);
+}
+
+.zj-dp-attract-notice-title {
+  font-size: calc(36 * var(--u) * var(--fs));
+  font-weight: 500;
+  color: var(--term-text);
+}
+
+.zj-dp-attract-notice span {
+  font-size: calc(28 * var(--u) * var(--fs));
+  color: var(--term-text-2);
+}
+
 .zj-dp-routebar {
   display: flex;
   gap: calc(16 * var(--u));

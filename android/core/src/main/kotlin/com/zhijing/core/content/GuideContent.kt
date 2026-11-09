@@ -8,6 +8,7 @@ import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import com.zhijing.core.generated.pkg.PackageDeviceRoute
 import com.zhijing.core.generated.pkg.PackageGeoref
 import com.zhijing.core.generated.pkg.PackageMediaRef
+import com.zhijing.core.generated.pkg.PackageNotice
 import com.zhijing.core.generated.pkg.PackagePhrase
 import com.zhijing.core.generated.pkg.PackagePhrasebook
 import com.zhijing.core.generated.pkg.PackagePoi
@@ -207,6 +208,32 @@ class GuideContent(val pkg: LoadedPackage) {
     fun displayName(lang: String): String? = manifest.languageSettings?.firstOrNull { it.lang == lang }?.displayName
 
     /**
+     * v1.5 公告：有设备层时用设备层里按本设备位预过滤好的 notices（字段缺省 = 没有作用到本机的公告，不回退全量）；
+     * 没有设备层时回退包根 notices.json（全量）。旧包两者都没有时为空。解析不了只当没有公告，不影响导览。
+     */
+    val notices: List<PackageNotice> by lazy {
+        val device = pkg.device
+        if (device != null) {
+            device.notices ?: emptyList()
+        } else if (manifest.files.none { it.path == ContentFormat.NOTICES }) {
+            emptyList()
+        } else {
+            runCatching { ContentFormat.parseNotices(pkg.file(ContentFormat.NOTICES).readBytes()).notices }
+                .getOrDefault(emptyList())
+        }
+    }
+
+    /** 内容包生成时间（时钟偏移守卫用）；清单里解析不出时为 null */
+    val generatedAtMs: Long? by lazy { NoticeSelect.parseEpochMs(manifest.generatedAt) }
+
+    /** 当前生效的公告选取（规则见 [NoticeSelect]）；时钟明显不对时 clockSkew 为真，调用方记一笔日志 */
+    fun noticeSelection(nowMs: Long): NoticeSelect.Selection = NoticeSelect.select(notices, nowMs, generatedAtMs)
+
+    /** 公告标题 / 正文按语种回退链取文字 */
+    fun noticeTitle(notice: PackageNotice, lang: String): Localized? = pick(notice.titles, lang)
+    fun noticeBody(notice: PackageNotice, lang: String): Localized? = pick(notice.bodies, lang)
+
+    /**
      * v1.3 常用短语库（实时翻译的无模型降级）：包里没有 phrases.json（v1.2 及以前、或项目没有启用的短语）时为 null。
      * 文件已随整包验过哈希；万一解析不了也只是不显示短语，不影响导览。
      */
@@ -218,8 +245,7 @@ class GuideContent(val pkg: LoadedPackage) {
         }
     }
 
-    /** 短语文字：游客端传游客语种，给工作人员看传默认语种 */
-    fun phraseText(phrase: PackagePhrase, lang: String): PhraseSelect.PickedText? = PhraseSelect.pickText(chain(lang), phrase.texts, lang)
+    /** 短语文字：游客端传游客语种，给工作人员看传默认语种 */    fun phraseText(phrase: PackagePhrase, lang: String): PhraseSelect.PickedText? = PhraseSelect.pickText(chain(lang), phrase.texts, lang)
 
     /** 短语音频（跟着显示的文字语种走，不跨语种；同语种首选格式的文件不在时试另一种）；本地一个都没有时为 null */
     fun phraseAudio(phrase: PackagePhrase, lang: String): GuideAudio? {
