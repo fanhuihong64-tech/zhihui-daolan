@@ -206,6 +206,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
             log = { Log.i(TAG, it) },
             offline = OfflineHeartbeats(),
             onOnline = { reconcileContent(graph.contentReconciler.nextOnlineTrigger()) },
+            usage = graph.usageRecorder.queue,
         )
         currentGateway = client
         graph.onCredentialsRotated = { client.reauthenticate() }

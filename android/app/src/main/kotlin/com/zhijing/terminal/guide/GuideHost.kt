@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,14 +32,21 @@ import com.zhijing.core.content.NarrationSelect
 import com.zhijing.core.content.PhraseBoard
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
+import com.zhijing.core.generated.protocol.DeviceUsageEventType
+import com.zhijing.core.usage.UsageNarrationTracker
+import com.zhijing.core.usage.UsageRecorder
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
+
+/** 互动事件记录入口（数据统计）：GuideHost 提供，首页公告等子组件按需取用；截图测试等场景可为 null */
+val LocalUsage = staticCompositionLocalOf<UsageRecorder?> { null }
 
 /**
  * 导览宿主：持有会话与相机，跑闲置计时（无操作 60 秒回首页并清空、再 3 分钟进屏保，时长取内容包定制；有待机播放时按它的秒数进待机画面），并按终端定制套主题、品牌色、字体档与按键音，
  * 旁听所有按下事件记「有人」；屏保里的第一下只唤醒，不当作点击（终端体验设计 §3.2）。
  */
 @Composable
-fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null) {
+fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null, usage: UsageRecorder? = null) {
     val context = LocalContext.current
     // 讲解播放器跟着导览界面走：离开详情、回首页（闲置清理）、进屏保都停；换语言时在放的那条换成新语种的音轨
     val narration = remember { ExoNarration(context) }
@@ -52,18 +60,62 @@ fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null) {
             else -> Unit
         }
     }
-    CompositionLocalProvider(LocalTakeaway provides takeaway) {
-        GuideHostBody(content, narration)
+    CompositionLocalProvider(LocalTakeaway provides takeaway, LocalUsage provides usage) {
+        GuideHostBody(content, narration, usage)
     }
 }
 
 @Composable
-private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
+private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, usage: UsageRecorder? = null) {
     // 会话与相机按「地图身份」（空间 + 底图哈希）保留：新内容包只改了定制、点位或文字时不重建地图，
     // 游客正在看的东西也留着（终端体验设计 §12.3「收到新配置热更新」）；换了底图才整体重来
     val session = remember(content.mapKey) { GuideSession(content, System.currentTimeMillis()) }
     val camera = remember(content.mapKey) { MapCamera(content.basemap.width.toDouble(), content.basemap.height.toDouble()) }
     SideEffect { session.replaceContent(content) }
+    // ── 数据统计埋点（规则在 :core 的 UsageRecorder / UsageNarrationTracker；这里只接线）──
+    val narrationTracker = remember(usage) { usage?.let { UsageNarrationTracker(it) } }
+    SideEffect {
+        usage?.let {
+            it.lang = session.lang
+            it.releaseSeq = content.manifest.releaseSeq.toLong()
+        }
+    }
+    LaunchedEffect(session.mode) {
+        // 进待机/屏保 = 会话结束；离开待机后由第一次触摸开始（pointerInput 里调 touch）
+        if (session.mode == GuideMode.ATTRACT) usage?.endSession(System.currentTimeMillis())
+    }
+    LaunchedEffect(session.mode, session.selectedId) {
+        val id = session.selectedId
+        if (session.mode == GuideMode.DETAIL && id != null) {
+            usage?.record(DeviceUsageEventType.POI_OPENED, objectId = id)
+        }
+    }
+    var prevLang by remember { mutableStateOf(session.lang) }
+    LaunchedEffect(session.lang) {
+        if (prevLang != session.lang) {
+            usage?.languageChanged(prevLang, session.lang)
+            prevLang = session.lang
+        }
+    }
+    LaunchedEffect(session.navRevision) {
+        if (session.navRevision > 0 && session.mode == GuideMode.NAV) {
+            session.navStops.forEach { usage?.record(DeviceUsageEventType.ROUTE_GENERATED, objectId = it) }
+        }
+    }
+    LaunchedEffect(session.takeawayOpen) {
+        if (session.takeawayOpen) {
+            usage?.record(
+                DeviceUsageEventType.QR_HANDOFF,
+                objectId = session.selectedId ?: session.navStops.firstOrNull(),
+            )
+        }
+    }
+    LaunchedEffect(narrationTracker) {
+        if (narrationTracker == null) return@LaunchedEffect
+        narration.state.collect { st ->
+            narrationTracker.onState(st.key, st.playing, st.positionMs, st.ended, System.currentTimeMillis())
+        }
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -138,6 +190,7 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback) {
                             if (event.type != PointerEventType.Press) continue
                             val t = System.currentTimeMillis()
                             now = t
+                            usage?.touch(t)
                             if (session.touch(t)) {
                                 event.changes.forEach { it.consume() }
                             } else if (session.content.custom.keySound && !narration.state.value.playing) {

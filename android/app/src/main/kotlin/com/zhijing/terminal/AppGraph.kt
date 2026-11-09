@@ -86,6 +86,11 @@ class AppGraph(context: Context) {
     val tokenProvider = DeviceTokenProvider(authApi, signer, clock, { credentialStore.current() })
     /** 扫码带走：用设备访问令牌向 api 换一次性短链（断网时界面显示「联网后可用」） */
     val takeawayLinks = TakeawayApi(HttpClients.shared, { activatedApiBase ?: serverConfig.current.apiBase }, tokenProvider)
+
+    /** 互动事件统计（数据统计）：本地队列落盘，网关客户端联网后按批上报；界面经 GuideHost 记录 */
+    val usageRecorder = com.zhijing.core.usage.UsageRecorder(
+        com.zhijing.core.usage.UsageQueue(File(app.filesDir, "usage/events.jsonl")),
+    )
     val commandLedger = CommandLedger(File(app.filesDir, "zj_command_ledger.jsonl"))
     val registration = RegistrationBuilder(app, signer, screenInfo)
 
