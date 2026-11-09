@@ -13,7 +13,12 @@ import {
   InAppAssistChannel,
   UnconfiguredAssistChannel,
 } from '../src/modules/assist/channels.js'
-import { type AssistActor, AssistService, scopeCovers } from '../src/modules/assist/service.pg.js'
+import {
+  type AssistActor,
+  AssistService,
+  type AssistSignalMessage,
+  scopeCovers,
+} from '../src/modules/assist/service.pg.js'
 import type { DeviceBus, NodeMessage } from '../src/modules/device/bus.js'
 import { PgDeviceRepository } from '../src/modules/device/repository.pg.js'
 import { UplinkProcessor } from '../src/modules/device/uplink.js'
@@ -62,6 +67,7 @@ describe.skipIf(!hasTestDatabase())(
     let clock = new Date('2026-11-08T08:00:00.000Z')
     const ids: Record<string, string> = {}
     const notified: string[][] = []
+    const published: AssistSignalMessage[] = []
 
     const actor = (userId: string, tenantId = A, scope?: DataScope): AssistActor => ({
       tenantId,
@@ -170,6 +176,15 @@ describe.skipIf(!hasTestDatabase())(
         directory: new PgNotifyDirectory(db),
         channels: [record, new UnconfiguredAssistChannel('sms')],
         now: () => clock,
+        ice: {
+          turnUrls: ['turn:turn.test:3478'],
+          turnSecret: 'test-turn-secret',
+          ttlSeconds: 600,
+          stunUrls: ['stun:stun.test:3478'],
+        },
+        publishSignal: async (m) => {
+          published.push(m)
+        },
       })
     }, 60_000)
 
@@ -483,6 +498,116 @@ describe.skipIf(!hasTestDatabase())(
       expect((await repo.get(A, ids.d2 as string))?.assistTier).toBeNull()
     })
 
+    it('通话信令（后台 → 终端）：只有接单人在视频 / 语音处理中能发；ring 带 ICE；callId 不落库', async () => {
+      const scoped: DataScope = { kind: 'projects', projectIds: [ids.p1 as string], regions: [] }
+      const maint = actor(ids.maint as string, A, scoped)
+      const admin = actor(ids.admin as string)
+      const r = await raise(ids.d1 as string, { tier: 'video' })
+      const id = r?.request.id as string
+      const callId = '019a5d00-0000-7000-8000-0000000000f1'
+      const offer = {
+        callId,
+        kind: 'offer' as const,
+        media: 'video' as const,
+        data: { type: 'offer', sdp: 'v=0' },
+      }
+      // 待接：谁都不能通话
+      await expect(service.signal(admin, id, offer)).rejects.toMatchObject({
+        code: 'ASSIST_CALL_FORBIDDEN',
+      })
+      await service.accept(maint, id, 'video')
+      const ring = bus.types(ids.d1 as string).at(-1)
+      expect(ring).toMatchObject({
+        type: 'assist.signal',
+        payload: { kind: 'ring', media: 'video' },
+      })
+      const ringData = ring?.payload.data as {
+        iceServers: { urls: string[]; username?: string }[]
+        ttlSeconds: number
+      }
+      expect(ringData.ttlSeconds).toBe(600)
+      expect(ringData.iceServers[0]).toEqual({ urls: ['stun:stun.test:3478'] })
+      // 终端的 TURN 凭据主体是设备 ID
+      expect(ringData.iceServers[1]?.username).toBe(
+        `${Math.floor(clock.getTime() / 1000) + 600}:${ids.d1}`,
+      )
+      // 接单人能发；别人（哪怕是管理员）不能；后台不能发 ring
+      expect(await service.signal(maint, id, offer)).toEqual({ delivered: true })
+      expect(bus.types(ids.d1 as string).at(-1)).toMatchObject({
+        type: 'assist.signal',
+        payload: { requestId: id, callId, kind: 'offer', data: { sdp: 'v=0' } },
+      })
+      await expect(service.signal(admin, id, offer)).rejects.toMatchObject({
+        code: 'ASSIST_CALL_FORBIDDEN',
+      })
+      await expect(
+        service.signal(maint, id, { ...offer, kind: 'ring' as never }),
+      ).rejects.toMatchObject({ code: 'ASSIST_CALL_FORBIDDEN' })
+      // 设备离线：照样通过校验，只是没送达
+      bus.online = false
+      expect(await service.signal(maint, id, { ...offer, kind: 'hangup', data: null })).toEqual({
+        delivered: false,
+      })
+      bus.online = true
+      // callId、SDP 不落库
+      expect(
+        await q(
+          `select 1 from assist_requests where id = $1 and (row_to_json(assist_requests))::text like $2`,
+          [id, `%${callId}%`],
+        ),
+      ).toHaveLength(0)
+      // 方式是「我去现场」的单不能通话
+      const onsite = await raise(ids.d2 as string)
+      await service.accept(admin, onsite?.request.id as string, 'onsite')
+      await expect(
+        service.signal(admin, onsite?.request.id as string, offer),
+      ).rejects.toMatchObject({ code: 'ASSIST_CALL_FORBIDDEN' })
+      // 范围外：只管 P1 的人看不到 P2 的单
+      await expect(
+        service.signal(maint, onsite?.request.id as string, offer),
+      ).rejects.toMatchObject({ code: 'ASSIST_REQUEST_NOT_FOUND' })
+      // 关闭后不能再发
+      await service.resolve(admin, id)
+      await expect(service.signal(maint, id, offer)).rejects.toMatchObject({
+        code: 'ASSIST_CALL_FORBIDDEN',
+      })
+      await service.resolve(admin, onsite?.request.id as string)
+    })
+
+    it('通话信令（终端 → 后台）：校验设备、单与接单人后只发给接单人；别的设备、别的租户、关闭的单、ring 都丢弃', async () => {
+      const admin = actor(ids.admin as string)
+      const r = await raise(ids.d1 as string, { tier: 'voice' })
+      const id = r?.request.id as string
+      const answer = (requestId: string, kind: 'answer' | 'ring' = 'answer') => ({
+        requestId,
+        callId: '019a5d00-0000-7000-8000-0000000000f2',
+        kind,
+        media: 'voice' as const,
+        data: { type: 'answer', sdp: 'v=0' },
+      })
+      // 还没接单：丢弃
+      expect(await service.deviceSignal(A, ids.d1 as string, answer(id))).toBe(false)
+      await service.accept(admin, id, 'voice')
+      published.length = 0
+      expect(await service.deviceSignal(A, ids.d1 as string, answer(id))).toBe(true)
+      expect(published).toEqual([
+        {
+          kind: 'signal',
+          tenantId: A,
+          userId: ids.admin,
+          deviceId: ids.d1,
+          signal: answer(id),
+        },
+      ])
+      // 别的设备冒用这张单、别的租户、终端发 ring：丢弃
+      expect(await service.deviceSignal(A, ids.d2 as string, answer(id))).toBe(false)
+      expect(await service.deviceSignal(B, ids.db as string, answer(id))).toBe(false)
+      expect(await service.deviceSignal(A, ids.d1 as string, answer(id, 'ring'))).toBe(false)
+      await service.resolve(admin, id)
+      expect(await service.deviceSignal(A, ids.d1 as string, answer(id))).toBe(false)
+      expect(published).toHaveLength(1)
+    })
+
     it('接口：没有 assist.request.handle 的角色被拒；有权限的能列', async () => {
       const make = async (permissions: Set<(typeof PERMISSIONS)[number]>) => {
         const instance: FastifyInstance = await buildApp({
@@ -503,10 +628,40 @@ describe.skipIf(!hasTestDatabase())(
       await expect(denied.client.assist.active()).rejects.toMatchObject({
         code: 'PERMISSION_DENIED',
       })
+      await expect(denied.client.assist.iceServers()).rejects.toMatchObject({
+        code: 'PERMISSION_DENIED',
+      })
       await denied.instance.close()
       const allowed = await make(new Set(PERMISSIONS))
       const page = await allowed.client.assist.list({ projectId: ids.p1 as string, limit: 5 })
       expect(page.items.length).toBeGreaterThan(0)
+      // ICE：管理员的 TURN 凭据主体是自己的用户 ID
+      const ice = await allowed.client.assist.iceServers()
+      expect(ice.ttlSeconds).toBe(600)
+      expect(ice.iceServers[1]?.username).toMatch(new RegExp(`^\\d+:${ids.admin}$`))
+      // 不是接单人：403 ASSIST_CALL_FORBIDDEN；后台发 ring 在入参校验就被拒
+      const r = await raise(ids.d1 as string)
+      const id = r?.request.id as string
+      const signal = {
+        id,
+        callId: '019a5d00-0000-7000-8000-0000000000f3',
+        kind: 'offer' as const,
+        media: 'video' as const,
+        data: { type: 'offer', sdp: 'v=0' },
+      }
+      await expect(allowed.client.assist.signal(signal)).rejects.toMatchObject({
+        code: 'ASSIST_CALL_FORBIDDEN',
+        status: 403,
+      })
+      await expect(
+        allowed.client.assist.signal({ ...signal, kind: 'ring' as never }),
+      ).rejects.toMatchObject({ status: 400 })
+      await expect(
+        allowed.client.assist.signal({ ...signal, data: { sdp: 'x'.repeat(40_000) } }),
+      ).rejects.toMatchObject({ status: 400 })
+      await service.accept(actor(ids.admin as string), id, 'video')
+      expect(await allowed.client.assist.signal(signal)).toEqual({ delivered: true })
+      await service.resolve(actor(ids.admin as string), id)
       await allowed.instance.close()
     })
   },
@@ -558,7 +713,7 @@ describe('现场求助：实时推送过滤（无数据库）', () => {
 })
 
 describe('现场求助：上行条目（无数据库）', () => {
-  it('assist 条目解析后交给求助处理；格式不对丢弃；signal 只记日志', async () => {
+  it('assist 条目解析后交给求助处理；格式不对丢弃；没登记信令处理时 signal 只记日志', async () => {
     const calls: unknown[][] = []
     const logs: string[] = []
     const log = {
@@ -599,6 +754,18 @@ describe('现场求助：上行条目（无数据库）', () => {
     expect(calls).toHaveLength(1)
     expect(logs).toContain('求助格式不对，已丢弃')
     await proc.handle({ ...base, kind: 'signal', data: JSON.stringify({ kind: 'ring' }) })
-    expect(logs).toContain('通话信令（占位，未处理）')
+    expect(logs).toContain('通话信令格式不对，已丢弃')
+    await proc.handle({
+      ...base,
+      kind: 'signal',
+      data: JSON.stringify({
+        requestId: '019a5d00-0000-7000-8000-0000000000d3',
+        callId: '019a5d00-0000-7000-8000-0000000000d4',
+        kind: 'answer',
+        media: 'voice',
+        data: { type: 'answer', sdp: 'v=0' },
+      }),
+    })
+    expect(logs).toContain('没有登记信令处理，信令只记日志')
   })
 })

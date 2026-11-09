@@ -418,6 +418,12 @@ export const errorCatalog = {
     action: '从列表里重新勾选有「处理现场求助」权限的成员',
     data: z.object({ userIds: z.array(z.string()) }),
   },
+  ASSIST_CALL_FORBIDDEN: {
+    status: 403,
+    reason: '只有接了这张单、正在用视频或语音处理的人才能通话',
+    action: '先用「接听视频」或「接听语音」接单；别人接的单请让接单人处理',
+    data: z.object({ requestId: z.string() }),
+  },
   // ── 多语言内容、介绍表导入、媒体库、语音（M2 I4） ──
   LANGUAGE_INVALID: {
     status: 422,

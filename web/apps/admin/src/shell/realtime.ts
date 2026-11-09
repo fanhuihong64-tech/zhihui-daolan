@@ -36,7 +36,7 @@ export function useRealtime(enabled = true): RealtimeStatus {
         void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'auth' })
       } else if (m.kind === 'notification') {
         void client.invalidateQueries({ queryKey: notificationKeys.all })
-      } else {
+      } else if (m.kind === 'event') {
         for (const key of keysForEvent(m.type)) void client.invalidateQueries({ queryKey: key })
       }
     }

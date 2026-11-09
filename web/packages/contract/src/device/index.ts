@@ -776,6 +776,10 @@ export const assistSignalPayloadSchema = z
       '网关只做最少校验后原样转发；api 校验租户、求助单与接单人后再转给对端（后台浏览器经实时通道，终端经网关）',
   })
 
+export type AssistSignalKind = z.infer<typeof assistSignalKindSchema>
+export type AssistIceServer = z.infer<typeof assistIceServerSchema>
+export type AssistSignalPayload = z.infer<typeof assistSignalPayloadSchema>
+
 /** 一条信令最多多大（SDP 带视频时约 5–10 KB），网关与 api 都按它拦 */
 export const ASSIST_SIGNAL_MAX_BYTES = 32 * 1024
 

@@ -1,4 +1,8 @@
-import type { NotificationCategory } from '@zhijing/contract'
+import {
+  type AssistSignalPayload,
+  assistSignalPayloadSchema,
+  type NotificationCategory,
+} from '@zhijing/contract'
 import type { OutboxEvent } from '@zhijing/db'
 import type { createClient } from 'redis'
 
@@ -12,6 +16,14 @@ export type HubMessage =
   | {
       kind: 'notification'
       rows: { id: string; userId: string; category: NotificationCategory }[]
+    }
+  /** 现场求助通话信令（终端 → 接单人）：只推给 userId 本人 */
+  | {
+      kind: 'signal'
+      tenantId: string
+      userId: string
+      deviceId: string
+      signal: AssistSignalPayload
     }
 
 export type HubListener = (message: HubMessage) => void
@@ -27,6 +39,22 @@ export function parseHubMessage(raw: string): HubMessage | null {
     const value = JSON.parse(raw) as Record<string, unknown>
     if (value.kind === 'notification' && Array.isArray(value.rows))
       return { kind: 'notification', rows: value.rows as never }
+    if (
+      value.kind === 'signal' &&
+      typeof value.tenantId === 'string' &&
+      typeof value.userId === 'string' &&
+      typeof value.deviceId === 'string'
+    ) {
+      const signal = assistSignalPayloadSchema.safeParse(value.signal)
+      if (!signal.success) return null
+      return {
+        kind: 'signal',
+        tenantId: value.tenantId,
+        userId: value.userId,
+        deviceId: value.deviceId,
+        signal: signal.data,
+      }
+    }
     if (typeof value.type === 'string' && typeof value.id === 'string' && value.payload)
       return { kind: 'event', event: value as unknown as OutboxEvent }
   } catch {}

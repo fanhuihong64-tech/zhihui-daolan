@@ -45,6 +45,13 @@ export function createAssistRouter(service: AssistService | undefined) {
     markFalseAlarm: guarded.assist.markFalseAlarm.handler(({ input, context }) =>
       need(service).markFalseAlarm(actorOf(context), input.id, input.note),
     ),
+    signal: guarded.assist.signal.handler(({ input, context }) => {
+      const { id, ...signal } = input
+      return need(service).signal(actorOf(context), id, signal)
+    }),
+    iceServers: guarded.assist.iceServers.handler(({ context }) =>
+      need(service).iceServers(actorOf(context)),
+    ),
     settings: guarded.assist.settings.handler(({ input, context }) =>
       need(service).settings(actorOf(context), input.projectId),
     ),

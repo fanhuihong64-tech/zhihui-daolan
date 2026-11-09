@@ -2,6 +2,7 @@
  * 现场求助接口（docs/现场求助与通话.md）。求助单由终端经设备网关上行创建，后台只读与处理：
  * 接单（接听视频 / 接听语音 / 回文字 / 我去现场）、回文字、标为已解决、标为误报；项目设置里配救援电话与通知接收人。
  * 读与处理：assist.request.handle；设置：assist.settings.manage。数据范围按项目。
+ * 通话（WebRTC）：后台经 signal 发信令给终端，终端的信令经实时通道（kind = signal）只推给接单人；ice-servers 发短期 TURN 凭据。
  */
 import { z } from 'zod'
 import {
@@ -12,7 +13,14 @@ import {
   idSchema,
   timestampSchema,
 } from '../conventions/index.js'
-import { assistHandlingSchema, assistStatusSchema } from '../device/index.js'
+import {
+  ASSIST_SIGNAL_MAX_BYTES,
+  assistHandlingSchema,
+  assistIceServerSchema,
+  assistSignalKindSchema,
+  assistSignalPayloadSchema,
+  assistStatusSchema,
+} from '../device/index.js'
 import {
   assistRequestSchema,
   assistSettingsSchema,
@@ -34,6 +42,31 @@ const byId = z.object({ id: idSchema })
 const noteInput = z.string().trim().max(500).optional()
 
 const requestErrors = errorsFor('ASSIST_REQUEST_NOT_FOUND', 'ASSIST_TRANSITION_INVALID')
+
+/** 后台发的信令：不能发 ring（响铃只由接单时的 api 发）；整条按 ASSIST_SIGNAL_MAX_BYTES 拦 */
+const signalInput = byId
+  .extend({
+    callId: assistSignalPayloadSchema.shape.callId,
+    kind: assistSignalKindSchema.exclude(['ring']),
+    media: assistSignalPayloadSchema.shape.media,
+    data: assistSignalPayloadSchema.shape.data,
+  })
+  .refine(
+    (v) =>
+      new TextEncoder().encode(JSON.stringify(v.data ?? null)).length <= ASSIST_SIGNAL_MAX_BYTES,
+    {
+      message: `信令过大（上限 ${ASSIST_SIGNAL_MAX_BYTES} 字节）`,
+      path: ['data'],
+    },
+  )
+
+/** 通话用的 ICE 服务器与凭据有效期 */
+export const assistIceConfigSchema = z
+  .object({
+    iceServers: z.array(assistIceServerSchema).max(8),
+    ttlSeconds: z.int().positive().meta({ description: 'TURN 短期凭据有效秒数（到期前重取）' }),
+  })
+  .meta({ id: 'AssistIceConfig', title: '通话 ICE 服务器' })
 
 export const assist = {
   list: base
@@ -144,6 +177,37 @@ export const assist = {
     .errors(requestErrors)
     .input(byId.extend({ note: noteInput }))
     .output(assistRequestSchema),
+
+  signal: base
+    .meta({ permission: 'assist.request.handle', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/assist/requests/{id}/signal`,
+      summary: '发通话信令',
+      description:
+        '后台浏览器 → 终端：offer / answer / candidate / degrade / hangup（不能发 ring）。只有这张单的接单人、单子处理中且方式为接听视频或语音时才能发，否则 ASSIST_CALL_FORBIDDEN。delivered = 终端此刻在线、已交给网关。',
+      tags: ['assist'],
+    })
+    .errors(errorsFor('ASSIST_REQUEST_NOT_FOUND', 'ASSIST_CALL_FORBIDDEN'))
+    .input(signalInput)
+    .output(
+      z
+        .object({ delivered: z.boolean() })
+        .meta({ id: 'AssistSignalResult', title: '信令投递结果' }),
+    ),
+
+  iceServers: base
+    .meta({ permission: 'assist.request.handle' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/assist/ice-servers`,
+      summary: '通话 ICE 服务器',
+      description:
+        'STUN 与 TURN 地址；TURN 用 TURN REST 短期凭据（username = 过期时间戳:用户 ID，credential = base64(HMAC-SHA1(共享密钥, username))）。未配置 TURN 时只返回 STUN 或空数组。',
+      tags: ['assist'],
+    })
+    .input(z.object({}).optional())
+    .output(assistIceConfigSchema),
 
   settings: base
     .meta({ permission: 'assist.request.handle' })

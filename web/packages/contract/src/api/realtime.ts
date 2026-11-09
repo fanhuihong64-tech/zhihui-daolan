@@ -1,6 +1,7 @@
 import { eventIterator } from '@orpc/contract'
 import { z } from 'zod'
 import { API_PREFIX, idSchema, timestampSchema } from '../conventions/index.js'
+import { assistSignalPayloadSchema } from '../device/index.js'
 import { notificationCategorySchema } from '../entities/notification.js'
 import { base } from './base.js'
 
@@ -9,6 +10,7 @@ import { base } from './base.js'
  * - ready：连上了（重连后据此全量刷新一次）
  * - event：领域事件（只带 ID 与变化的字段，前端据此精确失效缓存）；按订阅者的权限点过滤
  * - notification：有发给"我"的新通知
+ * - signal：现场求助通话信令（终端 → 接单人），只推给这张单的接单人
  */
 export const realtimeMessageSchema = z
   .discriminatedUnion('kind', [
@@ -24,6 +26,11 @@ export const realtimeMessageSchema = z
       kind: z.literal('notification'),
       id: idSchema,
       category: notificationCategorySchema,
+    }),
+    z.object({
+      kind: z.literal('signal'),
+      deviceId: idSchema.meta({ description: '发信令的终端' }),
+      signal: assistSignalPayloadSchema,
     }),
   ])
   .meta({ id: 'RealtimeMessage', title: '实时消息' })

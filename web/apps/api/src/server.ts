@@ -10,6 +10,7 @@ import { loadConfig } from './config.js'
 import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
 import { InAppAssistChannel, UnconfiguredAssistChannel } from './modules/assist/channels.js'
+import { loadIceConfig } from './modules/assist/ice.js'
 import { AssistService } from './modules/assist/service.pg.js'
 import { ContentImporter } from './modules/content/importer.pg.js'
 import { PgAssetRepository } from './modules/content/repository.pg.js'
@@ -158,6 +159,12 @@ const assist = new AssistService({
     })
   },
   log: logger,
+  // 通话：TURN 共享密钥只在内存里；终端信令经实时频道只推给接单人
+  ice: loadIceConfig(process.env),
+  publishSignal: async (message) => {
+    if (infra.redis.isReady)
+      await infra.redis.publish(realtimeChannel(message.tenantId), JSON.stringify(message))
+  },
 })
 
 const projects = new PgProjectRepository(infra.db)
@@ -321,6 +328,9 @@ const uplink = new UplinkConsumer(
     {
       assist: async (tenantId, deviceId, payload, at) => {
         await assist.raise(tenantId, deviceId, payload, at)
+      },
+      signal: async (tenantId, deviceId, payload) => {
+        await assist.deviceSignal(tenantId, deviceId, payload)
       },
       online: async (tenantId, deviceId) => {
         await assist.resync(tenantId, deviceId)

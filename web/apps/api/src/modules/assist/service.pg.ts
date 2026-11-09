@@ -8,6 +8,8 @@
  * - 处理：待接 → 处理中（接听视频 / 接听语音 / 回文字 / 我去现场）→ 已解决；待接、处理中都可标误报。每一步审计、发领域事件
  *   assist.request.updated（后台任何页面据此弹窗或收起），并经网关推 assist.ack 给终端；回文字推 assist.reply。
  * - 响应时长 = 接单（或直接标误报）− 后台收到；离线补发的单从「收到」算，游客等了多久另看 raisedAt。
+ * - 通话信令：后台接单人经 signal 发给终端（assist.signal 下行）；终端的信令经网关上行，校验设备、单与接单人后
+ *   发到实时频道（kind = signal）只推给接单人。callId、SDP、候选都不落库。接听视频 / 语音时下发的 ring 带 ICE 服务器。
  * - 所有读写都在 withTenant 里（RLS），后台调用再按数据范围限定项目。
  */
 import {
@@ -18,6 +20,8 @@ import {
   type AssistReason,
   type AssistRequest,
   type AssistSettings,
+  type AssistSignalKind,
+  type AssistSignalPayload,
   type AssistStats,
   type AssistStatus,
   type AssistTier,
@@ -62,6 +66,7 @@ import type { DeviceBus } from '../device/bus.js'
 import type { NotifyDirectory } from '../notification/notifier.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { type AssistChannel, type AssistChannelResult, sendAll } from './channels.js'
+import { type IceConfig, iceServersFor } from './ice.js'
 
 export const HANDLE: Permission = 'assist.request.handle'
 
@@ -97,6 +102,27 @@ export interface AssistDeps {
   scheduleEscalation?: ((job: { tenantId: string; requestId: string }) => Promise<void>) | undefined
   now?: () => Date
   log?: AssistLogger
+  /** 通话 ICE 服务器（TURN 共享密钥只在内存里）；不传时 ring 与 ice-servers 返回空数组 */
+  ice?: IceConfig | undefined
+  /** 终端信令 → 实时频道（server.ts 接 Redis publish）；不传时终端信令只记日志 */
+  publishSignal?: ((message: AssistSignalMessage) => Promise<void>) | undefined
+}
+
+/** 发到实时频道的终端信令：只推给 userId（接单人） */
+export interface AssistSignalMessage {
+  kind: 'signal'
+  tenantId: string
+  userId: string
+  deviceId: string
+  signal: AssistSignalPayload
+}
+
+/** 后台发的一条信令（ring 只由接单时的 api 发） */
+export interface AssistSignalInput {
+  callId: string
+  kind: Exclude<AssistSignalKind, 'ring'>
+  media: 'video' | 'voice'
+  data: Record<string, unknown> | null
 }
 
 interface StoredReply {
@@ -193,6 +219,8 @@ export class AssistService {
   readonly #channels: readonly AssistChannel[]
   readonly #now: () => Date
   readonly #log: AssistLogger
+  readonly #ice: IceConfig | undefined
+  readonly #publishSignal: AssistDeps['publishSignal']
   scheduleEscalation: AssistDeps['scheduleEscalation']
 
   constructor(deps: AssistDeps) {
@@ -202,6 +230,8 @@ export class AssistService {
     this.#channels = deps.channels
     this.#now = deps.now ?? (() => new Date())
     this.#log = deps.log ?? quiet
+    this.#ice = deps.ice
+    this.#publishSignal = deps.publishSignal
     this.scheduleEscalation = deps.scheduleEscalation
   }
 
@@ -811,14 +841,14 @@ export class AssistService {
     )
     const localId = await this.#localIdOf(actor.tenantId, id)
     if (localId) await this.#ack(req, localId, false)
-    // 接听视频 / 语音：阶段 2 才有 WebRTC，这里只发响铃信令占位，终端可先显示「管理员正在接听」
+    // 接听视频 / 语音：给终端响铃，带它用的 ICE 服务器（TURN 凭据主体 = 设备 ID）；后台随后经 signal 发 offer
     if (handling === 'video' || handling === 'voice')
       await this.#push(req.deviceId, 'assist.signal', {
         requestId: id,
         callId: uuidv7(),
         kind: 'ring',
         media: handling,
-        data: null,
+        data: iceServersFor(this.#ice, req.deviceId, this.#now()),
       })
     return req
   }
@@ -896,6 +926,107 @@ export class AssistService {
     const localId = await this.#localIdOf(actor.tenantId, id)
     if (localId) await this.#ack(req, localId, false)
     return req
+  }
+
+  // ───────────────────────── 通话信令 ─────────────────────────
+
+  /** 后台用的 ICE 服务器（TURN 凭据主体 = 用户 ID） */
+  iceServers(actor: AssistActor) {
+    return iceServersFor(this.#ice, actor.userId, this.#now())
+  }
+
+  /** 能不能在这张单上通话：处理中、方式为接听视频或语音、接单人是这个人 */
+  static canCall(
+    r: Pick<AssistRequestRow, 'status' | 'handling' | 'handledBy'>,
+    userId: string,
+  ): boolean {
+    return (
+      r.status === 'handling' &&
+      (r.handling === 'video' || r.handling === 'voice') &&
+      r.handledBy === userId
+    )
+  }
+
+  /** 后台接单人 → 终端（经网关）。不在范围或别的租户 → ASSIST_REQUEST_NOT_FOUND；不是能通话的接单人 → ASSIST_CALL_FORBIDDEN */
+  async signal(
+    actor: AssistActor,
+    id: string,
+    input: AssistSignalInput,
+  ): Promise<{ delivered: boolean }> {
+    const row = await withTenant(this.#db, actor.tenantId, (tx) =>
+      this.#load(tx, actor.tenantId, id, actor.scope),
+    )
+    if (!row) throw contractError('ASSIST_REQUEST_NOT_FOUND', { requestId: id })
+    if ((input.kind as AssistSignalKind) === 'ring' || !AssistService.canCall(row.r, actor.userId))
+      throw contractError('ASSIST_CALL_FORBIDDEN', { requestId: id })
+    const delivered = await this.#push(row.r.deviceId, 'assist.signal', {
+      requestId: id,
+      callId: input.callId,
+      kind: input.kind,
+      media: input.media,
+      data: input.data,
+    })
+    return { delivered }
+  }
+
+  /**
+   * 终端 → 接单人（网关上行 kind = signal）。校验：设备在本租户且在用、单属于这台设备、单子能通话、不是 ring。
+   * 通过后发到实时频道，只推给接单人。返回是否转发。
+   */
+  async deviceSignal(
+    tenantId: string,
+    deviceId: string,
+    payload: AssistSignalPayload,
+  ): Promise<boolean> {
+    if (payload.kind === 'ring') {
+      this.#log.warn({ tenantId, deviceId }, '终端不能发 ring 信令，已丢弃')
+      return false
+    }
+    const row = await withTenant(this.#db, tenantId, async (tx) => {
+      const [found] = await tx
+        .select({
+          deviceId: assistRequests.deviceId,
+          status: assistRequests.status,
+          handling: assistRequests.handling,
+          handledBy: assistRequests.handledBy,
+          lifecycle: devices.lifecycle,
+        })
+        .from(assistRequests)
+        .innerJoin(devices, eq(devices.id, assistRequests.deviceId))
+        .where(
+          and(
+            eq(assistRequests.tenantId, tenantId),
+            eq(assistRequests.id, payload.requestId),
+            isNull(devices.deletedAt),
+          ),
+        )
+      return found
+    })
+    if (
+      !row ||
+      row.deviceId !== deviceId ||
+      row.lifecycle !== 'active' ||
+      !row.handledBy ||
+      !AssistService.canCall(row, row.handledBy)
+    ) {
+      this.#log.warn(
+        { tenantId, deviceId, requestId: payload.requestId, kind: payload.kind },
+        '终端信令不属于一张正在通话的单，已丢弃',
+      )
+      return false
+    }
+    if (!this.#publishSignal) {
+      this.#log.warn({ tenantId, deviceId }, '没有登记信令发布，终端信令只记日志')
+      return false
+    }
+    await this.#publishSignal({
+      kind: 'signal',
+      tenantId,
+      userId: row.handledBy,
+      deviceId,
+      signal: payload,
+    })
+    return true
   }
 
   // ───────────────────────── 项目设置 ─────────────────────────

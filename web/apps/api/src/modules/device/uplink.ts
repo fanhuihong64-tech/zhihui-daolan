@@ -1,5 +1,7 @@
 import {
+  ASSIST_SIGNAL_MAX_BYTES,
   type AssistRaisePayload,
+  type AssistSignalPayload,
   assistRaisePayloadSchema,
   assistSignalPayloadSchema,
   DEVICE_REDIS_KEYS,
@@ -50,6 +52,8 @@ export interface UplinkHooks {
     payload: AssistRaisePayload,
     at: Date,
   ) => Promise<void>
+  /** 通话信令（终端 → 接单人）：现场求助校验设备、单与接单人后发到实时频道 */
+  signal?: (tenantId: string, deviceId: string, payload: AssistSignalPayload) => Promise<void>
   /** 设备上线（含重连）：现场求助据此把还没关闭的单的状态再推一次 */
   online?: (tenantId: string, deviceId: string) => Promise<void>
 }
@@ -170,16 +174,24 @@ export class UplinkProcessor {
         return
       }
       case 'signal': {
-        // 通话信令：阶段 2 接 WebRTC，本阶段只记日志
+        // 通话信令：超过上限或格式不对丢弃；其余交给现场求助校验后转给接单人（SDP、候选不打日志）
+        if (Buffer.byteLength(entry.data ?? '') > ASSIST_SIGNAL_MAX_BYTES) {
+          this.#log.warn({ deviceId: entry.deviceId }, '通话信令过大，已丢弃')
+          return
+        }
         const parsed = assistSignalPayloadSchema.safeParse(JSON.parse(entry.data))
-        this.#log.info(
-          {
-            deviceId: entry.deviceId,
-            requestId: parsed.success ? parsed.data.requestId : null,
-            kind: parsed.success ? parsed.data.kind : null,
-          },
-          '通话信令（占位，未处理）',
-        )
+        if (!parsed.success) {
+          this.#log.warn({ deviceId: entry.deviceId }, '通话信令格式不对，已丢弃')
+          return
+        }
+        if (!this.#hooks.signal) {
+          this.#log.warn(
+            { deviceId: entry.deviceId, kind: parsed.data.kind },
+            '没有登记信令处理，信令只记日志',
+          )
+          return
+        }
+        await this.#hooks.signal(entry.tenantId, entry.deviceId, parsed.data)
         return
       }
       case 'event': {

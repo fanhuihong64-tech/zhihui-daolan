@@ -13,7 +13,7 @@ export interface RealtimeOptions {
   open?: Set<() => void>
 }
 
-/** 一个订阅者能收到哪些消息：领域事件看读权限点，通知只给收件人 */
+/** 一个订阅者能收到哪些消息：领域事件看读权限点，通知只给收件人，通话信令只给接单人 */
 export function forSubscriber(principal: Principal, message: HubMessage): RealtimeMessage[] {
   if (message.kind === 'event') {
     const { event } = message
@@ -34,6 +34,16 @@ export function forSubscriber(principal: Principal, message: HubMessage): Realti
         payload: (event.payload ?? {}) as Record<string, unknown>,
       },
     ]
+  }
+  if (message.kind === 'signal') {
+    // 通话信令只给接单人本人（同租户、仍有处理权限）；callId、SDP 不落库
+    if (
+      message.tenantId !== principal.tenantId ||
+      message.userId !== principal.userId ||
+      !principal.permissions.has('assist.request.handle')
+    )
+      return []
+    return [{ kind: 'signal', deviceId: message.deviceId, signal: message.signal }]
   }
   return message.rows
     .filter((r) => r.userId === principal.userId)
