@@ -3,7 +3,7 @@ import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing
 import { hashPassword } from 'better-auth/crypto'
 import pg from 'pg'
 import { pino } from 'pino'
-import { createClient, type RedisClient } from 'redis'
+import { createClient } from 'redis'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { LogMessageChannel } from '../src/auth/channel.js'
 import { currentTotp } from '../src/auth/crypto.js'
@@ -30,7 +30,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     let database: TestDatabase
     let admin: pg.Client
     let pool: pg.Pool
-    let redis: RedisClient
+    let redis: ReturnType<typeof createClient>
     let authA: AuthService
     let authB: AuthService
     const channel = new LogMessageChannel(pino({ level: 'silent' }))

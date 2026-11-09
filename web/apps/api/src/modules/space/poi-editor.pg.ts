@@ -83,10 +83,13 @@ export class PoiEditor {
   async get(actor: SpaceActor, id: string): Promise<Poi> {
     const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#row(tx, actor, id))
     // 数据范围：范围外按点位不存在处理（不能借空间错误反推点位存在）
+    // 只把范围错误改译，其他错误（库连接等）照常抛出，不被吞成 404
     try {
       await this.#spaces.space(actor, row.spaceId)
-    } catch {
-      throw contractError('POI_NOT_FOUND', { poiId: id })
+    } catch (error) {
+      if ((error as { code?: string }).code === 'SPACE_NOT_FOUND')
+        throw contractError('POI_NOT_FOUND', { poiId: id })
+      throw error
     }
     const [poi] = await this.#toPois(actor.tenantId, [row])
     return poi as Poi

@@ -12,6 +12,7 @@ import { AssistService } from '../src/modules/assist/service.pg.js'
 import { PgAssetRepository } from '../src/modules/content/repository.pg.js'
 import type { DeviceBus } from '../src/modules/device/bus.js'
 import { DeviceFleetService } from '../src/modules/device/fleet.pg.js'
+import { PgDeviceRepository } from '../src/modules/device/repository.pg.js'
 import { DeviceTokenSigner } from '../src/modules/device/tokens.js'
 import { PgNotifyDirectory } from '../src/modules/notification/notifier.js'
 import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
@@ -105,6 +106,17 @@ describe.skipIf(!hasTestDatabase())('按 ID 取单条的数据范围（PostgreSQ
       `insert into devices (tenant_id, project_id, name) values ($1, $2, '乙设备') returning id`,
       [TENANT, ids.projectB],
     )
+    ids.deviceA = await one(
+      `insert into devices (tenant_id, project_id, name) values ($1, $2, '甲设备') returning id`,
+      [TENANT, ids.projectA],
+    )
+    ids.spaceA = await one(
+      `insert into spaces (tenant_id, project_id, name, basemap_asset_id, basemap_width, basemap_height,
+         georef_top_left, georef_bottom_right)
+       values ($1, $2, '{"zh":"甲空间"}', $3, 400, 200, 'SRID=4326;POINT(112.5 27.95)', 'SRID=4326;POINT(112.6 27.9)')
+       returning id`,
+      [TENANT, ids.projectA, ids.asset],
+    )
     ids.assistB = await one(
       `insert into assist_requests (tenant_id, project_id, device_id, device_name, reason, tier, local_id, raised_at, last_press_at)
        values ($1, $2, $3, '乙设备', 'unwell', 'text', 'local-scope-1', now(), now()) returning id`,
@@ -132,6 +144,8 @@ describe.skipIf(!hasTestDatabase())('按 ID 取单条的数据范围（PostgreSQ
       logger: false,
       projects,
       spaces,
+      // 不接设备闭环服务：device.get 走仓储回退路径，验证回退同样过数据范围
+      devices: new PgDeviceRepository(db),
       resolvePrincipal: () =>
         createPrincipal({
           userId: USER,
@@ -161,6 +175,16 @@ describe.skipIf(!hasTestDatabase())('按 ID 取单条的数据范围（PostgreSQ
     const client = createZhijingClient({ baseUrl })
     const err = await client.space.get({ id: ids.spaceB as string }).catch((e: unknown) => e)
     expect(toUserFacingError(err as Error).key).toBe('SPACE_NOT_FOUND')
+    const own = await client.space.get({ id: ids.spaceA as string })
+    expect(own.id).toBe(ids.spaceA)
+  })
+
+  it('设备 device.get 回退路径（无设备闭环服务）：范围外按不存在，范围内能取到（HTTP 层）', async () => {
+    const client = createZhijingClient({ baseUrl })
+    const err = await client.device.get({ id: ids.deviceB as string }).catch((e: unknown) => e)
+    expect(toUserFacingError(err as Error).key).toBe('DEVICE_NOT_FOUND')
+    const own = await client.device.get({ id: ids.deviceA as string })
+    expect(own.id).toBe(ids.deviceA)
   })
 
   it('设备：范围外按不存在，全范围能取到', async () => {

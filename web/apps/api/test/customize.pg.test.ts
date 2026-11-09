@@ -566,11 +566,17 @@ describe.skipIf(!hasTestDatabase())('终端定制（PostgreSQL）', () => {
 
     // 停用后不能再新选（已发布的引用不受影响，仍按原模板解析）
     await admin.query(`update platform_templates set status = 'disabled' where id = $1`, [ownId])
+    const otherId = (
+      await admin.query<{ id: string }>(
+        `insert into platform_templates (name, description, base_template_id, patch, status)
+         values ('停用样例', '测试文本：从未选用的停用模板', 'map-dark', '{}', 'disabled') returning id`,
+      )
+    ).rows[0]?.id as string
     const disabled = await client.customize
       .save({
         projectId: ids.project,
         scopeKind: 'project',
-        templateId: ownId,
+        templateId: otherId,
         patch: {},
         expectedVersion: await freshVersion(),
       })
@@ -579,5 +585,18 @@ describe.skipIf(!hasTestDatabase())('终端定制（PostgreSQL）', () => {
     const after = await client.customize.overview({ projectId: ids.project })
     expect(after.templates.some((t) => t.id === ownId)).toBe(false)
     expect(after.schemes.find((s) => s.scopeKind === 'project')?.publishedTemplateId).toBe(ownId)
+
+    // 沿用已停用的模板只改覆盖项：照常能存、能再发布（不逼着先换模板）
+    const kept = await client.customize.save({
+      projectId: ids.project,
+      scopeKind: 'project',
+      templateId: ownId,
+      patch: { 'theme.fontScale': 'standard' },
+      expectedVersion: await freshVersion(),
+    })
+    expect(kept.templateId).toBe(ownId)
+    const again = await client.customize.publish({ id: kept.id, notes: '沿用停用模板' })
+    expect(again.problem).toBeNull()
+    expect(again.scheme).toMatchObject({ publishedTemplateId: ownId, dirty: false })
   })
 })

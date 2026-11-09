@@ -496,6 +496,8 @@ export class CustomizeService {
     scope: { kind: CustomizeScopeKind; id: string | null },
     templateId: string | null,
     raw: Record<string, unknown>,
+    /** 这一层已存的模板引用（草稿与已发布）：沿用它们不要求模板仍启用，换新模板才要求启用中 */
+    keptTemplateIds: ReadonlyArray<string | null> = [],
   ): Promise<CustomizePatch> {
     const { patch, issues } = validatePatch(raw)
     if (templateId && scope.kind !== 'project')
@@ -503,7 +505,7 @@ export class CustomizeService {
     if (
       templateId &&
       scope.kind === 'project' &&
-      !(await this.#templatePatch(tx, templateId, true))
+      !(await this.#templatePatch(tx, templateId, !keptTemplateIds.includes(templateId)))
     )
       issues.push({ field: 'templateId', message: '模板不存在或已停用' })
     if (!issues.length) {
@@ -641,6 +643,7 @@ export class CustomizeService {
         { kind: input.scopeKind, id: target.id },
         templateId,
         input.patch,
+        [existing?.templateId ?? null, existing?.publishedTemplateId ?? null],
       )
       const now = this.#now()
       let row: TerminalCustomizationRow
@@ -768,6 +771,8 @@ export class CustomizeService {
         },
         cur.templateId,
         cur.draft as Record<string, unknown>,
+        // 已发布的模板停用后照常能再发布（只改覆盖项时）；新换的停用模板仍拒收
+        [cur.publishedTemplateId],
       )
       const now = this.#now()
       const version = cur.publishedVersion + 1
