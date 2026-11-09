@@ -10,7 +10,7 @@ import {
   type CustomizePublishResult,
   type CustomizeScopeKind,
   type CustomizeSlot,
-  type CustomizeTemplateId,
+  type CustomizeTemplateRef,
   type CustomizeVersion,
   checkResolved,
   customizeLayers,
@@ -19,6 +19,7 @@ import {
   type Release,
   resolveCustomization,
   sameValue,
+  templateById,
   validatePatch,
 } from '@zhijing/contract'
 import { uuidv7 } from '@zhijing/core'
@@ -34,6 +35,7 @@ import {
   eq,
   inArray,
   isNull,
+  platformTemplates,
   projectLanguages,
   projects,
   releases,
@@ -282,9 +284,9 @@ export class CustomizeService {
       scopeKind: r.scopeKind as CustomizeScopeKind,
       scopeId: r.scopeGroupId ?? r.scopeDeviceTypeId ?? r.scopeSlotId ?? r.scopeDeviceId ?? null,
       scopeLabel: label,
-      templateId: (r.templateId as CustomizeTemplateId | null) ?? null,
+      templateId: (r.templateId as CustomizeTemplateRef | null) ?? null,
       draft: r.draft as CustomizePatch,
-      publishedTemplateId: (r.publishedTemplateId as CustomizeTemplateId | null) ?? null,
+      publishedTemplateId: (r.publishedTemplateId as CustomizeTemplateRef | null) ?? null,
       published: (r.published as CustomizePatch | null) ?? null,
       publishedVersion: r.publishedVersion,
       publishedAt: iso(r.publishedAt),
@@ -320,17 +322,34 @@ export class CustomizeService {
         .orderBy(asc(terminalCustomizations.id))
       const { labels, schemes } = await this.#schemes(tx, rows, project.id, project.name)
       const langs = await this.#languages(tx, project)
+      // 模板列表：内置模板 + 平台自建模板（只列启用的；自建模板的有效覆盖 = 基底内置模板 ⊕ 自建覆盖）
+      const ownTemplates = await tx
+        .select()
+        .from(platformTemplates)
+        .where(eq(platformTemplates.status, 'active'))
+        .orderBy(asc(platformTemplates.createdAt))
       return {
         projectId: project.id,
         projectName: project.name,
         ...langs,
         platform: PLATFORM_CUSTOMIZATION,
-        templates: CUSTOMIZE_TEMPLATES.map((t) => ({
-          id: t.id as CustomizeTemplateId,
-          name: t.name,
-          description: t.description,
-          patch: t.patch,
-        })),
+        templates: [
+          ...CUSTOMIZE_TEMPLATES.map((t) => ({
+            id: t.id as CustomizeTemplateRef,
+            name: t.name,
+            description: t.description,
+            patch: t.patch,
+          })),
+          ...ownTemplates.map((t) => ({
+            id: t.id as CustomizeTemplateRef,
+            name: t.name,
+            description: t.description,
+            patch: {
+              ...(templateById(t.baseTemplateId)?.patch ?? {}),
+              ...(t.patch as CustomizePatch),
+            },
+          })),
+        ],
         schemes,
         groups: labels.groups,
         deviceTypes: labels.deviceTypes.map(({ id, key, name, slotCount }) => ({
@@ -363,6 +382,33 @@ export class CustomizeService {
         }),
       }
     })
+  }
+
+  /**
+   * 把模板引用解析成有效模板：内置模板直接取；平台自建模板 = 基底内置模板的覆盖 ⊕ 自建覆盖。
+   * 找不到返回 null。activeOnly 时停用的自建模板视为不存在（新选用校验用；
+   * 已存入方案的引用解析不看状态，避免平台停用模板后已发布项目静默变样）。
+   */
+  async #templatePatch(
+    tx: Tx,
+    templateId: string | null,
+    activeOnly = false,
+  ): Promise<{ id: string; patch: CustomizePatch } | null> {
+    if (!templateId) return null
+    const builtin = templateById(templateId)
+    if (builtin) return { id: builtin.id, patch: builtin.patch }
+    const [row] = await tx
+      .select()
+      .from(platformTemplates)
+      .where(eq(platformTemplates.id, templateId))
+    if (!row || (activeOnly && row.status !== 'active')) return null
+    return {
+      id: row.id,
+      patch: {
+        ...(templateById(row.baseTemplateId)?.patch ?? {}),
+        ...(row.patch as CustomizePatch),
+      },
+    }
   }
 
   /** 这一层之上的各层（其余层取已发布的；正在编辑的这一层取传入的草稿），用于跨字段检查 */
@@ -398,6 +444,10 @@ export class CustomizeService {
     }
     const base = {
       templateId: isProject ? draft.templateId : (project?.publishedTemplateId ?? null),
+      template: await this.#templatePatch(
+        tx,
+        isProject ? draft.templateId : (project?.publishedTemplateId ?? null),
+      ),
       project: isProject ? draft.patch : published(project),
     }
     if (scope.kind === 'device_type' && scope.id)
@@ -446,10 +496,18 @@ export class CustomizeService {
     scope: { kind: CustomizeScopeKind; id: string | null },
     templateId: string | null,
     raw: Record<string, unknown>,
+    /** 这一层已存的模板引用（草稿与已发布）：沿用它们不要求模板仍启用，换新模板才要求启用中 */
+    keptTemplateIds: ReadonlyArray<string | null> = [],
   ): Promise<CustomizePatch> {
     const { patch, issues } = validatePatch(raw)
     if (templateId && scope.kind !== 'project')
       issues.push({ field: 'templateId', message: '模板只能在项目层选，设备组与单台只写覆盖项' })
+    if (
+      templateId &&
+      scope.kind === 'project' &&
+      !(await this.#templatePatch(tx, templateId, !keptTemplateIds.includes(templateId)))
+    )
+      issues.push({ field: 'templateId', message: '模板不存在或已停用' })
     if (!issues.length) {
       const { languages } = await this.#languages(tx, project)
       const { values } = resolveCustomization(
@@ -557,7 +615,7 @@ export class CustomizeService {
       projectId: string
       scopeKind: CustomizeScopeKind
       scopeId?: string | null | undefined
-      templateId?: CustomizeTemplateId | null | undefined
+      templateId?: CustomizeTemplateRef | null | undefined
       patch: Record<string, unknown>
       expectedVersion?: number | undefined
     },
@@ -585,6 +643,7 @@ export class CustomizeService {
         { kind: input.scopeKind, id: target.id },
         templateId,
         input.patch,
+        [existing?.templateId ?? null, existing?.publishedTemplateId ?? null],
       )
       const now = this.#now()
       let row: TerminalCustomizationRow
@@ -712,6 +771,8 @@ export class CustomizeService {
         },
         cur.templateId,
         cur.draft as Record<string, unknown>,
+        // 已发布的模板停用后照常能再发布（只改覆盖项时）；新换的停用模板仍拒收
+        [cur.publishedTemplateId],
       )
       const now = this.#now()
       const version = cur.publishedVersion + 1
@@ -1043,7 +1104,7 @@ export class CustomizeService {
       return {
         items: rows.map(({ v, seq }) => ({
           version: v.version,
-          templateId: (v.templateId as CustomizeTemplateId | null) ?? null,
+          templateId: (v.templateId as CustomizeTemplateRef | null) ?? null,
           patch: v.patch as CustomizePatch,
           notes: v.notes,
           releaseId: v.releaseId,

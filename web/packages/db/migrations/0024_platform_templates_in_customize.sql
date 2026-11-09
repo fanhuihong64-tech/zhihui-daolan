@@ -1,0 +1,3 @@
+ALTER TABLE "terminal_customizations" DROP CONSTRAINT "terminal_customizations_template_check";--> statement-breakpoint
+ALTER TABLE "terminal_customizations" ADD CONSTRAINT "terminal_customizations_template_check" CHECK (("terminal_customizations"."template_id" is null or "terminal_customizations"."scope_kind" = 'project')
+        and ("terminal_customizations"."published_template_id" is null or "terminal_customizations"."scope_kind" = 'project'));

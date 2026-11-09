@@ -308,8 +308,27 @@ export const NAV_INTENTS: Record<
   org: ['org.open', 'org'],
 }
 
-/** 手机底部 5 个常用入口（其余进"更多"） */
+/** 手机底部常用入口名单（底栏最多露 4 个，其余进"更多"，见 splitMobileNav） */
 export const MOBILE_PRIMARY: readonly ModuleId[] = ['home', 'space', 'content', 'device', 'release']
+
+/** 底栏格数上限 5（含「更多」一格），故常用入口最多露出的个数 */
+export const MOBILE_PRIMARY_MAX = 4
+
+/**
+ * 手机底栏与「更多」面板共用同一份切分：可见导航里按常用名单顺序取前
+ * MOBILE_PRIMARY_MAX 个进底栏，其余进「更多」——两处各算各的会让名单第 5 个入口两边都到不了。
+ */
+export function splitMobileNav<T extends { id: string }>(
+  shown: readonly T[],
+  primaryIds: readonly ModuleId[],
+): { primary: T[]; rest: T[] } {
+  const wanted = primaryIds
+    .map((id) => shown.find((n) => n.id === id))
+    .filter((d): d is T => Boolean(d))
+  const primary = wanted.slice(0, MOBILE_PRIMARY_MAX)
+  const rest = shown.filter((d) => !primary.includes(d))
+  return { primary, rest }
+}
 
 export type Access = { state: 'ok' } | { state: 'hidden' } | { state: 'denied'; reason: string }
 

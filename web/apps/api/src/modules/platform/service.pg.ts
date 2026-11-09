@@ -382,6 +382,18 @@ export class PlatformService {
           .values({ ...input, createdBy: actor.userId })
           .returning()
         if (!row) throw contractError('INTERNAL_ERROR')
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'platform.template.created',
+          targetType: 'platform_template',
+          targetId: row.id,
+          targetLabel: row.name,
+          after: { baseTemplateId: row.baseTemplateId },
+          ...(actor.ip ? { ip: actor.ip } : {}),
+          userAgent: actor.userAgent,
+          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+        })
         return {
           id: row.id,
           name: row.name,
@@ -695,6 +707,27 @@ export class PlatformService {
           updatedAt: current.updatedAt.toISOString(),
           updatedBy: null,
         })
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'project.updated',
+        targetType: 'project',
+        targetId: row.id,
+        targetLabel: row.name,
+        before: {
+          name: current.name,
+          shortName: current.shortName,
+          hiddenDeviceTypes: current.hiddenDeviceTypes,
+        },
+        after: {
+          name: row.name,
+          shortName: row.shortName,
+          hiddenDeviceTypes: row.hiddenDeviceTypes,
+        },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return {
         id: row.id,
         tenantId: row.tenantId,

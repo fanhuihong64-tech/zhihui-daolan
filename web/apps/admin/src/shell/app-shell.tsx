@@ -51,6 +51,7 @@ import {
   PLATFORM_NAV,
   SETTINGS_NAV,
   settingsEntry,
+  splitMobileNav,
   visibleNav,
 } from './nav.ts'
 import { NotificationBell, NotificationDrawer, useMarkRead } from './notifications.tsx'
@@ -289,9 +290,7 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
   const platform = isPlatformSession(session)
   const ids = platform ? MOBILE_PLATFORM : MOBILE_PRIMARY
   const shown = visibleNav(session, platform ? PLATFORM_NAV : NAV)
-  const primary = ids
-    .map((id) => shown.find((n) => n.id === id))
-    .filter((d): d is NavDef => Boolean(d))
+  const { primary } = splitMobileNav(shown, ids)
   return (
     <nav
       aria-label="主导航"
@@ -328,7 +327,9 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
         className={cx(
           focusRing,
           'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
-          !ids.includes(module) ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary',
+          !primary.some((d) => d.id === module)
+            ? 'text-accent-primary'
+            : 'text-text-muted hover:text-text-primary',
         )}
       >
         <Ellipsis {...iconLg} aria-hidden />
@@ -351,12 +352,8 @@ function MoreSheet({
   const settings = useSettings()
   const platform = isPlatformSession(session)
   const ids = platform ? MOBILE_PLATFORM : MOBILE_PRIMARY
-  const rest = [
-    ...visibleNav(session, platform ? PLATFORM_NAV : NAV).filter(
-      (d) => !ids.includes(d.id as ModuleId),
-    ),
-    ...visibleNav(session, SETTINGS_NAV),
-  ]
+  const { rest: navRest } = splitMobileNav(visibleNav(session, platform ? PLATFORM_NAV : NAV), ids)
+  const rest = [...navRest, ...visibleNav(session, SETTINGS_NAV)]
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="更多">
       <ul className="flex flex-col gap-1" aria-label="更多入口">

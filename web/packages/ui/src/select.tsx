@@ -93,10 +93,21 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
                 key={o.value}
                 value={o.value}
                 disabled={o.disabled}
-                className={cx(menuItem, 'pr-8')}
+                // 带说明的选项：名字不折行，说明可折行，行高随内容（定高会让折行文字叠到下一项上）
+                className={cx(
+                  menuItem,
+                  'pr-8',
+                  o.meta ? 'h-auto min-h-(--zj-control-sm) py-1' : undefined,
+                )}
               >
-                <S.ItemText>{o.label}</S.ItemText>
-                {o.meta && <span className="ml-auto text-small text-text-muted">{o.meta}</span>}
+                <span className={o.meta ? 'shrink-0 whitespace-nowrap' : undefined}>
+                  <S.ItemText>{o.label}</S.ItemText>
+                </span>
+                {o.meta && (
+                  <span className="ml-auto min-w-0 text-right text-small text-text-muted">
+                    {o.meta}
+                  </span>
+                )}
                 <S.ItemIndicator className="absolute right-2 flex items-center">
                   <Check {...icon} aria-hidden />
                 </S.ItemIndicator>

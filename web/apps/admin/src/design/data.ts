@@ -94,5 +94,5 @@ export const people = [
   { name: '示例经理', role: '项目经理' },
   { name: '实施组员', role: '实施工程师' },
   { name: '示例编辑', role: '内容编辑' },
-  { name: 'Li Na', role: '运维' },
+  { name: '示例运维', role: '运维' },
 ]

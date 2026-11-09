@@ -163,6 +163,46 @@ class AssistCenterTest {
     }
 
     @Test
+    fun onAcceptedFiresOncePerAcceptedRaiseNotForDuplicates() {
+        // 数据统计接线口径：受理才记 assist.requested，60 秒内重复按压不重记
+        val c = center()
+        val accepted = mutableListOf<PendingRaise>()
+        c.onAccepted = { accepted.add(it) }
+        c.setOnline(true)
+        c.raise(AssistReason.UNWELL, "zh-Hans")
+        assertEquals(1, accepted.size)
+        now += 30_000
+        val dup = c.raise(AssistReason.LOST, "zh-Hans")
+        assertTrue(dup is RaiseResult.Duplicate)
+        assertEquals(1, accepted.size)
+        // 关掉求助页再按（仍在去重窗内）也不重记
+        c.dismiss()
+        c.raise(AssistReason.OTHER, "zh-Hans")
+        assertEquals(1, accepted.size)
+        // 窗口过后重新受理，再记一次
+        now += 31_000
+        c.raise(AssistReason.OTHER, "zh-Hans")
+        assertEquals(2, accepted.size)
+        assertEquals(2, accepted.map { it.localId }.distinct().size)
+    }
+
+    @Test
+    fun onAcceptedFiresForQueuedRaiseAndNotAgainOnFlush() {
+        // 断网排队也算一次受理；联网补发不能重复触发（统计只记一次）
+        val c = center()
+        val accepted = mutableListOf<PendingRaise>()
+        c.onAccepted = { accepted.add(it) }
+        linkUp = false
+        val r = c.raise(AssistReason.DIRECTIONS, "en")
+        assertTrue(r is RaiseResult.Queued)
+        assertEquals(1, accepted.size)
+        linkUp = true
+        c.setOnline(true)
+        assertEquals(1, sent.size)
+        assertEquals(1, accepted.size)
+    }
+
+    @Test
     fun randomLocalIdMatchesContract() {
         repeat(20) {
             val id = AssistCenter.randomLocalId()

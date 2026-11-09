@@ -694,7 +694,20 @@ export class ReleaseService {
           deviceIds: ids,
         })
         .returning()
-      return this.#toGroup(row as DeviceGroupRow)
+      const group = row as DeviceGroupRow
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.group.created',
+        targetType: 'project',
+        targetId: input.projectId,
+        targetLabel: input.name,
+        after: { groupId: group.id, deviceCount: ids.length },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      return this.#toGroup(group)
     })
   }
 
@@ -734,6 +747,19 @@ export class ReleaseService {
         .returning()
       if (!updated)
         throw contractError('VERSION_CONFLICT', { currentVersion: row.version } as never)
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.group.updated',
+        targetType: 'project',
+        targetId: row.projectId,
+        targetLabel: updated.name,
+        before: { name: row.name, deviceCount: row.deviceIds.length },
+        after: { groupId: row.id, name: updated.name, deviceCount: updated.deviceIds.length },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return this.#toGroup(updated)
     })
   }
@@ -745,6 +771,18 @@ export class ReleaseService {
         .update(deviceGroups)
         .set({ deletedAt: this.#now() })
         .where(eq(deviceGroups.id, row.id))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.group.deleted',
+        targetType: 'project',
+        targetId: row.projectId,
+        targetLabel: row.name,
+        before: { groupId: row.id, deviceCount: row.deviceIds.length },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return { id }
     })
   }

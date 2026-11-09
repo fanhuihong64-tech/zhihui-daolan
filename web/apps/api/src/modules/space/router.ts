@@ -69,8 +69,15 @@ export function createSpaceRouters(
         return { items: await repository.listSpaces(tenantId, input.projectId) }
       }),
       get: guarded.space.get.handler(async ({ input, context, errors }) => {
-        const space = await repository.getSpace(tenantOf(context), input.id)
-        if (!space) throw errors.SPACE_NOT_FOUND({ data: { spaceId: input.id } })
+        const tenantId = tenantOf(context)
+        const space = await repository.getSpace(tenantId, input.id)
+        // 按 ID 取单条也要过数据范围：范围外按不存在处理，不暴露存在
+        if (
+          !space ||
+          !(await projects.get(tenantId, space.projectId, projectScopeOf(context.principal)))
+        ) {
+          throw errors.SPACE_NOT_FOUND({ data: { spaceId: input.id } })
+        }
         return space
       }),
       create: guarded.space.create.handler(({ input, context }) =>

@@ -14,7 +14,7 @@ export const color = {
       hover: 'rgb(23 23 21 / 0.04)',
       inverse: '#171715',
       inverseHover: '#242422',
-      overlay: 'rgb(23 23 21 / 0.32)',
+      overlay: 'rgb(23 23 21 / 0.48)',
     },
     text: {
       primary: '#171715',

@@ -28,6 +28,11 @@ export const customizeTemplateIdSchema = z
   .enum(['map-dark', 'day-light', 'large-access', 'list-park'])
   .meta({ id: 'CustomizeTemplateId', title: '平台内置模板' })
 
+/** 模板引用：内置模板 ID 或平台自建模板（platform_templates）的 ID，二者都能在项目定制里选。 */
+export const customizeTemplateRefSchema = z
+  .union([customizeTemplateIdSchema, idSchema])
+  .meta({ id: 'CustomizeTemplateRef', title: '模板引用（内置或平台自建）' })
+
 export const customizationSchemeSchema = z
   .object({
     id: idSchema,
@@ -38,10 +43,10 @@ export const customizationSchemeSchema = z
     /** 作用对象的名字（项目名 / 设备类型名 / 设备组名 / 设备位名 / 设备名） */
     scopeLabel: z.string(),
     /** 草稿：选用的模板（只有项目层能选）与覆盖 */
-    templateId: customizeTemplateIdSchema.nullable(),
+    templateId: customizeTemplateRefSchema.nullable(),
     draft: customizePatchSchema,
     /** 已发布：模板与覆盖；从没发布过为 null */
-    publishedTemplateId: customizeTemplateIdSchema.nullable(),
+    publishedTemplateId: customizeTemplateRefSchema.nullable(),
     published: customizePatchSchema.nullable(),
     /** 已发布版本号（0 = 从没发布过） */
     publishedVersion: z.int().nonnegative(),
@@ -60,12 +65,12 @@ export const customizationSchemeSchema = z
 
 export const customizeTemplateSchema = z
   .object({
-    id: customizeTemplateIdSchema,
+    id: customizeTemplateRefSchema,
     name: z.string(),
     description: z.string(),
     patch: customizePatchSchema,
   })
-  .meta({ id: 'CustomizeTemplate', title: '平台内置模板' })
+  .meta({ id: 'CustomizeTemplate', title: '终端模板（内置与平台自建）' })
 
 export const customizeSlotStateSchema = z.enum(['pending', 'online', 'offline']).meta({
   id: 'CustomizeSlotState',
@@ -137,7 +142,7 @@ export const customizeOverviewSchema = z
 export const customizeVersionSchema = z
   .object({
     version: z.int().positive(),
-    templateId: customizeTemplateIdSchema.nullable(),
+    templateId: customizeTemplateRefSchema.nullable(),
     patch: customizePatchSchema,
     notes: z.string(),
     releaseId: idSchema.nullable(),
@@ -161,6 +166,7 @@ export const customizePublishResultSchema = z
 
 export type CustomizeScopeKind = z.infer<typeof customizeScopeKindSchema>
 export type CustomizeTemplateId = z.infer<typeof customizeTemplateIdSchema>
+export type CustomizeTemplateRef = z.infer<typeof customizeTemplateRefSchema>
 export type CustomizationScheme = z.infer<typeof customizationSchemeSchema>
 export type CustomizeOverview = z.infer<typeof customizeOverviewSchema>
 export type CustomizeVersion = z.infer<typeof customizeVersionSchema>
@@ -223,7 +229,7 @@ export const customize = {
         projectId: idSchema,
         scopeKind: customizeScopeKindSchema,
         scopeId: idSchema.nullable().optional(),
-        templateId: customizeTemplateIdSchema.nullable().optional(),
+        templateId: customizeTemplateRefSchema.nullable().optional(),
         /** CustomizePatch：键是叶子路径；服务端逐项校验并给出能看懂的原因 */
         patch: z.record(z.string(), z.unknown()),
         /** 编辑开始时的方案版本；和库里不同时返回 VERSION_CONFLICT */

@@ -2,11 +2,13 @@ import type { Permission, Session } from '@zhijing/contract'
 import { describe, expect, it } from 'vitest'
 import {
   accessOf,
+  MOBILE_PRIMARY,
   NAV,
   PLATFORM_NAV,
   PROJECTS_NAV,
   SETTINGS_NAV,
   settingsEntry,
+  splitMobileNav,
   visibleNav,
 } from '../src/shell/nav.ts'
 
@@ -103,6 +105,32 @@ describe('第三版侧栏', () => {
     expect(visibleNav(session(noRead, ['release', 'voice']), NAV).map((d) => d.id)).not.toContain(
       'insight',
     )
+  })
+})
+
+describe('splitMobileNav', () => {
+  const shown = ['home', 'space', 'content', 'device', 'release', 'insight', 'settings'].map(
+    (id) => ({ id }),
+  )
+
+  it('底栏加「更多」不超过 5 格：第 5 个常用入口进「更多」且不丢', () => {
+    const { primary, rest } = splitMobileNav(shown, MOBILE_PRIMARY)
+    expect(primary.map((d) => d.id)).toEqual(['home', 'space', 'content', 'device'])
+    expect(primary.length + 1).toBeLessThanOrEqual(5)
+    expect(rest.map((d) => d.id)).toEqual(['release', 'insight', 'settings'])
+  })
+
+  it('可见入口不足 4 个时按实际个数露出，其余仍进「更多」', () => {
+    const few = shown.slice(0, 3)
+    const { primary, rest } = splitMobileNav(few, MOBILE_PRIMARY)
+    expect(primary.map((d) => d.id)).toEqual(['home', 'space', 'content'])
+    expect(rest).toEqual([])
+  })
+
+  it('常用名单里不可见的入口不占格，后面的顺延', () => {
+    const partial = shown.filter((d) => d.id !== 'space')
+    const { primary } = splitMobileNav(partial, MOBILE_PRIMARY)
+    expect(primary.map((d) => d.id)).toEqual(['home', 'content', 'device', 'release'])
   })
 })
 

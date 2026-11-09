@@ -389,7 +389,7 @@ export class AssistService {
         .from(devices)
         .leftJoin(deviceSlots, eq(deviceSlots.id, devices.slotId))
         .where(and(eq(devices.id, deviceId), isNull(devices.deletedAt)))
-      if (!device || device.d.lifecycle !== 'active') return null
+      if (device?.d.lifecycle !== 'active') return null
       // 1. 同一本地去重键：重放，原样回执
       const [same] = await tx
         .select({ id: assistRequests.id })
@@ -692,7 +692,7 @@ export class AssistService {
         .from(assistRequests)
         .where(eq(assistRequests.id, requestId))
         .for('update')
-      if (!row || row.status !== 'pending' || row.escalationLevel > 0) return false
+      if (row?.status !== 'pending' || row.escalationLevel > 0) return false
       if (now.getTime() - row.receivedAt.getTime() < ASSIST_ESCALATE_SECONDS * 1000) return false
       await tx
         .update(assistRequests)

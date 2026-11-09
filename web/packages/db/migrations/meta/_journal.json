@@ -148,6 +148,13 @@
       "when": 1794700000000,
       "tag": "0023_insight",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1794800000000,
+      "tag": "0024_platform_templates_in_customize",
+      "breakpoints": true
     }
   ]
 }

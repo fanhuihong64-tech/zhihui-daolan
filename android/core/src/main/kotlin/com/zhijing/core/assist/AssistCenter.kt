@@ -133,6 +133,14 @@ class AssistCenter(
     @Volatile
     var link: AssistLink? = null
 
+    /**
+     * 新求助被受理时回调（已发送或已排队都算；60 秒去重命中的重复按压不触发）。
+     * 数据统计把 assist.requested 记在这里：游客取消选原因、关掉求助页都不经过受理，
+     * 不会误记；补发队列也不重复触发（只在受理这一刻记一次）。
+     */
+    @Volatile
+    var onAccepted: ((PendingRaise) -> Unit)? = null
+
     private val _online = MutableStateFlow(false)
 
     /** 网关长连接在线（hello 之后）；界面据此决定显示哪些电话 */
@@ -180,6 +188,7 @@ class AssistCenter(
             raisedAtMs = now,
         )
         publish(view, show = true)
+        onAccepted?.invoke(entry)
         if (sent) RaiseResult.Sent(view) else RaiseResult.Queued(view)
     }
 

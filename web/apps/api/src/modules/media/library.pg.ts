@@ -661,8 +661,8 @@ export class MediaLibrary {
         updatedAt: row.updatedAt.toISOString(),
         updatedBy: null,
       })
-    const [updated] = await withTenant(this.#db, actor.tenantId, (tx) =>
-      tx
+    const [updated] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [saved] = await tx
         .update(mediaAssets)
         .set({
           ...(input.title ? { title: input.title } : {}),
@@ -670,8 +670,23 @@ export class MediaLibrary {
           version: row.version + 1,
         })
         .where(and(eq(mediaAssets.id, row.id), eq(mediaAssets.version, row.version)))
-        .returning(),
-    )
+        .returning()
+      if (saved)
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'media.updated',
+          targetType: 'media',
+          targetId: row.id,
+          targetLabel: saved.title,
+          after: {
+            ...(input.title ? { title: input.title } : {}),
+            ...(input.tags ? { tags: [...new Set(input.tags)] } : {}),
+          },
+          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+        })
+      return [saved]
+    })
     if (!updated)
       throw contractError('VERSION_CONFLICT', {
         currentVersion: row.version + 1,
@@ -862,6 +877,15 @@ export class MediaLibrary {
           set: { role: input.role },
         })
       await this.#recount(tx, [media.id])
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'media.poi_attached',
+        targetType: 'poi',
+        targetId: poi.id,
+        after: { mediaId: media.id, role: input.role },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return this.#state(tx, poi.id)
     })
   }
@@ -873,6 +897,15 @@ export class MediaLibrary {
         .delete(poiMedia)
         .where(and(eq(poiMedia.poiId, input.poiId), eq(poiMedia.mediaId, input.mediaId)))
       await this.#recount(tx, [input.mediaId])
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'media.poi_detached',
+        targetType: 'poi',
+        targetId: input.poiId,
+        before: { mediaId: input.mediaId },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return this.#state(tx, input.poiId)
     })
   }
@@ -924,6 +957,21 @@ export class MediaLibrary {
           ...(input.muted !== undefined ? { muted: input.muted } : {}),
         })
         .where(eq(poiMedia.id, link.link.id))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'media.poi_updated',
+        targetType: 'poi',
+        targetId: input.poiId,
+        after: {
+          mediaId: input.mediaId,
+          ...(caption ? { caption: true } : {}),
+          ...(input.dwellMs !== undefined ? { dwellMs: input.dwellMs } : {}),
+          ...(input.videoEnd !== undefined ? { videoEnd: input.videoEnd } : {}),
+          ...(input.muted !== undefined ? { muted: input.muted } : {}),
+        },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return this.#state(tx, input.poiId)
     })
   }
@@ -951,6 +999,15 @@ export class MediaLibrary {
           .update(poiMedia)
           .set({ sort: i + 1 })
           .where(eq(poiMedia.id, current.get(mediaId) as string))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'media.poi_updated',
+        targetType: 'poi',
+        targetId: input.poiId,
+        after: { reordered: input.mediaIds.length },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return this.#state(tx, input.poiId)
     })
   }
@@ -986,6 +1043,15 @@ export class MediaLibrary {
           target: [poiPlayback.poiId],
           set: { ...patch, updatedBy: actor.userId, version: sql`${poiPlayback.version} + 1` },
         })
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'media.poi_updated',
+        targetType: 'poi',
+        targetId: poi.id,
+        after: { playback: patch },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
       return this.#state(tx, poi.id)
     })
   }

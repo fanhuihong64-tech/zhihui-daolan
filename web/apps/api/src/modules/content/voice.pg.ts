@@ -1176,11 +1176,26 @@ export class VoiceService {
             eq(audioAssets.isCurrent, true),
           ),
         )
-      return tx
+      const [saved] = await tx
         .update(audioAssets)
         .set({ isCurrent: true })
         .where(eq(audioAssets.id, id))
         .returning()
+      if (saved) {
+        const { appendAudit } = await import('../../auth/access.js')
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'voice.audio_selected',
+          targetType: 'poi_text',
+          targetId: row.poiTextId,
+          after: { audioId: id, format: row.format },
+          ...(actor.ip ? { ip: actor.ip } : {}),
+          userAgent: actor.userAgent,
+          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+        })
+      }
+      return [saved]
     })
     return this.#toAudio(updated as AudioAssetRow)
   }
@@ -1188,14 +1203,26 @@ export class VoiceService {
   async lock(actor: ContentActor, id: string, locked: boolean) {
     const row = await this.#audio(actor, id)
     // 同一条内容的各格式一起锁
-    await withTenant(this.#db, actor.tenantId, (tx) =>
-      tx
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      await tx
         .update(audioAssets)
         .set({ locked })
         .where(
           and(eq(audioAssets.poiTextId, row.poiTextId), eq(audioAssets.synthHash, row.synthHash)),
-        ),
-    )
+        )
+      const { appendAudit } = await import('../../auth/access.js')
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'voice.audio_locked',
+        targetType: 'poi_text',
+        targetId: row.poiTextId,
+        after: { audioId: id, locked },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+    })
     return this.#toAudio({ ...row, locked })
   }
 }
