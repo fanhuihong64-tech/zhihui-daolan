@@ -40,6 +40,7 @@ if [[ -z "${DEVICE_TOKEN_PRIVATE_KEY:-}" ]]; then
   set_env GATEWAY_TOKEN_PUBLIC_KEYS "${DEVICE_TOKEN_KID:-k1}:${pub}"
   info "已生成设备令牌密钥对"
 fi
+ensure_package_signing_seed
 GENERATED_ADMIN_PASSWORD=""
 if [[ -n "${BOOTSTRAP_ADMIN:-}" && -z "${BOOTSTRAP_ADMIN_PASSWORD:-}" ]]; then
   GENERATED_ADMIN_PASSWORD="Zj-$(random_secret 9)"
