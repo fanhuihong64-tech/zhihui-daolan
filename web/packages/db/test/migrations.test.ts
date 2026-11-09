@@ -30,6 +30,7 @@ describe('迁移文件', () => {
       '0016_poi_content',
       '0017_poi_media',
       '0018_brand_standby',
+      '0021_schedule_notices',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -78,9 +79,14 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0021_schedule_notices'])
+      expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBeNull()
+      expect(await migrator.up()).toEqual(['0021_schedule_notices'])
+      expect(await migrator.down()).toEqual(['0021_schedule_notices'])
       expect(await migrator.down()).toEqual(['0018_brand_standby'])
       expect((await admin.query(`select to_regclass('project_brands') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0018_brand_standby'])
+      expect(await migrator.up()).toEqual(['0018_brand_standby', '0021_schedule_notices'])
+      expect(await migrator.down()).toEqual(['0021_schedule_notices'])
       expect(await migrator.down()).toEqual(['0018_brand_standby'])
       expect(await migrator.down()).toEqual(['0017_poi_media'])
       expect((await admin.query(`select to_regclass('poi_playback') as t`)).rows[0].t).toBeNull()
@@ -98,7 +104,9 @@ describe.skipIf(!dbAvailable)(
         '0016_poi_content',
         '0017_poi_media',
         '0018_brand_standby',
+        '0021_schedule_notices',
       ])
+      expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBe(
         'phrase_texts',
       )

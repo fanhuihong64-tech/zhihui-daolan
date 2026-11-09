@@ -154,18 +154,22 @@ export type { PoiPlaybackRow } from './schema-poi-media.ts'
 export { poiPlayback } from './schema-poi-media.ts'
 export type {
   DeviceGroupRow,
+  NoticeRow,
   ReleaseArtifactRow,
   ReleaseRow,
   RolloutRow,
   RolloutTargetRow,
+  ScheduledPublishRow,
   TakeawayRow,
 } from './schema-release.ts'
 export {
   deviceGroups,
+  notices,
   releaseArtifacts,
   releases,
   rollouts,
   rolloutTargets,
+  scheduledPublishes,
   takeaways,
 } from './schema-release.ts'
 export * from './seed.ts'
