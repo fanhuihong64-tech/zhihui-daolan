@@ -81,6 +81,9 @@ export function execute(intent: Intent, deps: ExecuteDeps): void {
       // 打开问答试验台并带上问题：自动按第一个挂在路网上的设备位作为「您在这里」去问
       deps.go('/knowledge', { tab: 'ask', q: s.value }, project)
       return
+    case 'assist.list':
+      deps.go('/assist', {}, project)
+      return
     case 'phrasebook.open':
       deps.go('/translate/phrases', {}, project)
       return

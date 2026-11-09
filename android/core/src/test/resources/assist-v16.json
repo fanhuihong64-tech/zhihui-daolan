@@ -1,0 +1,21 @@
+{
+  "description": "内容包 v1.6 manifest.assist：终端屏上该显示哪些电话。Node（packages/contract assistPhonesFor）与 Kotlin（:core，安卓阶段接入）共用。",
+  "cases": [
+    { "name": "身体不适 · 已配救援电话 · 联网", "assist": { "emergencyPhone": "120", "rescuePhone": "0731-0000000" }, "reason": "unwell", "online": true, "phones": ["120", "0731-0000000"] },
+    { "name": "身体不适 · 没配救援电话", "assist": { "emergencyPhone": "120", "rescuePhone": null }, "reason": "unwell", "online": true, "phones": ["120"] },
+    { "name": "身体不适 · 旧包没有 assist", "assist": null, "reason": "unwell", "online": true, "phones": ["120"] },
+    { "name": "问路 · 联网 · 不显示电话", "assist": { "emergencyPhone": "120", "rescuePhone": "0731-0000000" }, "reason": "directions", "online": true, "phones": [] },
+    { "name": "走失 · 断网 · 显示救援电话", "assist": { "emergencyPhone": "120", "rescuePhone": "0731-0000000" }, "reason": "lost", "online": false, "phones": ["0731-0000000"] },
+    { "name": "其他 · 断网 · 没配救援电话时显示 120", "assist": { "emergencyPhone": "120", "rescuePhone": null }, "reason": "other", "online": false, "phones": ["120"] },
+    { "name": "身体不适 · 断网", "assist": { "emergencyPhone": "120", "rescuePhone": "0731-0000000" }, "reason": "unwell", "online": false, "phones": ["120", "0731-0000000"] },
+    { "name": "救援电话只有空格按没配", "assist": { "emergencyPhone": "120", "rescuePhone": "  " }, "reason": "lost", "online": false, "phones": ["120"] }
+  ],
+  "tiers": [
+    { "camera": "builtin", "microphone": "builtin", "speaker": true, "tier": "video" },
+    { "camera": "uvc", "microphone": "usb", "speaker": true, "tier": "video" },
+    { "camera": "none", "microphone": "usb", "speaker": true, "tier": "voice" },
+    { "camera": "external", "microphone": "none", "speaker": true, "tier": "text" },
+    { "camera": "builtin", "microphone": "builtin", "speaker": false, "tier": "text" },
+    { "camera": "none", "microphone": "none", "speaker": false, "tier": "text" }
+  ]
+}

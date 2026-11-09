@@ -36,6 +36,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
 import { RequireSession, useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
+import { AssistAlert } from './assist-alert.tsx'
 import {
   type Access,
   accessOf,
@@ -819,6 +820,7 @@ function Shell() {
         onExecute={run}
       />
       <NotificationDrawer open={drawer} onOpenChange={setDrawer} />
+      <AssistAlert />
       {mobile && <MoreSheet open={more} onOpenChange={setMore} module={module} />}
       <span className="sr-only" aria-live="polite">
         {current.project ? `当前项目：${current.project.name}` : ''}

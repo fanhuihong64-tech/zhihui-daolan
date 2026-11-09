@@ -204,6 +204,7 @@ export const ROLE_TEMPLATES = [
       'device.command.create',
       'release.rollout.read',
       'ai.livetranslate.use',
+      'assist.request.handle',
     ],
     defaultScope: 'projects',
   }),

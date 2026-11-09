@@ -256,6 +256,40 @@ export const releaseRolloutUpdatedEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'ReleaseRolloutUpdatedEvent', title: '下发进度变化' })
 
+// ── assist：现场求助（后台任何页面弹窗响铃；按项目与 assist.request.handle 过滤推送）──
+const assistBase = {
+  requestId: idSchema,
+  projectId: idSchema,
+  deviceId: idSchema,
+}
+
+export const assistRequestRaisedEvent = eventEnvelopeSchema(
+  'assist.request.raised',
+  z.object({
+    ...assistBase,
+    reason: z.string(),
+    tier: z.string(),
+    raisedAt: timestampSchema,
+    queued: z.boolean(),
+  }),
+).meta({ id: 'AssistRequestRaisedEvent', title: '有新的现场求助' })
+
+export const assistRequestUpdatedEvent = eventEnvelopeSchema(
+  'assist.request.updated',
+  z.object({
+    ...assistBase,
+    status: z.string(),
+    version: versionSchema,
+    changed: z.array(z.string()),
+    actorUserId: idSchema.nullable(),
+  }),
+).meta({ id: 'AssistRequestUpdatedEvent', title: '求助单已变化（接单、回复、解决、误报、重复按）' })
+
+export const assistRequestEscalatedEvent = eventEnvelopeSchema(
+  'assist.request.escalated',
+  z.object({ ...assistBase, level: z.int().positive(), notified: z.int().nonnegative() }),
+).meta({ id: 'AssistRequestEscalatedEvent', title: '求助超时无人接，已升级通知' })
+
 export const eventSchemas = {
   'content.import.applied': contentImportAppliedEvent,
   'content.voice.job_created': voiceJobCreatedEvent,
@@ -283,6 +317,9 @@ export const eventSchemas = {
   'identity.member.disabled': memberDisabledEvent,
   'identity.role.created': roleCreatedEvent,
   'identity.role.updated': roleUpdatedEvent,
+  'assist.request.raised': assistRequestRaisedEvent,
+  'assist.request.updated': assistRequestUpdatedEvent,
+  'assist.request.escalated': assistRequestEscalatedEvent,
 } as const
 
 /**
@@ -315,6 +352,9 @@ export const eventReadPermission: Record<EventTypeKey, string> = {
   'identity.member.disabled': 'identity.member.read',
   'identity.role.created': 'identity.role.read',
   'identity.role.updated': 'identity.role.read',
+  'assist.request.raised': 'assist.request.handle',
+  'assist.request.updated': 'assist.request.handle',
+  'assist.request.escalated': 'assist.request.handle',
 }
 type EventTypeKey = keyof typeof eventSchemas
 

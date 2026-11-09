@@ -56,4 +56,9 @@ describe('keysForEvent', () => {
     expect(keysForEvent('release.version.updated')).toEqual([['release']])
     expect(keysForEvent('release.rollout.updated')).toEqual([['rollout'], ['release', 'list']])
   })
+
+  it('现场求助事件：告警弹窗、求助记录与统计一起失效', () => {
+    for (const t of ['assist.request.raised', 'assist.request.updated', 'assist.request.escalated'])
+      expect(keysForEvent(t)).toEqual([['assist']])
+  })
 })

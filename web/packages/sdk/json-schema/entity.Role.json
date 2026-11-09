@@ -98,6 +98,8 @@
               "insight.stats.export",
               "ai.livetranslate.use",
               "ai.livetranslate.configure",
+              "assist.request.handle",
+              "assist.settings.manage",
               "ops.alert.read",
               "ops.ticket.manage"
             ],

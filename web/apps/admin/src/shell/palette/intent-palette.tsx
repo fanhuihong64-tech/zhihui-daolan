@@ -14,6 +14,7 @@ import {
   FolderKanban,
   Languages,
   LayoutDashboard,
+  LifeBuoy,
   MapPin,
   MapPinned,
   Moon,
@@ -53,6 +54,7 @@ const OBJECT_ICON: Record<IntentObject, typeof Search> = {
   motion: Waves,
   terminal: Palette,
   phrasebook: Languages,
+  assist: LifeBuoy,
 }
 
 const SLOT_LABEL: Record<string, string> = {

@@ -224,6 +224,14 @@ export const AUDIT_ACTIONS = [
   'platform.customer.created',
   'platform.device_type.saved',
   'platform.naming.saved',
+  'assist.request.raised',
+  'assist.request.merged',
+  'assist.request.accepted',
+  'assist.request.replied',
+  'assist.request.resolved',
+  'assist.request.false_alarm',
+  'assist.request.escalated',
+  'assist.settings.saved',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })

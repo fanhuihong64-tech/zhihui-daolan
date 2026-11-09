@@ -1,0 +1,61 @@
+{
+  "$id": "https://zhijing.dev/schema/device.AssistAckPayload.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AssistAckPayload",
+  "$defs": {
+    "AssistAckPayload": {
+      "type": "object",
+      "properties": {
+        "localId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "description": "对应求助的本地去重键（合并的重复按压回各自的键）"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "status": {
+          "$ref": "#/$defs/AssistStatus"
+        },
+        "handling": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistHandling"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "merged": {
+          "type": "boolean",
+          "description": "这次按压被合并进 60 秒内的同一张求助单"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        }
+      },
+      "required": ["localId", "requestId", "status", "handling", "merged", "at"],
+      "additionalProperties": false,
+      "title": "求助已受理 / 状态变化（网关 → 终端）",
+      "description": "收到求助后立即回一次（status = pending，终端据此显示「已通知管理员，请在原地稍候」并清掉本地排队）；之后接单、解决、标为误报时各推一次"
+    },
+    "AssistStatus": {
+      "type": "string",
+      "enum": ["pending", "handling", "resolved", "false_alarm"],
+      "title": "求助单状态"
+    },
+    "AssistHandling": {
+      "type": "string",
+      "enum": ["video", "voice", "text", "onsite"],
+      "title": "处理方式"
+    }
+  }
+}

@@ -1,4 +1,9 @@
 import {
+  ASSIST_SIGNAL_MAX_BYTES,
+  type AssistRaisePayload,
+  type AssistSignalPayload,
+  assistRaisePayloadSchema,
+  assistSignalPayloadSchema,
   DEVICE_REDIS_KEYS,
   type DeviceUsageBatch,
   deviceCommandAckSchema,
@@ -48,6 +53,22 @@ export type AckListener = (
   },
 ) => Promise<void>
 
+/** 求助等其他上行的订阅方（现场求助模块）；不传时这类条目只记日志 */
+export interface UplinkHooks {
+  assist?: (
+    tenantId: string,
+    deviceId: string,
+    payload: AssistRaisePayload,
+    at: Date,
+  ) => Promise<void>
+  /** 通话信令（终端 → 接单人）：现场求助校验设备、单与接单人后发到实时频道 */
+  signal?: (tenantId: string, deviceId: string, payload: AssistSignalPayload) => Promise<void>
+  /** 设备上线（含重连）：现场求助据此把还没关闭的单的状态再推一次 */
+  online?: (tenantId: string, deviceId: string) => Promise<void>
+  /** 互动事件批量上报（数据统计模块幂等入库） */
+  usage?: UsageListener
+}
+
 const HOUR = 3_600_000
 const SNAPSHOT_EVERY_MS = 5 * 60_000
 
@@ -65,19 +86,18 @@ export class UplinkProcessor {
   readonly #lastSnapshot = new Map<string, number>()
 
   readonly #ackListeners: AckListener[]
-
-  readonly #usageListener: UsageListener | undefined
+  readonly #hooks: UplinkHooks
 
   constructor(
     fleet: DeviceFleetService,
     log: UplinkLogger,
     ackListeners: AckListener[] = [],
-    usageListener?: UsageListener,
+    hooks: UplinkHooks = {},
   ) {
     this.#fleet = fleet
     this.#log = log
     this.#ackListeners = ackListeners
-    this.#usageListener = usageListener
+    this.#hooks = hooks
   }
 
   #recent(map: Map<string, number[]>, deviceId: string, now: number, add = false) {
@@ -103,6 +123,7 @@ export class UplinkProcessor {
       case 'online':
         this.#recent(this.#connects, entry.deviceId, now, true)
         await this.#fleet.deviceOnline(entry.tenantId, entry.deviceId, entry.node, at)
+        await this.#hooks.online?.(entry.tenantId, entry.deviceId)
         return
       case 'offline': {
         const data = JSON.parse(entry.data || '{}') as { reason?: string }
@@ -150,6 +171,40 @@ export class UplinkProcessor {
           await listener(entry.tenantId, entry.deviceId, parsed.data)
         return
       }
+      case 'assist': {
+        const parsed = assistRaisePayloadSchema.safeParse(JSON.parse(entry.data))
+        if (!parsed.success) {
+          this.#log.warn({ deviceId: entry.deviceId }, '求助格式不对，已丢弃')
+          return
+        }
+        if (!this.#hooks.assist) {
+          this.#log.warn({ deviceId: entry.deviceId }, '没有登记求助处理，求助只记日志')
+          return
+        }
+        await this.#hooks.assist(entry.tenantId, entry.deviceId, parsed.data, at)
+        return
+      }
+      case 'signal': {
+        // 通话信令：超过上限或格式不对丢弃；其余交给现场求助校验后转给接单人（SDP、候选不打日志）
+        if (Buffer.byteLength(entry.data ?? '') > ASSIST_SIGNAL_MAX_BYTES) {
+          this.#log.warn({ deviceId: entry.deviceId }, '通话信令过大，已丢弃')
+          return
+        }
+        const parsed = assistSignalPayloadSchema.safeParse(JSON.parse(entry.data))
+        if (!parsed.success) {
+          this.#log.warn({ deviceId: entry.deviceId }, '通话信令格式不对，已丢弃')
+          return
+        }
+        if (!this.#hooks.signal) {
+          this.#log.warn(
+            { deviceId: entry.deviceId, kind: parsed.data.kind },
+            '没有登记信令处理，信令只记日志',
+          )
+          return
+        }
+        await this.#hooks.signal(entry.tenantId, entry.deviceId, parsed.data)
+        return
+      }
       case 'event': {
         const event = deviceEventPayloadSchema.safeParse(JSON.parse(entry.data))
         if (event.success && event.data.kind === 'usageBatch') {
@@ -158,8 +213,8 @@ export class UplinkProcessor {
             this.#log.warn({ deviceId: entry.deviceId }, '互动事件批量上报格式不对，已丢弃')
             return
           }
-          if (this.#usageListener) {
-            const r = await this.#usageListener(entry.tenantId, entry.deviceId, batch.data)
+          if (this.#hooks.usage) {
+            const r = await this.#hooks.usage(entry.tenantId, entry.deviceId, batch.data)
             if (r.duplicates > 0)
               this.#log.info(
                 { deviceId: entry.deviceId, tenantId: entry.tenantId, ...r },

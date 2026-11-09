@@ -520,6 +520,7 @@ export class DeviceFleetService {
       macAddress: string | null
       osVersion: string
       appVersion: string
+      capabilities?: Record<string, unknown> | null
     }
     const revoked: string[] = []
     const kicked: string[] = []
@@ -620,6 +621,7 @@ export class DeviceFleetService {
           macAddress: hw.macAddress,
           activatedAt: now,
           ipAddress: registration.ipAddress,
+          capabilities: hw.capabilities ?? null,
         })
         .returning()
       const row = created as typeof devices.$inferSelect
@@ -1876,6 +1878,8 @@ export class DeviceFleetService {
           contentVersion: payload.contentVersion,
           health: assessment.health,
           healthIssues: assessment.issues,
+          // 设备能力（现场求助）：新终端每次心跳都带；旧终端不带时保留上次的
+          ...(payload.capabilities ? { capabilities: payload.capabilities } : {}),
         })
         .where(eq(devices.id, deviceId))
       if (snapshot)

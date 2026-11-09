@@ -1,0 +1,68 @@
+# 知径自建 TURN（coturn）配置模板：容器启动时由 entrypoint.sh 把 @…@ 占位换成环境变量，写到容器内
+# /tmp/turnserver.conf（权限 600）后启动。模板本身不含任何密钥，可以提交。
+#
+# 用途：现场求助视频 / 语音通话的 NAT 穿透。终端与后台浏览器先用 STUN 或直连，直连不通时才经这里中继。
+# 鉴权：TURN REST 短期凭据（use-auth-secret）。api 用同一个 TURN_SECRET 按
+#   用户名 = <过期时间戳>:<求助单或管理员标识>，口令 = base64(HMAC-SHA1(TURN_SECRET, 用户名))
+# 签发凭据（web/apps/api/src/modules/assist/ice.ts），有效期 TURN_TTL_SECONDS；这里不存任何长期账号。
+
+# ── 监听 ──
+listening-port=@TURN_PORT@
+# 中继端口范围（UDP）：防火墙 / 安全组要放行这一段与 TURN_PORT（UDP + TCP）
+min-port=@TURN_MIN_PORT@
+max-port=@TURN_MAX_PORT@
+# 云主机在 NAT 后面时填公网 IP（或「公网IP/内网IP」）；留空则不写这一行
+@TURN_EXTERNAL_IP_LINE@
+
+# ── 鉴权 ──
+use-auth-secret
+static-auth-secret=@TURN_SECRET@
+realm=@TURN_REALM@
+fingerprint
+# 过期凭据的 nonce 每 10 分钟换一次
+stale-nonce=600
+
+# ── 只做 WebRTC 中继 ──
+# TLS（turns:5349）默认关闭：要用时挂证书进容器，删掉 no-tls / no-dtls 并加 cert= / pkey=
+no-tls
+no-dtls
+no-tcp-relay
+no-multicast-peers
+# 管理 CLI 默认关闭（要显式写 cli 才开），这里不开
+# 每个用户名最多 12 个分配（一路视频通话约 2–4 个），全局上限防止被当成公共代理
+user-quota=12
+total-quota=1200
+# 单个会话带宽上限（字节/秒，约 4 Mbps，够 720p）
+max-bps=500000
+
+# ── 禁止中继到回环与内网（防止借 TURN 打进机房内网，SSRF）──
+# coturn 默认就拒绝回环对端（allow-loopback-peers 才放开）；这里显式列出，升级或改配置时也不会放开
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.0.0.0-192.0.0.255
+denied-peer-ip=192.0.2.0-192.0.2.255
+denied-peer-ip=192.88.99.0-192.88.99.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=198.51.100.0-198.51.100.255
+denied-peer-ip=203.0.113.0-203.0.113.255
+denied-peer-ip=224.0.0.0-255.255.255.255
+denied-peer-ip=::1
+denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff
+denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255
+denied-peer-ip=100::-100::ffff:ffff:ffff:ffff
+denied-peer-ip=2001::-2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=2002::-2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+# 终端与后台都在同一内网、要经 TURN 互通时，在这里按网段加 allowed-peer-ip=…（会覆盖上面的拒绝）
+@TURN_ALLOWED_PEER_LINES@
+
+# ── 日志：只到标准输出，不记凭据 ──
+log-file=stdout
+simple-log
+no-software-attribute

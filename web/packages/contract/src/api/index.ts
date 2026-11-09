@@ -2,6 +2,7 @@ import { brand, customize } from '../customize/index.js'
 import { insight } from '../insight/index.js'
 import { deviceGroup, notice, release, rollout, scheduledPublish } from '../release/index.js'
 import { asset } from './asset.js'
+import { assist } from './assist.js'
 import { audit } from './audit.js'
 import { auth } from './auth.js'
 import { basemap } from './basemap.js'
@@ -24,6 +25,7 @@ import { system } from './system.js'
 import { takeaway } from './takeaway.js'
 
 export * from './asset.js'
+export * from './assist.js'
 export * from './audit.js'
 export * from './auth.js'
 export * from './base.js'
@@ -89,6 +91,7 @@ export const contract = {
   brand,
   platform,
   deviceType,
+  assist,
 }
 
 export type Contract = typeof contract

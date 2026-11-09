@@ -27,9 +27,11 @@ import com.zhijing.core.design.TerminalScale
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
+import com.zhijing.core.assist.AssistCenter
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.NarrationSelect
 import com.zhijing.core.content.PhraseBoard
+import com.zhijing.terminal.assist.AssistLayer
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import com.zhijing.core.generated.protocol.DeviceUsageEventType
@@ -46,7 +48,7 @@ val LocalUsage = staticCompositionLocalOf<UsageRecorder?> { null }
  * 旁听所有按下事件记「有人」；屏保里的第一下只唤醒，不当作点击（终端体验设计 §3.2）。
  */
 @Composable
-fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null, usage: UsageRecorder? = null) {
+fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null, assist: AssistCenter? = null, usage: UsageRecorder? = null) {
     val context = LocalContext.current
     // 讲解播放器跟着导览界面走：离开详情、回首页（闲置清理）、进屏保都停；换语言时在放的那条换成新语种的音轨
     val narration = remember { ExoNarration(context) }
@@ -61,12 +63,12 @@ fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null, usage: Usa
         }
     }
     CompositionLocalProvider(LocalTakeaway provides takeaway, LocalUsage provides usage) {
-        GuideHostBody(content, narration, usage)
+        GuideHostBody(content, narration, assist, usage)
     }
 }
 
 @Composable
-private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, usage: UsageRecorder? = null) {
+private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, assist: AssistCenter?, usage: UsageRecorder? = null) {
     // 会话与相机按「地图身份」（空间 + 底图哈希）保留：新内容包只改了定制、点位或文字时不重建地图，
     // 游客正在看的东西也留着（终端体验设计 §12.3「收到新配置热更新」）；换了底图才整体重来
     val session = remember(content.mapKey) { GuideSession(content, System.currentTimeMillis()) }
@@ -207,6 +209,8 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, u
                 } else {
                     GuideScreen(content, session, camera, now, idle)
                 }
+                // 现场求助：底部常驻求助按钮与求助页（待机画面上也常驻）
+                if (assist != null) AssistLayer(content, session, assist)
             }
         }
     }

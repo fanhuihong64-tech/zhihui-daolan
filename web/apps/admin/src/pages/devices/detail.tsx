@@ -58,6 +58,7 @@ import {
 import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
 import { formatMoment } from '../format.ts'
+import { AssistCapability, capabilityDetail } from './assist-capability.tsx'
 import {
   adviceFor,
   COMMAND_LABEL,
@@ -705,6 +706,14 @@ function Overview({
           {device.activatedAt ? formatMoment(device.activatedAt, now) : '—'}
         </Prop>
         <Prop label="设备类型">{typeName ?? '—'}</Prop>
+        <Prop label="求助能力">
+          <span className="flex flex-col gap-1">
+            <AssistCapability tier={device.assistTier} />
+            <span className="text-caption text-text-muted">
+              {capabilityDetail(device.capabilities)}
+            </span>
+          </span>
+        </Prop>
         <Prop label="所属空间">{space?.name.zh ?? '暂未指定'}</Prop>
         <Prop label="型号">{device.model ?? '—'}</Prop>
         <Prop label="序列号" mono>

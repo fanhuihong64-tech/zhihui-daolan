@@ -1,4 +1,9 @@
-import { DEVICE_ONLINE_WINDOW_SECONDS, type Device, deviceStatusAt } from '@zhijing/contract'
+import {
+  assistTierFor,
+  DEVICE_ONLINE_WINDOW_SECONDS,
+  type Device,
+  deviceStatusAt,
+} from '@zhijing/contract'
 import { buildCursorPage, ok } from '@zhijing/core'
 import {
   and,
@@ -49,6 +54,10 @@ export function toDevice(row: DeviceRow, now: Date): Device {
     health: row.health as Device['health'],
     healthIssues: (row.healthIssues ?? []) as Device['healthIssues'],
     telemetry: (row.telemetry ?? null) as Device['telemetry'],
+    capabilities: (row.capabilities ?? null) as Device['capabilities'],
+    assistTier: row.capabilities
+      ? assistTierFor(row.capabilities as NonNullable<Device['capabilities']>)
+      : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
