@@ -1,5 +1,6 @@
 package com.zhijing.terminal.guide
 
+import android.util.Log
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -29,10 +30,13 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.NoticeSelect
 import com.zhijing.core.design.TerminalScale
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackageLayoutTemplate
 import com.zhijing.core.generated.pkg.PackageModuleKey
+import com.zhijing.core.generated.pkg.PackageNotice
+import com.zhijing.core.generated.pkg.PackageNoticeLevel
 import com.zhijing.terminal.guide.map.poiIconPainter
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
@@ -46,10 +50,11 @@ import kotlinx.coroutines.delay
  * - 列表为主（list）：地图缩小，附近列表放大，适合点位多的园区；
  * - 大按钮（large）：搜索与分类做成大按钮，字大、少而清楚，老人与无障碍优先。
  *
- * 模块按定制的顺序与开关排（时间在顶栏）；推荐路线、天气、公告在内容包里还没有数据来源，开了也不显示（不编内容）。
+ * 模块按定制的顺序与开关排（时间在顶栏）；推荐路线、天气在内容包里还没有数据来源，开了也不显示（不编内容）。
+ * 公告（v1.5）读内容包：按 [com.zhijing.core.content.NoticeSelect] 选生效中的，最多 3 条，断网照样按本机时间显示、到点撤下。
  */
 @Composable
-fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayoutTemplate, portrait: Boolean, modifier: Modifier = Modifier) {
+fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayoutTemplate, portrait: Boolean, nowMs: Long, modifier: Modifier = Modifier) {
     val s = GuideStrings.of(session.lang)
     val modules = content.custom.modules
     val large = layout == PackageLayoutTemplate.LARGE
@@ -82,6 +87,15 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
                 PackageModuleKey.NEARBY -> {
                     if (!first) Spacer(Modifier.height(gap))
                     NearbyList(content, session, max = nearbyMax, modifier = if (nearbyFills) Modifier.weight(1f) else Modifier)
+                }
+                PackageModuleKey.NOTICES -> {
+                    // 公告条数很少，直接按当前时间算（宿主每秒刷新）：到点自动撤下，不用重启；
+                    // 时钟明显不对时规则里已按内容包生成时间判断
+                    val selection = content.noticeSelection(nowMs)
+                    val items = NoticeSelect.home(selection)
+                    if (items.isEmpty()) continue
+                    if (!first) Spacer(Modifier.height(gap))
+                    NoticesModule(content, session, items, selection.clockSkew)
                 }
                 else -> continue
             }
@@ -210,8 +224,7 @@ fun ColumnScope.AttractHighlights(content: GuideContent, intervalMs: Int, lang: 
 
 /** 大字开关（顶栏）：游客临时放大一档，闲置回首页后复原成定制的默认 */
 @Composable
-fun LargeTextToggle(session: GuideSession) {
-    val c = LocalTerminalColors.current
+fun LargeTextToggle(session: GuideSession) {    val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang)
     Pressable(
         onClick = { session.largeText = !session.largeText },
@@ -222,5 +235,76 @@ fun LargeTextToggle(session: GuideSession) {
         Box(Modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
             Txt(s.largeText, TerminalType.label, if (session.largeText) c.inverseOnFill else c.textSecondary, maxLines = 1)
         }
+    }
+}
+
+/**
+ * 首页公告模块（v1.5）：生效中的公告最多 3 条（重要在前、同级新的在前，规则在 :core 的 [NoticeSelect]）。
+ * 重要公告带警示色「重要」标记，不用朱砂。
+ */
+@Composable
+private fun NoticesModule(content: GuideContent, session: GuideSession, items: List<PackageNotice>, clockSkew: Boolean) {
+    val c = LocalTerminalColors.current
+    val s = GuideStrings.of(session.lang)
+    LaunchedEffect(content) {
+        if (clockSkew) Log.w("NoticeSelect", "终端时间早于内容包生成时间，公告按生成时间判断显示")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (notice in items) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
+                    .background(c.surfacePanel)
+                    .padding(horizontal = 28.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (notice.level == PackageNoticeLevel.IMPORTANT) {
+                        Txt(s.important, TerminalType.label, c.statusWarning, maxLines = 1)
+                        Spacer(Modifier.width(16.dp))
+                    }
+                    Txt(
+                        content.noticeTitle(notice, session.lang)?.text ?: "",
+                        TerminalType.item,
+                        c.textPrimary,
+                        maxLines = 1,
+                    )
+                }
+                content.noticeBody(notice, session.lang)?.let {
+                    Txt(it.text, TerminalType.body, c.textSecondary, maxLines = 2)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 屏保上的重要公告（v1.5）：只显示最新 1 条重要公告，没有就不画。
+ * 漂移屏保与待机播放共用；按分钟重算，到点自动撤下。
+ */
+@Composable
+fun StandbyNoticeBanner(content: GuideContent, nowMs: Long, lang: String) {
+    val c = LocalTerminalColors.current
+    val s = GuideStrings.of(lang)
+    val selection = remember(content, nowMs / 60_000) { content.noticeSelection(nowMs) }
+    LaunchedEffect(content) {
+        if (selection.clockSkew) Log.w("NoticeSelect", "终端时间早于内容包生成时间，公告按生成时间判断显示")
+    }
+    val notice = NoticeSelect.standby(selection) ?: return
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
+            .background(c.surfacePanel)
+            .padding(horizontal = 32.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt(s.important, TerminalType.label, c.statusWarning, maxLines = 1)
+            Spacer(Modifier.width(16.dp))
+            Txt(content.noticeTitle(notice, lang)?.text ?: "", TerminalType.title, c.textPrimary, maxLines = 1)
+        }
+        content.noticeBody(notice, lang)?.let { Txt(it.text, TerminalType.body, c.textSecondary, maxLines = 2) }
     }
 }

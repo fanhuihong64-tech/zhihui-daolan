@@ -535,6 +535,7 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (content.custom.attract.highlights) AttractHighlights(content, content.custom.attract.carouselMs, ui)
+            StandbyNoticeBanner(content, nowMs, ui)
             Txt(content.projectName(ui), TerminalType.display, c.textPrimary, maxLines = 1)
             Txt(GuideStrings.of(ui).touchToStart, TerminalType.body, c.textSecondary)
             Txt(
@@ -591,7 +592,7 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                     session.mode == GuideMode.SEARCH ->
                         SearchPanel(content, session, 92.dp, 104.dp, 3, Modifier.fillMaxWidth().height(1000.dp))
                     session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxWidth().weight(1f))
-                    else -> HomePanel(content, session, layout, portrait = true, modifier = if (homeFraction != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
+                    else -> HomePanel(content, session, layout, portrait = true, nowMs = nowMs, modifier = if (homeFraction != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
                 }
             } else {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -605,7 +606,7 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                             session.mode == GuideMode.SEARCH ->
                                 SearchPanel(content, session, 68.dp, 88.dp, 3, Modifier.fillMaxSize())
                             session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxSize())
-                            else -> HomePanel(content, session, layout, portrait = false, modifier = Modifier.fillMaxSize())
+                            else -> HomePanel(content, session, layout, portrait = false, nowMs = nowMs, modifier = Modifier.fillMaxSize())
                         }
                     }
                 }
