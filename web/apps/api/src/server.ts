@@ -115,6 +115,8 @@ const auth = new AuthService({
   db: infra.db,
   secret: config.authSecret,
   adminUrl: config.adminUrl,
+  // 登录限流与 TOTP 防重放记 Redis，多实例共享
+  redis: infra.redis,
   // 开发环境：找回密码与邀请链接写日志；生产接入短信 / 邮件前不发送
   channel:
     config.env === 'production'

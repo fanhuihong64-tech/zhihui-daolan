@@ -49,7 +49,12 @@ import {
   verifyTotp,
 } from './crypto.js'
 import { contractError } from './errors.js'
-import { FixedWindowLimiter } from './rate-limit.js'
+import {
+  type AsyncFixedWindowLimiter,
+  MemoryFixedWindowLimiter,
+  type RateLimitRedis,
+  RedisFixedWindowLimiter,
+} from './rate-limit.js'
 
 export interface AuthServiceOptions {
   db: Database
@@ -61,6 +66,13 @@ export interface AuthServiceOptions {
   now?: () => Date
   /** 同一 IP 每分钟登录类尝试上限，缺省取 AUTH_POLICY（测试可调大） */
   ipAttemptsPerMinute?: number
+  /**
+   * Redis（生产必传）：登录限流计数与 TOTP 已用验证码都记在这里，多实例共享。
+   * 不传时回退进程内实现（单测与本地开发），口径不变但只在单进程内有效。
+   */
+  redis?: RateLimitRedis & {
+    set(key: string, value: string, options?: { NX?: boolean; EX?: number }): Promise<string | null>
+  }
 }
 
 /** 请求来源，写进审计。 */
@@ -100,8 +112,11 @@ export class AuthService {
   readonly #channel: MessageChannel
   readonly #adminUrl: string
   readonly #now: () => Date
-  readonly #ipLimiter: FixedWindowLimiter
-  readonly #resetLimiter = new FixedWindowLimiter(5, 15 * 60_000)
+  readonly #ipLimiter: AsyncFixedWindowLimiter
+  readonly #resetLimiter: AsyncFixedWindowLimiter
+  readonly #redis: AuthServiceOptions['redis']
+  /** 无 Redis 时的 TOTP 已用记录回退（键 → 过期时间戳） */
+  readonly #totpUsedMemory = new Map<string, number>()
 
   constructor(options: AuthServiceOptions) {
     this.#db = options.db
@@ -109,10 +124,14 @@ export class AuthService {
     this.#channel = options.channel
     this.#adminUrl = options.adminUrl.replace(/\/$/, '')
     this.#now = options.now ?? (() => new Date())
-    this.#ipLimiter = new FixedWindowLimiter(
-      options.ipAttemptsPerMinute ?? AUTH_POLICY.loginAttemptsPerMinutePerIp,
-      60_000,
-    )
+    this.#redis = options.redis
+    const ipLimit = options.ipAttemptsPerMinute ?? AUTH_POLICY.loginAttemptsPerMinutePerIp
+    this.#ipLimiter = options.redis
+      ? new RedisFixedWindowLimiter(options.redis, ipLimit, 60_000)
+      : new MemoryFixedWindowLimiter(ipLimit, 60_000)
+    this.#resetLimiter = options.redis
+      ? new RedisFixedWindowLimiter(options.redis, 5, 15 * 60_000)
+      : new MemoryFixedWindowLimiter(5, 15 * 60_000)
   }
 
   get channel() {
@@ -127,7 +146,7 @@ export class AuthService {
   // ───────────────────────── 登录 ─────────────────────────
 
   async login(identifier: string, password: string, origin: Origin): Promise<LoginOutcome> {
-    this.#limitIp(origin.ip)
+    await this.#limitIp(origin.ip)
     const id = normalizeIdentifier(identifier)
     const user = id ? await this.#findUser(id.kind, id.value) : null
     if (!user?.passwordHash) {
@@ -174,7 +193,7 @@ export class AuthService {
     input: { code: string } | { recoveryCode: string },
     origin: Origin,
   ): Promise<LoginOutcome> {
-    this.#limitIp(origin.ip)
+    await this.#limitIp(origin.ip)
     if (!challengeToken) throw contractError('INVALID_TWO_FACTOR_CODE')
     const [challenge] = await this.#db
       .select()
@@ -302,9 +321,29 @@ export class AuthService {
     }
   }
 
-  #limitIp(ip: string) {
-    const wait = this.#ipLimiter.hit(`ip:${ip}`)
+  async #limitIp(ip: string) {
+    const wait = await this.#ipLimiter.hit(`ip:${ip}`)
     if (wait > 0) throw contractError('RATE_LIMITED', { retryAfterSeconds: wait })
+  }
+
+  /**
+   * 记下「这个验证码已被这个账号用掉」：首次记入返回 true，已记过返回 false（重放）。
+   * 键上带验证码摘要而不是明文；TTL 150 秒覆盖 ±1 个时间窗的最长可接受跨度，到期自动清。
+   * 生产记 Redis（多实例共享），无 Redis 时回退进程内表。
+   */
+  async #claimTotpUse(userId: string, code: string): Promise<boolean> {
+    const key = `zj:auth:totp:${userId}:${sha256(code)}`
+    if (this.#redis) {
+      return (await this.#redis.set(key, '1', { NX: true, EX: 150 })) === 'OK'
+    }
+    const now = Date.now()
+    const until = this.#totpUsedMemory.get(key)
+    if (until && until > now) return false
+    this.#totpUsedMemory.set(key, now + 150_000)
+    if (this.#totpUsedMemory.size > 10_000) {
+      for (const [k, v] of this.#totpUsedMemory) if (v <= now) this.#totpUsedMemory.delete(k)
+    }
+    return true
   }
 
   async #checkSecondFactor(
@@ -313,7 +352,9 @@ export class AuthService {
   ): Promise<boolean> {
     if (!user.totpSecret) return false
     if ('code' in input) {
-      return verifyTotp(await decryptSecret(this.#secret, user.totpSecret), input.code)
+      const ok = await verifyTotp(await decryptSecret(this.#secret, user.totpSecret), input.code)
+      // 防重放：同一账号同一验证码只能成功用一次（窗口内重复提交按失败处理）
+      return ok && (await this.#claimTotpUse(user.id, input.code))
     }
     const digest = recoveryDigest(input.recoveryCode)
     if (!user.recoveryCodes.includes(digest)) return false
@@ -603,7 +644,7 @@ export class AuthService {
     input: { code: string } | { password: string },
     origin: Origin,
   ): Promise<Date> {
-    this.#limitIp(origin.ip)
+    await this.#limitIp(origin.ip)
     const user = await this.#userById(principal.userId)
     if (!user || !principal.sessionId) throw contractError('UNAUTHENTICATED')
     this.#assertNotLocked(user)
@@ -651,6 +692,8 @@ export class AuthService {
     if (!user?.totpPendingSecret) throw contractError('INVALID_TWO_FACTOR_CODE')
     const secret = await decryptSecret(this.#secret, user.totpPendingSecret)
     if (!(await verifyTotp(secret, code))) throw contractError('INVALID_TWO_FACTOR_CODE')
+    // 注：开通确认只是持有证明，不算一次认证使用，不占防重放记录；
+    // 否则开通后同一时间窗内紧接着的首次登录会被误拦。防重放只管认证路径（见 #checkSecondFactor）。
     const codes = newRecoveryCodes(AUTH_POLICY.recoveryCodeCount)
     await this.#db
       .update(users)
@@ -688,10 +731,10 @@ export class AuthService {
   // ───────────────────────── 找回密码 ─────────────────────────
 
   async requestPasswordReset(identifier: string, origin: Origin): Promise<void> {
-    this.#limitIp(origin.ip)
+    await this.#limitIp(origin.ip)
     const id = normalizeIdentifier(identifier)
     // 同一账号 15 分钟内最多 5 封，超出静默丢弃（结果一律"已受理"，不泄露账号是否存在）
-    if (!id || this.#resetLimiter.hit(`${id.kind}:${id.value}`) > 0) return
+    if (!id || (await this.#resetLimiter.hit(`${id.kind}:${id.value}`)) > 0) return
     const user = await this.#findUser(id.kind, id.value)
     if (user?.status !== 'active') return
     const link = await this.issueSetPasswordLink(user.id)
@@ -716,7 +759,7 @@ export class AuthService {
   }
 
   async resetPassword(token: string, newPassword: string, origin: Origin): Promise<void> {
-    this.#limitIp(origin.ip)
+    await this.#limitIp(origin.ip)
     const [row] = await this.#db
       .select()
       .from(passwordResetTokens)

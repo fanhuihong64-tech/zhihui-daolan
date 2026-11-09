@@ -140,7 +140,10 @@ export function createRouter(deps: RouterDeps) {
     poiIcon: spatial.poiIcon,
     route: spatial.route,
     routeNetwork: spatial.routeNetwork,
-    device: { ...createDeviceRouter(deps.devices, deps.deviceFleet), ...fleet.deviceOps },
+    device: {
+      ...createDeviceRouter(deps.devices, deps.deviceFleet, deps.projects),
+      ...fleet.deviceOps,
+    },
     deviceSlot: fleet.deviceSlot,
     devicePreview: createDevicePreviewRouter(deps.devicePreview),
     deviceCommand: fleet.deviceCommand,
