@@ -3,6 +3,8 @@
 #   scripts/upgrade.sh <新版本标签，例如 v0.3.0>
 source "$(dirname "$0")/common.sh"
 load_env
+# 早期部署没有内容包签名种子：升级时补上（已有则不动）
+ensure_package_signing_seed
 
 NEW="${1:-}"
 [[ -n "$NEW" ]] || die "用法：scripts/upgrade.sh <新版本标签>"

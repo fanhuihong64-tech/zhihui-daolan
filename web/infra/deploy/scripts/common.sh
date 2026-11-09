@@ -47,3 +47,13 @@ wait_ready() {
 }
 
 db_cli() { "${DC[@]}" run --rm --no-deps -T api node /app/packages/db/src/cli.ts "$@"; }
+
+# 内容包签名种子（Ed25519 私钥种子，32 字节 base64）：「发布」用它给内容包签名，缺了发布接口返回「服务暂时不可用」。
+# 只生成一次，之后以 .env 为准；换种子后终端要改信任新公钥（安卓构建参数 -Pzhijing.packageKeys）。
+ensure_package_signing_seed() {
+  if [[ -z "${ZJ_PACKAGE_SIGNING_SEED:-}" ]]; then
+    set_env ZJ_PACKAGE_SIGNING_SEED "$(openssl rand -base64 32)"
+    info "已生成内容包签名种子 ZJ_PACKAGE_SIGNING_SEED"
+    load_env
+  fi
+}
