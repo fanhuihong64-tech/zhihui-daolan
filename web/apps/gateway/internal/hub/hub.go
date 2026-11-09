@@ -9,6 +9,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/fanhuihong64-tech/zhihui-daolan/web/apps/gateway/internal/assistsig"
+	"github.com/fanhuihong64-tech/zhihui-daolan/web/apps/gateway/internal/protocol"
 )
 
 // Conn 是 hub 眼里的一条设备连接（server 包实现）。
@@ -27,6 +30,9 @@ type Metrics struct {
 	UplinkFailed  atomic.Int64
 	Backpressure  atomic.Int64
 	Kicked        atomic.Int64
+	// 通话信令：超出会话限流丢弃的上行条数；校验不过丢弃的条数（上行过大 + 下行不合法）
+	SignalRateLimited atomic.Int64
+	SignalRejected    atomic.Int64
 }
 
 // Hub 是本节点的连接表 + 与 Redis 的桥。
@@ -122,6 +128,12 @@ func (h *Hub) Deliver(msg NodeMessage) {
 	}
 	switch msg.Op {
 	case "command":
+		if why := checkDownlink(msg.Envelope); why != nil {
+			// api 已校验过，这里是兜底：不合法的下行信令丢弃并计数，不断开终端；日志不带内容
+			h.M.SignalRejected.Add(1)
+			h.log.Warn("下行通话信令不合法，已丢弃", "device_id", msg.DeviceID, "why", why.Error(), "bytes", len(msg.Envelope))
+			return
+		}
 		if !c.Send(msg.Envelope) {
 			h.M.Backpressure.Add(1)
 			c.Close(4429, "backpressure")
@@ -136,6 +148,19 @@ func (h *Hub) Deliver(msg NodeMessage) {
 		}
 		c.Close(code, msg.Reason)
 	}
+}
+
+// checkDownlink 只看 assist.signal：与终端上行同一套最少校验（单号、通话 ID、种类、媒体、32 KB）；其余类型原样放行。
+func checkDownlink(envelope json.RawMessage) error {
+	var env struct {
+		Type    string          `json:"type"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(envelope, &env); err != nil || env.Type != string(protocol.DeviceMessageTypeAssistSignal) {
+		return nil
+	}
+	_, err := assistsig.Validate(env.Payload)
+	return err
 }
 
 // Run 订阅本节点频道直到 ctx 结束。

@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/fanhuihong64-tech/zhihui-daolan/web/apps/gateway/internal/assistsig"
 	"github.com/fanhuihong64-tech/zhihui-daolan/web/apps/gateway/internal/auth"
 	"github.com/fanhuihong64-tech/zhihui-daolan/web/apps/gateway/internal/hub"
 	"github.com/fanhuihong64-tech/zhihui-daolan/web/apps/gateway/internal/protocol"
@@ -22,6 +23,9 @@ const (
 	closeToken     = 4401
 	closeHeartbeat = 4408
 	maxFrameBytes  = 256 << 10
+	// 通话信令按会话限流：每秒 20 条、突发 40（一次协商的候选通常十几条）；超出丢弃并计数，不断开
+	signalRate  = 20
+	signalBurst = 40
 )
 
 // envelope 是收到的消息信封；payload 延后按 type 解码。
@@ -45,6 +49,10 @@ type session struct {
 	seen    atomic.Int64 // 最近一次收到任何帧（UnixMilli）
 	timeout time.Duration
 	reason  atomic.Value
+	// 通话信令限流（只在读协程里用）：令牌桶 + 被丢条数，日志每秒最多一条
+	sigLimit   *rateLimiter
+	sigDropped int64
+	sigLogged  time.Time
 }
 
 func (c *session) DeviceID() string { return c.device.DeviceID }
@@ -78,7 +86,8 @@ func (s *Server) serveSession(w http.ResponseWriter, r *http.Request, device aut
 		return
 	}
 	ws.SetReadLimit(maxFrameBytes)
-	c := &session{s: s, ws: ws, device: device, id: hub.NewID(), out: make(chan []byte, s.cfg.SendQueue), done: make(chan struct{})}
+	c := &session{s: s, ws: ws, device: device, id: hub.NewID(), out: make(chan []byte, s.cfg.SendQueue), done: make(chan struct{}),
+		sigLimit: newBucket(signalRate, signalBurst)}
 	c.expires.Store(device.ExpiresAt.Unix())
 	c.seen.Store(time.Now().UnixMilli())
 	c.timeout = time.Duration(3*s.cfg.HeartbeatSeconds) * time.Second
@@ -218,12 +227,19 @@ func (c *session) handle(ctx context.Context, data []byte) (int, string) {
 			time.Sleep(time.Duration(100*(i+1)) * time.Millisecond)
 		}
 	case protocol.DeviceMessageTypeAssistSignal:
-		// 通话信令（阶段 2 接 WebRTC）：本阶段原样写上行，api 只记日志
-		var sig protocol.AssistSignalPayload
-		if err := json.Unmarshal(env.Payload, &sig); err != nil || sig.RequestID == "" {
+		// 通话信令：结构不对（缺单号 / 通话 ID、种类或媒体不在契约里）是终端的协议错误，按 4400 断开；
+		// 过大或超出会话限流只丢弃并计数（不断开，求助通道比一条信令重要）。日志绝不带 data（SDP）。
+		sig, err := assistsig.Validate(env.Payload)
+		switch {
+		case errors.Is(err, assistsig.ErrTooLarge):
+			c.dropSignal("too_large", "", len(env.Payload))
+		case err != nil:
 			return closeProtocol, "bad_signal"
+		case !c.sigLimit.allow():
+			c.dropSignal("rate_limited", string(sig.Kind), len(env.Payload))
+		default:
+			_ = h.Uplink(ctx, "signal", d.DeviceID, d.TenantID, env.Payload)
 		}
-		_ = h.Uplink(ctx, "signal", d.DeviceID, d.TenantID, env.Payload)
 	default:
 		// assist.ack / assist.reply 只有下行，终端发上来按未知类型处理
 		return closeProtocol, "unknown_type"
@@ -275,6 +291,21 @@ func (c *session) watch(ctx context.Context) {
 	}
 }
 
+// dropSignal 丢一条上行信令：计数，日志每秒最多一条（带累计条数），不记内容。
+func (c *session) dropSignal(why, kind string, size int) {
+	m := &c.s.hub.M
+	if why == "rate_limited" {
+		m.SignalRateLimited.Add(1)
+	} else {
+		m.SignalRejected.Add(1)
+	}
+	c.sigDropped++
+	if now := time.Now(); now.Sub(c.sigLogged) >= time.Second {
+		c.sigLogged = now
+		c.s.log.Warn("通话信令已丢弃", "device_id", c.device.DeviceID, "why", why, "kind", kind, "bytes", size, "dropped_total", c.sigDropped)
+	}
+}
+
 // frame 包一条网关 → 终端的消息信封。
 func frame(typ string, payload json.RawMessage) []byte {
 	raw, _ := json.Marshal(map[string]any{"v": 1, "id": hub.NewID(), "type": typ, "ts": nowISO(), "payload": payload})
@@ -285,23 +316,26 @@ func nowISO() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z"
 
 func ptr[T any](v T) *T { return &v }
 
-// rateLimiter 是节点级令牌桶（每秒 rate 个，桶容量 rate）。
+// rateLimiter 是令牌桶（每秒 rate 个，桶容量 burst）：节点级连接限流与会话级信令限流共用。
 type rateLimiter struct {
 	mu     sync.Mutex
 	rate   float64
+	burst  float64
 	tokens float64
 	last   time.Time
 }
 
-func newRateLimiter(rate int) *rateLimiter {
-	return &rateLimiter{rate: float64(rate), tokens: float64(rate), last: time.Now()}
+func newRateLimiter(rate int) *rateLimiter { return newBucket(rate, rate) }
+
+func newBucket(rate, burst int) *rateLimiter {
+	return &rateLimiter{rate: float64(rate), burst: float64(burst), tokens: float64(burst), last: time.Now()}
 }
 
 func (l *rateLimiter) allow() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	l.tokens = min(l.rate, l.tokens+now.Sub(l.last).Seconds()*l.rate)
+	l.tokens = min(l.burst, l.tokens+now.Sub(l.last).Seconds()*l.rate)
 	l.last = now
 	if l.tokens < 1 {
 		return false
