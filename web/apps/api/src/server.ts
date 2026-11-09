@@ -169,9 +169,8 @@ const voice = new VoiceService({
   db: infra.db,
   storage: infra.storage,
   content,
-  secret: config.authSecret,
   limiter: new RedisRateLimiter(infra.redis as never),
-  // 讲解音频默认用 Edge 朗读边车（TTS_EDGE_URL）；没配时只能用租户在后台配置的 Azure
+  // 讲解音频只用 Edge 朗读边车（TTS_EDGE_URL）；没配时没有可用的语音提供方
   edgeUrl: config.ttsEdgeUrl,
   // 端到端冒烟（CI 的 @release）：ZJ_TTS_TEST_TONE=1 时用 ffmpeg 测试音调代替真实提供方；生产环境忽略
   ...(process.env.ZJ_TTS_TEST_TONE === '1' && config.env !== 'production'

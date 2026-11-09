@@ -194,7 +194,7 @@ export class CompositeSpeechTranslate implements SpeechTranslateProvider {
   }
 }
 
-/** TTS 段：复用讲解音频的语音提供方与管线（Edge 朗读 / Azure，响度归一），只出 MP3、不落存储 */
+/** TTS 段：复用讲解音频的语音提供方与管线（Edge 朗读，响度归一），只出 MP3、不落存储 */
 export class PipelineSynthesizer implements SpeechSynthesizer {
   readonly id: string
   readonly #voice: VoiceService
@@ -208,7 +208,7 @@ export class PipelineSynthesizer implements SpeechSynthesizer {
     projectId: string
     /** 项目启用的语种（项目语种设置里每种都有音色） */
     langs: string[]
-    /** 语音提供方种类（edge-readaloud / azure-speech） */
+    /** 语音提供方种类（edge-readaloud） */
     provider: string
   }) {
     this.#voice = deps.voice

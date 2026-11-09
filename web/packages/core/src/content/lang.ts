@@ -105,7 +105,7 @@ export const LANGUAGE_INFO: Record<
   },
 }
 
-/** 各语种默认音色（神经网络预置音色名，Azure 与 Edge 通用，按声音区域；可在项目语种里改） */
+/** 各语种默认音色（神经网络预置音色名，Edge 朗读用，按声音区域；可在项目语种里改） */
 export const DEFAULT_VOICES: Record<string, string> = {
   'zh-CN': 'zh-CN-XiaoxiaoNeural',
   'zh-TW': 'zh-TW-HsiaoChenNeural',

@@ -30,7 +30,7 @@ const OTHER = '019a5d00-0000-7000-8000-0000000000c2'
 
 /** 确定性的假提供方（不是业务数据）：每次合成同样一段 1 秒 440 Hz 正弦波 WAV；只用来测队列、去重、后处理 */
 class SineProvider implements TtsProvider {
-  readonly id = 'azure-speech'
+  readonly id = 'edge-readaloud'
   calls = 0
   capabilities() {
     return { formats: ['pcm' as const], maxCharsPerRequest: 3000, ssml: 'full' as const }
@@ -115,7 +115,6 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
       db,
       storage,
       content,
-      secret: 'test-secret-0123456789abcdef0123456789',
       factory: () => sine,
     })
     deps = { db, storage, content }
@@ -471,39 +470,31 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     expect(r.estimate.items).toBeGreaterThan(0)
   })
 
-  it('语音：配置后批量生成（去重、后处理 −16 LUFS、opus + mp3），只重生成变化的；读音词典只让含该词的稿子过期；用量达 80% 写预警事件', async () => {
-    const configured = await client.voice.configure({
-      cloud: 'global',
-      region: 'eastasia',
-      key: 'k'.repeat(28) + 'abcd',
-      enabled: true,
-      monthlyFreeChars: 150,
-      alertRatio: 0.8,
-    })
-    expect(configured.providers[0]).toMatchObject({ configured: true, keyLast4: 'abcd' })
-    const { rows: secret } = await admin.query('select ciphertext from tenant_secrets')
-    expect(secret[0].ciphertext).not.toContain('abcd')
-    const first = await client.voice.generate({
+  it('语音：批量生成（去重、后处理 −16 LUFS、opus + mp3），只重生成变化的；读音词典只让含该词的稿子过期', async () => {
+    // 假提供方走 Edge 的启用路径（边车地址只是占位，factory 直接给假提供方）
+    const gen = new VoiceService({ ...deps, edgeUrl: 'http://edge.test', factory: () => sine })
+    const actor = { tenantId: TENANT, userId: null, scope: undefined }
+    const first = await gen.generate(actor, {
       projectId: ids.project,
       mode: 'missing',
       langs: ['en'],
     })
     expect(first.outcome).toBe('queued')
     const total = first.job?.total ?? 0
-    await voice.drain(TENANT, first.job?.id as string)
-    const job = await client.voice.job({ id: first.job?.id as string })
+    await gen.drain(TENANT, first.job?.id as string)
+    const job = await gen.job(actor, first.job?.id as string)
     expect(job.status).toBe('done')
     expect(job.done + job.skipped).toBe(total)
     const callsAfterFirst = sine.calls
     const matrix = await client.poiText.matrix({ projectId: ids.project })
     const cell = matrix.rows.find((r) => r.poiId === ids.gate)?.cells.en
     expect(cell?.audio.status).toBe('ready')
-    const audios = await client.voice.audios({ poiTextId: cell?.text?.id as string })
-    expect(audios.items.map((a) => a.format).sort()).toEqual(['mp3', 'opus'])
-    expect(Math.abs((audios.items[0]?.loudnessLufs ?? 0) + 16)).toBeLessThanOrEqual(1)
+    const audios = await gen.audios(actor, cell?.text?.id as string)
+    expect(audios.map((a) => a.format).sort()).toEqual(['mp3', 'opus'])
+    expect(Math.abs((audios[0]?.loudnessLufs ?? 0) + 16)).toBeLessThanOrEqual(1)
     // 再点一次：没有要生成的
     expect(
-      (await client.voice.generate({ projectId: ids.project, mode: 'all', langs: ['en'] })).outcome,
+      (await gen.generate(actor, { projectId: ids.project, mode: 'all', langs: ['en'] })).outcome,
     ).toBe('nothing')
     // 改一条讲解稿 → 只有这一条过期、只合成这一条
     await client.poiText.upsert({
@@ -513,13 +504,13 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     })
     const stale = await client.poiText.matrix({ projectId: ids.project })
     expect(stale.rows.find((r) => r.poiId === ids.gate)?.cells.en?.audio.status).toBe('stale')
-    const second = await client.voice.generate({
+    const second = await gen.generate(actor, {
       projectId: ids.project,
       mode: 'stale',
       langs: ['en'],
     })
     expect(second.job?.total).toBe(1)
-    await voice.drain(TENANT, second.job?.id as string)
+    await gen.drain(TENANT, second.job?.id as string)
     expect(sine.calls).toBe(callsAfterFirst + 1)
     // 读音词典：只影响包含该词的稿子
     const lex = await client.lexicon.save({
@@ -530,19 +521,13 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
       value: 'north gait',
     })
     expect(lex.staled).toBe(1)
-    // 用量超过 80% 写了预警事件
-    const { rows: events } = await admin.query(
-      `select count(*)::int as n from outbox where type = 'content.voice.quota_warning'`,
-    )
-    expect(events[0].n).toBe(1)
   }, 120_000)
 
-  it('语音：部署了 Edge 朗读边车就默认用 Edge（免费、不计额度、出 opus + mp3）；Azure 有密钥时可在后台切换', async () => {
+  it('语音：部署了 Edge 朗读边车就用 Edge（免费、不计额度、出 opus + mp3）', async () => {
     const fake = await startFakeTtsEdge()
     try {
       const edgeVoice = new VoiceService({
         ...deps,
-        secret: 'test-secret-0123456789abcdef0123456789',
         edgeUrl: fake.url,
       })
       const actor = { tenantId: TENANT, userId: null, scope: undefined }
@@ -557,15 +542,15 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
         endpoint: null,
       })
       const scope = { projectId: ids.project, mode: 'all' as const, langs: ['en'] }
-      // 换了提供方：上一条用例的 Azure 音频按去重键算过期，要重合成
-      const estimate = await edgeVoice.estimate(actor, scope)
+      // 上一条用例已生成过：强制重合成，走一遍真实边车
+      const estimate = await edgeVoice.estimate(actor, { ...scope, force: true })
       expect(estimate).toMatchObject({
         provider: 'edge-readaloud',
         freeChars: 0,
         wouldExceed: false,
       })
       expect(estimate.toSynthesize).toBeGreaterThan(0)
-      const r = await edgeVoice.generate(actor, scope)
+      const r = await edgeVoice.generate(actor, { ...scope, force: true })
       expect(r.outcome).toBe('queued')
       await edgeVoice.drain(TENANT, r.job?.id as string)
       const job = await edgeVoice.job(actor, r.job?.id as string)
@@ -582,19 +567,17 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
         `select chars from tts_usage where provider = 'edge-readaloud'`,
       )
       expect(usage[0]?.chars).toBeGreaterThan(0)
-      // 切到 Azure（上一条用例配了密钥）再切回来；审计留痕
-      expect((await edgeVoice.select(actor, 'azure-speech')).active).toBe('azure-speech')
-      expect((await edgeVoice.estimate(actor, scope)).provider).toBe('azure-speech')
+      // 选一遍 Edge（已是当前提供方）：状态照常，审计留痕
       expect((await edgeVoice.select(actor, 'edge-readaloud')).active).toBe('edge-readaloud')
       const { rows: audit } = await admin.query(
         `select count(*)::int as n from audit_events where action = 'voice.provider_selected'`,
       )
-      expect(audit[0].n).toBe(2)
-      // 部署没配边车：不能选 Edge，仍用 Azure
+      expect(audit[0].n).toBe(1)
+      // 部署没配边车：选 Edge 报未配置，状态是无可用提供方
       await expect(voice.select(actor, 'edge-readaloud')).rejects.toMatchObject({
         code: 'TTS_NOT_CONFIGURED',
       })
-      expect((await voice.status(actor)).active).toBe('azure-speech')
+      expect((await voice.status(actor)).active).toBeNull()
     } finally {
       await fake.close()
     }
@@ -605,7 +588,6 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     try {
       const edgeVoice = new VoiceService({
         ...deps,
-        secret: 'test-secret-0123456789abcdef0123456789',
         edgeUrl: fake.url,
       })
       const actor = { tenantId: TENANT, userId: null, scope: undefined }
@@ -704,7 +686,6 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
       })
       const dead = new VoiceService({
         ...deps,
-        secret: 'test-secret-0123456789abcdef0123456789',
         edgeUrl: 'http://127.0.0.1:9',
       })
       expect(await dead.health(actor)).toMatchObject({ available: false, reason: 'unreachable' })

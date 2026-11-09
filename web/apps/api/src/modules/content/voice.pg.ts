@@ -1,9 +1,9 @@
 /**
- * 讲解音频生成管线（多语言与语音 §4.4–§4.7）：提供方配置与加密密钥、估算、批量生成（去重、限速、重试退避、熔断、
- * 额度统计与 80% 预警）、ffmpeg 后处理、对象存储、SSE 进度、试听候选与锁定。
- * 提供方：部署配置了 Edge 朗读边车（TTS_EDGE_URL）就默认用 Edge（免费 · 非官方接口）；租户在后台切到 Azure 且
- * Azure 已配置密钥时用 Azure。选择记在 speech_provider_configs 的 edge-readaloud 行（enabled = 用 Edge），
- * 这一行同时承载 Edge 的熔断状态与用量统计。都没有时一切照常：generate 返回 outcome = unconfigured，界面给出开通说明。
+ * 讲解音频生成管线（多语言与语音 §4.4–§4.7）：提供方配置、估算、批量生成（去重、限速、重试退避、熔断、
+ * 用量统计）、ffmpeg 后处理、对象存储、SSE 进度、试听候选与锁定。
+ * 提供方只用免费的 Edge 朗读（部署配置了 Edge 朗读边车 TTS_EDGE_URL 才可用）；选择记在 speech_provider_configs
+ * 的 edge-readaloud 行（enabled = 本租户是否用它），这一行同时承载 Edge 的熔断状态与用量统计。
+ * 没部署边车时一切照常：generate 返回 outcome = unconfigured，界面给出开通说明。
  */
 import type { AudioAsset, TtsJob } from '@zhijing/contract'
 import { scriptSource, uuidv7 } from '@zhijing/core'
@@ -22,7 +22,6 @@ import {
   poiTexts,
   speechProviderConfigs,
   sql,
-  tenantSecrets,
   ttsJobItems,
   ttsJobs,
   ttsUsage,
@@ -31,9 +30,7 @@ import {
 import type { ObjectStorage } from '@zhijing/storage'
 import { contractError } from '../../auth/errors.js'
 import { buildEvent } from '../../events.js'
-import { SecretBox } from './secret-box.js'
 import {
-  AzureSpeechProvider,
   billedChars,
   buildSsml,
   EdgeProvider,
@@ -87,26 +84,12 @@ export class RedisRateLimiter implements RateLimiter {
   }
 }
 
-export type ProviderFactory = (config: {
-  kind: string
-  cloud: 'global' | 'china'
-  region: string
-  endpoint: string | null
-  key: string
-}) => TtsProvider
+export type ProviderFactory = (config: { kind: string; endpoint: string | null }) => TtsProvider
 
-export type ProviderKind = 'azure-speech' | 'edge-readaloud'
+export type ProviderKind = 'edge-readaloud'
 
-/** kind = edge-readaloud 时 endpoint 是边车地址、key 为空 */
-const defaultFactory: ProviderFactory = (c) =>
-  c.kind === 'edge-readaloud'
-    ? new EdgeProvider({ url: c.endpoint ?? '' })
-    : new AzureSpeechProvider({
-        cloud: c.cloud,
-        region: c.region,
-        endpoint: c.endpoint,
-        key: c.key,
-      })
+/** endpoint 是边车地址 */
+const defaultFactory: ProviderFactory = (c) => new EdgeProvider({ url: c.endpoint ?? '' })
 
 /** Edge 边车的令牌桶初始值：社区接口，别打太猛（边车自己还有并发上限） */
 const EDGE_RATE_LIMIT = { rps: 3, concurrency: 4 }
@@ -151,7 +134,6 @@ export class VoiceService {
   readonly #db: Database
   readonly #storage: ObjectStorage
   readonly #content: ContentService
-  readonly #secrets: SecretBox
   readonly #factory: ProviderFactory
   readonly #limiter: RateLimiter
   readonly #testTone: boolean
@@ -165,7 +147,6 @@ export class VoiceService {
     db: Database
     storage: ObjectStorage
     content: ContentService
-    secret: string
     factory?: ProviderFactory
     limiter?: RateLimiter
     /** 端到端冒烟：没配提供方时自动配一个测试音调提供方（factory 也应换成 TestToneProvider；生产环境不允许） */
@@ -179,55 +160,34 @@ export class VoiceService {
     this.#db = deps.db
     this.#storage = deps.storage
     this.#content = deps.content
-    this.#secrets = new SecretBox(deps.secret)
     this.#factory = deps.factory ?? defaultFactory
     this.#limiter = deps.limiter ?? new MemoryRateLimiter()
     this.#testTone = deps.testTone ?? false
     this.#edgeUrl = deps.edgeUrl?.trim() || null
   }
 
-  // ───────────────────────── 密钥（AES-256-GCM，见 secret-box.ts） ─────────────────────────
-
-  #encrypt(plain: string) {
-    return this.#secrets.seal(plain)
-  }
-
-  #decrypt(text: string) {
-    return this.#secrets.open(text)
-  }
-
   // ───────────────────────── 提供方 ─────────────────────────
 
-  async #config(tenantId: string, kind: ProviderKind = 'azure-speech') {
+  async #config(tenantId: string, kind: ProviderKind = 'edge-readaloud') {
     const [row] = await withTenant(this.#db, tenantId, (tx) =>
       tx
-        .select({ config: speechProviderConfigs, secret: tenantSecrets })
+        .select()
         .from(speechProviderConfigs)
-        .leftJoin(tenantSecrets, eq(tenantSecrets.id, speechProviderConfigs.secretId))
         .where(and(eq(speechProviderConfigs.kind, kind), isNull(speechProviderConfigs.deletedAt))),
     )
     return row ?? null
   }
 
   /**
-   * 生成时实际用哪个提供方：Edge 边车已部署且本租户没切走（没有 edge 行或 enabled）→ Edge；
-   * 否则 Azure 已配置且启用 → Azure；切到 Azure 但 Azure 不可用 → 仍用 Edge；都没有 → null。
+   * 生成时实际用哪个提供方：只有 Edge 朗读。部署配置了边车（或测试音调模式）且本租户没停用 → 用它；
+   * 否则没有可用提供方（null）。
    */
   async #active(tenantId: string) {
-    const [azure, edge] = await Promise.all([
-      this.#config(tenantId, 'azure-speech'),
-      this.#config(tenantId, 'edge-readaloud'),
-    ])
-    const azureReady = Boolean(azure?.config.enabled && azure.secret && azure.config.region)
-    const edgeWanted = edge?.config.enabled ?? true
-    // 切到了 Azure 但 Azure 后来不可用（密钥被删、停用）时回落到 Edge，不让生成断掉
+    const edge = await this.#config(tenantId, 'edge-readaloud')
+    const edgeWanted = edge?.enabled ?? true
     const kind: ProviderKind | null =
-      this.#edgeUrl && (edgeWanted || !azureReady)
-        ? 'edge-readaloud'
-        : azureReady
-          ? 'azure-speech'
-          : null
-    return { kind, azure, edge, azureReady }
+      (this.#edgeUrl || this.#testTone) && edgeWanted ? 'edge-readaloud' : null
+    return { kind, edge }
   }
 
   /** Edge 行：记录选择、熔断与用量；第一次用 Edge 时建（默认启用，不计额度） */
@@ -269,52 +229,19 @@ export class VoiceService {
     tenantId: string,
   ): Promise<{ provider: TtsProvider; config: typeof speechProviderConfigs.$inferSelect } | null> {
     const active = await this.#active(tenantId)
-    if (active.kind === 'edge-readaloud' && this.#edgeUrl) {
-      const row = active.edge ?? (await this.#ensureEdgeRow(tenantId))
-      if (!row) return null
-      return {
-        provider: this.#factory({
-          kind: 'edge-readaloud',
-          cloud: 'global',
-          region: '',
-          endpoint: this.#edgeUrl,
-          key: '',
-        }),
-        config: row.config,
-      }
-    }
-    let row = active.azure
-    if (!row && this.#testTone && !active.kind) {
-      await this.configure(
-        { tenantId, userId: null, scope: undefined },
-        {
-          cloud: 'global',
-          region: 'testtone',
-          key: 'test-tone-not-a-real-key',
-          enabled: true,
-          monthlyFreeChars: 500_000,
-          alertRatio: 0.8,
-        },
-      )
-      row = await this.#config(tenantId)
-    }
-    if (!row?.config.enabled || !row.secret || !row.config.region) return null
+    if (active.kind !== 'edge-readaloud') return null
+    const row = active.edge ?? (await this.#ensureEdgeRow(tenantId))
+    if (!row) return null
     return {
-      provider: this.#factory({
-        kind: row.config.kind,
-        cloud: row.config.cloud as 'global' | 'china',
-        region: row.config.region,
-        endpoint: row.config.endpoint,
-        key: this.#decrypt(row.secret.ciphertext),
-      }),
-      config: row.config,
+      provider: this.#factory({ kind: 'edge-readaloud', endpoint: this.#edgeUrl }),
+      config: row,
     }
   }
 
-  /** 生成用的提供方种类（去重键里含它）；测试音调模式没配任何提供方时按 Azure 算 */
+  /** 生成用的提供方种类（去重键里含它）；没有可用提供方时 null */
   async #activeKind(tenantId: string): Promise<ProviderKind | null> {
     const active = await this.#active(tenantId)
-    return active.kind ?? (this.#testTone ? 'azure-speech' : null)
+    return active.kind
   }
 
   /** 生成会用的提供方种类（短语库等其他调用方用来算去重键与展示）；没有可用提供方时 null */
@@ -471,52 +398,25 @@ export class VoiceService {
   }
 
   async status(actor: ContentActor) {
-    const { kind, azure: row, edge } = await this.#active(actor.tenantId)
+    const { kind, edge } = await this.#active(actor.tenantId)
     const usages = await withTenant(this.#db, actor.tenantId, (tx) =>
       tx
         .select()
         .from(ttsUsage)
-        .where(
-          and(
-            eq(ttsUsage.period, period()),
-            inArray(ttsUsage.provider, ['azure-speech', 'edge-readaloud']),
-          ),
-        ),
+        .where(and(eq(ttsUsage.period, period()), eq(ttsUsage.provider, 'edge-readaloud'))),
     )
-    const usage = usages.find((u) => u.provider === 'azure-speech')
-    const edgeUsage = usages.find((u) => u.provider === 'edge-readaloud')
-    const free = row?.config.monthlyFreeChars ?? 500_000
-    const configured = Boolean(row?.secret && row.config.region)
+    const edgeUsage = usages[0]
+    const configured = Boolean(this.#edgeUrl || this.#testTone)
     return {
       ready: kind !== null,
       active: kind,
       experimentalAllowed: false,
       providers: [
         {
-          kind: 'azure-speech' as const,
-          configured,
-          enabled: row?.config.enabled ?? false,
-          experimental: false,
-          official: true,
-          free: false,
-          cloud: (row?.config.cloud as 'global' | 'china' | undefined) ?? null,
-          region: row?.config.region ?? null,
-          endpoint: row?.config.endpoint ?? null,
-          keyLast4: row?.secret?.last4 ?? null,
-          monthlyFreeChars: free,
-          alertRatio: row?.config.alertRatio ?? 0.8,
-          usage: {
-            period: period(),
-            chars: usage?.chars ?? 0,
-            requests: usage?.requests ?? 0,
-            ratio: free ? Math.round(((usage?.chars ?? 0) / free) * 1000) / 1000 : 0,
-          },
-        },
-        {
           // 免费 · 非官方接口：边车地址属于部署配置，不对租户展示
           kind: 'edge-readaloud' as const,
-          configured: Boolean(this.#edgeUrl),
-          enabled: Boolean(this.#edgeUrl) && (edge?.config.enabled ?? true),
+          configured,
+          enabled: configured && (edge?.enabled ?? true),
           experimental: false,
           official: false,
           free: true,
@@ -539,7 +439,7 @@ export class VoiceService {
 
   /**
    * Edge 朗读可用性：没部署边车 → not_deployed；探 /healthz（3 秒）不通 → unreachable；连续失败熔断中 → circuit_open。
-   * 界面只展示 Edge（Azure 只在后端保留，不在界面暴露）。
+   * 界面只展示 Edge。
    */
   async health(actor: ContentActor) {
     const checkedAt = new Date().toISOString()
@@ -555,9 +455,7 @@ export class VoiceService {
         detail: '部署时没有启用 Edge 朗读服务（TTS_EDGE_URL），请运维按部署说明打开',
       }
     const edge = await this.#config(actor.tenantId, 'edge-readaloud')
-    const openUntil = edge?.config.circuit.openUntil
-      ? new Date(edge.config.circuit.openUntil)
-      : null
+    const openUntil = edge?.circuit.openUntil ? new Date(edge.circuit.openUntil) : null
     let version: string | null = null
     let reachable = false
     try {
@@ -589,22 +487,11 @@ export class VoiceService {
     return { ...base, version, available: true, reason: null, detail: null }
   }
 
-  /** 选择提供方：所选不可用时 TTS_NOT_CONFIGURED；选择记在 edge 行的 enabled 上 */
+  /** 选择提供方（只有 Edge 朗读）：没部署边车时 TTS_NOT_CONFIGURED；选择记在 edge 行的 enabled 上 */
   async select(actor: ContentActor, kind: ProviderKind) {
     const active = await this.#active(actor.tenantId)
-    if (kind === 'edge-readaloud' && !this.#edgeUrl) throw contractError('TTS_NOT_CONFIGURED')
-    if (kind === 'azure-speech') {
-      const azure = active.azure
-      if (!azure?.secret || !azure.config.region) throw contractError('TTS_NOT_CONFIGURED')
-      if (!azure.config.enabled)
-        await withTenant(this.#db, actor.tenantId, (tx) =>
-          tx
-            .update(speechProviderConfigs)
-            .set({ enabled: true })
-            .where(eq(speechProviderConfigs.id, azure.config.id)),
-        )
-    }
-    await this.#ensureEdgeRow(actor.tenantId, kind === 'edge-readaloud')
+    if (!this.#edgeUrl && !this.#testTone) throw contractError('TTS_NOT_CONFIGURED')
+    await this.#ensureEdgeRow(actor.tenantId, true)
     await withTenant(this.#db, actor.tenantId, async (tx) => {
       const { appendAudit } = await import('../../auth/access.js')
       await appendAudit(tx, {
@@ -615,89 +502,6 @@ export class VoiceService {
         targetId: actor.tenantId,
         before: { kind: active.kind },
         after: { kind },
-        ...(actor.traceId ? { traceId: actor.traceId } : {}),
-      })
-    })
-    return this.status(actor)
-  }
-
-  async configure(
-    actor: ContentActor,
-    input: {
-      cloud: 'global' | 'china'
-      region: string
-      endpoint?: string | undefined
-      key?: string | undefined
-      enabled: boolean
-      monthlyFreeChars: number
-      alertRatio: number
-    },
-  ) {
-    await withTenant(this.#db, actor.tenantId, async (tx) => {
-      const [existing] = await tx
-        .select()
-        .from(speechProviderConfigs)
-        .where(
-          and(
-            eq(speechProviderConfigs.kind, 'azure-speech'),
-            isNull(speechProviderConfigs.deletedAt),
-          ),
-        )
-      let secretId = existing?.secretId ?? null
-      if (input.key) {
-        const values = {
-          ciphertext: this.#encrypt(input.key),
-          last4: input.key.slice(-4),
-          rotatedAt: new Date(),
-        }
-        if (secretId)
-          await tx.update(tenantSecrets).set(values).where(eq(tenantSecrets.id, secretId))
-        else {
-          const [s] = await tx
-            .insert(tenantSecrets)
-            .values({
-              tenantId: actor.tenantId,
-              kind: 'azure-speech-key',
-              label: '云端朗读密钥',
-              createdBy: actor.userId,
-              ...values,
-            })
-            .returning({ id: tenantSecrets.id })
-          secretId = s?.id ?? null
-        }
-      }
-      const values = {
-        cloud: input.cloud,
-        region: input.region,
-        endpoint: input.endpoint ?? null,
-        enabled: input.enabled,
-        monthlyFreeChars: input.monthlyFreeChars,
-        alertRatio: input.alertRatio,
-        secretId,
-        circuit: { failures: 0, openUntil: null },
-      }
-      if (existing)
-        await tx
-          .update(speechProviderConfigs)
-          .set(values)
-          .where(eq(speechProviderConfigs.id, existing.id))
-      else
-        await tx
-          .insert(speechProviderConfigs)
-          .values({ tenantId: actor.tenantId, kind: 'azure-speech', ...values })
-      const { appendAudit } = await import('../../auth/access.js')
-      await appendAudit(tx, {
-        tenantId: actor.tenantId,
-        actorUserId: actor.userId,
-        action: 'voice.provider_configured',
-        targetType: 'tenant',
-        targetId: actor.tenantId,
-        after: {
-          kind: 'azure-speech',
-          cloud: input.cloud,
-          region: input.region,
-          keyChanged: Boolean(input.key),
-        },
         ...(actor.traceId ? { traceId: actor.traceId } : {}),
       })
     })
@@ -1174,7 +978,7 @@ export class VoiceService {
             poiTextId: textId,
             lang,
             origin: 'tts',
-            provider: provider ?? 'azure-speech',
+            provider: provider ?? 'edge-readaloud',
             voice: target.voice.voice,
             voiceLocale: target.voice.voiceLocale,
             rate: target.voice.rate,
