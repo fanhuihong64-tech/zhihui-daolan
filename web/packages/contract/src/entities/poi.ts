@@ -39,8 +39,35 @@ export const poiDisplayLevelSchema = z
   .meta({ description: '最远可见档：far 远中近都显示；mid 中近；near 只在近处' })
 
 export const poiStatusSchema = z
-  .enum(['active', 'hidden'])
-  .meta({ description: 'active 正常；hidden 终端不显示（后台仍可编辑）' })
+  .enum(['active', 'hidden', 'closed'])
+  .meta({
+    description:
+      'active 正常；hidden 终端不显示（后台仍可编辑）；closed 临时关闭：终端照常显示但变灰并写明关闭原因',
+  })
+
+/** 开放时间一条规则：一周里哪几天、几点到几点（项目本地时间，HH:MM）。 */
+export const poiOpenHourRuleSchema = z
+  .object({
+    days: z.array(z.int().min(0).max(6)).min(1).meta({ description: '星期：0=周日 … 6=周六' }),
+    open: z.string().regex(/^\d{2}:\d{2}$/).meta({ description: '开始 HH:MM' }),
+    close: z.string().regex(/^\d{2}:\d{2}$/).meta({ description: '结束 HH:MM（可小于开始，表示跨夜）' }),
+  })
+  .meta({ id: 'PoiOpenHourRule', title: '开放时间规则' })
+
+export type PoiOpenHourRule = z.infer<typeof poiOpenHourRuleSchema>
+
+/**
+ * 点位内容积木块的编排（v1.7）：文字块至多一块、讲解音频至多一块，媒体块逐项引用 poi_media。
+ * 不存顺序时终端按「文字 → 媒体（播放顺序）→ 音频」的默认编排显示。
+ */
+export const poiBlockSchema = z
+  .object({
+    kind: z.enum(['text', 'media', 'audio']).meta({ description: '文字 / 单个图片或视频 / 讲解音频' }),
+    mediaId: idSchema.optional().meta({ description: 'kind = media 时引用的媒体关联 id' }),
+  })
+  .meta({ id: 'PoiBlock', title: '点位内容块' })
+
+export type PoiBlock = z.infer<typeof poiBlockSchema>
 
 /** 点位类型（分类与图例，总纲 ③）。 */
 export const poiTypeSchema = z
@@ -100,6 +127,23 @@ export const poiSchema = z
     labelVisible: z
       .boolean()
       .meta({ description: '地图上显示名称标签；底图已印着这个地名时设为 false，避免重复' }),
+    tags: z
+      .array(z.string())
+      .meta({ description: '自由标签（主题、线路等），可多选；打字即建，不预设清单' }),
+    typeUnconfirmed: z
+      .boolean()
+      .meta({ description: '类型是按名称自动猜的、还没人确认（后台标黄提醒）' }),
+    closedReason: i18nTextSchema
+      .nullable()
+      .meta({ description: '临时关闭原因（status = closed 时终端变灰处显示）' }),
+    openHours: z
+      .array(poiOpenHourRuleSchema)
+      .nullable()
+      .meta({ description: '开放时间规则；为空表示不对外说明（按全天开放处理）' }),
+    blocks: z
+      .array(poiBlockSchema)
+      .nullable()
+      .meta({ description: '内容积木块编排；为空用默认编排（文字→媒体→音频）' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'Poi', title: '点位' })

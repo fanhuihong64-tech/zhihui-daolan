@@ -75,6 +75,38 @@
             "$ref": "#/$defs/PackageText"
           }
         },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "closedReason": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["text", "media", "audio"]
+              },
+              "mediaId": {
+                "type": "string"
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          }
+        },
         "images": {
           "type": "array",
           "items": {

@@ -1,7 +1,9 @@
-import type { EventType, I18nText, Poi } from '@zhijing/contract'
+import type { EventType, I18nText, Poi, PoiType } from '@zhijing/contract'
 import {
   findPoiConflicts,
   georefPixelToGeo,
+  guessPoiTypeByName,
+  inferIconKey,
   nearThresholdPx,
   type PoiConflicts,
 } from '@zhijing/core'
@@ -14,6 +16,8 @@ import {
   isNotNull,
   isNull,
   type PoiRow,
+  type PoiTypeRow,
+  poiTypes,
   pois,
   sql,
   type Transaction,
@@ -36,6 +40,11 @@ type PoiPatch = {
   status?: Poi['status'] | undefined
   labelVisible?: boolean | undefined
   intro?: I18nText | null | undefined
+  tags?: string[] | undefined
+  typeUnconfirmed?: boolean | undefined
+  closedReason?: I18nText | null | undefined
+  openHours?: Poi['openHours'] | undefined
+  blocks?: Poi['blocks'] | undefined
 }
 
 const isUniqueViolation = (error: unknown) =>
@@ -160,6 +169,22 @@ export class PoiEditor {
     }
   }
 
+  /** 按名称猜类型：项目类型清单喂给共用规则（core guessPoiTypeByName） */
+  async #guessType(tx: Transaction, projectId: string, nameZh: string) {
+    const rows = await tx
+      .select({ id: poiTypes.id, name: poiTypes.name, iconKey: poiTypes.iconKey })
+      .from(poiTypes)
+      .where(and(eq(poiTypes.projectId, projectId), isNull(poiTypes.deletedAt)))
+    return guessPoiTypeByName(
+      nameZh,
+      rows.map((r) => ({
+        id: r.id,
+        name: (r.name as I18nText).zh,
+        iconKey: r.iconKey,
+      })),
+    )
+  }
+
   async #takenCodes(tx: Transaction, spaceId: string) {
     const rows = await tx
       .select({ code: pois.code })
@@ -179,6 +204,17 @@ export class PoiEditor {
         const code = auto
           ? uniquePoiCode(poiCodeBase(input.name.zh), await this.#takenCodes(tx, space.id))
           : (input.code ?? null)
+        // 类型不给时按名称猜（点位简化：管理员只填名字/位置/介绍）；
+        // 猜的结果标待确认，人工选了类型就是已确认。
+        let typeId = input.typeId ?? null
+        let typeUnconfirmed = false
+        if (input.typeId === undefined) {
+          const guess = await this.#guessType(tx, space.projectId, input.name.zh)
+          if (guess) {
+            typeId = guess.typeId
+            typeUnconfirmed = !guess.certain
+          }
+        }
         const [inserted] = await tx
           .insert(pois)
           .values({
@@ -190,13 +226,18 @@ export class PoiEditor {
             x: input.pixel.x,
             y: input.pixel.y,
             floor: space.floor,
-            typeId: input.typeId ?? null,
+            typeId,
+            typeUnconfirmed,
             iconKey: input.iconKey ?? null,
             code,
             aliases: input.aliases ?? [],
+            tags: input.tags ?? [],
             displayLevel: input.displayLevel ?? 'far',
             status: input.status ?? 'active',
             labelVisible: input.labelVisible ?? true,
+            closedReason: input.closedReason ?? null,
+            openHours: input.openHours ?? null,
+            blocks: input.blocks ?? null,
             ...this.#geo(space, input.pixel.x, input.pixel.y),
           })
           .returning()
@@ -295,6 +336,14 @@ export class PoiEditor {
     if (input.displayLevel) patch.displayLevel = input.displayLevel
     if (input.status) patch.status = input.status
     if (input.labelVisible !== undefined) patch.labelVisible = input.labelVisible
+    if (input.tags) patch.tags = input.tags
+    // 人工改类型即视为确认；显式传 typeUnconfirmed 时以它为准
+    if (input.typeId !== undefined && input.typeUnconfirmed === undefined)
+      patch.typeUnconfirmed = false
+    if (input.typeUnconfirmed !== undefined) patch.typeUnconfirmed = input.typeUnconfirmed
+    if (input.closedReason !== undefined) patch.closedReason = input.closedReason
+    if (input.openHours !== undefined) patch.openHours = input.openHours
+    if (input.blocks !== undefined) patch.blocks = input.blocks
     if (input.pixel)
       Object.assign(
         patch,
@@ -431,7 +480,10 @@ export class PoiEditor {
       for (const item of items) {
         const row = rows.find((r) => r.id === item.id) as PoiRow
         const patch: Partial<typeof pois.$inferInsert> = {}
-        if (item.typeId !== undefined) patch.typeId = item.typeId
+        if (item.typeId !== undefined) {
+          patch.typeId = item.typeId
+          patch.typeUnconfirmed = false
+        }
         if (item.iconKey !== undefined) patch.iconKey = item.iconKey
         if (item.displayLevel) patch.displayLevel = item.displayLevel
         if (item.status) patch.status = item.status
@@ -528,5 +580,233 @@ export class PoiEditor {
       { nearPx },
     )
     return { ...result, nearPx }
+  }
+
+  // ───────────────────────── 点位类型管理（A4） ─────────────────────────
+
+  async #typeRow(tx: Transaction, actor: SpaceActor, id: string): Promise<PoiTypeRow> {
+    const [row] = await tx
+      .select()
+      .from(poiTypes)
+      .where(
+        and(eq(poiTypes.tenantId, actor.tenantId), eq(poiTypes.id, id), isNull(poiTypes.deletedAt)),
+      )
+    if (!row) throw contractError('POI_TYPE_NOT_FOUND', { typeId: id })
+    return row
+  }
+
+  async #auditType(
+    tx: Transaction,
+    actor: SpaceActor,
+    action: 'poi_type.created' | 'poi_type.updated' | 'poi_type.deleted' | 'poi_type.merged',
+    row: PoiTypeRow,
+    extra: { before?: Record<string, unknown>; after?: Record<string, unknown> } = {},
+  ) {
+    await appendAudit(tx, {
+      tenantId: actor.tenantId,
+      actorUserId: actor.userId,
+      action,
+      targetType: 'poi_type',
+      targetId: row.id,
+      targetLabel: (row.name as I18nText).zh,
+      ...extra,
+      ...(actor.ip ? { ip: actor.ip } : {}),
+      userAgent: actor.userAgent,
+      ...(actor.traceId ? { traceId: actor.traceId } : {}),
+    })
+  }
+
+  // 类型写的项目数据范围由路由层先过 projects.get（与 types 列表同口径）；本类只管租户内写入。
+  async createType(
+    actor: SpaceActor,
+    input: { projectId: string; name: I18nText; iconKey?: Poi['iconKey'] | null | undefined },
+  ) {
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const siblings = await tx
+        .select({ name: poiTypes.name, sort: poiTypes.sort })
+        .from(poiTypes)
+        .where(and(eq(poiTypes.projectId, input.projectId), isNull(poiTypes.deletedAt)))
+      const zh = input.name.zh.trim()
+      if (siblings.some((s) => (s.name as I18nText).zh.trim() === zh))
+        throw contractError('NAME_TAKEN', { field: 'name' })
+      const sort = siblings.reduce((m, s) => Math.max(m, s.sort), 0) + 10
+      const [inserted] = await tx
+        .insert(poiTypes)
+        .values({
+          tenantId: actor.tenantId,
+          projectId: input.projectId,
+          name: input.name,
+          iconKey: input.iconKey ?? inferIconKey(input.name.zh),
+          sort,
+        })
+        .returning()
+      const typeRow = inserted as PoiTypeRow
+      await this.#auditType(tx, actor, 'poi_type.created', typeRow, {
+        after: { name: input.name, iconKey: typeRow.iconKey },
+      })
+      return typeRow
+    })
+    return this.#toType(actor.tenantId, row)
+  }
+
+  async updateType(
+    actor: SpaceActor,
+    input: {
+      id: string
+      expectedVersion: number
+      name?: I18nText | undefined
+      iconKey?: Poi['iconKey'] | null | undefined
+      iconAssetId?: string | null | undefined
+    },
+  ) {
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const current = await this.#typeRow(tx, actor, input.id)
+      const patch: Partial<typeof poiTypes.$inferInsert> = {}
+      if (input.name) {
+        const zh = input.name.zh.trim()
+        const dup = await tx
+          .select({ id: poiTypes.id, name: poiTypes.name })
+          .from(poiTypes)
+          .where(
+            and(eq(poiTypes.projectId, current.projectId), isNull(poiTypes.deletedAt)),
+          )
+        if (dup.some((d) => d.id !== input.id && (d.name as I18nText).zh.trim() === zh))
+          throw contractError('NAME_TAKEN', { field: 'name' })
+        patch.name = input.name
+      }
+      if (input.iconKey !== undefined) patch.iconKey = input.iconKey
+      if (input.iconAssetId !== undefined) patch.iconAssetId = input.iconAssetId
+      const [updated] = await tx
+        .update(poiTypes)
+        .set({ ...patch, version: sql`${poiTypes.version} + 1` })
+        .where(
+          and(
+            eq(poiTypes.id, input.id),
+            eq(poiTypes.version, input.expectedVersion),
+            isNull(poiTypes.deletedAt),
+          ),
+        )
+        .returning()
+      if (!updated) {
+        const cur = await this.#typeRow(tx, actor, input.id)
+        throw contractError('VERSION_CONFLICT', {
+          currentVersion: cur.version,
+          updatedAt: cur.updatedAt.toISOString(),
+          updatedBy: null,
+        })
+      }
+      await this.#auditType(tx, actor, 'poi_type.updated', updated, { after: { ...patch } })
+      return updated
+    })
+    return this.#toType(actor.tenantId, row)
+  }
+
+  async deleteType(
+    actor: SpaceActor,
+    input: { id: string; expectedVersion: number; transferToId?: string | null | undefined },
+  ) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const current = await this.#typeRow(tx, actor, input.id)
+      if (input.transferToId) {
+        const target = await this.#typeRow(tx, actor, input.transferToId)
+        if (target.projectId !== current.projectId || target.id === current.id)
+          throw contractError('POI_TYPE_NOT_FOUND', { typeId: input.transferToId })
+      }
+      const moved = await tx
+        .update(pois)
+        .set({ typeId: input.transferToId ?? null, version: sql`${pois.version} + 1` })
+        .where(and(eq(pois.typeId, input.id), isNull(pois.deletedAt)))
+        .returning({ id: pois.id })
+      const [deleted] = await tx
+        .update(poiTypes)
+        .set({ deletedAt: new Date(), version: sql`${poiTypes.version} + 1` })
+        .where(
+          and(
+            eq(poiTypes.id, input.id),
+            eq(poiTypes.version, input.expectedVersion),
+            isNull(poiTypes.deletedAt),
+          ),
+        )
+        .returning()
+      if (!deleted) {
+        const cur = await this.#typeRow(tx, actor, input.id)
+        throw contractError('VERSION_CONFLICT', {
+          currentVersion: cur.version,
+          updatedAt: cur.updatedAt.toISOString(),
+          updatedBy: null,
+        })
+      }
+      await this.#auditType(tx, actor, 'poi_type.deleted', deleted, {
+        after: { movedPois: moved.length, transferToId: input.transferToId ?? null },
+      })
+      return { id: input.id, movedPois: moved.length }
+    })
+  }
+
+  async mergeTypes(actor: SpaceActor, input: { fromId: string; toId: string }) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const from = await this.#typeRow(tx, actor, input.fromId)
+      const to = await this.#typeRow(tx, actor, input.toId)
+      if (from.projectId !== to.projectId || from.id === to.id)
+        throw contractError('POI_TYPE_NOT_FOUND', { typeId: input.toId })
+      const moved = await tx
+        .update(pois)
+        .set({ typeId: to.id, version: sql`${pois.version} + 1` })
+        .where(and(eq(pois.typeId, from.id), isNull(pois.deletedAt)))
+        .returning({ id: pois.id })
+      await tx
+        .update(poiTypes)
+        .set({ deletedAt: new Date(), version: sql`${poiTypes.version} + 1` })
+        .where(eq(poiTypes.id, from.id))
+      await this.#auditType(tx, actor, 'poi_type.merged', from, {
+        after: { toId: to.id, movedPois: moved.length },
+      })
+      return { id: to.id, movedPois: moved.length }
+    })
+  }
+
+  async reorderTypes(actor: SpaceActor, input: { projectId: string; ids: string[] }) {
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const rows = await tx
+        .select({ id: poiTypes.id })
+        .from(poiTypes)
+        .where(and(eq(poiTypes.projectId, input.projectId), isNull(poiTypes.deletedAt)))
+      const known = new Set(rows.map((r) => r.id))
+      const missing = input.ids.find((id) => !known.has(id))
+      if (missing) throw contractError('POI_TYPE_NOT_FOUND', { typeId: missing })
+      for (const [i, id] of input.ids.entries()) {
+        await tx
+          .update(poiTypes)
+          .set({ sort: (i + 1) * 10, version: sql`${poiTypes.version} + 1` })
+          .where(eq(poiTypes.id, id))
+      }
+    })
+  }
+
+  async #toType(tenantId: string, row: PoiTypeRow) {
+    const [countRow] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(pois)
+        .where(and(eq(pois.typeId, row.id), isNull(pois.deletedAt))),
+    )
+    const assetsById = await this.#assets.describe(
+      tenantId,
+      row.iconAssetId ? [row.iconAssetId] : [],
+    )
+    const icon = row.iconAssetId ? (assetsById.get(row.iconAssetId) ?? null) : null
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      projectId: row.projectId,
+      name: row.name as I18nText,
+      icon,
+      iconKey: (row.iconKey as PoiType['iconKey']) ?? null,
+      sort: row.sort,
+      poiCount: countRow?.n ?? 0,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      version: row.version,
+    }
   }
 }

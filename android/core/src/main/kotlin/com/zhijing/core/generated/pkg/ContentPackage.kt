@@ -467,11 +467,31 @@ data class PackagePoi(
     val aliases: List<String>,
     val searchKeys: List<String>,
     val openHours: List<PackageText>,
+    val tags: List<String>? = null,
+    val closed: Boolean? = null,
+    val closedReason: List<PackageText>? = null,
+    val blocks: List<PackagePoiBlocksItem>? = null,
     val images: List<PackageMediaRef>,
     val audio: List<PackageMediaRef>,
     val videos: List<PackageMediaRef>? = null,
     val playback: PackagePoiPlayback? = null,
 )
+
+@Serializable
+data class PackagePoiBlocksItem(
+    val kind: PackagePoiBlocksItemKind,
+    val mediaId: String? = null,
+)
+
+@Serializable
+enum class PackagePoiBlocksItemKind {
+    @SerialName("text")
+    TEXT,
+    @SerialName("media")
+    MEDIA,
+    @SerialName("audio")
+    AUDIO,
+}
 
 /** 项目自定义点位图标（v1.4） */
 @Serializable

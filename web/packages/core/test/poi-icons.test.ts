@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countByCategory, effectiveIconKey, inferIconKey, matchIconFile } from '../src/index.js'
+import { countByCategory, effectiveIconKey, guessPoiTypeByName, inferIconKey, matchIconFile } from '../src/index.js'
 
 describe('inferIconKey', () => {
   it.each([
@@ -41,5 +41,29 @@ describe('countByCategory', () => {
       { iconKey: 'ic_poi_toilet', name: '测试文本' },
     ])
     expect(counts).toEqual({ scenic: 1, venue: 0, service: 0, toilet: 1, food: 0, transport: 1 })
+  })
+})
+
+describe('guessPoiTypeByName', () => {
+  const types = [
+    { id: 't-scenic', name: '景点', iconKey: 'ic_poi_scenic' },
+    { id: 't-toilet', name: '卫生间', iconKey: 'ic_poi_toilet' },
+    { id: 't-park', name: '停车场', iconKey: 'ic_poi_parking' },
+  ]
+  it('关键词明确命中：停车场归停车场、卫生间归卫生间，certain', () => {
+    expect(guessPoiTypeByName('北门停车场', types)).toEqual({ typeId: 't-park', certain: true })
+    expect(guessPoiTypeByName('东侧公共卫生间', types)).toEqual({
+      typeId: 't-toilet',
+      certain: true,
+    })
+  })
+  it('猜不准归景点并标待确认', () => {
+    expect(guessPoiTypeByName('无名小筑', types)).toEqual({ typeId: 't-scenic', certain: false })
+  })
+  it('没有景点类时返回 null；类型名直接出现在点位名里也算命中', () => {
+    expect(guessPoiTypeByName('无名小筑', [{ id: 'x', name: '展馆', iconKey: 'ic_poi_exhibition' }])).toBeNull()
+    expect(
+      guessPoiTypeByName('临时展馆', [{ id: 'x', name: '展馆', iconKey: null }]),
+    ).toEqual({ typeId: 'x', certain: true })
   })
 })

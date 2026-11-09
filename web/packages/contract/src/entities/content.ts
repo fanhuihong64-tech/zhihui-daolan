@@ -64,9 +64,10 @@ export const qualityIssueSchema = z
 
 export const poiTextFieldsSchema = z.object({
   title: z.string().max(200),
-  summary: z.string().max(2000),
-  body: z.string().max(20000),
-  script: z.string().max(20000).meta({ description: '讲解稿（TTS 朗读用；为空时朗读正文）' }),
+  // 简介/正文/讲解稿不设字数上限（发版前简化口径）：写多长都收，屏上放不下由终端按规则缩短显示。
+  summary: z.string().meta({ description: '简介；留空时保存正文后自动从正文摘取，可改' }),
+  body: z.string().meta({ description: '介绍正文；讲解语音默认朗读它' }),
+  script: z.string().meta({ description: '讲解稿（TTS 朗读用；为空时朗读正文）' }),
 })
 
 export const poiTextSchema = poiTextFieldsSchema

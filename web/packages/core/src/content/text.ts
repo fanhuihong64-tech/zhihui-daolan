@@ -33,9 +33,46 @@ export function scriptSource(t: { body?: string | null; script?: string | null }
   return script || normalizeContent(t.body)
 }
 
+/**
+ * 简介自动摘取：正文第一段压平空白后，优先在 maxChars 内最后一个句末收尾；没有句末就硬截并加省略号。
+ * 保存时简介为空才摘，摘完就是普通字段值，管理员可改。
+ */
+export function deriveSummary(body: string | null | undefined, maxChars = 120): string {
+  const first = (normalizeContent(body) || '')
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .find((p) => p.length > 0)
+  if (!first) return ''
+  if (first.length <= maxChars) return first
+  const window = first.slice(0, maxChars)
+  const ends = ['。', '！', '？', '.', '!', '?', '；', ';']
+  let cut = -1
+  for (const e of ends) cut = Math.max(cut, window.lastIndexOf(e))
+  if (cut >= Math.floor(maxChars * 0.4)) return window.slice(0, cut + 1)
+  return `${window}…`
+}
+
+/**
+ * 屏上放不下时缩短显示：与摘取同规则（句末优先），只影响显示、不改存量文本。
+ * 终端列表/卡片上的简介用它，详情页给全文。
+ */
+export function fitDisplayText(text: string | null | undefined, maxChars: number): string {
+  const flat = (normalizeContent(text) || '').replace(/\s+/g, ' ').trim()
+  if (flat.length <= maxChars) return flat
+  return deriveSummary(flat, maxChars)
+}
+
 // ───────────────────────── 列名映射 ─────────────────────────
 
-export type ImportField = 'code' | 'title' | 'summary' | 'body' | 'script' | 'lang' | 'alias'
+export type ImportField =
+  | 'code'
+  | 'title'
+  | 'summary'
+  | 'body'
+  | 'script'
+  | 'lang'
+  | 'alias'
+  | 'type'
 
 const FIELD_SYNONYMS: Record<ImportField, string[]> = {
   code: ['编号', '点位编号', '序号', 'id', 'no', 'code', '点位代码', '编码'],
@@ -66,6 +103,7 @@ const FIELD_SYNONYMS: Record<ImportField, string[]> = {
   ],
   lang: ['语种', '语言', 'lang', 'language', 'locale'],
   alias: ['别名', '又名', '俗称', 'alias', 'aka'],
+  type: ['类型', '分类', '类别', '点位类型', '点位分类', 'type', 'category', 'kind'],
 }
 
 /** 表头里的语种写法 → 内容语种 */

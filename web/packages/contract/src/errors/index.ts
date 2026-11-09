@@ -193,6 +193,12 @@ export const errorCatalog = {
     action: '换一个编号，或先改掉占用它的点位',
     data: z.object({ code: z.string() }),
   },
+  POI_TYPE_NOT_FOUND: {
+    status: 404,
+    reason: '点位类型不存在或已被删除',
+    action: '刷新类型列表后重新选择',
+    data: z.object({ typeId: z.string() }),
+  },
   ROUTE_NETWORK_INVALID: {
     status: 422,
     reason: '路网数据不完整',

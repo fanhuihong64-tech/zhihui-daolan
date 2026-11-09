@@ -162,6 +162,30 @@ export function createSpaceRouters(
         }
         return { items: await repository.listPoiTypes(tenantId, input.projectId) }
       }),
+      createType: guarded.poi.createType.handler(async ({ input, context, errors }) => {
+        const tenantId = tenantOf(context)
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
+          throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
+        }
+        return poiNeed().createType(actorOf(context), input)
+      }),
+      updateType: guarded.poi.updateType.handler(({ input, context }) =>
+        poiNeed().updateType(actorOf(context), input),
+      ),
+      deleteType: guarded.poi.deleteType.handler(({ input, context }) =>
+        poiNeed().deleteType(actorOf(context), input),
+      ),
+      mergeTypes: guarded.poi.mergeTypes.handler(({ input, context }) =>
+        poiNeed().mergeTypes(actorOf(context), input),
+      ),
+      reorderTypes: guarded.poi.reorderTypes.handler(async ({ input, context, errors }) => {
+        const tenantId = tenantOf(context)
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
+          throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
+        }
+        await poiNeed().reorderTypes(actorOf(context), input)
+        return { items: await repository.listPoiTypes(tenantId, input.projectId) }
+      }),
       get: guarded.poi.get.handler(({ input, context }) =>
         poiNeed().get(actorOf(context), input.id),
       ),

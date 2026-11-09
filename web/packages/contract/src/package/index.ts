@@ -41,8 +41,11 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  *     notices.json 装项目全部未删除公告（已过期超过 30 天的剔除，免得包越积越大）；没有公告时不出文件、设备层不带字段，
  *     旧项目的内容哈希不变。role 同 phrases 登记为 pois，终端按路径 notices.json 识别。旧终端忽略不认识的字段与文件，照常读包。
  * 6 = v1.6：现场求助（manifest.assist：急救电话 120 与景区救援电话）。可选：旧终端忽略；新终端缺省时只显示 120。
+ * 7 = v1.7：点位简化——PackagePoi 加可选 tags（标签）、closed + closedReason（临时关闭：终端变灰显示原因）、
+ *     blocks（内容积木块编排顺序）、openHours 开始按点位开放时间填写（此前恒为空数组）。
+ *     全部可选/增量：旧终端忽略新字段，照常读包；关闭点位在旧终端上与正常点位无异（不变灰），不影响可用。
  */
-export const PACKAGE_FORMAT_REVISION = 6 as const
+export const PACKAGE_FORMAT_REVISION = 7 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -529,6 +532,21 @@ export const packagePoiSchema = z
     /** 检索键：名称与别名的全拼、首字母（小写、无空格），由打包时生成 */
     searchKeys: z.array(z.string()),
     openHours: z.array(packageTextSchema),
+    /** v1.7：自由标签（主题、线路等）；旧包没有此字段 */
+    tags: z.array(z.string()).optional(),
+    /** v1.7：临时关闭（终端变灰并显示 closedReason）；缺省 = 正常开放 */
+    closed: z.boolean().optional(),
+    /** v1.7：关闭原因（按语种）；closed 为 true 时给出 */
+    closedReason: z.array(packageTextSchema).optional(),
+    /** v1.7：内容积木块编排；缺省时终端按文字→媒体→音频默认顺序显示 */
+    blocks: z
+      .array(
+        z.object({
+          kind: z.enum(['text', 'media', 'audio']),
+          mediaId: z.string().optional(),
+        }),
+      )
+      .optional(),
     images: z.array(packageMediaRefSchema),
     /** 讲解音频：每个（语种 × 格式）一条；终端取 opus，H5 取 mp3 */
     audio: z.array(packageMediaRefSchema),

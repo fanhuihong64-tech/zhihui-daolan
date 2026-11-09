@@ -162,12 +162,62 @@
         },
         "status": {
           "type": "string",
-          "enum": ["active", "hidden"],
-          "description": "active 正常；hidden 终端不显示（后台仍可编辑）"
+          "enum": ["active", "hidden", "closed"],
+          "description": "active 正常；hidden 终端不显示（后台仍可编辑）；closed 临时关闭：终端照常显示但变灰并写明关闭原因"
         },
         "labelVisible": {
           "type": "boolean",
           "description": "地图上显示名称标签；底图已印着这个地名时设为 false，避免重复"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "自由标签（主题、线路等），可多选；打字即建，不预设清单"
+        },
+        "typeUnconfirmed": {
+          "type": "boolean",
+          "description": "类型是按名称自动猜的、还没人确认（后台标黄提醒）"
+        },
+        "closedReason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/I18nText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "临时关闭原因（status = closed 时终端变灰处显示）"
+        },
+        "openHours": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PoiOpenHourRule"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "开放时间规则；为空表示不对外说明（按全天开放处理）"
+        },
+        "blocks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PoiBlock"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "内容积木块编排；为空用默认编排（文字→媒体→音频）"
         },
         "createdAt": {
           "type": "string",
@@ -210,6 +260,11 @@
         "displayLevel",
         "status",
         "labelVisible",
+        "tags",
+        "typeUnconfirmed",
+        "closedReason",
+        "openHours",
+        "blocks",
         "createdAt",
         "updatedAt",
         "version"
@@ -297,6 +352,53 @@
       "required": ["assetId", "contentType", "byteSize"],
       "additionalProperties": false,
       "title": "资源引用"
+    },
+    "PoiOpenHourRule": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "description": "星期：0=周日 … 6=周六"
+        },
+        "open": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "description": "开始 HH:MM"
+        },
+        "close": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "description": "结束 HH:MM（可小于开始，表示跨夜）"
+        }
+      },
+      "required": ["days", "open", "close"],
+      "additionalProperties": false,
+      "title": "开放时间规则"
+    },
+    "PoiBlock": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["text", "media", "audio"],
+          "description": "文字 / 单个图片或视频 / 讲解音频"
+        },
+        "mediaId": {
+          "description": "kind = media 时引用的媒体关联 id",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false,
+      "title": "点位内容块"
     }
   }
 }

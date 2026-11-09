@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   checkQuality,
   contentHashInput,
+  deriveSummary,
   estimateReadMs,
+  fitDisplayText,
   fuzzyScore,
   langCellValue,
   matchKey,
@@ -26,6 +28,8 @@ describe('列名映射', () => {
     ['English', 'body', 'en'],
     ['语种', 'lang', null],
     ['别名', 'alias', null],
+    ['类型', 'type', null],
+    ['点位分类', 'type', null],
     ['备注', null, null],
   ])('%s → %s / %s', (header, field, lang) => {
     expect(parseHeader(header)).toEqual({ field, lang })
@@ -98,5 +102,25 @@ describe('术语保护、朗读时长、质检', () => {
       'missing_script',
     ])
       expect(rules, r).toContain(r)
+  })
+})
+
+describe('简介自动摘取与屏上缩短', () => {
+  it('短正文整段即简介，取第一段', () => {
+    expect(deriveSummary('第一段介绍。\n\n第二段细节。')).toBe('第一段介绍。')
+    expect(deriveSummary('')).toBe('')
+    expect(deriveSummary(null)).toBe('')
+  })
+  it('长正文在句末收尾，不硬切半句', () => {
+    const body = `${'景区位于山中，环境清幽。'.repeat(8)}后面还有很多很多内容继续往下写不会停`
+    const s = deriveSummary(body, 60)
+    expect(s.length).toBeLessThanOrEqual(60)
+    expect(s.endsWith('。')).toBe(true)
+  })
+  it('没有句末时硬截加省略号；fitDisplayText 同规则且压平空白', () => {
+    const s = deriveSummary('没有标点的一长串文字'.repeat(20), 30)
+    expect(s.endsWith('…')).toBe(true)
+    expect(fitDisplayText('  多  余\n空白  ', 100)).toBe('多 余 空白')
+    expect(fitDisplayText('短文本', 100)).toBe('短文本')
   })
 })
