@@ -93646,7 +93646,6 @@
                       "anyOf": [
                         {
                           "enum": [
-                            "azure-speech",
                             "edge-readaloud"
                           ],
                           "type": "string"
@@ -93655,7 +93654,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "生成时实际用的提供方：部署配置了 Edge 朗读边车就默认 Edge；本租户切到 Azure 且 Azure 已配置时用 Azure；都没有为 null"
+                      "description": "生成时实际用的提供方：部署配置了 Edge 朗读边车且本租户没停用时为 Edge；没有可用提供方为 null"
                     },
                     "providers": {
                       "type": "array",
@@ -93664,18 +93663,17 @@
                         "properties": {
                           "kind": {
                             "enum": [
-                              "azure-speech",
                               "edge-readaloud"
                             ],
                             "type": "string"
                           },
                           "configured": {
                             "type": "boolean",
-                            "description": "Edge：部署配置了 TTS_EDGE_URL（边车地址）；Azure：已填区域与密钥"
+                            "description": "Edge：部署配置了 TTS_EDGE_URL（边车地址）"
                           },
                           "enabled": {
                             "type": "boolean",
-                            "description": "本租户允许用它（Edge 默认允许，可在后台切到 Azure）"
+                            "description": "本租户允许用它（Edge 默认允许）"
                           },
                           "experimental": {
                             "type": "boolean"
@@ -93732,14 +93730,6 @@
                               }
                             ]
                           },
-                          "monthlyFreeChars": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "alertRatio": {
-                            "type": "number"
-                          },
                           "usage": {
                             "type": "object",
                             "properties": {
@@ -93755,16 +93745,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
-                              },
-                              "ratio": {
-                                "type": "number"
                               }
                             },
                             "required": [
                               "period",
                               "chars",
-                              "requests",
-                              "ratio"
+                              "requests"
                             ]
                           }
                         },
@@ -93779,8 +93765,6 @@
                           "region",
                           "endpoint",
                           "keyLast4",
-                          "monthlyFreeChars",
-                          "alertRatio",
                           "usage"
                         ],
                         "title": "语音提供方状态"
@@ -94263,717 +94247,11 @@
         "x-zhijing-permission-label": "试听讲解音频、查看生成记录与额度"
       }
     },
-    "/v1/voice/providers/azure-speech": {
-      "put": {
-        "operationId": "voice.configure",
-        "summary": "配置云端朗读服务（后端保留，界面不开放）",
-        "description": "密钥只存密文（AES-256-GCM），接口永不返回明文，只显示末 4 位；不传 key 时保留原密钥。区域填云端朗读服务的区域标识（小写字母与数字）。需要 10 分钟内做过二次验证。",
-        "tags": [
-          "voice"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "cloud": {
-                    "enum": [
-                      "global",
-                      "china"
-                    ],
-                    "type": "string"
-                  },
-                  "region": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9]{3,30}$"
-                  },
-                  "endpoint": {
-                    "type": "string",
-                    "format": "uri"
-                  },
-                  "key": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 200
-                  },
-                  "enabled": {
-                    "type": "boolean",
-                    "default": true
-                  },
-                  "monthlyFreeChars": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 1000000000,
-                    "default": 500000
-                  },
-                  "alertRatio": {
-                    "type": "number",
-                    "maximum": 1,
-                    "exclusiveMinimum": 0,
-                    "default": 0.8
-                  }
-                },
-                "required": [
-                  "cloud",
-                  "region"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ready": {
-                      "type": "boolean",
-                      "description": "有可用的语音提供方"
-                    },
-                    "active": {
-                      "anyOf": [
-                        {
-                          "enum": [
-                            "azure-speech",
-                            "edge-readaloud"
-                          ],
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "description": "生成时实际用的提供方：部署配置了 Edge 朗读边车就默认 Edge；本租户切到 Azure 且 Azure 已配置时用 Azure；都没有为 null"
-                    },
-                    "providers": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "enum": [
-                              "azure-speech",
-                              "edge-readaloud"
-                            ],
-                            "type": "string"
-                          },
-                          "configured": {
-                            "type": "boolean",
-                            "description": "Edge：部署配置了 TTS_EDGE_URL（边车地址）；Azure：已填区域与密钥"
-                          },
-                          "enabled": {
-                            "type": "boolean",
-                            "description": "本租户允许用它（Edge 默认允许，可在后台切到 Azure）"
-                          },
-                          "experimental": {
-                            "type": "boolean"
-                          },
-                          "official": {
-                            "type": "boolean",
-                            "description": "官方接口；Edge 朗读是非官方接口，可能随时失效"
-                          },
-                          "free": {
-                            "type": "boolean",
-                            "description": "免费（Edge 朗读不计费、没有额度）"
-                          },
-                          "cloud": {
-                            "anyOf": [
-                              {
-                                "enum": [
-                                  "global",
-                                  "china"
-                                ],
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "region": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "endpoint": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "keyLast4": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "monthlyFreeChars": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "alertRatio": {
-                            "type": "number"
-                          },
-                          "usage": {
-                            "type": "object",
-                            "properties": {
-                              "period": {
-                                "type": "string"
-                              },
-                              "chars": {
-                                "type": "integer",
-                                "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
-                              },
-                              "requests": {
-                                "type": "integer",
-                                "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
-                              },
-                              "ratio": {
-                                "type": "number"
-                              }
-                            },
-                            "required": [
-                              "period",
-                              "chars",
-                              "requests",
-                              "ratio"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "configured",
-                          "enabled",
-                          "experimental",
-                          "official",
-                          "free",
-                          "cloud",
-                          "region",
-                          "endpoint",
-                          "keyLast4",
-                          "monthlyFreeChars",
-                          "alertRatio",
-                          "usage"
-                        ],
-                        "title": "语音提供方状态"
-                      }
-                    },
-                    "experimentalAllowed": {
-                      "type": "boolean",
-                      "description": "平台是否允许打开非官方实验提供方（保留字段，恒为否）"
-                    }
-                  },
-                  "required": [
-                    "ready",
-                    "active",
-                    "providers",
-                    "experimentalAllowed"
-                  ],
-                  "title": "语音能力状态"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": true
-                        },
-                        "code": {
-                          "const": "VALIDATION_FAILED"
-                        },
-                        "status": {
-                          "const": 400
-                        },
-                        "message": {
-                          "type": "string",
-                          "default": "提交的内容不符合要求"
-                        },
-                        "data": {
-                          "type": "object",
-                          "properties": {
-                            "issues": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "properties": {
-                                  "path": {
-                                    "type": "array",
-                                    "items": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        }
-                                      ]
-                                    }
-                                  },
-                                  "message": {
-                                    "type": "string"
-                                  }
-                                },
-                                "required": [
-                                  "path",
-                                  "message"
-                                ]
-                              }
-                            }
-                          },
-                          "required": [
-                            "issues"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message",
-                        "data"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": false
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "number"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": true
-                        },
-                        "code": {
-                          "const": "UNAUTHENTICATED"
-                        },
-                        "status": {
-                          "const": 401
-                        },
-                        "message": {
-                          "type": "string",
-                          "default": "登录已过期或尚未登录"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": false
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "number"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": true
-                        },
-                        "code": {
-                          "const": "PERMISSION_DENIED"
-                        },
-                        "status": {
-                          "const": 403
-                        },
-                        "message": {
-                          "type": "string",
-                          "default": "当前账号没有这项操作的权限"
-                        },
-                        "data": {
-                          "type": "object",
-                          "properties": {
-                            "permission": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "permission"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message",
-                        "data"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": true
-                        },
-                        "code": {
-                          "const": "FEATURE_NOT_ENABLED"
-                        },
-                        "status": {
-                          "const": 403
-                        },
-                        "message": {
-                          "type": "string",
-                          "default": "当前套餐未开通这项功能"
-                        },
-                        "data": {
-                          "type": "object",
-                          "properties": {
-                            "feature": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "feature"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message",
-                        "data"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": false
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "number"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": true
-                        },
-                        "code": {
-                          "const": "RATE_LIMITED"
-                        },
-                        "status": {
-                          "const": 429
-                        },
-                        "message": {
-                          "type": "string",
-                          "default": "操作太频繁了"
-                        },
-                        "data": {
-                          "type": "object",
-                          "properties": {
-                            "retryAfterSeconds": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            }
-                          },
-                          "required": [
-                            "retryAfterSeconds"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message",
-                        "data"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": false
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "number"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": true
-                        },
-                        "code": {
-                          "const": "INTERNAL_ERROR"
-                        },
-                        "status": {
-                          "const": 500
-                        },
-                        "message": {
-                          "type": "string",
-                          "default": "服务器出了点问题"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": false
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "number"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": true
-                        },
-                        "code": {
-                          "const": "SERVICE_UNAVAILABLE"
-                        },
-                        "status": {
-                          "const": 503
-                        },
-                        "message": {
-                          "type": "string",
-                          "default": "服务正在维护或暂时不可用"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "defined": {
-                          "const": false
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "number"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "data": {}
-                      },
-                      "required": [
-                        "defined",
-                        "code",
-                        "status",
-                        "message"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "x-zhijing-step-up": true,
-        "x-zhijing-permission": "content.voice.provider",
-        "x-zhijing-permission-label": "配置语音提供方与密钥（需二次验证）",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "description": "幂等键：24 小时内同键重复提交返回同一结果",
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$"
-            }
-          }
-        ]
-      }
-    },
     "/v1/voice/provider": {
       "put": {
         "operationId": "voice.select",
         "summary": "选择语音提供方",
-        "description": "Edge 朗读（免费 · 非官方接口，需部署配置边车）或后端保留的云端朗读服务（需先配置密钥）。所选提供方不可用时返回 TTS_NOT_CONFIGURED。换提供方后已生成的音频照常可用，但会显示为过期（去重键含提供方）。",
+        "description": "只有 Edge 朗读（免费 · 非官方接口，需部署配置边车）。没部署边车时返回 TTS_NOT_CONFIGURED。选择记在租户的提供方配置行上（enabled）。",
         "tags": [
           "voice"
         ],
@@ -94986,7 +94264,6 @@
                 "properties": {
                   "kind": {
                     "enum": [
-                      "azure-speech",
                       "edge-readaloud"
                     ],
                     "type": "string"
@@ -95015,7 +94292,6 @@
                       "anyOf": [
                         {
                           "enum": [
-                            "azure-speech",
                             "edge-readaloud"
                           ],
                           "type": "string"
@@ -95024,7 +94300,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "生成时实际用的提供方：部署配置了 Edge 朗读边车就默认 Edge；本租户切到 Azure 且 Azure 已配置时用 Azure；都没有为 null"
+                      "description": "生成时实际用的提供方：部署配置了 Edge 朗读边车且本租户没停用时为 Edge；没有可用提供方为 null"
                     },
                     "providers": {
                       "type": "array",
@@ -95033,18 +94309,17 @@
                         "properties": {
                           "kind": {
                             "enum": [
-                              "azure-speech",
                               "edge-readaloud"
                             ],
                             "type": "string"
                           },
                           "configured": {
                             "type": "boolean",
-                            "description": "Edge：部署配置了 TTS_EDGE_URL（边车地址）；Azure：已填区域与密钥"
+                            "description": "Edge：部署配置了 TTS_EDGE_URL（边车地址）"
                           },
                           "enabled": {
                             "type": "boolean",
-                            "description": "本租户允许用它（Edge 默认允许，可在后台切到 Azure）"
+                            "description": "本租户允许用它（Edge 默认允许）"
                           },
                           "experimental": {
                             "type": "boolean"
@@ -95101,14 +94376,6 @@
                               }
                             ]
                           },
-                          "monthlyFreeChars": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "alertRatio": {
-                            "type": "number"
-                          },
                           "usage": {
                             "type": "object",
                             "properties": {
@@ -95124,16 +94391,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
-                              },
-                              "ratio": {
-                                "type": "number"
                               }
                             },
                             "required": [
                               "period",
                               "chars",
-                              "requests",
-                              "ratio"
+                              "requests"
                             ]
                           }
                         },
@@ -95148,8 +94411,6 @@
                           "region",
                           "endpoint",
                           "keyLast4",
-                          "monthlyFreeChars",
-                          "alertRatio",
                           "usage"
                         ],
                         "title": "语音提供方状态"
@@ -97378,7 +96639,7 @@
       "post": {
         "operationId": "voice.estimate",
         "summary": "估算一批生成",
-        "description": "条数、去重后实际要合成的条数、计费字符、本月额度；预计超额时 wouldExceed = true。",
+        "description": "条数、去重后实际要合成的条数、计费字符、本月已用字符。",
         "tags": [
           "voice"
         ],
@@ -97475,22 +96736,13 @@
                     "usedChars": {
                       "type": "integer",
                       "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "freeChars": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
-                      "description": "本月免费额度；0 表示不计额度（如 Edge 朗读）"
-                    },
-                    "wouldExceed": {
-                      "type": "boolean"
+                      "description": "本月已合成字符（用量统计，不设额度）"
                     },
                     "provider": {
                       "anyOf": [
                         {
                           "enum": [
-                            "azure-speech",
                             "edge-readaloud"
                           ],
                           "type": "string"
@@ -97508,8 +96760,6 @@
                     "deduped",
                     "chars",
                     "usedChars",
-                    "freeChars",
-                    "wouldExceed",
                     "provider"
                   ],
                   "title": "语音生成估算"
@@ -98192,22 +97442,13 @@
                         "usedChars": {
                           "type": "integer",
                           "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "freeChars": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
                           "maximum": 9007199254740991,
-                          "description": "本月免费额度；0 表示不计额度（如 Edge 朗读）"
-                        },
-                        "wouldExceed": {
-                          "type": "boolean"
+                          "description": "本月已合成字符（用量统计，不设额度）"
                         },
                         "provider": {
                           "anyOf": [
                             {
                               "enum": [
-                                "azure-speech",
                                 "edge-readaloud"
                               ],
                               "type": "string"
@@ -98225,8 +97466,6 @@
                         "deduped",
                         "chars",
                         "usedChars",
-                        "freeChars",
-                        "wouldExceed",
                         "provider"
                       ],
                       "title": "语音生成估算"

@@ -390,7 +390,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
       pitch: 0,
     })
     const zhSynth = synthHash(
-      'azure',
+      'edge-readaloud',
       zhVoice,
       buildSsml(scriptSource(zhA), zhVoice, []).ssmlHash,
       -16,
@@ -404,7 +404,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     for (const [textRow, lang, format, body, type, synth] of audio)
       await admin.query(
         `insert into audio_assets (tenant_id, project_id, poi_text_id, lang, provider, voice, voice_locale, lexicon_hash, ssml_hash, synth_hash, format, asset_id, duration_ms, status, is_current)
-         values ($1, $2, $3, $4, 'azure', 'v', 'zh-CN', $5, $5, $6, $7, $8, 1000, 'ready', true)`,
+         values ($1, $2, $3, $4, 'edge-readaloud', 'v', 'zh-CN', $5, $5, $6, $7, $8, 1000, 'ready', true)`,
         [
           TENANT,
           ids.project,

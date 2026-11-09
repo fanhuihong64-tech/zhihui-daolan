@@ -128,9 +128,6 @@ export function createContentRouters(deps: {
     },
     voice: {
       status: guarded.voice.status.handler(({ context }) => v().status(a(context))),
-      configure: guarded.voice.configure.handler(({ input, context }) =>
-        v().configure(a(context), input),
-      ),
       select: guarded.voice.select.handler(({ input, context }) =>
         v().select(a(context), input.kind),
       ),

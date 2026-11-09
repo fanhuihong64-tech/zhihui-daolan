@@ -1,6 +1,6 @@
 /**
  * 租户密钥的加解密（AES-256-GCM，密文格式 v1.<iv>.<tag>.<data>，均为 base64url）。
- * 语音提供方（Azure 密钥）与语音翻译提供方共用这一套：同一个部署密钥派生、同一种密文格式，存 tenant_secrets；
+ * 语音翻译提供方等需要租户密钥的地方共用这一套：同一个部署密钥派生、同一种密文格式，存 tenant_secrets；
  * 接口永不返回明文，只显示末 4 位。
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'

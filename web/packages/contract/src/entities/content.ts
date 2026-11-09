@@ -310,13 +310,11 @@ export const importUndoResultSchema = z
 
 export const voiceProviderStatusSchema = z
   .object({
-    kind: z.enum(['azure-speech', 'edge-readaloud']),
+    kind: z.enum(['edge-readaloud']),
     configured: z.boolean().meta({
-      description: 'Edge：部署配置了 TTS_EDGE_URL（边车地址）；Azure：已填区域与密钥',
+      description: 'Edge：部署配置了 TTS_EDGE_URL（边车地址）',
     }),
-    enabled: z
-      .boolean()
-      .meta({ description: '本租户允许用它（Edge 默认允许，可在后台切到 Azure）' }),
+    enabled: z.boolean().meta({ description: '本租户允许用它（Edge 默认允许）' }),
     experimental: z.boolean(),
     official: z.boolean().meta({ description: '官方接口；Edge 朗读是非官方接口，可能随时失效' }),
     free: z.boolean().meta({ description: '免费（Edge 朗读不计费、没有额度）' }),
@@ -324,18 +322,16 @@ export const voiceProviderStatusSchema = z
     region: z.string().nullable(),
     endpoint: z.string().nullable(),
     keyLast4: z.string().nullable(),
-    monthlyFreeChars: z.int(),
-    alertRatio: z.number(),
-    usage: z.object({ period: z.string(), chars: z.int(), requests: z.int(), ratio: z.number() }),
+    usage: z.object({ period: z.string(), chars: z.int(), requests: z.int() }),
   })
   .meta({ id: 'VoiceProviderStatus', title: '语音提供方状态' })
 
 export const voiceStatusSchema = z
   .object({
     ready: z.boolean().meta({ description: '有可用的语音提供方' }),
-    active: z.enum(['azure-speech', 'edge-readaloud']).nullable().meta({
+    active: z.enum(['edge-readaloud']).nullable().meta({
       description:
-        '生成时实际用的提供方：部署配置了 Edge 朗读边车就默认 Edge；本租户切到 Azure 且 Azure 已配置时用 Azure；都没有为 null',
+        '生成时实际用的提供方：部署配置了 Edge 朗读边车且本租户没停用时为 Edge；没有可用提供方为 null',
     }),
     providers: z.array(voiceProviderStatusSchema),
     experimentalAllowed: z
@@ -387,11 +383,9 @@ export const voiceEstimateSchema = z
     toSynthesize: z.int().meta({ description: '去重后实际要合成的条数' }),
     deduped: z.int(),
     chars: z.int().meta({ description: '预计计费字符' }),
-    usedChars: z.int(),
-    freeChars: z.int().meta({ description: '本月免费额度；0 表示不计额度（如 Edge 朗读）' }),
-    wouldExceed: z.boolean(),
+    usedChars: z.int().meta({ description: '本月已合成字符（用量统计，不设额度）' }),
     provider: z
-      .enum(['azure-speech', 'edge-readaloud'])
+      .enum(['edge-readaloud'])
       .nullable()
       .meta({ description: '这批会用的提供方；未配置为 null' }),
   })
