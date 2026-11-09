@@ -104,6 +104,7 @@ export function InsightPage() {
     >
       <div className="flex flex-wrap items-center gap-3">
         <Segmented<PresetKey>
+          className="w-full tablet:w-(--zj-layout-popover)"
           aria-label="时间范围"
           options={PRESET_OPTIONS}
           value={preset}
@@ -126,16 +127,18 @@ export function InsightPage() {
             />
           </div>
         )}
-        <Select
-          aria-label="设备位"
-          value={slotId ?? ''}
-          onValueChange={(v) => setSlotId(v === '' ? null : v)}
-          placeholder="全部设备位"
-          options={[
-            { value: '', label: '全部设备位' },
-            ...(slotsQuery.data ?? []).map((s) => ({ value: s.id, label: s.name })),
-          ]}
-        />
+        <div className="w-full tablet:w-(--zj-layout-popover)">
+          <Select
+            aria-label="设备位"
+            value={slotId ?? ''}
+            onValueChange={(v) => setSlotId(v === '' ? null : v)}
+            placeholder="全部设备位"
+            options={[
+              { value: '', label: '全部设备位' },
+              ...(slotsQuery.data ?? []).map((s) => ({ value: s.id, label: s.name })),
+            ]}
+          />
+        </div>
         <span className="text-small text-text-muted">
           {range.from} 至 {range.to}（项目时区 {tz}）
         </span>
@@ -169,7 +172,7 @@ export function InsightPage() {
             />
             <Kpi
               label="讲解听完率"
-              text={o ? formatRate(o.narrationCompletionRate) : undefined}
+              text={o ? formatRate(o.completionRate) : undefined}
               note={o ? `播放 ${o.narrationPlays} 次，听完 ${o.narrationCompleted} 次` : ''}
             />
             <Kpi label="导航次数" value={o?.routes} note="生成到某个点位的路线次数" accent />
@@ -199,7 +202,7 @@ export function InsightPage() {
                       </span>
                       <span className="hidden h-2 w-24 shrink-0 overflow-hidden rounded-full bg-surface-raised phone:block">
                         <span
-                          className="block h-full bg-accent-fill"
+                          className="block h-full bg-dataviz-1"
                           style={{
                             width: `${Math.round(barRatio(item.opens, topPois.data.items[0]?.opens ?? 0) * 100)}%`,
                           }}
@@ -229,7 +232,7 @@ export function InsightPage() {
                       <span className="w-16 shrink-0 text-body text-text-primary">{l.lang}</span>
                       <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-raised">
                         <span
-                          className="block h-full bg-accent-fill"
+                          className="block h-full bg-dataviz-1"
                           style={{
                             width: `${Math.round(
                               barRatio(
@@ -266,7 +269,7 @@ export function InsightPage() {
             <h2 className="text-body font-medium text-text-primary">设备位对比</h2>
             {slotsCompare.data && slotsCompare.data.items.length > 0 ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-body">
+                <table className="w-full whitespace-nowrap text-left text-body">
                   <thead>
                     <tr className="border-b border-line-hairline text-small text-text-secondary">
                       <th className="py-2 pr-3 font-medium">设备位</th>
@@ -280,12 +283,12 @@ export function InsightPage() {
                   <tbody>
                     {slotsCompare.data.items.map((s) => (
                       <tr key={s.slotId} className="border-b border-line-hairline">
-                        <td className="py-2 pr-3 text-text-primary">{s.name}</td>
+                        <td className="py-2 pr-3 text-text-primary">{s.label}</td>
                         <td className="py-2 pr-3 font-mono tabular-nums">{s.sessions}</td>
                         <td className="py-2 pr-3">{formatDuration(s.avgSessionMs)}</td>
                         <td className="py-2 pr-3 font-mono tabular-nums">{s.poiOpens}</td>
                         <td className="py-2 pr-3 font-mono tabular-nums">{s.routes}</td>
-                        <td className="py-2 font-mono tabular-nums">{s.assists}</td>
+                        <td className="py-2 font-mono tabular-nums">{s.assistRequests}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -298,8 +301,8 @@ export function InsightPage() {
 
           {o && (
             <p className="text-small text-text-muted">
-              其他计数：点位打开 {o.poiOpens} 次 · 扫码带走 {o.qrHandoffs} 次 · 公告点开{' '}
-              {o.noticeOpens} 次 · 求助 {o.assists} 次。数据来自终端匿名上报，不含任何个人信息。
+              {`其他计数：点位打开 ${o.poiOpens} 次 · 扫码带走 ${o.qrHandoffs} 次 · 公告点开 ${o.noticeOpens} 次 · 求助 ${o.assistRequests} 次。`}
+              数据来自终端匿名上报，不含任何个人信息。
             </p>
           )}
         </div>
@@ -337,50 +340,48 @@ function Kpi({
   )
 }
 
-/** 按天趋势：折线 + 面积（纯色低透明，不用渐变）。点太多时只画线。 */
-function TrendChart({ buckets }: { buckets: { day: string; sessions: number }[] }) {
+/** 按天趋势：石青折线 + 面积（纯色低透明，不用渐变）。点太多时只画线。 */
+function TrendChart({ buckets }: { buckets: { bucket: string; sessions: number }[] }) {
   const w = 720
   const h = 160
   const pad = 8
   const max = Math.max(1, ...buckets.map((b) => b.sessions))
   const stepX = buckets.length > 1 ? (w - pad * 2) / (buckets.length - 1) : 0
   const x = (i: number) => pad + i * stepX
-  const y = (v: number) => h - 24 - (v / max) * (h - 40)
+  const y = (v: number) => h - pad - (v / max) * (h - pad * 2)
   const points = buckets.map((b, i) => `${x(i)},${y(b.sessions)}`).join(' ')
-  const area = `${pad},${h - 24} ${points} ${x(Math.max(0, buckets.length - 1))},${h - 24}`
+  const area = `${pad},${h - pad} ${points} ${x(Math.max(0, buckets.length - 1))},${h - pad}`
   const labelIdx = [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])]
   return (
     <figure className="flex flex-col gap-1">
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label="按天使用次数趋势">
-        <polygon points={area} className="fill-accent-fill" opacity={0.12} />
+        <polygon points={area} className="fill-dataviz-1" opacity={0.12} />
         <polyline
           points={points}
           fill="none"
           strokeWidth={2}
-          className="stroke-accent-fill"
+          className="stroke-dataviz-1"
           strokeLinejoin="round"
           strokeLinecap="round"
         />
         {buckets.length <= 31 &&
           buckets.map((b, i) => (
-            <circle key={b.day} cx={x(i)} cy={y(b.sessions)} r={2.5} className="fill-accent-fill" />
+            <circle
+              key={b.bucket}
+              cx={x(i)}
+              cy={y(b.sessions)}
+              r={2.5}
+              className="fill-dataviz-1"
+            />
           ))}
+      </svg>
+      {/* 坐标文字放在 SVG 外：跟随页面字号，手机上不会被缩得看不清 */}
+      <div className="flex justify-between font-mono text-caption text-text-muted tabular-nums">
         {labelIdx.map((i) => {
           const b = buckets[i]
-          if (!b) return null
-          return (
-            <text
-              key={b.day}
-              x={x(i)}
-              y={h - 6}
-              textAnchor={i === 0 ? 'start' : i === buckets.length - 1 ? 'end' : 'middle'}
-              className="fill-text-muted text-caption"
-            >
-              {b.day.slice(5)}
-            </text>
-          )
+          return b ? <span key={b.bucket}>{b.bucket.slice(5)}</span> : null
         })}
-      </svg>
+      </div>
       <figcaption className="text-caption text-text-muted">
         最高一天 {max} 次使用。每个点是一天的使用次数。
       </figcaption>
@@ -388,8 +389,8 @@ function TrendChart({ buckets }: { buckets: { day: string; sessions: number }[] 
   )
 }
 
-/** 24 小时分布：柱状，峰值柱用朱砂，其余用次级文字色。 */
-function HourChart({ buckets }: { buckets: { hour: number; sessions: number }[] }) {
+/** 24 小时分布：柱状，峰值柱用朱砂，其余用次级文字色（bucket 为 00–23）。 */
+function HourChart({ buckets }: { buckets: { bucket: string; sessions: number }[] }) {
   const w = 720
   const h = 140
   const max = Math.max(1, ...buckets.map((b) => b.sessions))
@@ -398,13 +399,14 @@ function HourChart({ buckets }: { buckets: { hour: number; sessions: number }[] 
     <figure className="flex flex-col gap-1">
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label="各时段使用分布">
         {buckets.map((b) => {
-          const bh = barRatio(b.sessions, max) * (h - 28)
+          const hour = Number(b.bucket)
+          const bh = barRatio(b.sessions, max) * (h - 8)
           const isPeak = b.sessions === max && max > 1
           return (
             <rect
-              key={b.hour}
-              x={b.hour * bw + 2}
-              y={h - 20 - bh}
+              key={b.bucket}
+              x={hour * bw + 2}
+              y={h - bh}
               width={Math.max(1, bw - 4)}
               height={bh}
               className={isPeak ? 'fill-accent-fill' : 'fill-text-secondary'}
@@ -412,20 +414,14 @@ function HourChart({ buckets }: { buckets: { hour: number; sessions: number }[] 
             />
           )
         })}
-        {[0, 6, 12, 18, 23].map((hour) => (
-          <text
-            key={hour}
-            x={hour * bw + bw / 2}
-            y={h - 4}
-            textAnchor="middle"
-            className="fill-text-muted text-caption"
-          >
-            {hour} 时
-          </text>
-        ))}
       </svg>
+      <div className="flex justify-between text-caption text-text-muted">
+        {['0 时', '6 时', '12 时', '18 时', '23 时'].map((t) => (
+          <span key={t}>{t}</span>
+        ))}
+      </div>
       <figcaption className="text-caption text-text-muted">
-        柱子越高，那个时段使用越频繁；最高峰用朱砂标出。
+        柱子越高，那个时段使用越频繁；最高峰单独标色。
       </figcaption>
     </figure>
   )

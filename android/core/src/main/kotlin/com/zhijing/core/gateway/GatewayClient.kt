@@ -347,7 +347,9 @@ class GatewayClient(
     /**
      * 互动事件批量上报（数据统计）：从 [usage] 队列按批取（≤500 条且 ≤128 KB），直发当前连接，
      * 发送成功才出队；服务端按事件 ID 幂等，重发不重复计数。不走 pendingEvents 排队，避免双份积压。
+     * 加锁：连上时与心跳时可能同时排空，不加锁两路会取到同一批、各出队一次，把下一批没发就丢了。
      */
+    @Synchronized
     private fun flushUsage(socket: WebSocket) {
         val queue = usage ?: return
         while (true) {

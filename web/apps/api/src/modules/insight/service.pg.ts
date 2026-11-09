@@ -331,6 +331,9 @@ export class InsightService {
   async maintain(tenantIds: string[]): Promise<{ recomputed: number; cleaned: number }> {
     let recomputed = 0
     let cleaned = 0
+    // 清理节流按整轮算：先定本轮清不清，再对每个租户都清（原先在租户循环里置时间戳，只有第一个租户会被清）
+    const cleanupDue = this.#now().getTime() - this.#lastCleanupAt > 6 * 3600 * 1000
+    if (cleanupDue) this.#lastCleanupAt = this.#now().getTime()
     for (const tenantId of tenantIds) {
       const pending = await withTenant(this.#db, tenantId, (tx) =>
         tx
@@ -352,10 +355,7 @@ export class InsightService {
         )
         recomputed++
       }
-      if (this.#now().getTime() - this.#lastCleanupAt > 6 * 3600 * 1000) {
-        this.#lastCleanupAt = this.#now().getTime()
-        cleaned += await this.#cleanupTenant(tenantId)
-      }
+      if (cleanupDue) cleaned += await this.#cleanupTenant(tenantId)
     }
     return { recomputed, cleaned }
   }
@@ -671,17 +671,30 @@ export class InsightService {
     assertRange(input.from, input.to)
     await this.#project(actor, input.projectId)
     return withTenant(this.#db, actor.tenantId, async (tx) => {
-      const rows = await tx
-        .select()
-        .from(insightDailyProject)
-        .where(
-          and(
-            eq(insightDailyProject.projectId, input.projectId),
-            gte(insightDailyProject.day, input.from),
-            lte(insightDailyProject.day, input.to),
-          ),
-        )
-        .orderBy(insightDailyProject.day)
+      // 选了设备位就导出该设备位的按天明细，与页面筛选一致；否则导出全项目
+      const slotId = input.slotId ?? null
+      const rows = slotId
+        ? await tx
+            .select()
+            .from(insightDailySlot)
+            .where(
+              and(
+                eq(insightDailySlot.projectId, input.projectId),
+                eq(insightDailySlot.slotId, slotId),
+                gte(insightDailySlot.day, input.from),
+                lte(insightDailySlot.day, input.to),
+              ),
+            )
+        : await tx
+            .select()
+            .from(insightDailyProject)
+            .where(
+              and(
+                eq(insightDailyProject.projectId, input.projectId),
+                gte(insightDailyProject.day, input.from),
+                lte(insightDailyProject.day, input.to),
+              ),
+            )
       const byDay = new Map(rows.map((r) => [r.day, r]))
       const lines = [
         '日期,使用次数,平均停留秒,点位打开,讲解播放,讲解听完,导航次数,扫码带走,求助,公告点开',

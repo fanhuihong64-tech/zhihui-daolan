@@ -19,7 +19,7 @@
  * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
  * 退出码 0 = 闭环通过。
  */
-import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { SimContentStore, SyncError, trustedKeys, type UpdateParams } from './content.ts'
@@ -312,6 +312,16 @@ for (let i = 0; ; i++) {
 step('后台看到设备在线')
 
 // --usage：上线后上报一批互动事件（usageBatch），供数据统计冒烟验证；点位取 ZJ_SIM_USAGE_POI（可空）
+/** UUIDv7（契约 idSchema 要求 v7；事件与会话 ID 都用它，否则服务端整批按格式不对丢弃） */
+function uuidv7(ms = Date.now()): string {
+  const b = randomBytes(16)
+  b.writeUIntBE(ms, 0, 6)
+  b[6] = (b[6] & 0x0f) | 0x70
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = b.toString('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
 if (args.usage) {
   const poiId = process.env.ZJ_SIM_USAGE_POI || null
   const now = Date.now()
@@ -322,7 +332,7 @@ if (args.usage) {
     at: number,
     extra: Record<string, unknown> = {},
   ) => ({
-    id: randomUUID(),
+    id: uuidv7(),
     type,
     sessionId,
     lang: 'zh-Hans',
@@ -334,8 +344,8 @@ if (args.usage) {
     toLang: null,
     ...extra,
   })
-  const s1 = randomUUID()
-  const s2 = randomUUID()
+  const s1 = uuidv7()
+  const s2 = uuidv7()
   const events = [
     ev('session.started', s1, now - 30 * 60_000),
     ...(poiId

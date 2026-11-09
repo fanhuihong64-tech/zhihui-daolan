@@ -72,19 +72,19 @@ test.describe('数据统计 @insight', () => {
         },
       )
 
-      // 等汇总：维护周期 60 秒，轮询概览直到本项目出现至少 2 次使用
+      // 等汇总：维护周期 60 秒。按本次新建的设备位轮询（库里可能有之前跑留下的数据，不能只看全项目总数）
       const from = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10)
       const to = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
       let sessions = 0
       for (let i = 0; i < 40 && sessions < 2; i++) {
-        const o = await call<{ sessions: number }>(
+        const s = await call<{ items: { label: string; sessions: number }[] }>(
           'GET',
-          `/v1/insight/overview?projectId=${project.id}&from=${from}&to=${to}`,
+          `/v1/insight/slots?projectId=${project.id}&from=${from}&to=${to}`,
         )
-        sessions = o.sessions
+        sessions = s.items.find((x) => x.label === name)?.sessions ?? 0
         if (sessions < 2) await new Promise((r) => setTimeout(r, 5_000))
       }
-      expect(sessions, '汇总后使用次数应至少为 2').toBeGreaterThanOrEqual(2)
+      expect(sessions, '汇总后本设备位使用次数应至少为 2').toBeGreaterThanOrEqual(2)
 
       const top = await call<{ items: { poiId: string; name: string; opens: number }[] }>(
         'GET',
@@ -96,10 +96,10 @@ test.describe('数据统计 @insight', () => {
       // ── 数据页：关键数字与各区块 ──
       await page.goto(`/insight?p=${project.id}`)
       await expect(page.getByRole('heading', { level: 1, name: '数据' })).toBeVisible()
-      await expect(page.getByText('使用次数', { exact: true })).toBeVisible()
-      await expect(page.getByText('平均停留')).toBeVisible()
-      await expect(page.getByText('讲解听完率')).toBeVisible()
-      await expect(page.getByText('导航次数')).toBeVisible()
+      await expect(page.getByRole('term').filter({ hasText: '使用次数' })).toBeVisible()
+      await expect(page.getByRole('term').filter({ hasText: '平均停留' })).toBeVisible()
+      await expect(page.getByRole('term').filter({ hasText: '讲解听完率' })).toBeVisible()
+      await expect(page.getByRole('term').filter({ hasText: '导航次数' })).toBeVisible()
       await expect(page.getByRole('heading', { name: '使用趋势' })).toBeVisible()
       await expect(page.getByRole('heading', { name: '热门点位' })).toBeVisible()
       if (topName) await expect(page.getByText(topName)).toBeVisible()
@@ -108,7 +108,7 @@ test.describe('数据统计 @insight', () => {
 
       // 手机宽度：关键数字仍可见（图表竖排不溢出由布局保证，这里验首屏关键元素）
       await page.setViewportSize({ width: 375, height: 812 })
-      await expect(page.getByText('使用次数', { exact: true })).toBeVisible()
+      await expect(page.getByRole('term').filter({ hasText: '使用次数' })).toBeVisible()
 
       // ── 远古自定义范围：空状态 ──
       await page.setViewportSize({ width: 1440, height: 900 })
