@@ -88,6 +88,14 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'platform.customer.created': '开通客户',
   'platform.device_type.saved': '保存设备类型',
   'platform.naming.saved': '修改设备命名规则',
+  'assist.request.raised': '终端发起现场求助',
+  'assist.request.merged': '求助重复按下（已合并）',
+  'assist.request.accepted': '接单现场求助',
+  'assist.request.replied': '给求助终端回文字',
+  'assist.request.resolved': '求助标为已解决',
+  'assist.request.false_alarm': '求助标为误报',
+  'assist.request.escalated': '求助超时升级通知',
+  'assist.settings.saved': '修改求助设置（救援电话、通知接收人）',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

@@ -1,0 +1,347 @@
+{
+  "$id": "https://zhijing.dev/schema/entity.AssistRequest.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AssistRequest",
+  "$defs": {
+    "AssistRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "deviceName": {
+          "type": "string"
+        },
+        "slotId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slotName": {
+          "type": ["string", "null"]
+        },
+        "spaceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "spaceName": {
+          "type": ["string", "null"]
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "pixel": {
+                  "$ref": "#/$defs/PixelPoint"
+                },
+                "floor": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["pixel", "floor"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "设备位在底图上的位置（求助时的快照）"
+        },
+        "reason": {
+          "$ref": "#/$defs/AssistReason"
+        },
+        "tier": {
+          "description": "求助时终端能提供的档位",
+          "$ref": "#/$defs/AssistTier"
+        },
+        "status": {
+          "$ref": "#/$defs/AssistStatus"
+        },
+        "raisedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "游客按下的原始时间（终端时钟）",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "后台收到的时间；离线补发时晚于 raisedAt",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "queued": {
+          "type": "boolean",
+          "description": "断网排队后补发"
+        },
+        "presses": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "按压次数（60 秒内重复按合并进这张单）"
+        },
+        "lang": {
+          "type": ["string", "null"]
+        },
+        "handling": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistHandling"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "handledBy": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                "name": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["userId", "name"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "接单人"
+        },
+        "acceptedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "UTC ISO 8601 时间",
+              "example": "2026-11-07T09:00:00.000Z"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "UTC ISO 8601 时间",
+              "example": "2026-11-07T09:00:00.000Z"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "responseSeconds": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "响应时长：接单（或直接标误报）减后台收到，秒"
+        },
+        "escalationLevel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "0 首批通知；1 起为超时升级次数"
+        },
+        "escalatedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "UTC ISO 8601 时间",
+              "example": "2026-11-07T09:00:00.000Z"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "description": "处理说明（解决、误报时填）",
+          "type": ["string", "null"]
+        },
+        "replies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AssistReply"
+          }
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "乐观并发版本号，每次修改 +1"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "projectName",
+        "deviceId",
+        "deviceName",
+        "slotId",
+        "slotName",
+        "spaceId",
+        "spaceName",
+        "position",
+        "reason",
+        "tier",
+        "status",
+        "raisedAt",
+        "receivedAt",
+        "queued",
+        "presses",
+        "lang",
+        "handling",
+        "handledBy",
+        "acceptedAt",
+        "closedAt",
+        "responseSeconds",
+        "escalationLevel",
+        "escalatedAt",
+        "note",
+        "replies",
+        "version",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "title": "求助单"
+    },
+    "PixelPoint": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "横坐标（像素，向右）"
+        },
+        "y": {
+          "type": "number",
+          "description": "纵坐标（像素，向下）"
+        }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "title": "底图像素坐标"
+    },
+    "AssistReason": {
+      "type": "string",
+      "enum": ["unwell", "directions", "lost", "other"],
+      "title": "求助原因"
+    },
+    "AssistTier": {
+      "type": "string",
+      "enum": ["video", "voice", "text", "alarm"],
+      "title": "求助能力档"
+    },
+    "AssistStatus": {
+      "type": "string",
+      "enum": ["pending", "handling", "resolved", "false_alarm"],
+      "title": "求助单状态"
+    },
+    "AssistHandling": {
+      "type": "string",
+      "enum": ["video", "voice", "text", "onsite"],
+      "title": "处理方式"
+    },
+    "AssistReply": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "text": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "UTC ISO 8601 时间",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "by": {
+          "description": "回复人显示名",
+          "type": ["string", "null"]
+        },
+        "delivered": {
+          "type": "boolean",
+          "description": "发出时设备在线、网关已收到"
+        }
+      },
+      "required": ["id", "text", "at", "by", "delivered"],
+      "additionalProperties": false,
+      "title": "管理员文字回复"
+    }
+  }
+}

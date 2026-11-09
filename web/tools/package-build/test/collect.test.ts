@@ -74,6 +74,8 @@ interface Fixture {
   /** v1.5 公告：notices 行与 device_groups 行（缺省为空，不出 notices.json、设备层不带 notices） */
   notices?: Array<Record<string, unknown>>
   groups?: Array<Record<string, unknown>>
+  /** v1.6 现场求助：assist_settings 的救援电话（缺省为没配过） */
+  rescuePhone?: string | null
   objects: Record<string, Buffer>
 }
 
@@ -292,6 +294,8 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from notices')) return rows(f.notices ?? [])
       if (sql.includes('from device_groups')) return rows(f.groups ?? [])
       if (sql.includes('from project_brands')) return rows([])
+      if (sql.includes('from assist_settings'))
+        return rows(f.rescuePhone === undefined ? [] : [{ rescue_phone: f.rescuePhone }])
       throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
     },
   }
@@ -332,7 +336,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(5)
+    expect(m.formatRevision).toBe(6)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -475,7 +479,7 @@ describe('内容包 v1.1：图片与视频档位', () => {
 describe('内容包 v1.4：点位图片视频播放编排', () => {
   it('没设置过：按播放顺序出 playback，图片默认 6 秒、视频播完下一项、自动轮播、播视频时暂停讲解', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(5)
+    expect(pkg.manifest.formatRevision).toBe(6)
     const [a, b] = poisOf(pkg) as [PackagePoi, PackagePoi]
     expect(a.playback).toEqual({
       advance: 'auto',
@@ -602,7 +606,7 @@ describe('内容包 v1.5：公告', () => {
     })
     expect(parsed.notices[0]?.titles.map((t) => t.lang)).toEqual(['zh-Hans', 'en'])
     expect(pkg.manifest.files.find((f) => f.path === 'notices.json')?.role).toBe('pois')
-    expect(pkg.manifest.formatRevision).toBe(5)
+    expect(pkg.manifest.formatRevision).toBe(6)
   })
 
   it('设备层按设备位预过滤：全部 + 所在设备组 + 单个设备位', async () => {
@@ -622,6 +626,25 @@ describe('内容包 v1.5：公告', () => {
       JSON.parse(Buffer.from(fileOf(pkg, `devices/${SLOT_1}.json`) ?? []).toString()),
     )
     expect(d1.notices).toBeUndefined()
+  })
+
+  it('公告与现场求助同时存在（v1.6）：notices.json、设备层公告与 manifest.assist 都在，清单整体过校验', async () => {
+    const pkg = await collect({ ...withNotices(), rescuePhone: '0731-0000000' })
+    const m = packageManifestSchema.parse(pkg.manifest)
+    expect(m.formatRevision).toBe(6)
+    expect(m.assist).toEqual({ emergencyPhone: '120', rescuePhone: '0731-0000000' })
+    const parsed = packageNoticesSchema.parse(
+      JSON.parse(Buffer.from(fileOf(pkg, 'notices.json') ?? []).toString()),
+    )
+    expect(parsed.notices.map((n) => n.id)).toEqual([N_ALL, N_GROUP, N_SLOT, N_FOREVER])
+    const d1 = packageDeviceSchema.parse(
+      JSON.parse(Buffer.from(fileOf(pkg, `devices/${SLOT_1}.json`) ?? []).toString()),
+    )
+    expect(d1.notices?.map((n) => n.id)).toEqual([N_ALL, N_GROUP, N_FOREVER])
+    // 公告与求助电话互不影响：去掉救援电话只改清单的 assist，公告文件字节不变
+    const plain = await collect(withNotices())
+    expect(fileOf(plain, 'notices.json')).toEqual(fileOf(pkg, 'notices.json'))
+    expect(plain.manifest.assist).toEqual({ emergencyPhone: '120', rescuePhone: null })
   })
 })
 
@@ -809,9 +832,9 @@ describe('内容包 v1.3：常用短语库 phrases.json', () => {
       JSON.parse(Buffer.from(fileOf(pkg, 'phrases.json') ?? []).toString()),
     )
 
-  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 4', async () => {
+  it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 6（v1.6 起）', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(5)
+    expect(pkg.manifest.formatRevision).toBe(6)
     expect(pkg.manifest.files.some((f) => f.path === 'phrases.json')).toBe(false)
   })
 
@@ -948,5 +971,20 @@ describe('内容包：项目自定义点位图标', () => {
       }),
     )
     expect(broken?.[0]?.rasterFile).toBeNull()
+  })
+})
+
+describe('内容包 v1.6：现场求助电话', () => {
+  it('没配过求助设置：assist 带 120，救援电话为 null', async () => {
+    const pkg = await collect(fixture())
+    const m = packageManifestSchema.parse(pkg.manifest)
+    expect(m.formatRevision).toBe(6)
+    expect(m.assist).toEqual({ emergencyPhone: '120', rescuePhone: null })
+  })
+
+  it('项目设置了救援电话：随清单下发，签名覆盖', async () => {
+    const pkg = await collect({ ...fixture(), rescuePhone: '0731-0000000' })
+    const m = packageManifestSchema.parse(pkg.manifest)
+    expect(m.assist).toEqual({ emergencyPhone: '120', rescuePhone: '0731-0000000' })
   })
 })

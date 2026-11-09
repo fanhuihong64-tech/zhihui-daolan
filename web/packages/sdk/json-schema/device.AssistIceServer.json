@@ -1,0 +1,33 @@
+{
+  "$id": "https://zhijing.dev/schema/device.AssistIceServer.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AssistIceServer",
+  "$defs": {
+    "AssistIceServer": {
+      "type": "object",
+      "properties": {
+        "urls": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "credential": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": ["urls"],
+      "additionalProperties": false,
+      "title": "ICE 服务器"
+    }
+  }
+}

@@ -84,6 +84,9 @@ export const permissionCatalog = {
   // ai：实时语音翻译（多语言与语音 §6、§8.5；对象级覆盖到 voice 功能包）
   'ai.livetranslate.use': '使用实时翻译测试台，浏览与试听常用短语库',
   'ai.livetranslate.configure': '配置实时翻译：维护常用短语库、生成短语音频、选择翻译提供方',
+  // assist：现场求助（docs/现场求助与通话.md）。属于基础包：求助是安全功能，不随套餐关掉
+  'assist.request.handle': '接收现场求助告警，接单、回文字、标为已解决或误报，查看求助记录',
+  'assist.settings.manage': '设置项目的景区救援电话与求助通知接收人',
   // ops：运维（总纲 ⑧）
   'ops.alert.read': '查看告警',
   'ops.ticket.manage': '处理工单',
@@ -129,6 +132,7 @@ export const moduleFeature: Record<string, Feature> = {
   device: 'core',
   content: 'core',
   media: 'core',
+  assist: 'core',
   ai: 'ai',
   release: 'release',
   ops: 'ops',

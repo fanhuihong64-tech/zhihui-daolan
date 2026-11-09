@@ -36,6 +36,7 @@ import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
 import { PreviewDeviceLink } from './device-preview/entry.tsx'
+import { AssistCapability } from './devices/assist-capability.tsx'
 import { BatchCommandDialog } from './devices/batch.tsx'
 import { ClaimDialog } from './devices/claim-dialog.tsx'
 import { CreateSlotsDialog, IssuedCodesDialog } from './devices/create-slots.tsx'
@@ -139,14 +140,14 @@ function makeColumns(
     {
       key: 'status',
       header: '状态',
-      grow: 1.6,
+      grow: 2,
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
     {
       key: 'health',
       header: '健康',
-      grow: 1.8,
+      grow: 1.4,
       cell: (r) =>
         !r.device ? (
           <span className="text-text-muted">
@@ -163,6 +164,13 @@ function makeColumns(
         ) : (
           <span className="text-text-muted">{r.device.health === 'ok' ? '正常' : '—'}</span>
         ),
+    },
+    {
+      key: 'assist',
+      header: '求助能力',
+      grow: 1,
+      mobile: 'meta',
+      cell: (r) => (r.device ? <AssistCapability tier={r.device.assistTier} /> : '—'),
     },
     {
       key: 'type',

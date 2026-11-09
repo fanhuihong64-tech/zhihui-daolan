@@ -88,6 +88,12 @@ services:
       OTEL_SERVICE_NAME: zhijing-api
       # 讲解音频用 Edge 朗读边车（启用 --profile tts-edge 时填 http://tts-edge:8790）；留空则没有可用的语音提供方
       TTS_EDGE_URL: ${TTS_EDGE_URL:-}
+      # 现场求助通话的 ICE 服务器（GET /v1/assist/ice-servers 与 ring 信令下发）。全部留空 = 只用直连 / 主机候选；
+      # 启用自建 TURN 见下方 coturn 服务。TURN_SECRET 与 coturn 共用，api 只拿它签短期凭据
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_TTL_SECONDS: ${TURN_TTL_SECONDS:-3600}
+      STUN_URLS: ${STUN_URLS:-}
     volumes:
       - ./license:/run/zhijing:ro
       - ${ZJ_IMPORT_DIR:-./import}:/import:ro
@@ -139,6 +145,28 @@ services:
       TTS_EDGE_CONCURRENCY: ${TTS_EDGE_CONCURRENCY:-4}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     # 只在 compose 内网里给 api 用，不发布端口
+  # 自建 TURN（coturn，可选）：现场求助视频 / 语音通话直连不通时中继。默认不启动：`--profile turn up -d coturn`，
+  # 并在 .env 填 TURN_SECRET（与 api 共用）、TURN_REALM、TURN_URLS（如 turn:<公网地址>:3478?transport=udp）。
+  # 用宿主机网络：中继端口是一整段 UDP，经 docker 端口映射逐个转发既慢又占资源。防火墙放行 TURN_PORT（UDP+TCP）
+  # 与 TURN_MIN_PORT–TURN_MAX_PORT（UDP）。配置模板与禁止中继到回环 / 内网的规则见 coturn/turnserver.conf.template
+  coturn:
+    profiles: ["turn"]
+    image: coturn/coturn:4.18
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["sh", "/etc/coturn/entrypoint.sh"]
+    environment:
+      # 留空时入口脚本拒绝启动（不会用空密钥开放中继）
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_REALM: ${TURN_REALM:-zhijing}
+      TURN_PORT: ${TURN_PORT:-3478}
+      TURN_MIN_PORT: ${TURN_MIN_PORT:-49160}
+      TURN_MAX_PORT: ${TURN_MAX_PORT:-49260}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+      TURN_ALLOWED_PEER_IPS: ${TURN_ALLOWED_PEER_IPS:-}
+    volumes:
+      - ./coturn/turnserver.conf.template:/etc/coturn/turnserver.conf.template:ro
+      - ./coturn/entrypoint.sh:/etc/coturn/entrypoint.sh:ro
 
   postgres:
     image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-postgres:18

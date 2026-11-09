@@ -1,0 +1,12 @@
+{
+  "$id": "https://zhijing.dev/schema/device.CameraKind.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceCameraKind",
+  "$defs": {
+    "DeviceCameraKind": {
+      "type": "string",
+      "enum": ["none", "builtin", "external", "uvc"],
+      "title": "摄像头来源"
+    }
+  }
+}

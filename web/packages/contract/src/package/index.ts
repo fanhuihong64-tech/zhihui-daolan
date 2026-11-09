@@ -40,8 +40,9 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  *     设备层与 device.json 加可选字段 notices（按该设备位的作用范围预过滤：全部 / 它所在的设备组 / 单个设备位）。
  *     notices.json 装项目全部未删除公告（已过期超过 30 天的剔除，免得包越积越大）；没有公告时不出文件、设备层不带字段，
  *     旧项目的内容哈希不变。role 同 phrases 登记为 pois，终端按路径 notices.json 识别。旧终端忽略不认识的字段与文件，照常读包。
+ * 6 = v1.6：现场求助（manifest.assist：急救电话 120 与景区救援电话）。可选：旧终端忽略；新终端缺省时只显示 120。
  */
-export const PACKAGE_FORMAT_REVISION = 5 as const
+export const PACKAGE_FORMAT_REVISION = 6 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -330,6 +331,39 @@ export const packageDeviceLayerSchema = z
   })
   .meta({ id: 'PackageDeviceLayer', title: '设备层引用（v1.1）' })
 
+/** 全国急救电话：终端「身体不适」时与景区救援电话同屏显示 */
+export const ASSIST_EMERGENCY_PHONE = '120' as const
+
+export const packageAssistSchema = z
+  .object({
+    emergencyPhone: z.string().max(32).meta({ description: '急救电话，固定 120' }),
+    rescuePhone: z
+      .string()
+      .max(32)
+      .nullable()
+      .meta({ description: '景区救援电话（后台项目设置）；没配为 null，终端只显示 120' }),
+  })
+  .meta({ id: 'PackageAssist', title: '现场求助（v1.6）' })
+
+export type PackageAssist = z.infer<typeof packageAssistSchema>
+
+/**
+ * 终端屏上该显示哪些电话（Node 与 Kotlin 共用向量 android/core/src/test/resources/assist-v16.json）：
+ * 身体不适 → 120 与救援电话；断网 → 救援电话（没配时 120）；其他原因联网时不显示电话。
+ */
+export function assistPhonesFor(
+  assist: PackageAssist | null | undefined,
+  input: { reason: 'unwell' | 'directions' | 'lost' | 'other'; online: boolean },
+): string[] {
+  const emergency = assist?.emergencyPhone || ASSIST_EMERGENCY_PHONE
+  const rescue = assist?.rescuePhone?.trim() || null
+  const out: string[] = []
+  if (input.reason === 'unwell') out.push(emergency)
+  if (rescue && (input.reason === 'unwell' || !input.online)) out.push(rescue)
+  if (!input.online && !rescue && !out.includes(emergency)) out.push(emergency)
+  return out
+}
+
 export const packageManifestSchema = z
   .object({
     format: z.literal(PACKAGE_FORMAT),
@@ -360,6 +394,8 @@ export const packageManifestSchema = z
     deviceLayers: z.array(packageDeviceLayerSchema).optional(),
     /** 0018：项目品牌（Logo 与派生尺寸、品牌色、欢迎语）；缺省 = 没设品牌，终端用项目名 */
     brand: packageBrandSchema.optional(),
+    /** v1.6：现场求助的急救与景区救援电话 */
+    assist: packageAssistSchema.optional(),
   })
   .meta({ id: 'PackageManifest', title: '内容包清单' })
 
@@ -836,6 +872,7 @@ export const packageSchemas = {
   Notices: packageNoticesSchema,
   Standby: packageStandbySchema,
   Brand: packageBrandSchema,
+  Assist: packageAssistSchema,
   Delta: packageDeltaSchema,
   Download: packageDownloadSchema,
   DeltaOffer: packageDeltaOfferSchema,

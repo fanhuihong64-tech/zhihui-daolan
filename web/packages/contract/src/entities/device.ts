@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { auditFieldsSchema, idSchema, timestampSchema } from '../conventions/index.js'
 import {
+  assistTierSchema,
+  deviceCapabilitiesSchema,
   deviceCommandKindSchema,
   deviceErrorInfoSchema,
   deviceHeartbeatPayloadSchema,
@@ -72,6 +74,12 @@ export const deviceSchema = z
     health: deviceHealthSchema,
     healthIssues: z.array(deviceHealthIssueSchema),
     telemetry: deviceHeartbeatPayloadSchema.nullable().meta({ description: '最近一次心跳' }),
+    capabilities: deviceCapabilitiesSchema.nullable().meta({
+      description: '设备能力（摄像头、麦克风、扬声器、板卡），心跳或注册时上报；旧终端为 null',
+    }),
+    assistTier: assistTierSchema
+      .nullable()
+      .meta({ description: '能提供的最高求助档；没上报能力为 null（设备页显示「仅求助」）' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'Device', title: '设备' })

@@ -160,6 +160,14 @@ const devicePreviewRoute = page(
   { module: 'device', crumbs: ['设备', '终端预览'] },
   ['slot', 'source', 'orient', 'debug'],
 )
+/** 现场求助：求助记录（?project= ?device= ?status= 筛选，?request= 打开详情）与 ?tab=settings 求助设置 */
+const assistRoute = page(
+  '/assist',
+  () => import('./pages/assist/records.tsx'),
+  'AssistPage',
+  { module: 'assist', crumbs: ['求助记录'] },
+  ['tab', 'project', 'device', 'status', 'request'],
+)
 const releaseRoute = page(
   '/release',
   () => import('./pages/release.tsx'),
@@ -276,6 +284,7 @@ export const routeTree = rootRoute.addChildren([
     claimRoute,
     deviceRoute,
     devicePreviewRoute,
+    assistRoute,
     releaseRoute,
     noticesRoute,
     customizeRoute,

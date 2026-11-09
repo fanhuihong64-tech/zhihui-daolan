@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.zhijing.core.activation.ActivationFlow
 import com.zhijing.core.credentials.DeviceCredentials
+import com.zhijing.core.assist.AssistWire
 import com.zhijing.core.gateway.GatewayClient
 import com.zhijing.core.gateway.GatewayState
 import com.zhijing.core.gateway.OfflineHeartbeats
@@ -83,6 +84,8 @@ class TerminalController(private val context: Context, private val graph: AppGra
         if (!started.compareAndSet(false, true)) return
         // 内容包：读当前槽 + 盯 U 盘（与激活状态无关，离线部署也能先装好内容）
         graph.contentSync.start()
+        // 设备能力：开机测一次，之后 USB / 音频 / 摄像头插拔时重测（求助降级与心跳上报用）
+        graph.capabilities.start()
         graph.scope.launch(handler) {
             graph.networkMonitor.status.collect { status ->
                 val cameOnline = status.online && !network.value.online
@@ -194,7 +197,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
             http = HttpClients.shared,
             tokens = graph.tokenProvider,
             gatewayUrl = { t -> ServerUrls.gateway(creds.apiBase, t.gatewayUrl ?: creds.gatewayUrl) },
-            telemetry = AndroidTelemetry(context, graph.displayAudio, { network.value }, { graph.contentSync.versionLabel() }),
+            telemetry = AndroidTelemetry(context, graph.displayAudio, { network.value }, { graph.contentSync.versionLabel() }, { graph.capabilities.current.value }),
             executor = graph.commandExecutor,
             ledger = graph.commandLedger,
             clock = graph.clock,
@@ -206,15 +209,27 @@ class TerminalController(private val context: Context, private val graph: AppGra
             log = { Log.i(TAG, it) },
             offline = OfflineHeartbeats(),
             onOnline = { reconcileContent(graph.contentReconciler.nextOnlineTrigger()) },
+            onAssist = { type, payload -> AssistWire.dispatch(graph.assist, type, payload, graph.assistCall::onSignal) },
         )
         currentGateway = client
         graph.onCredentialsRotated = { client.reauthenticate() }
-        val mirror = graph.scope.launch { client.state.collect { _gateway.value = it } }
+        graph.assist.link = AssistWire.link(client::sendLive)
+        graph.assistCall.attach(client::sendLive, client::report)
+        val mirror = graph.scope.launch {
+            client.state.collect {
+                _gateway.value = it
+                // 求助：连上（hello）即补发断网时排队的求助
+                graph.assist.setOnline(it is GatewayState.Online)
+            }
+        }
         val rotation = graph.scope.launch { rotateWhenDue() }
         try {
             client.run()
         } finally {
             mirror.cancel()
+            graph.assist.link = null
+            graph.assistCall.detach()
+            graph.assist.setOnline(false)
             rotation.cancel()
             graph.onCredentialsRotated = null
             currentGateway = null

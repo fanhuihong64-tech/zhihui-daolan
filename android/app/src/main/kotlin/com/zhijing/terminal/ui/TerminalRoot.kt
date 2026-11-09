@@ -365,7 +365,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                             }
                         }
                     } else if (content != null && !justActivated) {
-                        GuideHost(content, graph.takeawayLinks)
+                        GuideHost(content, graph.takeawayLinks, graph.assist)
                     } else if (content == null && !justActivated && syncProgress != null) {
                         // 还没有内容、首个版本正在下载：进度页代替「等待后台发布」
                         ContentProgressScreen(syncProgress, hasContent = false, info = info, onClose = null)

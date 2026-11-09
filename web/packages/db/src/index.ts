@@ -117,6 +117,8 @@ export {
   ttsUsage,
   users,
 } from './schema.ts'
+export type { AssistEscalationRow, AssistRequestRow, AssistSettingsRow } from './schema-assist.ts'
+export { assistEscalations, assistRequests, assistSettings } from './schema-assist.ts'
 export type {
   ProjectBrandRow,
   TerminalCustomizationRow,

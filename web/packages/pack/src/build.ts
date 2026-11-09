@@ -8,9 +8,11 @@ import type { KeyObject } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
+  ASSIST_EMERGENCY_PHONE,
   PACKAGE_FORMAT,
   PACKAGE_FORMAT_REVISION,
   PACKAGE_FORMAT_VERSION,
+  type PackageAssist,
   type PackageCategory,
   type PackageDevice,
   type PackageDeviceLayer,
@@ -877,6 +879,17 @@ export async function collectPackage(
     .map((e) => ({ path: e.path, sha256: sha256Hex(e.data), size: e.data.length, role: e.role }))
     .sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)))
 
+  // v1.6 现场求助：急救 120 与项目设置里的景区救援电话（没配为 null，终端只显示 120）
+  const assistRow = (
+    await db.query<{ rescue_phone: string | null }>(
+      'select rescue_phone from assist_settings where project_id = $1',
+      [opts.projectId],
+    )
+  ).rows[0]
+  const assist: PackageAssist = {
+    emergencyPhone: ASSIST_EMERGENCY_PHONE,
+    rescuePhone: assistRow?.rescue_phone ?? null,
+  }
   const manifest: PackageManifest = packageManifestSchema.parse({
     format: PACKAGE_FORMAT,
     formatVersion: PACKAGE_FORMAT_VERSION,
@@ -900,6 +913,7 @@ export async function collectPackage(
     mediaTier,
     ...(layers.length ? { deviceLayers: layers.map((l) => l.layer) } : {}),
     ...(brand ? { brand } : {}),
+    assist,
   })
   const manifestBytes = json(manifest)
   const signature = signManifest(manifestBytes, opts.privateKey)

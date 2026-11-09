@@ -1,0 +1,57 @@
+{
+  "$id": "https://zhijing.dev/schema/device.AssistSignalPayload.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AssistSignalPayload",
+  "$defs": {
+    "AssistSignalPayload": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "callId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "一次通话一个 ID（后台发起时生成）；同一张单可以挂断后再打",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "kind": {
+          "$ref": "#/$defs/AssistSignalKind"
+        },
+        "media": {
+          "type": "string",
+          "enum": ["video", "voice"],
+          "description": "通话媒体"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ring：{ iceServers: AssistIceServer[], ttlSeconds }；offer / answer：{ type, sdp }；candidate：{ candidate, sdpMid, sdpMLineIndex }；degrade：{ reason }；hangup：{ reason } 或 null"
+        }
+      },
+      "required": ["requestId", "callId", "kind", "media", "data"],
+      "additionalProperties": false,
+      "title": "通话信令",
+      "description": "网关只做最少校验后原样转发；api 校验租户、求助单与接单人后再转给对端（后台浏览器经实时通道，终端经网关）"
+    },
+    "AssistSignalKind": {
+      "type": "string",
+      "enum": ["ring", "offer", "answer", "candidate", "degrade", "hangup"],
+      "title": "通话信令种类",
+      "description": "ring 响铃（只由 api 发给终端，data 带 ICE 服务器）；offer / answer 会话描述；candidate ICE 候选；degrade 弱网降为语音（双方停发视频，不重新协商）；hangup 挂断"
+    }
+  }
+}

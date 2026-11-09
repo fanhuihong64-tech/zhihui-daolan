@@ -189,6 +189,16 @@ export const ACTIONS: readonly ActionDef[] = [
     label: '常用短语',
   },
   {
+    id: 'assist.list',
+    verbs: ['open', 'list'],
+    object: 'assist',
+    defaultForObject: true,
+    accepts: ['project'],
+    permission: 'assist.request.handle',
+    explain: '查看{<project>的}求助记录',
+    label: '求助记录',
+  },
+  {
     id: 'release.list',
     verbs: ['list', 'open'],
     object: 'release',

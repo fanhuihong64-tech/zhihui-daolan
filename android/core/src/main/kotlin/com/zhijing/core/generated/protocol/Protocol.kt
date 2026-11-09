@@ -7,6 +7,152 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+/** 求助已受理 / 状态变化（网关 → 终端） */
+@Serializable
+data class AssistAckPayload(
+    /** 对应求助的本地去重键（合并的重复按压回各自的键） */
+    val localId: String,
+    /** UUIDv7 标识 */
+    val requestId: String,
+    val status: AssistStatus,
+    val handling: AssistHandling? = null,
+    /** 这次按压被合并进 60 秒内的同一张求助单 */
+    val merged: Boolean,
+    /** UTC ISO 8601 时间 */
+    val at: String,
+)
+
+/** 处理方式 */
+@Serializable
+enum class AssistHandling {
+    @SerialName("video")
+    VIDEO,
+    @SerialName("voice")
+    VOICE,
+    @SerialName("text")
+    TEXT,
+    @SerialName("onsite")
+    ONSITE,
+}
+
+/** ICE 服务器 */
+@Serializable
+data class AssistIceServer(
+    val urls: List<String>,
+    val username: String? = null,
+    val credential: String? = null,
+)
+
+/** 求助（终端 → 网关） */
+@Serializable
+data class AssistRaisePayload(
+    /** 终端本地去重键（8–64 位字母数字 _ -），补发时不变 */
+    val localId: String,
+    val reason: AssistReason,
+    /** 这次求助能提供的档位（设备能力按当时网络降级后的结果） */
+    val tier: AssistTier,
+    /** 游客按下确认的原始时间（终端时钟）；离线补发也填当时的时间 */
+    val raisedAt: String,
+    /** 是否断网排队后补发 */
+    val queued: Boolean,
+    /** 游客当时选的界面语种（BCP 47），管理员回文字时参考 */
+    val lang: String? = null,
+    val capabilities: DeviceCapabilities? = null,
+)
+
+/** 求助原因 */
+@Serializable
+enum class AssistReason {
+    @SerialName("unwell")
+    UNWELL,
+    @SerialName("directions")
+    DIRECTIONS,
+    @SerialName("lost")
+    LOST,
+    @SerialName("other")
+    OTHER,
+}
+
+/** 管理员文字回复（网关 → 终端） */
+@Serializable
+data class AssistReplyPayload(
+    /** UUIDv7 标识 */
+    val requestId: String,
+    /** 终端本地去重键（8–64 位字母数字 _ -），补发时不变 */
+    val localId: String,
+    /** UUIDv7 标识 */
+    val replyId: String,
+    val text: String,
+    /** UTC ISO 8601 时间 */
+    val at: String,
+)
+
+/** 通话信令种类 */
+@Serializable
+enum class AssistSignalKind {
+    @SerialName("ring")
+    RING,
+    @SerialName("offer")
+    OFFER,
+    @SerialName("answer")
+    ANSWER,
+    @SerialName("candidate")
+    CANDIDATE,
+    @SerialName("degrade")
+    DEGRADE,
+    @SerialName("hangup")
+    HANGUP,
+}
+
+/** 通话信令 */
+@Serializable
+data class AssistSignalPayload(
+    /** UUIDv7 标识 */
+    val requestId: String,
+    /** 一次通话一个 ID（后台发起时生成）；同一张单可以挂断后再打 */
+    val callId: String,
+    val kind: AssistSignalKind,
+    /** 通话媒体 */
+    val media: AssistSignalPayloadMedia,
+    /** ring：{ iceServers: AssistIceServer[], ttlSeconds }；offer / answer：{ type, sdp }；candidate：{ candidate, sdpMid, sdpMLineIndex }；degrade：{ reason }；hangup：{ reason } 或 null */
+    val data: JsonObject? = null,
+)
+
+/** 通话媒体 */
+@Serializable
+enum class AssistSignalPayloadMedia {
+    @SerialName("video")
+    VIDEO,
+    @SerialName("voice")
+    VOICE,
+}
+
+/** 求助单状态 */
+@Serializable
+enum class AssistStatus {
+    @SerialName("pending")
+    PENDING,
+    @SerialName("handling")
+    HANDLING,
+    @SerialName("resolved")
+    RESOLVED,
+    @SerialName("false_alarm")
+    FALSE_ALARM,
+}
+
+/** 求助能力档 */
+@Serializable
+enum class AssistTier {
+    @SerialName("video")
+    VIDEO,
+    @SerialName("voice")
+    VOICE,
+    @SerialName("text")
+    TEXT,
+    @SerialName("alarm")
+    ALARM,
+}
+
 /** 用激活码激活 */
 @Serializable
 data class DeviceActivateRequest(
@@ -40,6 +186,48 @@ data class DeviceActivation(
 @Serializable
 data class DeviceAuthRefresh(
     val token: String,
+)
+
+/** 板卡识别结果 */
+@Serializable
+data class DeviceBoard(
+    /** SoC 型号（Build.SOC_MODEL / ro.board.platform），如 rk3568；读不到为 null */
+    val soc: String? = null,
+    /** 板卡兼容表命中的键（如 rk3568、allwinner-h616）；没命中为 null */
+    val key: String? = null,
+    /** 兼容表里的显示名 */
+    val name: String? = null,
+    /** 兼容表记录的注意事项（硬解、摄像头等），给后台排查用 */
+    val notes: List<String>,
+)
+
+/** 摄像头来源 */
+@Serializable
+enum class DeviceCameraKind {
+    @SerialName("none")
+    NONE,
+    @SerialName("builtin")
+    BUILTIN,
+    @SerialName("external")
+    EXTERNAL,
+    @SerialName("uvc")
+    UVC,
+}
+
+/** 设备能力（摄像头、麦克风、扬声器、板卡） */
+@Serializable
+data class DeviceCapabilities(
+    val camera: DeviceCameraKind,
+    /** 可用摄像头个数（内置 + 外接 + UVC） */
+    val cameraCount: Long,
+    val microphone: DeviceMicrophoneKind,
+    /** 有可用的扬声器 / 音频输出 */
+    val speaker: Boolean,
+    val board: DeviceBoard,
+    /** 按上面几项算出的最高求助档（assistTierFor）；终端发求助时可按当时网络再降 */
+    val tier: AssistTier,
+    /** 最近一次检测时间（开机、插拔 USB 时重测） */
+    val detectedAt: String,
 )
 
 /** 指令回执 */
@@ -225,6 +413,8 @@ data class DeviceHardware(
     val osVersion: String,
     val appVersion: String,
     val screen: DeviceScreen,
+    /** 设备能力（注册时的首次检测）；旧终端不带 */
+    val capabilities: DeviceCapabilities? = null,
 )
 
 /** 心跳 */
@@ -246,6 +436,8 @@ data class DeviceHeartbeatPayload(
     val contentVersion: String? = null,
     /** 终端时间减服务器时间（毫秒），按 hello.serverTime 估算 */
     val clockSkewMs: Long? = null,
+    /** 设备能力；旧终端不带。api 收到后写进设备硬件信息（devices.capabilities） */
+    val capabilities: DeviceCapabilities? = null,
 )
 
 /** 连接建立 */
@@ -276,6 +468,25 @@ enum class DeviceMessageType {
     EVENT,
     @SerialName("error")
     ERROR,
+    @SerialName("assist.raise")
+    ASSIST_RAISE,
+    @SerialName("assist.ack")
+    ASSIST_ACK,
+    @SerialName("assist.reply")
+    ASSIST_REPLY,
+    @SerialName("assist.signal")
+    ASSIST_SIGNAL,
+}
+
+/** 麦克风来源 */
+@Serializable
+enum class DeviceMicrophoneKind {
+    @SerialName("none")
+    NONE,
+    @SerialName("builtin")
+    BUILTIN,
+    @SerialName("usb")
+    USB,
 }
 
 /** 网络 */
