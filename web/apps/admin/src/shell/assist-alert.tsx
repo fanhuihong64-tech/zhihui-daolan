@@ -29,8 +29,6 @@ import {
   Footprints,
   MessageSquareText,
   Minimize2,
-  Phone,
-  Video,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
@@ -40,6 +38,9 @@ import { Num } from '../pages/assist/num.tsx'
 import { AssistPosition } from '../pages/assist/position.tsx'
 import { formatMoment } from '../pages/format.ts'
 import { toUserMessage } from '../pages/states.tsx'
+import { hangupAssistCall, releaseAssistCall, useAssistCall } from './assist-call.ts'
+import { AssistCallButtons, AssistCallStage } from './assist-call-panel.tsx'
+import { formatCallDuration, isLive } from './assist-call-policy.ts'
 import { useAssistRing } from './assist-ring.ts'
 import { isPlatformSession } from './nav.ts'
 
@@ -50,8 +51,8 @@ export const assistKeys = {
 
 /**
  * 现场求助告警（后台任何页面）：有待接求助时弹出并响铃，显示项目、设备、底图位置、原因、已等多久；
- * 按钮 接听视频 / 接听语音（通话下一阶段接入，本阶段禁用并注明）/ 回文字 / 我去现场 / 标为误报。
- * 接单后这张单留在弹窗里（只对接单人），可继续回文字、标为已解决。
+ * 按钮 接听视频 / 接听语音（按终端能力与本机设备启用，WebRTC 见 assist-call.ts）/ 回文字 / 我去现场 / 标为误报。
+ * 接单后这张单留在弹窗里（只对接单人），可通话、继续回文字、标为已解决；通话中收起时提示条显示通话时长。
  * 不做模态：值班的人可能正在别的页面操作，弹窗固定在角落（手机在底部导航上方），可收起成一条提示。
  */
 export function AssistAlert() {
@@ -79,6 +80,9 @@ export function AssistAlert() {
   const { blocked } = useAssistRing(enabled && pending.length > 0 && !muted)
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
+  const call = useAssistCall().state
+  const calling = isLive(call)
+  const now = useNow(calling && call.phase === 'connected')
 
   if (!enabled || mine.length === 0) return null
   const current = mine[Math.min(index, mine.length - 1)] as AssistRequest
@@ -106,6 +110,20 @@ export function AssistAlert() {
           <span>
             现场求助 · 待接{' '}
             <span className="font-mono text-accent-primary tabular-nums">{pending.length}</span>
+            {calling && (
+              <>
+                {' '}
+                · {call.phase === 'connected' ? '通话中' : '正在接通'}
+                {call.connectedAt !== null && (
+                  <>
+                    {' '}
+                    <span className="font-mono tabular-nums">
+                      {formatCallDuration(now - call.connectedAt)}
+                    </span>
+                  </>
+                )}
+              </>
+            )}
             {mine.length > pending.length && (
               <>
                 {' '}
@@ -193,8 +211,11 @@ export function AssistRequestPanel({
   inRecords?: boolean
 }) {
   const client = useQueryClient()
+  const session = useSession()
   const { toast } = useToast()
   const now = useNow(r.status === 'pending')
+  const call = useAssistCall().state
+  const inCall = isLive(call) && call.requestId === r.id
   const [replying, setReplying] = useState(false)
   const [text, setText] = useState('')
   const [confirmFalse, setConfirmFalse] = useState(false)
@@ -225,19 +246,33 @@ export function AssistRequestPanel({
     onError: failed('文字没有发出'),
   })
   const resolve = useMutation({
-    mutationFn: () => api.assist.resolve({ id: r.id }, key()),
+    // 先挂断（单子关了 api 就不收信令了），再标解决
+    mutationFn: async () => {
+      if (inCall) await hangupAssistCall('closed')
+      return api.assist.resolve({ id: r.id }, key())
+    },
     onSuccess: done('已标为已解决'),
     onError: failed('没能标为已解决'),
   })
   const falseAlarm = useMutation({
-    mutationFn: () => api.assist.markFalseAlarm({ id: r.id }, key()),
+    mutationFn: async () => {
+      if (inCall) await hangupAssistCall('closed')
+      return api.assist.markFalseAlarm({ id: r.id }, key())
+    },
     onSuccess: done('已标为误报'),
     onError: failed('没能标为误报'),
   })
   const busy = accept.isPending || reply.isPending || resolve.isPending || falseAlarm.isPending
   const pending = r.status === 'pending'
   const open = pending || r.status === 'handling'
-  const callable = r.tier === 'video' || r.tier === 'voice'
+  // 别人解决 / 标误报、或被收回：释放本机麦克风和摄像头
+  useEffect(() => {
+    if (r.status !== 'pending' && r.status !== 'handling') releaseAssistCall(r.id)
+  }, [r.id, r.status])
+  const mineCall =
+    r.status === 'handling' &&
+    r.handledBy?.userId === session.user.id &&
+    (r.handling === 'video' || r.handling === 'voice')
 
   return (
     <div className="flex min-h-0 flex-col overflow-y-auto">
@@ -294,7 +329,8 @@ export function AssistRequestPanel({
             </>
           )}
         </dl>
-        {!compact || pending ? <AssistPosition request={r} /> : null}
+        <AssistCallStage request={r} />
+        {(!compact || pending) && !inCall ? <AssistPosition request={r} /> : null}
         {r.replies.length > 0 && (
           <ol aria-label="已回复的文字" className="flex flex-col gap-1 text-small">
             {r.replies.map((x) => (
@@ -344,28 +380,21 @@ export function AssistRequestPanel({
       </div>
       {open && (
         <footer className="flex flex-col gap-2 border-t border-line-hairline px-4 py-3">
-          {pending && (
-            <div className="flex flex-col gap-1">
-              <div className="grid grid-cols-2 gap-2">
-                <Button size="sm" disabled leading={<Video {...icon} aria-hidden />}>
-                  接听视频
-                </Button>
-                <Button size="sm" disabled leading={<Phone {...icon} aria-hidden />}>
-                  接听语音
-                </Button>
-              </div>
-              <p className="text-caption text-text-muted">
-                {callable
-                  ? '这台终端能通话；视频与语音通话下一阶段接入，现在请回文字或去现场'
-                  : '这台终端不能通话（没有麦克风或扬声器），请回文字或去现场'}
-              </p>
-            </div>
+          {pending && !inCall && (
+            <AssistCallButtons
+              request={r}
+              busy={busy}
+              accept={(media) => accept.mutateAsync(media)}
+            />
           )}
+          {mineCall && !inCall && <AssistCallButtons request={r} busy={busy} />}
           <div className="flex flex-wrap gap-2">
             {!replying && (
               <Button
                 size="sm"
-                variant={pending ? 'primary' : 'secondary'}
+                variant={
+                  pending && r.tier !== 'video' && r.tier !== 'voice' ? 'primary' : 'secondary'
+                }
                 disabled={busy}
                 leading={<MessageSquareText {...icon} aria-hidden />}
                 onClick={() => setReplying(true)}
