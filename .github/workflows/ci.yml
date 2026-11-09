@@ -162,7 +162,7 @@ jobs:
           pnpm db:setup
           pnpm turbo run build --filter=@zhijing/api --filter=@zhijing/dataset-import^...
           # @devices 冒烟需要一个项目：只有一张纯色底图的测试数据集
-          # ZJ_TTS_TEST_TONE=1：@release 的讲解音频用 ffmpeg 测试音调代替 Azure（非生产才生效）
+          # ZJ_TTS_TEST_TONE=1：@release 的讲解音频用 ffmpeg 测试音调代替真实提供方（非生产才生效）
           pnpm dataset:import apps/admin/e2e/fixtures/dataset
           (cd apps/api && RUN_WORKERS=true LOG_LEVEL=warn ZJ_TTS_TEST_TONE=1 DEVICE_GATEWAY_URL=ws://127.0.0.1:8080/v1/device/connect nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/healthz > /dev/null && break; sleep 1; done
