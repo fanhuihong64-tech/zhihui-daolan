@@ -556,6 +556,7 @@ describe('内容包 v1.5：公告', () => {
   const N_GROUP = '00000000-0000-7000-8000-0000000000f2'
   const N_SLOT = '00000000-0000-7000-8000-0000000000f3'
   const N_OLD = '00000000-0000-7000-8000-0000000000f4'
+  const N_FOREVER = '00000000-0000-7000-8000-0000000000f5'
   const noticeRow = (
     id: string,
     scopeKind: 'all' | 'group' | 'slot',
@@ -578,6 +579,8 @@ describe('内容包 v1.5：公告', () => {
       noticeRow(N_ALL, 'all', { level: 'important' }),
       noticeRow(N_GROUP, 'group'),
       noticeRow(N_SLOT, 'slot'),
+      // 一直有效（ends_at 为空）：照常进包，endsAt 为 null
+      noticeRow(N_FOREVER, 'all', { ends_at: null }),
       // 已过期超过 30 天（生成时间 2026-11-08）：不进包
       noticeRow(N_OLD, 'all', { ends_at: '2026-09-01T00:00:00.000Z' }),
     ]
@@ -590,7 +593,8 @@ describe('内容包 v1.5：公告', () => {
     const parsed = packageNoticesSchema.parse(
       JSON.parse(Buffer.from(fileOf(pkg, 'notices.json') ?? []).toString()),
     )
-    expect(parsed.notices.map((n) => n.id)).toEqual([N_ALL, N_GROUP, N_SLOT])
+    expect(parsed.notices.map((n) => n.id)).toEqual([N_ALL, N_GROUP, N_SLOT, N_FOREVER])
+    expect(parsed.notices.find((n) => n.id === N_FOREVER)?.endsAt).toBeNull()
     expect(parsed.notices[0]).toMatchObject({
       level: 'important',
       startsAt: '2026-11-01T09:00:00+08:00',
@@ -607,8 +611,8 @@ describe('内容包 v1.5：公告', () => {
       packageDeviceSchema.parse(
         JSON.parse(Buffer.from(fileOf(pkg, `devices/${slotId}.json`) ?? []).toString()),
       )
-    expect(layerOf(SLOT_1).notices?.map((n) => n.id)).toEqual([N_ALL, N_GROUP])
-    expect(layerOf(SLOT_2).notices?.map((n) => n.id)).toEqual([N_ALL, N_SLOT])
+    expect(layerOf(SLOT_1).notices?.map((n) => n.id)).toEqual([N_ALL, N_GROUP, N_FOREVER])
+    expect(layerOf(SLOT_2).notices?.map((n) => n.id)).toEqual([N_ALL, N_SLOT, N_FOREVER])
   })
 
   it('没有公告：不出 notices.json，设备层不带 notices（老项目内容哈希不变）', async () => {

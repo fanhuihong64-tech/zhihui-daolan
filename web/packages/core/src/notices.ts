@@ -17,8 +17,8 @@ export interface NoticeLike {
   level: 'normal' | 'important'
   /** 带时区偏移的 ISO 8601 */
   startsAt: string
-  /** 带时区偏移的 ISO 8601 */
-  endsAt: string
+  /** 带时区偏移的 ISO 8601；null = 一直有效 */
+  endsAt: string | null
 }
 
 export interface NoticeSelection<T extends NoticeLike = NoticeLike> {
@@ -40,7 +40,7 @@ export function selectNotices<T extends NoticeLike>(
   const effectiveNow = clockSkew ? (generatedAtMs as number) : nowMs
   const active = notices.filter((n) => {
     const starts = Date.parse(n.startsAt)
-    const ends = Date.parse(n.endsAt)
+    const ends = n.endsAt == null ? Number.POSITIVE_INFINITY : Date.parse(n.endsAt)
     return starts <= effectiveNow && effectiveNow < ends
   })
   active.sort((a, b) => {

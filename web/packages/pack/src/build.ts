@@ -698,7 +698,7 @@ export async function collectPackage(
       body: Record<string, string>
       level: 'normal' | 'important'
       starts_at: Date | string
-      ends_at: Date | string
+      ends_at: Date | string | null
       scope_kind: 'all' | 'group' | 'slot'
       scope_group_id: string | null
       scope_slot_id: string | null
@@ -709,7 +709,7 @@ export async function collectPackage(
         order by starts_at, id`,
       [opts.projectId],
     )
-  ).rows.filter((r) => new Date(r.ends_at).getTime() >= noticeCutoff)
+  ).rows.filter((r) => r.ends_at == null || new Date(r.ends_at).getTime() >= noticeCutoff)
   const noticeItems = noticeRows.map((r) => ({
     scopeKind: r.scope_kind,
     scopeGroupId: r.scope_group_id,
@@ -720,7 +720,7 @@ export async function collectPackage(
       bodies: i18n(r.body).filter((t) => enabled.has(t.lang)),
       level: r.level,
       startsAt: isoWithTz(new Date(r.starts_at), project.time_zone),
-      endsAt: isoWithTz(new Date(r.ends_at), project.time_zone),
+      endsAt: r.ends_at == null ? null : isoWithTz(new Date(r.ends_at), project.time_zone),
     } satisfies PackageNotice,
   }))
   const groupDevices = new Map<string, Set<string>>(

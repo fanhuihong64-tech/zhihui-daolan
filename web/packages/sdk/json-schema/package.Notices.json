@@ -43,7 +43,7 @@
           "type": "string"
         },
         "endsAt": {
-          "type": "string"
+          "type": ["string", "null"]
         }
       },
       "required": ["id", "titles", "bodies", "level", "startsAt", "endsAt"],

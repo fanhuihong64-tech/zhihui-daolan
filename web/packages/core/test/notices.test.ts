@@ -28,7 +28,7 @@ const file = JSON.parse(readFileSync(VECTORS, 'utf8')) as { cases: VectorCase[] 
 
 describe('公告终端选取规则（v1.5 对拍向量）', () => {
   it('向量用例齐全', () => {
-    expect(file.cases.length).toBeGreaterThanOrEqual(7)
+    expect(file.cases.length).toBeGreaterThanOrEqual(8)
   })
   for (const c of file.cases) {
     it(c.name, () => {

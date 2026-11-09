@@ -612,8 +612,8 @@ export const packageNoticeSchema = z
     level: z.enum(['normal', 'important']),
     /** 生效时间：带项目时区偏移的 ISO 8601（如 2026-11-09T08:00:00+08:00） */
     startsAt: z.string(),
-    /** 失效时间：同上；终端按本机时间到点自动撤下，不需要重新下发 */
-    endsAt: z.string(),
+    /** 失效时间：同上；为 null 表示一直有效（不到期） */
+    endsAt: z.string().nullable(),
   })
   .meta({ id: 'PackageNotice', title: '公告（v1.5）' })
 

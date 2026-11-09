@@ -373,7 +373,7 @@ data class PackageNotice(
     val bodies: List<PackageText>,
     val level: PackageNoticeLevel,
     val startsAt: String,
-    val endsAt: String,
+    val endsAt: String? = null,
 )
 
 @Serializable
