@@ -24,6 +24,13 @@ const (
 	AssistHandlingOnsite AssistHandling = "onsite"
 )
 
+// AssistIceServer ICE 服务器。
+type AssistIceServer struct {
+	Urls       []string `json:"urls"`
+	Username   *string  `json:"username,omitempty"`
+	Credential *string  `json:"credential,omitempty"`
+}
+
 // AssistRaisePayload 求助（终端 → 网关）。
 type AssistRaisePayload struct {
 	LocalID      string              `json:"localId"`
@@ -64,10 +71,11 @@ const (
 	AssistSignalKindOffer     AssistSignalKind = "offer"
 	AssistSignalKindAnswer    AssistSignalKind = "answer"
 	AssistSignalKindCandidate AssistSignalKind = "candidate"
+	AssistSignalKindDegrade   AssistSignalKind = "degrade"
 	AssistSignalKindHangup    AssistSignalKind = "hangup"
 )
 
-// AssistSignalPayload 通话信令（占位，阶段 2 接入 WebRTC）。
+// AssistSignalPayload 通话信令。
 type AssistSignalPayload struct {
 	RequestID string                   `json:"requestId"`
 	CallID    string                   `json:"callId"`

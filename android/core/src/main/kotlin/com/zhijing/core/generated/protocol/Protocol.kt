@@ -35,6 +35,14 @@ enum class AssistHandling {
     ONSITE,
 }
 
+/** ICE 服务器 */
+@Serializable
+data class AssistIceServer(
+    val urls: List<String>,
+    val username: String? = null,
+    val credential: String? = null,
+)
+
 /** 求助（终端 → 网关） */
 @Serializable
 data class AssistRaisePayload(
@@ -90,21 +98,23 @@ enum class AssistSignalKind {
     ANSWER,
     @SerialName("candidate")
     CANDIDATE,
+    @SerialName("degrade")
+    DEGRADE,
     @SerialName("hangup")
     HANGUP,
 }
 
-/** 通话信令（占位，阶段 2 接入 WebRTC） */
+/** 通话信令 */
 @Serializable
 data class AssistSignalPayload(
     /** UUIDv7 标识 */
     val requestId: String,
-    /** UUIDv7 标识 */
+    /** 一次通话一个 ID（后台发起时生成）；同一张单可以挂断后再打 */
     val callId: String,
     val kind: AssistSignalKind,
     /** 通话媒体 */
     val media: AssistSignalPayloadMedia,
-    /** SDP 或 ICE 候选（阶段 2 定义）；ring / hangup 为 null */
+    /** ring：{ iceServers: AssistIceServer[], ttlSeconds }；offer / answer：{ type, sdp }；candidate：{ candidate, sdpMid, sdpMLineIndex }；degrade：{ reason }；hangup：{ reason } 或 null */
     val data: JsonObject? = null,
 )
 

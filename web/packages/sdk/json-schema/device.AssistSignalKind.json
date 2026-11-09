@@ -5,8 +5,9 @@
   "$defs": {
     "AssistSignalKind": {
       "type": "string",
-      "enum": ["ring", "offer", "answer", "candidate", "hangup"],
-      "title": "通话信令种类"
+      "enum": ["ring", "offer", "answer", "candidate", "degrade", "hangup"],
+      "title": "通话信令种类",
+      "description": "ring 响铃（只由 api 发给终端，data 带 ICE 服务器）；offer / answer 会话描述；candidate ICE 候选；degrade 弱网降为语音（双方停发视频，不重新协商）；hangup 挂断"
     }
   }
 }

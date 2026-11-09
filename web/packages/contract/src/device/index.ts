@@ -408,7 +408,7 @@ export const deviceMessageTypeSchema = z
     id: 'DeviceMessageType',
     title: '消息类型',
     description:
-      'assist.raise 终端 → 网关：游客求助（含离线补发）；assist.ack 网关 → 终端：已受理与状态变化；assist.reply 网关 → 终端：管理员文字回复；assist.signal 双向：通话信令（阶段 2 接入 WebRTC，本阶段只有占位）',
+      'assist.raise 终端 → 网关：游客求助（含离线补发）；assist.ack 网关 → 终端：已受理与状态变化；assist.reply 网关 → 终端：管理员文字回复；assist.signal 双向：通话信令（WebRTC：响铃、SDP、ICE 候选、降级、挂断；后台浏览器 ↔ api ↔ 网关 ↔ 终端）',
   })
 
 export type DeviceMessageType = z.infer<typeof deviceMessageTypeSchema>
@@ -739,25 +739,45 @@ export const assistReplyPayloadSchema = z
   .meta({ id: 'AssistReplyPayload', title: '管理员文字回复（网关 → 终端）' })
 
 export const assistSignalKindSchema = z
-  .enum(['ring', 'offer', 'answer', 'candidate', 'hangup'])
-  .meta({ id: 'AssistSignalKind', title: '通话信令种类' })
+  .enum(['ring', 'offer', 'answer', 'candidate', 'degrade', 'hangup'])
+  .meta({
+    id: 'AssistSignalKind',
+    title: '通话信令种类',
+    description:
+      'ring 响铃（只由 api 发给终端，data 带 ICE 服务器）；offer / answer 会话描述；candidate ICE 候选；degrade 弱网降为语音（双方停发视频，不重新协商）；hangup 挂断',
+  })
+
+/** ICE 服务器（STUN / TURN）。TURN 用 TURN REST 短期凭据：username = 过期时间戳:主体，credential = HMAC-SHA1 的 base64 */
+export const assistIceServerSchema = z
+  .object({
+    urls: z.array(z.string().min(1).max(300)).min(1).max(8),
+    username: z.string().max(200).optional(),
+    credential: z.string().max(200).optional(),
+  })
+  .meta({ id: 'AssistIceServer', title: 'ICE 服务器' })
 
 export const assistSignalPayloadSchema = z
   .object({
     requestId: idSchema,
-    callId: idSchema,
+    callId: idSchema.meta({
+      description: '一次通话一个 ID（后台发起时生成）；同一张单可以挂断后再打',
+    }),
     kind: assistSignalKindSchema,
     media: z.enum(['video', 'voice']).meta({ description: '通话媒体' }),
-    data: z
-      .record(z.string(), z.unknown())
-      .nullable()
-      .meta({ description: 'SDP 或 ICE 候选（阶段 2 定义）；ring / hangup 为 null' }),
+    data: z.record(z.string(), z.unknown()).nullable().meta({
+      description:
+        'ring：{ iceServers: AssistIceServer[], ttlSeconds }；offer / answer：{ type, sdp }；candidate：{ candidate, sdpMid, sdpMLineIndex }；degrade：{ reason }；hangup：{ reason } 或 null',
+    }),
   })
   .meta({
     id: 'AssistSignalPayload',
-    title: '通话信令（占位，阶段 2 接入 WebRTC）',
-    description: '阶段 1 只定结构：网关原样转发，api 只记日志不处理',
+    title: '通话信令',
+    description:
+      '网关只做最少校验后原样转发；api 校验租户、求助单与接单人后再转给对端（后台浏览器经实时通道，终端经网关）',
   })
+
+/** 一条信令最多多大（SDP 带视频时约 5–10 KB），网关与 api 都按它拦 */
+export const ASSIST_SIGNAL_MAX_BYTES = 32 * 1024
 
 /** 同一台设备 60 秒内重复按只算一次（合并进同一张未关闭的求助单） */
 export const ASSIST_DEDUP_SECONDS = 60
@@ -809,12 +829,13 @@ export const deviceSchemas = {
   AssistAckPayload: assistAckPayloadSchema,
   AssistReplyPayload: assistReplyPayloadSchema,
   AssistSignalKind: assistSignalKindSchema,
+  AssistIceServer: assistIceServerSchema,
   AssistSignalPayload: assistSignalPayloadSchema,
 } as const
 
 // ── 网关 ⇄ api 内部消息（Redis），不进生成物，但两端按同一结构读写 ──
 
-/** 网关写入上行流 zj:dev:up 的条目种类（assist = 求助，data 为 AssistRaisePayload；signal = 通话信令占位）。 */
+/** 网关写入上行流 zj:dev:up 的条目种类（assist = 求助，data 为 AssistRaisePayload；signal = 通话信令，data 为 AssistSignalPayload）。 */
 export const UPLINK_KINDS = [
   'online',
   'offline',
