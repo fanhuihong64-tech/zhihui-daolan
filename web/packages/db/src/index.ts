@@ -172,6 +172,21 @@ export {
   scheduledPublishes,
   takeaways,
 } from './schema-release.ts'
+export type {
+  InsightDailyHourRow,
+  InsightDailyPoiRow,
+  InsightDailyProjectRow,
+  InsightDailySlotRow,
+  InsightEventRow,
+} from './schema-insight.ts'
+export {
+  insightDailyHour,
+  insightDailyPoi,
+  insightDailyProject,
+  insightDailySlot,
+  insightEvents,
+  insightRecomputeDays,
+} from './schema-insight.ts'
 export * from './seed.ts'
 export * from './setup.ts'
 export * from './snapshot.ts'

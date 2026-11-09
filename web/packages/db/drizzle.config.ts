@@ -15,6 +15,7 @@ export default defineConfig({
     './src/schema-platform.ts',
     './src/schema-poi-content.ts',
     './src/schema-poi-media.ts',
+    './src/schema-insight.ts',
   ],
   out: './migrations',
   strict: true,
