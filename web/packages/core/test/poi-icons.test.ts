@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { countByCategory, effectiveIconKey, guessPoiTypeByName, inferIconKey, matchIconFile } from '../src/index.js'
+import {
+  countByCategory,
+  effectiveIconKey,
+  guessPoiTypeByName,
+  inferIconKey,
+  matchIconFile,
+} from '../src/index.js'
 
 describe('inferIconKey', () => {
   it.each([
@@ -61,9 +67,12 @@ describe('guessPoiTypeByName', () => {
     expect(guessPoiTypeByName('无名小筑', types)).toEqual({ typeId: 't-scenic', certain: false })
   })
   it('没有景点类时返回 null；类型名直接出现在点位名里也算命中', () => {
-    expect(guessPoiTypeByName('无名小筑', [{ id: 'x', name: '展馆', iconKey: 'ic_poi_exhibition' }])).toBeNull()
     expect(
-      guessPoiTypeByName('临时展馆', [{ id: 'x', name: '展馆', iconKey: null }]),
-    ).toEqual({ typeId: 'x', certain: true })
+      guessPoiTypeByName('无名小筑', [{ id: 'x', name: '展馆', iconKey: 'ic_poi_exhibition' }]),
+    ).toBeNull()
+    expect(guessPoiTypeByName('临时展馆', [{ id: 'x', name: '展馆', iconKey: null }])).toEqual({
+      typeId: 'x',
+      certain: true,
+    })
   })
 })

@@ -101,10 +101,7 @@ describe.skipIf(!hasTestDatabase())('批量导入验收样本集（PostgreSQL + 
     await database?.drop()
   })
 
-  async function xlsxFile(
-    rows: string[][],
-    name = 'intro.xlsx',
-  ): Promise<File> {
+  async function xlsxFile(rows: string[][], name = 'intro.xlsx'): Promise<File> {
     const wb = new ExcelJS.Workbook()
     const ws = wb.addWorksheet('介绍')
     for (const r of rows) ws.addRow(r)
@@ -119,8 +116,18 @@ describe.skipIf(!hasTestDatabase())('批量导入验收样本集（PostgreSQL + 
 
   it('样本一：缺表头——按内容认出名称列与介绍列，导入后自动摘简介', async () => {
     const names = [
-      '南门广场', '湖心亭', '纪念碑', '临水长廊', '山腰凉亭', '竹林小径',
-      '临溪茶室', '东山门', '西山门', '半山腰茶亭', '山脚驿站', '云端索道站',
+      '南门广场',
+      '湖心亭',
+      '纪念碑',
+      '临水长廊',
+      '山腰凉亭',
+      '竹林小径',
+      '临溪茶室',
+      '东山门',
+      '西山门',
+      '半山腰茶亭',
+      '山脚驿站',
+      '云端索道站',
     ]
     const file = await xlsxFile(names.map((n) => [n, body(n)]))
     const batch = await client.contentImport.upload({ projectId: ids.project, file })
@@ -318,7 +325,15 @@ describe.skipIf(!hasTestDatabase())('批量导入验收样本集（PostgreSQL + 
     const headers: string[] = []
     ws?.getRow(1).eachCell((c) => headers.push(String(c.value)))
     expect(headers).toEqual([
-      '编号', '名称', '英文名称', '别名', '类型', '简介', '介绍', '英文介绍', '讲解稿',
+      '编号',
+      '名称',
+      '英文名称',
+      '别名',
+      '类型',
+      '简介',
+      '介绍',
+      '英文介绍',
+      '讲解稿',
     ])
     expect(headers.some((h) => /坐标|经纬/.test(h))).toBe(false)
   }, 60_000)

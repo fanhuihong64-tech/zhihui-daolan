@@ -309,9 +309,7 @@ export const importApplyResultSchema = z
     skipped: z.int(),
     newPois: z.int(),
     staleAudio: z.int().meta({ description: '讲解稿有变化、音频已过期的条数' }),
-    summariesDerived: z
-      .int()
-      .meta({ description: '入库时简介为空、已自动从正文摘取的条数' }),
+    summariesDerived: z.int().meta({ description: '入库时简介为空、已自动从正文摘取的条数' }),
     voiceQueued: z
       .int()
       .meta({ description: '入库后已自动排队生成讲解音频的条数（未配置语音时为 0）' }),

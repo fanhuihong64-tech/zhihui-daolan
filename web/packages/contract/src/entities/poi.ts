@@ -38,19 +38,23 @@ export const poiDisplayLevelSchema = z
   .enum(['far', 'mid', 'near'])
   .meta({ description: '最远可见档：far 远中近都显示；mid 中近；near 只在近处' })
 
-export const poiStatusSchema = z
-  .enum(['active', 'hidden', 'closed'])
-  .meta({
-    description:
-      'active 正常；hidden 终端不显示（后台仍可编辑）；closed 临时关闭：终端照常显示但变灰并写明关闭原因',
-  })
+export const poiStatusSchema = z.enum(['active', 'hidden', 'closed']).meta({
+  description:
+    'active 正常；hidden 终端不显示（后台仍可编辑）；closed 临时关闭：终端照常显示但变灰并写明关闭原因',
+})
 
 /** 开放时间一条规则：一周里哪几天、几点到几点（项目本地时间，HH:MM）。 */
 export const poiOpenHourRuleSchema = z
   .object({
     days: z.array(z.int().min(0).max(6)).min(1).meta({ description: '星期：0=周日 … 6=周六' }),
-    open: z.string().regex(/^\d{2}:\d{2}$/).meta({ description: '开始 HH:MM' }),
-    close: z.string().regex(/^\d{2}:\d{2}$/).meta({ description: '结束 HH:MM（可小于开始，表示跨夜）' }),
+    open: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .meta({ description: '开始 HH:MM' }),
+    close: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .meta({ description: '结束 HH:MM（可小于开始，表示跨夜）' }),
   })
   .meta({ id: 'PoiOpenHourRule', title: '开放时间规则' })
 
@@ -62,7 +66,9 @@ export type PoiOpenHourRule = z.infer<typeof poiOpenHourRuleSchema>
  */
 export const poiBlockSchema = z
   .object({
-    kind: z.enum(['text', 'media', 'audio']).meta({ description: '文字 / 单个图片或视频 / 讲解音频' }),
+    kind: z
+      .enum(['text', 'media', 'audio'])
+      .meta({ description: '文字 / 单个图片或视频 / 讲解音频' }),
     mediaId: idSchema.optional().meta({ description: 'kind = media 时引用的媒体关联 id' }),
   })
   .meta({ id: 'PoiBlock', title: '点位内容块' })

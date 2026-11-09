@@ -17,8 +17,8 @@ import {
   isNull,
   type PoiRow,
   type PoiTypeRow,
-  poiTypes,
   pois,
+  poiTypes,
   sql,
   type Transaction,
   withTenant,
@@ -667,9 +667,7 @@ export class PoiEditor {
         const dup = await tx
           .select({ id: poiTypes.id, name: poiTypes.name })
           .from(poiTypes)
-          .where(
-            and(eq(poiTypes.projectId, current.projectId), isNull(poiTypes.deletedAt)),
-          )
+          .where(and(eq(poiTypes.projectId, current.projectId), isNull(poiTypes.deletedAt)))
         if (dup.some((d) => d.id !== input.id && (d.name as I18nText).zh.trim() === zh))
           throw contractError('NAME_TAKEN', { field: 'name' })
         patch.name = input.name

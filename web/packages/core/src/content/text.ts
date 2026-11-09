@@ -76,7 +76,19 @@ export type ImportField =
 
 const FIELD_SYNONYMS: Record<ImportField, string[]> = {
   code: ['编号', '点位编号', '序号', 'id', 'no', 'code', '点位代码', '编码'],
-  title: ['名称', '点位名称', '景点名称', '景点名', '地点名称', '地点名', '标题', 'name', 'title', 'poi', '名字'],
+  title: [
+    '名称',
+    '点位名称',
+    '景点名称',
+    '景点名',
+    '地点名称',
+    '地点名',
+    '标题',
+    'name',
+    'title',
+    'poi',
+    '名字',
+  ],
   summary: ['简介', '摘要', '短介绍', '概述', 'summary', 'brief', 'shortdescription'],
   body: [
     '正文',

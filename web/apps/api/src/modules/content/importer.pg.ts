@@ -38,10 +38,10 @@ import {
   type PoiTextRow,
   poiAliases,
   poiMedia,
-  poiTypes,
   pois,
   poiTextRevisions,
   poiTexts,
+  poiTypes,
   spaces,
   sql,
   type Transaction,
@@ -51,8 +51,8 @@ import type { ObjectStorage } from '@zhijing/storage'
 import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import { buildEvent } from '../../events.js'
+import type { MediaLibrary } from '../media/library.pg.js'
 import {
-  mediaPoiName,
   openZipPackage,
   parseDocxForImport,
   parsePdfForImport,
@@ -66,7 +66,6 @@ import {
   type ParsedSheet,
   parseWorkbook,
 } from './import-parse.js'
-import type { MediaLibrary } from '../media/library.pg.js'
 import { storeAsset } from './store.js'
 import {
   type ContentActor,
@@ -245,10 +244,13 @@ export class ContentImporter {
       const pkg = await this.#wrap(() => openZipPackage(bytes))
       if (!pkg.mainName)
         throw contractError('IMPORT_FILE_INVALID', {
-          detail: '压缩包里没有表格或文档（xlsx / csv / docx / pdf），只有媒体文件时请先导入点位内容',
+          detail:
+            '压缩包里没有表格或文档（xlsx / csv / docx / pdf），只有媒体文件时请先导入点位内容',
         })
       const inner = await pkg.bytesOf(pkg.mainName)
-      const parsed = await this.#wrap(() => this.#parseInner(inner, pkg.mainName as string, input.encoding))
+      const parsed = await this.#wrap(() =>
+        this.#parseInner(inner, pkg.mainName as string, input.encoding),
+      )
       sheets = parsed.sheets
       parsedEncoding = parsed.encoding
       mediaManifest = pkg.media.map((m) => ({ ...m, matched: false }))
@@ -321,10 +323,19 @@ export class ContentImporter {
         createdBy: actor.userId,
       }),
     )
-    await this.#compute(actor, id, input.projectId, analysis, enabled, signature, Boolean(template), {
-      sourceKind,
-      mediaFiles: mediaManifest,
-    })
+    await this.#compute(
+      actor,
+      id,
+      input.projectId,
+      analysis,
+      enabled,
+      signature,
+      Boolean(template),
+      {
+        sourceKind,
+        mediaFiles: mediaManifest,
+      },
+    )
     return this.get(actor, id)
   }
 
@@ -812,24 +823,24 @@ export class ContentImporter {
           const confidence = Number.isFinite(storedConfidence)
             ? storedConfidence
             : rowConfidence(
-            {
-              lang: r.lang,
-              langConfidence: r.langConfidence ?? 0,
-              fields: {
-                title: raw.title ?? '',
-                summary: '',
-                body: raw.body ?? '',
-                script: '',
-              },
-            },
-            {
-              poiId: r.matchPoiId,
-              method: r.matchMethod,
-              score: r.matchScore ?? 0,
-              ambiguous: raw.conflictReason === 'ambiguous_match',
-            },
-            { diff: r.diff ?? 'unmatched', resolution: r.resolution },
-          )
+                {
+                  lang: r.lang,
+                  langConfidence: r.langConfidence ?? 0,
+                  fields: {
+                    title: raw.title ?? '',
+                    summary: '',
+                    body: raw.body ?? '',
+                    script: '',
+                  },
+                },
+                {
+                  poiId: r.matchPoiId,
+                  method: r.matchMethod,
+                  score: r.matchScore ?? 0,
+                  ambiguous: raw.conflictReason === 'ambiguous_match',
+                },
+                { diff: r.diff ?? 'unmatched', resolution: r.resolution },
+              )
           return {
             id: r.id,
             sheet: r.sheet,
@@ -1350,10 +1361,7 @@ export class ContentImporter {
         else delete placements[group]
       }
       mapping.placements = placements
-      await tx
-        .update(importBatches)
-        .set({ mapping })
-        .where(eq(importBatches.id, batch.id))
+      await tx.update(importBatches).set({ mapping }).where(eq(importBatches.id, batch.id))
     })
     return this.get(actor, input.id)
   }
@@ -1364,17 +1372,7 @@ export class ContentImporter {
     const ExcelJS = (await import('exceljs')).default
     const wb = new ExcelJS.Workbook()
     const ws = wb.addWorksheet('点位介绍')
-    ws.addRow([
-      '编号',
-      '名称',
-      '英文名称',
-      '别名',
-      '类型',
-      '简介',
-      '介绍',
-      '英文介绍',
-      '讲解稿',
-    ])
+    ws.addRow(['编号', '名称', '英文名称', '别名', '类型', '简介', '介绍', '英文介绍', '讲解稿'])
     ws.addRow([
       '示例：A01',
       '示例：游客中心',

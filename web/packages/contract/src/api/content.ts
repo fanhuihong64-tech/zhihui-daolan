@@ -461,9 +461,7 @@ export const contentImport = {
     })
     .errors(errorsFor('PROJECT_NOT_FOUND'))
     .input(projectInput)
-    .output(
-      z.object({ fileName: z.string(), mimeType: z.string(), base64: z.string() }),
-    ),
+    .output(z.object({ fileName: z.string(), mimeType: z.string(), base64: z.string() })),
 
   place: base
     .meta({ permission: 'content.translation.import', idempotent: true })

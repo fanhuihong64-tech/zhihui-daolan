@@ -149,7 +149,7 @@ function TypeRow({
           onChange={(e) => setName(e.target.value)}
           className="flex-1"
         />
-        <span className="shrink-0 text-small text-text-muted tabular-nums">
+        <span className="shrink-0 font-mono text-small text-text-muted tabular-nums">
           {type.poiCount} 个点位
         </span>
         <Button variant="ghost" aria-label="上移" disabled={first} onClick={() => onMove(-1)}>

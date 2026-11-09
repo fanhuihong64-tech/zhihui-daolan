@@ -54,8 +54,7 @@ export function TodoBar({
   ]
   if (items.length === 0) return null
   return (
-    <div
-      role="region"
+    <section
       className={cx(
         'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line-hairline bg-surface-card px-4 py-3',
         className,
@@ -76,6 +75,6 @@ export function TodoBar({
           {item.text}
         </Link>
       ))}
-    </div>
+    </section>
   )
 }

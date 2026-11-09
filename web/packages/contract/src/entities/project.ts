@@ -81,7 +81,10 @@ export const projectProgressSchema = z
     pois: z.int().nonnegative(),
     poisWithIntro: z.int().nonnegative().meta({ description: '默认语种有介绍正文的点位数' }),
     poisWithAudio: z.int().nonnegative().meta({ description: '默认语种有讲解音频的点位数' }),
-    poisMissingPhoto: z.int().nonnegative().meta({ description: '一张图片都没有的点位数（待办提醒）' }),
+    poisMissingPhoto: z
+      .int()
+      .nonnegative()
+      .meta({ description: '一张图片都没有的点位数（待办提醒）' }),
     poisMissingEn: z
       .int()
       .nonnegative()

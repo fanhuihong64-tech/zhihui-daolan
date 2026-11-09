@@ -19,9 +19,7 @@ const unescapeXml = (s: string) =>
 const paraText = (para: string): string =>
   unescapeXml(
     (para.match(/<w:t(?: [^>]*)?>[^<]*<\/w:t>|<w:tab\/>|<w:br\/>/g) ?? [])
-      .map((t) =>
-        t === '<w:tab/>' ? '\t' : t === '<w:br/>' ? '\n' : t.replace(/<[^>]+>/g, ''),
-      )
+      .map((t) => (t === '<w:tab/>' ? '\t' : t === '<w:br/>' ? '\n' : t.replace(/<[^>]+>/g, '')))
       .join(''),
   ).trim()
 
