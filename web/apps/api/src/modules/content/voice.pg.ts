@@ -217,7 +217,6 @@ export class VoiceService {
           kind: 'edge-readaloud',
           cloud: 'global',
           enabled: enabled ?? true,
-          monthlyFreeChars: 0,
           rateLimit: EDGE_RATE_LIMIT,
         })
         .onConflictDoNothing()
@@ -424,13 +423,10 @@ export class VoiceService {
           region: null,
           endpoint: null,
           keyLast4: null,
-          monthlyFreeChars: 0,
-          alertRatio: 0.8,
           usage: {
             period: period(),
             chars: edgeUsage?.chars ?? 0,
             requests: edgeUsage?.requests ?? 0,
-            ratio: 0,
           },
         },
       ],
@@ -649,16 +645,12 @@ export class VoiceService {
     const toSynthesize = targets.filter((t) => !t.reuse)
     const chars = toSynthesize.reduce((s, t) => s + t.chars, 0)
     const used = current?.usage.chars ?? 0
-    // Edge 朗读不计额度：freeChars = 0、永不超额
-    const free = current && !current.free ? current.monthlyFreeChars : 0
     return {
       items: targets.length,
       toSynthesize: toSynthesize.length,
       deduped: targets.length - toSynthesize.length,
       chars,
       usedChars: used,
-      freeChars: free,
-      wouldExceed: free > 0 && used + chars > free,
       provider: status.active,
     }
   }
@@ -1018,9 +1010,10 @@ export class VoiceService {
     })
   }
 
+  /** 用量计数：按月 × 提供方累计字符与请求数（只统计，不预警——Edge 免费、没有额度概念） */
   async #usage(tenantId: string, config: typeof speechProviderConfigs.$inferSelect, chars: number) {
     await withTenant(this.#db, tenantId, async (tx) => {
-      const [row] = await tx
+      await tx
         .insert(ttsUsage)
         .values({ tenantId, period: period(), provider: config.kind, chars, requests: 1 })
         .onConflictDoUpdate({
@@ -1030,23 +1023,6 @@ export class VoiceService {
             requests: sql`${ttsUsage.requests} + 1`,
           },
         })
-        .returning()
-      if (!row || row.alertedAt || !config.monthlyFreeChars) return
-      const ratio = row.chars / config.monthlyFreeChars
-      if (ratio < config.alertRatio) return
-      await tx.update(ttsUsage).set({ alertedAt: new Date() }).where(eq(ttsUsage.id, row.id))
-      await appendToOutbox(tx, [
-        buildEvent('content.voice.quota_warning', {
-          tenantId,
-          payload: {
-            provider: config.kind,
-            period: row.period,
-            chars: row.chars,
-            freeChars: config.monthlyFreeChars,
-            ratio: Math.round(ratio * 1000) / 1000,
-          },
-        }),
-      ])
     })
   }
 

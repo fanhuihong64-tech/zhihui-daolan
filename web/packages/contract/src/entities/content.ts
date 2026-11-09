@@ -322,9 +322,7 @@ export const voiceProviderStatusSchema = z
     region: z.string().nullable(),
     endpoint: z.string().nullable(),
     keyLast4: z.string().nullable(),
-    monthlyFreeChars: z.int(),
-    alertRatio: z.number(),
-    usage: z.object({ period: z.string(), chars: z.int(), requests: z.int(), ratio: z.number() }),
+    usage: z.object({ period: z.string(), chars: z.int(), requests: z.int() }),
   })
   .meta({ id: 'VoiceProviderStatus', title: '语音提供方状态' })
 
@@ -385,9 +383,7 @@ export const voiceEstimateSchema = z
     toSynthesize: z.int().meta({ description: '去重后实际要合成的条数' }),
     deduped: z.int(),
     chars: z.int().meta({ description: '预计计费字符' }),
-    usedChars: z.int(),
-    freeChars: z.int().meta({ description: '本月免费额度；0 表示不计额度（如 Edge 朗读）' }),
-    wouldExceed: z.boolean(),
+    usedChars: z.int().meta({ description: '本月已合成字符（用量统计，不设额度）' }),
     provider: z
       .enum(['edge-readaloud'])
       .nullable()

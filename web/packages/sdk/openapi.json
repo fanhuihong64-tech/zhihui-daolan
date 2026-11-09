@@ -93730,14 +93730,6 @@
                               }
                             ]
                           },
-                          "monthlyFreeChars": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "alertRatio": {
-                            "type": "number"
-                          },
                           "usage": {
                             "type": "object",
                             "properties": {
@@ -93753,16 +93745,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
-                              },
-                              "ratio": {
-                                "type": "number"
                               }
                             },
                             "required": [
                               "period",
                               "chars",
-                              "requests",
-                              "ratio"
+                              "requests"
                             ]
                           }
                         },
@@ -93777,8 +93765,6 @@
                           "region",
                           "endpoint",
                           "keyLast4",
-                          "monthlyFreeChars",
-                          "alertRatio",
                           "usage"
                         ],
                         "title": "语音提供方状态"
@@ -94390,14 +94376,6 @@
                               }
                             ]
                           },
-                          "monthlyFreeChars": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "alertRatio": {
-                            "type": "number"
-                          },
                           "usage": {
                             "type": "object",
                             "properties": {
@@ -94413,16 +94391,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
-                              },
-                              "ratio": {
-                                "type": "number"
                               }
                             },
                             "required": [
                               "period",
                               "chars",
-                              "requests",
-                              "ratio"
+                              "requests"
                             ]
                           }
                         },
@@ -94437,8 +94411,6 @@
                           "region",
                           "endpoint",
                           "keyLast4",
-                          "monthlyFreeChars",
-                          "alertRatio",
                           "usage"
                         ],
                         "title": "语音提供方状态"
@@ -96667,7 +96639,7 @@
       "post": {
         "operationId": "voice.estimate",
         "summary": "估算一批生成",
-        "description": "条数、去重后实际要合成的条数、计费字符、本月额度；预计超额时 wouldExceed = true。",
+        "description": "条数、去重后实际要合成的条数、计费字符、本月已用字符。",
         "tags": [
           "voice"
         ],
@@ -96764,16 +96736,8 @@
                     "usedChars": {
                       "type": "integer",
                       "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "freeChars": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
-                      "description": "本月免费额度；0 表示不计额度（如 Edge 朗读）"
-                    },
-                    "wouldExceed": {
-                      "type": "boolean"
+                      "description": "本月已合成字符（用量统计，不设额度）"
                     },
                     "provider": {
                       "anyOf": [
@@ -96796,8 +96760,6 @@
                     "deduped",
                     "chars",
                     "usedChars",
-                    "freeChars",
-                    "wouldExceed",
                     "provider"
                   ],
                   "title": "语音生成估算"
@@ -97480,16 +97442,8 @@
                         "usedChars": {
                           "type": "integer",
                           "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "freeChars": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
                           "maximum": 9007199254740991,
-                          "description": "本月免费额度；0 表示不计额度（如 Edge 朗读）"
-                        },
-                        "wouldExceed": {
-                          "type": "boolean"
+                          "description": "本月已合成字符（用量统计，不设额度）"
                         },
                         "provider": {
                           "anyOf": [
@@ -97512,8 +97466,6 @@
                         "deduped",
                         "chars",
                         "usedChars",
-                        "freeChars",
-                        "wouldExceed",
                         "provider"
                       ],
                       "title": "语音生成估算"

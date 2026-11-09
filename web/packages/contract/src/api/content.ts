@@ -523,8 +523,7 @@ export const voice = {
       method: 'POST',
       path: `${API_PREFIX}/voice/estimate`,
       summary: '估算一批生成',
-      description:
-        '条数、去重后实际要合成的条数、计费字符、本月额度；预计超额时 wouldExceed = true。',
+      description: '条数、去重后实际要合成的条数、计费字符、本月已用字符。',
       tags: ['voice'],
     })
     .errors(errorsFor('PROJECT_NOT_FOUND'))

@@ -546,8 +546,6 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
       const estimate = await edgeVoice.estimate(actor, { ...scope, force: true })
       expect(estimate).toMatchObject({
         provider: 'edge-readaloud',
-        freeChars: 0,
-        wouldExceed: false,
       })
       expect(estimate.toSynthesize).toBeGreaterThan(0)
       const r = await edgeVoice.generate(actor, { ...scope, force: true })
