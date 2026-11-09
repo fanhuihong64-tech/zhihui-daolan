@@ -26,7 +26,6 @@ function IssueList({ issues }: { issues: readonly ReleaseCheckIssue[] }) {
     <ul className="flex flex-col gap-2" aria-label="发布前检查">
       {issues.map((i, n) => (
         <li
-          // biome-ignore lint/suspicious/noArrayIndexKey: 同一检查结果内顺序稳定
           key={n}
           data-severity={i.severity}
           className="flex items-start gap-2 text-small text-text-primary"

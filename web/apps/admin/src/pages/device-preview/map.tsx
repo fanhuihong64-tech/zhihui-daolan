@@ -272,7 +272,6 @@ export function GuideMap(props: GuideMapProps) {
       mapRef.current = null
       setReady(false)
     }
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 只随底图文件重建
   }, [basemapUrl])
 
   // 预览缩放或面板尺寸变了：MapLibre 重新量容器，最小缩放跟着变
@@ -293,7 +292,6 @@ export function GuideMap(props: GuideMapProps) {
     })
     ro.observe(el)
     return () => ro.disconnect()
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 尺寸观察只依赖缩放与地图实例
   }, [ready, u])
 
   // 点位标记（屏保不画）
@@ -368,7 +366,6 @@ export function GuideMap(props: GuideMapProps) {
       if (span) span.textContent = props.hereLabel
       if (model.here) hereMarker.current.setLngLat(toLngLat(model.here.x, model.here.y))
     }
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 标记随内容、语言、筛选、选中更新
   }, [
     ready,
     model,
@@ -394,18 +391,15 @@ export function GuideMap(props: GuideMapProps) {
         geometry: { type: 'LineString', coordinates: line.map(([x, y]) => toLngLat(x, y)) },
       })),
     })
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 只随路线变
   }, [ready, props.lines])
 
   // 相机：首页 / 回首页
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 回首页序号变化时飞回
   useEffect(() => {
     if (!ready || props.navigating) return
     if (props.selectedId === null) home()
   }, [ready, props.homeRevision, props.portrait])
 
   // 选中点位：落在可视区中上部
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只随选中变
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map || props.navigating || !props.selectedId) return
@@ -417,7 +411,6 @@ export function GuideMap(props: GuideMapProps) {
   }, [ready, props.selectedId])
 
   // 导航：看全程
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 导航序号或路线变化时
   useEffect(() => {
     if (!ready || !props.navigating) return
     const pts = [
@@ -432,7 +425,6 @@ export function GuideMap(props: GuideMapProps) {
   }, [ready, props.navRevision, props.lines, props.navigating])
 
   // 屏保漂移：以「您在这里」为中心缓慢平移（减弱动效时静止）
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 屏保开关
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map || !props.attract) return

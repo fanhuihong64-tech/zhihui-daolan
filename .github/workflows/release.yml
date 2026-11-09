@@ -45,10 +45,13 @@ jobs:
               --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
               -t "$REGISTRY/zhijing-$app:$VERSION" -t "$REGISTRY/zhijing-$app:sha-$sha" .
           done
-          # Edge 朗读边车：每次发版都 --pull --no-cache 重建，拿到当时最新的 edge-tts（微软改协议时靠它跟进）
-          docker build services/tts-edge --pull --no-cache \
+          # Edge 朗读边车：每次发版都 --pull --no-cache 重建，拿到当时最新的 edge-tts（微软改协议时靠它跟进）；
+          # 与其他镜像同一写法（参数在前、上下文在后、显式 -f），镜像名 zhijing-tts-edge 与部署 compose 里的引用一致
+          docker build --pull --no-cache \
+            -f services/tts-edge/Dockerfile \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
-            -t "$REGISTRY/zhijing-tts-edge:$VERSION" -t "$REGISTRY/zhijing-tts-edge:sha-$sha"
+            -t "$REGISTRY/zhijing-tts-edge:$VERSION" -t "$REGISTRY/zhijing-tts-edge:sha-$sha" \
+            services/tts-edge
           docker build infra/docker/postgres \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             -t "$REGISTRY/zhijing-postgres:18" -t "$REGISTRY/zhijing-postgres:18-$VERSION"

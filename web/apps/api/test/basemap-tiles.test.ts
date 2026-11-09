@@ -75,6 +75,7 @@ describe('底图切片 → PMTiles', () => {
     const { z, x, y } = basemapTileZxy(2, 2, 1)
     const tile = await archive.getZxy(z, x, y)
     expect(tile).toBeDefined()
+    // biome-ignore lint/style/noNonNullAssertion: 上一行已断言 tile 存在
     const img = sharp(Buffer.from(tile!.data))
     const meta2 = await img.metadata()
     expect([meta2.width, meta2.height, meta2.format]).toEqual([512, 512, 'webp'])

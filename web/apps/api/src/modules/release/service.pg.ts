@@ -396,7 +396,7 @@ export class ReleaseService {
     const [release] = await withTenant(this.#db, tenantId, (tx) =>
       tx.select().from(releases).where(eq(releases.id, releaseId)),
     )
-    if (!release || release.status !== 'building') return
+    if (release?.status !== 'building') return
     if (!this.#key) throw new Error('未配置平台发布私钥')
     try {
       const client = await this.#db.$client.connect()
@@ -1000,7 +1000,7 @@ export class ReleaseService {
   async advance(tenantId: string, rolloutId: string): Promise<void> {
     const toDispatch = await withTenant(this.#db, tenantId, async (tx) => {
       const [row] = await tx.select().from(rollouts).where(eq(rollouts.id, rolloutId)).for('update')
-      if (!row || row.status !== 'running') return []
+      if (row?.status !== 'running') return []
       const targets = await tx
         .select({
           id: rolloutTargets.id,

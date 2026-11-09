@@ -325,7 +325,7 @@ function Timeline({
   useEffect(() => {
     if (cursor == null || manual) return
     const item = items[cursor]
-    if (!item || item.kind !== 'image') return
+    if (item?.kind !== 'image') return
     const t = setTimeout(
       () => setCursor((c) => (c == null ? c : (c + 1) % items.length)),
       lengthOf(item, playback) ?? playback.imageMs,
@@ -403,7 +403,6 @@ function Timeline({
                   className="size-full object-contain"
                 />
               ) : (
-                // biome-ignore lint/a11y/useMediaCaption: 预览后台上传的视频，说明文字在下面
                 <video
                   key={current.id}
                   src={assetUrl(current.assetId)}

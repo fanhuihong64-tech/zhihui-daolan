@@ -45,7 +45,6 @@ export function RouteCheck({
   // 打开着就跟着路网实时重算（改了路马上能看到效果）
   const result = useMemo(
     () => (view ? net.slotRoutes(view.slotId) : null),
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 路网或设备变了才重算
     [view?.slotId, net.graph, pois, slots],
   )
   const sorted = useMemo(() => {
@@ -81,7 +80,6 @@ export function RouteCheck({
   }
 
   // 改了路：地图上的线跟着重画
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只跟着路网变
   useEffect(() => {
     if (view) show(view.slotId, view.active)
   }, [net.graph])

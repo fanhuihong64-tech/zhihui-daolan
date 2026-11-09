@@ -75,6 +75,7 @@ function buildDirectories(entries: readonly Entry[]) {
     for (let i = 0; i < entries.length; i += leafSize) {
       const chunk = entries.slice(i, i + leafSize)
       const buf = serializeDirectory(chunk)
+      // biome-ignore lint/style/noNonNullAssertion: chunk 由条目切分得到、不会为空片
       rootEntries.push({ tileId: chunk[0]!.tileId, offset, length: buf.length, runLength: 0 })
       leafBuffers.push(buf)
       offset += buf.length

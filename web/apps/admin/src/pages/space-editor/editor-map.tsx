@@ -976,7 +976,7 @@ export function EditorMap(props: EditorMapProps) {
   useEffect(() => {
     const map = mapRef.current
     // 底图换版本重建地图时，新图的数据源还没建好
-    if (!ready || !map || !map.getSource('pois')) return
+    if (!ready || !map?.getSource('pois')) return
     renderPois(map, props)
     renderSlots(map, props)
     renderNetwork(map, props)
@@ -1092,7 +1092,6 @@ export function EditorMap(props: EditorMapProps) {
   }, [props.highlight?.nonce, ready])
 
   // 路线检查点了某一条：把整条路线放进视野
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换了选中的路线时飞
   useEffect(() => {
     const map = mapRef.current
     const rc = props.routeCheck
