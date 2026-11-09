@@ -94,9 +94,13 @@ describe('第三版侧栏', () => {
     expect([PLATFORM_NAV[0]?.label, PLATFORM_NAV[0]?.to]).toEqual(['项目一览', '/platform'])
   })
 
-  it('没做完的「数据」不出现在侧栏', () => {
+  it('「数据」有查看权限才出现在侧栏', () => {
     const all = Object.keys(permissionAll()) as never[]
-    expect(visibleNav(session(all, ['release', 'voice']), NAV).map((d) => d.id)).not.toContain(
+    expect(visibleNav(session(all, ['release', 'voice']), NAV).map((d) => d.id)).toContain(
+      'insight',
+    )
+    const noRead = all.filter((p) => p !== ('insight.stats.read' as never))
+    expect(visibleNav(session(noRead, ['release', 'voice']), NAV).map((d) => d.id)).not.toContain(
       'insight',
     )
   })

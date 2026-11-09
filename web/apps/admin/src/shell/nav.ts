@@ -158,8 +158,8 @@ export const NAV: readonly NavDef[] = [
     feature: 'release',
     anyOf: ['release.version.read', 'release.version.submit', 'release.version.publish'],
   },
-  // 数据（客流、互动统计）还没做：侧栏不显示，/insight 仍显示空状态
-  { id: 'insight', label: '数据', icon: ChartLine, to: '/insight', unfinished: true },
+  // 数据统计（feat/insight）：终端匿名互动的按天汇总，有查看权限才显示
+  { id: 'insight', label: '数据', icon: ChartLine, to: '/insight', anyOf: ['insight.stats.read'] },
 ]
 
 /** 本单位的项目一览（也在侧栏最上面），给命令面板与顶栏项目切换器的「全部项目」用 */
