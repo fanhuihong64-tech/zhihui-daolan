@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.maplibre.android)
     implementation(libs.media3.exoplayer)
+    implementation(libs.stream.webrtc.android)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

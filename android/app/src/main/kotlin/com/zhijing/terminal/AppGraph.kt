@@ -37,6 +37,8 @@ import com.zhijing.hal.PowerScheduler
 import com.zhijing.hal.ScreenInfoProvider
 import com.zhijing.hal.UnsupportedPowerScheduler
 import com.zhijing.terminal.assist.CapabilityMonitor
+import com.zhijing.terminal.assist.call.AssistCall
+import com.zhijing.terminal.assist.call.AssistCallHub
 import com.zhijing.terminal.device.AndroidCommandExecutor
 import com.zhijing.terminal.device.RegistrationBuilder
 import com.zhijing.terminal.guide.ContentSync
@@ -95,6 +97,9 @@ class AppGraph(context: Context) {
 
     /** 现场求助：去重、断网排队（落盘）与补发；长连接在线时由 [TerminalController] 接上网关 */
     val assist = AssistCenter(FileAssistQueueStore(File(app.filesDir, "assist-queue.json")), { capabilities.current.value })
+
+    /** 现场求助通话（WebRTC）：信令由 [TerminalController] 接上网关，求助层经 [AssistCallHub] 取 */
+    val assistCall = AssistCall(app, capabilities.current, scope).also { AssistCallHub.current = it }
     val registration = RegistrationBuilder(app, signer, screenInfo) { capabilities.current.value }
 
     /** 内容包：信任构建时注入的签名公钥（-Pzhijing.packageKeys=，逗号分隔 base64），双槽存放在 files/content */

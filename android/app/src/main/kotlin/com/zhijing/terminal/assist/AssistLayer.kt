@@ -49,6 +49,9 @@ import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.core.generated.protocol.AssistHandling
 import com.zhijing.core.generated.protocol.AssistReason
 import com.zhijing.core.generated.protocol.AssistStatus
+import com.zhijing.terminal.assist.call.AssistCallCloser
+import com.zhijing.terminal.assist.call.AssistCallHub
+import com.zhijing.terminal.assist.call.AssistCallOverlay
 import com.zhijing.terminal.guide.GuideMode
 import com.zhijing.terminal.guide.GuideSession
 import com.zhijing.terminal.guide.LocalNarration
@@ -89,6 +92,11 @@ fun BoxScope.AssistLayer(content: GuideContent, session: GuideSession, center: A
     // 关掉选原因页：游客走开（导览闲置回首页）时一并收起
     LaunchedEffect(session.mode, session.isClean) {
         if (session.mode == GuideMode.ATTRACT) choosing = false
+    }
+    // 通话：右上角「通话中」标识与管理员画面；求助页关掉或单子已解决 / 误报时挂断
+    AssistCallHub.current?.let { call ->
+        AssistCallOverlay(call, session.lang)
+        AssistCallCloser(call, view)
     }
 }
 

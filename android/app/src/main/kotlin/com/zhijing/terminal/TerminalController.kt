@@ -209,11 +209,12 @@ class TerminalController(private val context: Context, private val graph: AppGra
             log = { Log.i(TAG, it) },
             offline = OfflineHeartbeats(),
             onOnline = { reconcileContent(graph.contentReconciler.nextOnlineTrigger()) },
-            onAssist = { type, payload -> AssistWire.dispatch(graph.assist, type, payload) },
+            onAssist = { type, payload -> AssistWire.dispatch(graph.assist, type, payload, graph.assistCall::onSignal) },
         )
         currentGateway = client
         graph.onCredentialsRotated = { client.reauthenticate() }
         graph.assist.link = AssistWire.link(client::sendLive)
+        graph.assistCall.attach(client::sendLive, client::report)
         val mirror = graph.scope.launch {
             client.state.collect {
                 _gateway.value = it
@@ -227,6 +228,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
         } finally {
             mirror.cancel()
             graph.assist.link = null
+            graph.assistCall.detach()
             graph.assist.setOnline(false)
             rotation.cancel()
             graph.onCredentialsRotated = null

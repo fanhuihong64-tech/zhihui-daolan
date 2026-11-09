@@ -409,6 +409,7 @@ object CallMachine {
 
 /**
  * 有状态的外壳：线程安全地串行喂事件、对外发布状态（:app 的通话层持有一个）。
+ * 效果回调里再调 [handle]（同一线程）是可重入的。
  */
 class CallController(
     private val now: () -> Long,
@@ -419,12 +420,12 @@ class CallController(
     private val _state = kotlinx.coroutines.flow.MutableStateFlow(CallState())
     val state: kotlinx.coroutines.flow.StateFlow<CallState> = _state
 
+    /** 效果在锁内按顺序交出（不同线程的事件不会让「释放」跑到「建立」前面）；[onEffects] 里只能做不阻塞的事 */
     fun handle(e: CallEvent) {
-        val effects = synchronized(this) {
+        synchronized(this) {
             val t = CallMachine.reduce(_state.value, e, now(), local, timeouts)
             _state.value = t.state
-            t.effects
+            if (t.effects.isNotEmpty()) onEffects(t.effects)
         }
-        if (effects.isNotEmpty()) onEffects(effects)
     }
 }
