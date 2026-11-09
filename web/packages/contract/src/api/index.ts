@@ -1,4 +1,5 @@
 import { brand, customize } from '../customize/index.js'
+import { insight } from '../insight/index.js'
 import { deviceGroup, notice, release, rollout, scheduledPublish } from '../release/index.js'
 import { asset } from './asset.js'
 import { audit } from './audit.js'
@@ -82,6 +83,7 @@ export const contract = {
   deviceGroup,
   notice,
   scheduledPublish,
+  insight,
   takeaway,
   customize,
   brand,
