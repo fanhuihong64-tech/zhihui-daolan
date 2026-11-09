@@ -509,4 +509,75 @@ describe.skipIf(!hasTestDatabase())('终端定制（PostgreSQL）', () => {
       { kind: 'standby', label: '待机播放 · 测试位 03' },
     ])
   })
+
+  it('平台自建模板：进总览列表（有效覆盖 = 基底 ⊕ 自建）、项目层可选可发布；不存在或已停用的拒收', async () => {
+    const ownId = (
+      await admin.query<{ id: string }>(
+        `insert into platform_templates (name, description, base_template_id, patch, status)
+         values ('迎客松', '测试文本：自建模板', 'day-light', $1, 'active') returning id`,
+        [JSON.stringify({ 'layout.portrait': 'list', 'theme.fontScale': 'large' })],
+      )
+    ).rows[0]?.id as string
+    const overview = await client.customize.overview({ projectId: ids.project })
+    const own = overview.templates.find((t) => t.id === ownId)
+    expect(own?.name).toBe('迎客松')
+    // 基底 day-light（浅色、双向地图）被自建覆盖改掉竖屏布局与字号
+    expect(own?.patch).toEqual({
+      'theme.mode': 'light',
+      'layout.portrait': 'list',
+      'layout.landscape': 'map',
+      'theme.fontScale': 'large',
+    })
+
+    const projectScheme = overview.schemes.find((s) => s.scopeKind === 'project')
+    const saved = await client.customize.save({
+      projectId: ids.project,
+      scopeKind: 'project',
+      templateId: ownId,
+      patch: {},
+      expectedVersion: projectScheme?.version ?? 0,
+    })
+    expect(saved.templateId).toBe(ownId)
+    const published = await client.customize.publish({ id: saved.id, notes: '自建模板' })
+    expect(published.problem).toBeNull()
+    expect(published.scheme).toMatchObject({ publishedTemplateId: ownId, dirty: false })
+    const { manifest } = await packageOf(published.release?.id as string)
+    expect(manifest.terminal).toMatchObject({
+      theme: 'light',
+      layoutPortrait: 'list',
+      fontScale: 'large',
+    })
+
+    // 不存在的模板 ID：契约放行 UUID 形状，服务端按不存在拒收
+    const freshVersion = async () =>
+      (await client.customize.overview({ projectId: ids.project })).schemes.find(
+        (s) => s.scopeKind === 'project',
+      )?.version ?? 0
+    const ghost = await client.customize
+      .save({
+        projectId: ids.project,
+        scopeKind: 'project',
+        templateId: '019a5d00-0000-7000-8000-0000000000ff',
+        patch: {},
+        expectedVersion: await freshVersion(),
+      })
+      .catch((e) => e)
+    expect(toUserFacingError(ghost).key).toBe('CUSTOMIZE_INVALID')
+
+    // 停用后不能再新选（已发布的引用不受影响，仍按原模板解析）
+    await admin.query(`update platform_templates set status = 'disabled' where id = $1`, [ownId])
+    const disabled = await client.customize
+      .save({
+        projectId: ids.project,
+        scopeKind: 'project',
+        templateId: ownId,
+        patch: {},
+        expectedVersion: await freshVersion(),
+      })
+      .catch((e) => e)
+    expect(toUserFacingError(disabled).key).toBe('CUSTOMIZE_INVALID')
+    const after = await client.customize.overview({ projectId: ids.project })
+    expect(after.templates.some((t) => t.id === ownId)).toBe(false)
+    expect(after.schemes.find((s) => s.scopeKind === 'project')?.publishedTemplateId).toBe(ownId)
+  })
 })

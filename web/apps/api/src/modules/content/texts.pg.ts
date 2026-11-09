@@ -845,32 +845,55 @@ export class ContentService {
       caseSensitive: input.caseSensitive ?? false,
       note: input.note ?? null,
     }
-    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) =>
-      input.id
-        ? tx
+    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [saved] = input.id
+        ? await tx
             .update(glossaryTerms)
             .set(values)
             .where(
               and(eq(glossaryTerms.id, input.id), eq(glossaryTerms.projectId, input.projectId)),
             )
             .returning()
-        : tx
+        : await tx
             .insert(glossaryTerms)
             .values({ tenantId: actor.tenantId, projectId: input.projectId, ...values })
-            .returning(),
-    )
+            .returning()
+      if (saved)
+        await this.#audit(tx, actor, {
+          action: 'content.glossary_saved',
+          targetType: 'project',
+          targetId: input.projectId,
+          targetLabel: values.term,
+          after: { termId: saved.id, mode: values.mode },
+        })
+      return [saved]
+    })
     if (!row) throw contractError('PROJECT_NOT_FOUND', { projectId: input.projectId })
     return { id: row.id, ...values, mode: row.mode as GlossaryTerm['mode'] }
   }
 
   async removeGlossary(actor: ContentActor, id: string) {
-    const rows = await withTenant(this.#db, actor.tenantId, (tx) =>
-      tx
+    const rows = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const removed = await tx
         .update(glossaryTerms)
         .set({ deletedAt: new Date() })
         .where(and(eq(glossaryTerms.id, id), isNull(glossaryTerms.deletedAt)))
-        .returning({ id: glossaryTerms.id }),
-    )
+        .returning({
+          id: glossaryTerms.id,
+          projectId: glossaryTerms.projectId,
+          term: glossaryTerms.term,
+        })
+      const first = removed[0]
+      if (first)
+        await this.#audit(tx, actor, {
+          action: 'content.glossary_deleted',
+          targetType: 'project',
+          targetId: first.projectId,
+          targetLabel: first.term,
+          before: { termId: first.id },
+        })
+      return removed
+    })
     return rows.length > 0
   }
 
@@ -929,16 +952,16 @@ export class ContentService {
       alphabet: input.alphabet ?? null,
       note: input.note ?? null,
     }
-    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) =>
-      input.id
-        ? tx
+    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [saved] = input.id
+        ? await tx
             .update(lexiconEntries)
             .set(values)
             .where(
               and(eq(lexiconEntries.id, input.id), eq(lexiconEntries.projectId, input.projectId)),
             )
             .returning()
-        : tx
+        : await tx
             .insert(lexiconEntries)
             .values({ tenantId: actor.tenantId, projectId: input.projectId, ...values })
             .onConflictDoUpdate({
@@ -951,8 +974,17 @@ export class ContentService {
                 note: values.note,
               },
             })
-            .returning(),
-    )
+            .returning()
+      if (saved)
+        await this.#audit(tx, actor, {
+          action: 'content.lexicon_saved',
+          targetType: 'project',
+          targetId: input.projectId,
+          targetLabel: `${values.grapheme} · ${values.lang}`,
+          after: { entryId: saved.id, kind: values.kind },
+        })
+      return [saved]
+    })
     if (!row) throw contractError('PROJECT_NOT_FOUND', { projectId: input.projectId })
     const staled = await this.#affected(
       actor.tenantId,
@@ -964,13 +996,22 @@ export class ContentService {
   }
 
   async removeLexicon(actor: ContentActor, id: string) {
-    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
-      tx
+    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [removed] = await tx
         .update(lexiconEntries)
         .set({ deletedAt: new Date() })
         .where(and(eq(lexiconEntries.id, id), isNull(lexiconEntries.deletedAt)))
-        .returning(),
-    )
+        .returning()
+      if (removed)
+        await this.#audit(tx, actor, {
+          action: 'content.lexicon_deleted',
+          targetType: 'project',
+          targetId: removed.projectId,
+          targetLabel: `${removed.grapheme} · ${removed.lang}`,
+          before: { entryId: removed.id },
+        })
+      return [removed]
+    })
     if (!row) return { removed: false, staled: 0 }
     return {
       removed: true,

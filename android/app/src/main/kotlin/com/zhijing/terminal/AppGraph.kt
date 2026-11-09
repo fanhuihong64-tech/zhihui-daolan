@@ -101,7 +101,12 @@ class AppGraph(context: Context) {
     val capabilities = CapabilityMonitor(app, scope)
 
     /** 现场求助：去重、断网排队（落盘）与补发；长连接在线时由 [TerminalController] 接上网关 */
-    val assist = AssistCenter(FileAssistQueueStore(File(app.filesDir, "assist-queue.json")), { capabilities.current.value })
+    val assist = AssistCenter(FileAssistQueueStore(File(app.filesDir, "assist-queue.json")), { capabilities.current.value }).also {
+        // 数据统计接线：求助被受理时记一条 assist.requested（去重命中与取消都不记）
+        it.onAccepted = {
+            usageRecorder.record(com.zhijing.core.generated.protocol.DeviceUsageEventType.ASSIST_REQUESTED)
+        }
+    }
 
     /** 现场求助通话（WebRTC）：信令由 [TerminalController] 接上网关，求助层经 [AssistCallHub] 取 */
     val assistCall = AssistCall(app, capabilities.current, scope).also { AssistCallHub.current = it }

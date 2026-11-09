@@ -27,8 +27,6 @@ const tenantColumn = () =>
     .notNull()
     .references(() => tenants.id, { onDelete: 'restrict' })
 
-const TEMPLATE_IDS = sql`('map-dark', 'day-light', 'large-access', 'list-park')`
-
 /**
  * 定制方案：一层一行。作用对象删了（设备类型 / 设备组 / 设备位 / 设备），这一层随之删除。
  * 0018 起单台按「设备位」定制（scope_kind = 'slot'），未激活的设备位也能先定好；'device' 是 0012 的旧写法，只读兼容。
@@ -90,10 +88,12 @@ export const terminalCustomizations = pgTable(
         or (${t.scopeKind} = 'slot' and ${t.scopeSlotId} is not null and num_nonnulls(${t.scopeGroupId}, ${t.scopeDeviceId}, ${t.scopeDeviceTypeId}) = 0)
         or (${t.scopeKind} = 'device' and ${t.scopeDeviceId} is not null and num_nonnulls(${t.scopeGroupId}, ${t.scopeDeviceTypeId}, ${t.scopeSlotId}) = 0)`,
     ),
+    // 模板只许项目层选；具体模板是否存在（内置或平台自建）由服务层校验——
+    // 自建模板是平台表里的行，CHECK 里没法查别的表，故 0024 起这里只管作用层。
     check(
       'terminal_customizations_template_check',
-      sql`(${t.templateId} is null or (${t.scopeKind} = 'project' and ${t.templateId} in ${TEMPLATE_IDS}))
-        and (${t.publishedTemplateId} is null or (${t.scopeKind} = 'project' and ${t.publishedTemplateId} in ${TEMPLATE_IDS}))`,
+      sql`(${t.templateId} is null or ${t.scopeKind} = 'project')
+        and (${t.publishedTemplateId} is null or ${t.scopeKind} = 'project')`,
     ),
     check(
       'terminal_customizations_published_check',

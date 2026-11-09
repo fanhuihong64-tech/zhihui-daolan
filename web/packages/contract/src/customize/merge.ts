@@ -163,6 +163,11 @@ export interface ResolvedCustomization {
  */
 export function customizeLayers(input: {
   templateId?: string | null | undefined
+  /**
+   * 已解析的模板（平台自建模板由服务端按「基底内置模板 + 自建覆盖」合成后传入）；
+   * 给了就用它，不再按 templateId 查内置表。
+   */
+  template?: { id: string; patch: CustomizePatch } | null | undefined
   project?: CustomizePatch | null | undefined
   deviceType?: { id: string; patch: CustomizePatch | null | undefined } | null | undefined
   groups?: ReadonlyArray<{ id: string; patch: CustomizePatch | null | undefined }> | undefined
@@ -170,7 +175,7 @@ export function customizeLayers(input: {
   slot?: { id: string; patch: CustomizePatch | null | undefined } | null | undefined
 }): CustomizeLayerInput[] {
   const out: CustomizeLayerInput[] = []
-  const template = templateById(input.templateId)
+  const template = input.template ?? templateById(input.templateId)
   if (template) out.push({ layer: 'template', ref: template.id, patch: template.patch })
   if (input.project) out.push({ layer: 'project', ref: null, patch: input.project })
   if (input.deviceType?.patch)

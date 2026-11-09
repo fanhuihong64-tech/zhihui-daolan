@@ -12,7 +12,7 @@ import {
   type CustomizePatch,
   type CustomizeScopeKind,
   type CustomizeSlot,
-  type CustomizeTemplateId,
+  type CustomizeTemplateRef,
   checkResolved,
   customizeLayers,
   diffCustomization,
@@ -88,7 +88,7 @@ type Search = {
 }
 
 interface Edit {
-  templateId: CustomizeTemplateId | null
+  templateId: CustomizeTemplateRef | null
   patch: CustomizePatch
 }
 
@@ -920,7 +920,7 @@ export function CustomizePage() {
           disabled={!canEdit}
           value={edit.templateId ?? 'none'}
           onValueChange={(v) =>
-            putEdit({ ...edit, templateId: v === 'none' ? null : (v as CustomizeTemplateId) })
+            putEdit({ ...edit, templateId: v === 'none' ? null : (v as CustomizeTemplateRef) })
           }
           options={[
             { value: 'none', label: '不用模板', meta: '直接从平台默认改' },

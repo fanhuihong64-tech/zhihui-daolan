@@ -3,6 +3,7 @@ import {
   customizeLayers,
   type PackageTerminalConfig,
   resolveCustomization,
+  templateById,
   toPackageTerminal,
 } from '@zhijing/contract'
 import { DEFAULT_CATEGORIES, normalizeLang, type Queryable } from '@zhijing/pack'
@@ -15,6 +16,27 @@ interface SchemeRow {
   scope_slot_id: string | null
   published_template_id: string | null
   published: CustomizePatch
+}
+
+/**
+ * 模板引用 → 有效模板：内置直接取；平台自建 = 基底内置模板的覆盖 ⊕ 自建覆盖。
+ * 与后台定制服务同一口径；已存入方案的引用不看平台模板的启停状态。
+ */
+async function templatePatchOf(db: Queryable, templateId: string | null) {
+  if (!templateId) return null
+  const builtin = templateById(templateId)
+  if (builtin) return { id: builtin.id, patch: builtin.patch }
+  const row = (
+    await db.query<{ id: string; base_template_id: string; patch: CustomizePatch }>(
+      'select id, base_template_id, patch from platform_templates where id = $1',
+      [templateId],
+    )
+  ).rows[0]
+  if (!row) return null
+  return {
+    id: row.id,
+    patch: { ...(templateById(row.base_template_id)?.patch ?? {}), ...row.patch },
+  }
 }
 
 /** 项目语种：与内容包收集同一规则（project_languages 已启用的，默认在前；没有时用 projects.languages） */
@@ -104,6 +126,7 @@ export async function loadTerminal(
   )
   const base = {
     templateId: project?.published_template_id ?? null,
+    template: await templatePatchOf(db, project?.published_template_id ?? null),
     project: project?.published ?? null,
   }
   // 定制没另设品牌色时用项目品牌色（品牌页设的）

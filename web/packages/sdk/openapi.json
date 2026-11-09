@@ -770,15 +770,26 @@
               "space.created",
               "space.updated",
               "project.languages_updated",
+              "project.updated",
               "content.text_saved",
               "content.status_changed",
+              "content.glossary_saved",
+              "content.glossary_deleted",
+              "content.lexicon_saved",
+              "content.lexicon_deleted",
               "content.import_applied",
               "content.import_undone",
               "voice.provider_configured",
               "voice.provider_selected",
+              "voice.audio_selected",
+              "voice.audio_locked",
               "media.uploaded",
               "media.replaced",
               "media.deleted",
+              "media.updated",
+              "media.poi_attached",
+              "media.poi_detached",
+              "media.poi_updated",
               "knowledge.entry_created",
               "knowledge.entry_updated",
               "knowledge.entry_deleted",
@@ -811,6 +822,9 @@
               "release.rollout.resumed",
               "release.rollout.cancelled",
               "release.rollout.retried",
+              "release.group.created",
+              "release.group.updated",
+              "release.group.deleted",
               "release.customize.saved",
               "release.customize.published",
               "release.customize.discarded",
@@ -825,6 +839,7 @@
               "insight.exported",
               "auth.tenant.entered",
               "platform.customer.created",
+              "platform.template.created",
               "platform.device_type.saved",
               "platform.naming.saved",
               "assist.request.raised",
@@ -22218,15 +22233,26 @@
                 "space.created",
                 "space.updated",
                 "project.languages_updated",
+                "project.updated",
                 "content.text_saved",
                 "content.status_changed",
+                "content.glossary_saved",
+                "content.glossary_deleted",
+                "content.lexicon_saved",
+                "content.lexicon_deleted",
                 "content.import_applied",
                 "content.import_undone",
                 "voice.provider_configured",
                 "voice.provider_selected",
+                "voice.audio_selected",
+                "voice.audio_locked",
                 "media.uploaded",
                 "media.replaced",
                 "media.deleted",
+                "media.updated",
+                "media.poi_attached",
+                "media.poi_detached",
+                "media.poi_updated",
                 "knowledge.entry_created",
                 "knowledge.entry_updated",
                 "knowledge.entry_deleted",
@@ -22259,6 +22285,9 @@
                 "release.rollout.resumed",
                 "release.rollout.cancelled",
                 "release.rollout.retried",
+                "release.group.created",
+                "release.group.updated",
+                "release.group.deleted",
                 "release.customize.saved",
                 "release.customize.published",
                 "release.customize.discarded",
@@ -22273,6 +22302,7 @@
                 "insight.exported",
                 "auth.tenant.entered",
                 "platform.customer.created",
+                "platform.template.created",
                 "platform.device_type.saved",
                 "platform.naming.saved",
                 "assist.request.raised",
@@ -156884,14 +156914,24 @@
                         "type": "object",
                         "properties": {
                           "id": {
-                            "enum": [
-                              "map-dark",
-                              "day-light",
-                              "large-access",
-                              "list-park"
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "map-dark",
+                                  "day-light",
+                                  "large-access",
+                                  "list-park"
+                                ],
+                                "type": "string",
+                                "title": "平台内置模板"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              }
                             ],
-                            "type": "string",
-                            "title": "平台内置模板"
+                            "title": "模板引用（内置或平台自建）"
                           },
                           "name": {
                             "type": "string"
@@ -157462,7 +157502,7 @@
                           "description",
                           "patch"
                         ],
-                        "title": "平台内置模板"
+                        "title": "终端模板（内置与平台自建）"
                       }
                     },
                     "schemes": {
@@ -157510,14 +157550,24 @@
                           "templateId": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "map-dark",
-                                  "day-light",
-                                  "large-access",
-                                  "list-park"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "map-dark",
+                                      "day-light",
+                                      "large-access",
+                                      "list-park"
+                                    ],
+                                    "type": "string",
+                                    "title": "平台内置模板"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                    "description": "UUIDv7 标识"
+                                  }
                                 ],
-                                "type": "string",
-                                "title": "平台内置模板"
+                                "title": "模板引用（内置或平台自建）"
                               },
                               {
                                 "type": "null"
@@ -158083,14 +158133,24 @@
                           "publishedTemplateId": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "map-dark",
-                                  "day-light",
-                                  "large-access",
-                                  "list-park"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "map-dark",
+                                      "day-light",
+                                      "large-access",
+                                      "list-park"
+                                    ],
+                                    "type": "string",
+                                    "title": "平台内置模板"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                    "description": "UUIDv7 标识"
+                                  }
                                 ],
-                                "type": "string",
-                                "title": "平台内置模板"
+                                "title": "模板引用（内置或平台自建）"
                               },
                               {
                                 "type": "null"
@@ -159575,14 +159635,24 @@
                   "templateId": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "map-dark",
-                          "day-light",
-                          "large-access",
-                          "list-park"
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "map-dark",
+                              "day-light",
+                              "large-access",
+                              "list-park"
+                            ],
+                            "type": "string",
+                            "title": "平台内置模板"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                            "description": "UUIDv7 标识"
+                          }
                         ],
-                        "type": "string",
-                        "title": "平台内置模板"
+                        "title": "模板引用（内置或平台自建）"
                       },
                       {
                         "type": "null"
@@ -159659,14 +159729,24 @@
                     "templateId": {
                       "anyOf": [
                         {
-                          "enum": [
-                            "map-dark",
-                            "day-light",
-                            "large-access",
-                            "list-park"
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "map-dark",
+                                "day-light",
+                                "large-access",
+                                "list-park"
+                              ],
+                              "type": "string",
+                              "title": "平台内置模板"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                              "description": "UUIDv7 标识"
+                            }
                           ],
-                          "type": "string",
-                          "title": "平台内置模板"
+                          "title": "模板引用（内置或平台自建）"
                         },
                         {
                           "type": "null"
@@ -160232,14 +160312,24 @@
                     "publishedTemplateId": {
                       "anyOf": [
                         {
-                          "enum": [
-                            "map-dark",
-                            "day-light",
-                            "large-access",
-                            "list-park"
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "map-dark",
+                                "day-light",
+                                "large-access",
+                                "list-park"
+                              ],
+                              "type": "string",
+                              "title": "平台内置模板"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                              "description": "UUIDv7 标识"
+                            }
                           ],
-                          "type": "string",
-                          "title": "平台内置模板"
+                          "title": "模板引用（内置或平台自建）"
                         },
                         {
                           "type": "null"
@@ -161816,14 +161906,24 @@
                     "templateId": {
                       "anyOf": [
                         {
-                          "enum": [
-                            "map-dark",
-                            "day-light",
-                            "large-access",
-                            "list-park"
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "map-dark",
+                                "day-light",
+                                "large-access",
+                                "list-park"
+                              ],
+                              "type": "string",
+                              "title": "平台内置模板"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                              "description": "UUIDv7 标识"
+                            }
                           ],
-                          "type": "string",
-                          "title": "平台内置模板"
+                          "title": "模板引用（内置或平台自建）"
                         },
                         {
                           "type": "null"
@@ -162389,14 +162489,24 @@
                     "publishedTemplateId": {
                       "anyOf": [
                         {
-                          "enum": [
-                            "map-dark",
-                            "day-light",
-                            "large-access",
-                            "list-park"
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "map-dark",
+                                "day-light",
+                                "large-access",
+                                "list-park"
+                              ],
+                              "type": "string",
+                              "title": "平台内置模板"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                              "description": "UUIDv7 标识"
+                            }
                           ],
-                          "type": "string",
-                          "title": "平台内置模板"
+                          "title": "模板引用（内置或平台自建）"
                         },
                         {
                           "type": "null"
@@ -163676,14 +163786,24 @@
                         "templateId": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "map-dark",
-                                "day-light",
-                                "large-access",
-                                "list-park"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "map-dark",
+                                    "day-light",
+                                    "large-access",
+                                    "list-park"
+                                  ],
+                                  "type": "string",
+                                  "title": "平台内置模板"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                  "description": "UUIDv7 标识"
+                                }
                               ],
-                              "type": "string",
-                              "title": "平台内置模板"
+                              "title": "模板引用（内置或平台自建）"
                             },
                             {
                               "type": "null"
@@ -164249,14 +164369,24 @@
                         "publishedTemplateId": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "map-dark",
-                                "day-light",
-                                "large-access",
-                                "list-park"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "map-dark",
+                                    "day-light",
+                                    "large-access",
+                                    "list-park"
+                                  ],
+                                  "type": "string",
+                                  "title": "平台内置模板"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                  "description": "UUIDv7 标识"
+                                }
                               ],
-                              "type": "string",
-                              "title": "平台内置模板"
+                              "title": "模板引用（内置或平台自建）"
                             },
                             {
                               "type": "null"
@@ -166291,14 +166421,24 @@
                           "templateId": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "map-dark",
-                                  "day-light",
-                                  "large-access",
-                                  "list-park"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "map-dark",
+                                      "day-light",
+                                      "large-access",
+                                      "list-park"
+                                    ],
+                                    "type": "string",
+                                    "title": "平台内置模板"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                    "description": "UUIDv7 标识"
+                                  }
                                 ],
-                                "type": "string",
-                                "title": "平台内置模板"
+                                "title": "模板引用（内置或平台自建）"
                               },
                               {
                                 "type": "null"
@@ -166864,14 +167004,24 @@
                           "publishedTemplateId": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "map-dark",
-                                  "day-light",
-                                  "large-access",
-                                  "list-park"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "map-dark",
+                                      "day-light",
+                                      "large-access",
+                                      "list-park"
+                                    ],
+                                    "type": "string",
+                                    "title": "平台内置模板"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                    "description": "UUIDv7 标识"
+                                  }
                                 ],
-                                "type": "string",
-                                "title": "平台内置模板"
+                                "title": "模板引用（内置或平台自建）"
                               },
                               {
                                 "type": "null"
@@ -168890,14 +169040,24 @@
                           "templateId": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "map-dark",
-                                  "day-light",
-                                  "large-access",
-                                  "list-park"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "map-dark",
+                                      "day-light",
+                                      "large-access",
+                                      "list-park"
+                                    ],
+                                    "type": "string",
+                                    "title": "平台内置模板"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                    "description": "UUIDv7 标识"
+                                  }
                                 ],
-                                "type": "string",
-                                "title": "平台内置模板"
+                                "title": "模板引用（内置或平台自建）"
                               },
                               {
                                 "type": "null"
