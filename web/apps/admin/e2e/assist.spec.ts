@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { closeLeftovers, gatewayUp, key } from './assist-peer.ts'
 
 /**
  * 现场求助冒烟（@assist）：API 建一个标了底图位置的设备位 → 协议测试客户端（tools/device-sim）用激活码激活，
@@ -12,40 +13,12 @@ import { expect, type Page, test } from '@playwright/test'
 const identifier = process.env.DEV_ADMIN_IDENTIFIER
 const password = process.env.DEV_ADMIN_PASSWORD
 const WEB = join(import.meta.dirname, '..', '..', '..')
-const GATEWAY_URL = process.env.GATEWAY_URL ?? 'ws://127.0.0.1:8080/v1/device/connect'
 
 const WIDTHS = [
   { name: '手机', width: 390, height: 844 },
   { name: '平板', width: 820, height: 1180 },
   { name: '桌面', width: 1440, height: 900 },
 ] as const
-
-async function gatewayUp(): Promise<boolean> {
-  try {
-    return (await fetch(GATEWAY_URL.replace(/^ws/, 'http').replace(/\/v1\/.*$/, '/healthz'))).ok
-  } catch {
-    return false
-  }
-}
-
-const key = () => ({ 'idempotency-key': crypto.randomUUID() })
-
-/** 上次中断留下的测试求助单（设备位名以「测试文本：」或「协议测试 」开头）标为误报 */
-async function closeLeftovers(page: Page) {
-  const r = await page.request.get('/v1/assist/active')
-  for (const req of (await r.json()) as Array<{
-    id: string
-    slotName: string | null
-    deviceName: string
-  }>) {
-    const name = req.slotName ?? req.deviceName
-    if (!name.startsWith('测试文本：') && !name.startsWith('协议测试 ')) continue
-    await page.request.post(`/v1/assist/requests/${req.id}/false-alarm`, {
-      headers: key(),
-      data: { note: '测试文本：上次 e2e 中断留下的单' },
-    })
-  }
-}
 
 test.describe('现场求助 @assist', () => {
   test.skip(!identifier || !password, '未配置 DEV_ADMIN_IDENTIFIER / DEV_ADMIN_PASSWORD')
@@ -128,8 +101,8 @@ test.describe('现场求助 @assist', () => {
       await expect(alert.getByText(name).first()).toBeVisible()
       await expect(alert.getByText(project.name)).toBeVisible()
       await expect(alert.getByTestId('assist-waited')).toContainText('已等')
-      await expect(alert.getByRole('button', { name: '接听视频' })).toBeDisabled()
-      await expect(alert.getByText(/通话下一阶段接入/)).toBeVisible()
+      // 能不能点取决于这台机器的摄像头 / 麦克风，这里只看按钮在；通话见下面的 @assist 通话用例
+      await expect(alert.getByRole('button', { name: '接听视频' })).toBeVisible()
       if (space?.basemap)
         await expect(alert.getByRole('img', { name: /求助设备在底图上的位置/ })).toBeVisible()
 

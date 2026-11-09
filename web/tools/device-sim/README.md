@@ -72,4 +72,6 @@ node --env-file=.env tools/device-sim/main.ts --code … --serve --capabilities 
 ```
 
 `--capabilities video|voice|text` 只决定心跳里的摄像头、麦克风、扬声器组合；测试客户端没有真实硬件，板卡如实报未识别（null）。
-通话信令（`assist.signal`）本阶段只打印，WebRTC 下一阶段接入。
+通话信令（`assist.signal`）默认只打印。测试客户端没有 WebRTC 栈；加 `--signal-stdio` 变成信令桥：
+收到的信令按行打印为 `SIGNAL <payload JSON>`，标准输入每行一个 payload JSON 原样发上网关。
+e2e（`@assist` 通话用例）里由一个浏览器页充当终端的 WebRTC 一端，信令仍走真实的 api ↔ 网关链路。

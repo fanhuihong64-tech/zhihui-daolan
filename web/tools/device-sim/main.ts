@@ -16,6 +16,9 @@
  *     文字 = 无摄像头无麦克风）。测试客户端没有真实硬件，板卡一律报未识别（null），不编型号
  *   --assist unwell|directions|lost|other：上线后发一次现场求助（带能力档），等 assist.ack；常驻时打印管理员回复与状态变化
  *   --assist-offline：先断网 3 秒，求助进本地排队（保留按下时间），重连后补发（queued = true）
+ *   --signal-stdio：通话信令桥（测试客户端没有 WebRTC 栈）：收到的 assist.signal 按行打印到标准输出
+ *            （「SIGNAL <payload JSON>」），标准输入每行一个 payload JSON 原样作为 assist.signal 发上网关。
+ *            e2e / 截图里由一个浏览器页充当终端的 WebRTC 一端（收 offer、回 answer、互发候选），信令走真实网关链路
  *   --throttle：下载限速（字节/秒），模拟慢网络（覆盖下发里的限速）
  *   --screenshot <JPEG 文件>：收到截屏指令时把这个文件当作「屏幕画面」PUT 到 uploadUrl（验收后台原图查看；
  *            不给则如实回 rejected）。文件由调用方提供，例如终端界面的渲染截图
@@ -39,6 +42,7 @@ const { values: args } = parseArgs({
     capabilities: { type: 'string' },
     assist: { type: 'string' },
     'assist-offline': { type: 'boolean', default: false },
+    'signal-stdio': { type: 'boolean', default: false },
   },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
@@ -250,8 +254,10 @@ function wire(socket: WebSocket) {
       step(
         `求助单 ${m.payload.requestId} 状态 ${m.payload.status}${m.payload.handling ? `（${m.payload.handling}）` : ''}`,
       )
-    else if (m.type === 'assist.signal')
-      step(`通话信令 ${m.payload.kind}（${m.payload.media}，通话下一阶段接入）`)
+    else if (m.type === 'assist.signal') {
+      step(`通话信令 ${m.payload.kind}（${m.payload.media}）`)
+      if (args['signal-stdio']) console.log(`SIGNAL ${JSON.stringify(m.payload)}`)
+    }
     inbox.push(m)
     waiter?.()
   })
@@ -488,6 +494,24 @@ async function flushAssist() {
     )
   }
 }
+// 通话信令桥：标准输入每行一条 payload，发上网关（断线时丢弃并提示，和真机一样由上层重拨）
+if (args['signal-stdio']) {
+  const { createInterface } = await import('node:readline')
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    if (!line.trim()) return
+    let payload: Record<string, unknown>
+    try {
+      payload = JSON.parse(line) as Record<string, unknown>
+    } catch {
+      step('信令桥：这一行不是 JSON，忽略')
+      return
+    }
+    if (ws.readyState !== WebSocket.OPEN) return step('信令桥：网关没连上，信令丢弃')
+    ws.send(envelope('assist.signal', payload))
+    step(`已发通话信令 ${String(payload.kind)}`)
+  })
+}
+
 if (args.assist) {
   if (args['assist-offline']) {
     const back = dropAndReconnect(3000)
