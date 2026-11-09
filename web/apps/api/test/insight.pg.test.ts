@@ -258,7 +258,13 @@ describe.skipIf(!hasTestDatabase())('数据统计（PostgreSQL）', () => {
 
   it('补报重算：旧事件（24 小时内）晚到后按其发生日重算', async () => {
     const s2 = uuidv7()
-    const start = new Date(Date.now() - 20 * 3600_000)
+    // 20 小时前开始、5 分钟会话；若起止跨上海日界（如 19:55–20:00 运行），整体前移 10 分钟，保证同一天且仍在 24 小时内
+    const shDay = (d: Date) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(d)
+    let start = new Date(Date.now() - 20 * 3600_000)
+    if (shDay(start) !== shDay(new Date(start.getTime() + 300_000))) {
+      start = new Date(start.getTime() - 600_000)
+    }
     const end = new Date(start.getTime() + 300_000)
     await service.ingestBatch(TENANT, ids.device3, {
       events: [
