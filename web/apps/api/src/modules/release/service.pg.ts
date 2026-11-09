@@ -10,6 +10,7 @@ import {
   type Rollout,
   type RolloutDetail,
   type RolloutTargetStatus,
+  type ScheduledPublish,
   type UpdateContentParams,
   updateContentProgressSchema,
   updateContentResultSchema,
@@ -29,6 +30,7 @@ import {
   isNull,
   lt,
   lte,
+  memberships,
   type OutboxEvent,
   projects,
   type ReleaseArtifactRow,
@@ -38,6 +40,8 @@ import {
   releases,
   rollouts,
   rolloutTargets,
+  type ScheduledPublishRow,
+  scheduledPublishes,
   sql,
   type Transaction,
   users,
@@ -45,7 +49,13 @@ import {
 } from '@zhijing/db'
 import { collectPackage, makeDelta, sha256Hex, writeZip } from '@zhijing/pack'
 import type { ObjectStorage } from '@zhijing/storage'
-import { appendAudit } from '../../auth/access.js'
+import {
+  appendAudit,
+  effectivePermissions,
+  parseDataScope,
+  readTenant,
+  resolveRole,
+} from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import type { ProjectScope } from '../../context.js'
 import { buildEvent } from '../../events.js'
@@ -74,6 +84,15 @@ export interface ReleaseServiceOptions {
   signingKey: KeyObject | null
   /** 把生成任务交给 worker（pg-boss）；不给时在请求之后就地生成（单测与无 worker 的开发进程） */
   enqueueBuild?: (job: { tenantId: string; releaseId: string }) => Promise<void>
+  /**
+   * 把定时发布交给 worker（pg-boss 延时任务，到点唤醒执行）；不给时只靠 maintain 循环兜底。
+   * 同一条待发布改期后会以新的计划时间再投一次，旧任务到点发现未到期或已处理会自己收尾。
+   */
+  enqueueSchedule?: (job: {
+    tenantId: string
+    scheduleId: string
+    scheduledAt: Date
+  }) => Promise<void>
   log?: { warn(obj: object, msg?: string): void; info(obj: object, msg?: string): void }
   now?: () => Date
 }
@@ -83,6 +102,42 @@ export interface AutoRollout {
   targetKind: 'all' | 'group' | 'device'
   targetGroupId?: string | null
   targetDeviceId?: string | null
+  /** 切换时机（定时发布可指定）；缺省 idle（等设备空闲再切换） */
+  switchWhen?: 'immediate' | 'idle' | undefined
+}
+
+/** 定时发布的下发设置（落库形状）：为空 = 到点只生成版本、不下发 */
+export interface ScheduledRolloutSpec {
+  targetKind: 'all' | 'group' | 'device'
+  targetGroupId: string | null
+  targetDeviceId: string | null
+  switchWhen: 'immediate' | 'idle'
+}
+
+/** 定时发布的下发设置（接口入参形状，契约解析后） */
+export interface ScheduleRolloutInput {
+  targetKind: 'all' | 'group' | 'device'
+  targetGroupId?: string | null | undefined
+  targetDeviceId?: string | null | undefined
+  switchWhen: 'immediate' | 'idle'
+}
+
+/** 定时发布执行失败时给人看的原因：契约错误按码翻译，其余取原文。 */
+function scheduleFailureReason(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  if (typeof code === 'string') {
+    const byCode: Record<string, string> = {
+      RELEASE_CHECK_FAILED: '发布前检查没通过',
+      RELEASE_IN_PROGRESS: '到点时已有版本正在生成',
+      PROJECT_NOT_FOUND: '项目不存在，或执行人已无权访问这个项目',
+      SERVICE_UNAVAILABLE: '发布服务未就绪（签名密钥未配置）',
+      DEVICE_GROUP_NOT_FOUND: '下发目标设备组已不存在',
+      DEVICE_NOT_FOUND: '下发目标设备已不存在',
+      ROLLOUT_NO_TARGETS: '下发范围里没有在役设备',
+    }
+    if (byCode[code]) return byCode[code] as string
+  }
+  return error instanceof Error ? error.message : String(error)
 }
 type PoiDigest = Record<string, [name: string, hash: string]>
 /** 键 `点位|语种`（文本）或 `点位|语种|格式`（音频）→ [哈希, 字节数] */
@@ -122,6 +177,9 @@ export class ReleaseService {
   readonly #downloads: DownloadSigner
   readonly #key: KeyObject | null
   readonly #enqueue: ((job: { tenantId: string; releaseId: string }) => Promise<void>) | undefined
+  readonly #enqueueSchedule:
+    | ((job: { tenantId: string; scheduleId: string; scheduledAt: Date }) => Promise<void>)
+    | undefined
   readonly #log: NonNullable<ReleaseServiceOptions['log']>
   readonly #now: () => Date
 
@@ -132,6 +190,7 @@ export class ReleaseService {
     this.#downloads = options.downloads
     this.#key = options.signingKey
     this.#enqueue = options.enqueueBuild
+    this.#enqueueSchedule = options.enqueueSchedule
     this.#log = options.log ?? { warn() {}, info() {} }
     this.#now = options.now ?? (() => new Date())
   }
@@ -569,7 +628,7 @@ export class ReleaseService {
           targetDeviceId: target.targetDeviceId ?? null,
           strategy: 'immediate',
           failureThreshold: 20,
-          switchWhen: 'idle',
+          switchWhen: target.switchWhen ?? 'idle',
         },
       )
     } catch (error) {
@@ -1702,10 +1761,461 @@ export class ReleaseService {
     )
   }
 
-  /** 每分钟（worker）：到点的定时下发开跑、过期指令的目标标失败、补推进行中的下发。 */
+  // ── 定时发布 ────────────────────────────────────────
+
+  #assertScheduleTime(at: Date) {
+    const now = this.#now()
+    if (at <= now)
+      throw contractError('SCHEDULED_PUBLISH_TIME_INVALID', { detail: '计划时间要晚于现在' })
+    if (at.getTime() - now.getTime() > 90 * 24 * 3600 * 1000)
+      throw contractError('SCHEDULED_PUBLISH_TIME_INVALID', {
+        detail: '计划时间不能超过 90 天',
+      })
+  }
+
+  /** 校验并归一化下发设置：范围外的组 / 设备按不存在处理；与范围无关的 id 一律清掉。 */
+  async #normalizeRolloutSpec(
+    tx: Tx,
+    actor: ReleaseActor,
+    projectId: string,
+    rollout: ScheduleRolloutInput | null | undefined,
+  ): Promise<ScheduledRolloutSpec | null> {
+    if (!rollout) return null
+    const spec: ScheduledRolloutSpec = {
+      targetKind: rollout.targetKind,
+      targetGroupId: null,
+      targetDeviceId: null,
+      switchWhen: rollout.switchWhen,
+    }
+    if (rollout.targetKind === 'group') {
+      if (!rollout.targetGroupId) throw contractError('DEVICE_GROUP_NOT_FOUND')
+      const group = await this.#groupRow(tx, actor, rollout.targetGroupId)
+      if (group.projectId !== projectId) throw contractError('DEVICE_GROUP_NOT_FOUND')
+      spec.targetGroupId = group.id
+    }
+    if (rollout.targetKind === 'device') {
+      if (!rollout.targetDeviceId) throw contractError('DEVICE_NOT_FOUND', { deviceId: '' })
+      await this.#assertDevices(tx, projectId, [rollout.targetDeviceId])
+      spec.targetDeviceId = rollout.targetDeviceId
+    }
+    return spec
+  }
+
+  async #scheduleRow(tx: Tx, actor: ReleaseActor, id: string) {
+    const [row] = await tx.select().from(scheduledPublishes).where(eq(scheduledPublishes.id, id))
+    if (!row) throw contractError('SCHEDULED_PUBLISH_NOT_FOUND', { scheduledPublishId: id })
+    await this.#project(tx, actor, row.projectId).catch(() => {
+      throw contractError('SCHEDULED_PUBLISH_NOT_FOUND', { scheduledPublishId: id })
+    })
+    return row
+  }
+
+  async #toSchedules(tx: Tx, rows: ScheduledPublishRow[]): Promise<ScheduledPublish[]> {
+    if (rows.length === 0) return []
+    const userIds = [...new Set(rows.map((r) => r.createdBy).filter((x): x is string => !!x))]
+    const names = new Map<string, string>()
+    if (userIds.length)
+      for (const u of await tx
+        .select({ id: users.id, name: users.displayName })
+        .from(users)
+        .where(inArray(users.id, userIds)))
+        names.set(u.id, u.name)
+    const releaseIds = [...new Set(rows.map((r) => r.releaseId).filter((x): x is string => !!x))]
+    const seqs = new Map<string, number>()
+    if (releaseIds.length)
+      for (const r of await tx
+        .select({ id: releases.id, seq: releases.seq })
+        .from(releases)
+        .where(inArray(releases.id, releaseIds)))
+        seqs.set(r.id, r.seq)
+    return rows.map((r) => {
+      const spec = r.autoRollout as ScheduledRolloutSpec | null
+      return {
+        id: r.id,
+        projectId: r.projectId,
+        scheduledAt: r.scheduledAt.toISOString(),
+        notes: r.notes,
+        rollout: spec
+          ? {
+              targetKind: spec.targetKind,
+              targetGroupId: spec.targetGroupId,
+              targetDeviceId: spec.targetDeviceId,
+              switchWhen: spec.switchWhen,
+            }
+          : null,
+        status: r.status as ScheduledPublish['status'],
+        releaseId: r.releaseId,
+        releaseSeq: r.releaseId ? (seqs.get(r.releaseId) ?? null) : null,
+        error: r.error,
+        createdAt: r.createdAt.toISOString(),
+        createdBy: r.createdBy,
+        createdByName: r.createdBy ? (names.get(r.createdBy) ?? null) : null,
+        executedAt: iso(r.executedAt),
+      }
+    })
+  }
+
+  async #getSchedule(actor: ReleaseActor, id: string): Promise<ScheduledPublish> {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const row = await this.#scheduleRow(tx, actor, id)
+      return (await this.#toSchedules(tx, [row]))[0] as ScheduledPublish
+    })
+  }
+
+  /** 把到点唤醒任务交给 worker；投递失败只记日志（maintain 循环兜底执行，不会丢）。 */
+  async #armSchedule(row: ScheduledPublishRow) {
+    if (!this.#enqueueSchedule) return
+    try {
+      await this.#enqueueSchedule({
+        tenantId: row.tenantId,
+        scheduleId: row.id,
+        scheduledAt: row.scheduledAt,
+      })
+    } catch (error) {
+      this.#log.warn({ err: error, scheduleId: row.id }, '定时发布唤醒任务投递失败，靠维护循环兜底')
+    }
+  }
+
+  async listSchedules(actor: ReleaseActor, projectId: string, limit: number) {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      await this.#project(tx, actor, projectId)
+      const rows = await tx
+        .select()
+        .from(scheduledPublishes)
+        .where(eq(scheduledPublishes.projectId, projectId))
+        .orderBy(scheduledPublishes.scheduledAt, scheduledPublishes.id)
+        .limit(limit)
+      return { items: await this.#toSchedules(tx, rows) }
+    })
+  }
+
+  async createSchedule(
+    actor: ReleaseActor,
+    input: {
+      projectId: string
+      scheduledAt: string
+      notes: string
+      rollout?: ScheduleRolloutInput | null | undefined
+    },
+  ) {
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const project = await this.#project(tx, actor, input.projectId)
+      const at = new Date(input.scheduledAt)
+      this.#assertScheduleTime(at)
+      const spec = await this.#normalizeRolloutSpec(tx, actor, project.id, input.rollout)
+      const [created] = await tx
+        .insert(scheduledPublishes)
+        .values({
+          id: uuidv7(this.#now().getTime()),
+          tenantId: actor.tenantId,
+          projectId: project.id,
+          scheduledAt: at,
+          notes: input.notes,
+          autoRollout: spec,
+          createdBy: actor.userId,
+        })
+        .returning()
+      const schedule = created as ScheduledPublishRow
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.schedule.created',
+        targetType: 'project',
+        targetId: project.id,
+        targetLabel: project.name,
+        after: {
+          scheduleId: schedule.id,
+          scheduledAt: schedule.scheduledAt.toISOString(),
+          rollout: spec,
+        },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      return schedule
+    })
+    await this.#armSchedule(row)
+    return this.#getSchedule(actor, row.id)
+  }
+
+  async updateSchedule(
+    actor: ReleaseActor,
+    input: {
+      id: string
+      scheduledAt?: string | undefined
+      notes?: string | undefined
+      rollout?: ScheduleRolloutInput | null | undefined
+    },
+  ) {
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const current = await this.#scheduleRow(tx, actor, input.id)
+      if (current.status !== 'pending')
+        throw contractError('SCHEDULED_PUBLISH_STATE_INVALID', { status: current.status })
+      const at = input.scheduledAt ? new Date(input.scheduledAt) : current.scheduledAt
+      if (input.scheduledAt) this.#assertScheduleTime(at)
+      const spec =
+        input.rollout !== undefined
+          ? await this.#normalizeRolloutSpec(tx, actor, current.projectId, input.rollout)
+          : (current.autoRollout as ScheduledRolloutSpec | null)
+      const [updated] = await tx
+        .update(scheduledPublishes)
+        .set({
+          scheduledAt: at,
+          notes: input.notes ?? current.notes,
+          autoRollout: spec,
+          version: sql`${scheduledPublishes.version} + 1`,
+        })
+        .where(eq(scheduledPublishes.id, current.id))
+        .returning()
+      const schedule = updated as ScheduledPublishRow
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.schedule.updated',
+        targetType: 'project',
+        targetId: current.projectId,
+        targetLabel: schedule.id,
+        before: { scheduledAt: current.scheduledAt.toISOString() },
+        after: {
+          scheduleId: schedule.id,
+          scheduledAt: schedule.scheduledAt.toISOString(),
+          rollout: spec,
+        },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      return schedule
+    })
+    if (input.scheduledAt) await this.#armSchedule(row)
+    return this.#getSchedule(actor, row.id)
+  }
+
+  async cancelSchedule(actor: ReleaseActor, id: string) {
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const row = await this.#scheduleRow(tx, actor, id)
+      if (row.status !== 'pending')
+        throw contractError('SCHEDULED_PUBLISH_STATE_INVALID', { status: row.status })
+      await tx
+        .update(scheduledPublishes)
+        .set({ status: 'cancelled', version: sql`${scheduledPublishes.version} + 1` })
+        .where(eq(scheduledPublishes.id, id))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'release.schedule.cancelled',
+        targetType: 'project',
+        targetId: row.projectId,
+        targetLabel: row.id,
+        after: { scheduleId: id },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+    })
+    return this.#getSchedule(actor, id)
+  }
+
+  /** 条件抢占 pending / failed → executing；抢不到返回 null（别的执行者已接手或状态已变）。 */
+  async #claimSchedule(
+    tx: Tx,
+    id: string,
+    from: readonly string[],
+  ): Promise<ScheduledPublishRow | null> {
+    const [row] = await tx
+      .update(scheduledPublishes)
+      .set({ status: 'executing', error: null })
+      .where(and(eq(scheduledPublishes.id, id), inArray(scheduledPublishes.status, [...from])))
+      .returning()
+    return (row as ScheduledPublishRow | undefined) ?? null
+  }
+
+  async #failSchedule(
+    tenantId: string,
+    row: ScheduledPublishRow,
+    reason: string,
+    auditActorUserId: string | null,
+  ): Promise<'failed'> {
+    await withTenant(this.#db, tenantId, async (tx) => {
+      const [failed] = await tx
+        .update(scheduledPublishes)
+        .set({ status: 'failed', error: reason.slice(0, 500) })
+        .where(and(eq(scheduledPublishes.id, row.id), eq(scheduledPublishes.status, 'executing')))
+        .returning()
+      if (failed)
+        await appendAudit(tx, {
+          tenantId,
+          actorUserId: auditActorUserId,
+          action: 'release.schedule.failed',
+          targetType: 'project',
+          targetId: row.projectId,
+          targetLabel: row.id,
+          after: { scheduleId: row.id, reason: reason.slice(0, 500) },
+        })
+    })
+    return 'failed'
+  }
+
+  /**
+   * 执行一条已被抢占的待发布：生成版本（带原定下发设置），结果回写行状态与审计。
+   * rethrow=true（立即发布）时落 failed 后把原始错误抛回页面，与普通发布的报错一致。
+   */
+  async #finishExecution(
+    tenantId: string,
+    row: ScheduledPublishRow,
+    actor: ReleaseActor,
+    via: 'scheduled' | 'manual',
+    rethrow = false,
+  ): Promise<'executed' | 'failed'> {
+    try {
+      const spec = row.autoRollout as ScheduledRolloutSpec | null
+      const release = await this.create(actor, {
+        projectId: row.projectId,
+        notes: row.notes,
+        autoRollout: spec
+          ? {
+              targetKind: spec.targetKind,
+              targetGroupId: spec.targetGroupId,
+              targetDeviceId: spec.targetDeviceId,
+              switchWhen: spec.switchWhen,
+            }
+          : undefined,
+      })
+      await withTenant(this.#db, tenantId, async (tx) => {
+        const [done] = await tx
+          .update(scheduledPublishes)
+          .set({ status: 'executed', releaseId: release.id, executedAt: this.#now(), error: null })
+          .where(and(eq(scheduledPublishes.id, row.id), eq(scheduledPublishes.status, 'executing')))
+          .returning()
+        if (done)
+          await appendAudit(tx, {
+            tenantId,
+            actorUserId: actor.userId,
+            action: 'release.schedule.executed',
+            targetType: 'project',
+            targetId: row.projectId,
+            targetLabel: row.id,
+            after: { scheduleId: row.id, releaseId: release.id, seq: release.seq, via },
+          })
+      })
+      return 'executed'
+    } catch (error) {
+      await this.#failSchedule(tenantId, row, scheduleFailureReason(error), actor.userId)
+      if (rethrow) throw error
+      return 'failed'
+    }
+  }
+
+  /**
+   * 执行时复核创建人（任务书口径）：账号还在且未停用、仍是本单位成员、角色仍有发布权限。
+   * 通过返回以创建人身份与数据范围构造的 actor；不过返回给人看的原因。
+   */
+  async #creatorActor(
+    tx: Tx,
+    row: ScheduledPublishRow,
+  ): Promise<{ actor: ReleaseActor } | { failure: string }> {
+    if (!row.createdBy) return { failure: '创建人账号已不存在' }
+    const [user] = await tx
+      .select({ status: users.status, deletedAt: users.deletedAt })
+      .from(users)
+      .where(eq(users.id, row.createdBy))
+    if (!user || user.deletedAt || user.status !== 'active') return { failure: '创建人账号已停用' }
+    const tenant = await readTenant(tx, row.tenantId)
+    if (!tenant) return { failure: '单位已停用' }
+    const [membership] = await tx
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.tenantId, row.tenantId), eq(memberships.userId, row.createdBy)))
+    if (membership?.status !== 'active') return { failure: '创建人已不在本单位，或成员状态已停用' }
+    const role = await resolveRole(tx, tenant, membership.roleKey)
+    if (!role) return { failure: '创建人的角色已不存在' }
+    if (!effectivePermissions(role, tenant).includes('release.version.publish'))
+      return { failure: '创建人已没有发布权限' }
+    return {
+      actor: {
+        tenantId: row.tenantId,
+        userId: row.createdBy,
+        scope: { ...parseDataScope(membership.dataScope), userId: row.createdBy },
+      },
+    }
+  }
+
+  /**
+   * 到点执行（worker 唤醒与 maintain 兜底共用）：未到期返回 'not-due' 并按新时间重新投递唤醒；
+   * 已被取消 / 执行 / 抢占返回 'gone'。失败落 failed、不重试。
+   */
+  async executeDueSchedule(
+    tenantId: string,
+    scheduleId: string,
+  ): Promise<'executed' | 'failed' | 'not-due' | 'gone'> {
+    const prep = await withTenant(this.#db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(scheduledPublishes)
+        .where(eq(scheduledPublishes.id, scheduleId))
+      if (row?.status !== 'pending') return { kind: 'gone' as const }
+      if (row.scheduledAt > this.#now()) return { kind: 'not-due' as const, row }
+      const claimed = await this.#claimSchedule(tx, scheduleId, ['pending'])
+      if (!claimed) return { kind: 'gone' as const }
+      const check = await this.#creatorActor(tx, claimed)
+      return { kind: 'ready' as const, row: claimed, check }
+    })
+    if (prep.kind === 'gone') return 'gone'
+    if (prep.kind === 'not-due') {
+      await this.#armSchedule(prep.row)
+      return 'not-due'
+    }
+    if ('failure' in prep.check)
+      return this.#failSchedule(tenantId, prep.row, prep.check.failure, prep.row.createdBy)
+    return this.#finishExecution(tenantId, prep.row, prep.check.actor, 'scheduled')
+  }
+
+  /** 立即发布：待执行的提前发、失败的手动补发。以当前操作人身份执行，生成失败按普通发布把错误抛回页面。 */
+  async runScheduleNow(actor: ReleaseActor, id: string) {
+    const claimed = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const row = await this.#scheduleRow(tx, actor, id)
+      const got = await this.#claimSchedule(tx, id, ['pending', 'failed'])
+      if (!got) throw contractError('SCHEDULED_PUBLISH_STATE_INVALID', { status: row.status })
+      return got
+    })
+    await this.#finishExecution(actor.tenantId, claimed, actor, 'manual', true)
+    return this.#getSchedule(actor, id)
+  }
+
+  /** 每分钟（worker）：到点的定时发布执行、到点的定时下发开跑、过期指令的目标标失败、补推进行中的下发。 */
   async maintain(tenantIds: readonly string[]) {
     const now = this.#now()
     for (const tenantId of tenantIds) {
+      // 定时发布兜底：回收卡住的 executing（进程中断遗留，落 failed 不重试），再执行到点的待发布
+      const due = await withTenant(this.#db, tenantId, async (tx) => {
+        await tx
+          .update(scheduledPublishes)
+          .set({
+            status: 'failed',
+            error: '执行中断（服务重启或超时），未自动重试；请在待发布列表里点「立即发布」补发',
+          })
+          .where(
+            and(
+              eq(scheduledPublishes.status, 'executing'),
+              lt(scheduledPublishes.updatedAt, new Date(now.getTime() - 15 * 60 * 1000)),
+            ),
+          )
+        return tx
+          .select({ id: scheduledPublishes.id })
+          .from(scheduledPublishes)
+          .where(
+            and(eq(scheduledPublishes.status, 'pending'), lte(scheduledPublishes.scheduledAt, now)),
+          )
+          .orderBy(scheduledPublishes.scheduledAt)
+          .limit(20)
+      })
+      for (const d of due) {
+        try {
+          await this.executeDueSchedule(tenantId, d.id)
+        } catch (error) {
+          this.#log.warn({ err: error, scheduleId: d.id }, '定时发布执行出错')
+        }
+      }
       const open = await withTenant(this.#db, tenantId, async (tx) => {
         await tx
           .update(rollouts)

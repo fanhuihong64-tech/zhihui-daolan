@@ -1,6 +1,7 @@
 import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
+import type { NoticeService } from './notices.pg.js'
 import type { ReleaseActor, ReleaseService } from './service.pg.js'
 
 function actorOf(context: RequestContext): ReleaseActor {
@@ -20,8 +21,16 @@ function need(service: ReleaseService | undefined): ReleaseService {
   return service
 }
 
+function needNotices(service: NoticeService | undefined): NoticeService {
+  if (!service) throw contractError('SERVICE_UNAVAILABLE')
+  return service
+}
+
 /** 发布、下发、设备组（M3 I1）。业务规则都在 ReleaseService，这里只做调用者身份转换。 */
-export function createReleaseRouters(service: ReleaseService | undefined) {
+export function createReleaseRouters(
+  service: ReleaseService | undefined,
+  noticeService?: NoticeService | undefined,
+) {
   const release = {
     list: guarded.release.list.handler(({ input, context }) =>
       need(service).list(actorOf(context), input.projectId, input.limit),
@@ -76,5 +85,36 @@ export function createReleaseRouters(service: ReleaseService | undefined) {
       need(service).deleteGroup(actorOf(context), input.id),
     ),
   }
-  return { release, rollout, deviceGroup }
+  const notice = {
+    list: guarded.notice.list.handler(({ input, context }) =>
+      needNotices(noticeService).list(actorOf(context), input.projectId),
+    ),
+    create: guarded.notice.create.handler(({ input, context }) =>
+      needNotices(noticeService).create(actorOf(context), input),
+    ),
+    update: guarded.notice.update.handler(({ input, context }) =>
+      needNotices(noticeService).update(actorOf(context), input),
+    ),
+    delete: guarded.notice.delete.handler(({ input, context }) =>
+      needNotices(noticeService).delete(actorOf(context), input.id),
+    ),
+  }
+  const scheduledPublish = {
+    list: guarded.scheduledPublish.list.handler(({ input, context }) =>
+      need(service).listSchedules(actorOf(context), input.projectId, input.limit),
+    ),
+    create: guarded.scheduledPublish.create.handler(({ input, context }) =>
+      need(service).createSchedule(actorOf(context), input),
+    ),
+    update: guarded.scheduledPublish.update.handler(({ input, context }) =>
+      need(service).updateSchedule(actorOf(context), input),
+    ),
+    cancel: guarded.scheduledPublish.cancel.handler(({ input, context }) =>
+      need(service).cancelSchedule(actorOf(context), input.id),
+    ),
+    runNow: guarded.scheduledPublish.runNow.handler(({ input, context }) =>
+      need(service).runScheduleNow(actorOf(context), input.id),
+    ),
+  }
+  return { release, rollout, deviceGroup, notice, scheduledPublish }
 }
