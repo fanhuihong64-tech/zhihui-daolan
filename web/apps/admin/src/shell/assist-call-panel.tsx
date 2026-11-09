@@ -166,10 +166,12 @@ export function AssistCallStage({ request: r }: { request: AssistRequest }) {
         ) : (
           <Phone {...icon} aria-hidden className="shrink-0 text-text-secondary" />
         )}
-        <span className="min-w-0 truncate text-text-primary" data-testid="assist-call-phase">
-          {phaseLabels[state.phase]}
+        <span className="min-w-0 truncate">
+          <span className="text-text-primary" data-testid="assist-call-phase">
+            {phaseLabels[state.phase]}
+          </span>
+          <span className="text-text-muted"> · {video ? '视频' : '语音'}</span>
         </span>
-        <span className="shrink-0 text-text-muted">· {video ? '视频' : '语音'}</span>
         {duration && (
           <span
             className="ml-auto shrink-0 font-mono text-text-primary tabular-nums"
