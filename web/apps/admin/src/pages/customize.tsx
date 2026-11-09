@@ -24,6 +24,7 @@ import {
   type TerminalCustomization,
   validatePatch,
 } from '@zhijing/contract'
+import { homeNotices, selectNotices, standbyNotice } from '@zhijing/core'
 import {
   Button,
   Checkbox,
@@ -40,7 +41,7 @@ import {
 import { Copy, Palette, Save, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, assetUrl, thumbUrl } from '../api/client.ts'
-import { usePois, useSpaces } from '../api/queries.ts'
+import { useNotices, usePois, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { BrandPanel, pickLogo, useBrand } from './customize/brand.tsx'
@@ -56,6 +57,7 @@ import {
 import {
   type Orientation,
   PreviewCaption,
+  type PreviewNotice,
   type PreviewPoi,
   type PreviewScreen,
   PreviewToolbar,
@@ -605,6 +607,37 @@ export function CustomizePage() {
         .map((p) => ({ id: p.id, name: p.name.zh })),
     [pois.data],
   )
+  // 公告预览：按当前编辑的层算作用范围（项目层只看全部公告；组层加本组；设备位层加它所在组与它自己），
+  // 再按与终端同一套规则（@zhijing/core）选生效中的；数据来自公告接口的当前值，发布后终端才真正换上
+  const noticesQuery = useNotices(projectId)
+  const previewNotices = useMemo(() => {
+    const items = noticesQuery.data?.items ?? []
+    const slotGroupIds =
+      kind === 'slot' && scopeId ? (o?.slots.find((x) => x.id === scopeId)?.groupIds ?? []) : []
+    const applicable = items.filter(
+      (n) =>
+        n.scopeKind === 'all' ||
+        (kind === 'group' && n.scopeKind === 'group' && n.scopeGroupId === scopeId) ||
+        (kind === 'slot' &&
+          ((n.scopeKind === 'group' && slotGroupIds.includes(n.scopeGroupId ?? '')) ||
+            (n.scopeKind === 'slot' && n.scopeSlotId === scopeId))),
+    )
+    const selection = selectNotices(
+      applicable,
+      now.getTime(),
+      noticesQuery.data?.lastPublishedAt ? Date.parse(noticesQuery.data.lastPublishedAt) : null,
+    )
+    const lang = resolved.values['languages.default'] ?? o?.defaultLanguage ?? 'zh-Hans'
+    const fallback = o?.defaultLanguage ?? 'zh-Hans'
+    const resolve = (n: (typeof applicable)[number]): PreviewNotice => ({
+      id: n.id,
+      level: n.level,
+      title: n.title[lang] ?? n.title[fallback] ?? Object.values(n.title)[0] ?? '',
+      body: n.body[lang] ?? n.body[fallback] ?? Object.values(n.body)[0] ?? '',
+    })
+    const standby = standbyNotice(selection)
+    return { home: homeNotices(selection).map(resolve), standby: standby ? resolve(standby) : null }
+  }, [noticesQuery.data, kind, scopeId, o, now, resolved.values])
   const mediaIndex = useMediaIndex(projectId)
   const theme = themeNow(resolved.values, now)
   const logo = pickLogo(brand.data, 'horizontal', theme)
@@ -1098,6 +1131,8 @@ export function CustomizePage() {
                 logoUrl={logo?.topbar ?? null}
                 badgeUrl={squareLogo?.saver ?? null}
                 standby={standbyPreview}
+                notices={previewNotices.home}
+                standbyNotice={previewNotices.standby}
               />
               <PreviewCaption size={size} values={resolved.values} />
             </section>

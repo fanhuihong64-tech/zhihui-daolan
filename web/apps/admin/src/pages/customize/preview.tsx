@@ -51,6 +51,14 @@ export interface PreviewBasemap {
   height: number
 }
 
+/** 预览里渲染的公告（调用方已按终端同一套规则选好生效中的并译成当前语种） */
+export interface PreviewNotice {
+  id: string
+  title: string
+  body: string
+  level: 'normal' | 'important'
+}
+
 export interface TerminalPreviewProps {
   values: TerminalCustomization
   orientation: Orientation
@@ -71,6 +79,10 @@ export interface TerminalPreviewProps {
   badgeUrl?: string | null | undefined
   /** 待机播放第一项（预览用） */
   standby?: { url: string | null; title: string; count: number } | null | undefined
+  /** 当前生效的公告（首页模块用，最多 3 条）；不传时公告模块只显示说明 */
+  notices?: readonly PreviewNotice[] | undefined
+  /** 屏保上显示的最新 1 条重要公告；没有就不传 */
+  standbyNotice?: PreviewNotice | null | undefined
 }
 
 /** 终端设计单位：短边 1080（终端体验设计 §2.1） */
@@ -188,10 +200,12 @@ function ModuleBlock({
   k,
   values,
   pois,
+  notices,
 }: {
   k: TerminalModuleKey
   values: TerminalCustomization
   pois: readonly PreviewPoi[]
+  notices?: readonly PreviewNotice[] | undefined
 }) {
   if (k === 'search')
     return (
@@ -249,13 +263,31 @@ function ModuleBlock({
       </>
     )
   }
-  if (k === 'notices')
+  if (k === 'notices') {
+    if (notices?.length)
+      return (
+        <div className="zj-term-notices" data-testid="term-notices">
+          {notices.map((n) => (
+            <div key={n.id} className="zj-term-notice-item">
+              <Megaphone aria-hidden size={28} strokeWidth={1.5} />
+              <span className="zj-term-notice-text">
+                <b>
+                  {n.level === 'important' && <em className="zj-term-notice-flag">重要</em>}
+                  {n.title}
+                </b>
+                {n.body && <span>{n.body}</span>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )
     return (
       <div className="zj-term-notice">
         <Megaphone aria-hidden size={32} strokeWidth={1.5} />
         公告在内容里发布后显示在这里
       </div>
     )
+  }
   return null
 }
 
@@ -264,11 +296,13 @@ function HomePanel({
   layout,
   pois,
   style,
+  notices,
 }: {
   values: TerminalCustomization
   layout: 'map' | 'large' | 'list'
   pois: readonly PreviewPoi[]
   style: CSSProperties
+  notices?: readonly PreviewNotice[] | undefined
 }) {
   const enabled = values.modules.filter((m) => m.enabled).map((m) => m.key)
   const has = (k: TerminalModuleKey) => enabled.includes(k)
@@ -347,7 +381,7 @@ function HomePanel({
             ))}
           </div>
         ) : (
-          <ModuleBlock key={k} k={k} values={values} pois={pois} />
+          <ModuleBlock key={k} k={k} values={values} pois={pois} notices={notices} />
         ),
       )}
       {bar}
@@ -434,6 +468,15 @@ export function TerminalPreview(props: TerminalPreviewProps) {
                 {props.badgeUrl && (
                   <img src={props.badgeUrl} alt="" className="zj-term-standby-badge" />
                 )}
+                {props.standbyNotice && (
+                  <div className="zj-term-standby-notice" data-testid="term-standby-notice">
+                    <b>
+                      <em className="zj-term-notice-flag">重要</em>
+                      {props.standbyNotice.title}
+                    </b>
+                    {props.standbyNotice.body && <span>{props.standbyNotice.body}</span>}
+                  </div>
+                )}
                 <div className="zj-term-standby-foot">
                   <span>{caption}</span>
                   {values['standby.enabled'] && props.standby && (
@@ -518,7 +561,13 @@ export function TerminalPreview(props: TerminalPreviewProps) {
                       </span>
                     </span>
                   </MapArea>
-                  <HomePanel values={values} layout={layout} pois={pois} style={panelStyle} />
+                  <HomePanel
+                    values={values}
+                    layout={layout}
+                    pois={pois}
+                    style={panelStyle}
+                    notices={props.notices}
+                  />
                 </div>
               </>
             )}

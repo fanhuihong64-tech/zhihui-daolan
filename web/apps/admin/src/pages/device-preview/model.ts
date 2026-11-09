@@ -9,11 +9,17 @@ import type {
   DevicePreviewContent,
   PackageCategory,
   PackageMediaRef,
+  PackageNotice,
   PackagePoi,
   PackageTerminalConfig,
   PackageText,
 } from '@zhijing/contract'
 import type { RouteEndpoint, RoutePlan } from '@zhijing/core'
+import {
+  homeNotices as pickHomeNotices,
+  standbyNotice as pickStandbyNotice,
+  selectNotices,
+} from '@zhijing/core'
 import {
   languageChain,
   pickAudio,
@@ -156,6 +162,8 @@ export class GuideModel {
   readonly routes: DevicePreviewContent['routes']
   readonly hasRoutes: boolean
   readonly routeMetric: boolean
+  /** v1.5：这个设备位的公告（设备层里已按设备位预过滤；没有设备层时为空） */
+  readonly notices: PackageNotice[]
 
   readonly content: DevicePreviewContent
   readonly filesBase: string
@@ -196,6 +204,7 @@ export class GuideModel {
         : null
     this.headingDeg = d?.headingDeg ?? null
     this.routes = content.routes
+    this.notices = content.device?.notices ?? []
     const graph = content.routes ? routeGraphOf(content.routes, space.id).graph : null
     this.hasRoutes = !!graph && graph.edges.length > 0
     this.routeMetric =
@@ -241,6 +250,28 @@ export class GuideModel {
 
   projectName(lang: string): string {
     return this.pick(this.manifest.projectNames, lang)?.text ?? ''
+  }
+
+  /**
+   * 当前生效的公告（与安卓终端同一套规则，@zhijing/core selectNotices 对拍）：
+   * 重要在前、同级按生效时间新的在前；首页最多 3 条，屏保只取最新 1 条重要。
+   * 终端时钟早于内容包生成时间时按生成时间判断（clockSkew），公告不整体消失。
+   */
+  homeNotices(nowMs: number, lang: string) {
+    const selection = selectNotices(this.notices, nowMs, Date.parse(this.manifest.generatedAt))
+    return pickHomeNotices(selection).map((notice) => ({
+      notice,
+      title: this.pick(notice.titles, lang),
+      body: this.pick(notice.bodies, lang),
+    }))
+  }
+
+  standbyNotice(nowMs: number, lang: string) {
+    const selection = selectNotices(this.notices, nowMs, Date.parse(this.manifest.generatedAt))
+    const notice = pickStandbyNotice(selection)
+    return notice
+      ? { notice, title: this.pick(notice.titles, lang), body: this.pick(notice.bodies, lang) }
+      : null
   }
 
   categoryOf(poi: PackagePoi): PackageCategory | null {

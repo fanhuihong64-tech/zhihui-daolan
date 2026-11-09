@@ -16,7 +16,17 @@ import {
   Skeleton,
   useToast,
 } from '@zhijing/ui'
-import { Ban, ChevronDown, History, Pause, Play, RotateCcw, Send, Upload } from 'lucide-react'
+import {
+  Ban,
+  ChevronDown,
+  History,
+  Megaphone,
+  Pause,
+  Play,
+  RotateCcw,
+  Send,
+  Upload,
+} from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
 import { useReleases, useRollout, useRollouts } from '../api/queries.ts'
@@ -36,9 +46,17 @@ import {
   TARGET_STATUS_LABEL,
   VIA_LABEL,
 } from './release/labels.ts'
+import { SchedulesSection } from './release/schedules.tsx'
 import { LoadError, RowsSkeleton } from './states.tsx'
 
-type Search = { publish?: string; rollback?: string; rollout?: string; all?: string; p?: string }
+type Search = {
+  publish?: string
+  rollback?: string
+  rollout?: string
+  all?: string
+  notes?: string
+  p?: string
+}
 
 const STATUS_TONE: Record<Release['status'], BadgeTone> = {
   building: 'info',
@@ -569,6 +587,20 @@ export function ReleasePage() {
       actions={
         <>
           <PreviewDevicePicker projectId={project?.id} source="published" />
+          {can(session, 'release.notice.read') && (
+            <Button
+              variant="secondary"
+              leading={<Megaphone {...icon} aria-hidden />}
+              onClick={() =>
+                void navigate({
+                  to: '/release/notices',
+                  search: { p: project?.id } as never,
+                })
+              }
+            >
+              公告
+            </Button>
+          )}
           {canRollback && rollbackTo && (
             <Button
               variant="secondary"
@@ -591,6 +623,7 @@ export function ReleasePage() {
       }
     >
       <RequirePermission permission="release.version.read">
+        {project && <SchedulesSection project={project} canPublish={canPublish} />}
         {releases.error ? (
           <LoadError error={releases.error} onRetry={() => void releases.refetch()} />
         ) : releases.isPending ? (
@@ -670,11 +703,16 @@ export function ReleasePage() {
             <PublishDialog
               open={openPublish}
               onOpenChange={(o) =>
-                setSearch({ publish: o ? '1' : undefined, all: o ? search.all : undefined })
+                setSearch({
+                  publish: o ? '1' : undefined,
+                  all: o ? search.all : undefined,
+                  notes: o ? search.notes : undefined,
+                })
               }
               project={project}
               nextSeq={(list[0]?.seq ?? 0) + 1}
               deployAll={search.all === '1'}
+              initialNotes={search.notes}
               onPublished={(_r, id) => id && setSelected(id)}
             />
             <DeployDialog
