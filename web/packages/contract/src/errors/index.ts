@@ -336,6 +336,38 @@ export const errorCatalog = {
     reason: '选中的范围里没有在役设备',
     action: '换一个目标范围，或先激活设备',
   },
+  NOTICE_NOT_FOUND: {
+    status: 404,
+    reason: '公告不存在',
+    action: '回到公告页刷新列表',
+    data: z.object({ noticeId: z.string() }),
+  },
+  NOTICE_INVALID: {
+    status: 422,
+    reason: '公告内容不合要求',
+    action: '按每一项的提示修改',
+    data: z.object({
+      issues: z.array(z.object({ field: z.string(), message: z.string() })),
+    }),
+  },
+  SCHEDULED_PUBLISH_NOT_FOUND: {
+    status: 404,
+    reason: '待发布记录不存在',
+    action: '回到发布页刷新待发布列表',
+    data: z.object({ scheduledPublishId: z.string() }),
+  },
+  SCHEDULED_PUBLISH_STATE_INVALID: {
+    status: 409,
+    reason: '待发布当前的状态不能做这个操作',
+    action: '刷新后按页面上可用的按钮操作',
+    data: z.object({ status: z.string() }),
+  },
+  SCHEDULED_PUBLISH_TIME_INVALID: {
+    status: 422,
+    reason: '计划时间不合要求',
+    action: '计划时间要晚于现在、且在 90 天以内',
+    data: z.object({ detail: z.string() }),
+  },
   CUSTOMIZE_NOT_FOUND: {
     status: 404,
     reason: '定制方案不存在',
@@ -447,9 +479,15 @@ export const errorCatalog = {
     action: '图片用 JPEG、PNG、WebP、AVIF，视频用 MP4（H.264 / H.265），音频用 MP3、M4A、Ogg、WAV',
     data: z.object({ detail: z.string() }),
   },
+  POI_ICON_INVALID: {
+    status: 422,
+    reason: '这个图标文件用不了',
+    action: '用 SVG 或 PNG，单个不超过 512 KB；SVG 里不能有脚本或外链，PNG 至少 48×48',
+    data: z.object({ detail: z.string() }),
+  },
   MEDIA_IN_USE: {
     status: 409,
-    reason: '这个媒体还被点位引用着',
+    reason: '这个媒体还被引用着（点位、项目 Logo 或待机播放）',
     action: '先在引用处换掉或移除，再删除；也可以直接「替换文件」，引用处会自动用上新文件',
     data: z.object({ refCount: z.int() }),
   },

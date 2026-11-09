@@ -76,6 +76,38 @@ class StorageSource implements Source {
 }
 
 /**
+ * 从缓存的 PMTiles 读一块瓦片。pmtiles 的 SharedPromiseCache 会把「读文件头 / 目录」的 Promise 连同失败一起缓存：
+ * 一次读失败（对象存储抖一下、切片刚写完还没落盘）之后这张底图的每块瓦片都会一直失败，后台看就是黑屏，
+ * 直到 api 重启。所以读失败时把这个归档整个丢掉、重新打开再试一次（第三轮 route-engine 修复）。
+ */
+export async function readArchiveTile(
+  archives: Map<string, PMTiles>,
+  key: string,
+  z: number,
+  x: number,
+  y: number,
+  open: () => Promise<PMTiles | null>,
+): Promise<Uint8Array | null> {
+  for (let attempt = 0; ; attempt++) {
+    let archive = archives.get(key)
+    if (!archive) {
+      const opened = await open()
+      if (!opened) return null
+      archive = opened
+      if (archives.size >= 32) archives.delete(archives.keys().next().value as string)
+      archives.set(key, archive)
+    }
+    try {
+      const tile = await archive.getZxy(z, x, y)
+      return tile ? new Uint8Array(tile.data) : null
+    } catch (error) {
+      if (archives.get(key) === archive) archives.delete(key)
+      if (attempt >= 1) throw error
+    }
+  }
+}
+
+/**
  * 空间编辑（M2）：空间树增删改与拖拽排序、控制点配准、底图上传 / 版本 / 切片 / 瓦片读取。
  * 写操作都在 withTenant 事务里（RLS 生效），同事务写审计与 Outbox 事件。
  */
@@ -103,6 +135,11 @@ export class SpaceEditor {
   }
 
   // ───────────────────────── 读取与范围 ─────────────────────────
+
+  /** 项目存在且在调用者数据范围内（点位图标等项目级接口用） */
+  async project(actor: SpaceActor, projectId: string) {
+    return this.#project(actor, projectId)
+  }
 
   async #project(actor: SpaceActor, projectId: string) {
     const project = await this.#projects.get(actor.tenantId, projectId, actor.scope)
@@ -656,18 +693,13 @@ export class SpaceEditor {
   async readTile(actor: SpaceActor, id: string, z: number, x: number, y: number) {
     const version = await this.getBasemap(actor, id)
     if (!version.archive) throw contractError('TILE_NOT_FOUND')
-    let archive = this.#archives.get(version.archive.assetId)
-    if (!archive) {
-      const record = await this.#assets.get(actor.tenantId, version.archive.assetId)
-      if (!record) throw contractError('TILE_NOT_FOUND')
-      archive = new PMTiles(new StorageSource(this.#storage, record.storageKey))
-      if (this.#archives.size >= 32)
-        this.#archives.delete(this.#archives.keys().next().value as string)
-      this.#archives.set(version.archive.assetId, archive)
-    }
-    const tile = await archive.getZxy(z, x, y)
+    const assetId = version.archive.assetId
+    const tile = await readArchiveTile(this.#archives, assetId, z, x, y, async () => {
+      const record = await this.#assets.get(actor.tenantId, assetId)
+      return record ? new PMTiles(new StorageSource(this.#storage, record.storageKey)) : null
+    })
     if (!tile) throw contractError('TILE_NOT_FOUND')
-    return new Uint8Array(tile.data)
+    return tile
   }
 
   // ───────────────────────── worker：切片 ─────────────────────────

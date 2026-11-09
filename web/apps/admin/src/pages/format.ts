@@ -48,6 +48,58 @@ export function formatClock(ms: number): string {
   return `${t.hh}:${t.mm}`
 }
 
+/** 某时刻在给定时区里的墙上时间（datetime-local 输入框的值 ↔ UTC 时刻互转用） */
+function zonedParts(date: Date, timeZone: string) {
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+  const get = (type: string) => Number(p.find((x) => x.type === type)?.value ?? '0')
+  return {
+    y: get('year'),
+    m: get('month'),
+    d: get('day'),
+    hh: get('hour') % 24,
+    mm: get('minute'),
+    ss: get('second'),
+  }
+}
+
+/** datetime-local 的值（按项目时区的墙上时间填）→ UTC ISO；格式不对返回 null */
+export function zonedInputToIso(local: string, timeZone: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(local)
+  if (!m) return null
+  const guess = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    Number(m[6] ?? '0'),
+  )
+  // 两轮校正：先按猜测时刻的时区偏移换算，夏令时边界再对一次
+  let utc = guess
+  for (let i = 0; i < 2; i += 1) {
+    const p = zonedParts(new Date(utc), timeZone)
+    const asUtc = Date.UTC(p.y, p.m - 1, p.d, p.hh, p.mm, p.ss)
+    utc = utc - (asUtc - guess)
+  }
+  return new Date(utc).toISOString()
+}
+
+/** UTC ISO → datetime-local 的值（项目时区的墙上时间） */
+export function isoToZonedInput(iso: string, timeZone: string): string {
+  const p = zonedParts(new Date(iso), timeZone)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.hh)}:${pad(p.mm)}`
+}
+
 export function formatToday(now = new Date()): string {
   const t = parts(now)
   const weekday = new Intl.DateTimeFormat('zh-CN', {

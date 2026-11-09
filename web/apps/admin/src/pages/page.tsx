@@ -34,7 +34,12 @@ export function Page({
             <p className="text-small text-text-muted tablet:truncate">{description}</p>
           )}
         </div>
-        {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
+        {actions && (
+          // 手机一行放不下时折行，按钮不再顶出右侧内边距（375 宽下「发布」曾贴右边缘）
+          <div className="flex min-w-0 flex-wrap gap-2 tablet:shrink-0 tablet:flex-nowrap">
+            {actions}
+          </div>
+        )}
       </div>
       {children}
     </main>
@@ -62,7 +67,7 @@ export function RequirePermission({
           search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
           className={buttonClass('secondary', 'sm')}
         >
-          回到工作台
+          回到概览
         </Link>
       }
     />

@@ -67,6 +67,13 @@ class TileSource(val basemap: PackageBasemap, file: File) {
         return image
     }
 
+    /** 不进缓存地解一张瓦片（取底图边缘色用，调用方负责 recycle） */
+    fun decodeRaw(level: Int, tx: Int, ty: Int): android.graphics.Bitmap? {
+        val (z, x, y) = BasemapProjection.tileZxy(basemap, level, tx, ty)
+        val bytes = runCatching { tiles.tile(z, x, y) }.getOrNull() ?: return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
+
     fun close() = tiles.close()
 }
 
@@ -103,6 +110,10 @@ fun DrawScope.drawBasemap(source: TileSource, camera: MapCamera) {
     if (wanted > 0) drawLevel(wanted)
 }
 
+/** #RRGGBB → Compose 颜色 */
+fun edgeFill(hex: String): androidx.compose.ui.graphics.Color =
+    androidx.compose.ui.graphics.Color(0xFF000000 or hex.substring(1).toLong(16))
+
 object TileMapEngine : MapEngine {
     @Composable
     override fun Basemap(content: GuideContent, camera: MapCamera, interactive: Boolean, modifier: Modifier) {
@@ -122,9 +133,13 @@ object TileMapEngine : MapEngine {
                     })
                 }
         }
+        AnimateCamera(camera)
+        val fill = camera.edgeColor?.let { edgeFill(it) }
         Canvas(gestures) {
             // 读这几个状态，让 Compose 在相机变化时重画
             camera.cx + camera.cy + camera.scale
+            // 底图外的留白（底图比屏幕小、或为保「您在这里」可见露的边）用底图边缘主色铺满，不出黑边
+            if (fill != null) drawRect(fill)
             drawBasemap(source, camera)
         }
     }

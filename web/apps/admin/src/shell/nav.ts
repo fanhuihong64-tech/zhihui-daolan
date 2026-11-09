@@ -6,10 +6,9 @@ import {
   ChartLine,
   Cpu,
   FileText,
-  FolderKanban,
-  Gauge,
   Languages,
   LayoutDashboard,
+  LayoutGrid,
   LayoutTemplate,
   LifeBuoy,
   MapPinned,
@@ -84,12 +83,20 @@ export interface NavDef {
 }
 
 /**
- * 项目工作区侧栏：按做事顺序 工作台 → 空间与点位 → 内容与讲解（知识库挂在下面）→ 设备 → 终端定制 → 发布 → 数据；
+ * 项目工作区侧栏：最上面是「全部项目」（本单位项目一览），然后按做事顺序 概览 → 空间与点位 → 内容与讲解（知识库挂在下面）→ 设备 → 终端定制 → 发布 → 数据；
  * 设置在底部。项目在顶栏切换，不占侧栏。
  * 「实时翻译」（feat/voice-translate）加在「内容与讲解」组下：{ parent: 'content', … }，排在知识库后面。
  */
 export const NAV: readonly NavDef[] = [
-  { id: 'home', label: '工作台', icon: LayoutDashboard, to: '/' },
+  {
+    id: 'project',
+    label: '全部项目',
+    short: '项目',
+    icon: LayoutGrid,
+    to: '/projects',
+    anyOf: ['project.project.read'],
+  },
+  { id: 'home', label: '概览', icon: LayoutDashboard, to: '/' },
   {
     id: 'space',
     label: '空间与点位',
@@ -155,11 +162,11 @@ export const NAV: readonly NavDef[] = [
   { id: 'insight', label: '数据', icon: ChartLine, to: '/insight', unfinished: true },
 ]
 
-/** 项目列表页不在侧栏（顶栏切换项目），保留给命令面板与「全部项目」 */
+/** 本单位的项目一览（也在侧栏最上面），给命令面板与顶栏项目切换器的「全部项目」用 */
 export const PROJECTS_NAV: NavDef = {
   id: 'project',
-  label: '项目',
-  icon: FolderKanban,
+  label: '全部项目',
+  icon: LayoutGrid,
   to: '/projects',
   anyOf: ['project.project.read'],
 }
@@ -168,8 +175,8 @@ export const PROJECTS_NAV: NavDef = {
 export const PLATFORM_NAV: readonly NavDef[] = [
   {
     id: 'platform',
-    label: '总览',
-    icon: Gauge,
+    label: '项目一览',
+    icon: LayoutGrid,
     to: '/platform',
     anyOf: ['platform.tenant.read'],
   },

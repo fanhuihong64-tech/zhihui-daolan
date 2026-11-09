@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import com.zhijing.core.customize.Standbys
 import com.zhijing.core.customize.ThemeTone
 import com.zhijing.core.design.TerminalScale
 import com.zhijing.core.design.TerminalTokens
@@ -27,13 +28,15 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.core.assist.AssistCenter
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.NarrationSelect
+import com.zhijing.core.content.PhraseBoard
 import com.zhijing.terminal.assist.AssistLayer
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import kotlinx.coroutines.delay
 
 /**
- * 导览宿主：持有会话与相机，跑闲置计时（无操作 60 秒回首页并清空、再 3 分钟进屏保，时长取内容包定制），并按终端定制套主题、品牌色、字体档与按键音，
+ * 导览宿主：持有会话与相机，跑闲置计时（无操作 60 秒回首页并清空、再 3 分钟进屏保，时长取内容包定制；有待机播放时按它的秒数进待机画面），并按终端定制套主题、品牌色、字体档与按键音，
  * 旁听所有按下事件记「有人」；屏保里的第一下只唤醒，不当作点击（终端体验设计 §3.2）。
  */
 @Composable
@@ -73,30 +76,38 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
     val custom = content.custom
     val keySound = remember { KeySound() }
     DisposableEffect(Unit) { onDispose { keySound.release() } }
+    // 待机播放（§12.4）：包里有能放的就用它代替地图漂移屏保；进入时刻按「从最后一次触摸算 standby.idleSeconds」，
+    // 屏保等待 = 待机秒数 − 回首页秒数（最小 0）。缺文件的项已跳过，一项都放不了时为 null，退回原屏保
+    val standby = remember(content) { Standbys.of(content.manifest, content.pkg.device, content.pois) { content.pkg.file(it).isFile } }
+    val attractSeconds = standby?.let { maxOf(0, it.idleSeconds - custom.idleHomeSeconds) } ?: custom.idleAttractSeconds
     val idle = if (session.mode == GuideMode.ATTRACT) {
         IdlePhase.Active
     } else {
-        IdlePolicy.phase(now - session.lastTouchMs, custom.idleHomeSeconds, custom.idleAttractSeconds, session.isClean)
+        IdlePolicy.phase(now - session.lastTouchMs, custom.idleHomeSeconds, attractSeconds, session.isClean)
     }
     val atRest = session.mode == GuideMode.ATTRACT || (session.isClean && now - session.lastTouchMs >= GuideIdle.QUIET_MS)
     LaunchedEffect(atRest) { GuideIdle.set(atRest) }
     DisposableEffect(Unit) { onDispose { GuideIdle.set(true) } }
     LaunchedEffect(session.selectedId, session.mode) {
-        if (session.mode != GuideMode.DETAIL || session.selectedId == null) {
-            narration.stop()
-            return@LaunchedEffect
-        }
+        // 讲解只在这个点位的详情页放，常用语只在常用语页放；离开、换点位、回首页（含闲置清理）、进屏保都停（规则在 :core NarrationSelect）
+        val detailId = if (session.mode == GuideMode.DETAIL) session.selectedId else null
+        if (NarrationSelect.shouldStop(narration.state.value.key, detailId, session.mode == GuideMode.PHRASES)) narration.stop()
         // 语音播报（无障碍默认或游客打开）：打开详情就自动放讲解
-        val poi = session.selected ?: return@LaunchedEffect
-        if (session.voice) content.audio(poi, session.lang)?.let { narration.play(it.file, "${poi.id}|${it.lang}", it.durationMs) }
+        val poi = (if (detailId != null) session.selected else null) ?: return@LaunchedEffect
+        if (session.voice) content.audio(poi, session.lang)?.let { narration.play(it.file, NarrationSelect.key(poi.id, it.lang), it.durationMs) }
+    }
+    // 常用语页换了语言或方向：刚点的那条已不对应列表，在放的常用语停掉
+    LaunchedEffect(session.lang, session.phraseDirection) {
+        if (PhraseBoard.isPhraseKey(narration.state.value.key)) narration.stop()
+        session.phraseSpokenId = null
     }
     LaunchedEffect(session.lang) {
         val poi = session.selected ?: return@LaunchedEffect
         val audio = content.audio(poi, session.lang)
-        val next = NarrationPlayback.switchedKey(narration.state.value, poi.id, audio?.let { "${poi.id}|${it.lang}" })
+        val next = NarrationPlayback.switchedKey(narration.state.value, poi.id, audio?.let { NarrationSelect.key(poi.id, it.lang) })
         when {
             next != null && audio != null -> narration.play(audio.file, next, audio.durationMs)
-            audio == null && narration.state.value.key?.startsWith("${poi.id}|") == true -> narration.stop()
+            audio == null && NarrationSelect.isFor(narration.state.value.key, poi.id) -> narration.stop()
         }
     }
     LaunchedEffect(idle) {
@@ -140,8 +151,12 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
                 },
         ) {
             CompositionLocalProvider(LocalNarration provides narration) {
-                GuideScreen(content, session, camera, now, idle)
-                // 现场求助：底部常驻求助按钮与求助页
+                if (session.mode == GuideMode.ATTRACT && standby != null) {
+                    StandbyScreen(content, standby, now, dark = tone == ThemeTone.DARK)
+                } else {
+                    GuideScreen(content, session, camera, now, idle)
+                }
+                // 现场求助：底部常驻求助按钮与求助页（待机画面上也常驻）
                 if (assist != null) AssistLayer(content, session, assist)
             }
         }

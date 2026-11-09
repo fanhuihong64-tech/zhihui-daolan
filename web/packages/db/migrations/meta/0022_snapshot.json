@@ -1,6 +1,6 @@
 {
   "id": "3f0a7488-74e1-42a4-8b56-f8749ed1b511",
-  "prevId": "e35c5b74-4d23-4729-a9e7-9934136c004b",
+  "prevId": "6035cbb4-83d7-4046-97b0-3ebbb234b92c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8621,6 +8621,237 @@
       },
       "isRLSEnabled": false
     },
+    "public.notices": {
+      "name": "notices",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "level": {
+          "name": "level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'normal'"
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope_kind": {
+          "name": "scope_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'all'"
+        },
+        "scope_group_id": {
+          "name": "scope_group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope_slot_id": {
+          "name": "scope_slot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "notices_tenant_idx": {
+          "name": "notices_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "starts_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "notices_tenant_id_tenants_id_fk": {
+          "name": "notices_tenant_id_tenants_id_fk",
+          "tableFrom": "notices",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "notices_project_id_projects_id_fk": {
+          "name": "notices_project_id_projects_id_fk",
+          "tableFrom": "notices",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "notices_scope_group_id_device_groups_id_fk": {
+          "name": "notices_scope_group_id_device_groups_id_fk",
+          "tableFrom": "notices",
+          "tableTo": "device_groups",
+          "columnsFrom": [
+            "scope_group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "notices_scope_slot_id_device_slots_id_fk": {
+          "name": "notices_scope_slot_id_device_slots_id_fk",
+          "tableFrom": "notices",
+          "tableTo": "device_slots",
+          "columnsFrom": [
+            "scope_slot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "notices_created_by_users_id_fk": {
+          "name": "notices_created_by_users_id_fk",
+          "tableFrom": "notices",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "notices_level_check": {
+          "name": "notices_level_check",
+          "value": "\"notices\".\"level\" in ('normal', 'important')"
+        },
+        "notices_scope_kind_check": {
+          "name": "notices_scope_kind_check",
+          "value": "\"notices\".\"scope_kind\" in ('all', 'group', 'slot')"
+        },
+        "notices_scope_check": {
+          "name": "notices_scope_check",
+          "value": "(\"notices\".\"scope_kind\" = 'all' and \"notices\".\"scope_group_id\" is null and \"notices\".\"scope_slot_id\" is null)\n        or (\"notices\".\"scope_kind\" = 'group' and \"notices\".\"scope_group_id\" is not null and \"notices\".\"scope_slot_id\" is null)\n        or (\"notices\".\"scope_kind\" = 'slot' and \"notices\".\"scope_slot_id\" is not null and \"notices\".\"scope_group_id\" is null)"
+        },
+        "notices_window_check": {
+          "name": "notices_window_check",
+          "value": "\"notices\".\"ends_at\" is null or \"notices\".\"ends_at\" > \"notices\".\"starts_at\""
+        },
+        "notices_json_check": {
+          "name": "notices_json_check",
+          "value": "jsonb_typeof(\"notices\".\"title\") = 'object' and jsonb_typeof(\"notices\".\"body\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.release_artifacts": {
       "name": "release_artifacts",
       "schema": "",
@@ -9580,6 +9811,221 @@
       },
       "isRLSEnabled": false
     },
+    "public.scheduled_publishes": {
+      "name": "scheduled_publishes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scheduled_at": {
+          "name": "scheduled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "auto_rollout": {
+          "name": "auto_rollout",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "release_id": {
+          "name": "release_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "executed_at": {
+          "name": "executed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "scheduled_publishes_tenant_idx": {
+          "name": "scheduled_publishes_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scheduled_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "scheduled_publishes_due_idx": {
+          "name": "scheduled_publishes_due_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scheduled_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"scheduled_publishes\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "scheduled_publishes_tenant_id_tenants_id_fk": {
+          "name": "scheduled_publishes_tenant_id_tenants_id_fk",
+          "tableFrom": "scheduled_publishes",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "scheduled_publishes_project_id_projects_id_fk": {
+          "name": "scheduled_publishes_project_id_projects_id_fk",
+          "tableFrom": "scheduled_publishes",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "scheduled_publishes_release_id_releases_id_fk": {
+          "name": "scheduled_publishes_release_id_releases_id_fk",
+          "tableFrom": "scheduled_publishes",
+          "tableTo": "releases",
+          "columnsFrom": [
+            "release_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "scheduled_publishes_created_by_users_id_fk": {
+          "name": "scheduled_publishes_created_by_users_id_fk",
+          "tableFrom": "scheduled_publishes",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "scheduled_publishes_status_check": {
+          "name": "scheduled_publishes_status_check",
+          "value": "\"scheduled_publishes\".\"status\" in ('pending', 'executing', 'executed', 'cancelled', 'failed')"
+        },
+        "scheduled_publishes_notes_check": {
+          "name": "scheduled_publishes_notes_check",
+          "value": "char_length(\"scheduled_publishes\".\"notes\") <= 500"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.takeaways": {
       "name": "takeaways",
       "schema": "",
@@ -10378,6 +10824,171 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.project_brands": {
+      "name": "project_brands",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "logos": {
+          "name": "logos",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "brand_color": {
+          "name": "brand_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "welcome": {
+          "name": "welcome",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "project_brands_project_key": {
+          "name": "project_brands_project_key",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_brands_tenant_idx": {
+          "name": "project_brands_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_brands_tenant_id_tenants_id_fk": {
+          "name": "project_brands_tenant_id_tenants_id_fk",
+          "tableFrom": "project_brands",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "project_brands_project_id_projects_id_fk": {
+          "name": "project_brands_project_id_projects_id_fk",
+          "tableFrom": "project_brands",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_brands_updated_by_users_id_fk": {
+          "name": "project_brands_updated_by_users_id_fk",
+          "tableFrom": "project_brands",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "project_brands_color_check": {
+          "name": "project_brands_color_check",
+          "value": "\"project_brands\".\"brand_color\" is null or \"project_brands\".\"brand_color\" ~ '^#[0-9A-F]{6}$'"
+        },
+        "project_brands_json_check": {
+          "name": "project_brands_json_check",
+          "value": "jsonb_typeof(\"project_brands\".\"logos\") = 'object' and jsonb_typeof(\"project_brands\".\"welcome\") = 'array'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.terminal_customization_versions": {
       "name": "terminal_customization_versions",
       "schema": "",
@@ -10621,6 +11232,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "scope_device_type_id": {
+          "name": "scope_device_type_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope_slot_id": {
+          "name": "scope_slot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "template_id": {
           "name": "template_id",
           "type": "text",
@@ -10727,6 +11350,44 @@
           "method": "btree",
           "with": {}
         },
+        "terminal_customizations_type_key": {
+          "name": "terminal_customizations_type_key",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scope_device_type_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"terminal_customizations\".\"scope_kind\" = 'device_type'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "terminal_customizations_slot_key": {
+          "name": "terminal_customizations_slot_key",
+          "columns": [
+            {
+              "expression": "scope_slot_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"terminal_customizations\".\"scope_kind\" = 'slot'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "terminal_customizations_tenant_idx": {
           "name": "terminal_customizations_tenant_idx",
           "columns": [
@@ -10802,6 +11463,32 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "terminal_customizations_scope_device_type_id_device_types_id_fk": {
+          "name": "terminal_customizations_scope_device_type_id_device_types_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "device_types",
+          "columnsFrom": [
+            "scope_device_type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "terminal_customizations_scope_slot_id_device_slots_id_fk": {
+          "name": "terminal_customizations_scope_slot_id_device_slots_id_fk",
+          "tableFrom": "terminal_customizations",
+          "tableTo": "device_slots",
+          "columnsFrom": [
+            "scope_slot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "terminal_customizations_published_by_users_id_fk": {
           "name": "terminal_customizations_published_by_users_id_fk",
           "tableFrom": "terminal_customizations",
@@ -10848,7 +11535,7 @@
       "checkConstraints": {
         "terminal_customizations_scope_check": {
           "name": "terminal_customizations_scope_check",
-          "value": "(\"terminal_customizations\".\"scope_kind\" = 'project' and \"terminal_customizations\".\"scope_group_id\" is null and \"terminal_customizations\".\"scope_device_id\" is null)\n        or (\"terminal_customizations\".\"scope_kind\" = 'group' and \"terminal_customizations\".\"scope_group_id\" is not null and \"terminal_customizations\".\"scope_device_id\" is null)\n        or (\"terminal_customizations\".\"scope_kind\" = 'device' and \"terminal_customizations\".\"scope_device_id\" is not null and \"terminal_customizations\".\"scope_group_id\" is null)"
+          "value": "(\"terminal_customizations\".\"scope_kind\" = 'project' and num_nonnulls(\"terminal_customizations\".\"scope_group_id\", \"terminal_customizations\".\"scope_device_id\", \"terminal_customizations\".\"scope_device_type_id\", \"terminal_customizations\".\"scope_slot_id\") = 0)\n        or (\"terminal_customizations\".\"scope_kind\" = 'device_type' and \"terminal_customizations\".\"scope_device_type_id\" is not null and num_nonnulls(\"terminal_customizations\".\"scope_group_id\", \"terminal_customizations\".\"scope_device_id\", \"terminal_customizations\".\"scope_slot_id\") = 0)\n        or (\"terminal_customizations\".\"scope_kind\" = 'group' and \"terminal_customizations\".\"scope_group_id\" is not null and num_nonnulls(\"terminal_customizations\".\"scope_device_id\", \"terminal_customizations\".\"scope_device_type_id\", \"terminal_customizations\".\"scope_slot_id\") = 0)\n        or (\"terminal_customizations\".\"scope_kind\" = 'slot' and \"terminal_customizations\".\"scope_slot_id\" is not null and num_nonnulls(\"terminal_customizations\".\"scope_group_id\", \"terminal_customizations\".\"scope_device_id\", \"terminal_customizations\".\"scope_device_type_id\") = 0)\n        or (\"terminal_customizations\".\"scope_kind\" = 'device' and \"terminal_customizations\".\"scope_device_id\" is not null and num_nonnulls(\"terminal_customizations\".\"scope_group_id\", \"terminal_customizations\".\"scope_device_type_id\", \"terminal_customizations\".\"scope_slot_id\") = 0)"
         },
         "terminal_customizations_template_check": {
           "name": "terminal_customizations_template_check",
@@ -11812,6 +12499,186 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.project_poi_icons": {
+      "name": "project_poi_icons",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "icon_key": {
+          "name": "icon_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asset_id": {
+          "name": "asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "format": {
+          "name": "format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "project_poi_icons_key": {
+          "name": "project_poi_icons_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "icon_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"project_poi_icons\".\"deleted_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_poi_icons_tenant_id_tenants_id_fk": {
+          "name": "project_poi_icons_tenant_id_tenants_id_fk",
+          "tableFrom": "project_poi_icons",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "project_poi_icons_project_id_projects_id_fk": {
+          "name": "project_poi_icons_project_id_projects_id_fk",
+          "tableFrom": "project_poi_icons",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_poi_icons_asset_id_assets_id_fk": {
+          "name": "project_poi_icons_asset_id_assets_id_fk",
+          "tableFrom": "project_poi_icons",
+          "tableTo": "assets",
+          "columnsFrom": [
+            "asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "project_poi_icons_updated_by_users_id_fk": {
+          "name": "project_poi_icons_updated_by_users_id_fk",
+          "tableFrom": "project_poi_icons",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "project_poi_icons_icon_key_check": {
+          "name": "project_poi_icons_icon_key_check",
+          "value": "\"project_poi_icons\".\"icon_key\" ~ '^ic_poi_[a-z_]+$'"
+        },
+        "project_poi_icons_format_check": {
+          "name": "project_poi_icons_format_check",
+          "value": "\"project_poi_icons\".\"format\" in ('svg', 'png')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.poi_playback": {

@@ -9,7 +9,15 @@
  */
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { PackagePoi } from '@zhijing/contract'
-import { pixelToPseudo, pseudoToPixel } from '@zhijing/core'
+import {
+  defaultViewport,
+  NO_INSETS,
+  pixelToPseudo,
+  pseudoToPixel,
+  RECENTER_ANIMATION_MS,
+  scaleRange,
+  type ViewPoint,
+} from '@zhijing/core'
 import {
   addProtocol,
   type GeoJSONSource,
@@ -31,6 +39,8 @@ let protocolReady = false
 
 export interface GuideMapHandle {
   home(): void
+  /** 无操作自动回中（600 ms 缓动） */
+  recenter(): void
   zoomBy(factor: number): void
   /** 屏幕坐标（clientX/Y）→ 底图像素；不在地图上返回 null */
   toBasemap(clientX: number, clientY: number): { x: number; y: number } | null
@@ -80,47 +90,69 @@ export function GuideMap(props: GuideMapProps) {
     const el = box.current
     const vw = (el?.clientWidth ?? 0) / u
     const vh = (el?.clientHeight ?? 0) / u
-    const min = vw > 0 ? Math.max(vw / frame.width, vh / frame.height) : 1
-    return { vw, vh, min, max: Math.max(2, min) }
+    // 缩放范围与安卓同一规则（@zhijing/core scaleRange）：铺满屏幕 … 原图 ×2
+    const r = vw > 0 ? scaleRange(frame.width, frame.height, vw, vh) : { min: 1, max: 2 }
+    return { vw, vh, min: r.min, max: r.max }
   }
   const zoomFor = (scale: number) => Z + Math.log2(scale * u)
   const scaleFor = (zoom: number) => 2 ** (zoom - Z) / u
 
-  const moveTo = (x: number, y: number, scale: number, animate = false) => {
+  const moveTo = (x: number, y: number, scale: number, animate = false, duration = 300) => {
     const map = mapRef.current
     if (!map) return
     const v = view()
     const s = Math.min(v.max, Math.max(v.min, scale))
     const opts = { center: toLngLat(x, y), zoom: zoomFor(s), bearing: 0 }
-    if (animate) map.easeTo({ ...opts, duration: 300 })
+    if (animate) map.easeTo({ ...opts, duration })
     else map.jumpTo(opts)
   }
 
-  const home = () => {
+  /**
+   * 默认视角与安卓终端同一算法（@zhijing/core defaultViewport，终端体验设计 §5.3）：
+   * fit 为空时以「您在这里」为中心按比例尺 / 最近 4 个点位定缩放，并夹取到不露边、离屏幕边留安全边距；
+   * fit 不为空时把这些点连同「您在这里」整段放进视野。预览的 maxBounds 不允许露边，所以设备在底图角上时
+   * 终端会露出的那一小条边缘色，预览里会被 MapLibre GL 收回（「您在这里」仍可见）。
+   */
+  const defaultView = (fitPts: ViewPoint[] = []) => {
     const v = view()
-    if (v.vw <= 0) return
-    const here = model.here ?? { x: frame.width / 2, y: frame.height / 2 }
-    const near = model.nearby().slice(0, 4)
-    let target = v.min
-    if (near.length) {
-      const xs = [...near.map((n) => n.poi.x), here.x]
-      const ys = [...near.map((n) => n.poi.y), here.y]
-      const w = (Math.max(...xs) - Math.min(...xs)) * 1.5 + 200
-      const h = (Math.max(...ys) - Math.min(...ys)) * 1.5 + 200
-      target = Math.min(v.vw / w, v.vh / h)
-    }
-    const s = Math.min(v.max, Math.max(v.min, target))
-    const offset = props.portrait ? v.vh / 6 / s : 0
-    moveTo(here.x, here.y + offset, s)
+    if (v.vw <= 0) return null
+    const here = model.here
+    return defaultViewport({
+      basemapWidth: frame.width,
+      basemapHeight: frame.height,
+      viewWidth: v.vw,
+      viewHeight: v.vh,
+      here,
+      nearby: here
+        ? model
+            .nearby()
+            .slice(0, 4)
+            .map((n) => ({ x: n.poi.x, y: n.poi.y }))
+        : [],
+      metersPerPixel: model.space.georef?.metersPerPixel ?? null,
+      viewShortSideMm: null,
+      fit: fitPts,
+      anchorX: 0.5,
+      anchorY: 0.5,
+      insets: NO_INSETS,
+    })
   }
 
-  const fit = (xs: number[], ys: number[], padding = 0.18) => {
-    const v = view()
-    if (!xs.length || v.vw <= 0) return
-    const w = Math.max(40, Math.max(...xs) - Math.min(...xs))
-    const h = Math.max(40, Math.max(...ys) - Math.min(...ys))
-    const s = Math.min(v.vw / (w * (1 + padding * 2)), v.vh / (h * (1 + padding * 2)))
-    moveTo((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2, s)
+  const home = () => {
+    const r = defaultView()
+    if (r) moveTo(r.cx, r.cy, r.scale)
+  }
+
+  /** 无操作自动回中：与终端一样 600 ms 缓动回默认视角（拖动 / 缩放会打断 easeTo） */
+  const recenter = () => {
+    const r = defaultView()
+    if (r) moveTo(r.cx, r.cy, r.scale, true, RECENTER_ANIMATION_MS)
+  }
+
+  const fit = (xs: number[], ys: number[]) => {
+    if (!xs.length) return
+    const r = defaultView(xs.map((x, i) => ({ x, y: ys[i] as number })))
+    if (r) moveTo(r.cx, r.cy, r.scale)
   }
 
   const report = () => {
@@ -141,6 +173,7 @@ export function GuideMap(props: GuideMapProps) {
 
   useImperativeHandle(props.ref, () => ({
     home,
+    recenter,
     zoomBy(factor) {
       const map = mapRef.current
       if (!map) return
@@ -239,7 +272,6 @@ export function GuideMap(props: GuideMapProps) {
       mapRef.current = null
       setReady(false)
     }
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 只随底图文件重建
   }, [basemapUrl])
 
   // 预览缩放或面板尺寸变了：MapLibre 重新量容器，最小缩放跟着变
@@ -260,7 +292,6 @@ export function GuideMap(props: GuideMapProps) {
     })
     ro.observe(el)
     return () => ro.disconnect()
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 尺寸观察只依赖缩放与地图实例
   }, [ready, u])
 
   // 点位标记（屏保不画）
@@ -303,10 +334,16 @@ export function GuideMap(props: GuideMapProps) {
         ? props.stops.at(-1)?.id === poi.id
         : props.selectedId === poi.id
       el.dataset.selected = String(selected)
-      const icon = POI_ICON_SVG[poi.iconKey as keyof typeof POI_ICON_SVG] ?? ''
+      const custom = model.customIcons
+        .get(poi.iconKey)
+        ?.replace(/["'<>&()\\\s]/g, encodeURIComponent)
+      // 项目自定义图标按轮廓着色（CSS 遮罩）；地址是 api 签的预览文件链接，转义引号后放进样式
+      const icon = custom
+        ? `<span class="zj-dp-icon-mask" data-custom-icon="${poi.iconKey}" style="mask-image:url(&quot;${custom}&quot;);-webkit-mask-image:url(&quot;${custom}&quot;)"></span>`
+        : tintSvg(POI_ICON_SVG[poi.iconKey as keyof typeof POI_ICON_SVG] ?? '', 'currentColor')
       // 中档已在底图上印了名字的点位不再贴名称牌（同终端），选中时总是显示
       const label = selected || !poi.labelPrinted ? title : ''
-      el.innerHTML = `<span class="zj-dp-marker-plate">${tintSvg(icon, 'currentColor')}</span>${
+      el.innerHTML = `<span class="zj-dp-marker-plate">${icon}</span>${
         label ? `<span class="zj-dp-marker-label"></span>` : ''
       }`
       const lab = el.querySelector('.zj-dp-marker-label')
@@ -329,7 +366,6 @@ export function GuideMap(props: GuideMapProps) {
       if (span) span.textContent = props.hereLabel
       if (model.here) hereMarker.current.setLngLat(toLngLat(model.here.x, model.here.y))
     }
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 标记随内容、语言、筛选、选中更新
   }, [
     ready,
     model,
@@ -355,18 +391,15 @@ export function GuideMap(props: GuideMapProps) {
         geometry: { type: 'LineString', coordinates: line.map(([x, y]) => toLngLat(x, y)) },
       })),
     })
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 只随路线变
   }, [ready, props.lines])
 
   // 相机：首页 / 回首页
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 回首页序号变化时飞回
   useEffect(() => {
     if (!ready || props.navigating) return
     if (props.selectedId === null) home()
   }, [ready, props.homeRevision, props.portrait])
 
   // 选中点位：落在可视区中上部
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只随选中变
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map || props.navigating || !props.selectedId) return
@@ -378,7 +411,6 @@ export function GuideMap(props: GuideMapProps) {
   }, [ready, props.selectedId])
 
   // 导航：看全程
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 导航序号或路线变化时
   useEffect(() => {
     if (!ready || !props.navigating) return
     const pts = [
@@ -393,7 +425,6 @@ export function GuideMap(props: GuideMapProps) {
   }, [ready, props.navRevision, props.lines, props.navigating])
 
   // 屏保漂移：以「您在这里」为中心缓慢平移（减弱动效时静止）
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 屏保开关
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map || !props.attract) return

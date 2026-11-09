@@ -18,10 +18,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 救援电话显示规则与能力定档：与 Node 对拍（assist-v15.json，Node 侧 packages/contract/test/assist.test.ts 读同一份）。
+ * 救援电话显示规则与能力定档：与 Node 对拍（assist-v16.json，Node 侧 packages/contract/test/assist.test.ts 读同一份）。
  */
 class AssistPhonesTest {
-    private val raw = AssistPhonesTest::class.java.classLoader!!.getResourceAsStream("assist-v15.json")!!.readBytes()
+    private val raw = AssistPhonesTest::class.java.classLoader!!.getResourceAsStream("assist-v16.json")!!.readBytes()
     private val vec: JsonObject = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
 
     private fun reason(s: String) = AssistReason.entries.first { DeviceProtocol.json.encodeToString(AssistReason.serializer(), it) == "\"$s\"" }

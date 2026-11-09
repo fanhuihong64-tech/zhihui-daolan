@@ -23,7 +23,7 @@ const OTHER = '019a5d00-0000-7000-8000-0000000000e2'
 
 /** 确定性的假提供方（不是业务数据）：每次合成同样一段 0.5 秒正弦波 WAV，只用来测管线、去重、后处理 */
 class SineProvider implements TtsProvider {
-  readonly id = 'azure-speech'
+  readonly id = 'edge-readaloud'
   calls = 0
   fail: 'retry' | 'auth' | null = null
   capabilities() {
@@ -86,6 +86,11 @@ describe.skipIf(!hasTestDatabase())('常用短语库（PostgreSQL + SDK）', () 
         [TENANT],
       )
     ).rows[0]?.id as string
+    // 本租户先把 Edge 朗读停用（enabled = false）：前面的用例按「没配提供方」验，音频用例里再经接口启用
+    await admin.query(
+      `insert into speech_provider_configs (tenant_id, kind, enabled) values ($1, 'edge-readaloud', false)`,
+      [TENANT],
+    )
     pool = createPool({ url: database.appUrl })
     const db = createDatabase(pool)
     const projects = new PgProjectRepository(db)
@@ -95,7 +100,7 @@ describe.skipIf(!hasTestDatabase())('常用短语库（PostgreSQL + SDK）', () 
       db,
       storage,
       content,
-      secret: 'test-secret-0123456789abcdef0123456789',
+      edgeUrl: 'http://edge.test',
       factory: () => sine,
     })
     phrasebook = new PhrasebookService({ db, content, voice })
@@ -288,16 +293,9 @@ describe.skipIf(!hasTestDatabase())('常用短语库（PostgreSQL + SDK）', () 
   })
 
   it('音频：讲解音频同一条管线生成（opus + mp3、−16 LUFS），同样的话只合成一次，文字改了清音频，音色改了标过期', async () => {
-    await client.voice.configure({
-      cloud: 'global',
-      region: 'eastasia',
-      key: `${'k'.repeat(28)}wxyz`,
-      enabled: true,
-      monthlyFreeChars: 500_000,
-      alertRatio: 0.8,
-    })
+    await client.voice.select({ kind: 'edge-readaloud' })
     const book = await client.phrasebook.get({ projectId })
-    expect(book.provider).toBe('azure-speech')
+    expect(book.provider).toBe('edge-readaloud')
     const pick = ['toilet', 'exit', 'please_wait'].map(
       (i) => book.phrases.find((p) => p.intent === i)?.id as string,
     )
@@ -314,7 +312,7 @@ describe.skipIf(!hasTestDatabase())('常用短语库（PostgreSQL + SDK）', () 
       phraseIds: [...pick, twin.id],
       langs: ['en'],
     })
-    expect(r).toMatchObject({ outcome: 'queued', queued: 4, reused: 0, provider: 'azure-speech' })
+    expect(r).toMatchObject({ outcome: 'queued', queued: 4, reused: 0, provider: 'edge-readaloud' })
     const { rows: events } = await admin.query(
       `select payload from outbox where type = 'ai.phrasebook.audio_queued' order by id desc limit 1`,
     )

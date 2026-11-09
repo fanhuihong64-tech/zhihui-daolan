@@ -53,6 +53,8 @@ export interface MapColors {
   here: string
   device: string
   route: string
+  danger: string
+  warning: string
 }
 
 export function readMapColors(el: Element = document.documentElement): MapColors {
@@ -66,6 +68,8 @@ export function readMapColors(el: Element = document.documentElement): MapColors
     here: v('--zj-map-you-are-here'),
     device: v('--zj-map-device'),
     route: v('--zj-map-route'),
+    danger: v('--zj-status-danger'),
+    warning: v('--zj-status-warning'),
   }
 }
 
@@ -81,6 +85,28 @@ function loadSvg(svg: string): Promise<HTMLImageElement> {
     img.onerror = reject
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   })
+}
+
+/** 上传的图标按轮廓染色（不论原图什么颜色，都画成和内置图标一样的单色线性图标） */
+export async function silhouette(url: string, color: string, size = 96) {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image()
+    i.onload = () => resolve(i)
+    i.onerror = reject
+    i.src = url
+  })
+  const c = document.createElement('canvas')
+  c.width = size
+  c.height = size
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D
+  const w = img.naturalWidth || size
+  const h = img.naturalHeight || size
+  const k = Math.min(size / w, size / h)
+  ctx.drawImage(img, (size - w * k) / 2, (size - h * k) / 2, w * k, h * k)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, size, size)
+  return c
 }
 
 function roundRect(
@@ -108,6 +134,8 @@ export interface SpriteImage {
 export async function buildSprites(
   colors: MapColors,
   ratio = Math.min(2, window.devicePixelRatio || 1),
+  /** 项目换过的图标位：图标键 → 图片地址（SVG / PNG）。一律按轮廓染成底板上的白色，和内置图标同一种画法 */
+  overrides: Partial<Record<PoiIconKey, string>> = {},
 ) {
   const out: SpriteImage[] = []
   const canvasOf = (size: number) => {
@@ -126,7 +154,12 @@ export async function buildSprites(
     })
 
   for (const key of POI_ICON_KEYS) {
-    const glyph = await loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring))
+    const custom = overrides[key]
+    const glyph: CanvasImageSource = custom
+      ? await silhouette(custom, colors.ring).catch(() =>
+          loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring)),
+        )
+      : await loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring))
     for (const selected of [false, true]) {
       // 底板 28（选中 32）+ 白描边 2；选中外加藤黄光圈
       const plate = selected ? 32 : 28

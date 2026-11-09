@@ -1,5 +1,5 @@
 {
-  "description": "内容包 v1.5 manifest.assist：终端屏上该显示哪些电话。Node（packages/contract assistPhonesFor）与 Kotlin（:core，安卓阶段接入）共用。",
+  "description": "内容包 v1.6 manifest.assist：终端屏上该显示哪些电话。Node（packages/contract assistPhonesFor）与 Kotlin（:core，安卓阶段接入）共用。",
   "cases": [
     { "name": "身体不适 · 已配救援电话 · 联网", "assist": { "emergencyPhone": "120", "rescuePhone": "0731-0000000" }, "reason": "unwell", "online": true, "phones": ["120", "0731-0000000"] },
     { "name": "身体不适 · 没配救援电话", "assist": { "emergencyPhone": "120", "rescuePhone": null }, "reason": "unwell", "online": true, "phones": ["120"] },

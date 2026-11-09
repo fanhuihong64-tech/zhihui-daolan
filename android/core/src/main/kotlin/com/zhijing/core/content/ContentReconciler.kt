@@ -36,7 +36,26 @@ class ContentReconciler(
         transport.content(DeviceContentDesiredRequest(token.token, currentHash(), trigger))
     }
 
+    /**
+     * 「刷新内容」（后台指令或维护页按钮）：对账并把过程报给进度页——检查中 → 已是最新 / 没有发布（结束）或
+     * 即将更新 / 排队中（等 updateContent 推过来，下载进度由 [ContentUpdater] 接着报）。查询失败报 reconcile_failed 后原样抛出。
+     */
+    suspend fun refresh(monitor: ContentSyncMonitor?, trigger: DeviceContentTrigger = DeviceContentTrigger.COMMAND): DeviceContentDesiredResponse {
+        monitor?.checking()
+        val res = try {
+            reconcile(trigger)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            monitor?.failed(RECONCILE_FAILED, e.message)
+            throw e
+        }
+        monitor?.reconciled(res.state, res.releaseSeq)
+        return res
+    }
+
     companion object {
+        const val RECONCILE_FAILED = "reconcile_failed"
+
         /** 「刷新内容」回执的 result：对账结果（state / releaseSeq / commandId），后台据此显示「已是最新」「已开始更新」等 */
         fun resultOf(res: DeviceContentDesiredResponse): JsonObject = buildJsonObject {
             put("state", res.state.name.lowercase())

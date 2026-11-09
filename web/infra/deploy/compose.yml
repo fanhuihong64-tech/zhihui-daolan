@@ -86,7 +86,7 @@ services:
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: zhijing-api
-      # 讲解音频默认用 Edge 朗读边车（启用 --profile tts-edge 时填 http://tts-edge:8790）；留空则只能用后台配置的 Azure 语音
+      # 讲解音频用 Edge 朗读边车（启用 --profile tts-edge 时填 http://tts-edge:8790）；留空则没有可用的语音提供方
       TTS_EDGE_URL: ${TTS_EDGE_URL:-}
     volumes:
       - ./license:/run/zhijing:ro

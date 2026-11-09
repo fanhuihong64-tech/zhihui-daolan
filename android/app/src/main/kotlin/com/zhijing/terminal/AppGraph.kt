@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import com.zhijing.core.activation.DeviceAuthApi
 import com.zhijing.core.assist.AssistCenter
 import com.zhijing.core.assist.FileAssistQueueStore
+import com.zhijing.core.content.ContentSyncMonitor
 import com.zhijing.core.content.ContentUpdater
 import com.zhijing.core.content.PackageStore
 import com.zhijing.core.content.PackageTrust
@@ -100,6 +101,9 @@ class AppGraph(context: Context) {
     val packageStore = PackageStore(File(app.filesDir, "content"), PackageTrust.parse(BuildConfig.ZJ_PACKAGE_KEYS))
     val contentSync = ContentSync(packageStore, scope) { runCatching { UsbNetConfigReader(app).removableRoots() }.getOrDefault(emptyList()) }
 
+    /** 下载 / 刷新内容的进度（进度页订阅；ContentUpdater 与刷新内容对账往里报） */
+    val contentMonitor = ContentSyncMonitor()
+
     /** 网络下发：下载区 files/content-download（断点续传的 .part 就在这里），空间按 files 所在分区算 */
     val contentUpdater = ContentUpdater(
         slots = contentSync,
@@ -110,6 +114,7 @@ class AppGraph(context: Context) {
         ),
         isIdle = GuideIdle::isIdle,
         log = { Log.i("ContentUpdater", it) },
+        monitor = contentMonitor,
     )
     /** 凭据轮换成功后的回调（长连接在线时由 [TerminalController] 挂上：换令牌并 auth.refresh 续期） */
     @Volatile

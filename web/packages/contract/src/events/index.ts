@@ -224,17 +224,6 @@ export const voiceJobCreatedEvent = eventEnvelopeSchema(
   z.object({ jobId: idSchema, projectId: idSchema, items: z.int() }),
 ).meta({ id: 'VoiceJobCreatedEvent', title: '语音生成批次已创建（待入队）' })
 
-export const voiceQuotaWarningEvent = eventEnvelopeSchema(
-  'content.voice.quota_warning',
-  z.object({
-    provider: z.string(),
-    period: z.string(),
-    chars: z.int(),
-    freeChars: z.int(),
-    ratio: z.number(),
-  }),
-).meta({ id: 'VoiceQuotaWarningEvent', title: '语音合成额度用量达到预警线' })
-
 export const phrasebookAudioQueuedEvent = eventEnvelopeSchema(
   'ai.phrasebook.audio_queued',
   z.object({ projectId: idSchema, textIds: z.array(idSchema) }),
@@ -304,7 +293,6 @@ export const assistRequestEscalatedEvent = eventEnvelopeSchema(
 export const eventSchemas = {
   'content.import.applied': contentImportAppliedEvent,
   'content.voice.job_created': voiceJobCreatedEvent,
-  'content.voice.quota_warning': voiceQuotaWarningEvent,
   'ai.phrasebook.audio_queued': phrasebookAudioQueuedEvent,
   'release.version.updated': releaseVersionUpdatedEvent,
   'release.rollout.updated': releaseRolloutUpdatedEvent,
@@ -340,7 +328,6 @@ export const eventSchemas = {
 export const eventReadPermission: Record<EventTypeKey, string> = {
   'content.import.applied': 'content.translation.read',
   'content.voice.job_created': 'content.voice.read',
-  'content.voice.quota_warning': 'content.voice.read',
   'ai.phrasebook.audio_queued': 'ai.livetranslate.use',
   'release.version.updated': 'release.version.read',
   'release.rollout.updated': 'release.rollout.read',

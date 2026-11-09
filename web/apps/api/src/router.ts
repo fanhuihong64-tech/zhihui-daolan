@@ -8,8 +8,10 @@ import type { ContentImporter } from './modules/content/importer.pg.js'
 import type { AssetRepository } from './modules/content/repository.js'
 import { createAssetRouter } from './modules/content/router.js'
 import type { ContentService } from './modules/content/texts.pg.js'
+import { ThumbnailService } from './modules/content/thumbs.js'
 import type { VoiceService } from './modules/content/voice.pg.js'
-import { createCustomizeRouter } from './modules/customize/router.js'
+import type { BrandService } from './modules/customize/brand.pg.js'
+import { createBrandRouter, createCustomizeRouter } from './modules/customize/router.js'
 import type { CustomizeService } from './modules/customize/service.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { createDeviceFleetRouters } from './modules/device/fleet.router.js'
@@ -30,10 +32,12 @@ import { createPlatformRouters } from './modules/platform/router.js'
 import type { PlatformService } from './modules/platform/service.pg.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
+import type { NoticeService } from './modules/release/notices.pg.js'
 import { createReleaseRouters } from './modules/release/router.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
+import type { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import type { SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { createSpaceRouters } from './modules/space/router.js'
@@ -54,6 +58,7 @@ export interface RouterDeps {
   /** 空间编辑与底图（M2）；不传时写接口返回 SERVICE_UNAVAILABLE（仅单测） */
   spaceEditor?: SpaceEditor | undefined
   poiEditor?: PoiEditor | undefined
+  poiIcons?: PoiIconLibrary | undefined
   routeNetwork?: RouteNetworkEditor | undefined
   devices: DeviceRepository
   /** 设备闭环（M1）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -73,6 +78,8 @@ export interface RouterDeps {
   media?: MediaLibrary | undefined
   /** 发布与下发（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   releases?: ReleaseService | undefined
+  /** 项目公告（迁移 0021）；不传时公告接口返回 SERVICE_UNAVAILABLE */
+  notices?: NoticeService | undefined
   /** 知识库与导览问答（M2 I5）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   knowledge?: KnowledgeService | undefined
   /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -80,6 +87,8 @@ export interface RouterDeps {
   devicePreview?: DevicePreviewService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
+  /** 项目品牌（0018）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  brand?: BrandService | undefined
   /** 常用短语库（实时语音翻译第一期）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   phrasebook?: PhrasebookService | undefined
   /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -98,6 +107,7 @@ export function createRouter(deps: RouterDeps) {
     deps.spaceEditor,
     deps.poiEditor,
     deps.routeNetwork,
+    deps.poiIcons,
   )
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards, {
@@ -105,8 +115,9 @@ export function createRouter(deps: RouterDeps) {
     storage: deps.storage,
   })
   const content = createContentRouters(deps)
-  const publishing = createReleaseRouters(deps.releases)
-  const platform = createPlatformRouters(deps.platform)
+  const publishing = createReleaseRouters(deps.releases, deps.notices)
+  const thumbs = new ThumbnailService(deps.storage)
+  const platform = createPlatformRouters(deps.platform, { assets: deps.assets, thumbs })
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
     auth: identity.auth,
@@ -122,6 +133,7 @@ export function createRouter(deps: RouterDeps) {
     space: spatial.space,
     basemap: spatial.basemap,
     poi: spatial.poi,
+    poiIcon: spatial.poiIcon,
     route: spatial.route,
     routeNetwork: spatial.routeNetwork,
     device: { ...createDeviceRouter(deps.devices, deps.deviceFleet), ...fleet.deviceOps },
@@ -129,7 +141,7 @@ export function createRouter(deps: RouterDeps) {
     devicePreview: createDevicePreviewRouter(deps.devicePreview),
     deviceCommand: fleet.deviceCommand,
     deviceAuth: fleet.deviceAuth,
-    asset: createAssetRouter(deps.assets, deps.storage),
+    asset: createAssetRouter(deps.assets, deps.storage, thumbs),
     ...content,
     knowledge: createKnowledgeRouter(deps.knowledge),
     phrasebook: createPhrasebookRouter(deps.phrasebook),
@@ -137,8 +149,11 @@ export function createRouter(deps: RouterDeps) {
     release: publishing.release,
     rollout: publishing.rollout,
     deviceGroup: publishing.deviceGroup,
+    notice: publishing.notice,
+    scheduledPublish: publishing.scheduledPublish,
     takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
     customize: createCustomizeRouter(deps.customize),
+    brand: createBrandRouter(deps.brand),
     platform: platform.platform,
     deviceType: platform.deviceType,
     assist: createAssistRouter(deps.assist),

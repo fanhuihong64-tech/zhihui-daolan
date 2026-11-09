@@ -249,6 +249,11 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
             LangSwitch(content.languages, session.lang) { session.lang = it }
             Spacer(Modifier.width(24.dp))
         }
+        // 常用语（「对话」最小版）：内容包带了短语库才出现
+        if (content.phrasebook?.phrases?.isNotEmpty() == true) {
+            PhrasesToggle(session)
+            Spacer(Modifier.width(16.dp))
+        }
         LargeTextToggle(session)
         Spacer(Modifier.width(32.dp))
         if (content.custom.has(PackageModuleKey.TIME)) {
@@ -314,7 +319,7 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(com.zhijing.terminal.guide.map.poiIcon(cat.iconKey)),
+                                painter = com.zhijing.terminal.guide.map.poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
                                 contentDescription = null,
                                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                                     when {
@@ -353,7 +358,7 @@ fun PoiRow(
     val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
     Pressable(onClick, Modifier.fillMaxWidth().heightIn(min = 96.dp), border = false, fill = Color.Transparent, description = title.text) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MarkerPlate(poi.iconKey, 48.dp, MapInk.plate)
+            MarkerPlate(poi.iconKey, 48.dp, MapInk.plate, customIcon = content.customIcon(poi.iconKey))
             Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText(
@@ -385,7 +390,7 @@ fun highlighted(text: String, range: IntRange?, on: Color, off: Color): Annotate
     withStyle(SpanStyle(color = off)) { append(text.substring(range.last + 1)) }
 }
 
-/** 附近：按离「您在这里」的地图直线远近（路网发布后改为步行距离） */
+/** 附近：有预计算路线时按步行路线远近，否则按离「您在这里」的地图直线远近 */
 @Composable
 fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
@@ -395,7 +400,7 @@ fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier:
         Row(verticalAlignment = Alignment.Bottom) {
             Txt(s.nearby, TerminalType.item, c.textPrimary)
             Spacer(Modifier.width(16.dp))
-            Txt(s.nearbyNote, TerminalType.label, c.textMuted, maxLines = 1)
+            Txt(if (content.nearbyByRoute) s.nearbyNoteRoute else s.nearbyNote, TerminalType.label, c.textMuted, maxLines = 1)
         }
         Spacer(Modifier.height(8.dp))
         for ((i, n) in items.withIndex()) {

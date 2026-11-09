@@ -328,7 +328,6 @@ function Previewer({
     if (session.mode === 'attract') return
     if (phase.kind === 'reset') act.resetToHome()
     else if (phase.kind === 'attract') act.enterAttract()
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 只随阶段变化
   }, [phase.kind])
 
   // 点击命中：捕获阶段读最近的 data-hit；地图空白处换算成底图像素
@@ -439,7 +438,6 @@ function Previewer({
           style={{ height: 'calc(100dvh - 300px)', minHeight: 420 }}
         >
           {fit.u > 0 && (
-            // biome-ignore lint/a11y/noStaticElementInteractions: 只在捕获阶段记录点击命中，交互在里面的按钮上
             <div ref={screenRef} onClickCapture={onPointer} role="presentation">
               <TerminalScreen
                 model={model}

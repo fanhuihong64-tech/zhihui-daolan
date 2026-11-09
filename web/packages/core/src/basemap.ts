@@ -1,3 +1,4 @@
+/* biome-ignore-all lint/style/noNonNullAssertion: 本文件的非空断言都在下标有界处（3×3 矩阵求解、按长度构造的数组），仅作类型收窄，运行时下标由循环与构造保证 */
 /**
  * 底图坐标系（M2 实施计划 §3）：一张底图有三套坐标，全部在这里换算，后台（MapLibre GL JS）、
  * 服务端（切片、配准、点位经纬度推算）与终端（MapLibre Native，Kotlin 端照抄同一组公式）共用。

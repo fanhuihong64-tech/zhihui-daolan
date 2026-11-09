@@ -17,6 +17,7 @@ import { PgAssetRepository } from './modules/content/repository.pg.js'
 import { TestToneProvider } from './modules/content/test-tone.js'
 import { ContentService } from './modules/content/texts.pg.js'
 import { RedisRateLimiter, VoiceService } from './modules/content/voice.pg.js'
+import { BrandService } from './modules/customize/brand.pg.js'
 import { CustomizeService } from './modules/customize/service.pg.js'
 import { RedisDeviceBus } from './modules/device/bus.js'
 import { DeviceFleetService } from './modules/device/fleet.pg.js'
@@ -35,10 +36,12 @@ import { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import { PlatformService } from './modules/platform/service.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { DownloadSigner } from './modules/release/downloads.js'
+import { NoticeService } from './modules/release/notices.pg.js'
 import { ReleaseService } from './modules/release/service.pg.js'
 import { loadSigningKey } from './modules/release/signing.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
+import { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { TakeawayService } from './modules/takeaway/service.pg.js'
@@ -177,6 +180,12 @@ const spaceEditor = new SpaceEditor({
   projects,
 })
 const poiEditor = new PoiEditor({ db: infra.db, assets, spaces: spaceEditor })
+const poiIcons = new PoiIconLibrary({
+  db: infra.db,
+  storage: infra.storage,
+  assets,
+  spaces: spaceEditor,
+})
 const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
 // 多语言内容、介绍表导入、语音、媒体库（M2 I4）
 const content = new ContentService({ db: infra.db, projects })
@@ -200,9 +209,8 @@ const voice = new VoiceService({
   db: infra.db,
   storage: infra.storage,
   content,
-  secret: config.authSecret,
   limiter: new RedisRateLimiter(infra.redis as never),
-  // 讲解音频默认用 Edge 朗读边车（TTS_EDGE_URL）；没配时只能用租户在后台配置的 Azure
+  // 讲解音频只用 Edge 朗读边车（TTS_EDGE_URL）；没配时没有可用的语音提供方
   edgeUrl: config.ttsEdgeUrl,
   // 端到端冒烟（CI 的 @release）：ZJ_TTS_TEST_TONE=1 时用 ffmpeg 测试音调代替真实提供方；生产环境忽略
   ...(process.env.ZJ_TTS_TEST_TONE === '1' && config.env !== 'production'
@@ -263,8 +271,19 @@ const releaseService = new ReleaseService({
   enqueueBuild: async (job) => {
     await infra.boss.send(QUEUES.releaseBuild, job, { singletonKey: job.releaseId })
   },
+  enqueueSchedule: async (job) => {
+    await infra.boss.send(
+      QUEUES.releaseSchedule,
+      { tenantId: job.tenantId, scheduleId: job.scheduleId },
+      {
+        startAfter: job.scheduledAt,
+        singletonKey: `${job.scheduleId}:${job.scheduledAt.toISOString()}`,
+      },
+    )
+  },
   log: logger,
 })
+const noticeService = new NoticeService({ db: infra.db })
 
 const app = await buildApp({
   auth,
@@ -274,6 +293,7 @@ const app = await buildApp({
   spaces: spaceRepository,
   spaceEditor,
   poiEditor,
+  poiIcons,
   routeNetwork,
   content,
   importer,
@@ -285,7 +305,9 @@ const app = await buildApp({
   devices: new PgDeviceRepository(infra.db),
   deviceFleet,
   releases: releaseService,
+  notices: noticeService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
+  brand: new BrandService({ db: infra.db, storage: infra.storage }),
   assist,
   platform: new PlatformService({
     db: infra.db,
@@ -433,6 +455,14 @@ try {
       { batchSize: 1 },
       async ([job]) => {
         if (job) await releaseService.build(job.data.tenantId, job.data.releaseId)
+      },
+    )
+    // 定时发布：延时任务到点唤醒执行；未到期（改期）时服务会按新时间重新投递，维护循环另有兜底
+    await infra.boss.work<{ tenantId: string; scheduleId: string }>(
+      QUEUES.releaseSchedule,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (job) await releaseService.executeDueSchedule(job.data.tenantId, job.data.scheduleId)
       },
     )
   }

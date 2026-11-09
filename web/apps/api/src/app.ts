@@ -16,6 +16,7 @@ import type { ContentImporter } from './modules/content/importer.pg.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
 import type { ContentService } from './modules/content/texts.pg.js'
 import type { VoiceService } from './modules/content/voice.pg.js'
+import type { BrandService } from './modules/customize/brand.pg.js'
 import type { CustomizeService } from './modules/customize/service.pg.js'
 import type { DeviceFleetService } from './modules/device/fleet.pg.js'
 import { type DeviceGuards, MemoryDeviceGuards } from './modules/device/limits.js'
@@ -34,9 +35,11 @@ import type { PlatformService } from './modules/platform/service.pg.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
+import type { NoticeService } from './modules/release/notices.pg.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
+import type { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { registerTakeawayFiles } from './modules/takeaway/router.js'
@@ -72,6 +75,8 @@ export interface BuildAppOptions {
   spaceEditor?: SpaceEditor
   /** 点位编辑（M2）；不传时点位写接口返回 SERVICE_UNAVAILABLE（仅单测） */
   poiEditor?: PoiEditor
+  /** 项目自定义点位图标（0016）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  poiIcons?: PoiIconLibrary
   /** 路网（M2 I3）；不传时路网接口返回 SERVICE_UNAVAILABLE（仅单测） */
   routeNetwork?: RouteNetworkEditor
   /** 设备仓储：生产为 PgDeviceRepository；不传时为空（仅单测） */
@@ -82,6 +87,8 @@ export interface BuildAppOptions {
   deviceGuards?: DeviceGuards
   /** 发布与下发服务（M3）；不传时发布接口返回 SERVICE_UNAVAILABLE（仅单测） */
   releases?: ReleaseService
+  /** 项目公告服务（迁移 0021）；不传时公告接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  notices?: NoticeService
   /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
   artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
   /** 截屏原图上传与查看（签名链接，不经 oRPC）；与 deviceFleet 的 uploads 用同一个签名器 */
@@ -117,6 +124,8 @@ export interface BuildAppOptions {
   knowledge?: KnowledgeService
   /** 终端定制（M3） */
   customize?: CustomizeService
+  /** 项目品牌（0018） */
+  brand?: BrandService
   /** 常用短语库（实时语音翻译第一期） */
   phrasebook?: PhrasebookService
   /** 语音翻译提供方与一轮翻译（实时语音翻译第一期第 2 步） */
@@ -216,10 +225,12 @@ export async function buildApp(options: BuildAppOptions = {}) {
     spaces: options.spaces ?? new InMemorySpaceRepository(),
     spaceEditor: options.spaceEditor,
     poiEditor: options.poiEditor,
+    poiIcons: options.poiIcons,
     routeNetwork: options.routeNetwork,
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
     releases: options.releases,
+    notices: options.notices,
     takeaways: options.takeaways,
     devicePreview: options.devicePreview,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),
@@ -235,6 +246,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     media: options.media,
     knowledge: options.knowledge,
     customize: options.customize,
+    brand: options.brand,
     phrasebook: options.phrasebook,
     speechTranslate: options.speechTranslate,
     platform: options.platform,

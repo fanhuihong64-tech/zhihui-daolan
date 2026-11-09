@@ -120,10 +120,15 @@ export {
 export type { AssistEscalationRow, AssistRequestRow, AssistSettingsRow } from './schema-assist.ts'
 export { assistEscalations, assistRequests, assistSettings } from './schema-assist.ts'
 export type {
+  ProjectBrandRow,
   TerminalCustomizationRow,
   TerminalCustomizationVersionRow,
 } from './schema-customize.ts'
-export { terminalCustomizations, terminalCustomizationVersions } from './schema-customize.ts'
+export {
+  projectBrands,
+  terminalCustomizations,
+  terminalCustomizationVersions,
+} from './schema-customize.ts'
 export type {
   KnowledgeChunkRow,
   KnowledgeEntryRow,
@@ -145,22 +150,28 @@ export type {
 export { phraseCategories, phrases, phraseTexts } from './schema-phrasebook.ts'
 export type { DeviceTypeRow, PlatformTemplateRow } from './schema-platform.ts'
 export { deviceTypes, platformSettings, platformTemplates } from './schema-platform.ts'
+export type { ProjectPoiIconRow } from './schema-poi-content.ts'
+export { projectPoiIcons } from './schema-poi-content.ts'
 export type { PoiPlaybackRow } from './schema-poi-media.ts'
 export { poiPlayback } from './schema-poi-media.ts'
 export type {
   DeviceGroupRow,
+  NoticeRow,
   ReleaseArtifactRow,
   ReleaseRow,
   RolloutRow,
   RolloutTargetRow,
+  ScheduledPublishRow,
   TakeawayRow,
 } from './schema-release.ts'
 export {
   deviceGroups,
+  notices,
   releaseArtifacts,
   releases,
   rollouts,
   rolloutTargets,
+  scheduledPublishes,
   takeaways,
 } from './schema-release.ts'
 export * from './seed.ts'

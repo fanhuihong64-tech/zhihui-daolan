@@ -1,28 +1,46 @@
 /**
- * 终端定制的合并规则（终端体验设计 §12.1）：`平台默认 → 平台模板 → 项目 → 设备组 → 单台`，
+ * 终端定制的合并规则（终端体验设计 §12.1、§14）：`平台默认 → 平台模板 → 项目 → 设备类型 → 设备组 → 单台（设备位）`，
  * 下层只写和上层不同的叶子，按叶子路径逐个覆盖；每个叶子记下最后写它的是哪一层（「这个值来自哪一层」）。
  * 纯函数：后台预览、发布打包、测试向量都用它，结果只取决于输入。
  */
-import type { PackageCategory, PackageTerminalConfig } from '../package/index.js'
+import { recenterSecondsOf } from '@zhijing/core'
+import type {
+  PackageCategory,
+  PackageStandby,
+  PackageStandbyItem,
+  PackageTerminalConfig,
+} from '../package/index.js'
 import {
   CUSTOMIZE_FIELD_KEYS,
   CUSTOMIZE_FIELDS,
   type CustomizeField,
   type CustomizePatch,
   checkBrandColor,
+  type StandbyItem,
+  type StandbyPlaylist,
   TERMINAL_CATEGORY_KEYS,
   type TERMINAL_MODULE_KEYS,
   type TerminalCustomization,
 } from './fields.js'
 
-export type CustomizeLayerKind = 'platform' | 'template' | 'project' | 'group' | 'device'
+export type CustomizeLayerKind =
+  | 'platform'
+  | 'template'
+  | 'project'
+  | 'device_type'
+  | 'group'
+  | 'device'
+  | 'slot'
 
 export const CUSTOMIZE_LAYER_LABELS: Record<CustomizeLayerKind, string> = {
   platform: '平台默认',
   template: '模板',
   project: '项目',
+  device_type: '设备类型',
   group: '设备组',
-  device: '单台',
+  /** 0012 的旧写法（按设备）；0018 起单台按设备位 */
+  device: '单台（按设备）',
+  slot: '单台',
 }
 
 /** 平台默认（终端体验设计 §10.6 / §12；与 @zhijing/pack 的 DEFAULT_TERMINAL 基础字段一致） */
@@ -48,6 +66,13 @@ export const PLATFORM_CUSTOMIZATION: TerminalCustomization = {
   'attract.highlights': false,
   'attract.driftSeconds': 50,
   'attract.carouselSeconds': 8,
+  'standby.enabled': false,
+  'standby.idleSeconds': 90,
+  'standby.playlist': { items: [], periods: [] },
+  'standby.add': [],
+  'standby.remove': [],
+  'standby.caption': null,
+  'idle.recenterSeconds': 15,
   'idle.homeSeconds': 60,
   'idle.attractSeconds': 180,
   'sound.keySound': true,
@@ -117,7 +142,7 @@ export const templateById = (id: string | null | undefined) =>
 
 export interface CustomizeLayerInput {
   layer: Exclude<CustomizeLayerKind, 'platform'>
-  /** 模板 ID / 设备组 ID / 设备 ID；项目层可空 */
+  /** 模板 ID / 设备类型 ID / 设备组 ID / 设备 ID / 设备位 ID；项目层可空 */
   ref?: string | null | undefined
   patch: CustomizePatch
 }
@@ -133,25 +158,30 @@ export interface ResolvedCustomization {
 }
 
 /**
- * 把各层方案排成合并顺序：模板 → 项目 → 设备组（按 ID 升序，也就是创建先后，后建的组覆盖先建的）→ 单台。
- * 没有的层省略。
+ * 把各层方案排成合并顺序：模板 → 项目 → 设备类型 → 设备组（按 ID 升序，也就是创建先后，后建的组覆盖先建的）
+ * → 单台（旧的按设备）→ 单台（设备位）。没有的层省略。
  */
 export function customizeLayers(input: {
   templateId?: string | null | undefined
   project?: CustomizePatch | null | undefined
+  deviceType?: { id: string; patch: CustomizePatch | null | undefined } | null | undefined
   groups?: ReadonlyArray<{ id: string; patch: CustomizePatch | null | undefined }> | undefined
   device?: { id: string; patch: CustomizePatch | null | undefined } | null | undefined
+  slot?: { id: string; patch: CustomizePatch | null | undefined } | null | undefined
 }): CustomizeLayerInput[] {
   const out: CustomizeLayerInput[] = []
   const template = templateById(input.templateId)
   if (template) out.push({ layer: 'template', ref: template.id, patch: template.patch })
   if (input.project) out.push({ layer: 'project', ref: null, patch: input.project })
+  if (input.deviceType?.patch)
+    out.push({ layer: 'device_type', ref: input.deviceType.id, patch: input.deviceType.patch })
   for (const g of [...(input.groups ?? [])].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   ))
     if (g.patch) out.push({ layer: 'group', ref: g.id, patch: g.patch })
   if (input.device?.patch)
     out.push({ layer: 'device', ref: input.device.id, patch: input.device.patch })
+  if (input.slot?.patch) out.push({ layer: 'slot', ref: input.slot.id, patch: input.slot.patch })
   return out
 }
 
@@ -272,6 +302,14 @@ export function checkResolved(
   const def = values['languages.default']
   if (def && !(enabled.length ? enabled : projectLanguages).includes(def))
     issues.push({ field: 'languages.default', message: '默认语言要在可选语言里' })
+  if (values['standby.enabled']) {
+    const pl = effectiveStandby(values)
+    if (!pl.items.length && !pl.periods.length)
+      issues.push({
+        field: 'standby.playlist',
+        message: '待机播放开着，但播放列表是空的：从素材库加几张图片或视频',
+      })
+  }
   if (values['theme.brandColor']) {
     const problem = checkBrandColor(values['theme.brandColor'])
     if (problem)
@@ -356,6 +394,18 @@ export function toPackageTerminal(
     fontScale: values['theme.fontScale'],
     moduleOrder: values.modules.map((m) => m.key),
     attractHighlights: values['attract.highlights'],
+    ...(values['standby.enabled']
+      ? {
+          standby: toPackageStandby(
+            values['standby.idleSeconds'],
+            effectiveStandby(values),
+            values['standby.caption'],
+          ),
+        }
+      : {}),
+    ...(values['standby.caption'] ? { attractCaption: values['standby.caption'] } : {}),
+    // 旧数据里可能存着 0–3600 的任意值：按终端同一规则规整（0 关闭，5–600 照用，其余 15），包始终合法
+    idleRecenterSeconds: recenterSecondsOf(values['idle.recenterSeconds']),
     attractCarouselMs: values['attract.carouselSeconds'] * 1000,
     ...(uiLanguages.length ? { uiLanguages } : {}),
     ...(uiDefaultLanguage ? { uiDefaultLanguage } : {}),
@@ -383,5 +433,50 @@ export function toPackageTerminal(
       tone: values['guide.tone'],
       offline: values['guide.offline'],
     },
+  }
+}
+
+const toPackageStandbyItems = (items: StandbyItem[]): PackageStandbyItem[] =>
+  items.map((i) => ({
+    kind: i.kind,
+    mediaId: i.kind === 'poi' ? null : i.mediaId,
+    poiId: i.kind === 'poi' ? i.poiId : null,
+    durationMs: i.seconds === null ? null : i.seconds * 1000,
+    transition: i.transition,
+  }))
+
+/**
+ * 定制的待机播放 → 内容包 terminal.standby。媒体只写 mediaId，发布打包时（@zhijing/pack）补上包内文件路径；
+ * 终端只播放有 file 的媒体项与包里有的点位，缺的跳过。
+ */
+export function toPackageStandby(
+  idleSeconds: number,
+  playlist: StandbyPlaylist,
+  caption: string | null = null,
+): PackageStandby {
+  return {
+    idleSeconds,
+    ...(caption ? { caption } : {}),
+    items: toPackageStandbyItems(playlist.items),
+    periods: playlist.periods.map((p) => ({
+      from: p.from,
+      to: p.to,
+      weekdays: p.weekdays,
+      items: toPackageStandbyItems(p.items),
+    })),
+  }
+}
+
+/**
+ * 这一台最终生效的待机播放列表：上层合并来的 standby.playlist，去掉 standby.remove 里的项，再在「平时」列表末尾追加 standby.add。
+ * 单台要整份换一套时直接在本层写 standby.playlist（并清空 add / remove）。
+ */
+export function effectiveStandby(values: TerminalCustomization): StandbyPlaylist {
+  const removed = new Set(values['standby.remove'])
+  const keep = (items: StandbyItem[]) => items.filter((i) => !removed.has(i.id))
+  const pl = values['standby.playlist']
+  return {
+    items: [...keep(pl.items), ...values['standby.add'].filter((i) => !removed.has(i.id))],
+    periods: pl.periods.map((p) => ({ ...p, items: keep(p.items) })),
   }
 }

@@ -391,7 +391,7 @@ export class AuthService {
     if (!row.activeTenantId) return null
     const tenantId = row.activeTenantId
     const user = await this.#userById(row.userId)
-    if (!user || user.status !== 'active') return null
+    if (user?.status !== 'active') return null
     return withTenant(this.#db, tenantId, async (tx) => {
       const tenant = await readTenant(tx, tenantId)
       if (!tenant) return null
@@ -507,16 +507,16 @@ export class AuthService {
   }
 
   /**
-   * 登录落地：有平台角色 → 平台总控；否则 → 上次使用的单位（还是成员时）；再否则第一个客户单位。
+   * 登录落地：属于客户单位的账号（含同时有平台身份的）→ 上次使用的客户单位（还是成员时），没有记录则第一个客户单位；
+   * 只有平台身份（不属于任何客户单位）→ 平台总控。上次记录指向代客户进入的单位（不是成员）时不算，按没有记录处理。
    */
   #landingTenant(user: UserRow, tenants: MembershipTenant[]): MembershipTenant {
-    const platform = tenants.find((t) => t.tenantKind === 'platform')
-    if (platform) return platform
-    const last = user.lastTenantId
-      ? tenants.find((t) => t.tenantId === user.lastTenantId)
-      : undefined
+    const own = tenants.filter((t) => t.tenantKind !== 'platform')
+    const last = user.lastTenantId ? own.find((t) => t.tenantId === user.lastTenantId) : undefined
     if (last) return last
-    return (tenants.find((t) => t.tenantKind === 'customer') ?? tenants[0]) as MembershipTenant
+    const customer = own.find((t) => t.tenantKind === 'customer') ?? own[0]
+    if (customer) return customer
+    return tenants.find((t) => t.tenantKind === 'platform') ?? (tenants[0] as MembershipTenant)
   }
 
   /** 账号在平台方租户里的有效角色（SECURITY DEFINER 函数 app_user_platform_role）；不是平台成员为 null */
@@ -567,7 +567,7 @@ export class AuthService {
             return r.rows[0]
           })
         : undefined
-      if (!target || target.kind !== 'customer') throw contractError('NOT_A_MEMBER')
+      if (target?.kind !== 'customer') throw contractError('NOT_A_MEMBER')
       onBehalf = true
     }
     if (!principal.sessionId) throw contractError('NOT_A_MEMBER')
@@ -693,7 +693,7 @@ export class AuthService {
     // 同一账号 15 分钟内最多 5 封，超出静默丢弃（结果一律"已受理"，不泄露账号是否存在）
     if (!id || this.#resetLimiter.hit(`${id.kind}:${id.value}`) > 0) return
     const user = await this.#findUser(id.kind, id.value)
-    if (!user || user.status !== 'active') return
+    if (user?.status !== 'active') return
     const link = await this.issueSetPasswordLink(user.id)
     await this.#channel.send({ kind: 'password_reset', to: id.value, link })
     await this.#audit({

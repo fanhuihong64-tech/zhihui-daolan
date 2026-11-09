@@ -23,7 +23,16 @@ import {
   Route as RouteIcon,
   Search,
 } from 'lucide-react'
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { POI_ICON_SVG, tintSvg } from '../space-editor/markers.ts'
 import { GuideMap, type GuideMapHandle } from './map.tsx'
 import {
@@ -61,7 +70,26 @@ export interface TerminalScreenProps {
 
 const ic = (n: number, u: number) => ({ size: n * u, strokeWidth: 1.75, 'aria-hidden': true })
 
+/** 项目自定义点位图标（图标位 → 地址）；TerminalScreen 顶层提供，分类格、列表、搜索结果都读它 */
+const CustomIconsContext = createContext<ReadonlyMap<string, string>>(new Map())
+
+/** 自定义图标按轮廓染成当前文字色（CSS 遮罩），与终端的单色剪影着色、后台空间编辑器一致 */
+export const maskStyle = (url: string): CSSProperties => ({
+  maskImage: `url("${url}")`,
+  WebkitMaskImage: `url("${url}")`,
+})
+
 function PoiGlyph({ iconKey, size, u }: { iconKey: string; size: number; u: number }) {
+  const custom = useContext(CustomIconsContext).get(iconKey)
+  if (custom)
+    return (
+      <span
+        aria-hidden
+        className="zj-dp-glyph zj-dp-icon-mask"
+        data-custom-icon={iconKey}
+        style={{ width: size * u, height: size * u, ...maskStyle(custom) }}
+      />
+    )
   const svg = POI_ICON_SVG[iconKey as keyof typeof POI_ICON_SVG] ?? ''
   return (
     <span
@@ -141,14 +169,13 @@ export function TerminalScreen(props: TerminalScreenProps) {
       })
     ) {
       recentered.current = s.lastTouch
-      mapRef.current?.home()
+      mapRef.current?.recenter()
     }
   }, [now, s.lastTouch, s.mode, s.selectedId, recenterSeconds])
 
   const nav = useMemo(() => {
     if (!s.navStops.length) return null
     return model.plan(s.navStops, s.routeChoice, s.navTour, clockOf(now, model.manifest.timeZone))
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 时刻只在开始导航时取
   }, [model, s.navStops, s.navTour, s.routeChoice])
   useEffect(() => props.onNav?.(nav), [nav, props.onNav])
   const navigating = s.mode === 'nav' && nav !== null
@@ -282,51 +309,53 @@ export function TerminalScreen(props: TerminalScreenProps) {
   else if (s.mode === 'detail' && selected)
     panel = <DetailPanel {...{ model, s, act, t, u, poi: selected }} />
   else if (s.mode === 'search') panel = <SearchPanel {...{ model, s, act, t, u, portrait }} />
-  else panel = <HomePanel {...{ model, s, act, t, u, portrait, template }} />
+  else panel = <HomePanel {...{ model, s, act, t, u, portrait, template, now }} />
 
   return (
-    <div
-      className="zj-term zj-dp-screen"
-      data-term-theme={theme}
-      data-term-orient={portrait ? 'portrait' : 'landscape'}
-      data-term-contrast={model.runtime.accessibility.highContrast ? 'high' : undefined}
-      style={style}
-      data-testid="term-screen"
-      data-mode={s.mode}
-    >
-      <TopBar model={model} s={s} act={act} t={t} u={u} now={now} theme={theme} />
-      {portrait ? (
-        <div className="zj-dp-body is-portrait">
-          <div
-            className="zj-dp-mapslot"
-            style={mapH !== null ? { height: mapH * u, flex: 'none' } : { flex: 1 }}
-          >
-            {map}
+    <CustomIconsContext.Provider value={model.customIcons}>
+      <div
+        className="zj-term zj-dp-screen"
+        data-term-theme={theme}
+        data-term-orient={portrait ? 'portrait' : 'landscape'}
+        data-term-contrast={model.runtime.accessibility.highContrast ? 'high' : undefined}
+        style={style}
+        data-testid="term-screen"
+        data-mode={s.mode}
+      >
+        <TopBar model={model} s={s} act={act} t={t} u={u} now={now} theme={theme} />
+        {portrait ? (
+          <div className="zj-dp-body is-portrait">
+            <div
+              className="zj-dp-mapslot"
+              style={mapH !== null ? { height: mapH * u, flex: 'none' } : { flex: 1 }}
+            >
+              {map}
+            </div>
+            <div
+              className={cx('zj-dp-panel', mapH === null && s.mode !== 'search' && 'is-natural')}
+              style={s.mode === 'search' ? { height: 1000 * u, flex: 'none' } : undefined}
+            >
+              {panel}
+            </div>
           </div>
-          <div
-            className={cx('zj-dp-panel', mapH === null && s.mode !== 'search' && 'is-natural')}
-            style={s.mode === 'search' ? { height: 1000 * u, flex: 'none' } : undefined}
-          >
-            {panel}
+        ) : (
+          <div className="zj-dp-body is-landscape">
+            <div className="zj-dp-mapslot" style={{ flex: 1 }}>
+              {map}
+            </div>
+            <div className="zj-dp-panel is-side" style={{ width: (panelW ?? 720) * u }}>
+              {panel}
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="zj-dp-body is-landscape">
-          <div className="zj-dp-mapslot" style={{ flex: 1 }}>
-            {map}
+        )}
+        {props.idleLeft !== null && (
+          <div className="zj-dp-countdown" role="status">
+            <span>{t.returning}</span>
+            <b>{props.idleLeft}</b>
           </div>
-          <div className="zj-dp-panel is-side" style={{ width: (panelW ?? 720) * u }}>
-            {panel}
-          </div>
-        </div>
-      )}
-      {props.idleLeft !== null && (
-        <div className="zj-dp-countdown" role="status">
-          <span>{t.returning}</span>
-          <b>{props.idleLeft}</b>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </CustomIconsContext.Provider>
   )
 }
 
@@ -343,7 +372,6 @@ function TopBar({
   s,
   act,
   t,
-  u,
   now,
   theme,
 }: PartProps & { now: number; theme: 'light' | 'dark' }) {
@@ -521,6 +549,29 @@ function RouteBar({ model, s, act, t, u }: PartProps) {
   )
 }
 
+function NoticesModule({ model, s, t, now }: PartProps & { now: number }) {
+  const items = model.homeNotices(now, s.lang)
+  if (!items.length) return null
+  return (
+    <section className="zj-dp-notices" aria-label="公告" data-testid="term-notices">
+      {items.map(({ notice, title, body }) => (
+        <div
+          key={notice.id}
+          className={cx('zj-dp-notice-item', notice.level === 'important' && 'is-important')}
+        >
+          <span className="zj-dp-near-text">
+            <span className="zj-dp-notice-title">
+              {notice.level === 'important' && <em className="zj-dp-notice-flag">{t.important}</em>}
+              {title?.text}
+            </span>
+            {body && <span>{body.text}</span>}
+          </span>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function HomePanel({
   model,
   s,
@@ -529,7 +580,8 @@ function HomePanel({
   u,
   portrait,
   template,
-}: PartProps & { portrait: boolean; template: 'map' | 'large' | 'list' }) {
+  now,
+}: PartProps & { portrait: boolean; template: 'map' | 'large' | 'list'; now: number }) {
   const large = template === 'large'
   const list = template === 'list'
   const nearbyMax = large ? 2 : list ? (portrait ? 8 : 7) : portrait ? 3 : 4
@@ -549,7 +601,9 @@ function HomePanel({
       )
     else if (m === 'nearby')
       parts.push(<NearbyList key={m} {...{ model, s, act, t, u }} max={nearbyMax} fill={fill} />)
-    // 推荐路线、天气、公告：内容包里还没有数据来源，开了也不显示（同终端，不编内容）
+    else if (m === 'notices')
+      parts.push(<NoticesModule key={m} {...{ model, s, act, t, u }} now={now} />)
+    // 推荐路线、天气：内容包里还没有数据来源，开了也不显示（同终端，不编内容）
   }
   return (
     <div className={cx('zj-dp-home', large && 'is-large')} data-testid="term-home">
@@ -685,7 +739,6 @@ function Narration({
   const audio = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)
   const [pos, setPos] = useState({ at: 0, dur: 0 })
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 换音频时停下
   useEffect(() => {
     setPlaying(false)
     setPos({ at: 0, dur: 0 })
@@ -746,7 +799,6 @@ function Media({ model, poi, u }: { model: GuideModel; poi: PackagePoi; u: numbe
   ]
   const [i, setI] = useState(0)
   const ms = model.carouselMs(poi)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 换点位时从第一张开始
   useEffect(() => setI(0), [poi.id])
   useEffect(() => {
     if (items.length < 2) return
@@ -953,7 +1005,6 @@ function NavPanel({
                   ? t.stepMeters(roundMeters(step.meters))
                   : null
             return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: 步骤顺序固定
               <div key={i} className="zj-dp-step" data-kind={step.kind}>
                 <Icon {...ic(36, u)} />
                 <span>{text}</span>
@@ -1007,6 +1058,8 @@ function Attract({
   const logo = model.brandLogo(theme, 'screensaver')
   const caption = model.attractCaption()
   const welcome = model.welcome(ui)
+  // 屏保上也显示最新 1 条重要公告（与终端同一套选取规则）
+  const attractNotice = model.standbyNotice(now, ui)
   return (
     <div className="zj-dp-attract" data-testid="term-attract" data-standby={standby ? 'on' : 'off'}>
       {media &&
@@ -1031,6 +1084,15 @@ function Attract({
             <b>{model.title(hl, ui).text}</b>
             {model.summary(hl, ui) && <span>{model.summary(hl, ui)?.text}</span>}
           </div>
+        </div>
+      )}
+      {attractNotice && (
+        <div className="zj-dp-attract-notice" data-testid="term-attract-notice">
+          <span className="zj-dp-attract-notice-title">
+            <em className="zj-dp-notice-flag">{t.important}</em>
+            {attractNotice.title?.text}
+          </span>
+          {attractNotice.body && <span>{attractNotice.body.text}</span>}
         </div>
       )}
       <div className="zj-dp-touch">

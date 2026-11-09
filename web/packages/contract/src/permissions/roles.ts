@@ -37,6 +37,7 @@ const READ_CONTENT: Permission[] = [
   'content.voice.read',
   'content.knowledge.read',
   'media.asset.read',
+  'release.notice.read',
 ]
 const TENANT_ALL = PERMISSIONS.filter((p) => !p.startsWith('platform.') && !p.startsWith('agent.'))
 
@@ -141,6 +142,7 @@ export const ROLE_TEMPLATES = [
       'release.version.submit',
       'release.customize.edit',
       'release.rollout.read',
+      'release.notice.manage',
     ],
     defaultScope: 'projects',
   }),
@@ -159,6 +161,7 @@ export const ROLE_TEMPLATES = [
       'release.rollout.manage',
       'release.rollout.rollback',
       'release.customize.edit',
+      'release.notice.manage',
     ],
     defaultScope: 'projects',
   }),

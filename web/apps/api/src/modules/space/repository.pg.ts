@@ -30,6 +30,7 @@ import {
   spaces,
   withTenant,
 } from '@zhijing/db'
+import { poiSearchTerms } from '@zhijing/pack'
 import type { AssetRepository } from '../content/repository.js'
 import {
   type ListPoisQuery,
@@ -189,6 +190,7 @@ export function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
     iconKey: (row.iconKey as Poi['iconKey']) ?? null,
     code: row.code,
     aliases: row.aliases,
+    searchTerms: poiSearchTerms({ name: row.name as Record<string, string>, code: row.code }),
     displayLevel: row.displayLevel as Poi['displayLevel'],
     status: row.status as Poi['status'],
     labelVisible: row.labelVisible,

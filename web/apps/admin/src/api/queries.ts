@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Device, DeviceCommand, DeviceSlot, Poi, Route } from '@zhijing/contract'
+import { platformOnly } from '../auth/apply-session.ts'
 import { api } from './client.ts'
 
 /** 游标分页一路翻到底（点位、道路、设备的数量在一个项目内有限，页面需要全量画在地图上） */
@@ -23,6 +24,7 @@ export const keys = {
   spaces: (projectId: string) => ['space', 'list', projectId] as const,
   poiTypes: (projectId: string) => ['poi', 'types', projectId] as const,
   pois: (projectId: string) => ['poi', 'list', projectId] as const,
+  poiIcons: (projectId: string) => ['poiIcon', 'list', projectId] as const,
   routes: (spaceId: string) => ['route', 'list', spaceId] as const,
   devices: (projectId: string | undefined) => ['device', 'list', projectId ?? 'all'] as const,
   device: (id: string) => ['device', 'get', id] as const,
@@ -33,6 +35,8 @@ export const keys = {
   commands: (deviceId: string) => ['deviceCommand', 'list', deviceId] as const,
   releases: (projectId: string) => ['release', 'list', projectId] as const,
   releaseCheck: (projectId: string) => ['release', 'check', projectId] as const,
+  notices: (projectId: string) => ['release', 'notices', projectId] as const,
+  scheduledPublishes: (projectId: string) => ['release', 'schedules', projectId] as const,
   rollouts: (projectId: string) => ['rollout', 'list', projectId] as const,
   rollout: (id: string) => ['rollout', 'get', id] as const,
   deviceGroups: (projectId: string) => ['rollout', 'groups', projectId] as const,
@@ -53,6 +57,30 @@ export function useReleaseCheck(projectId: string | undefined, enabled = true) {
     queryKey: keys.releaseCheck(projectId ?? ''),
     queryFn: () => api.release.check({ projectId: projectId as string }),
     enabled: Boolean(projectId) && enabled,
+  })
+}
+
+export function useNotices(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.notices(projectId ?? ''),
+    queryFn: () => api.notice.list({ projectId: projectId as string }),
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useScheduledPublishes(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.scheduledPublishes(projectId ?? ''),
+    queryFn: async () =>
+      (await api.scheduledPublish.list({ projectId: projectId as string, limit: 50 })).items,
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+    // 有待执行或执行中的，页面开着时定期刷新（到点执行后能及时看到结果）
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((s) => s.status === 'pending' || s.status === 'executing')
+        ? 15_000
+        : false,
   })
 }
 
@@ -90,6 +118,25 @@ export function useProjects() {
   })
 }
 
+/** 本单位的项目一览（登录第一屏的项目卡）：设备在线状态会变，一分钟刷新一次 */
+export function useProjectSummaries() {
+  return useQuery({
+    queryKey: ['project-summaries'] as const,
+    queryFn: () => api.project.summaries(),
+    refetchInterval: 60_000,
+  })
+}
+
+/** 激活时上报的硬件信息（厂商、屏幕等）：不会变 */
+export function useDeviceHardware(deviceId: string | undefined) {
+  return useQuery({
+    queryKey: ['device-hardware', deviceId] as const,
+    queryFn: () => api.device.hardware({ id: deviceId as string }),
+    enabled: Boolean(deviceId),
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+}
+
 export function useProjectDetail(id: string | undefined) {
   return useQuery({
     queryKey: keys.project(id ?? ''),
@@ -110,6 +157,15 @@ export function usePoiTypes(projectId: string | undefined) {
   return useQuery({
     queryKey: keys.poiTypes(projectId ?? ''),
     queryFn: async () => (await api.poi.types({ projectId: projectId as string })).items,
+    enabled: Boolean(projectId),
+  })
+}
+
+/** 项目换过的点位图标（没换的用内置墨白线性图标） */
+export function usePoiIcons(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.poiIcons(projectId ?? ''),
+    queryFn: async () => (await api.poiIcon.list({ projectId: projectId as string })).items,
     enabled: Boolean(projectId),
   })
 }
@@ -221,31 +277,64 @@ export const platformKeys = {
   progress: (projectId: string) => ['project', 'progress', projectId] as const,
 }
 
+/** 平台总控的查询只在平台方会话里发（见 platformOnly） */
+function usePlatformEnabled() {
+  return platformOnly(useQueryClient())
+}
+
 export function usePlatformOverview() {
-  return useQuery({ queryKey: platformKeys.overview, queryFn: () => api.platform.overview() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.overview,
+    queryFn: () => api.platform.overview(),
+    enabled,
+  })
 }
 
 export function usePlatformCustomers() {
-  return useQuery({ queryKey: platformKeys.customers, queryFn: () => api.platform.customers() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.customers,
+    queryFn: () => api.platform.customers(),
+    enabled,
+  })
 }
 
 export function usePlatformProjects() {
-  return useQuery({ queryKey: platformKeys.projects, queryFn: () => api.platform.projects() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.projects,
+    queryFn: () => api.platform.projects(),
+    refetchInterval: 60_000,
+    enabled,
+  })
 }
 
 export function usePlatformDevices() {
+  const enabled = usePlatformEnabled()
   return useQuery({
     queryKey: platformKeys.devices,
     queryFn: () => api.platform.devices({ limit: 500 }),
+    enabled,
   })
 }
 
 export function usePlatformTemplates() {
-  return useQuery({ queryKey: platformKeys.templates, queryFn: () => api.platform.templates() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.templates,
+    queryFn: () => api.platform.templates(),
+    enabled,
+  })
 }
 
 export function usePlatformSystem() {
-  return useQuery({ queryKey: platformKeys.system, queryFn: () => api.platform.system() })
+  const enabled = usePlatformEnabled()
+  return useQuery({
+    queryKey: platformKeys.system,
+    queryFn: () => api.platform.system(),
+    enabled,
+  })
 }
 
 /** 设备类型（平台目录）：带 projectId 时标出本项目隐藏的；includeDisabled 只对平台方生效 */

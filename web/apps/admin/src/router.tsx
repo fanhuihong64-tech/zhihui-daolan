@@ -86,13 +86,13 @@ const page = <const P extends string>(
 
 const RANGE = ['range', 'from', 'to'] as const
 
-const homeRoute = page('/', () => import('./pages/workbench.tsx'), 'WorkbenchPage', {
+const homeRoute = page('/', () => import('./pages/overview/project-overview.tsx'), 'OverviewPage', {
   module: 'home',
-  crumbs: ['工作台'],
+  crumbs: ['概览'],
 })
 const projectsRoute = page('/projects', () => import('./pages/projects.tsx'), 'ProjectsPage', {
   module: 'project',
-  crumbs: ['项目'],
+  crumbs: ['项目一览'],
 })
 const spaceRoute = page(
   '/space',
@@ -136,6 +136,14 @@ const devicesRoute = page(
   { module: 'device', crumbs: ['设备'] },
   ['device', 'status', 'create', 'count', 'claim', 'code'],
 )
+/** 设备完整配置详情：设备位配置、生效定制、内容版本、硬件、健康、指令与日志 */
+const deviceRoute = page(
+  '/devices/$deviceId',
+  () => import('./pages/devices/device-page.tsx'),
+  'DevicePage',
+  { module: 'device', crumbs: ['设备', '设备详情'] },
+  ['tab'],
+)
 /** 终端屏幕上的二维码直达这里（claimUrl = 后台地址/devices/claim?code=…）：打开认领框并预填设备码 */
 const claimRoute = page(
   '/devices/claim',
@@ -165,7 +173,15 @@ const releaseRoute = page(
   () => import('./pages/release.tsx'),
   'ReleasePage',
   { module: 'release', crumbs: ['发布'] },
-  [...RANGE, 'rollout', 'publish', 'rollback', 'all'],
+  [...RANGE, 'rollout', 'publish', 'rollback', 'all', 'notes'],
+)
+/** 公告：项目级临时通知（闭园、线路封闭、活动），保存后要发布才上大屏 */
+const noticesRoute = page(
+  '/release/notices',
+  () => import('./pages/release/notices.tsx'),
+  'NoticesPage',
+  { module: 'release', crumbs: ['发布', '公告'] },
+  ['notice', 'create'],
 )
 /** 终端定制：?scope=group|device&id= 编辑哪一层，?group= 分组；⌘K 带 ?set=（定制覆盖 JSON）与 ?device= */
 const customizeRoute = page(
@@ -182,12 +198,12 @@ const insightRoute = page(
   { module: 'insight', crumbs: ['数据'] },
   RANGE,
 )
-// ── 平台总控（会话租户是平台方时；外壳会把客户会话挡回工作台）──
+// ── 平台总控（会话租户是平台方时；外壳会把客户会话挡回项目一览）──
 const platformRoute = page(
   '/platform',
   () => import('./pages/platform/overview.tsx'),
   'PlatformOverviewPage',
-  { module: 'platform', crumbs: ['总览'] },
+  { module: 'platform', crumbs: ['项目一览'] },
 )
 const platformCustomersRoute = page(
   '/platform/customers',
@@ -266,9 +282,11 @@ export const routeTree = rootRoute.addChildren([
     phrasesRoute,
     devicesRoute,
     claimRoute,
+    deviceRoute,
     devicePreviewRoute,
     assistRoute,
     releaseRoute,
+    noticesRoute,
     customizeRoute,
     insightRoute,
     platformRoute,

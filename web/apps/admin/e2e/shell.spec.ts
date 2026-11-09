@@ -38,7 +38,7 @@ test.describe('后台外壳 @shell', () => {
     await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
   })
 
-  test('登录页登录后进入工作台', async ({ page }) => {
+  test('登录页登录后进入项目概览', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
     await expect(page).toHaveURL(/\/login/)
@@ -46,7 +46,13 @@ test.describe('后台外壳 @shell', () => {
     await page.getByLabel('密码').fill(password as string)
     await page.getByRole('button', { name: '登录' }).click()
     await expect(page.getByTestId('zj-shell')).toBeVisible()
-    await expect(page).toHaveURL(/\/$/)
+    await expect(page).toHaveURL(/\/(\?.*)?$/)
+    await expect(page.getByRole('heading', { level: 1, name: '概览' })).toBeVisible()
+    // 侧栏：最上面「全部项目」，接着「概览」（不再叫工作台）
+    const nav = page.getByRole('navigation', { name: '主导航' })
+    await expect(nav.getByRole('link', { name: '全部项目' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: '概览' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: '工作台' })).toHaveCount(0)
   })
 
   for (const vp of WIDTHS) {

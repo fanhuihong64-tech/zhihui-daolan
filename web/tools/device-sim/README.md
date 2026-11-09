@@ -48,6 +48,18 @@ node --env-file=.env tools/device-sim/main.ts --path wait --serve              #
 node --env-file=.env tools/device-sim/main.ts --path code --serve --name 东门导览屏
 ```
 
+## 下载 / 刷新内容离线场景
+
+不需要 api 与网关：本地起一个认 `Range` 的文件服务（每次最多回 4 KB，可注入 503），用真实内容包走一遍终端下载链路。
+
+```bash
+cd web
+node tools/device-sim/download-check.ts                      # 默认用安卓测试夹具 fixture-v1.zip（开发密钥签名）
+node tools/device-sim/download-check.ts --package <zip>      # 换成别的只存储 zip 内容包；信任公钥取 ZJ_PACKAGE_PUBLIC_KEYS
+```
+
+依次验：两次 503 按 1 s、2 s 退避后从断点续传 → 逐文件校验 → 切换；包内文件签名后被改 → `HASH_MISMATCH`；连续 3 次无进展（退避 1 s、2 s、4 s）→ `DOWNLOAD_FAILED`。两种失败都保留当前版本。退避与终端 `RetryPolicy` 同口径；`--serve` 时 `updateContent` 的下载也用同样的退避。
+
 ## 现场求助（feat/assist-call）
 
 模拟终端的求助入口，验收后台告警弹窗、求助记录与设备能力（见 `docs/现场求助与通话.md`）：

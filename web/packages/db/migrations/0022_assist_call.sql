@@ -92,7 +92,7 @@ CREATE INDEX "assist_requests_device_idx" ON "assist_requests" USING btree ("ten
 CREATE INDEX "assist_requests_open_idx" ON "assist_requests" USING btree ("tenant_id","status","received_at") WHERE "assist_requests"."status" in ('pending', 'handling');--> statement-breakpoint
 CREATE UNIQUE INDEX "assist_settings_project_key" ON "assist_settings" USING btree ("project_id");--> statement-breakpoint
 -- ===== 以下为手写部分：触发器、行级安全（RLS）、授权。drizzle-kit 不生成，修改 schema 后需人工同步 =====
--- 迁移编号：0018、0019 由同期的 feat/customize-v2、feat/route-engine 占用（docs/协作约定.md 在途表），本分支（feat/assist-call）固定为 0020，journal 的 idx 也取 20。
+-- 迁移编号：云后台已跑到 0021（schedule-notices），本分支（feat/assist-call）原占的 0020 合入后会被跳过，顺延为 0022（docs/协作约定.md 在途表），journal 的 idx 取 20（接在 0021 的 idx 19 之后）。
 -- 现场求助：求助单、项目求助设置（救援电话、通知接收人）、通知与升级记录；devices 加 capabilities（设备能力）。
 -- 三张表都按租户隔离；升级记录只追加（应用账号不给 UPDATE、DELETE）。
 CREATE TRIGGER assist_requests_set_updated_at BEFORE UPDATE ON "assist_requests" FOR EACH ROW EXECUTE FUNCTION set_updated_at();

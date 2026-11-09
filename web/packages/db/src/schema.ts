@@ -494,7 +494,7 @@ export const devices = pgTable(
     health: text('health').notNull().default('unknown'),
     healthIssues: jsonb('health_issues').notNull().default(sql`'[]'::jsonb`),
     telemetry: jsonb('telemetry'),
-    // 0020：设备能力（摄像头、麦克风、扬声器、板卡），心跳或注册时上报
+    // 0022：设备能力（摄像头、麦克风、扬声器、板卡），心跳或注册时上报
     capabilities: jsonb('capabilities'),
   },
   (t) => [

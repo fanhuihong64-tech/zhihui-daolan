@@ -5,6 +5,7 @@ import { FileAudio, Film, ImageIcon, Search, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
+import { Thumb } from '../thumb.tsx'
 import { formatBytes, formatDuration } from './shared.tsx'
 
 const KINDS = [
@@ -151,11 +152,13 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
               >
                 <span className="flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-card border border-line-hairline bg-surface-raised text-text-muted">
                   {m.thumbAssetId ? (
-                    <img
+                    <Thumb
                       src={assetUrl(m.thumbAssetId)}
-                      alt=""
-                      loading="lazy"
-                      className="size-full object-cover"
+                      width={4}
+                      height={3}
+                      label="缩略图"
+                      compact
+                      className="w-full"
                     />
                   ) : (
                     <KindIcon kind={m.kind} />
@@ -236,13 +239,16 @@ function MediaDetail({
         <div className="flex flex-col gap-4">
           <div className="overflow-hidden rounded-card border border-line-hairline bg-surface-raised">
             {m.kind === 'image' && (
-              <img
+              <Thumb
                 src={assetUrl(
                   m.variants.find((v) => v.format === 'webp' && v.width >= 900)?.assetId ??
                     m.assetId,
                 )}
                 alt={m.title}
-                className="w-full"
+                width={m.width ?? 4}
+                height={m.height ?? 3}
+                fit="contain"
+                label="图片"
               />
             )}
             {m.kind === 'video' && (
@@ -291,13 +297,14 @@ function MediaDetail({
             </dd>
             <dt className="text-text-muted">引用处</dt>
             <dd className="col-span-2 text-text-primary">
-              {m.refs.length
-                ? m.refs
-                    .map(
+              {m.refs.length || m.usages.length
+                ? [
+                    ...m.refs.map(
                       (r) =>
                         `${r.poiName}（${r.role === 'cover' ? '封面' : r.role === 'video' ? '视频' : '图集'}）`,
-                    )
-                    .join('、')
+                    ),
+                    ...m.usages.map((u) => u.label),
+                  ].join('、')
                 : '没有被引用'}
             </dd>
           </dl>
@@ -335,11 +342,13 @@ function MediaDetail({
             />
             <Button
               variant="ghost"
-              disabled={m.refCount > 0}
+              disabled={m.refCount + m.usages.length > 0}
               loading={remove.isPending}
               onClick={() => remove.mutate()}
             >
-              {m.refCount > 0 ? `被 ${m.refCount} 处引用，不能删除` : '删除'}
+              {m.refCount + m.usages.length > 0
+                ? `被 ${m.refCount + m.usages.length} 处引用，不能删除`
+                : '删除'}
             </Button>
           </div>
         </div>

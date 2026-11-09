@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   DEVICE_CREDENTIAL_ROTATE_DAYS,
   type Device,
@@ -12,6 +13,7 @@ import {
 import { toUserFacingError } from '@zhijing/sdk'
 import {
   Button,
+  buttonClass,
   Checkbox,
   cx,
   Dialog,
@@ -34,6 +36,7 @@ import {
   Link2,
   Monitor,
   MonitorOff,
+  PanelTopOpen,
   Power,
   RefreshCw,
   RotateCw,
@@ -334,7 +337,7 @@ function CommandRow({
   )
 }
 
-function Commands({ device, now }: { device: Device; now: Date }) {
+export function Commands({ device, now }: { device: Device; now: Date }) {
   const has = useHasAll()
   const readable = has(['device.command.read'])
   const commands = useDeviceCommands(device.id, readable)
@@ -434,7 +437,7 @@ function Sparkline({ points, unit }: { points: { t: number; v: number }[]; unit:
   )
 }
 
-function Heartbeats({ device, now }: { device: Device; now: Date }) {
+export function Heartbeats({ device, now }: { device: Device; now: Date }) {
   const beats = useDeviceHeartbeats(device.id)
   const [metric, setMetric] = useState<Metric>('cpuPercent')
   const items: DeviceHeartbeat[] = beats.data ?? []
@@ -492,7 +495,7 @@ const STATE_TONE: Record<ContentState, string> = {
 type UpkeepKind = 'refreshContent' | 'rotateCredentials'
 
 /** 内容与凭据：期望版本对账状态、凭据轮换周期，各带一个按钮；进行中的那条指令状态跟在后面 */
-function Upkeep({ device, now }: { device: Device; now: Date }) {
+export function Upkeep({ device, now }: { device: Device; now: Date }) {
   const has = useHasAll()
   const client = useQueryClient()
   const { toast } = useToast()
@@ -773,6 +776,15 @@ export function DeviceDetail({
   const [tab, setTab] = useState('overview')
   return (
     <div className="flex flex-col gap-4">
+      <Link
+        to="/devices/$deviceId"
+        params={{ deviceId: device.id }}
+        search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
+        className={cx(buttonClass('secondary', 'sm'), 'self-start')}
+      >
+        <PanelTopOpen {...icon} aria-hidden />
+        查看完整配置
+      </Link>
       <Tabs
         aria-label="设备详情"
         value={tab}

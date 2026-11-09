@@ -25,6 +25,10 @@ export const ease = [...tokens.easing.standard] as [number, number, number, numb
 
 /** 时长档位（秒，Motion 使用秒） */
 export const duration = {
+  /** 统一三档：反馈 120 · 常规 200 · 进场与较大的变化 320 */
+  fast: seconds(tokens.duration.fast),
+  base: seconds(tokens.duration.base),
+  slow: seconds(tokens.duration.slow),
   press: seconds(tokens.duration.press),
   hover: seconds(tokens.duration.hover),
   menu: seconds(tokens.duration.menu),

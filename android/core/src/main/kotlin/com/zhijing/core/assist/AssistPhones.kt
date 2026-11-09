@@ -4,8 +4,8 @@ import com.zhijing.core.generated.pkg.PackageAssist
 import com.zhijing.core.generated.protocol.AssistReason
 
 /**
- * 屏上显示哪些电话（内容包 v1.5 manifest.assist），照抄 @zhijing/contract 的 assistPhonesFor，
- * 两边用 assist-v15.json 对拍（AssistPhonesTest）。
+ * 屏上显示哪些电话（内容包 v1.6 manifest.assist），照抄 @zhijing/contract 的 assistPhonesFor，
+ * 两边用 assist-v16.json 对拍（AssistPhonesTest）。
  *
  * - 身体不适：一定显示 120；配了景区救援电话也一起显示。
  * - 断网：显示景区救援电话；没配时显示 120。

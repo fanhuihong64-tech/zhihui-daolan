@@ -24,6 +24,7 @@ import { createZhijingClient, toUserFacingError, type ZhijingClient } from '@zhi
 import { MemoryObjectStorage } from '@zhijing/storage'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
+import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { createPrincipal } from '../src/context.js'
@@ -389,7 +390,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
       pitch: 0,
     })
     const zhSynth = synthHash(
-      'azure',
+      'edge-readaloud',
       zhVoice,
       buildSsml(scriptSource(zhA), zhVoice, []).ssmlHash,
       -16,
@@ -403,7 +404,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     for (const [textRow, lang, format, body, type, synth] of audio)
       await admin.query(
         `insert into audio_assets (tenant_id, project_id, poi_text_id, lang, provider, voice, voice_locale, lexicon_hash, ssml_hash, synth_hash, format, asset_id, duration_ms, status, is_current)
-         values ($1, $2, $3, $4, 'azure', 'v', 'zh-CN', $5, $5, $6, $7, $8, 1000, 'ready', true)`,
+         values ($1, $2, $3, $4, 'edge-readaloud', 'v', 'zh-CN', $5, $5, $6, $7, $8, 1000, 'ready', true)`,
         [
           TENANT,
           ids.project,
@@ -456,7 +457,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     const manifest = packageManifestSchema.parse(
       JSON.parse(Buffer.from(files.get('manifest.json') as Uint8Array).toString()),
     )
-    expect(manifest.formatRevision).toBe(5)
+    expect(manifest.formatRevision).toBe(6)
     expect(manifest.languages).toEqual(['zh-Hans', 'en', 'ja'])
     expect(manifest.languageSettings?.find((l) => l.lang === 'ja')?.fallbackLang).toBe('en')
     expect(manifest.deviceLayers).toEqual([
@@ -628,5 +629,47 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     expect(toUserFacingError(error).key).toBe('RELEASE_NOT_FOUND')
     const listError = await other.release.list({ projectId: ids.project }).catch((e) => e)
     expect(toUserFacingError(listError).key).toBe('PROJECT_NOT_FOUND')
+  })
+
+  it('项目自定义点位图标进包：原件 + 终端 128 位图（同一张图两个图标位只存一份）', async () => {
+    // 测试图形：一个方块（中性占位，不是任何真实标识）
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/></svg>',
+    )
+    const sha = sha256Hex(svg)
+    const keyPath = `t/${TENANT}/sha256/${sha.slice(0, 2)}/${sha}`
+    await storage.put(keyPath, svg, { contentType: 'image/svg+xml' })
+    const asset = (
+      await admin.query<{ id: string }>(
+        `insert into assets (tenant_id, sha256, storage_key, content_type, byte_size) values ($1, $2, $3, 'image/svg+xml', $4) returning id`,
+        [TENANT, sha, keyPath, svg.length],
+      )
+    ).rows[0]?.id
+    for (const iconKey of ['ic_poi_food', 'ic_poi_toilet'])
+      await admin.query(
+        `insert into project_poi_icons (tenant_id, project_id, icon_key, asset_id, format, file_name) values ($1, $2, $3, $4, 'svg', 'square.svg')`,
+        [TENANT, ids.project, iconKey, asset],
+      )
+    const v = await client.release.get({
+      id: (await client.release.create({ projectId: ids.project, notes: '换图标' })).id,
+    })
+    expect(v.status).toBe('ready')
+    const zip = (await storage.get(`t/${TENANT}/releases/${v.id}/full.zip`))?.body as Uint8Array
+    const files = new Map(readZip(Buffer.from(zip)).map((e) => [e.path, e.data]))
+    const icons =
+      packagePoisSchema.parse(JSON.parse(Buffer.from(files.get('pois.json') ?? []).toString()))
+        .icons ?? []
+    expect(icons.map((i) => i.iconKey)).toEqual(['ic_poi_food', 'ic_poi_toilet'])
+    expect(icons[0]?.file).toBe(`blobs/${sha}.svg`)
+    expect(icons[1]?.rasterFile).toBe(icons[0]?.rasterFile)
+    const raster = files.get(icons[0]?.rasterFile as string) as Uint8Array
+    const meta = await sharp(Buffer.from(raster)).metadata()
+    expect([meta.format, meta.width, meta.height]).toEqual(['png', 128, 128])
+    const manifest = packageManifestSchema.parse(
+      JSON.parse(Buffer.from(files.get('manifest.json') as Uint8Array).toString()),
+    )
+    expect(manifest.files.filter((f) => f.path === icons[0]?.file).map((f) => f.role)).toEqual([
+      'image',
+    ])
   })
 })

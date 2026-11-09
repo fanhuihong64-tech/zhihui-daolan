@@ -1,21 +1,13 @@
 /**
- * 语音合成（多语言与语音 §4）：提供方接口、Edge 朗读（默认，经边车）、Azure Speech（REST，可选）、
+ * 语音合成（多语言与语音 §4）：提供方接口、Edge 朗读（默认，经边车）、
  * SSML 构造与读音词典、去重哈希、ffmpeg 后处理（EBU R128 两遍响度归一到 −16 LUFS，转 Ogg Opus + MP3，测时长与波形峰值）。
  *
- * 提供方选型（docs/多语言与语音.md §4）：
- * - Edge 朗读（edge-readaloud）：免费 · 非官方接口。部署配置了 TTS_EDGE_URL 就默认用它。协议由社区 Python 库
+ * 提供方选型（docs/多语言与语音.md §4）：只用免费服务，不接付费云端语音。
+ * - Edge 朗读（edge-readaloud）：免费 · 非官方接口。部署配置了 TTS_EDGE_URL 就用它。协议由社区 Python 库
  *   edge-tts 实现，跑在独立边车 web/services/tts-edge 里（微软改鉴权时只需升级边车，api 不用发版）；
  *   这里只经 HTTP 调边车。边车只收纯文本，所以 SSML 先降成文本：读音词典的 sub 别名照读，phoneme 只能读原词，
  *   停顿变成换行；语速按百分比、音高按半音近似换成 Hz。只出 MP3，后处理照常转 Opus + MP3。
- * - Azure Speech（azure-speech）：官方接口，要 Azure 账号与密钥（需外币卡注册）；有密钥时可在后台切换。
- *   REST 请求格式依据微软官方文档（2026-11-08 查阅）：
- *   - 合成：POST https://{region}.tts.speech.microsoft.com/cognitiveservices/v1
- *     请求头 Ocp-Apim-Subscription-Key、Content-Type: application/ssml+xml、X-Microsoft-OutputFormat、User-Agent
- *     https://learn.microsoft.com/azure/ai-services/speech-service/rest-text-to-speech
- *   - 音色列表：GET https://{region}.tts.speech.microsoft.com/cognitiveservices/voices/list
- *   - Azure 中国（世纪互联）：https://{region}.tts.speech.azure.cn/cognitiveservices/v1
- *     https://docs.azure.cn/zh-cn/ai-services/speech-service/regions
- * 两者的声音名相同（如 zh-CN-XiaoxiaoNeural），所以语种默认音色共用 DEFAULT_VOICES。
+ * 提供方接口（TtsProvider）保持可插拔形状：以后要接新的免费提供方，实现接口即可，管线不用改。
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -56,7 +48,7 @@ export interface TtsProvider {
   readonly id: string
   capabilities(): { formats: ('pcm' | 'opus' | 'mp3')[]; maxCharsPerRequest: number; ssml: 'full' }
   listVoices(locale?: string): Promise<VoiceInfo[]>
-  /** 返回音频（Azure 是 16 bit 单声道 WAV，Edge 是 MP3；container 缺省为 wav），后处理统一转码 */
+  /** 返回音频（Edge 是 MP3；container 缺省为 wav），后处理统一转码 */
   synthesize(req: {
     ssml: string
     signal?: AbortSignal
@@ -70,112 +62,6 @@ export function billedChars(ssml: string): number {
     .replace(/<[^>]+>/g, '')
     .replace(/&(amp|lt|gt|quot|apos);/g, '_')
   return [...text.replace(/\s+/g, ' ').trim()].length
-}
-
-export interface AzureConfig {
-  cloud: 'global' | 'china'
-  region: string
-  key: string
-  endpoint?: string | null
-}
-
-export function azureEndpoint(config: Pick<AzureConfig, 'cloud' | 'region' | 'endpoint'>) {
-  if (config.endpoint) return config.endpoint.replace(/\/$/, '')
-  const host =
-    config.cloud === 'china'
-      ? `${config.region}.tts.speech.azure.cn`
-      : `${config.region}.tts.speech.microsoft.com`
-  return `https://${host}`
-}
-
-/** Azure Speech（官方 REST）。fetch 可注入，单测用它模拟 HTTP 层（不模拟业务数据） */
-export class AzureSpeechProvider implements TtsProvider {
-  readonly id = 'azure-speech'
-  readonly #config: AzureConfig
-  readonly #fetch: typeof fetch
-
-  constructor(config: AzureConfig, fetchImpl: typeof fetch = fetch) {
-    this.#config = config
-    this.#fetch = fetchImpl
-  }
-
-  capabilities() {
-    // 单次请求的文本上限以官方配额文档为准；按句切分时取保守值（初始值）
-    return {
-      formats: ['pcm' as const, 'opus' as const, 'mp3' as const],
-      maxCharsPerRequest: 3000,
-      ssml: 'full' as const,
-    }
-  }
-
-  #headers(extra: Record<string, string> = {}) {
-    return { 'Ocp-Apim-Subscription-Key': this.#config.key, 'User-Agent': 'zhijing-tts', ...extra }
-  }
-
-  #fail(status: number, retryAfter: string | null): never {
-    // 官方状态码表：401 密钥或区域不对；429 超出配额或速率；400 参数 / SSML 不合法；502 / 503 服务端问题。
-    // 403 按额度用尽处理（F0 免费层超额时的拒绝），批次暂停而不是失败
-    if (status === 401) throw new TtsError('TTS_AUTH_FAILED', `HTTP ${status}`)
-    if (status === 403) throw new TtsError('TTS_QUOTA_EXCEEDED', `HTTP ${status}`)
-    if (status === 429) {
-      const seconds = Number(retryAfter)
-      throw new TtsError(
-        'TTS_RATE_LIMITED',
-        'HTTP 429',
-        Number.isFinite(seconds) ? seconds : undefined,
-      )
-    }
-    if (status === 400 || status === 415) throw new TtsError('TTS_BAD_SSML', 'HTTP 400')
-    throw new TtsError('TTS_PROVIDER_DOWN', `HTTP ${status}`)
-  }
-
-  async listVoices(locale?: string): Promise<VoiceInfo[]> {
-    const res = await this.#fetch(`${azureEndpoint(this.#config)}/cognitiveservices/voices/list`, {
-      headers: this.#headers(),
-    })
-    if (!res.ok) this.#fail(res.status, res.headers.get('retry-after'))
-    const list = (await res.json()) as {
-      ShortName: string
-      Locale: string
-      LocalName?: string
-      DisplayName?: string
-      Gender?: string
-    }[]
-    return list
-      .filter((v) => !locale || v.Locale === locale)
-      .map((v) => ({
-        name: v.ShortName,
-        locale: v.Locale,
-        displayName: v.LocalName || v.DisplayName || v.ShortName,
-        gender:
-          v.Gender === 'Female'
-            ? 'female'
-            : v.Gender === 'Male'
-              ? 'male'
-              : v.Gender
-                ? 'neutral'
-                : null,
-      }))
-  }
-
-  async synthesize(req: { ssml: string; signal?: AbortSignal }) {
-    let res: Response
-    try {
-      res = await this.#fetch(`${azureEndpoint(this.#config)}/cognitiveservices/v1`, {
-        method: 'POST',
-        headers: this.#headers({
-          'Content-Type': 'application/ssml+xml',
-          'X-Microsoft-OutputFormat': 'riff-48khz-16bit-mono-pcm',
-        }),
-        body: req.ssml,
-        ...(req.signal ? { signal: req.signal } : {}),
-      })
-    } catch (error) {
-      throw new TtsError('TTS_PROVIDER_DOWN', (error as Error).message)
-    }
-    if (!res.ok) this.#fail(res.status, res.headers.get('retry-after'))
-    return { audio: new Uint8Array(await res.arrayBuffer()), billedChars: billedChars(req.ssml) }
-  }
 }
 
 // ───────────────────────── Edge 朗读（边车） ─────────────────────────
@@ -466,7 +352,7 @@ export interface ProcessedAudio {
 }
 
 /**
- * 输入 WAV（Azure）或 MP3（Edge）。修边（去首尾静音再统一补 200 ms）→ EBU R128 两遍 loudnorm 到目标响度（真峰值 ≤ −1.5 dBTP）→
+ * 输入 WAV 或 MP3（Edge 朗读出 MP3）。修边（去首尾静音再统一补 200 ms）→ EBU R128 两遍 loudnorm 到目标响度（真峰值 ≤ −1.5 dBTP）→
  * Ogg Opus（单声道 48 kHz 40 kbps）与 MP3（单声道 64 kbps）→ ffprobe 时长、复测响度、算 200 个波形峰值。
  */
 export async function postprocess(

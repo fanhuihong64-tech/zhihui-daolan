@@ -5,8 +5,10 @@ import com.zhijing.core.customize.TerminalCustomizations
 import com.zhijing.core.generated.pkg.PackageBasemap
 import com.zhijing.core.generated.pkg.PackageCategory
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
+import com.zhijing.core.generated.pkg.PackageDeviceRoute
 import com.zhijing.core.generated.pkg.PackageGeoref
 import com.zhijing.core.generated.pkg.PackageMediaRef
+import com.zhijing.core.generated.pkg.PackageNotice
 import com.zhijing.core.generated.pkg.PackagePhrase
 import com.zhijing.core.generated.pkg.PackagePhrasebook
 import com.zhijing.core.generated.pkg.PackagePoi
@@ -84,7 +86,17 @@ data class GuideAudio(val file: File, val ref: PackageMediaRef, val lang: String
 data class GuideImage(val file: File, val thumb: File, val ref: PackageMediaRef)
 
 /** 离「您在这里」的远近（底图像素；有配准时附带米） */
-data class Nearby(val poi: PackagePoi, val pixels: Double, val meters: Double?)
+/**
+ * 附近的一个点位：[pixels] / [meters] 是排序用的距离（有预计算路线时为步行路线长度，否则为底图直线）；
+ * [byRoute] 为真表示按路线算的，[minutes] 为步行分钟（只有按路线且有尺度时才有）。
+ */
+data class Nearby(
+    val poi: PackagePoi,
+    val pixels: Double,
+    val meters: Double?,
+    val byRoute: Boolean = false,
+    val minutes: Long? = null,
+)
 
 /**
  * 终端读内容的入口：一个已校验的内容版本 + 语种回退、分类、搜索、附近。
@@ -100,6 +112,17 @@ class GuideContent(val pkg: LoadedPackage) {
     /** 终端定制（设备层有 terminal 就整体用它，否则用清单的；缺字段已回落平台默认） */
     val custom: TerminalCustomization = TerminalCustomizations.of(manifest, pkg.device)
     val categories: List<PackageCategory> = custom.categories
+
+    /**
+     * 项目自定义点位图标：图标位 → 终端位图（PNG）。没上传、没转成位图或文件不在的图标位不在表里，界面用内置图标；
+     * 旧包没有 icons 字段时为空表。
+     */
+    val customIcons: Map<String, File> by lazy {
+        runCatching { PoiIcons.rasterFiles(pkg.pois.icons, manifest.files, pkg::file) }.getOrDefault(emptyMap())
+    }
+
+    /** 某个图标位的自定义图标文件；没有时为 null（用内置图标） */
+    fun customIcon(iconKey: String): File? = customIcons[iconKey]
 
     /** 终端界面可选语言（定制的可选语言，只含项目已启用的；没定制时 = 项目语种） */
     val languages: List<String> = custom.languages
@@ -137,14 +160,36 @@ class GuideContent(val pkg: LoadedPackage) {
         return RoutePlanner.nearestNode(routes, hx, hy, limit)?.let { RouteEndpoint.Node(it.id) }
     }
 
-    /** 点位是否接在路网上（「到这去」按钮可用） */
-    fun onNetwork(poi: PackagePoi): Boolean = routes.nodes.any { it.poiId == poi.id } && routes.edges.isNotEmpty()
+    /** v1.4 设备层预计算的「这台设备到每个点位」的路线；旧包为空 */
+    val precomputed: Map<String, PackageDeviceRoute> = PrecomputedRoutes.index(pkg.device?.routes)
+
+    /** 这台设备到点位的预计算路线（到得了才返回） */
+    fun precomputedRoute(poi: PackagePoi): PackageDeviceRoute? = precomputed[poi.id]?.takeIf { it.reachable }
+
+    /**
+     * 点位是否能导航（「到这去」按钮可用）：挂在路网上，或发布时已算出从这台设备过去的路线
+     * （没挂接的点位按垂足吸附到最近的路）。
+     */
+    fun onNetwork(poi: PackagePoi): Boolean =
+        (routes.nodes.any { it.poiId == poi.id } && routes.edges.isNotEmpty()) || precomputedRoute(poi) != null
+
+    /**
+     * 单个目的地、普通路线：直接用发布时预计算的路线（与后台「路线检查」看到的一致）。
+     * 无障碍、按「最短」不避台阶、给了当地时间且路网有通行时段的，返回 null 交给本地 A*。
+     */
+    fun precomputedPlan(poi: PackagePoi, at: String? = null): RoutePlan.Reachable? {
+        val route = precomputedRoute(poi) ?: return null
+        if (at != null && routes.edges.any { it.openFrom != null }) return null
+        val start = routeStart() ?: RouteEndpoint.Node("here")
+        return PrecomputedRoutes.toPlan(route, start, routeNetwork?.walkSpeed ?: RoutePlanner.DEFAULT_WALK_SPEED)
+    }
 
     /**
      * 规划：从「您在这里」到一个或多个点位。[at] 为项目时区的当地时间 HH:mm（排除不在通行时段的路段）。
      * 没有起点时返回起点不在路网上的原因。
      */
     fun plan(stops: List<PackagePoi>, accessible: Boolean, optimizeOrder: Boolean = false, at: String? = null): RoutePlan {
+        if (!accessible && stops.size == 1) precomputedPlan(stops[0], at)?.let { return it }
         val start = routeStart() ?: return RoutePlan.Unreachable(RoutePlan.Reason.START_NOT_ON_NETWORK, null, accessible)
         return RoutePlanner.plan(
             routes,
@@ -163,6 +208,32 @@ class GuideContent(val pkg: LoadedPackage) {
     fun displayName(lang: String): String? = manifest.languageSettings?.firstOrNull { it.lang == lang }?.displayName
 
     /**
+     * v1.5 公告：有设备层时用设备层里按本设备位预过滤好的 notices（字段缺省 = 没有作用到本机的公告，不回退全量）；
+     * 没有设备层时回退包根 notices.json（全量）。旧包两者都没有时为空。解析不了只当没有公告，不影响导览。
+     */
+    val notices: List<PackageNotice> by lazy {
+        val device = pkg.device
+        if (device != null) {
+            device.notices ?: emptyList()
+        } else if (manifest.files.none { it.path == ContentFormat.NOTICES }) {
+            emptyList()
+        } else {
+            runCatching { ContentFormat.parseNotices(pkg.file(ContentFormat.NOTICES).readBytes()).notices }
+                .getOrDefault(emptyList())
+        }
+    }
+
+    /** 内容包生成时间（时钟偏移守卫用）；清单里解析不出时为 null */
+    val generatedAtMs: Long? by lazy { NoticeSelect.parseEpochMs(manifest.generatedAt) }
+
+    /** 当前生效的公告选取（规则见 [NoticeSelect]）；时钟明显不对时 clockSkew 为真，调用方记一笔日志 */
+    fun noticeSelection(nowMs: Long): NoticeSelect.Selection = NoticeSelect.select(notices, nowMs, generatedAtMs)
+
+    /** 公告标题 / 正文按语种回退链取文字 */
+    fun noticeTitle(notice: PackageNotice, lang: String): Localized? = pick(notice.titles, lang)
+    fun noticeBody(notice: PackageNotice, lang: String): Localized? = pick(notice.bodies, lang)
+
+    /**
      * v1.3 常用短语库（实时翻译的无模型降级）：包里没有 phrases.json（v1.2 及以前、或项目没有启用的短语）时为 null。
      * 文件已随整包验过哈希；万一解析不了也只是不显示短语，不影响导览。
      */
@@ -174,14 +245,34 @@ class GuideContent(val pkg: LoadedPackage) {
         }
     }
 
-    /** 短语文字：游客端传游客语种，给工作人员看传默认语种 */
-    fun phraseText(phrase: PackagePhrase, lang: String): PhraseSelect.PickedText? = PhraseSelect.pickText(chain(lang), phrase.texts, lang)
+    /** 短语文字：游客端传游客语种，给工作人员看传默认语种 */    fun phraseText(phrase: PackagePhrase, lang: String): PhraseSelect.PickedText? = PhraseSelect.pickText(chain(lang), phrase.texts, lang)
 
-    /** 短语音频（跟着显示的文字语种走，不跨语种）；本地文件不在时为 null */
-    fun phraseAudio(phrase: PackagePhrase, lang: String): GuideAudio? =
-        PhraseSelect.pickAudio(chain(lang), phrase, lang)
-            ?.let { GuideAudio(pkg.file(it.ref.file), it.ref, it.lang, it.fallback) }
-            ?.takeIf { it.file.isFile }
+    /** 短语音频（跟着显示的文字语种走，不跨语种；同语种首选格式的文件不在时试另一种）；本地一个都没有时为 null */
+    fun phraseAudio(phrase: PackagePhrase, lang: String): GuideAudio? {
+        val shown = PhraseSelect.pickText(chain(lang), phrase.texts, lang) ?: return null
+        val ref = NarrationSelect.ranked(phrase.audio.filter { it.lang == shown.lang }).firstOrNull(::isLocal) ?: return null
+        return GuideAudio(pkg.file(ref.file), ref, shown.lang, shown.fallback)
+    }
+
+    /** 终端「对话」：按分类分组的短语，[direction] 决定列表用游客语种还是默认语种（见 [PhraseBoard]）；没有短语库时为空 */
+    fun phraseSections(direction: PhraseBoard.Direction, visitorLang: String): List<PhraseBoard.Section> {
+        val book = phrasebook ?: return emptyList()
+        val lang = PhraseBoard.listLang(direction, visitorLang, defaultLanguage)
+        return PhraseBoard.sections(book, chain(lang), lang)
+    }
+
+    /** 终端「对话」：点一条后显示与朗读的内容（音频只取本地在的文件） */
+    fun phraseSpeak(phrase: PackagePhrase, direction: PhraseBoard.Direction, visitorLang: String): PhraseBoard.Spoken? {
+        val speak = PhraseBoard.speakLang(direction, visitorLang, defaultLanguage)
+        val list = PhraseBoard.listLang(direction, visitorLang, defaultLanguage)
+        return PhraseBoard.speak(phrase, chain(speak), speak, chain(list), list, ::isLocal)
+    }
+
+    /** 包里引用的媒体文件在本地（离线可放）；被回收或损坏的当作没有 */
+    fun isLocal(ref: PackageMediaRef): Boolean = pkg.file(ref.file).isFile
+
+    /** 媒体在本地的文件 */
+    fun localFile(ref: PackageMediaRef): File = pkg.file(ref.file)
 
     /** 屏幕方向（设备层）；没有设定或 auto 时为 null，跟随系统 */
     val orientation: PackageDeviceOrientation? = pkg.device?.orientation?.takeIf { it != PackageDeviceOrientation.AUTO }
@@ -232,11 +323,13 @@ class GuideContent(val pkg: LoadedPackage) {
         return null
     }
 
-    /** 讲解音频（终端取 opus，缺时 mp3）；文件不在本地（被回收或损坏）当作没有 */
+    /**
+     * 讲解音频（[NarrationSelect]）：沿回退链到默认语种，终端取 opus、缺时 mp3；文件不在本地（被回收或损坏）的跳过，
+     * 接着试同语种另一种格式、再试链上下一个语种。都没有为 null，详情页不出播放条。
+     */
     fun audio(poi: PackagePoi, lang: String): GuideAudio? {
-        val picked = ContentSelect.pickAudio(chain(lang), poi.audio, lang) ?: return null
-        val file = pkg.file(picked.ref.file)
-        return if (file.isFile) GuideAudio(file, picked.ref, picked.lang, picked.fallback) else null
+        val picked = NarrationSelect.pick(chain(lang), poi.audio, lang, ::isLocal) ?: return null
+        return GuideAudio(pkg.file(picked.ref.file), picked.ref, picked.lang, picked.fallback)
     }
 
     /** 有没有任何语种的讲解音频（详情页决定是否留出播放条） */
@@ -262,15 +355,25 @@ class GuideContent(val pkg: LoadedPackage) {
     fun metersBetween(x1: Double, y1: Double, x2: Double, y2: Double): Double? = georef?.let { hypot(x2 - x1, y2 - y1) * it.metersPerPixel }
 
     /**
-     * 附近：按离「您在这里」的底图直线距离排序。路网（M2 I3）发布后改为步行路网距离（终端体验设计 §4.3）。
-     * 没设定「您在这里」时按底图中心。
+     * 附近：有预计算路线（v1.4）时按步行路线长度排序（终端体验设计 §4.3），走得到的在前；
+     * 没有时按离「您在这里」的底图直线距离。没设定「您在这里」时按底图中心。
      */
     fun nearby(categoryKey: String? = null): List<Nearby> {
         val (hx, hy) = here ?: (basemap.width / 2.0 to basemap.height / 2.0)
         return pois.filter { inCategory(it, categoryKey) }
-            .map { Nearby(it, hypot(it.x - hx, it.y - hy), metersBetween(hx, hy, it.x, it.y)) }
-            .sortedBy { it.pixels }
+            .map { poi ->
+                val r = precomputedRoute(poi)
+                if (r != null) {
+                    Nearby(poi, PrecomputedRoutes.lengthPx(r), r.meters, byRoute = true, minutes = r.minutes)
+                } else {
+                    Nearby(poi, hypot(poi.x - hx, poi.y - hy), metersBetween(hx, hy, poi.x, poi.y))
+                }
+            }
+            .sortedWith(compareBy<Nearby> { !it.byRoute && precomputed.isNotEmpty() }.thenBy { it.pixels })
     }
+
+    /** 附近列表是否按步行路线排的（界面说明文字用） */
+    val nearbyByRoute: Boolean get() = precomputed.values.any { it.reachable }
 
     /** 地图上相对「您在这里」的方位（底图方向，不是真北：手绘图不一定朝北），8 向 */
     fun mapDirection(poi: PackagePoi): Int? {

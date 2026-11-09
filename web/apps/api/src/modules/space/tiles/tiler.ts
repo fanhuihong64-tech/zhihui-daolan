@@ -95,6 +95,7 @@ export async function tileBasemap(
     // 最大级：原图转正、统一成 sRGB 三通道（透明图保留 alpha）
     await open(sourcePath).rotate().toColourspace('srgb').tiff(tiffOptions).toFile(tiff(maxLevel))
     for (let level = maxLevel - 1; level >= 0; level--) {
+      // biome-ignore lint/style/noNonNullAssertion: level 在 [0, maxLevel) 内，levels 按级数构造齐全
       const size = levels[level]!
       await open(tiff(level + 1))
         .resize(size.width, size.height, { kernel: 'lanczos3', fit: 'fill' })
@@ -106,6 +107,7 @@ export async function tileBasemap(
     let done = 0
     let lastReport = 0
     for (let level = 0; level <= maxLevel; level++) {
+      // biome-ignore lint/style/noNonNullAssertion: level 在 [0, maxLevel] 内，levels 按级数构造齐全
       const size = levels[level]!
       const cells: { tx: number; ty: number; id: number }[] = []
       for (let ty = 0; ty < size.rows; ty++)

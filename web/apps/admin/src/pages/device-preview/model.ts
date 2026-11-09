@@ -9,11 +9,17 @@ import type {
   DevicePreviewContent,
   PackageCategory,
   PackageMediaRef,
+  PackageNotice,
   PackagePoi,
   PackageTerminalConfig,
   PackageText,
 } from '@zhijing/contract'
 import type { RouteEndpoint, RoutePlan } from '@zhijing/core'
+import {
+  homeNotices as pickHomeNotices,
+  standbyNotice as pickStandbyNotice,
+  selectNotices,
+} from '@zhijing/core'
 import {
   languageChain,
   pickAudio,
@@ -156,13 +162,23 @@ export class GuideModel {
   readonly routes: DevicePreviewContent['routes']
   readonly hasRoutes: boolean
   readonly routeMetric: boolean
+  /** v1.5：这个设备位的公告（设备层里已按设备位预过滤；没有设备层时为空） */
+  readonly notices: PackageNotice[]
 
   readonly content: DevicePreviewContent
   readonly filesBase: string
+  /** 项目自定义点位图标：图标位 → 原件地址（限时签名）；没上传时为空，用内置墨白线性图标 */
+  readonly customIcons: ReadonlyMap<string, string>
 
   constructor(content: DevicePreviewContent, filesBase: string) {
     this.content = content
     this.filesBase = filesBase
+    this.customIcons = new Map(
+      (content.icons ?? []).flatMap((i) => {
+        const url = this.fileUrl(i.file)
+        return url ? [[i.iconKey, url] as const] : []
+      }),
+    )
     this.manifest = content.manifest
     const space = content.spaces.spaces[0]
     if (!space) throw new Error('内容包里没有空间')
@@ -188,6 +204,7 @@ export class GuideModel {
         : null
     this.headingDeg = d?.headingDeg ?? null
     this.routes = content.routes
+    this.notices = content.device?.notices ?? []
     const graph = content.routes ? routeGraphOf(content.routes, space.id).graph : null
     this.hasRoutes = !!graph && graph.edges.length > 0
     this.routeMetric =
@@ -233,6 +250,28 @@ export class GuideModel {
 
   projectName(lang: string): string {
     return this.pick(this.manifest.projectNames, lang)?.text ?? ''
+  }
+
+  /**
+   * 当前生效的公告（与安卓终端同一套规则，@zhijing/core selectNotices 对拍）：
+   * 重要在前、同级按生效时间新的在前；首页最多 3 条，屏保只取最新 1 条重要。
+   * 终端时钟早于内容包生成时间时按生成时间判断（clockSkew），公告不整体消失。
+   */
+  homeNotices(nowMs: number, lang: string) {
+    const selection = selectNotices(this.notices, nowMs, Date.parse(this.manifest.generatedAt))
+    return pickHomeNotices(selection).map((notice) => ({
+      notice,
+      title: this.pick(notice.titles, lang),
+      body: this.pick(notice.bodies, lang),
+    }))
+  }
+
+  standbyNotice(nowMs: number, lang: string) {
+    const selection = selectNotices(this.notices, nowMs, Date.parse(this.manifest.generatedAt))
+    const notice = pickStandbyNotice(selection)
+    return notice
+      ? { notice, title: this.pick(notice.titles, lang), body: this.pick(notice.bodies, lang) }
+      : null
   }
 
   categoryOf(poi: PackagePoi): PackageCategory | null {
@@ -388,11 +427,14 @@ export class GuideModel {
     if (!sb) return null
     const { minutes, weekday } = zonedClock(epochMs, this.manifest.timeZone)
     const period = (sb.periods ?? []).find((p) => {
-      if (p.weekdays?.length && !p.weekdays.includes(weekday)) return false
       const from = hhmmToMinutes(p.from)
       const to = hhmmToMinutes(p.to)
-      if (from == null || to == null) return false
-      return from <= to ? minutes >= from && minutes < to : minutes >= from || minutes < to
+      if (from == null || to == null || from === to) return false
+      const inside = from < to ? minutes >= from && minutes < to : minutes >= from || minutes < to
+      if (!inside) return false
+      // 跨午夜的时段，午夜后那段算前一天的星期（与终端 StandbyPlan.slidesAt 一致）
+      const day = from > to && minutes < to ? (weekday === 1 ? 7 : weekday - 1) : weekday
+      return !p.weekdays?.length || p.weekdays.includes(day)
     })
     const items: StandbyEntry[] = []
     for (const it of period?.items ?? sb.items ?? []) {

@@ -5,6 +5,7 @@ import { basemapTileZxy } from '@zhijing/core'
 import { PMTiles, type RangeResponse, type Source } from 'pmtiles'
 import sharp from 'sharp'
 import { afterAll, describe, expect, it } from 'vitest'
+import { readArchiveTile } from '../src/modules/space/editor.pg.js'
 import { tileBasemap } from '../src/modules/space/tiles/tiler.js'
 
 /** 本地文件作为 pmtiles 读取端的数据源（按偏移读） */
@@ -74,6 +75,7 @@ describe('底图切片 → PMTiles', () => {
     const { z, x, y } = basemapTileZxy(2, 2, 1)
     const tile = await archive.getZxy(z, x, y)
     expect(tile).toBeDefined()
+    // biome-ignore lint/style/noNonNullAssertion: 上一行已断言 tile 存在
     const img = sharp(Buffer.from(tile!.data))
     const meta2 = await img.metadata()
     expect([meta2.width, meta2.height, meta2.format]).toEqual([512, 512, 'webp'])
@@ -96,5 +98,40 @@ describe('底图切片 → PMTiles', () => {
     const result = await tileBasemap(src, join(dir, 'shaoshan.pmtiles'))
     expect(result.maxLevel).toBe(3)
     expect(result.tileCount).toBe(57)
+  })
+
+  it('黑屏根因：读文件头失败一次后不再永久失败（丢掉缓存的归档重开）', async () => {
+    const dir = await workdir()
+    const src = join(dir, 'one.png')
+    await sharp({ create: { width: 600, height: 400, channels: 3, background: '#808080' } })
+      .png()
+      .toFile(src)
+    const out = join(dir, 'one.pmtiles')
+    await tileBasemap(src, out)
+    /** 第一次读就失败的数据源（模拟对象存储抖一下） */
+    class FlakySource extends FileSource {
+      failures = 1
+      override async getBytes(offset: number, length: number) {
+        if (this.failures-- > 0) throw new Error('暂时读不到')
+        return super.getBytes(offset, length)
+      }
+    }
+    // 不处理时：pmtiles 把失败的 Promise 缓存住，之后每块瓦片都失败
+    const sticky = new PMTiles(new FlakySource(out))
+    await expect(sticky.getZxy(0, 0, 0)).rejects.toThrow()
+    await expect(sticky.getZxy(0, 0, 0)).rejects.toThrow()
+    // 修复后：失败的归档被丢掉、重新打开，同一次请求就拿到瓦片
+    const archives = new Map<string, PMTiles>()
+    let opened = 0
+    const openArchive = async () => {
+      opened++
+      return new PMTiles(opened === 1 ? new FlakySource(out) : new FileSource(out))
+    }
+    const { z, x, y } = basemapTileZxy(0, 0, 0)
+    const tile = await readArchiveTile(archives, 'v1', z, x, y, openArchive)
+    expect(tile?.length).toBeGreaterThan(0)
+    expect(opened).toBe(2)
+    expect(await readArchiveTile(archives, 'v1', z, x, y, openArchive)).not.toBeNull()
+    expect(opened).toBe(2)
   })
 })

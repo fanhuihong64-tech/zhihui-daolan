@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net'
 import {
   ASSET_CACHE_CONTROL,
   deviceSchema,
-  PERMISSIONS,
   poiSchema,
   projectDetailSchema,
   routeSchema,

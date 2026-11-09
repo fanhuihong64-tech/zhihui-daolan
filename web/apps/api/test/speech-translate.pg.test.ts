@@ -25,11 +25,10 @@ import {
 const TENANT = '019a5d00-0000-7000-8000-0000000000f1'
 const OTHER = '019a5d00-0000-7000-8000-0000000000f2'
 const PLAIN = 'secret-for-test-only-ABCD'
-const TEST_TTS_KEY = `${'k'.repeat(28)}wxyz`
 
 /** 确定性的假 TTS（0.3 秒正弦波 WAV），只用来走通朗读管线 */
 class SineProvider implements TtsProvider {
-  readonly id = 'azure-speech'
+  readonly id = 'edge-readaloud'
   calls = 0
   capabilities() {
     return { formats: ['pcm' as const], maxCharsPerRequest: 3000, ssml: 'full' as const }
@@ -94,13 +93,24 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
         [TENANT],
       )
     ).rows[0]?.id as string
+    // 本租户先把 Edge 朗读停用（enabled = false）：前面的用例按「没有合成提供方」验，短语音频用例里再经接口启用
+    await admin.query(
+      `insert into speech_provider_configs (tenant_id, kind, enabled) values ($1, 'edge-readaloud', false)`,
+      [TENANT],
+    )
     pool = createPool({ url: database.appUrl })
     const db = createDatabase(pool)
     const projects = new PgProjectRepository(db)
     storage = new MemoryObjectStorage()
     const content = new ContentService({ db, projects })
     const secret = 'test-secret-0123456789abcdef0123456789'
-    const voice = new VoiceService({ db, storage, content, secret, factory: () => sine })
+    const voice = new VoiceService({
+      db,
+      storage,
+      content,
+      edgeUrl: 'http://edge.test',
+      factory: () => sine,
+    })
     phrasebook = new PhrasebookService({ db, content, voice })
     const withFake = new SpeechTranslateService({
       db,
@@ -262,14 +272,7 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
   })
 
   it('短语音频生成后，短语库命中带预生成音频（资源 ID，不内联）', async () => {
-    await client.voice.configure({
-      cloud: 'global',
-      region: 'eastasia',
-      key: TEST_TTS_KEY,
-      enabled: true,
-      monthlyFreeChars: 500_000,
-      alertRatio: 0.8,
-    })
+    await client.voice.select({ kind: 'edge-readaloud' })
     const book = await client.phrasebook.get({ projectId })
     const toilet = book.phrases.find((p) => p.intent === 'toilet')?.id as string
     await client.phrasebook.generateAudio({ projectId, phraseIds: [toilet], langs: ['en'] })
@@ -312,7 +315,7 @@ describe.skipIf(!hasTestDatabase())('语音翻译（PostgreSQL + SDK）', () => 
       ready: true,
       tier: 'cloud',
       active: { provider: 'test-fake', label: '测试用假提供方' },
-      synthesizer: { provider: 'azure-speech' },
+      synthesizer: { provider: 'edge-readaloud' },
       config: {
         provider: 'test-fake',
         enabled: true,

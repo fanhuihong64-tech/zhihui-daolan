@@ -49,7 +49,6 @@ import {
   NAV_INTENTS,
   type NavDef,
   PLATFORM_NAV,
-  PROJECTS_NAV,
   SETTINGS_NAV,
   settingsEntry,
   visibleNav,
@@ -138,10 +137,11 @@ function SideItem({
   current: boolean
   rail: boolean
   access: Access
-  /** 挂在上一个入口下的子项（缩进、小一号图标位） */
+  /** 挂在上一个入口下的子项（缩进、小一号字） */
   child?: boolean
 }) {
   const Icon = def.icon
+  const p = usePresets()
   const link = (
     <NavLink
       def={def}
@@ -149,23 +149,37 @@ function SideItem({
       access={access}
       label={rail ? def.label : undefined}
       className={cx(
-        'relative flex items-center gap-3 rounded-control text-body transition-colors',
+        'group relative flex items-center gap-3 rounded-control transition-colors duration-(--zj-duration-fast) active:scale-(--zj-scale-press)',
         rail
           ? 'size-(--zj-control-lg) justify-center'
-          : cx('h-(--zj-control-sm) w-full px-3', child && 'pl-12 text-small'),
+          : cx(
+              'h-(--zj-layout-nav-item) w-full px-3',
+              child ? 'pl-12 text-body' : 'text-body-large',
+            ),
         current
-          ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
+          ? 'text-(--zj-nav-item-selected-fg)'
           : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
       )}
     >
       {current && (
-        <span
+        // 选中底与左侧朱砂竖线是同一个共享元素：换页时从旧入口滑到新入口（减弱动效时只淡入）
+        <motion.span
+          layoutId="zj-nav-current"
+          transition={p.layout}
           aria-hidden
-          className="absolute inset-y-2 left-0 border-l-2 border-(--zj-nav-item-selected-indicator)"
-        />
+          className="absolute inset-0 rounded-control bg-(--zj-nav-item-selected-bg)"
+        >
+          <span className="absolute inset-y-2 left-0 border-l-2 border-(--zj-nav-item-selected-indicator)" />
+        </motion.span>
       )}
-      {(rail || !child) && <Icon {...(rail ? iconLg : icon)} aria-hidden className="shrink-0" />}
-      {!rail && <span className="min-w-0 flex-1 truncate text-left">{def.label}</span>}
+      {(rail || !child) && <Icon {...iconLg} aria-hidden className="relative shrink-0" />}
+      {!rail && (
+        <span
+          className={cx('relative min-w-0 flex-1 truncate text-left', current && 'font-medium')}
+        >
+          {def.label}
+        </span>
+      )}
     </NavLink>
   )
   return rail && access.state === 'ok' ? (
@@ -203,7 +217,7 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
           <Logo variant="inline" title="知径" className="h-6 w-auto" />
         )}
       </div>
-      <div className={cx('flex flex-1 flex-col gap-1', rail ? 'items-center px-2' : 'px-3')}>
+      <div className={cx('flex flex-1 flex-col gap-1 py-2', rail ? 'items-center px-2' : 'px-3')}>
         {items.map((d) => (
           <SideItem
             key={d.id}
@@ -242,7 +256,7 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
                   current={current}
                   access={access}
                   className={cx(
-                    'flex h-(--zj-control-sm) items-center rounded-control px-3 text-body transition-colors',
+                    'flex h-(--zj-control-md) items-center rounded-control px-3 text-body transition-colors duration-(--zj-duration-fast)',
                     current
                       ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
                       : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
@@ -341,7 +355,6 @@ function MoreSheet({
     ...visibleNav(session, platform ? PLATFORM_NAV : NAV).filter(
       (d) => !ids.includes(d.id as ModuleId),
     ),
-    ...(platform ? [] : visibleNav(session, [PROJECTS_NAV])),
     ...visibleNav(session, SETTINGS_NAV),
   ]
   return (
@@ -599,7 +612,7 @@ function useSuggestions(session: Session, projectName: string | undefined): Inte
         sources: ['rules'],
       })
     // 平台总控里不出项目模块的跳转；平台页面没有对应意图（NAV_INTENTS 只穷举项目与设置模块）
-    for (const d of isPlatformSession(session) ? [] : visibleNav(session, [...NAV, PROJECTS_NAV])) {
+    for (const d of isPlatformSession(session) ? [] : visibleNav(session, NAV)) {
       const id = d.id
       if (id === 'settings' || isPlatformNavId(id)) continue
       const [action, object] = NAV_INTENTS[id]
@@ -668,12 +681,13 @@ function Shell() {
   const [drawer, setDrawer] = useState(false)
   const [more, setMore] = useState(false)
   useCommandPaletteHotkey(() => setPalette((o) => !o))
-  useRealtime()
+  // 实时通道按单位订阅：切换单位后要换一条（旧的那条服务端 30 秒内复核会话时会以「未登录」结束，客户端就跳去登录页）
+  useRealtime(true, session.tenant.id)
   const frecency = useFrecency(session)
   const ctx = useIntentContext(session, current, frecency, palette)
   const suggestions = useSuggestions(session, current.project?.name)
 
-  // 平台总控与项目工作区各走各的页面：平台会话打开项目页 → 回总控；客户会话打开平台页 → 回工作台
+  // 平台总控与项目工作区各走各的页面：平台会话打开项目页 → 回总控；客户会话打开平台页 → 回项目一览
   const platform = isPlatformSession(session)
   useEffect(() => {
     const inPlatform = module.startsWith('platform')

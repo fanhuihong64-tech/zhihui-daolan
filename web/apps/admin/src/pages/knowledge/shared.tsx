@@ -65,12 +65,10 @@ export function Highlighted({
     <p className={cx('text-small text-text-secondary', className)}>
       {segments.map((s, i) =>
         s.hit ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 片段顺序固定，只渲染不重排
           <mark key={i} className="rounded-tag bg-accent-subtle text-text-primary">
             {s.text}
           </mark>
         ) : (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 同上
           <span key={i}>{s.text}</span>
         ),
       )}

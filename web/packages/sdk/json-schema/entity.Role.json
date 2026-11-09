@@ -92,6 +92,8 @@
               "release.rollout.manage",
               "release.rollout.rollback",
               "release.customize.edit",
+              "release.notice.read",
+              "release.notice.manage",
               "ai.livetranslate.use",
               "ai.livetranslate.configure",
               "assist.request.handle",

@@ -64,9 +64,12 @@ import com.zhijing.core.generated.pkg.PackageAttractMode
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.LocalMapEngine
 import com.zhijing.terminal.guide.map.MapInk
+import com.zhijing.terminal.guide.map.MapRecenter
 import com.zhijing.terminal.guide.map.MarkerLayer
 import com.zhijing.terminal.guide.map.TileSource
 import com.zhijing.terminal.guide.map.drawBasemap
+import com.zhijing.terminal.guide.map.edgeFill
+import com.zhijing.terminal.guide.map.trackMapTouches
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
@@ -92,11 +95,13 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight) {
         if (!navigating || camera.viewWidth <= 0) return@LaunchedEffect
         val pts = nav!!.lines.flatten() + nav.stops.map { it.x to it.y } + listOfNotNull(content.here)
-        camera.fit(pts.map { it.first }, pts.map { it.second })
+        camera.fit(content, pts)
         camera.initialized = true
     }
+    // 无操作 N 秒自动回中（默认视角 / 路线整段进视野），规则在 :core MapViewport
+    MapRecenter(content, session, camera, nav)
     val lines = if (navigating) nav!!.lines else emptyList()
-    Box(modifier.background(c.surfacePage)) {
+    Box(modifier.background(camera.edgeColor?.let { edgeFill(it) } ?: c.surfacePage).trackMapTouches(camera)) {
         CompositionLocalProvider(LocalRouteLine provides lines) {
             engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
         }
@@ -530,6 +535,7 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (content.custom.attract.highlights) AttractHighlights(content, content.custom.attract.carouselMs, ui)
+            StandbyNoticeBanner(content, nowMs, ui)
             Txt(content.projectName(ui), TerminalType.display, c.textPrimary, maxLines = 1)
             Txt(GuideStrings.of(ui).touchToStart, TerminalType.body, c.textSecondary)
             Txt(
@@ -571,6 +577,7 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                 val homeFraction = portraitMapFraction(content, layout, metrics.widthPx, metrics.heightPx)
                 val mapModifier = when {
                     session.mode == GuideMode.DETAIL && selected != null -> Modifier.fillMaxWidth().height(screenUnits.dp / 3)
+                    session.mode == GuideMode.PHRASES -> Modifier.fillMaxWidth().height(screenUnits.dp / 4)
                     navigating -> Modifier.fillMaxWidth().height(screenUnits.dp * 0.48f)
                     session.mode == GuideMode.HOME && homeFraction != null ->
                         Modifier.fillMaxWidth().height(((screenUnits + 112f) * homeFraction - 112f).coerceAtLeast(screenUnits * 0.25f).dp)
@@ -584,7 +591,8 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                         DetailPanel(content, session, selected, tiles, Modifier.fillMaxWidth().weight(1f))
                     session.mode == GuideMode.SEARCH ->
                         SearchPanel(content, session, 92.dp, 104.dp, 3, Modifier.fillMaxWidth().height(1000.dp))
-                    else -> HomePanel(content, session, layout, portrait = true, modifier = if (homeFraction != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
+                    session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxWidth().weight(1f))
+                    else -> HomePanel(content, session, layout, portrait = true, nowMs = nowMs, modifier = if (homeFraction != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
                 }
             } else {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -597,7 +605,8 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                                 DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
                             session.mode == GuideMode.SEARCH ->
                                 SearchPanel(content, session, 68.dp, 88.dp, 3, Modifier.fillMaxSize())
-                            else -> HomePanel(content, session, layout, portrait = false, modifier = Modifier.fillMaxSize())
+                            session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxSize())
+                            else -> HomePanel(content, session, layout, portrait = false, nowMs = nowMs, modifier = Modifier.fillMaxSize())
                         }
                     }
                 }

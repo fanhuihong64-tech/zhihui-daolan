@@ -1,5 +1,5 @@
-import { customize } from '../customize/index.js'
-import { deviceGroup, release, rollout } from '../release/index.js'
+import { brand, customize } from '../customize/index.js'
+import { deviceGroup, notice, release, rollout, scheduledPublish } from '../release/index.js'
 import { asset } from './asset.js'
 import { assist } from './assist.js'
 import { audit } from './audit.js'
@@ -18,7 +18,7 @@ import { deviceType, platform } from './platform.js'
 import { project } from './project.js'
 import { realtime } from './realtime.js'
 import { role } from './role.js'
-import { poi, route, routeNetwork, space } from './space.js'
+import { poi, poiIcon, route, routeNetwork, space } from './space.js'
 import { speechTranslate } from './speech-translate.js'
 import { system } from './system.js'
 import { takeaway } from './takeaway.js'
@@ -60,6 +60,7 @@ export const contract = {
   space,
   basemap,
   poi,
+  poiIcon,
   route,
   routeNetwork,
   device,
@@ -81,8 +82,11 @@ export const contract = {
   release,
   rollout,
   deviceGroup,
+  notice,
+  scheduledPublish,
   takeaway,
   customize,
+  brand,
   platform,
   deviceType,
   assist,

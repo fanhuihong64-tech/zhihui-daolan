@@ -14,6 +14,16 @@ export function assetUrl(assetId: string): string {
   return new URL(`/v1/assets/${assetId}`, baseUrl).toString()
 }
 
+/** 图片缩略图（WebP，服务端按 240/480/960/1600 档缓存）：列表、卡片、预览一律用它，别把原图塞进 <img> */
+export function thumbUrl(assetId: string, width = 480): string {
+  return new URL(`/v1/assets/${assetId}/thumb?w=${width}`, baseUrl).toString()
+}
+
+/** 平台视角的项目封面缩略图（任一客户的项目） */
+export function coverUrl(projectId: string, width = 480): string {
+  return new URL(`/v1/platform/projects/${projectId}/cover?w=${width}`, baseUrl).toString()
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

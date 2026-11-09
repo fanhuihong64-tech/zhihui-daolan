@@ -108,6 +108,13 @@
       "breakpoints": true
     },
     {
+      "idx": 16,
+      "version": "7",
+      "when": 1794210000000,
+      "tag": "0016_poi_content",
+      "breakpoints": true
+    },
+    {
       "idx": 17,
       "version": "7",
       "when": 1794300000000,
@@ -115,10 +122,24 @@
       "breakpoints": true
     },
     {
-      "idx": 20,
+      "idx": 18,
       "version": "7",
       "when": 1794400000000,
-      "tag": "0020_assist_call",
+      "tag": "0018_brand_standby",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794500000000,
+      "tag": "0021_schedule_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794600000000,
+      "tag": "0022_assist_call",
       "breakpoints": true
     }
   ]

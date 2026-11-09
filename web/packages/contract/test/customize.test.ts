@@ -1,4 +1,4 @@
-import { contrastRatio } from '@zhijing/core'
+import { contrastRatio, recenterSecondsOf } from '@zhijing/core'
 import { describe, expect, it } from 'vitest'
 import {
   CUSTOMIZE_FIELD_KEYS,
@@ -8,13 +8,14 @@ import {
   customizeLayers,
   customizePatchSchema,
   diffCustomization,
+  effectiveStandby,
   PLATFORM_CUSTOMIZATION,
   resolveCustomization,
   terminalCustomizationSchema,
   toPackageTerminal,
   validatePatch,
 } from '../src/customize/index.js'
-import { packageTerminalConfigSchema } from '../src/package/index.js'
+import { IDLE_RECENTER_SECONDS_HINT, packageTerminalConfigSchema } from '../src/package/index.js'
 
 const CATEGORIES = [
   {
@@ -234,5 +235,164 @@ describe('终端定制 → 内容包 terminal 块', () => {
     expect(t.uiDefaultLanguage).toBe('en')
     expect(t.power).toEqual({ on: '07:30', off: '22:00', offWeekdays: [1] })
     expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+  })
+})
+
+describe('终端定制第二版：设备类型 / 设备位层、待机播放', () => {
+  const ctx = { categories: CATEGORIES, languages: ['zh-Hans'], defaultLanguage: 'zh-Hans' }
+  const img = (id: string, seconds: number | null = 8) => ({
+    id,
+    kind: 'image' as const,
+    mediaId: '0194f3a0-0000-7000-8000-00000000000a',
+    poiId: null,
+    seconds,
+    transition: 'fade' as const,
+  })
+
+  it('层级顺序：模板 → 项目 → 设备类型 → 设备组 → 单台（设备位），下层覆盖上层并标明来源', () => {
+    const layers = customizeLayers({
+      templateId: 'day-light',
+      project: { 'theme.fontScale': 'large' },
+      deviceType: { id: 'type-guide', patch: { 'theme.fontScale': 'xlarge', 'a11y.voice': true } },
+      groups: [{ id: 'g1', patch: { 'a11y.voice': false } }],
+      slot: { id: 'slot-1', patch: { 'theme.mode': 'dark' } },
+    })
+    expect(layers.map((l) => l.layer)).toEqual([
+      'template',
+      'project',
+      'device_type',
+      'group',
+      'slot',
+    ])
+    const r = resolveCustomization(layers)
+    expect(r.values['theme.fontScale']).toBe('xlarge')
+    expect(r.sources['theme.fontScale']).toEqual({ layer: 'device_type', ref: 'type-guide' })
+    expect(r.values['a11y.voice']).toBe(false)
+    expect(r.sources['a11y.voice'].layer).toBe('group')
+    expect(r.values['theme.mode']).toBe('dark')
+    expect(r.sources['theme.mode']).toEqual({ layer: 'slot', ref: 'slot-1' })
+  })
+
+  it('待机播放项：图片要停留秒数、视频可播完为止、点位要选点位', () => {
+    expect(
+      validatePatch({ 'standby.playlist': { items: [img('a1b2')], periods: [] } }).issues,
+    ).toEqual([])
+    const video = { ...img('v123', null), kind: 'video' }
+    expect(validatePatch({ 'standby.playlist': { items: [video], periods: [] } }).issues).toEqual(
+      [],
+    )
+    const bad = validatePatch({
+      'standby.playlist': {
+        items: [img('x123', null), { ...img('p123'), kind: 'poi' }],
+        periods: [],
+      },
+    })
+    expect(bad.issues).toHaveLength(1)
+    expect(bad.issues[0]?.message).toMatch(/停留几秒|选一个点位/)
+  })
+
+  it('开着待机播放但列表为空：跨字段检查提示', () => {
+    const values = resolveCustomization(
+      customizeLayers({ project: { 'standby.enabled': true } }),
+    ).values
+    expect(checkResolved(values, ['zh-Hans']).map((i) => i.field)).toContain('standby.playlist')
+  })
+
+  it('写进内容包：秒换算成毫秒、时段与星期保留；关着时不出 standby（旧终端照旧）', () => {
+    const off = toPackageTerminal(PLATFORM_CUSTOMIZATION, ctx)
+    expect(off.standby).toBeUndefined()
+    const values = resolveCustomization(
+      customizeLayers({
+        project: {
+          'standby.enabled': true,
+          'standby.idleSeconds': 45,
+          'standby.playlist': {
+            items: [img('a1b2', 10)],
+            periods: [
+              {
+                id: 'night1',
+                from: '18:00',
+                to: '08:00',
+                weekdays: [6, 7],
+                items: [{ ...img('v1v1', null), kind: 'video' }],
+              },
+            ],
+          },
+        },
+      }),
+    ).values
+    const t = toPackageTerminal(values, ctx)
+    expect(t.standby?.idleSeconds).toBe(45)
+    expect(t.standby?.items[0]).toMatchObject({ kind: 'image', durationMs: 10_000, poiId: null })
+    expect(t.standby?.periods[0]).toMatchObject({ from: '18:00', to: '08:00', weekdays: [6, 7] })
+    expect(t.standby?.periods[0]?.items[0]?.durationMs).toBeNull()
+    expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+  })
+
+  it('单台在上层列表基础上去掉、追加几项；也能整份替换；说明文字与地图回中写进内容包', () => {
+    const base = {
+      items: [img('aaaa'), img('bbbb'), img('cccc')],
+      periods: [
+        { id: 'p1p1', from: '18:00', to: '22:00', weekdays: [], items: [img('bbbb'), img('dddd')] },
+      ],
+    }
+    const adjusted = resolveCustomization(
+      customizeLayers({
+        project: { 'standby.enabled': true, 'standby.playlist': base },
+        slot: {
+          id: 's1',
+          patch: {
+            'standby.remove': ['bbbb'],
+            'standby.add': [img('eeee')],
+            'standby.caption': '测试文本：一号',
+          },
+        },
+      }),
+    ).values
+    const eff = effectiveStandby(adjusted)
+    expect(eff.items.map((i) => i.id)).toEqual(['aaaa', 'cccc', 'eeee'])
+    expect(eff.periods[0]?.items.map((i) => i.id)).toEqual(['dddd'])
+    const replaced = resolveCustomization(
+      customizeLayers({
+        project: { 'standby.enabled': true, 'standby.playlist': base },
+        slot: { id: 's2', patch: { 'standby.playlist': { items: [img('ffff')], periods: [] } } },
+      }),
+    ).values
+    expect(effectiveStandby(replaced).items.map((i) => i.id)).toEqual(['ffff'])
+    const t = toPackageTerminal({ ...adjusted, 'idle.recenterSeconds': 0 }, ctx)
+    expect(t.standby?.caption).toBe('测试文本：一号')
+    expect(t.attractCaption).toBe('测试文本：一号')
+    expect(t.idleRecenterSeconds).toBe(0)
+    expect(t.standby?.items).toHaveLength(3)
+    expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+  })
+})
+
+describe('地图自动回中秒数：0（关闭）或 5–600，与终端 recenterSecondsOf 一致', () => {
+  const RAW = [0, 1, 4, 5, 15, 600, 601, 3600]
+  it('定制项与内容包只收终端照用的值（终端原样执行的值 = 契约接受的值）', () => {
+    for (const raw of RAW) {
+      const accepted = validatePatch({ 'idle.recenterSeconds': raw }).issues.length === 0
+      expect(accepted, String(raw)).toBe(recenterSecondsOf(raw) === raw)
+      const t = toPackageTerminal({ ...PLATFORM_CUSTOMIZATION, 'idle.recenterSeconds': 0 }, CTX)
+      expect(
+        packageTerminalConfigSchema.safeParse({ ...t, idleRecenterSeconds: raw }).success,
+        String(raw),
+      ).toBe(accepted)
+    }
+  })
+  it('不合法时提示通俗的取值范围', () => {
+    for (const raw of [3, 601, 3600]) {
+      expect(validatePatch({ 'idle.recenterSeconds': raw }).issues).toEqual([
+        { field: 'idle.recenterSeconds', message: `地图自动回中：${IDLE_RECENTER_SECONDS_HINT}` },
+      ])
+    }
+  })
+  it('旧数据里超出范围的值打包时按终端规则规整（不让发布失败）', () => {
+    for (const raw of RAW) {
+      const t = toPackageTerminal({ ...PLATFORM_CUSTOMIZATION, 'idle.recenterSeconds': raw }, CTX)
+      expect(t.idleRecenterSeconds).toBe(recenterSecondsOf(raw))
+      expect(packageTerminalConfigSchema.safeParse(t).success).toBe(true)
+    }
   })
 })

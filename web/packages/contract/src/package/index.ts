@@ -9,6 +9,8 @@
  *   pois.json            PackagePois：点位（多语言文本、分类、坐标、显示级别、底图已印标签）
  *   routes.json          PackageRoutes：路网（v1.2 起填写：节点、路段属性、米制长度、点位与设备位挂接、每个空间的寻路设置）
  *   phrases.json         PackagePhrasebook：v1.3 常用短语库（分类、短语、各语种文字与音频引用），没有短语时不出这个文件
+ *   notices.json         PackageNotices：v1.5 公告（多语言标题正文、级别、带时区的生效/失效时间），没有公告时不出这个文件；
+ *                        设备层里另有按设备位预过滤的 notices 字段，终端优先用设备层的
  *   device.json          PackageDevice：设备专属（您在这里、朝向、屏幕参数），单设备打包时用，可缺省
  *   devices/<slot>.json  v1.1 设备层：每个设备位一份 PackageDevice，清单 deviceLayers 列出，终端按下发指定的设备位选用
  *   blobs/<sha256>.<ext> 底图 PMTiles、图片、音频：按内容哈希寻址，两个槽共享
@@ -31,10 +33,16 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  * 3 = v1.3：phrases.json 常用短语库（实时翻译的无模型降级）。files[].role 是 v1.0 定下的封闭枚举，旧终端遇到不认识的值会整包拒收，
  *     所以 phrases.json 登记为 role = pois（文本类 JSON，终端按路径识别），短语音频登记为 role = audio。
  * 4 = v1.4：点位图片视频播放编排（PackagePoi.playback：顺序、每张停留、视频播完下一项或循环、静音、每项说明、
- *     自动轮播 / 手动翻页、讲解与视频声音的关系）。全部可选：旧终端忽略 playback，照旧按 images / videos 显示。
- * 5 = v1.5：现场求助（manifest.assist：急救电话 120 与景区救援电话）。可选：旧终端忽略；新终端缺省时只显示 120。
+ *     自动轮播 / 手动翻页、讲解与视频声音的关系）；pois.json 的 icons 项目自定义点位图标（原件 + 终端用位图，哈希寻址）。
+ *     全部可选：旧终端忽略 playback 与 icons，照旧按 images / videos 显示、用内置图标。
+ *     同一修订还有：设备层 devices/<设备位>.json 加 routes（发布时预计算的「这台设备到每个点位」的路线：折线、米数、步行分钟）。
+ * 5 = v1.5：notices.json 公告（标题/正文多语言、级别 normal/important、生效与失效时间，均为带项目时区偏移的 ISO 8601）；
+ *     设备层与 device.json 加可选字段 notices（按该设备位的作用范围预过滤：全部 / 它所在的设备组 / 单个设备位）。
+ *     notices.json 装项目全部未删除公告（已过期超过 30 天的剔除，免得包越积越大）；没有公告时不出文件、设备层不带字段，
+ *     旧项目的内容哈希不变。role 同 phrases 登记为 pois，终端按路径 notices.json 识别。旧终端忽略不认识的字段与文件，照常读包。
+ * 6 = v1.6：现场求助（manifest.assist：急救电话 120 与景区救援电话）。可选：旧终端忽略；新终端缺省时只显示 120。
  */
-export const PACKAGE_FORMAT_REVISION = 5 as const
+export const PACKAGE_FORMAT_REVISION = 6 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -165,6 +173,86 @@ export const packageGuideSchema = z
   })
   .meta({ id: 'PackageGuide', title: '空间 AI 向导' })
 
+export const packageStandbyItemSchema = z
+  .object({
+    kind: z.enum(['image', 'video', 'poi']),
+    /** 素材库媒体 ID（图片 / 视频）；点位亮点为 null */
+    mediaId: z.string().nullable(),
+    /** 点位亮点：pois.json 里的点位 ID；图片 / 视频为 null */
+    poiId: z.string().nullable(),
+    /** 包内文件（图片 WebP / 视频 MP4）；打包时补上，点位亮点为 null。缺文件的媒体项终端跳过 */
+    file: pathSchema.nullable().optional(),
+    /** 视频封面帧（加载时先显示） */
+    posterFile: pathSchema.nullable().optional(),
+    /** 停留毫秒；null = 视频播完为止 */
+    durationMs: z.int().min(3000).max(600_000).nullable(),
+    transition: z.enum(['fade', 'none']),
+  })
+  .meta({ id: 'PackageStandbyItem', title: '待机播放的一项' })
+
+export const packageStandbySchema = z
+  .object({
+    /** 无人操作多少秒后进入待机播放（从最后一次触摸算起） */
+    idleSeconds: z.int().min(10).max(3600),
+    /** 待机画面上的说明文字（缺省不显示） */
+    caption: z.string().max(60).optional(),
+    /** 默认播放列表 */
+    items: z.array(packageStandbyItemSchema),
+    /** 按时段换的播放列表（项目时区）；按顺序第一个命中的生效，from > to 表示跨午夜 */
+    periods: z.array(
+      z.object({
+        from: hhmm,
+        to: hhmm,
+        weekdays: z.array(z.int().min(1).max(7)),
+        items: z.array(packageStandbyItemSchema),
+      }),
+    ),
+  })
+  .meta({
+    id: 'PackageStandby',
+    title: '待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页）',
+  })
+
+export const packageLogoSchema = z
+  .object({
+    /** 原图（PNG / WebP / SVG 转出的 PNG） */
+    file: pathSchema,
+    width: z.int().positive(),
+    height: z.int().positive(),
+    /** 终端顶栏用（高 96 px，宽按比例） */
+    topbarFile: pathSchema,
+    /** 屏保 / 待机角标用（长边 640 px） */
+    screensaverFile: pathSchema,
+  })
+  .meta({ id: 'PackageLogo', title: '项目 Logo 一种' })
+
+export const packageBrandSchema = z
+  .object({
+    /** 横版 / 方版 × 浅底 / 深底；没传的为 null。终端按当前主题挑：深色主题用深底版，缺了退到另一种 */
+    logos: z.object({
+      horizontalLight: packageLogoSchema.nullable(),
+      horizontalDark: packageLogoSchema.nullable(),
+      squareLight: packageLogoSchema.nullable(),
+      squareDark: packageLogoSchema.nullable(),
+    }),
+    /** 项目品牌色（终端定制没另设品牌色时用它） */
+    brandColor: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/)
+      .nullable(),
+    /** 欢迎语（多语种；首页与待机播放的角标下方显示） */
+    welcome: z.array(packageTextSchema),
+  })
+  .meta({ id: 'PackageBrand', title: '项目品牌（Logo、品牌色、欢迎语）' })
+
+/** 地图自动回中秒数的取值：0（关闭）或 5–600。终端（core / 安卓 recenterSecondsOf）对其余值一律回落 15，所以后台与契约只收这两种 */
+export const IDLE_RECENTER_SECONDS_HINT = '填 0 表示关闭，或填 5–600 之间的秒数'
+export const idleRecenterSecondsSchema = z
+  .int(IDLE_RECENTER_SECONDS_HINT)
+  .min(0, IDLE_RECENTER_SECONDS_HINT)
+  .max(600, IDLE_RECENTER_SECONDS_HINT)
+  .refine((v) => v === 0 || v >= 5, IDLE_RECENTER_SECONDS_HINT)
+
 export const packageTerminalConfigSchema = z
   .object({
     theme: packageThemeModeSchema,
@@ -205,6 +293,12 @@ export const packageTerminalConfigSchema = z
     power: packagePowerSchema.nullable().optional(),
     /** 空间 AI 向导 */
     guide: packageGuideSchema.optional(),
+    /** 待机播放（0018）：开着时取代地图漂移屏保；缺省 = 旧的屏保 */
+    standby: packageStandbySchema.optional(),
+    /** 屏保 / 待机的说明文字（0018；缺省 = 项目名下的默认引导语） */
+    attractCaption: z.string().max(60).optional(),
+    /** 无人操作多少秒后地图自动回到「您在这里」（0 = 关闭，否则 5–600；缺省 15，与终端 recenterSecondsOf 一致） */
+    idleRecenterSeconds: idleRecenterSecondsSchema.optional(),
   })
   .meta({ id: 'PackageTerminalConfig', title: '终端定制（主题、布局、模块、屏保、闲置）' })
 
@@ -249,12 +343,12 @@ export const packageAssistSchema = z
       .nullable()
       .meta({ description: '景区救援电话（后台项目设置）；没配为 null，终端只显示 120' }),
   })
-  .meta({ id: 'PackageAssist', title: '现场求助（v1.5）' })
+  .meta({ id: 'PackageAssist', title: '现场求助（v1.6）' })
 
 export type PackageAssist = z.infer<typeof packageAssistSchema>
 
 /**
- * 终端屏上该显示哪些电话（Node 与 Kotlin 共用向量 android/core/src/test/resources/assist-v15.json）：
+ * 终端屏上该显示哪些电话（Node 与 Kotlin 共用向量 android/core/src/test/resources/assist-v16.json）：
  * 身体不适 → 120 与救援电话；断网 → 救援电话（没配时 120）；其他原因联网时不显示电话。
  */
 export function assistPhonesFor(
@@ -298,7 +392,9 @@ export const packageManifestSchema = z
     mediaTier: packageMediaTierSchema.optional(),
     /** v1.1：设备层。每个设备位一份 devices/<设备位 ID>.json（也列在 files 里，签名覆盖），终端按下发时指定的设备位选用 */
     deviceLayers: z.array(packageDeviceLayerSchema).optional(),
-    /** v1.5：现场求助的急救与景区救援电话 */
+    /** 0018：项目品牌（Logo 与派生尺寸、品牌色、欢迎语）；缺省 = 没设品牌，终端用项目名 */
+    brand: packageBrandSchema.optional(),
+    /** v1.6：现场求助的急救与景区救援电话 */
     assist: packageAssistSchema.optional(),
   })
   .meta({ id: 'PackageManifest', title: '内容包清单' })
@@ -443,8 +539,32 @@ export const packagePoiSchema = z
   })
   .meta({ id: 'PackagePoi', title: '点位' })
 
+/**
+ * 项目自定义点位图标（迁移 0016 的 project_poi_icons）：后台按图标位上传了 SVG / PNG 的，打包时放进 blobs/，
+ * 按内容哈希去重（同一张图给多个图标位只存一份）。终端读 rasterFile（PNG，按单色剪影着墨白色），
+ * 网页读 file（原件）；缺省或解析失败一律回到内置图标。字段全部可选：旧终端忽略 icons，照常用内置图标。
+ */
+export const packagePoiIconSchema = z
+  .object({
+    iconKey: z.string().regex(/^ic_poi_[a-z_]+$/),
+    /** 原件（svg / png） */
+    file: pathSchema,
+    sha256: sha256Schema,
+    /** 原件格式（svg / png；用字符串而不是枚举：以后加格式时旧终端不会因为不认识的值整包解析失败） */
+    format: z.string().regex(/^[a-z0-9]{2,8}$/),
+    size: z.int().nonnegative(),
+    /** 终端用的位图（PNG，长边 128）；原件就是 PNG 时与 file 相同；打包环境不能转 SVG 时为 null */
+    rasterFile: pathSchema.nullable().optional(),
+    rasterSha256: sha256Schema.nullable().optional(),
+  })
+  .meta({ id: 'PackagePoiIcon', title: '项目自定义点位图标（v1.4）' })
+
 export const packagePoisSchema = z
-  .object({ pois: z.array(packagePoiSchema) })
+  .object({
+    pois: z.array(packagePoiSchema),
+    /** v1.4：项目自定义点位图标（可选；没有上传任何图标时不出这个字段，老项目内容哈希不变） */
+    icons: z.array(packagePoiIconSchema).optional(),
+  })
   .meta({ id: 'PackagePois', title: 'pois.json' })
 
 export const packageRouteNodeSchema = z
@@ -517,6 +637,43 @@ export const packageRoutesSchema = z
   })
   .meta({ id: 'PackageRoutes', title: 'routes.json（路网，v1.2 起填写）' })
 
+export const packageNoticeSchema = z
+  .object({
+    id: z.string(),
+    /** 各语种标题（只含项目启用语种，至少有项目默认语言） */
+    titles: z.array(packageTextSchema),
+    /** 各语种正文（只含项目启用语种） */
+    bodies: z.array(packageTextSchema),
+    /** 级别：普通 / 重要（重要公告在首页排前、屏保也显示最新一条） */
+    level: z.enum(['normal', 'important']),
+    /** 生效时间：带项目时区偏移的 ISO 8601（如 2026-11-09T08:00:00+08:00） */
+    startsAt: z.string(),
+    /** 失效时间：同上；为 null 表示一直有效（不到期） */
+    endsAt: z.string().nullable(),
+  })
+  .meta({ id: 'PackageNotice', title: '公告（v1.5）' })
+
+export const packageNoticesSchema = z
+  .object({
+    /** 项目全部未删除公告（已过期超过 30 天的已剔除）；作用范围不在这里，设备层已按设备位预过滤 */
+    notices: z.array(packageNoticeSchema),
+  })
+  .meta({ id: 'PackageNotices', title: 'notices.json（公告，v1.5）' })
+
+export const packageDeviceRouteSchema = z
+  .object({
+    poiId: z.string(),
+    reachable: z.boolean(),
+    /** 折线（底图像素，含起点与终点）：[x0, y0, x1, y1, …]；到不了时为空 */
+    path: z.array(z.number()),
+    /** 米；这张网没有尺度时为空 */
+    meters: z.number().nullable(),
+    /** 步行分钟（向上取整，至少 1）；没有尺度时为空 */
+    minutes: z.int().nullable(),
+    hasStairs: z.boolean(),
+  })
+  .meta({ id: 'PackageDeviceRoute', title: '设备到一个点位的预计算路线（v1.4）' })
+
 export const packageDeviceSchema = z
   .object({
     deviceId: z.string().nullable(),
@@ -533,6 +690,16 @@ export const packageDeviceSchema = z
     slotId: z.string().nullable().optional(),
     /** v1.1：屏幕方向（auto = 跟随传感器 / 系统设置） */
     orientation: z.enum(['portrait', 'landscape', 'auto']).nullable().optional(),
+    /**
+     * v1.4：发布时预计算的「从这台设备到每个点位」的最短路线（A*，没挂上路网的按垂足吸附）。终端直接画；
+     * 缺省（旧包）或路网改过时终端用本地寻路。path 为底图像素折线 [x0, y0, x1, y1, …]。
+     */
+    routes: z.array(packageDeviceRouteSchema).optional(),
+    /**
+     * v1.5：作用到这台设备的公告（发布时按设备位预过滤，含「全部」与它所在设备组的公告），
+     * 与 notices.json 同形状；终端优先用这里的，没有才回退 notices.json。没有适用公告时不带这个字段。
+     */
+    notices: z.array(packageNoticeSchema).optional(),
     /** 终端定制的设备层覆盖：这台设备（设备组 / 单台层合并后）与清单 terminal 不同时才有，是完整配置，整体替换清单的 */
     terminal: packageTerminalConfigSchema.optional(),
   })
@@ -666,15 +833,21 @@ export type PackageManifest = z.infer<typeof packageManifestSchema>
 export type PackageFile = z.infer<typeof packageFileSchema>
 export type PackageSpaces = z.infer<typeof packageSpacesSchema>
 export type PackagePois = z.infer<typeof packagePoisSchema>
+export type PackagePoiIcon = z.infer<typeof packagePoiIconSchema>
 export type PackagePoi = z.infer<typeof packagePoiSchema>
 export type PackageRoutes = z.infer<typeof packageRoutesSchema>
 export type PackageRouteNode = z.infer<typeof packageRouteNodeSchema>
 export type PackageRouteEdge = z.infer<typeof packageRouteEdgeSchema>
 export type PackageRouteNetwork = z.infer<typeof packageRouteNetworkSchema>
 export type PackageDevice = z.infer<typeof packageDeviceSchema>
+export type PackageDeviceRoute = z.infer<typeof packageDeviceRouteSchema>
 export type PackageDelta = z.infer<typeof packageDeltaSchema>
 export type PackageTerminalConfig = z.infer<typeof packageTerminalConfigSchema>
 export type PackageCategory = z.infer<typeof packageCategorySchema>
+export type PackageStandby = z.infer<typeof packageStandbySchema>
+export type PackageStandbyItem = z.infer<typeof packageStandbyItemSchema>
+export type PackageBrand = z.infer<typeof packageBrandSchema>
+export type PackageLogo = z.infer<typeof packageLogoSchema>
 export type PackageLanguage = z.infer<typeof packageLanguageSchema>
 export type PackageMediaRef = z.infer<typeof packageMediaRefSchema>
 export type PackagePoiPlayback = z.infer<typeof packagePoiPlaybackSchema>
@@ -686,6 +859,8 @@ export type PackageText = z.infer<typeof packageTextSchema>
 export type PackagePhrasebook = z.infer<typeof packagePhrasebookSchema>
 export type PackagePhrase = z.infer<typeof packagePhraseSchema>
 export type PackagePhraseCategory = z.infer<typeof packagePhraseCategorySchema>
+export type PackageNotice = z.infer<typeof packageNoticeSchema>
+export type PackageNotices = z.infer<typeof packageNoticesSchema>
 
 export const packageSchemas = {
   Manifest: packageManifestSchema,
@@ -694,6 +869,9 @@ export const packageSchemas = {
   Routes: packageRoutesSchema,
   Device: packageDeviceSchema,
   Phrasebook: packagePhrasebookSchema,
+  Notices: packageNoticesSchema,
+  Standby: packageStandbySchema,
+  Brand: packageBrandSchema,
   Assist: packageAssistSchema,
   Delta: packageDeltaSchema,
   Download: packageDownloadSchema,

@@ -13,7 +13,7 @@ import {
 
 const vector = JSON.parse(
   readFileSync(
-    new URL('../../../../android/core/src/test/resources/assist-v15.json', import.meta.url),
+    new URL('../../../../android/core/src/test/resources/assist-v16.json', import.meta.url),
     'utf8',
   ),
 ) as {

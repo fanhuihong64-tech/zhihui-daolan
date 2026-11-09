@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { auditFieldsSchema, idSchema, timeZoneSchema } from '../conventions/index.js'
+import {
+  auditFieldsSchema,
+  idSchema,
+  timestampSchema,
+  timeZoneSchema,
+} from '../conventions/index.js'
 import { geoPointSchema, languageSchema } from './common.js'
 
 /** 场所类型（总纲 ② 新建项目向导的模板） */
@@ -85,3 +90,43 @@ export const projectProgressSchema = z
   .meta({ id: 'ProjectProgress', title: '项目进度（工作台引导）' })
 
 export type ProjectProgress = z.infer<typeof projectProgressSchema>
+
+/** 项目封面：项目里第一个有底图的顶层空间（按排序），缩略图走 /assets/{id}/thumb 或平台的 /platform/projects/{id}/cover。 */
+export const projectCoverSchema = z
+  .object({
+    spaceId: idSchema,
+    assetId: idSchema,
+    width: z.int().positive().meta({ description: '底图原图宽（像素）' }),
+    height: z.int().positive().meta({ description: '底图原图高（像素）' }),
+  })
+  .meta({ id: 'ProjectCover', title: '项目封面（底图）' })
+
+export type ProjectCover = z.infer<typeof projectCoverSchema>
+
+/** 项目一览卡片：项目、客户、点位/设备位/设备在线离线、最近发布与是否有未发布的改动、封面底图。 */
+export const projectSummarySchema = z
+  .object({
+    id: idSchema,
+    tenantId: idSchema,
+    tenantName: z.string().meta({ description: '客户（单位）名称' }),
+    name: z.string(),
+    code: z.string(),
+    shortName: z.string().nullable(),
+    status: z.string(),
+    kind: z.string(),
+    pois: z.int().nonnegative(),
+    slots: z.int().nonnegative().meta({ description: '在用的设备位数' }),
+    devices: z.int().nonnegative().meta({ description: '已激活的设备数' }),
+    devicesOnline: z.int().nonnegative(),
+    devicesOffline: z
+      .int()
+      .nonnegative()
+      .meta({ description: '已激活但超过在线窗口没有心跳的设备数' }),
+    lastReleaseAt: timestampSchema.nullable(),
+    pendingPublish: z.boolean().meta({ description: '有点位但从没发布过，或发布后内容又改过' }),
+    updatedAt: timestampSchema,
+    cover: projectCoverSchema.nullable().meta({ description: '封面底图；项目还没有底图时为 null' }),
+  })
+  .meta({ id: 'ProjectSummary', title: '项目一览卡片' })
+
+export type ProjectSummary = z.infer<typeof projectSummarySchema>
