@@ -33,6 +33,7 @@ describe('迁移文件', () => {
       '0021_schedule_notices',
       '0022_assist_call',
       '0023_insight',
+      '0024_platform_templates_in_customize',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -81,13 +82,29 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
+      expect(
+        (
+          await admin.query(
+            `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'terminal_customizations_template_check'`,
+          )
+        ).rows[0].def,
+      ).toContain('map-dark')
+      expect(await migrator.up()).toEqual(['0024_platform_templates_in_customize'])
+      expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect((await admin.query(`select to_regclass('insight_events') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0023_insight'])
+      expect(await migrator.up()).toEqual(['0023_insight', '0024_platform_templates_in_customize'])
+      expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0022_assist_call', '0023_insight'])
+      expect(await migrator.up()).toEqual([
+        '0022_assist_call',
+        '0023_insight',
+        '0024_platform_templates_in_customize',
+      ])
+      expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
@@ -96,7 +113,9 @@ describe.skipIf(!dbAvailable)(
         '0021_schedule_notices',
         '0022_assist_call',
         '0023_insight',
+        '0024_platform_templates_in_customize',
       ])
+      expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
@@ -107,7 +126,9 @@ describe.skipIf(!dbAvailable)(
         '0021_schedule_notices',
         '0022_assist_call',
         '0023_insight',
+        '0024_platform_templates_in_customize',
       ])
+      expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
@@ -131,6 +152,7 @@ describe.skipIf(!dbAvailable)(
         '0021_schedule_notices',
         '0022_assist_call',
         '0023_insight',
+        '0024_platform_templates_in_customize',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
