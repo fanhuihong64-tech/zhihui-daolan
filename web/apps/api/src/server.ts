@@ -192,8 +192,8 @@ const poiIcons = new PoiIconLibrary({
 const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
 // 多语言内容、介绍表导入、语音、媒体库（M2 I4）
 const content = new ContentService({ db: infra.db, projects })
-const importer = new ContentImporter({ db: infra.db, storage: infra.storage, content })
 const media = new MediaLibrary({ db: infra.db, storage: infra.storage, content })
+const importer = new ContentImporter({ db: infra.db, storage: infra.storage, content, media })
 // 视频转 H.264 1080p：上传时判定要转的入队，worker 里串行转（进度写库，后台面板轮询）
 if (config.runWorkers)
   media.enqueueTranscode = async (job) => {
@@ -220,6 +220,11 @@ const voice = new VoiceService({
     ? { testTone: true, factory: () => new TestToneProvider() }
     : {}),
 })
+// 导入入库后自动生成讲解：本批碰过的点位里缺音频的排队合成（免费 Edge；未配置时 generate 返回 unconfigured，钩子记 0）
+importer.onApplied = async (actor, projectId, poiIds) => {
+  const r = await voice.generate(actor, { projectId, mode: 'missing', poiIds })
+  return r.outcome === 'queued' && r.job ? r.job.total : 0
+}
 voice.enqueue = async (items) => {
   for (const item of items)
     await infra.boss.send(

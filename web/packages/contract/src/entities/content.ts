@@ -200,6 +200,7 @@ export const importFieldSchema = z.enum([
   'script',
   'lang',
   'alias',
+  'type',
 ])
 
 export const importColumnSchema = z
@@ -243,6 +244,12 @@ export const importBatchSchema = z
     detectedLangs: z.array(z.object({ lang: z.string(), cells: z.int(), enabled: z.boolean() })),
     templateApplied: z.boolean(),
     stats: importStatsSchema,
+    /** 来源形态：sheet 表格（xlsx/csv）、document 文档（Word/PDF 按标题+段落或表格抽取）、zip 压缩包（表格+媒体） */
+    sourceKind: z.enum(['sheet', 'document', 'zip']),
+    /** 压缩包里的媒体文件与配对结果（非压缩包为空） */
+    mediaFiles: z.array(
+      z.object({ fileName: z.string(), poiName: z.string(), matched: z.boolean() }),
+    ),
     createdAt: isoTime,
     appliedAt: isoTime.nullable(),
     undoneAt: isoTime.nullable(),
@@ -280,6 +287,15 @@ export const importRowSchema = z
     resolution: z.enum(['apply', 'skip', 'create', 'overwrite', 'keep']).nullable(),
     before: poiTextFieldsSchema.nullable(),
     after: poiTextFieldsSchema,
+    /** 整行把握分（0–100）：匹配、语种、差异、缺项综合；band 绿 ≥85 直接过、黄 60–84 建议看、红 <60 必须改 */
+    confidence: z.number().min(0).max(100),
+    band: z.enum(['green', 'yellow', 'red']),
+    /** 这一行识别出的类型名（类型列的值；没有为 null） */
+    typeName: z.string().nullable(),
+    /** 新建点位的落位（预览步在底图上定的位置；没定为 null，入库后是待落位） */
+    pixel: z.object({ x: z.number(), y: z.number() }).nullable(),
+    /** 压缩包里配到这个点位的文件名（图片/音视频） */
+    mediaFiles: z.array(z.string()),
   })
   .meta({ id: 'ImportRow', title: '导入单元（点位 × 语种）' })
 
@@ -293,6 +309,14 @@ export const importApplyResultSchema = z
     skipped: z.int(),
     newPois: z.int(),
     staleAudio: z.int().meta({ description: '讲解稿有变化、音频已过期的条数' }),
+    summariesDerived: z
+      .int()
+      .meta({ description: '入库时简介为空、已自动从正文摘取的条数' }),
+    voiceQueued: z
+      .int()
+      .meta({ description: '入库后已自动排队生成讲解音频的条数（未配置语音时为 0）' }),
+    typesCreated: z.int().meta({ description: '类型列里新出现、已顺手建好的类型数' }),
+    mediaAttached: z.int().meta({ description: '压缩包媒体按文件名配上并挂到点位的个数' }),
   })
   .meta({ id: 'ImportApplyResult', title: '导入结果' })
 

@@ -143,6 +143,29 @@
           "required": ["new", "update", "unchanged", "conflict", "unmatched", "lowLang", "rows"],
           "additionalProperties": false
         },
+        "sourceKind": {
+          "type": "string",
+          "enum": ["sheet", "document", "zip"]
+        },
+        "mediaFiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fileName": {
+                "type": "string"
+              },
+              "poiName": {
+                "type": "string"
+              },
+              "matched": {
+                "type": "boolean"
+              }
+            },
+            "required": ["fileName", "poiName", "matched"],
+            "additionalProperties": false
+          }
+        },
         "createdAt": {
           "type": "string",
           "description": "ISO 8601 时间"
@@ -186,6 +209,8 @@
         "detectedLangs",
         "templateApplied",
         "stats",
+        "sourceKind",
+        "mediaFiles",
         "createdAt",
         "appliedAt",
         "undoneAt",
@@ -212,7 +237,7 @@
           "anyOf": [
             {
               "type": "string",
-              "enum": ["code", "title", "summary", "body", "script", "lang", "alias"]
+              "enum": ["code", "title", "summary", "body", "script", "lang", "alias", "type"]
             },
             {
               "type": "null"

@@ -7,8 +7,10 @@ import type { ImportBatch, ImportColumn, ImportRow } from '@zhijing/contract'
 import { IMPORT_MAX_BYTES } from '@zhijing/contract'
 import {
   confidenceBand,
+  effectiveIconKey,
   foldHan,
   fuzzyScore,
+  guessPoiTypeByName,
   type ImportField,
   MATCH_AUTO,
   MATCH_MIN,
@@ -32,8 +34,11 @@ import {
   inArray,
   isNotNull,
   isNull,
+  mediaAssets,
   type PoiTextRow,
   poiAliases,
+  poiMedia,
+  poiTypes,
   pois,
   poiTextRevisions,
   poiTexts,
@@ -47,12 +52,21 @@ import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import { buildEvent } from '../../events.js'
 import {
+  mediaPoiName,
+  openZipPackage,
+  parseDocxForImport,
+  parsePdfForImport,
+  type ZipMediaEntry,
+} from './import-doc.js'
+import {
   type Analysis,
   analyze,
   ImportParseError,
   type ImportUnit,
+  type ParsedSheet,
   parseWorkbook,
 } from './import-parse.js'
+import type { MediaLibrary } from '../media/library.pg.js'
 import { storeAsset } from './store.js'
 import {
   type ContentActor,
@@ -65,6 +79,30 @@ import {
 } from './texts.pg.js'
 
 const fold = (t: string) => matchKey(t, foldHan)
+
+/** 整行把握分（D5）：匹配方式与分数打底，语种置信扣分，冲突封顶，无变化保底 */
+export function rowConfidence(
+  u: Pick<ImportUnit, 'lang' | 'langConfidence' | 'fields'>,
+  m: Pick<Match, 'poiId' | 'method' | 'score' | 'ambiguous'>,
+  d: { diff: string; resolution: string | null },
+): number {
+  let s: number
+  if (!m.poiId) s = m.ambiguous ? 35 : d.resolution === 'create' ? 55 : 45
+  else if (m.method === 'fuzzy') s = Math.round(m.score * 100) - 5
+  else s = 100
+  const band = u.lang ? confidenceBand(u.langConfidence) : 'low'
+  if (band === 'medium') s -= 12
+  if (band === 'low') s -= 35
+  if (d.diff === 'conflict') s = Math.min(s, 40)
+  if (d.diff === 'unchanged') s = Math.max(s, 90)
+  if (!u.fields.title && !u.fields.body) s = Math.min(s, 30)
+  return Math.max(0, Math.min(100, s))
+}
+
+/** 把握分三档：绿直接过、黄建议看、红必须改 */
+export function confidenceBand3(score: number): 'green' | 'yellow' | 'red' {
+  return score >= 85 ? 'green' : score >= 60 ? 'yellow' : 'red'
+}
 
 type Override = {
   sheet: string
@@ -82,15 +120,38 @@ interface Match {
   ambiguous: boolean
 }
 
+interface MediaManifestEntry extends ZipMediaEntry {
+  matched: boolean
+}
+
+/** 批次 mapping 里跨重算保留的键（媒体清单、来源形态、落位、已挂媒体） */
+interface BatchExtras {
+  sourceKind?: 'sheet' | 'document' | 'zip'
+  mediaFiles?: MediaManifestEntry[]
+  placements?: Record<string, { x: number; y: number }>
+  attachedMedia?: { poiId: string; mediaId: string }[]
+}
+
 export class ContentImporter {
   readonly #db: Database
   readonly #storage: ObjectStorage
   readonly #content: ContentService
+  readonly #media: MediaLibrary | undefined
+  /** 入库后自动生成讲解（server 接线 VoiceService.generate 的 missing 模式）；返回排队条数 */
+  onApplied:
+    | ((actor: ContentActor, projectId: string, poiIds: string[]) => Promise<number>)
+    | null = null
 
-  constructor(deps: { db: Database; storage: ObjectStorage; content: ContentService }) {
+  constructor(deps: {
+    db: Database
+    storage: ObjectStorage
+    content: ContentService
+    media?: MediaLibrary
+  }) {
     this.#db = deps.db
     this.#storage = deps.storage
     this.#content = deps.content
+    this.#media = deps.media
   }
 
   async #langs(actor: ContentActor, projectId: string) {
@@ -136,6 +197,27 @@ export class ContentImporter {
     }
   }
 
+  async #wrap<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run()
+    } catch (error) {
+      if (error instanceof ImportParseError)
+        throw contractError('IMPORT_FILE_INVALID', { detail: error.message })
+      throw error
+    }
+  }
+
+  /** 压缩包里的主文档按扩展名解析（与外层上传同一套） */
+  async #parseInner(
+    bytes: Uint8Array,
+    name: string,
+    encoding: 'auto' | 'utf-8' | 'gb18030',
+  ): Promise<{ sheets: ParsedSheet[]; encoding: string | null }> {
+    if (/\.docx$/i.test(name)) return { sheets: await parseDocxForImport(bytes), encoding: null }
+    if (/\.pdf$/i.test(name)) return { sheets: await parsePdfForImport(bytes), encoding: null }
+    return this.#parse(bytes, name, encoding)
+  }
+
   async upload(
     actor: ContentActor,
     input: { projectId: string; file: File; encoding: 'auto' | 'utf-8' | 'gb18030' },
@@ -145,7 +227,38 @@ export class ContentImporter {
       throw contractError('IMPORT_FILE_INVALID', { detail: '超过 20 MB，请拆分后分批导入' })
     const bytes = new Uint8Array(await input.file.arrayBuffer())
     const fileName = input.file.name || 'import.xlsx'
-    const parsed = await this.#parse(bytes, fileName, input.encoding)
+    // 来源形态分流：PDF / Word 走文档解析；zip 找里面的主文档 + 媒体清单；其余照旧表格解析
+    const isPdf =
+      (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) ||
+      /\.pdf$/i.test(fileName)
+    let sheets: ParsedSheet[]
+    let parsedEncoding: string | null = null
+    let sourceKind: BatchExtras['sourceKind'] = 'sheet'
+    let mediaManifest: MediaManifestEntry[] = []
+    if (isPdf) {
+      sheets = await this.#wrap(() => parsePdfForImport(bytes))
+      sourceKind = 'document'
+    } else if (/\.docx$/i.test(fileName)) {
+      sheets = await this.#wrap(() => parseDocxForImport(bytes))
+      sourceKind = 'document'
+    } else if (/\.zip$/i.test(fileName)) {
+      const pkg = await this.#wrap(() => openZipPackage(bytes))
+      if (!pkg.mainName)
+        throw contractError('IMPORT_FILE_INVALID', {
+          detail: '压缩包里没有表格或文档（xlsx / csv / docx / pdf），只有媒体文件时请先导入点位内容',
+        })
+      const inner = await pkg.bytesOf(pkg.mainName)
+      const parsed = await this.#wrap(() => this.#parseInner(inner, pkg.mainName as string, input.encoding))
+      sheets = parsed.sheets
+      parsedEncoding = parsed.encoding
+      mediaManifest = pkg.media.map((m) => ({ ...m, matched: false }))
+      sourceKind = 'zip'
+    } else {
+      const parsed = await this.#parse(bytes, fileName, input.encoding)
+      sheets = parsed.sheets
+      parsedEncoding = parsed.encoding
+    }
+    const parsed = { sheets, encoding: parsedEncoding }
     let analysis = analyze(parsed.sheets, enabled, defaultLang)
     if (!analysis.units.length && !analysis.columns.some((c) => c.field))
       throw contractError('IMPORT_FILE_INVALID', {
@@ -170,14 +283,29 @@ export class ContentImporter {
       }))
       analysis = analyze(parsed.sheets, enabled, defaultLang, overrides)
     }
-    const isXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b
+    const isXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b && sourceKind === 'sheet'
+    const stored = /\.docx$/i.test(fileName)
+      ? {
+          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          ext: '.docx',
+        }
+      : /\.pdf$/i.test(fileName) || isPdf
+        ? { type: 'application/pdf', ext: '.pdf' }
+        : /\.zip$/i.test(fileName)
+          ? { type: 'application/zip', ext: '.zip' }
+          : isXlsx
+            ? {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                ext: '.xlsx',
+              }
+            : { type: 'text/csv', ext: '.csv' }
     const file = await storeAsset(
       this.#db,
       this.#storage,
       actor.tenantId,
       bytes,
-      isXlsx ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv',
-      isXlsx ? '.xlsx' : '.csv',
+      stored.type,
+      stored.ext,
       fileName,
     )
     const id = uuidv7()
@@ -193,7 +321,10 @@ export class ContentImporter {
         createdBy: actor.userId,
       }),
     )
-    await this.#compute(actor, id, input.projectId, analysis, enabled, signature, Boolean(template))
+    await this.#compute(actor, id, input.projectId, analysis, enabled, signature, Boolean(template), {
+      sourceKind,
+      mediaFiles: mediaManifest,
+    })
     return this.get(actor, id)
   }
 
@@ -206,6 +337,7 @@ export class ContentImporter {
     enabled: readonly string[],
     signature: string,
     templateApplied: boolean,
+    extras?: BatchExtras,
   ) {
     await withTenant(this.#db, actor.tenantId, async (tx) => {
       await tx.delete(importRows).where(eq(importRows.batchId, batchId))
@@ -240,6 +372,7 @@ export class ContentImporter {
           dup,
           dup && occurrence === seen.get(k as string),
         )
+        const confidence = rowConfidence(u, m, d)
         values.push({
           tenantId: actor.tenantId,
           batchId,
@@ -252,6 +385,9 @@ export class ContentImporter {
             aliases: u.aliases.join('、'),
             names: u.names.join('\u001f'),
             ...u.fields,
+            type: u.typeName ?? '',
+            confidence: String(confidence),
+            band: confidenceBand3(confidence),
             conflictReason: d.conflictReason ?? '',
           },
           lang: u.lang,
@@ -271,6 +407,19 @@ export class ContentImporter {
       const langCounts = new Map<string, number>()
       for (const u of analysis.units)
         if (u.lang) langCounts.set(u.lang, (langCounts.get(u.lang) ?? 0) + 1)
+      // 跨重算保留的批次附加信息（来源形态、媒体清单、落位、已挂媒体）：新上传给了就用新的
+      const [current] = await tx
+        .select({ mapping: importBatches.mapping })
+        .from(importBatches)
+        .where(eq(importBatches.id, batchId))
+      const kept = (current?.mapping ?? {}) as BatchExtras
+      const mediaFiles = (extras?.mediaFiles ?? kept.mediaFiles ?? []).map((m) => ({
+        ...m,
+        // 媒体配对：文件名认出的点位名与本批任一行名称或既有点位名称折叠后相同
+        matched:
+          index.names.has(fold(m.poiName)) ||
+          analysis.units.some((u) => u.names.some((n) => fold(n) === fold(m.poiName))),
+      }))
       await tx
         .update(importBatches)
         .set({
@@ -286,6 +435,10 @@ export class ContentImporter {
               cells,
               enabled: enabled.includes(lang),
             })),
+            sourceKind: extras?.sourceKind ?? kept.sourceKind ?? 'sheet',
+            mediaFiles,
+            ...(kept.placements ? { placements: kept.placements } : {}),
+            ...(kept.attachedMedia ? { attachedMedia: kept.attachedMedia } : {}),
           },
           stats: counts,
         })
@@ -484,7 +637,7 @@ export class ContentImporter {
       sheets?: ImportBatch['sheets']
       detectedLangs?: ImportBatch['detectedLangs']
       templateApplied?: boolean
-    }
+    } & BatchExtras
     return {
       id: row.id,
       projectId: row.projectId,
@@ -500,6 +653,12 @@ export class ContentImporter {
       sheets: mapping.sheets ?? [],
       detectedLangs: mapping.detectedLangs ?? [],
       templateApplied: mapping.templateApplied ?? false,
+      sourceKind: mapping.sourceKind ?? 'sheet',
+      mediaFiles: (mapping.mediaFiles ?? []).map((m) => ({
+        fileName: m.fileName,
+        poiName: m.poiName,
+        matched: m.matched,
+      })),
       stats: {
         new: 0,
         update: 0,
@@ -640,12 +799,37 @@ export class ContentImporter {
             ).map((p) => [p.id, p.name.zh]),
           )
         : new Map<string, string>()
+      const extras = batch.mapping as BatchExtras
+      const placements = extras.placements ?? {}
+      const manifest = extras.mediaFiles ?? []
       return rows
         .map((r): ImportRow => {
           const band = r.lang ? confidenceBand(r.langConfidence ?? 0) : 'low'
           const existing =
             r.matchPoiId && r.lang ? byKey.get(`${r.matchPoiId}|${r.lang}`) : undefined
           const raw = r.raw
+          const storedConfidence = raw.confidence ? Number(raw.confidence) : Number.NaN
+          const confidence = Number.isFinite(storedConfidence)
+            ? storedConfidence
+            : rowConfidence(
+            {
+              lang: r.lang,
+              langConfidence: r.langConfidence ?? 0,
+              fields: {
+                title: raw.title ?? '',
+                summary: '',
+                body: raw.body ?? '',
+                script: '',
+              },
+            },
+            {
+              poiId: r.matchPoiId,
+              method: r.matchMethod,
+              score: r.matchScore ?? 0,
+              ambiguous: raw.conflictReason === 'ambiguous_match',
+            },
+            { diff: r.diff ?? 'unmatched', resolution: r.resolution },
+          )
           return {
             id: r.id,
             sheet: r.sheet,
@@ -681,6 +865,17 @@ export class ContentImporter {
               body: raw.body ?? '',
               script: raw.script ?? '',
             },
+            confidence,
+            band: (raw.band as ImportRow['band']) ?? confidenceBand3(confidence),
+            typeName: raw.type || null,
+            pixel: placements[raw.group ?? ''] ?? null,
+            mediaFiles: manifest
+              .filter(
+                (m) =>
+                  fold(m.poiName) === fold(raw.key ?? '') ||
+                  (raw.names ?? '').split('\u001f').some((n) => fold(n) === fold(m.poiName)),
+              )
+              .map((m) => m.fileName),
           }
         })
         .filter((r) =>
@@ -782,7 +977,47 @@ export class ContentImporter {
         .from(importRows)
         .where(eq(importRows.batchId, batch.id))
         .orderBy(asc(importRows.rowNo))
-      const out = { created: 0, updated: 0, unchanged: 0, skipped: 0, newPois: 0, staleAudio: 0 }
+      const out = {
+        created: 0,
+        updated: 0,
+        unchanged: 0,
+        skipped: 0,
+        newPois: 0,
+        staleAudio: 0,
+        summariesDerived: 0,
+        typesCreated: 0,
+      }
+      const extras = (batch.mapping ?? {}) as BatchExtras
+      const placements = extras.placements ?? {}
+      // 类型解析：类型列的值按名找项目类型，没有就顺手建（打字即建）；新建点位用
+      const typeRows = await tx
+        .select({ id: poiTypes.id, name: poiTypes.name, iconKey: poiTypes.iconKey })
+        .from(poiTypes)
+        .where(and(eq(poiTypes.projectId, batch.projectId), isNull(poiTypes.deletedAt)))
+      const typeByName = new Map(typeRows.map((t) => [fold((t.name as { zh: string }).zh), t]))
+      const resolveType = async (name: string) => {
+        const hit = typeByName.get(fold(name))
+        if (hit) return hit
+        const [maxSort] = await tx
+          .select({ m: sql<number>`coalesce(max(${poiTypes.sort}), 0)::int` })
+          .from(poiTypes)
+          .where(eq(poiTypes.projectId, batch.projectId))
+        const [inserted] = await tx
+          .insert(poiTypes)
+          .values({
+            tenantId: actor.tenantId,
+            projectId: batch.projectId,
+            name: { zh: name },
+            iconKey: effectiveIconKey(null, name),
+            sort: (maxSort?.m ?? 0) + 10,
+          })
+          .returning({ id: poiTypes.id, name: poiTypes.name, iconKey: poiTypes.iconKey })
+        const row = inserted as { id: string; name: { zh: string }; iconKey: string | null }
+        typeByName.set(fold(name), row)
+        typeRows.push(row)
+        out.typesCreated += 1
+        return row
+      }
       // 未匹配 + 选了新建：每个分组建一个待落位点位
       const creating = rows.filter((r) => r.resolution === 'create' && !r.matchPoiId)
       const newPoi = new Map<string, string>()
@@ -815,11 +1050,15 @@ export class ContentImporter {
           groups.set(r.raw.group ?? r.id, [...(groups.get(r.raw.group ?? r.id) ?? []), r])
         for (const [group, members] of groups) {
           const zh = members.find((m) => m.lang === 'zh-Hans')?.raw.title
-          const title =
+          const title = (
             zh ||
             members.map((m) => m.raw.title).find(Boolean) ||
             members[0]?.raw.key ||
             '未命名点位'
+          )
+            // 名称类字段统一全半角（NFKC），正文不动
+            .normalize('NFKC')
+            .trim()
           const code = members[0]?.raw.code || null
           const id = uuidv7()
           const [taken] = code
@@ -828,15 +1067,39 @@ export class ContentImporter {
                 .from(pois)
                 .where(and(eq(pois.spaceId, spaceId), eq(pois.code, code), isNull(pois.deletedAt)))
             : []
+          // 类型：有类型列按名定（没有顺手建、算已确认）；没有就按名称猜、标待确认
+          const typeName = members.map((m) => m.raw.type).find(Boolean) ?? ''
+          let typeId: string | null = null
+          let typeUnconfirmed = false
+          if (typeName) {
+            typeId = (await resolveType(typeName.normalize('NFKC').trim())).id
+          } else {
+            const guess = guessPoiTypeByName(
+              title,
+              typeRows.map((t) => ({
+                id: t.id,
+                name: (t.name as { zh: string }).zh,
+                iconKey: t.iconKey,
+              })),
+            )
+            if (guess) {
+              typeId = guess.typeId
+              typeUnconfirmed = !guess.certain
+            }
+          }
+          // 预览步在底图上定过位置的，按位置落位；没定的仍是待落位
+          const pixel = placements[group]
           await tx.insert(pois).values({
             id,
             tenantId: actor.tenantId,
             projectId: batch.projectId,
             spaceId,
             name: { zh: title.slice(0, 2000) },
-            x: 0,
-            y: 0,
-            placed: false,
+            x: pixel?.x ?? 0,
+            y: pixel?.y ?? 0,
+            placed: Boolean(pixel),
+            typeId,
+            typeUnconfirmed,
             code: taken ? null : code,
           })
           const aliasList = (members[0]?.raw.aliases ?? '').split('、').filter(Boolean)
@@ -895,6 +1158,13 @@ export class ContentImporter {
         if (written.created) out.created += 1
         else if (written.changed) out.updated += 1
         else out.unchanged += 1
+        // 简介是写入时由正文自动摘的（raw 里没给、正文非空、且确实写动了）
+        if (
+          (written.created || written.changed) &&
+          !(r.raw.summary ?? '').trim() &&
+          (r.raw.body ?? '').trim()
+        )
+          out.summariesDerived += 1
         if (written.scriptChanged && !written.created) {
           const [a] = await tx
             .select({ id: audioAssets.id })
@@ -975,13 +1245,168 @@ export class ContentImporter {
           },
         }),
       ])
-      return out
+      return { out, touched: [...touched] }
     })
-    return result
+    // 压缩包媒体按文件名挂点位（走媒体库同一条上传/挂接线：探针、缩略图、视频转码都在里面）
+    let mediaAttached = 0
+    const attachedMedia: { poiId: string; mediaId: string }[] = []
+    const manifest = ((batch.mapping ?? {}) as BatchExtras).mediaFiles ?? []
+    if (this.#media && manifest.some((m) => m.kind === 'image' || m.kind === 'video')) {
+      try {
+        const bytes = await this.#readFile(actor, batch)
+        const pkg = await openZipPackage(bytes)
+        const byEntry = new Map(pkg.media.map((m) => [m.entryName, m]))
+        const poiRows = result.touched.length
+          ? await withTenant(this.#db, actor.tenantId, (tx) =>
+              tx
+                .select({ id: pois.id, name: pois.name })
+                .from(pois)
+                .where(inArray(pois.id, result.touched)),
+            )
+          : []
+        const poiByName = new Map(poiRows.map((p) => [fold((p.name as { zh: string }).zh), p.id]))
+        // 已有图片的点位：导入图只进图集，不抢已有封面
+        const covered = new Set(
+          result.touched.length
+            ? await withTenant(this.#db, actor.tenantId, async (tx) => {
+                const rows = await tx
+                  .select({ poiId: poiMedia.poiId })
+                  .from(poiMedia)
+                  .innerJoin(mediaAssets, eq(poiMedia.mediaId, mediaAssets.id))
+                  .where(
+                    and(inArray(poiMedia.poiId, result.touched), eq(mediaAssets.kind, 'image')),
+                  )
+                return rows.map((r) => r.poiId)
+              })
+            : [],
+        )
+        for (const entry of manifest) {
+          if (entry.kind !== 'image' && entry.kind !== 'video') continue
+          const poiId = poiByName.get(fold(entry.poiName))
+          const zipEntry = byEntry.get(entry.entryName)
+          if (!poiId || !zipEntry) continue
+          const data = await pkg.bytesOf(entry.entryName)
+          const uploaded = await this.#media.upload(actor, {
+            projectId: batch.projectId,
+            file: new File([data as Uint8Array<ArrayBuffer>], entry.fileName),
+            title: entry.poiName,
+          })
+          let role: 'cover' | 'gallery' | 'video' = 'video'
+          if (entry.kind === 'image') {
+            role = covered.has(poiId) ? 'gallery' : 'cover'
+            covered.add(poiId)
+          }
+          await this.#media.attach(actor, { poiId, mediaId: uploaded.id, role })
+          attachedMedia.push({ poiId, mediaId: uploaded.id })
+          mediaAttached += 1
+        }
+      } catch {
+        // 媒体挂接失败不回滚已入库的内容（批次结果里如实报 mediaAttached）
+        mediaAttached = attachedMedia.length
+      }
+    }
+    if (attachedMedia.length) {
+      const mapping = {
+        ...((batch.mapping ?? {}) as Record<string, unknown>),
+        attachedMedia,
+      }
+      await withTenant(this.#db, actor.tenantId, (tx) =>
+        tx.update(importBatches).set({ mapping }).where(eq(importBatches.id, batch.id)),
+      )
+    }
+    // 入库后自动生成讲解：缺音频的点位排队合成（未配置语音时钩子返回 0，不报错）
+    let voiceQueued = 0
+    if (this.onApplied && result.touched.length) {
+      try {
+        voiceQueued = await this.onApplied(actor, batch.projectId, result.touched)
+      } catch {
+        voiceQueued = 0
+      }
+    }
+    return { ...result.out, voiceQueued, mediaAttached }
+  }
+
+  /** 预览步落位：按行给新建点位定底图坐标（存批次 mapping.placements，按分组键） */
+  async place(
+    actor: ContentActor,
+    input: { id: string; items: { rowId: string; pixel: { x: number; y: number } | null }[] },
+  ): Promise<ImportBatch> {
+    const batch = await this.#batch(actor, input.id)
+    if (batch.status !== 'ready') throw contractError('IMPORT_NOT_READY', { status: batch.status })
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const rows = await tx
+        .select({ id: importRows.id, raw: importRows.raw })
+        .from(importRows)
+        .where(eq(importRows.batchId, batch.id))
+      const groupOf = new Map(rows.map((r) => [r.id, r.raw.group ?? r.id]))
+      const mapping = { ...((batch.mapping ?? {}) as Record<string, unknown>) }
+      const placements = {
+        ...((mapping.placements as Record<string, { x: number; y: number }>) ?? {}),
+      }
+      for (const item of input.items) {
+        const group = groupOf.get(item.rowId)
+        if (!group) continue
+        if (item.pixel) placements[group] = item.pixel
+        else delete placements[group]
+      }
+      mapping.placements = placements
+      await tx
+        .update(importBatches)
+        .set({ mapping })
+        .where(eq(importBatches.id, batch.id))
+    })
+    return this.get(actor, input.id)
+  }
+
+  /** 标准模板（xlsx）：默认不含坐标，位置在预览步底图上定或导入后落位 */
+  async template(actor: ContentActor, projectId: string) {
+    await this.#content.project(actor, projectId)
+    const ExcelJS = (await import('exceljs')).default
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('点位介绍')
+    ws.addRow([
+      '编号',
+      '名称',
+      '英文名称',
+      '别名',
+      '类型',
+      '简介',
+      '介绍',
+      '英文介绍',
+      '讲解稿',
+    ])
+    ws.addRow([
+      '示例：A01',
+      '示例：游客中心',
+      'Visitor Center',
+      '服务中心、大厅',
+      '服务',
+      '一句话简介（可空，空着自动从介绍里摘）',
+      '完整介绍（一段话即可，讲解语音默认朗读它）',
+      'English introduction',
+      '可空：填了讲解就念它，没填念介绍',
+    ])
+    const buf = await wb.xlsx.writeBuffer()
+    return {
+      fileName: '点位导入模板.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      base64: Buffer.from(buf as ArrayBuffer).toString('base64'),
+    }
   }
 
   async undo(actor: ContentActor, id: string) {
     const batch = await this.#batch(actor, id)
+    // 本批挂上的压缩包媒体先摘（媒体本体留在素材库，摘的只是点位挂接）
+    const attached = ((batch.mapping ?? {}) as BatchExtras).attachedMedia ?? []
+    if (this.#media) {
+      for (const a of attached) {
+        try {
+          await this.#media.detach(actor, { poiId: a.poiId, mediaId: a.mediaId })
+        } catch {
+          // 点位或媒体已不在了，跳过
+        }
+      }
+    }
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       const latest = await this.#latestApplied(tx, batch.projectId)
       if (batch.status !== 'applied' || latest !== batch.id)

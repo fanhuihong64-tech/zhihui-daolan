@@ -76,12 +76,14 @@ export type ImportField =
 
 const FIELD_SYNONYMS: Record<ImportField, string[]> = {
   code: ['编号', '点位编号', '序号', 'id', 'no', 'code', '点位代码', '编码'],
-  title: ['名称', '点位名称', '景点名称', '标题', 'name', 'title', 'poi', '名字'],
+  title: ['名称', '点位名称', '景点名称', '景点名', '地点名称', '地点名', '标题', 'name', 'title', 'poi', '名字'],
   summary: ['简介', '摘要', '短介绍', '概述', 'summary', 'brief', 'shortdescription'],
   body: [
     '正文',
     '介绍',
     '详细介绍',
+    '详细说明',
+    '景点介绍',
     '详情',
     '内容',
     'description',
@@ -167,6 +169,71 @@ export function looseKey(text: string): string {
 export interface HeaderGuess {
   field: ImportField | null
   lang: string | null
+}
+
+const median = (xs: number[]): number => {
+  if (!xs.length) return 0
+  const s = [...xs].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)] as number
+}
+
+/**
+ * 没有表头时按内容认列（批量导入 D2）：看每列的值长什么样——
+ * 语种词列 → lang；短而唯一的编码列 → code；取值少而短的列 → type（类型）；
+ * 其余文本列按中位长度分：最短的是名称 title、最长的是介绍 body、中间的是简介 summary。
+ * 认不出的返回 null（忽略）。纯启发式，认错了用户可在对列步改，改过的映射会被记住。
+ */
+export function inferColumnsByContent(
+  columns: readonly (readonly string[])[],
+): (ImportField | null)[] {
+  const stats = columns.map((cells) => {
+    const values = cells.map((c) => (c ?? '').trim()).filter(Boolean)
+    const distinct = new Set(values).size
+    return {
+      values,
+      distinct,
+      medianLen: median(values.map((v) => [...v].length)),
+      langHits: values.filter((v) => langCellValue(v)).length,
+    }
+  })
+  const out: (ImportField | null)[] = columns.map(() => null)
+  stats.forEach((s, i) => {
+    if (!s.values.length) return
+    if (s.langHits / s.values.length >= 0.7) out[i] = 'lang'
+  })
+  stats.forEach((s, i) => {
+    if (out[i] || !s.values.length) return
+    const codeLike =
+      s.values.filter((v) => /^[\p{L}\d][\w-]*$/u.test(v) && [...v].length <= 20).length /
+      s.values.length
+    if (codeLike >= 0.8 && s.distinct / s.values.length >= 0.8) out[i] = 'code'
+  })
+  stats.forEach((s, i) => {
+    if (out[i] || !s.values.length) return
+    const shortSet =
+      s.distinct <= 12 &&
+      s.values.every((v) => [...v].length <= 10 && !/[。！？.!?\n]/.test(v)) &&
+      (s.values.length < 10 || s.distinct / s.values.length <= 0.34)
+    if (shortSet) out[i] = 'type'
+  })
+  const textCols = stats
+    .map((s, i) => ({ i, medianLen: s.medianLen, n: s.values.length }))
+    .filter((c) => !out[c.i] && c.n > 0)
+    .sort((a, b) => a.medianLen - b.medianLen)
+  if (textCols.length === 1) {
+    const c = textCols[0] as { i: number; medianLen: number }
+    out[c.i] = c.medianLen <= 40 ? 'title' : 'body'
+  } else if (textCols.length >= 2) {
+    const first = textCols[0] as { i: number }
+    const last = textCols[textCols.length - 1] as { i: number }
+    out[first.i] = 'title'
+    out[last.i] = 'body'
+    if (textCols.length >= 3) {
+      const mid = textCols[1] as { i: number }
+      out[mid.i] = 'summary'
+    }
+  }
+  return out
 }
 
 /** 解析一个表头：字段 + 语种标记（前缀、后缀、括号内都认） */

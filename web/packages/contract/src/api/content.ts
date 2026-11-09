@@ -310,7 +310,7 @@ export const contentImport = {
       path: `${API_PREFIX}/projects/{projectId}/imports`,
       summary: '上传介绍表',
       description:
-        'multipart 上传 xlsx / csv（≤ 20 MB、5 万行）。解析排法（宽表 / 长表 / 每语种一张工作表）、合并单元格、GBK / GB18030 编码；列名智能映射（命中项目记住的映射时直接套用）；逐单元与整列投票识别语种（全部本地）；匹配点位（编号 → 外部键 → 名称 → 别名 → 模糊）；算出差异。返回待确认的批次，不写内容。',
+        'multipart 上传 xlsx / csv / docx / pdf / zip（≤ 20 MB、5 万行）。表格解析排法（宽表 / 长表 / 每语种一张工作表）、合并单元格、GBK / GB18030 编码；Word / PDF 有表格抽表格、没表格按「标题 + 段落」切分点位；zip 里的表格与文档同样识别，图片 / 音视频按文件名（如「名称-1.jpg」）配点位、入库时挂上。没有表头时按内容认列。列名智能映射（命中项目记住的映射时直接套用）；逐单元与整列投票识别语种（全部本地）；匹配点位（编号 → 外部键 → 名称 → 别名 → 模糊，不按坐标）；算出差异并给每行把握分。返回待确认的批次，不写内容。',
       tags: ['content'],
     })
     .errors(errorsFor('PROJECT_NOT_FOUND', 'IMPORT_FILE_INVALID'))
@@ -448,6 +448,49 @@ export const contentImport = {
     .errors(errorsFor('PROJECT_NOT_FOUND'))
     .input(projectInput)
     .output(z.object({ batch: importBatchSchema.nullable() })),
+
+  template: base
+    .meta({ permission: 'content.translation.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/projects/{projectId}/imports/template`,
+      summary: '标准导入模板',
+      description:
+        '下载标准模板（xlsx，base64）：编号、名称、英文名称、别名、类型、简介、介绍、英文介绍、讲解稿。默认不含坐标——位置在预览步的底图上点，或导入后到地图上落位。',
+      tags: ['content'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(projectInput)
+    .output(
+      z.object({ fileName: z.string(), mimeType: z.string(), base64: z.string() }),
+    ),
+
+  place: base
+    .meta({ permission: 'content.translation.import', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/imports/{id}/place`,
+      summary: '预览步落位：给新建行定底图位置',
+      description:
+        '按行（同一行各语种单元共用一个位置）给新建点位定像素坐标；入库时按此落位，不再是待落位。传 pixel = null 取消。',
+      tags: ['content'],
+    })
+    .errors(errorsFor('IMPORT_NOT_FOUND', 'IMPORT_NOT_READY'))
+    .input(
+      z.object({
+        id: idSchema,
+        items: z
+          .array(
+            z.object({
+              rowId: idSchema,
+              pixel: z.object({ x: z.number(), y: z.number() }).nullable(),
+            }),
+          )
+          .min(1)
+          .max(5000),
+      }),
+    )
+    .output(importBatchSchema),
 }
 
 export const voice = {

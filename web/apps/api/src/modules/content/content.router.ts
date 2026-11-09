@@ -125,6 +125,12 @@ export function createContentRouters(deps: {
       latest: guarded.contentImport.latest.handler(async ({ input, context }) => ({
         batch: await imp().latest(a(context), input.projectId),
       })),
+      template: guarded.contentImport.template.handler(({ input, context }) =>
+        imp().template(a(context), input.projectId),
+      ),
+      place: guarded.contentImport.place.handler(({ input, context }) =>
+        imp().place(a(context), input),
+      ),
     },
     voice: {
       status: guarded.voice.status.handler(({ context }) => v().status(a(context))),
