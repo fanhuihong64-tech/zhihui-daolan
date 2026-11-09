@@ -27,6 +27,7 @@ import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
 import { UploadSigner } from './modules/device/uploads.js'
 import { DevicePreviewService } from './modules/device-preview/service.pg.js'
+import { InsightService } from './modules/insight/service.pg.js'
 import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
 import { KnowledgeService } from './modules/knowledge/service.pg.js'
 import { MediaLibrary } from './modules/media/library.pg.js'
@@ -284,6 +285,7 @@ const releaseService = new ReleaseService({
   log: logger,
 })
 const noticeService = new NoticeService({ db: infra.db })
+const insightService = new InsightService({ db: infra.db, log: logger })
 
 const app = await buildApp({
   auth,
@@ -306,6 +308,7 @@ const app = await buildApp({
   deviceFleet,
   releases: releaseService,
   notices: noticeService,
+  insight: insightService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   brand: new BrandService({ db: infra.db, storage: infra.storage }),
   assist,
@@ -357,6 +360,7 @@ const uplink = new UplinkConsumer(
       online: async (tenantId, deviceId) => {
         await assist.resync(tenantId, deviceId)
       },
+      usage: (tenantId, deviceId, batch) => insightService.ingestBatch(tenantId, deviceId, batch),
     },
   ),
   `${hostname()}-${process.pid}`,
@@ -376,6 +380,8 @@ async function startDeviceWorkers() {
         await releaseService.maintain(tenants)
         // 求助超时升级的兜底（队列任务丢了、api 重启时）
         for (const t of tenants) await assist.escalateOverdue(t)
+        const ins = await insightService.maintain(tenants)
+        if (ins.recomputed || ins.cleaned) logger.info(ins, '数据统计汇总完成')
       })
       .catch((error: unknown) => logger.warn({ err: error }, '设备维护失败'))
   }, 60_000)

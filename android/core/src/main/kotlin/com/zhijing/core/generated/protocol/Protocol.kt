@@ -378,6 +378,8 @@ enum class DeviceEventKind {
     PERIPHERAL,
     @SerialName("offlineSummary")
     OFFLINE_SUMMARY,
+    @SerialName("usageBatch")
+    USAGE_BATCH,
 }
 
 /** 终端事件 */
@@ -666,6 +668,59 @@ data class DeviceTokenResponse(
     /** UTC ISO 8601 时间 */
     val serverTime: String,
 )
+
+/** 终端互动事件批量上报 */
+@Serializable
+data class DeviceUsageBatch(
+    val events: List<DeviceUsageEvent>,
+)
+
+/** 终端互动事件 */
+@Serializable
+data class DeviceUsageEvent(
+    /** 事件 ID（UUIDv7），服务端据此去重，重发不重复计数 */
+    val id: String,
+    val `type`: DeviceUsageEventType,
+    /** 会话 ID（UUIDv7，终端在会话开始时生成） */
+    val sessionId: String,
+    /** 事件发生时终端的界面语言 */
+    val lang: String,
+    /** 终端当前内容包的发布序号；尚无内容包时为 null */
+    val releaseSeq: Long? = null,
+    /** 事件发生时间（UTC，终端时钟） */
+    val occurredAt: String,
+    /** 对象 ID：poi.opened / narration.played / route.generated 为点位 ID，notice.opened 为公告 ID，其余为 null */
+    val objectId: String? = null,
+    /** 仅 session.ended：本次会话时长（毫秒） */
+    val durationMs: Long? = null,
+    /** 仅 narration.played：是否听完（播到结尾为 true，中途停为 false） */
+    val completed: Boolean? = null,
+    /** 仅 language.changed：切换到的新语言（切换前语言记在本条 lang） */
+    val toLang: String? = null,
+)
+
+/** 互动事件种类（数据统计） */
+@Serializable
+enum class DeviceUsageEventType {
+    @SerialName("session.started")
+    SESSION_STARTED,
+    @SerialName("session.ended")
+    SESSION_ENDED,
+    @SerialName("poi.opened")
+    POI_OPENED,
+    @SerialName("narration.played")
+    NARRATION_PLAYED,
+    @SerialName("route.generated")
+    ROUTE_GENERATED,
+    @SerialName("language.changed")
+    LANGUAGE_CHANGED,
+    @SerialName("qr.handoff")
+    QR_HANDOFF,
+    @SerialName("notice.opened")
+    NOTICE_OPENED,
+    @SerialName("assist.requested")
+    ASSIST_REQUESTED,
+}
 
 /** 开关机规则 */
 @Serializable

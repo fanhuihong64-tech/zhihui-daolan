@@ -598,7 +598,7 @@ export const deviceAuthRefreshSchema = z
   .meta({ id: 'DeviceAuthRefresh', title: '在线续期令牌' })
 
 export const deviceEventKindSchema = z
-  .enum(['log', 'crash', 'peripheral', 'offlineSummary'])
+  .enum(['log', 'crash', 'peripheral', 'offlineSummary', 'usageBatch'])
   .meta({ id: 'DeviceEventKind', title: '终端事件种类' })
 
 export const deviceEventPayloadSchema = z
@@ -643,6 +643,77 @@ export const deviceOfflineSummarySchema = z
   })
 
 export type DeviceOfflineSummary = z.infer<typeof deviceOfflineSummarySchema>
+
+/** 互动事件单批最多条数；另有字节上限（终端按序列化大小切批，见 USAGE_BATCH_BYTES_MAX）。 */
+export const USAGE_BATCH_MAX = 500
+/** 互动事件单批序列化字节上限：网关单帧上限 256 KB，留足信封余量后定为 128 KB。 */
+export const USAGE_BATCH_BYTES_MAX = 131072
+
+export const deviceUsageEventTypeSchema = z
+  .enum([
+    'session.started',
+    'session.ended',
+    'poi.opened',
+    'narration.played',
+    'route.generated',
+    'language.changed',
+    'qr.handoff',
+    'notice.opened',
+    'assist.requested',
+  ])
+  .meta({ id: 'DeviceUsageEventType', title: '互动事件种类（数据统计）' })
+
+export const deviceUsageEventSchema = z
+  .object({
+    id: idSchema.meta({ description: '事件 ID（UUIDv7），服务端据此去重，重发不重复计数' }),
+    type: deviceUsageEventTypeSchema,
+    sessionId: idSchema.meta({ description: '会话 ID（UUIDv7，终端在会话开始时生成）' }),
+    lang: z.string().min(1).max(16).meta({ description: '事件发生时终端的界面语言' }),
+    releaseSeq: z
+      .int()
+      .nonnegative()
+      .nullable()
+      .meta({ description: '终端当前内容包的发布序号；尚无内容包时为 null' }),
+    occurredAt: timestampSchema.meta({ description: '事件发生时间（UTC，终端时钟）' }),
+    objectId: z.string().min(1).max(64).nullable().meta({
+      description:
+        '对象 ID：poi.opened / narration.played / route.generated 为点位 ID，notice.opened 为公告 ID，其余为 null',
+    }),
+    durationMs: z
+      .int()
+      .nonnegative()
+      .nullable()
+      .meta({ description: '仅 session.ended：本次会话时长（毫秒）' }),
+    completed: z
+      .boolean()
+      .nullable()
+      .meta({ description: '仅 narration.played：是否听完（播到结尾为 true，中途停为 false）' }),
+    toLang: z
+      .string()
+      .min(1)
+      .max(16)
+      .nullable()
+      .meta({ description: '仅 language.changed：切换到的新语言（切换前语言记在本条 lang）' }),
+  })
+  .meta({
+    id: 'DeviceUsageEvent',
+    title: '终端互动事件',
+    description:
+      '匿名统计事件：不含任何个人信息（不拍照、不录音、不记录扫码人身份）。设备与设备位由服务端按网关连接身份补，不信终端自报。',
+  })
+export type DeviceUsageEvent = z.infer<typeof deviceUsageEventSchema>
+
+export const deviceUsageBatchSchema = z
+  .object({
+    events: z.array(deviceUsageEventSchema).min(1).max(USAGE_BATCH_MAX),
+  })
+  .meta({
+    id: 'DeviceUsageBatch',
+    title: '终端互动事件批量上报',
+    description:
+      '终端离线攒批、联网后以事件（kind = usageBatch，data 为本结构）上报；终端切批同时受条数（500）与序列化字节（128 KB）双上限约束。服务端按事件 ID 幂等入库，终端发送成功即可出队。',
+  })
+export type DeviceUsageBatch = z.infer<typeof deviceUsageBatchSchema>
 
 export const deviceErrorPayloadSchema = deviceErrorInfoSchema
   .extend({ closeCode: z.int().nullable() })
@@ -821,6 +892,9 @@ export const deviceSchemas = {
   ContentTrigger: deviceContentTriggerSchema,
   OfflineSample: deviceOfflineSampleSchema,
   OfflineSummary: deviceOfflineSummarySchema,
+  UsageEventType: deviceUsageEventTypeSchema,
+  UsageEvent: deviceUsageEventSchema,
+  UsageBatch: deviceUsageBatchSchema,
   CameraKind: deviceCameraKindSchema,
   MicrophoneKind: deviceMicrophoneKindSchema,
   Board: deviceBoardSchema,

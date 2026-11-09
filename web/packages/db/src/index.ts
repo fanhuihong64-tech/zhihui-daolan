@@ -130,6 +130,21 @@ export {
   terminalCustomizationVersions,
 } from './schema-customize.ts'
 export type {
+  InsightDailyHourRow,
+  InsightDailyPoiRow,
+  InsightDailyProjectRow,
+  InsightDailySlotRow,
+  InsightEventRow,
+} from './schema-insight.ts'
+export {
+  insightDailyHour,
+  insightDailyPoi,
+  insightDailyProject,
+  insightDailySlot,
+  insightEvents,
+  insightRecomputeDays,
+} from './schema-insight.ts'
+export type {
   KnowledgeChunkRow,
   KnowledgeEntryRow,
   KnowledgeKind,

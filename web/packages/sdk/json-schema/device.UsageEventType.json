@@ -1,0 +1,22 @@
+{
+  "$id": "https://zhijing.dev/schema/device.UsageEventType.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceUsageEventType",
+  "$defs": {
+    "DeviceUsageEventType": {
+      "type": "string",
+      "enum": [
+        "session.started",
+        "session.ended",
+        "poi.opened",
+        "narration.played",
+        "route.generated",
+        "language.changed",
+        "qr.handoff",
+        "notice.opened",
+        "assist.requested"
+      ],
+      "title": "互动事件种类（数据统计）"
+    }
+  }
+}

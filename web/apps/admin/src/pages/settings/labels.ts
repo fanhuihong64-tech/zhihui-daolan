@@ -84,6 +84,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'release.schedule.cancelled': '取消定时发布',
   'release.schedule.executed': '定时发布已执行',
   'release.schedule.failed': '定时发布失败',
+  'insight.exported': '导出数据统计',
   'auth.tenant.entered': '以平台身份进入客户单位',
   'platform.customer.created': '开通客户',
   'platform.device_type.saved': '保存设备类型',

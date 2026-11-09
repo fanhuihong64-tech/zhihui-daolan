@@ -219,6 +219,7 @@ export const AUDIT_ACTIONS = [
   'release.schedule.cancelled',
   'release.schedule.executed',
   'release.schedule.failed',
+  'insight.exported',
   'auth.tenant.entered',
   'platform.customer.created',
   'platform.device_type.saved',

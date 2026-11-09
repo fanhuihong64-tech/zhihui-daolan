@@ -21,6 +21,8 @@ import { createDeviceRouter } from './modules/device/router.js'
 import { createDevicePreviewRouter } from './modules/device-preview/router.js'
 import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
 import { createIdentityRouters } from './modules/identity/router.js'
+import { createInsightRouter } from './modules/insight/router.js'
+import type { InsightService } from './modules/insight/service.pg.js'
 import { createKnowledgeRouter } from './modules/knowledge/router.js'
 import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
@@ -84,6 +86,8 @@ export interface RouterDeps {
   knowledge?: KnowledgeService | undefined
   /** 扫码带走（M3 I4）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   takeaways?: TakeawayService | undefined
+  /** 数据统计（迁移 0023）；不传时返回 SERVICE_UNAVAILABLE */
+  insight?: InsightService | undefined
   devicePreview?: DevicePreviewService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
@@ -152,6 +156,7 @@ export function createRouter(deps: RouterDeps) {
     notice: publishing.notice,
     scheduledPublish: publishing.scheduledPublish,
     takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
+    insight: createInsightRouter(deps.insight),
     customize: createCustomizeRouter(deps.customize),
     brand: createBrandRouter(deps.brand),
     platform: platform.platform,

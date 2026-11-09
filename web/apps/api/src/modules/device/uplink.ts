@@ -5,10 +5,12 @@ import {
   assistRaisePayloadSchema,
   assistSignalPayloadSchema,
   DEVICE_REDIS_KEYS,
+  type DeviceUsageBatch,
   deviceCommandAckSchema,
   deviceEventPayloadSchema,
   deviceHeartbeatPayloadSchema,
   deviceOfflineSummarySchema,
+  deviceUsageBatchSchema,
   type UplinkKind,
 } from '@zhijing/contract'
 import { isUuidV7 } from '@zhijing/core'
@@ -31,6 +33,13 @@ export interface UplinkLogger {
   warn(obj: object, msg?: string): void
   error(obj: object, msg?: string): void
 }
+
+/** 互动事件订阅方（数据统计模块幂等入库；返回实际入库条数供日志） */
+export type UsageListener = (
+  tenantId: string,
+  deviceId: string,
+  batch: DeviceUsageBatch,
+) => Promise<{ inserted: number; duplicates: number }>
 
 /** 回执的其他订阅方（发布模块按指令 ID 推进下发目标） */
 export type AckListener = (
@@ -56,6 +65,8 @@ export interface UplinkHooks {
   signal?: (tenantId: string, deviceId: string, payload: AssistSignalPayload) => Promise<void>
   /** 设备上线（含重连）：现场求助据此把还没关闭的单的状态再推一次 */
   online?: (tenantId: string, deviceId: string) => Promise<void>
+  /** 互动事件批量上报（数据统计模块幂等入库） */
+  usage?: UsageListener
 }
 
 const HOUR = 3_600_000
@@ -196,6 +207,22 @@ export class UplinkProcessor {
       }
       case 'event': {
         const event = deviceEventPayloadSchema.safeParse(JSON.parse(entry.data))
+        if (event.success && event.data.kind === 'usageBatch') {
+          const batch = deviceUsageBatchSchema.safeParse(event.data.data)
+          if (!batch.success) {
+            this.#log.warn({ deviceId: entry.deviceId }, '互动事件批量上报格式不对，已丢弃')
+            return
+          }
+          if (this.#hooks.usage) {
+            const r = await this.#hooks.usage(entry.tenantId, entry.deviceId, batch.data)
+            if (r.duplicates > 0)
+              this.#log.info(
+                { deviceId: entry.deviceId, tenantId: entry.tenantId, ...r },
+                '互动事件入库（含重复，已去重）',
+              )
+          }
+          return
+        }
         if (event.success && event.data.kind === 'offlineSummary') {
           const summary = deviceOfflineSummarySchema.safeParse(event.data.data)
           if (!summary.success) {

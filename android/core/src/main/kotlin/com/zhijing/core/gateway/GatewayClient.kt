@@ -17,7 +17,9 @@ import com.zhijing.core.generated.protocol.DeviceHeartbeatPayload
 import com.zhijing.core.generated.protocol.DeviceHello
 import com.zhijing.core.generated.protocol.DeviceMessageType
 import com.zhijing.core.generated.protocol.DeviceOfflineSummary
+import com.zhijing.core.generated.protocol.DeviceUsageBatch
 import com.zhijing.core.protocol.DeviceProtocol
+import com.zhijing.core.usage.UsageQueue
 import com.zhijing.core.protocol.ServerClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -117,6 +119,7 @@ class GatewayClient(
     private val onOnline: suspend (sessionId: String) -> Unit = {},
     /** 现场求助下行（assist.ack / assist.reply / assist.signal），交给求助中心处理 */
     private val onAssist: (DeviceMessageType, JsonObject) -> Unit = { _, _ -> },
+    private val usage: UsageQueue? = null,
 ) {
     private val client = http.newBuilder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -307,6 +310,7 @@ class GatewayClient(
                 _state.value = GatewayState.Online(hello.sessionId, clock.localNow())
                 flushPending(socket)
                 offline?.drain(clock.localNow())?.let { report(offlineEvent(it)) }
+                scope.launch { runCatching { flushUsage(socket) } }
                 scope.launch {
                     runCatching { onOnline(hello.sessionId) }.onFailure { if (it is CancellationException) throw it }
                 }
@@ -339,12 +343,38 @@ class GatewayClient(
             try {
                 val hb = telemetry.heartbeat(++heartbeatSeq, clock.skewMs)
                 send(DeviceMessageType.HEARTBEAT, DeviceProtocol.payload(hb))
+                // 在线时顺带把互动事件队列排空（断线时 socket.send 返回 false 自动停，事件仍在队列里）
+                live?.let { runCatching { flushUsage(it) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log("心跳采集失败 ${e.javaClass.simpleName}")
             }
             delay(seconds * 1000)
+        }
+    }
+
+    /**
+     * 互动事件批量上报（数据统计）：从 [usage] 队列按批取（≤500 条且 ≤128 KB），直发当前连接，
+     * 发送成功才出队；服务端按事件 ID 幂等，重发不重复计数。不走 pendingEvents 排队，避免双份积压。
+     * 加锁：连上时与心跳时可能同时排空，不加锁两路会取到同一批、各出队一次，把下一批没发就丢了。
+     */
+    @Synchronized
+    private fun flushUsage(socket: WebSocket) {
+        val queue = usage ?: return
+        while (true) {
+            val batch = queue.peekBatch() ?: return
+            val payload = DeviceEventPayload(
+                kind = DeviceEventKind.USAGE_BATCH,
+                level = DeviceEventPayloadLevel.INFO,
+                message = "互动事件 ${batch.size} 条",
+                data = DeviceProtocol.payload(DeviceUsageBatch(batch)),
+            )
+            val text = DeviceProtocol.encode(
+                DeviceProtocol.envelope(DeviceMessageType.EVENT, DeviceProtocol.payload(payload), clock.nowMs()),
+            )
+            if (!socket.send(text)) return
+            queue.ack(batch.size)
         }
     }
 

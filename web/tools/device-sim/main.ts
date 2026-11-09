@@ -12,6 +12,7 @@
  *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕；轮换凭据、刷新内容真实执行）；
  *            updateContent 真实下载（Range 分段续传）、验签、校验哈希、差分拼装、切换（见 content.ts）
  *   --name：新建设备位用的名称（默认「协议测试 SIM-xxxx」）
+ *   --usage：上线后上报一批互动事件（usageBatch，两段会话；点位取环境变量 ZJ_SIM_USAGE_POI，可空），供数据统计冒烟
  *   --capabilities video|voice|text：心跳带上设备能力（视频 = 外接摄像头 + USB 麦克风 + 扬声器；语音 = 无摄像头；
  *     文字 = 无摄像头无麦克风）。测试客户端没有真实硬件，板卡一律报未识别（null），不编型号
  *   --assist unwell|directions|lost|other：上线后发一次现场求助（带能力档），等 assist.ack；常驻时打印管理员回复与状态变化
@@ -36,6 +37,7 @@ const { values: args } = parseArgs({
     project: { type: 'string' },
     code: { type: 'string' },
     serve: { type: 'boolean', default: false },
+    usage: { type: 'boolean', default: false },
     name: { type: 'string' },
     throttle: { type: 'string' },
     screenshot: { type: 'string' },
@@ -346,6 +348,70 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 100))
 }
 step('后台看到设备在线')
+
+// --usage：上线后上报一批互动事件（usageBatch），供数据统计冒烟验证；点位取 ZJ_SIM_USAGE_POI（可空）
+/** UUIDv7（契约 idSchema 要求 v7；事件与会话 ID 都用它，否则服务端整批按格式不对丢弃） */
+function uuidv7(ms = Date.now()): string {
+  const b = randomBytes(16)
+  b.writeUIntBE(ms, 0, 6)
+  b[6] = (b[6] & 0x0f) | 0x70
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = b.toString('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+if (args.usage) {
+  const poiId = process.env.ZJ_SIM_USAGE_POI || null
+  const now = Date.now()
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const ev = (
+    type: string,
+    sessionId: string,
+    at: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id: uuidv7(),
+    type,
+    sessionId,
+    lang: 'zh-Hans',
+    releaseSeq: null,
+    occurredAt: iso(at),
+    objectId: null,
+    durationMs: null,
+    completed: null,
+    toLang: null,
+    ...extra,
+  })
+  const s1 = uuidv7()
+  const s2 = uuidv7()
+  const events = [
+    ev('session.started', s1, now - 30 * 60_000),
+    ...(poiId
+      ? [
+          ev('poi.opened', s1, now - 29 * 60_000, { objectId: poiId }),
+          ev('narration.played', s1, now - 28 * 60_000, {
+            objectId: poiId,
+            durationMs: 60_000,
+            completed: true,
+          }),
+          ev('route.generated', s1, now - 27 * 60_000, { objectId: poiId }),
+        ]
+      : []),
+    ev('session.ended', s1, now - 25 * 60_000, { durationMs: 300_000 }),
+    ev('session.started', s2, now - 5 * 60_000),
+    ...(poiId ? [ev('poi.opened', s2, now - 4 * 60_000, { objectId: poiId })] : []),
+    ev('session.ended', s2, now - 3 * 60_000, { durationMs: 120_000 }),
+  ]
+  ws.send(
+    envelope('event', {
+      kind: 'usageBatch',
+      level: 'info',
+      message: `互动事件 ${events.length} 条`,
+      data: { events },
+    }),
+  )
+  step(`已上报互动事件 ${events.length} 条（usageBatch）`)
+}
 
 /** 更新内容：本地已是目标 → 直接成功；上一槽就是目标 → 原地切回；否则差分优先，下载、校验、切换 */
 async function updateContent(commandId: string, params: UpdateParams) {

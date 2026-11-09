@@ -24,6 +24,7 @@ import { type DeviceRepository, InMemoryDeviceRepository } from './modules/devic
 import { registerScreenshotUploads, type UploadSigner } from './modules/device/uploads.js'
 import { registerDevicePreviewFiles } from './modules/device-preview/router.js'
 import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
+import type { InsightService } from './modules/insight/service.pg.js'
 import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
 import {
@@ -89,6 +90,8 @@ export interface BuildAppOptions {
   releases?: ReleaseService
   /** 项目公告服务（迁移 0021）；不传时公告接口返回 SERVICE_UNAVAILABLE（仅单测） */
   notices?: NoticeService
+  /** 数据统计服务（迁移 0023）；不传时数据接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  insight?: InsightService
   /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
   artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
   /** 截屏原图上传与查看（签名链接，不经 oRPC）；与 deviceFleet 的 uploads 用同一个签名器 */
@@ -231,6 +234,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     deviceFleet: options.deviceFleet,
     releases: options.releases,
     notices: options.notices,
+    insight: options.insight,
     takeaways: options.takeaways,
     devicePreview: options.devicePreview,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),

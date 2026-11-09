@@ -32,6 +32,7 @@ describe('迁移文件', () => {
       '0018_brand_standby',
       '0021_schedule_notices',
       '0022_assist_call',
+      '0023_insight',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -80,13 +81,23 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0023_insight'])
+      expect((await admin.query(`select to_regclass('insight_events') as t`)).rows[0].t).toBeNull()
+      expect(await migrator.up()).toEqual(['0023_insight'])
+      expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0022_assist_call'])
+      expect(await migrator.up()).toEqual(['0022_assist_call', '0023_insight'])
+      expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0021_schedule_notices', '0022_assist_call'])
+      expect(await migrator.up()).toEqual([
+        '0021_schedule_notices',
+        '0022_assist_call',
+        '0023_insight',
+      ])
+      expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
       expect(await migrator.down()).toEqual(['0018_brand_standby'])
@@ -95,7 +106,9 @@ describe.skipIf(!dbAvailable)(
         '0018_brand_standby',
         '0021_schedule_notices',
         '0022_assist_call',
+        '0023_insight',
       ])
+      expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
       expect(await migrator.down()).toEqual(['0018_brand_standby'])
@@ -117,10 +130,14 @@ describe.skipIf(!dbAvailable)(
         '0018_brand_standby',
         '0021_schedule_notices',
         '0022_assist_call',
+        '0023_insight',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
         'assist_requests',
+      )
+      expect((await admin.query(`select to_regclass('insight_events') as t`)).rows[0].t).toBe(
+        'insight_events',
       )
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBe(
         'phrase_texts',

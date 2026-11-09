@@ -1,0 +1,143 @@
+{
+  "$id": "https://zhijing.dev/schema/device.UsageBatch.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceUsageBatch",
+  "$defs": {
+    "DeviceUsageBatch": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "minItems": 1,
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceUsageEvent"
+          }
+        }
+      },
+      "required": ["events"],
+      "additionalProperties": false,
+      "title": "终端互动事件批量上报",
+      "description": "终端离线攒批、联网后以事件（kind = usageBatch，data 为本结构）上报；终端切批同时受条数（500）与序列化字节（128 KB）双上限约束。服务端按事件 ID 幂等入库，终端发送成功即可出队。"
+    },
+    "DeviceUsageEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "事件 ID（UUIDv7），服务端据此去重，重发不重复计数",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "type": {
+          "$ref": "#/$defs/DeviceUsageEventType"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "会话 ID（UUIDv7，终端在会话开始时生成）",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "lang": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "事件发生时终端的界面语言"
+        },
+        "releaseSeq": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "终端当前内容包的发布序号；尚无内容包时为 null"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "事件发生时间（UTC，终端时钟）",
+          "example": "2026-11-07T09:00:00.000Z"
+        },
+        "objectId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对象 ID：poi.opened / narration.played / route.generated 为点位 ID，notice.opened 为公告 ID，其余为 null"
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "仅 session.ended：本次会话时长（毫秒）"
+        },
+        "completed": {
+          "description": "仅 narration.played：是否听完（播到结尾为 true，中途停为 false）",
+          "type": ["boolean", "null"]
+        },
+        "toLang": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "仅 language.changed：切换到的新语言（切换前语言记在本条 lang）"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "sessionId",
+        "lang",
+        "releaseSeq",
+        "occurredAt",
+        "objectId",
+        "durationMs",
+        "completed",
+        "toLang"
+      ],
+      "additionalProperties": false,
+      "title": "终端互动事件",
+      "description": "匿名统计事件：不含任何个人信息（不拍照、不录音、不记录扫码人身份）。设备与设备位由服务端按网关连接身份补，不信终端自报。"
+    },
+    "DeviceUsageEventType": {
+      "type": "string",
+      "enum": [
+        "session.started",
+        "session.ended",
+        "poi.opened",
+        "narration.played",
+        "route.generated",
+        "language.changed",
+        "qr.handoff",
+        "notice.opened",
+        "assist.requested"
+      ],
+      "title": "互动事件种类（数据统计）"
+    }
+  }
+}

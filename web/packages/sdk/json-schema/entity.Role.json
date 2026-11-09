@@ -94,6 +94,8 @@
               "release.customize.edit",
               "release.notice.read",
               "release.notice.manage",
+              "insight.stats.read",
+              "insight.stats.export",
               "ai.livetranslate.use",
               "ai.livetranslate.configure",
               "assist.request.handle",

@@ -202,11 +202,12 @@ func (c *session) handle(ctx context.Context, data []byte) (int, string) {
 			Kind string `json:"kind"`
 		}
 		_ = json.Unmarshal(env.Payload, &ev)
-		if ev.Kind != string(protocol.DeviceEventKindOfflineSummary) {
+		if ev.Kind != string(protocol.DeviceEventKindOfflineSummary) &&
+			ev.Kind != string(protocol.DeviceEventKindUsageBatch) {
 			_ = h.Uplink(ctx, "event", d.DeviceID, d.TenantID, env.Payload)
 			break
 		}
-		// 离线心跳补报只发一次（终端发完即清本地队列）：与回执一样重试 3 次
+		// 离线心跳补报与互动事件批量上报都只发一次（终端发完即清本地队列）：与回执一样重试 3 次
 		for i := 0; i < 3; i++ {
 			if h.Uplink(ctx, "event", d.DeviceID, d.TenantID, env.Payload) == nil {
 				break
