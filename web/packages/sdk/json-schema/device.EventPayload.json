@@ -38,7 +38,7 @@
     },
     "DeviceEventKind": {
       "type": "string",
-      "enum": ["log", "crash", "peripheral", "offlineSummary"],
+      "enum": ["log", "crash", "peripheral", "offlineSummary", "usageBatch"],
       "title": "终端事件种类"
     }
   }

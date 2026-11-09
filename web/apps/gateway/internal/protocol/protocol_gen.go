@@ -143,6 +143,7 @@ const (
 	DeviceEventKindCrash          DeviceEventKind = "crash"
 	DeviceEventKindPeripheral     DeviceEventKind = "peripheral"
 	DeviceEventKindOfflineSummary DeviceEventKind = "offlineSummary"
+	DeviceEventKindUsageBatch     DeviceEventKind = "usageBatch"
 )
 
 // DeviceEventPayload 终端事件。
@@ -345,6 +346,41 @@ type DeviceTokenResponse struct {
 	GatewayURL  *string `json:"gatewayUrl,omitempty"`
 	ServerTime  string  `json:"serverTime"`
 }
+
+// DeviceUsageBatch 终端互动事件批量上报。
+type DeviceUsageBatch struct {
+	Events []DeviceUsageEvent `json:"events"`
+}
+
+// DeviceUsageEvent 终端互动事件。
+type DeviceUsageEvent struct {
+	ID         string               `json:"id"`
+	Type       DeviceUsageEventType `json:"type"`
+	SessionID  string               `json:"sessionId"`
+	Lang       string               `json:"lang"`
+	ReleaseSeq *int64               `json:"releaseSeq,omitempty"`
+	OccurredAt string               `json:"occurredAt"`
+	ObjectID   *string              `json:"objectId,omitempty"`
+	DurationMs *int64               `json:"durationMs,omitempty"`
+	Completed  *bool                `json:"completed,omitempty"`
+	ToLang     *string              `json:"toLang,omitempty"`
+}
+
+// DeviceUsageEventType 互动事件种类（数据统计）。
+type DeviceUsageEventType string
+
+// DeviceUsageEventType 的取值。
+const (
+	DeviceUsageEventTypeSessionStarted  DeviceUsageEventType = "session.started"
+	DeviceUsageEventTypeSessionEnded    DeviceUsageEventType = "session.ended"
+	DeviceUsageEventTypePoiOpened       DeviceUsageEventType = "poi.opened"
+	DeviceUsageEventTypeNarrationPlayed DeviceUsageEventType = "narration.played"
+	DeviceUsageEventTypeRouteGenerated  DeviceUsageEventType = "route.generated"
+	DeviceUsageEventTypeLanguageChanged DeviceUsageEventType = "language.changed"
+	DeviceUsageEventTypeQrHandoff       DeviceUsageEventType = "qr.handoff"
+	DeviceUsageEventTypeNoticeOpened    DeviceUsageEventType = "notice.opened"
+	DeviceUsageEventTypeAssistRequested DeviceUsageEventType = "assist.requested"
+)
 
 // PowerScheduleRule 开关机规则。
 type PowerScheduleRule struct {

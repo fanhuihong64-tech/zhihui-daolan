@@ -368,6 +368,12 @@ export const errorCatalog = {
     action: '计划时间要晚于现在、且在 90 天以内',
     data: z.object({ detail: z.string() }),
   },
+  INSIGHT_RANGE_INVALID: {
+    status: 422,
+    reason: '时间范围不合要求',
+    action: '结束日期不能早于开始日期，范围最长 366 天',
+    data: z.object({ detail: z.string() }),
+  },
   CUSTOMIZE_NOT_FOUND: {
     status: 404,
     reason: '定制方案不存在',

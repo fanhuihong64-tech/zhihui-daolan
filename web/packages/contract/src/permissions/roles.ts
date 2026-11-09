@@ -162,6 +162,7 @@ export const ROLE_TEMPLATES = [
       'release.rollout.rollback',
       'release.customize.edit',
       'release.notice.manage',
+      'insight.stats.read',
     ],
     defaultScope: 'projects',
   }),
@@ -170,7 +171,7 @@ export const ROLE_TEMPLATES = [
     name: '只读查看',
     level: 'tenant',
     description: '看看板、报表、设备状态',
-    permissions: [...READ_CONTENT, 'ops.alert.read'],
+    permissions: [...READ_CONTENT, 'ops.alert.read', 'insight.stats.read'],
     defaultScope: 'all',
   }),
   template({
