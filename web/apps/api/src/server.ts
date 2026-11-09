@@ -23,6 +23,7 @@ import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
 import { UploadSigner } from './modules/device/uploads.js'
 import { DevicePreviewService } from './modules/device-preview/service.pg.js'
+import { InsightService } from './modules/insight/service.pg.js'
 import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
 import { KnowledgeService } from './modules/knowledge/service.pg.js'
 import { MediaLibrary } from './modules/media/library.pg.js'
@@ -245,6 +246,7 @@ const releaseService = new ReleaseService({
   log: logger,
 })
 const noticeService = new NoticeService({ db: infra.db })
+const insightService = new InsightService({ db: infra.db, log: logger })
 
 const app = await buildApp({
   auth,
@@ -267,6 +269,7 @@ const app = await buildApp({
   deviceFleet,
   releases: releaseService,
   notices: noticeService,
+  insight: insightService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   brand: new BrandService({ db: infra.db, storage: infra.storage }),
   platform: new PlatformService({
@@ -303,9 +306,12 @@ const app = await buildApp({
 const uplinkRedis = infra.redis.duplicate()
 const uplink = new UplinkConsumer(
   uplinkRedis,
-  new UplinkProcessor(deviceFleet, logger, [
-    (tenantId, deviceId, ack) => releaseService.onCommandAck(tenantId, deviceId, ack),
-  ]),
+  new UplinkProcessor(
+    deviceFleet,
+    logger,
+    [(tenantId, deviceId, ack) => releaseService.onCommandAck(tenantId, deviceId, ack)],
+    (tenantId, deviceId, batch) => insightService.ingestBatch(tenantId, deviceId, batch),
+  ),
   `${hostname()}-${process.pid}`,
   logger,
 )
@@ -320,6 +326,8 @@ async function startDeviceWorkers() {
       .then(async (r) => {
         if (r.expired || r.redelivered) logger.info(r, '设备维护完成')
         await releaseService.maintain(await deviceFleet.tenantsWithDevices())
+        const ins = await insightService.maintain(await deviceFleet.tenantsWithDevices())
+        if (ins.recomputed || ins.cleaned) logger.info(ins, '数据统计汇总完成')
       })
       .catch((error: unknown) => logger.warn({ err: error }, '设备维护失败'))
   }, 60_000)
