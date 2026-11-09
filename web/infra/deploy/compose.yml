@@ -145,7 +145,6 @@ services:
       TTS_EDGE_CONCURRENCY: ${TTS_EDGE_CONCURRENCY:-4}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     # 只在 compose 内网里给 api 用，不发布端口
-
   # 自建 TURN（coturn，可选）：现场求助视频 / 语音通话直连不通时中继。默认不启动：`--profile turn up -d coturn`，
   # 并在 .env 填 TURN_SECRET（与 api 共用）、TURN_REALM、TURN_URLS（如 turn:<公网地址>:3478?transport=udp）。
   # 用宿主机网络：中继端口是一整段 UDP，经 docker 端口映射逐个转发既慢又占资源。防火墙放行 TURN_PORT（UDP+TCP）
