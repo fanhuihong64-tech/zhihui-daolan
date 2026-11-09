@@ -64,7 +64,16 @@ jobs:
       - name: 迁移与种子数据（db:setup，可重复执行）
         run: |
           pnpm db:setup
-          BOOTSTRAP_ADMIN_PASSWORD="$E2E_PLATFORM_PASSWORD" node packages/db/src/cli.ts bootstrap --platform-admin "$E2E_PLATFORM_IDENTIFIER"
+          # 平台超管自检：配了 E2E_PLATFORM_IDENTIFIER / E2E_PLATFORM_PASSWORD（仓库变量或本地 env）就用它；
+          # 没配就本地生成临时账号，只为验证 bootstrap --platform-admin 能跑通，没配也不让本步骤失败
+          platform_identifier="${E2E_PLATFORM_IDENTIFIER:-}"
+          platform_password="${E2E_PLATFORM_PASSWORD:-}"
+          if [ -z "$platform_identifier" ] || [ -z "$platform_password" ]; then
+            platform_identifier="e2e-platform@zhijing.test"
+            platform_password="$(openssl rand -hex 24)"
+            echo "未配置 E2E_PLATFORM_*，本次改用本地临时平台账号 $platform_identifier"
+          fi
+          BOOTSTRAP_ADMIN_PASSWORD="$platform_password" node packages/db/src/cli.ts bootstrap --platform-admin "$platform_identifier"
           pnpm db:setup
           pnpm db:status
 
@@ -233,13 +242,29 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @routes
 
+      - name: 路网引擎冒烟（@route-engine：撤销重做与自动成网 → 路线检查逐点位出路线与步行时间，依赖 @space / @routes）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @route-engine
+
       - name: 内容冒烟（@content：启用中英日韩 → 上传介绍表 → 对列 → 差异 → 导入 → 撤销；语音面板未配置态，1440）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @content
 
+      - name: 点位媒体冒烟（@poi-media：点位传图与视频 → 排序与封面 → 内容包带媒体，依赖 @space 的点位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @poi-media
+
+      - name: 点位内容冒烟（@poi-content：多语种抽屉 → 混排拆分 → 多语对照补全，依赖 @content 的语种设置）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @poi-content
+
       - name: 发布与下发冒烟（@release：发布 → 下发到协议测试终端 → 已切换 → 改点位再发布走差分 → 回滚，依赖 @space 的底图与点位）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @release
+
+      - name: 终端预览冒烟（@device-preview：后台网页预览终端画面与定制效果，依赖 @devices 的设备位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @device-preview
 
       - name: 知识库冒烟（@knowledge：同步点位内容 → 新建 FAQ → 上传 md 看切块 → 试验台问「最近的厕所在哪」出路线，依赖 @routes 的路网与设备位）
         working-directory: web/apps/admin
@@ -258,6 +283,14 @@ jobs:
       - name: 平台层冒烟（@platform：平台超管登录落到平台总控 → 开通客户带第一个项目 → 进入项目工作台 → 返回总控）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @platform
+
+      - name: 项目概览冒烟（@overview：项目一览与概览页数字、待办与快捷入口，依赖 @platform 开通的项目）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @overview
+
+      - name: 终端定制冒烟（@customize-v2：按设备位与类型改定制 → 待机播放与项目品牌，依赖 @devices 的设备位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @customize-v2
 
       - name: 设备类型冒烟（@device-types，放在最后：新建设备位选类型自动命名 → 同类型再建序号续号）
         working-directory: web/apps/admin
