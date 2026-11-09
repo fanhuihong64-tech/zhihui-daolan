@@ -177,7 +177,6 @@ export function PasteSplitSheet({
                 return (
                   <li
                     // 段落按位置标识：改归属不改顺序
-                    // biome-ignore lint/suspicious/noArrayIndexKey: 段落没有自己的 ID，顺序固定
                     key={i}
                     data-testid="split-segment"
                     data-lang={value}

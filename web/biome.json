@@ -25,7 +25,37 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "suspicious": {
+        "noUndeclaredEnvVars": {
+          "level": "warn",
+          "options": {
+            "allowedEnvVars": [
+              "API_URL",
+              "BOOTSTRAP_ADMIN_PASSWORD",
+              "DEV",
+              "DEV_ADMIN_IDENTIFIER",
+              "DEV_ADMIN_PASSWORD",
+              "DEVICE_TOKEN_KID",
+              "DEVICE_TOKEN_PRIVATE_KEY",
+              "E2E_PLATFORM_IDENTIFIER",
+              "E2E_PLATFORM_PASSWORD",
+              "GATEWAY_URL",
+              "INIT_CWD",
+              "MODE",
+              "PW_CHROMIUM_PATH",
+              "PW_PORT",
+              "SCREENS_DIR",
+              "UPDATE_VECTORS",
+              "ZJ_API_URL",
+              "ZJ_BASEMAP_FILE",
+              "ZJ_H5_SHOTS",
+              "ZJ_PACKAGE_SIGNING_SEED",
+              "ZJ_TTS_TEST_TONE"
+            ]
+          }
+        }
+      }
     }
   },
   "css": {

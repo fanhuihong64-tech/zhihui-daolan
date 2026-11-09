@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import { Writable } from 'node:stream'
-import { PERMISSIONS, projectSchema } from '@zhijing/contract'
+import { projectSchema } from '@zhijing/contract'
 import { createZhijingClient, toUserFacingError } from '@zhijing/sdk'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

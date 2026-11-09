@@ -391,7 +391,7 @@ export class AuthService {
     if (!row.activeTenantId) return null
     const tenantId = row.activeTenantId
     const user = await this.#userById(row.userId)
-    if (!user || user.status !== 'active') return null
+    if (user?.status !== 'active') return null
     return withTenant(this.#db, tenantId, async (tx) => {
       const tenant = await readTenant(tx, tenantId)
       if (!tenant) return null
@@ -567,7 +567,7 @@ export class AuthService {
             return r.rows[0]
           })
         : undefined
-      if (!target || target.kind !== 'customer') throw contractError('NOT_A_MEMBER')
+      if (target?.kind !== 'customer') throw contractError('NOT_A_MEMBER')
       onBehalf = true
     }
     if (!principal.sessionId) throw contractError('NOT_A_MEMBER')
@@ -693,7 +693,7 @@ export class AuthService {
     // 同一账号 15 分钟内最多 5 封，超出静默丢弃（结果一律"已受理"，不泄露账号是否存在）
     if (!id || this.#resetLimiter.hit(`${id.kind}:${id.value}`) > 0) return
     const user = await this.#findUser(id.kind, id.value)
-    if (!user || user.status !== 'active') return
+    if (user?.status !== 'active') return
     const link = await this.issueSetPasswordLink(user.id)
     await this.#channel.send({ kind: 'password_reset', to: id.value, link })
     await this.#audit({

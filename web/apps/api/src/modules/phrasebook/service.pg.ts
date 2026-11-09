@@ -785,7 +785,7 @@ export class PhrasebookService {
         .innerJoin(phrases, eq(phrases.id, phraseTexts.phraseId))
         .where(and(eq(phraseTexts.id, textId), isNull(phraseTexts.deletedAt))),
     )
-    if (!row || row.text.audioStatus !== 'pending' || row.phrase.deletedAt) return 'noop'
+    if (row?.text.audioStatus !== 'pending' || row.phrase.deletedAt) return 'noop'
     const actor: ContentActor = { tenantId, userId: null, scope: undefined }
     const plan = await this.#voice.textPlan(actor, row.text.projectId)
     const target = this.#voice.textTarget(plan, row.text.lang, row.text.text)

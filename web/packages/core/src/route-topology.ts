@@ -291,7 +291,7 @@ function mergeCollinear(g: RouteGraph, maxDeg: number, report: TopologyReport): 
   for (const n of g.nodes) {
     if (attached(n)) continue
     const inc = incident.get(n.id)
-    if (!inc || inc.length !== 2) continue
+    if (inc?.length !== 2) continue
     const [e1, e2] = inc as [RouteEdge, RouteEdge]
     if (e1.id === e2.id || !sameAttrs(e1, e2)) continue
     const p = e1.from === n.id ? e1.to : e1.from

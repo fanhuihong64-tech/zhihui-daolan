@@ -292,9 +292,9 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
       [root.id],
     )
     const byName = Object.fromEntries(rows.map((r) => [r.name.zh, r]))
-    expect(byName['实测点']).toMatchObject({ lng: 100, lat: 10 })
-    expect(byName['推算点']?.lng).toBeGreaterThan(112.5)
-    expect(byName['推算点']?.lng).toBeLessThan(112.51)
+    expect(byName.实测点).toMatchObject({ lng: 100, lat: 10 })
+    expect(byName.推算点?.lng).toBeGreaterThan(112.5)
+    expect(byName.推算点?.lng).toBeLessThan(112.51)
 
     const bad = await client.space
       .setGeoref({

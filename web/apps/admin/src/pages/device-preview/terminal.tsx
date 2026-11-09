@@ -176,7 +176,6 @@ export function TerminalScreen(props: TerminalScreenProps) {
   const nav = useMemo(() => {
     if (!s.navStops.length) return null
     return model.plan(s.navStops, s.routeChoice, s.navTour, clockOf(now, model.manifest.timeZone))
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 时刻只在开始导航时取
   }, [model, s.navStops, s.navTour, s.routeChoice])
   useEffect(() => props.onNav?.(nav), [nav, props.onNav])
   const navigating = s.mode === 'nav' && nav !== null
@@ -373,7 +372,6 @@ function TopBar({
   s,
   act,
   t,
-  u,
   now,
   theme,
 }: PartProps & { now: number; theme: 'light' | 'dark' }) {
@@ -715,7 +713,6 @@ function Narration({
   const audio = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)
   const [pos, setPos] = useState({ at: 0, dur: 0 })
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 换音频时停下
   useEffect(() => {
     setPlaying(false)
     setPos({ at: 0, dur: 0 })
@@ -776,7 +773,6 @@ function Media({ model, poi, u }: { model: GuideModel; poi: PackagePoi; u: numbe
   ]
   const [i, setI] = useState(0)
   const ms = model.carouselMs(poi)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 换点位时从第一张开始
   useEffect(() => setI(0), [poi.id])
   useEffect(() => {
     if (items.length < 2) return
@@ -983,7 +979,6 @@ function NavPanel({
                   ? t.stepMeters(roundMeters(step.meters))
                   : null
             return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: 步骤顺序固定
               <div key={i} className="zj-dp-step" data-kind={step.kind}>
                 <Icon {...ic(36, u)} />
                 <span>{text}</span>
