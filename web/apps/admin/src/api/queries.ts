@@ -36,6 +36,19 @@ export const keys = {
   releases: (projectId: string) => ['release', 'list', projectId] as const,
   releaseCheck: (projectId: string) => ['release', 'check', projectId] as const,
   notices: (projectId: string) => ['release', 'notices', projectId] as const,
+  insightOverview: (projectId: string, from: string, to: string, slotId: string | null) =>
+    ['insight', 'overview', projectId, from, to, slotId ?? 'all'] as const,
+  insightTrend: (
+    projectId: string,
+    from: string,
+    to: string,
+    slotId: string | null,
+    granularity: 'day' | 'hour',
+  ) => ['insight', 'trend', projectId, from, to, slotId ?? 'all', granularity] as const,
+  insightTopPois: (projectId: string, from: string, to: string, slotId: string | null) =>
+    ['insight', 'topPois', projectId, from, to, slotId ?? 'all'] as const,
+  insightSlots: (projectId: string, from: string, to: string) =>
+    ['insight', 'slots', projectId, from, to] as const,
   scheduledPublishes: (projectId: string) => ['release', 'schedules', projectId] as const,
   rollouts: (projectId: string) => ['rollout', 'list', projectId] as const,
   rollout: (id: string) => ['rollout', 'get', id] as const,
@@ -347,6 +360,63 @@ export function useDeviceTypes(projectId?: string | undefined, includeDisabled =
         ...(includeDisabled ? { includeDisabled } : {}),
       }),
     staleTime: 60_000,
+  })
+}
+
+// ── 数据统计（insight）──
+
+export interface InsightRange {
+  from: string
+  to: string
+}
+
+export function useInsightOverview(
+  projectId: string | undefined,
+  range: InsightRange,
+  slotId: string | null,
+) {
+  return useQuery({
+    queryKey: keys.insightOverview(projectId ?? '', range.from, range.to, slotId),
+    queryFn: () => api.insight.overview({ projectId: projectId as string, ...range, slotId }),
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useInsightTrend(
+  projectId: string | undefined,
+  range: InsightRange,
+  slotId: string | null,
+  granularity: 'day' | 'hour',
+) {
+  return useQuery({
+    queryKey: keys.insightTrend(projectId ?? '', range.from, range.to, slotId, granularity),
+    queryFn: () =>
+      api.insight.trend({ projectId: projectId as string, ...range, slotId, granularity }),
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useInsightTopPois(
+  projectId: string | undefined,
+  range: InsightRange,
+  slotId: string | null,
+) {
+  return useQuery({
+    queryKey: keys.insightTopPois(projectId ?? '', range.from, range.to, slotId),
+    queryFn: () => api.insight.topPois({ projectId: projectId as string, ...range, slotId }),
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useInsightSlots(projectId: string | undefined, range: InsightRange) {
+  return useQuery({
+    queryKey: keys.insightSlots(projectId ?? '', range.from, range.to),
+    queryFn: () => api.insight.slots({ projectId: projectId as string, ...range }),
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
   })
 }
 
