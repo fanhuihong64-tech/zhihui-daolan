@@ -266,6 +266,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @schedule-notices
 
+      - name: 数据统计冒烟（@insight：协议终端上报互动事件 → 汇总 → 数据页有数字；远古范围空状态）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @insight
+
       - name: 终端预览冒烟（@device-preview：后台网页预览终端画面与定制效果，依赖 @devices 的设备位）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @device-preview

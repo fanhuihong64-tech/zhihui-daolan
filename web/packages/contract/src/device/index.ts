@@ -584,15 +584,10 @@ export const deviceUsageEventSchema = z
       .nullable()
       .meta({ description: '终端当前内容包的发布序号；尚无内容包时为 null' }),
     occurredAt: timestampSchema.meta({ description: '事件发生时间（UTC，终端时钟）' }),
-    objectId: z
-      .string()
-      .min(1)
-      .max(64)
-      .nullable()
-      .meta({
-        description:
-          '对象 ID：poi.opened / narration.played / route.generated 为点位 ID，notice.opened 为公告 ID，其余为 null',
-      }),
+    objectId: z.string().min(1).max(64).nullable().meta({
+      description:
+        '对象 ID：poi.opened / narration.played / route.generated 为点位 ID，notice.opened 为公告 ID，其余为 null',
+    }),
     durationMs: z
       .int()
       .nonnegative()

@@ -12,13 +12,14 @@
  *   --serve：闭环后不退出，持续心跳，收到任何指令都回执（截屏如实回 rejected：测试客户端没有屏幕；轮换凭据、刷新内容真实执行）；
  *            updateContent 真实下载（Range 分段续传）、验签、校验哈希、差分拼装、切换（见 content.ts）
  *   --name：新建设备位用的名称（默认「协议测试 SIM-xxxx」）
+ *   --usage：上线后上报一批互动事件（usageBatch，两段会话；点位取环境变量 ZJ_SIM_USAGE_POI，可空），供数据统计冒烟
  *   --throttle：下载限速（字节/秒），模拟慢网络（覆盖下发里的限速）
  *   --screenshot <JPEG 文件>：收到截屏指令时把这个文件当作「屏幕画面」PUT 到 uploadUrl（验收后台原图查看；
  *            不给则如实回 rejected）。文件由调用方提供，例如终端界面的渲染截图
  * 环境变量：API_URL（默认 http://127.0.0.1:3000）、DEV_ADMIN_IDENTIFIER、DEV_ADMIN_PASSWORD（取自 .env）
  * 退出码 0 = 闭环通过。
  */
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { SimContentStore, SyncError, trustedKeys, type UpdateParams } from './content.ts'
@@ -29,6 +30,7 @@ const { values: args } = parseArgs({
     project: { type: 'string' },
     code: { type: 'string' },
     serve: { type: 'boolean', default: false },
+    usage: { type: 'boolean', default: false },
     name: { type: 'string' },
     throttle: { type: 'string' },
     screenshot: { type: 'string' },
@@ -308,6 +310,60 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 100))
 }
 step('后台看到设备在线')
+
+// --usage：上线后上报一批互动事件（usageBatch），供数据统计冒烟验证；点位取 ZJ_SIM_USAGE_POI（可空）
+if (args.usage) {
+  const poiId = process.env.ZJ_SIM_USAGE_POI || null
+  const now = Date.now()
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const ev = (
+    type: string,
+    sessionId: string,
+    at: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id: randomUUID(),
+    type,
+    sessionId,
+    lang: 'zh-Hans',
+    releaseSeq: null,
+    occurredAt: iso(at),
+    objectId: null,
+    durationMs: null,
+    completed: null,
+    toLang: null,
+    ...extra,
+  })
+  const s1 = randomUUID()
+  const s2 = randomUUID()
+  const events = [
+    ev('session.started', s1, now - 30 * 60_000),
+    ...(poiId
+      ? [
+          ev('poi.opened', s1, now - 29 * 60_000, { objectId: poiId }),
+          ev('narration.played', s1, now - 28 * 60_000, {
+            objectId: poiId,
+            durationMs: 60_000,
+            completed: true,
+          }),
+          ev('route.generated', s1, now - 27 * 60_000, { objectId: poiId }),
+        ]
+      : []),
+    ev('session.ended', s1, now - 25 * 60_000, { durationMs: 300_000 }),
+    ev('session.started', s2, now - 5 * 60_000),
+    ...(poiId ? [ev('poi.opened', s2, now - 4 * 60_000, { objectId: poiId })] : []),
+    ev('session.ended', s2, now - 3 * 60_000, { durationMs: 120_000 }),
+  ]
+  ws.send(
+    envelope('event', {
+      kind: 'usageBatch',
+      level: 'info',
+      message: `互动事件 ${events.length} 条`,
+      data: { events },
+    }),
+  )
+  step(`已上报互动事件 ${events.length} 条（usageBatch）`)
+}
 
 /** 更新内容：本地已是目标 → 直接成功；上一槽就是目标 → 原地切回；否则差分优先，下载、校验、切换 */
 async function updateContent(commandId: string, params: UpdateParams) {

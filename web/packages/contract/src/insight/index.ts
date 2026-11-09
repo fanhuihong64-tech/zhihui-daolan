@@ -25,8 +25,14 @@ const rangeInput = z.object({
 export const insightOverviewSchema = z
   .object({
     sessions: z.int().nonnegative().meta({ description: '使用次数（会话数）' }),
-    endedSessions: z.int().nonnegative().meta({ description: '有结束事件的会话数（平均停留的分母）' }),
-    avgSessionMs: z.number().nonnegative().meta({ description: '平均停留（毫秒，单次封顶 2 小时）' }),
+    endedSessions: z
+      .int()
+      .nonnegative()
+      .meta({ description: '有结束事件的会话数（平均停留的分母）' }),
+    avgSessionMs: z
+      .number()
+      .nonnegative()
+      .meta({ description: '平均停留（毫秒，单次封顶 2 小时）' }),
     poiOpens: z.int().nonnegative(),
     narrationPlays: z.int().nonnegative(),
     narrationCompleted: z.int().nonnegative(),
@@ -59,7 +65,10 @@ export const insightTopPoisSchema = z
     items: z.array(
       z.object({
         poiId: z.string(),
-        name: z.string().nullable().meta({ description: '点位名（项目默认语言；点位已删时为 null）' }),
+        name: z
+          .string()
+          .nullable()
+          .meta({ description: '点位名（项目默认语言；点位已删时为 null）' }),
         opens: z.int().nonnegative(),
         narrationPlays: z.int().nonnegative(),
         narrationCompleted: z.int().nonnegative(),

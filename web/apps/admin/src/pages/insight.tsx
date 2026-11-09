@@ -135,7 +135,6 @@ export function InsightPage() {
             { value: '', label: '全部设备位' },
             ...(slotsQuery.data ?? []).map((s) => ({ value: s.id, label: s.name })),
           ]}
-          className="min-w-44"
         />
         <span className="text-small text-text-muted">
           {range.from} 至 {range.to}（项目时区 {tz}）
@@ -192,7 +191,7 @@ export function InsightPage() {
                 <ol className="flex flex-col gap-2">
                   {topPois.data.items.map((item, i) => (
                     <li key={item.poiId} className="flex items-center gap-3">
-                      <span className="w-5 shrink-0 text-right font-mono text-small text-text-muted tabular-nums">
+                      <span className="w-4 shrink-0 text-right font-mono text-small text-text-muted tabular-nums">
                         {i + 1}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-body text-text-primary">
@@ -227,7 +226,7 @@ export function InsightPage() {
                 <ul className="flex flex-col gap-2">
                   {o.languages.map((l) => (
                     <li key={l.lang} className="flex items-center gap-3">
-                      <span className="w-20 shrink-0 text-body text-text-primary">{l.lang}</span>
+                      <span className="w-16 shrink-0 text-body text-text-primary">{l.lang}</span>
                       <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-raised">
                         <span
                           className="block h-full bg-accent-fill"
@@ -267,7 +266,7 @@ export function InsightPage() {
             <h2 className="text-body font-medium text-text-primary">设备位对比</h2>
             {slotsCompare.data && slotsCompare.data.items.length > 0 ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-160 text-left text-body">
+                <table className="w-full text-left text-body">
                   <thead>
                     <tr className="border-b border-line-hairline text-small text-text-secondary">
                       <th className="py-2 pr-3 font-medium">设备位</th>
@@ -375,7 +374,7 @@ function TrendChart({ buckets }: { buckets: { day: string; sessions: number }[] 
               x={x(i)}
               y={h - 6}
               textAnchor={i === 0 ? 'start' : i === buckets.length - 1 ? 'end' : 'middle'}
-              className="fill-text-muted text-[11px]"
+              className="fill-text-muted text-caption"
             >
               {b.day.slice(5)}
             </text>
@@ -419,7 +418,7 @@ function HourChart({ buckets }: { buckets: { hour: number; sessions: number }[] 
             x={hour * bw + bw / 2}
             y={h - 4}
             textAnchor="middle"
-            className="fill-text-muted text-[11px]"
+            className="fill-text-muted text-caption"
           >
             {hour} 时
           </text>

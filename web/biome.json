@@ -58,6 +58,7 @@
               "ZJ_BASEMAP_FILE",
               "ZJ_H5_SHOTS",
               "ZJ_PACKAGE_SIGNING_SEED",
+              "ZJ_SIM_USAGE_POI",
               "ZJ_TTS_TEST_TONE"
             ]
           }
