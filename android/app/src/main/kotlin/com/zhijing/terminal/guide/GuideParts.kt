@@ -356,18 +356,26 @@ fun PoiRow(
     val cat = content.categoryOf(poi)?.let { content.pick(it.names, lang)?.text }
     val here = content.here
     val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
+    // 临时关闭：整行变灰，副行写明「临时关闭 · 原因」
+    val closed = poi.closed == true
+    val closedNote = if (closed) {
+        val reason = poi.closedReason?.let { content.pick(it, lang)?.text }
+        listOfNotNull(s.temporarilyClosed, reason).joinToString(" · ")
+    } else {
+        null
+    }
     Pressable(onClick, Modifier.fillMaxWidth().heightIn(min = 96.dp), border = false, fill = Color.Transparent, description = title.text) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MarkerPlate(poi.iconKey, 48.dp, MapInk.plate, customIcon = content.customIcon(poi.iconKey))
+            MarkerPlate(poi.iconKey, 48.dp, if (closed) MapInk.closed else MapInk.plate, customIcon = content.customIcon(poi.iconKey))
             Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText(
-                    text = highlighted(title.text, highlight, c.textPrimary, c.textSecondary),
-                    style = TerminalType.item.copy(color = c.textPrimary),
+                    text = highlighted(title.text, highlight, if (closed) c.textMuted else c.textPrimary, c.textSecondary),
+                    style = TerminalType.item.copy(color = if (closed) c.textMuted else c.textPrimary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val sub = listOfNotNull(cat, if (title.isFallbackFor(lang)) s.missingLang(GuideStrings.languageName(lang, lang)) else null).joinToString(" · ")
+                val sub = listOfNotNull(closedNote, cat, if (title.isFallbackFor(lang)) s.missingLang(GuideStrings.languageName(lang, lang)) else null).joinToString(" · ")
                 if (sub.isNotEmpty()) Txt(sub, TerminalType.label, c.textMuted, maxLines = 1)
             }
             if (meters != null) {

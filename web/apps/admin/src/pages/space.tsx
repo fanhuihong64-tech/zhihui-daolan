@@ -37,19 +37,30 @@ import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
 import { iconOverridesOf } from './space-editor/icon-manager.tsx'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
-import { BasemapPanel, MultiPanel, PoiForm, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
+import {
+  BasemapPanel,
+  MultiPanel,
+  PoiBlocksBar,
+  PoiDisplayPanel,
+  PoiForm,
+  PoiNavPanel,
+  SlotPanel,
+  SpaceTree,
+} from './space-editor/panels.tsx'
 import { PoiMediaPanel } from './space-editor/poi-media-panel.tsx'
 import { CategoryFilter, PoiTools } from './space-editor/poi-tools.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
+import { TypesManager } from './space-editor/types-manager.tsx'
 import { useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
+import { TodoBar } from './todo-bar.tsx'
 
 /**
  * 空间编辑器（M2 I2）：MapLibre GL JS 读该空间生效版本的瓦片（与终端同一份 PMTiles、同一套样式规范）。
  * 1440：地图 + 右侧面板（点位 / 空间 / 底图）；820：地图在上、面板在下，属性在抽屉里；375：只读浏览 + 简化编辑。
  * 地址参数：?space= 指定空间，?poi= 选中点位，?create=1&name= 进入落点模式（⌘K「新建点位叫 X」），
- * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」），?panel=narration&lang=ja 打开点位的「介绍与讲解」并编辑该语种
+ * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」），?panel=narration&lang=ja 打开点位的「内容」并编辑该语种
  * （内容表单元格跳过来）。
  */
 function params() {
@@ -187,15 +198,19 @@ function SpacePage() {
   const [collision, setCollision] = useState(false)
   const [showRoutes, setShowRoutes] = useState(true)
   const [tab, setTab] = useState('pois')
+  const [typesOpen, setTypesOpen] = useState(false)
+  const [todo, setTodo] = useState(() => params().get('todo'))
   const session = useSession()
   const canNarration = can(session, 'content.translation.read')
-  const [poiTab, setPoiTab] = useState(() =>
-    params().get('panel') === 'narration'
-      ? 'narration'
-      : params().get('panel') === 'media'
-        ? 'media'
-        : 'props',
-  )
+  const [poiTab, setPoiTab] = useState(() => {
+    const p = params().get('panel')
+    // 旧深链 narration/media 并入「内容」
+    return p === 'narration' || p === 'media'
+      ? 'content'
+      : p === 'nav' || p === 'display'
+        ? p
+        : 'props'
+  })
   const [focusLang] = useState(() => ({ poi: params().get('poi'), lang: params().get('lang') }))
   const [tier, setTier] = useState<'far' | 'mid' | 'near'>('far')
   const [showLabels, setShowLabels] = useState(true)
@@ -226,13 +241,14 @@ function SpacePage() {
     const q = query.trim().toLowerCase()
     return shownPois.filter(
       (p) =>
-        !q ||
-        p.name.zh.includes(q) ||
-        (p.code ?? '').toLowerCase().includes(q) ||
-        p.aliases.some((a) => a.toLowerCase().includes(q)) ||
-        p.searchTerms.some((t) => t.toLowerCase().includes(q)),
+        (todo !== 'type' || p.typeUnconfirmed) &&
+        (!q ||
+          p.name.zh.includes(q) ||
+          (p.code ?? '').toLowerCase().includes(q) ||
+          p.aliases.some((a) => a.toLowerCase().includes(q)) ||
+          p.searchTerms.some((t) => t.toLowerCase().includes(q))),
     )
-  }, [shownPois, query])
+  }, [shownPois, query, todo])
   const net = useNetwork(space, spacePois, spaceSlots)
   const roadsActive = mode === 'draw' || tab === 'roads'
   // 路网有未保存的修改时离开页面先提醒
@@ -475,6 +491,7 @@ function SpacePage() {
       <PoiForm
         key={`draft-${draft.x}-${draft.y}`}
         spaceId={space.id}
+        projectId={projectId}
         poi={null}
         pixel={draft}
         initialName={draftName}
@@ -491,6 +508,7 @@ function SpacePage() {
       <PoiForm
         key={`${one.id}-${one.version}`}
         spaceId={space.id}
+        projectId={projectId}
         poi={one}
         pixel={one.pixel}
         actions={actions}
@@ -505,22 +523,41 @@ function SpacePage() {
           value={poiTab}
           onValueChange={setPoiTab}
           items={[
-            { value: 'props', label: '属性', content: form },
+            { value: 'props', label: '基本', content: form },
             {
-              value: 'narration',
-              label: '介绍与讲解',
+              value: 'content',
+              label: '内容',
               content: (
-                <NarrationPanel
-                  projectId={projectId}
-                  poiId={one.id}
-                  focusLang={focusLang.poi === one.id ? (focusLang.lang ?? undefined) : undefined}
-                />
+                <div className="flex flex-col gap-6">
+                  <PoiBlocksBar
+                    key={`blocks-${one.id}-${one.version}`}
+                    poi={one}
+                    actions={actions}
+                  />
+                  <NarrationPanel
+                    projectId={projectId}
+                    poiId={one.id}
+                    focusLang={focusLang.poi === one.id ? (focusLang.lang ?? undefined) : undefined}
+                  />
+                  <PoiMediaPanel projectId={projectId} poiId={one.id} />
+                </div>
               ),
             },
             {
-              value: 'media',
-              label: '图片与视频',
-              content: <PoiMediaPanel projectId={projectId} poiId={one.id} />,
+              value: 'nav',
+              label: '导航',
+              content: <PoiNavPanel poi={one} />,
+            },
+            {
+              value: 'display',
+              label: '显示',
+              content: (
+                <PoiDisplayPanel
+                  key={`display-${one.id}-${one.version}`}
+                  poi={one}
+                  actions={actions}
+                />
+              ),
             },
           ]}
         />
@@ -537,6 +574,15 @@ function SpacePage() {
 
   const list = (
     <div className="flex flex-col gap-3">
+      <TodoBar projectId={projectId} />
+      {todo === 'type' && (
+        <div className="flex items-center justify-between gap-2 text-small">
+          <span className="text-text-secondary">只看类型待确认的点位</span>
+          <Button variant="ghost" size="sm" onClick={() => setTodo(null)}>
+            看全部
+          </Button>
+        </div>
+      )}
       <Input
         aria-label="搜索点位"
         placeholder="名称、编号、拼音或别名"
@@ -545,6 +591,14 @@ function SpacePage() {
         leading={<Search {...icon} aria-hidden />}
       />
       <CategoryFilter pois={spacePois} value={category} onChange={setCategory} />
+      {projectId && (
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => setTypesOpen(true)}>
+            管理点位类型
+          </Button>
+          <TypesManager projectId={projectId} open={typesOpen} onOpenChange={setTypesOpen} />
+        </div>
+      )}
       {projectId && space && !mobile && (
         <PoiTools
           projectId={projectId}

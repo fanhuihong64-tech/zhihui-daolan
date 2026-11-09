@@ -19,6 +19,7 @@ import { Count } from '../count.tsx'
 import { formatClock, formatMoment, statusLabel } from '../format.ts'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
+import { TodoBar } from '../todo-bar.tsx'
 import { deriveSteps } from './start-steps.ts'
 
 /** 站内链接保留当前项目 ?p= */
@@ -533,6 +534,7 @@ export function OverviewPage() {
       ) : (
         <>
           {pr && <StartGuide key={pr.projectId} progress={pr} />}
+          <TodoBar projectId={projectId} offlineCount={devices.data ? offline : undefined} />
 
           <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-5">
             <Card

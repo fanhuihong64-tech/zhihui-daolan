@@ -36,6 +36,11 @@ export type PoiPatch = Partial<{
   displayLevel: Poi['displayLevel']
   status: Poi['status']
   labelVisible: boolean
+  typeId: string | null
+  tags: string[]
+  closedReason: I18nText | null
+  openHours: Poi['openHours']
+  blocks: NonNullable<Poi['blocks']>
 }>
 
 /**

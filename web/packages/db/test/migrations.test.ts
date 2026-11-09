@@ -34,6 +34,7 @@ describe('迁移文件', () => {
       '0022_assist_call',
       '0023_insight',
       '0024_platform_templates_in_customize',
+      '0025_poi_simplification',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -82,6 +83,14 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
+      expect(
+        (
+          await admin.query(
+            `select count(*)::int as c from information_schema.columns where table_name = 'pois' and column_name = 'tags'`,
+          )
+        ).rows[0].c,
+      ).toBe(0)
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(
         (
@@ -90,11 +99,20 @@ describe.skipIf(!dbAvailable)(
           )
         ).rows[0].def,
       ).toContain('map-dark')
-      expect(await migrator.up()).toEqual(['0024_platform_templates_in_customize'])
+      expect(await migrator.up()).toEqual([
+        '0024_platform_templates_in_customize',
+        '0025_poi_simplification',
+      ])
+      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect((await admin.query(`select to_regclass('insight_events') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual(['0023_insight', '0024_platform_templates_in_customize'])
+      expect(await migrator.up()).toEqual([
+        '0023_insight',
+        '0024_platform_templates_in_customize',
+        '0025_poi_simplification',
+      ])
+      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
@@ -103,7 +121,9 @@ describe.skipIf(!dbAvailable)(
         '0022_assist_call',
         '0023_insight',
         '0024_platform_templates_in_customize',
+        '0025_poi_simplification',
       ])
+      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
@@ -114,7 +134,9 @@ describe.skipIf(!dbAvailable)(
         '0022_assist_call',
         '0023_insight',
         '0024_platform_templates_in_customize',
+        '0025_poi_simplification',
       ])
+      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
@@ -127,7 +149,9 @@ describe.skipIf(!dbAvailable)(
         '0022_assist_call',
         '0023_insight',
         '0024_platform_templates_in_customize',
+        '0025_poi_simplification',
       ])
+      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
@@ -153,6 +177,7 @@ describe.skipIf(!dbAvailable)(
         '0022_assist_call',
         '0023_insight',
         '0024_platform_templates_in_customize',
+        '0025_poi_simplification',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(

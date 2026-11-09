@@ -54,6 +54,8 @@ import kotlin.math.roundToInt
 object MapInk {
     val plate = Color(0xFF1F2A37) // 黛蓝 dai.875
     val selected = Color(0xFF2B5F92) // 石青 azurite.600
+    /** 临时关闭的点位：标记变灰（详情里写明原因） */
+    val closed = Color(0xFF8A94A0)
     val here = Color(0xFFB4412A) // 朱砂 cinnabar.600
     val hereHalo = Color(0x33B4412A)
     val stroke = Color.White
@@ -288,7 +290,11 @@ fun MarkerLayer(
                         iconKey = poi.iconKey,
                         customIcon = content.customIcon(poi.iconKey),
                         size = size.dp,
-                        color = if (m.selected) MapInk.selected else MapInk.plate,
+                        color = when {
+                            m.selected -> MapInk.selected
+                            poi.closed == true -> MapInk.closed
+                            else -> MapInk.plate
+                        },
                         count = m.count,
                         modifier = Modifier
                             .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) {
@@ -299,7 +305,11 @@ fun MarkerLayer(
                     if (m.showLabel) {
                         NamePlate(
                             title,
-                            if (m.selected) MapInk.selected else MapInk.plate,
+                            when {
+                                m.selected -> MapInk.selected
+                                poi.closed == true -> MapInk.closed
+                                else -> MapInk.plate
+                            },
                             Modifier
                                 .padding(start = MarkerPlanner.LABEL_GAP.dp)
                                 .offset(y = ((size - MarkerPlanner.LABEL_HEIGHT) / 2).dp),

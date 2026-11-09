@@ -3,8 +3,9 @@ import type { ImportBatch, ImportColumn, ImportRow, ProjectLanguage } from '@zhi
 import { languageLabel } from '@zhijing/core'
 import { Button, cx, focusRing, Notice, Select, useToast } from '@zhijing/ui'
 import { ArrowRight, AudioLines, Check, FileUp, Undo2 } from 'lucide-react'
-import { type DragEvent, useRef, useState } from 'react'
-import { api } from '../../api/client.ts'
+import { type DragEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { api, assetUrl } from '../../api/client.ts'
+import { useSpaces } from '../../api/queries.ts'
 import { toUserMessage } from '../states.tsx'
 import { contentKeys } from './matrix.tsx'
 import { Figure } from './shared.tsx'
@@ -17,6 +18,7 @@ const FIELD_LABELS: Record<NonNullable<ImportColumn['field']>, string> = {
   script: '讲解稿',
   lang: '语种列',
   alias: '别名',
+  type: '类型',
 }
 const LAYOUT_LABELS = {
   wide: '宽表：每个点位一行，每种语言一组列',
@@ -81,6 +83,31 @@ function Stepper({ step }: { step: Step }) {
   )
 }
 
+/** 整行把握分：绿直接过、黄建议看一眼、红必须处理 */
+function BandChip({ row }: { row: ImportRow }) {
+  const label = row.band === 'green' ? '把握大' : row.band === 'yellow' ? '建议看一眼' : '必须处理'
+  return (
+    <span
+      className={cx(
+        'font-mono text-caption tabular-nums',
+        row.band === 'green'
+          ? 'text-text-secondary'
+          : row.band === 'yellow'
+            ? 'text-status-warning'
+            : 'text-status-danger',
+      )}
+    >
+      {label} {row.confidence}
+    </span>
+  )
+}
+
+const SOURCE_KIND_LABELS: Record<ImportBatch['sourceKind'], string> = {
+  sheet: '表格',
+  document: '文档',
+  zip: '压缩包',
+}
+
 function DiffText({ before, after }: { before: string; after: string }) {
   if (!before) return <span className="text-small text-text-primary">{after}</span>
   return (
@@ -90,6 +117,164 @@ function DiffText({ before, after }: { before: string; after: string }) {
       </span>
       <span className="text-small text-text-primary">{after}</span>
     </span>
+  )
+}
+
+/**
+ * 预览步落位：要新建的点位可以在底图上先点好位置（点一下放下、拖动微调），
+ * 入库时直接落位；不落的入库后是「待落位」，之后在空间页补。不强制。
+ */
+function PlacementStep({
+  batchId,
+  projectId,
+  spaceId,
+  rows,
+  onPlaced,
+}: {
+  batchId: string
+  projectId: string
+  spaceId: string
+  rows: readonly ImportRow[]
+  onPlaced: () => void
+}) {
+  const spaces = useSpaces(projectId)
+  const space = spaces.data?.find((s) => s.id === spaceId)
+  const basemap = space?.basemap ?? null
+  const { toast } = useToast()
+  const placeable = useMemo(() => {
+    const seen = new Map<string, ImportRow>()
+    for (const r of rows)
+      if (r.diff === 'unmatched' && r.resolution === 'create' && !seen.has(r.key))
+        seen.set(r.key, r)
+    return [...seen.values()]
+  }, [rows])
+  const [points, setPoints] = useState<ReadonlyMap<string, { x: number; y: number }>>(new Map())
+  const [active, setActive] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    setPoints((prev) => {
+      const next = new Map(prev)
+      for (const r of placeable) if (r.pixel && !next.has(r.id)) next.set(r.id, r.pixel)
+      return next
+    })
+  }, [placeable])
+
+  if (placeable.length === 0) return null
+  const toPixel = (e: PointerEvent<HTMLDivElement>) => {
+    if (!basemap) return null
+    const rect = e.currentTarget.getBoundingClientRect()
+    return {
+      x: Math.round(((e.clientX - rect.left) / rect.width) * basemap.width),
+      y: Math.round(((e.clientY - rect.top) / rect.height) * basemap.height),
+    }
+  }
+  const put = (rowId: string, p: { x: number; y: number }) =>
+    setPoints((prev) => new Map(prev).set(rowId, p))
+  const save = async () => {
+    setSaving(true)
+    try {
+      const placed = placeable.filter((row) => points.get(row.id)).length
+      await api.contentImport.place({
+        id: batchId,
+        items: placeable.map((row) => ({ rowId: row.id, pixel: points.get(row.id) ?? null })),
+      })
+      toast({ tone: 'success', title: `已落位 ${placed} 个，其余留待落位` })
+      onPlaced()
+    } catch (e) {
+      toast({ tone: 'danger', title: '落位没存上', description: toUserMessage(e) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-control border border-line-hairline p-3">
+      <p className="text-body text-text-primary">
+        给新建点位落位（可跳过）
+        <span className="ml-2 text-small text-text-muted">
+          先点一个点位，再在底图上点它的位置；放好的点可以拖动。不落位的入库后在空间页补。
+        </span>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {placeable.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            className={cx(
+              focusRing,
+              'rounded-control border px-2 py-1 text-small transition-colors',
+              active === r.id
+                ? 'border-text-primary text-text-primary'
+                : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
+            )}
+            onClick={() => setActive(r.id)}
+          >
+            {r.after.title || r.key}
+            <span className="ml-1 text-caption text-text-muted">
+              {points.get(r.id) ? '已落位' : '未落位'}
+            </span>
+          </button>
+        ))}
+      </div>
+      {basemap ? (
+        <div
+          className="relative w-full overflow-hidden rounded-control border border-line-hairline bg-surface-page"
+          style={{ aspectRatio: `${basemap.width} / ${basemap.height}` }}
+          onPointerDown={(e) => {
+            if (!active || dragging) return
+            const p = toPixel(e)
+            if (p) put(active, p)
+          }}
+          onPointerMove={(e) => {
+            if (!dragging) return
+            const p = toPixel(e)
+            if (p) put(dragging, p)
+          }}
+          onPointerUp={() => setDragging(null)}
+        >
+          <img
+            src={assetUrl(basemap.assetId)}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 size-full select-none"
+          />
+          {placeable.map((r) => {
+            const p = points.get(r.id)
+            if (!p) return null
+            return (
+              <span
+                key={r.id}
+                role="img"
+                aria-label={`${r.after.title || r.key} 的落位点`}
+                className={cx(
+                  'absolute flex size-6 -translate-x-1/2 -translate-y-full cursor-grab items-start justify-center',
+                  active === r.id ? 'text-accent-primary' : 'text-text-primary',
+                )}
+                style={{
+                  left: `${(p.x / basemap.width) * 100}%`,
+                  top: `${(p.y / basemap.height) * 100}%`,
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  setActive(r.id)
+                  setDragging(r.id)
+                }}
+              >
+                <span className="size-3 rounded-round bg-current ring-2 ring-surface-card" />
+              </span>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="text-small text-text-muted">这个空间还没有底图，先入库，之后在空间页落位。</p>
+      )}
+      <div>
+        <Button size="sm" variant="secondary" loading={saving} onClick={() => void save()}>
+          保存落位
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -110,12 +295,9 @@ export function ImportWizard({
 }) {
   const [step, setStep] = useState<Step>('upload')
   const [batch, setBatch] = useState<ImportBatch | null>(null)
-  const [result, setResult] = useState<{
-    created: number
-    updated: number
-    newPois: number
-    staleAudio: number
-  } | null>(null)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof api.contentImport.apply>> | null>(
+    null,
+  )
   const [spaceId, setSpaceId] = useState<string>(spaces[0]?.id ?? '')
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -183,6 +365,23 @@ export function ImportWizard({
     onError: (e) => toast({ tone: 'danger', title: '撤销没完成', description: toUserMessage(e) }),
   })
 
+  const downloadTemplate = async () => {
+    try {
+      const t = await api.contentImport.template({ projectId })
+      const bin = atob(t.base64)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      const url = URL.createObjectURL(new Blob([bytes], { type: t.mimeType }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = t.fileName
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      toast({ tone: 'danger', title: '模板没下载下来', description: toUserMessage(e) })
+    }
+  }
+
   const onFile = (file: File | undefined) => file && upload.mutate(file)
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -205,39 +404,49 @@ export function ImportWizard({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <Stepper step={step} />
         {batch && (
-          <span className="truncate font-mono text-caption text-text-muted">{batch.fileName}</span>
+          <span className="truncate font-mono text-caption text-text-muted">
+            {batch.fileName} · {SOURCE_KIND_LABELS[batch.sourceKind]}
+          </span>
         )}
       </div>
 
       {step === 'upload' && (
-        <label
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={cx(
-            'flex cursor-pointer flex-col items-center justify-center gap-3 rounded-card border border-dashed px-6 py-16 text-center transition-colors',
-            dragging ? 'border-text-primary bg-surface-hover' : 'border-line-strong',
-          )}
-        >
-          <FileUp className="size-6 text-text-secondary" aria-hidden />
-          <span className="text-body-large text-text-primary">
-            {upload.isPending ? '正在解析…' : '把介绍表拖到这里，或点击选择文件'}
-          </span>
-          <span className="max-w-(--zj-layout-dialog) text-small text-text-muted">
-            xlsx 或 csv，不超过 20 MB。宽表、长表、每种语言一张工作表都能认；中文 Excel 另存的 GBK
-            csv 也行。语种在本地识别，表不会发给任何外部服务
-          </span>
-          <input
-            ref={input}
-            type="file"
-            accept=".xlsx,.csv,text/csv"
-            className="sr-only"
-            onChange={(e) => onFile(e.target.files?.[0])}
-          />
-        </label>
+        <div className="flex flex-col gap-3">
+          <label
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            className={cx(
+              'flex cursor-pointer flex-col items-center justify-center gap-3 rounded-card border border-dashed px-6 py-16 text-center transition-colors',
+              dragging ? 'border-text-primary bg-surface-hover' : 'border-line-strong',
+            )}
+          >
+            <FileUp className="size-6 text-text-secondary" aria-hidden />
+            <span className="text-body-large text-text-primary">
+              {upload.isPending ? '正在解析…' : '把文件拖到这里，或点击选择文件'}
+            </span>
+            <span className="max-w-(--zj-layout-dialog) text-small text-text-muted">
+              表格（xlsx / csv）、文档（docx / pdf，没表格的按「标题 + 段落」切分）、压缩包（zip，含
+              表格和图片视频，图片按文件名如「烈士陵园-1.jpg」配到点位）都能导入，不超过 20
+              MB。没有表头也能按内容认列；标准模板不用填坐标。识别都在本地做，文件不会发给任何外部服务
+            </span>
+            <input
+              ref={input}
+              type="file"
+              accept=".xlsx,.csv,.docx,.pdf,.zip,text/csv"
+              className="sr-only"
+              onChange={(e) => onFile(e.target.files?.[0])}
+            />
+          </label>
+          <div>
+            <Button variant="ghost" onClick={() => void downloadTemplate()}>
+              下载标准模板
+            </Button>
+          </div>
+        </div>
       )}
 
       {step === 'map' && batch && (
@@ -404,6 +613,12 @@ export function ImportWizard({
                     <span className="ml-2 text-small text-text-muted">
                       {r.lang ? languageLabel(r.lang) : '语种未定'} · 第 {r.rowNo} 行
                     </span>
+                    <span className="ml-2">
+                      <BandChip row={r} />
+                    </span>
+                    {r.typeName && (
+                      <span className="ml-2 text-small text-text-muted">类型：{r.typeName}</span>
+                    )}
                   </span>
                   <span className="text-small text-status-warning">
                     {r.diff === 'unmatched'
@@ -510,6 +725,24 @@ export function ImportWizard({
 
       {step === 'preview' && batch && stats && (
         <div className="flex flex-col gap-4">
+          {batch.mediaFiles.length > 0 && (
+            <Notice tone="info">
+              压缩包里 {batch.mediaFiles.length} 个图片/视频：
+              {batch.mediaFiles.filter((m) => m.matched).length} 个已按文件名配上点位
+              {batch.mediaFiles.some((m) => !m.matched) &&
+                `，没配上的：${batch.mediaFiles
+                  .filter((m) => !m.matched)
+                  .map((m) => m.fileName)
+                  .join('、')}`}
+            </Notice>
+          )}
+          <PlacementStep
+            batchId={batch.id}
+            projectId={projectId}
+            spaceId={spaceId}
+            rows={rowsQuery.data?.items ?? []}
+            onPlaced={() => void rowsQuery.refetch()}
+          />
           <div className="grid grid-cols-2 gap-4 tablet:grid-cols-5">
             <Figure label="新增" value={stats.new} />
             <Figure label="更新" value={stats.update} />
@@ -535,7 +768,8 @@ export function ImportWizard({
                 <li key={r.id} className="flex flex-col gap-1 py-3">
                   <span className="text-small text-text-muted">
                     {DIFF_LABELS[r.diff]} · {r.match?.title ?? r.key} ·{' '}
-                    {r.lang ? languageLabel(r.lang) : '—'}
+                    {r.lang ? languageLabel(r.lang) : '—'} · <BandChip row={r} />
+                    {r.typeName && ` · 类型：${r.typeName}`}
                   </span>
                   {(['title', 'summary', 'body', 'script'] as const)
                     .filter((k) => r.after[k] && r.after[k] !== (r.before?.[k] ?? ''))
@@ -566,6 +800,18 @@ export function ImportWizard({
             介绍表是你们自己写的文字，导入即为已审，不用逐条审核。下一步：一键生成讲解音频，然后发布，终端下载到本地离线播放
             {result.staleAudio > 0 && `。其中 ${result.staleAudio} 条讲解稿有变化，音频会一并更新`}
           </p>
+          {(result.summariesDerived > 0 ||
+            result.voiceQueued > 0 ||
+            result.typesCreated > 0 ||
+            result.mediaAttached > 0) && (
+            <p className="text-small text-text-secondary">
+              导入时顺手办完：
+              {result.summariesDerived > 0 && `给 ${result.summariesDerived} 个点位自动摘了简介`}
+              {result.voiceQueued > 0 && `；${result.voiceQueued} 个点位的讲解音频已排队生成`}
+              {result.typesCreated > 0 && `；新建了 ${result.typesCreated} 个类型`}
+              {result.mediaAttached > 0 && `；${result.mediaAttached} 个图片/视频已挂到点位上`}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {onVoice && (
               <Button

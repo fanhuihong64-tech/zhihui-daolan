@@ -213,7 +213,16 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
         // 图片视频按后台编排轮播（PoiMedia.kt）；一项都没有时用底图裁切
         if (!PoiMediaCarousel(content, poi, lang, mediaModifier)) BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
         Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
-        Txt(title.text, TerminalType.title, c.textPrimary, maxLines = 2)
+        Txt(title.text, TerminalType.title, if (poi.closed == true) c.textMuted else c.textPrimary, maxLines = 2)
+        if (poi.closed == true) {
+            Spacer(Modifier.height(12.dp))
+            val reason = poi.closedReason?.let { content.pick(it, lang)?.text }
+            Txt(
+                listOfNotNull(s.temporarilyClosed, reason).joinToString(" · "),
+                TerminalType.body,
+                c.textMuted,
+            )
+        }
         if (title.isFallbackFor(lang)) {
             Spacer(Modifier.height(8.dp))
             Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
