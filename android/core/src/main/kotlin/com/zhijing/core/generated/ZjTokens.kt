@@ -104,7 +104,7 @@ object ZjTokens {
         surfaceHover = Color(0x0A171715),
         surfaceInverse = Color(0xFF171715),
         surfaceInverseHover = Color(0xFF242422),
-        surfaceOverlay = Color(0x52171715),
+        surfaceOverlay = Color(0x7A171715),
         textPrimary = Color(0xFF171715),
         textSecondary = Color(0xFF52524F),
         textMuted = Color(0xFF6D6D68),
