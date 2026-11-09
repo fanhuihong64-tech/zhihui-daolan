@@ -106,7 +106,7 @@ export function AssistAlert() {
             'pointer-events-auto flex items-center gap-2 rounded-card px-4 py-2 text-small',
           )}
         >
-          <BellRing {...icon} aria-hidden className="text-accent-primary" />
+          <BellRing {...icon} aria-hidden className="text-status-warning" />
           <span>
             现场求助 · 待接{' '}
             <span className="font-mono text-accent-primary tabular-nums">{pending.length}</span>
@@ -149,7 +149,7 @@ export function AssistAlert() {
         )}
       >
         <header className="flex items-center gap-2 border-b border-line-hairline px-4 py-2">
-          <BellRing {...icon} aria-hidden className="shrink-0 text-accent-primary" />
+          <BellRing {...icon} aria-hidden className="shrink-0 text-status-warning" />
           <h2 id="assist-alert-title" className="text-body font-medium">
             现场求助
           </h2>

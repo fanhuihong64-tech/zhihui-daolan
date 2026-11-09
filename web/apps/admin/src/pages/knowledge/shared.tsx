@@ -65,7 +65,7 @@ export function Highlighted({
     <p className={cx('text-small text-text-secondary', className)}>
       {segments.map((s, i) =>
         s.hit ? (
-          <mark key={i} className="rounded-tag bg-accent-subtle text-text-primary">
+          <mark key={i} className="rounded-tag bg-accent-secondary-subtle text-text-primary">
             {s.text}
           </mark>
         ) : (
