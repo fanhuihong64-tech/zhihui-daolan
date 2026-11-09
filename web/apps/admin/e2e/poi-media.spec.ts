@@ -258,7 +258,7 @@ test.describe('点位图片与视频 @poi-media', () => {
     expect(zipPath, '没找到完整包').toBeTruthy()
     const entries = readStoredZip(readFileSync(zipPath as string))
     const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'))
-    expect(manifest.formatRevision).toBe(4)
+    expect(manifest.formatRevision).toBe(5)
     const pois = JSON.parse((entries.get('pois.json') as Buffer).toString('utf8')).pois as Array<{
       id: string
       images: { file: string; role: string }[]

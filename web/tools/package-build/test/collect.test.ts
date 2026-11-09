@@ -9,6 +9,7 @@ import {
   type PackagePoi,
   packageDeviceSchema,
   packageManifestSchema,
+  packageNoticesSchema,
   packagePhrasebookSchema,
   packagePoisSchema,
   packageRoutesSchema,
@@ -70,6 +71,9 @@ interface Fixture {
   phraseTexts?: Array<Record<string, unknown>>
   /** 迁移 0016 项目自定义点位图标（缺省为空，pois.json 不带 icons） */
   poiIcons?: Array<{ icon_key: string; format: 'svg' | 'png'; storage_key: string }>
+  /** v1.5 公告：notices 行与 device_groups 行（缺省为空，不出 notices.json、设备层不带 notices） */
+  notices?: Array<Record<string, unknown>>
+  groups?: Array<Record<string, unknown>>
   objects: Record<string, Buffer>
 }
 
@@ -285,6 +289,8 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from phrases p')) return rows(f.phrases ?? [])
       if (sql.includes('from phrase_texts')) return rows(f.phraseTexts ?? [])
       if (sql.includes('from project_poi_icons')) return rows(f.poiIcons ?? [])
+      if (sql.includes('from notices')) return rows(f.notices ?? [])
+      if (sql.includes('from device_groups')) return rows(f.groups ?? [])
       if (sql.includes('from project_brands')) return rows([])
       throw new Error(`没有模拟的查询：${sql.slice(0, 60)}`)
     },
@@ -326,7 +332,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(4)
+    expect(m.formatRevision).toBe(5)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -469,7 +475,7 @@ describe('内容包 v1.1：图片与视频档位', () => {
 describe('内容包 v1.4：点位图片视频播放编排', () => {
   it('没设置过：按播放顺序出 playback，图片默认 6 秒、视频播完下一项、自动轮播、播视频时暂停讲解', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(4)
+    expect(pkg.manifest.formatRevision).toBe(5)
     const [a, b] = poisOf(pkg) as [PackagePoi, PackagePoi]
     expect(a.playback).toEqual({
       advance: 'auto',
@@ -541,6 +547,77 @@ describe('内容包 v1.4：点位图片视频播放编排', () => {
     expect(a.images[0]?.role).toBe('cover')
     const [c] = poisOf(await collect(f, { mediaTier: 'compact' })) as [PackagePoi]
     expect(c.playback?.items.map((i) => i.kind)).toEqual(['image'])
+  })
+})
+
+describe('内容包 v1.5：公告', () => {
+  const GROUP_1 = '00000000-0000-7000-8000-0000000000b1'
+  const N_ALL = '00000000-0000-7000-8000-0000000000f1'
+  const N_GROUP = '00000000-0000-7000-8000-0000000000f2'
+  const N_SLOT = '00000000-0000-7000-8000-0000000000f3'
+  const N_OLD = '00000000-0000-7000-8000-0000000000f4'
+  const noticeRow = (
+    id: string,
+    scopeKind: 'all' | 'group' | 'slot',
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    title: { 'zh-Hans': '示例标题', en: 'Sample title', fr: 'Titre' },
+    body: { 'zh-Hans': '示例正文', en: 'Sample body' },
+    level: 'normal',
+    starts_at: '2026-11-01T01:00:00.000Z',
+    ends_at: '2026-12-01T01:00:00.000Z',
+    scope_kind: scopeKind,
+    scope_group_id: scopeKind === 'group' ? GROUP_1 : null,
+    scope_slot_id: scopeKind === 'slot' ? SLOT_2 : null,
+    ...extra,
+  })
+  const withNotices = () => {
+    const f = fixture()
+    f.notices = [
+      noticeRow(N_ALL, 'all', { level: 'important' }),
+      noticeRow(N_GROUP, 'group'),
+      noticeRow(N_SLOT, 'slot'),
+      // 已过期超过 30 天（生成时间 2026-11-08）：不进包
+      noticeRow(N_OLD, 'all', { ends_at: '2026-09-01T00:00:00.000Z' }),
+    ]
+    f.groups = [{ id: GROUP_1, device_ids: [DEV_1] }]
+    return f
+  }
+
+  it('notices.json 装未删除公告（过期 30 天剔除），时间带项目时区偏移，未启用语种不进包', async () => {
+    const pkg = await collect(withNotices())
+    const parsed = packageNoticesSchema.parse(
+      JSON.parse(Buffer.from(fileOf(pkg, 'notices.json') ?? []).toString()),
+    )
+    expect(parsed.notices.map((n) => n.id)).toEqual([N_ALL, N_GROUP, N_SLOT])
+    expect(parsed.notices[0]).toMatchObject({
+      level: 'important',
+      startsAt: '2026-11-01T09:00:00+08:00',
+      endsAt: '2026-12-01T09:00:00+08:00',
+    })
+    expect(parsed.notices[0]?.titles.map((t) => t.lang)).toEqual(['zh-Hans', 'en'])
+    expect(pkg.manifest.files.find((f) => f.path === 'notices.json')?.role).toBe('pois')
+    expect(pkg.manifest.formatRevision).toBe(5)
+  })
+
+  it('设备层按设备位预过滤：全部 + 所在设备组 + 单个设备位', async () => {
+    const pkg = await collect(withNotices())
+    const layerOf = (slotId: string) =>
+      packageDeviceSchema.parse(
+        JSON.parse(Buffer.from(fileOf(pkg, `devices/${slotId}.json`) ?? []).toString()),
+      )
+    expect(layerOf(SLOT_1).notices?.map((n) => n.id)).toEqual([N_ALL, N_GROUP])
+    expect(layerOf(SLOT_2).notices?.map((n) => n.id)).toEqual([N_ALL, N_SLOT])
+  })
+
+  it('没有公告：不出 notices.json，设备层不带 notices（老项目内容哈希不变）', async () => {
+    const pkg = await collect(fixture())
+    expect(fileOf(pkg, 'notices.json')).toBeUndefined()
+    const d1 = packageDeviceSchema.parse(
+      JSON.parse(Buffer.from(fileOf(pkg, `devices/${SLOT_1}.json`) ?? []).toString()),
+    )
+    expect(d1.notices).toBeUndefined()
   })
 })
 
@@ -730,7 +807,7 @@ describe('内容包 v1.3：常用短语库 phrases.json', () => {
 
   it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 4', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(4)
+    expect(pkg.manifest.formatRevision).toBe(5)
     expect(pkg.manifest.files.some((f) => f.path === 'phrases.json')).toBe(false)
   })
 

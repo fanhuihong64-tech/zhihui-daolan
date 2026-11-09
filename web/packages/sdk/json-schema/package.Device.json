@@ -59,6 +59,12 @@
             "$ref": "#/$defs/PackageDeviceRoute"
           }
         },
+        "notices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageNotice"
+          }
+        },
         "terminal": {
           "$ref": "#/$defs/PackageTerminalConfig"
         }
@@ -113,6 +119,55 @@
       "required": ["poiId", "reachable", "path", "meters", "minutes", "hasStairs"],
       "additionalProperties": false,
       "title": "设备到一个点位的预计算路线（v1.4）"
+    },
+    "PackageNotice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "titles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "bodies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "level": {
+          "type": "string",
+          "enum": ["normal", "important"]
+        },
+        "startsAt": {
+          "type": "string"
+        },
+        "endsAt": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "titles", "bodies", "level", "startsAt", "endsAt"],
+      "additionalProperties": false,
+      "title": "公告（v1.5）"
+    },
+    "PackageText": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["lang", "text"],
+      "additionalProperties": false,
+      "title": "一段多语言短文本"
     },
     "PackageTerminalConfig": {
       "type": "object",
@@ -319,22 +374,6 @@
       "required": ["key", "iconKey", "names", "poiIconKeys"],
       "additionalProperties": false,
       "title": "首页分类按钮"
-    },
-    "PackageText": {
-      "type": "object",
-      "properties": {
-        "lang": {
-          "type": "string",
-          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
-          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
-        },
-        "text": {
-          "type": "string"
-        }
-      },
-      "required": ["lang", "text"],
-      "additionalProperties": false,
-      "title": "一段多语言短文本"
     },
     "PackageAttractMode": {
       "type": "string",

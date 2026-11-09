@@ -105,6 +105,7 @@ data class PackageDevice(
     val slotId: String? = null,
     val orientation: PackageDeviceOrientation? = null,
     val routes: List<PackageDeviceRoute>? = null,
+    val notices: List<PackageNotice>? = null,
     val terminal: PackageTerminalConfig? = null,
 )
 
@@ -362,6 +363,31 @@ data class PackageModules(
     val time: Boolean,
     val weather: Boolean,
     val notices: Boolean,
+)
+
+/** 公告（v1.5） */
+@Serializable
+data class PackageNotice(
+    val id: String,
+    val titles: List<PackageText>,
+    val bodies: List<PackageText>,
+    val level: PackageNoticeLevel,
+    val startsAt: String,
+    val endsAt: String,
+)
+
+@Serializable
+enum class PackageNoticeLevel {
+    @SerialName("normal")
+    NORMAL,
+    @SerialName("important")
+    IMPORTANT,
+}
+
+/** notices.json（公告，v1.5） */
+@Serializable
+data class PackageNotices(
+    val notices: List<PackageNotice>,
 )
 
 /** 常用短语（v1.3） */
