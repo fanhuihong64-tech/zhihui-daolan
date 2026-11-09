@@ -1,6 +1,7 @@
 package com.zhijing.terminal.assist.call
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -53,11 +54,12 @@ import org.webrtc.VideoTrack
  *   （缺摄像头权限只收画面，缺麦克风权限拒接）并以设备事件 peripheral 上报，后台设备页可见。
  */
 class AssistCall(
-    private val context: Context,
+    context: Context,
     private val capabilities: StateFlow<DeviceCapabilities?>,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val context: Context = context.applicationContext
     private val controller = CallController(now, ::localMedia, onEffects = ::run)
     val state: StateFlow<CallState> = controller.state
 
@@ -190,6 +192,8 @@ class AssistCall(
 
 /** 进程内的通话层入口（AppGraph 创建时登记），求助层从这里取，免得改 GuideHost / TerminalRoot 的参数 */
 object AssistCallHub {
+    // AssistCall 只持有 Application context（AppGraph 传入），与进程同寿命，不会泄漏界面
+    @SuppressLint("StaticFieldLeak")
     @Volatile
     var current: AssistCall? = null
 }
