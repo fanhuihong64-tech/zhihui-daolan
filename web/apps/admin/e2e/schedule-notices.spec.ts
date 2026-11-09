@@ -58,7 +58,9 @@ test.describe('定时发布与公告 @schedule-notices', () => {
 
     // ── 去发布：跳到发布页，发布框打开且说明预填「更新公告」──
     await page.getByRole('button', { name: '去发布' }).first().click()
-    await expect(page.getByRole('heading', { level: 1, name: '发布' })).toBeVisible()
+    // 发布框是模态，打开时页面其余部分（含 h1）对读屏隐藏，所以认发布框本身与地址
+    await expect(page).toHaveURL(/\/release\?/)
+    await expect(page.getByRole('dialog', { name: /^发布/ })).toBeVisible()
     const notesBox = page.getByPlaceholder('例：新增游客中心，挪了东门停车场的位置')
     await expect(notesBox).toBeVisible()
     await expect(notesBox).toHaveValue('更新公告')
