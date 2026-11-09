@@ -9,7 +9,14 @@
   "files": {
     "ignoreUnknown": true,
     "maxSize": 4194304,
-    "includes": ["**", "!**/dist", "!**/coverage", "!**/.turbo", "!**/migrations/meta"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/coverage",
+      "!**/.turbo",
+      "!**/migrations/meta",
+      "!packages/sdk/openapi.json"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

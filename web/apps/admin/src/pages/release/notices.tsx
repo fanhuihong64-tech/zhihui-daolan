@@ -178,13 +178,13 @@ function NoticeEditor({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             取消
           </Button>
-          <Button variant="accent" type="submit" form="zj-notice-editor" loading={busy}>
+          <Button variant="primary" type="submit" form="zj-notice-editor" loading={busy}>
             保存公告
           </Button>
         </>
       }
     >
-      <form id="zj-notice-editor" onSubmit={submit} className="flex flex-col gap-5 pb-1">
+      <form id="zj-notice-editor" onSubmit={submit} className="flex flex-col gap-4 pb-1">
         {error && (
           <Notice tone="danger" className="shrink-0">
             {error}
@@ -395,7 +395,7 @@ export function NoticesPage() {
             {...(canManage
               ? {
                   action: (
-                    <Button variant="accent" onClick={() => setCreating(true)}>
+                    <Button variant="primary" onClick={() => setCreating(true)}>
                       新建公告
                     </Button>
                   ),

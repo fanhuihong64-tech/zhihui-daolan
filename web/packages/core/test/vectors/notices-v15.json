@@ -2,17 +2,9 @@
   "cases": [
     {
       "expect": {
-        "active": [
-          "n-important",
-          "n-normal-new",
-          "n-normal-old"
-        ],
+        "active": ["n-important", "n-normal-new", "n-normal-old"],
         "clockSkew": false,
-        "home": [
-          "n-important",
-          "n-normal-new",
-          "n-normal-old"
-        ],
+        "home": ["n-important", "n-normal-new", "n-normal-old"],
         "standby": "n-important"
       },
       "generatedAt": "2026-11-09T08:00:00+08:00",
@@ -53,13 +45,9 @@
     },
     {
       "expect": {
-        "active": [
-          "n-starts-now"
-        ],
+        "active": ["n-starts-now"],
         "clockSkew": false,
-        "home": [
-          "n-starts-now"
-        ],
+        "home": ["n-starts-now"],
         "standby": null
       },
       "generatedAt": "2026-11-09T08:00:00+08:00",
@@ -82,19 +70,9 @@
     },
     {
       "expect": {
-        "active": [
-          "a5",
-          "a4",
-          "a3",
-          "a2",
-          "a1"
-        ],
+        "active": ["a5", "a4", "a3", "a2", "a1"],
         "clockSkew": false,
-        "home": [
-          "a5",
-          "a4",
-          "a3"
-        ],
+        "home": ["a5", "a4", "a3"],
         "standby": null
       },
       "generatedAt": "2026-11-09T08:00:00+08:00",
@@ -135,17 +113,9 @@
     },
     {
       "expect": {
-        "active": [
-          "imp-new",
-          "imp-old",
-          "n-newer"
-        ],
+        "active": ["imp-new", "imp-old", "n-newer"],
         "clockSkew": false,
-        "home": [
-          "imp-new",
-          "imp-old",
-          "n-newer"
-        ],
+        "home": ["imp-new", "imp-old", "n-newer"],
         "standby": "imp-new"
       },
       "generatedAt": "2026-11-09T08:00:00+08:00",
@@ -174,13 +144,9 @@
     },
     {
       "expect": {
-        "active": [
-          "at-gen"
-        ],
+        "active": ["at-gen"],
         "clockSkew": true,
-        "home": [
-          "at-gen"
-        ],
+        "home": ["at-gen"],
         "standby": "at-gen"
       },
       "generatedAt": "2026-11-09T08:00:00+08:00",
@@ -221,15 +187,9 @@
     },
     {
       "expect": {
-        "active": [
-          "a-id",
-          "b-id"
-        ],
+        "active": ["a-id", "b-id"],
         "clockSkew": false,
-        "home": [
-          "a-id",
-          "b-id"
-        ],
+        "home": ["a-id", "b-id"],
         "standby": null
       },
       "generatedAt": "2026-11-09T00:00:00Z",
@@ -269,12 +229,8 @@
         }
       ],
       "expect": {
-        "active": [
-          "forever"
-        ],
-        "home": [
-          "forever"
-        ],
+        "active": ["forever"],
+        "home": ["forever"],
         "standby": null,
         "clockSkew": false
       }

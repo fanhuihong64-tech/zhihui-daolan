@@ -82,6 +82,15 @@ describe('内置角色模板', () => {
     expect(viewer?.permissions.every((p) => p.endsWith('.read'))).toBe(true)
   })
 
+  it('公告权限：项目管理员、内容编辑、审核发布可管理，只读查看只能看', () => {
+    for (const key of ['tenant.editor', 'tenant.publisher'])
+      expect(ROLE_TEMPLATE_BY_KEY.get(key)?.permissions).toContain('release.notice.manage')
+    expect(ROLE_TEMPLATE_BY_KEY.get('tenant.admin')?.permissions).toContain('release.notice.manage')
+    const viewer = ROLE_TEMPLATE_BY_KEY.get('tenant.viewer')?.permissions
+    expect(viewer).toContain('release.notice.read')
+    expect(viewer).not.toContain('release.notice.manage')
+  })
+
   it('密码强度：长度、字符类别、不含账号', () => {
     expect(checkPasswordStrength('short')).not.toHaveLength(0)
     expect(checkPasswordStrength('Mo-bai-2026-ink')).toEqual([])

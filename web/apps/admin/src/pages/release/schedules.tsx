@@ -80,7 +80,7 @@ function RescheduleDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             取消
           </Button>
-          <Button variant="accent" type="submit" form="zj-reschedule" loading={busy}>
+          <Button variant="primary" type="submit" form="zj-reschedule" loading={busy}>
             保存时间
           </Button>
         </>

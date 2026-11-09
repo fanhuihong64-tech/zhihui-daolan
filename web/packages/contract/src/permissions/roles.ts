@@ -161,6 +161,7 @@ export const ROLE_TEMPLATES = [
       'release.rollout.manage',
       'release.rollout.rollback',
       'release.customize.edit',
+      'release.notice.manage',
     ],
     defaultScope: 'projects',
   }),
