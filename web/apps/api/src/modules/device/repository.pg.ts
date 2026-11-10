@@ -14,7 +14,6 @@ import {
   type Database,
   type DeviceRow,
   deviceCommands,
-  deviceHeartbeats,
   deviceSlots,
   devices,
   eq,
@@ -146,35 +145,87 @@ export async function withConfigState(
        order by device_id, id desc`)
     const failedBy = new Map(failed.rows.map((r) => [r.device_id, r]))
     const succeededBy = new Map(succeeded.rows.map((r) => [r.device_id, r.id]))
-    // 失败之后的心跳：只对「有失败、无更晚成功回执」的设备取证，量按最早失败时刻截断、上限兜底
-    const needHeartbeat = [...failedBy.entries()].filter(
-      ([deviceId, f]) =>
-        !(succeededBy.get(deviceId) && (succeededBy.get(deviceId) as string) > f.id),
-    )
-    let heartbeats: { deviceId: string; payload: unknown; receivedAt: Date }[] = []
-    if (needHeartbeat.length) {
-      const since = needHeartbeat.reduce<Date | null>((min, [, f]) => {
-        const at = f.completed_at ? new Date(f.completed_at) : null
-        return at && (!min || at < min) ? at : min
-      }, null)
-      heartbeats = await tx
-        .select({
-          deviceId: deviceHeartbeats.deviceId,
-          payload: deviceHeartbeats.payload,
-          receivedAt: deviceHeartbeats.receivedAt,
-        })
-        .from(deviceHeartbeats)
-        .where(
-          and(
-            inArray(
-              deviceHeartbeats.deviceId,
-              needHeartbeat.map(([id]) => id),
+    // 失败之后的心跳取证（F6）：只对「有失败、无更晚成功回执」且期望键只有音量/亮度
+    // （心跳只报这两键，期望含别的键时心跳证明不了追平）的设备查。旧实现把全部候选
+    // 设备的心跳按时间全局取 5000 条封顶，设备/心跳一多就把靠后设备的证据挤掉、
+    // 误判「从未追上」。改成 SQL 里按设备聚合：每台候选设备只回一行——失败完结之后
+    // 最新的一条心跳，以及「失败后是否出现过把期望键全部报到期望值的心跳」
+    // （EXISTS 命中即止）。行数与候选设备数同量级，没有全局封顶；
+    // device_heartbeats_device_idx (tenant_id, device_id, received_at) 现成支撑。
+    const candidates = rows.flatMap((row) => {
+      const f = failedBy.get(row.id)
+      if (!f) return []
+      const okId = succeededBy.get(row.id)
+      if (okId && okId > f.id) return []
+      const desired = effectiveDesired(
+        (row.desiredConfig ?? {}) as DeviceDesiredConfig,
+        row.slotId ? slotDesired.get(row.slotId) : undefined,
+      )
+      const keys = Object.keys(desired)
+      if (!keys.length || keys.some((k) => k !== 'volume' && k !== 'brightness')) return []
+      const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+      const volume = numOrNull(desired.volume)
+      const brightness = numOrNull(desired.brightness)
+      // 期望键在、但值不是数字：心跳只报数字，永远证明不了追平，与旧口径一致地不取证
+      if (
+        (desired.volume !== undefined && volume === null) ||
+        (desired.brightness !== undefined && brightness === null)
+      )
+        return []
+      return [
+        {
+          deviceId: row.id,
+          failedAt: f.completed_at ? new Date(f.completed_at) : null,
+          volume,
+          brightness,
+        },
+      ]
+    })
+    const heartbeatFacts = new Map<
+      string,
+      { payload: unknown; receivedAt: Date; caughtUp: boolean }
+    >()
+    if (candidates.length) {
+      const num = (key: string) =>
+        sql`(case when h.payload ->> '${sql.raw(key)}' ~ '^-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$' then (h.payload ->> '${sql.raw(key)}')::float8 end)`
+      const result = await tx.execute<{
+        device_id: string
+        latest_payload: unknown
+        latest_at: Date | string | null
+        caught_up: boolean
+      }>(sql`
+        select c.device_id,
+               lat.payload as latest_payload,
+               lat.received_at as latest_at,
+               exists(
+                 select 1
+                   from device_heartbeats h
+                  where h.device_id = c.device_id
+                    and h.received_at > coalesce(c.failed_at, '-infinity'::timestamptz)
+                    and (c.volume is null or ${num('volume')} = c.volume)
+                    and (c.brightness is null or ${num('brightness')} = c.brightness)
+               ) as caught_up
+          from (values ${sql.join(
+            candidates.map(
+              (c) =>
+                sql`(${c.deviceId}::uuid, ${c.failedAt}::timestamptz, ${c.volume}::float8, ${c.brightness}::float8)`,
             ),
-            ...(since ? [gt(deviceHeartbeats.receivedAt, since)] : []),
-          ),
-        )
-        .orderBy(asc(deviceHeartbeats.receivedAt))
-        .limit(5000)
+            sql`, `,
+          )}) as c(device_id, failed_at, volume, brightness)
+          left join lateral (
+            select h.payload, h.received_at
+              from device_heartbeats h
+             where h.device_id = c.device_id
+               and h.received_at > coalesce(c.failed_at, '-infinity'::timestamptz)
+             order by h.received_at desc
+             limit 1
+          ) lat on true`)
+      for (const r of result.rows)
+        heartbeatFacts.set(r.device_id, {
+          payload: r.latest_payload,
+          receivedAt: r.latest_at ? new Date(r.latest_at) : new Date(0),
+          caughtUp: r.caught_up === true,
+        })
     }
     return {
       slotDesired,
@@ -182,32 +233,22 @@ export async function withConfigState(
       lastFinished: new Map(finished.rows.map((r) => [r.device_id, r.status])),
       failedBy,
       succeededBy,
-      heartbeats,
+      heartbeatFacts,
     }
   })
-  const { slotDesired, openDevices, lastFinished, failedBy, succeededBy, heartbeats } = facts
+  const { slotDesired, openDevices, lastFinished, failedBy, succeededBy, heartbeatFacts } = facts
   const desiredOf = (row: DeviceRow) =>
     effectiveDesired(
       (row.desiredConfig ?? {}) as DeviceDesiredConfig,
       row.slotId ? slotDesired.get(row.slotId) : undefined,
     )
-  /** 失败之后实际曾追上：更晚的成功回执，或一条把遥测键全部报到期望值的心跳 */
+  /** 失败之后实际曾追上：更晚的成功回执，或失败后有心跳把遥测键全部报到期望值（SQL 已按设备判好） */
   const recoveredAfterFailure = (row: DeviceRow): boolean => {
     const failed = failedBy.get(row.id)
     if (!failed) return false
     const okId = succeededBy.get(row.id)
     if (okId && okId > failed.id) return true
-    const desired = desiredOf(row)
-    const keys = Object.keys(desired) as Array<keyof DeviceDesiredConfig>
-    // 心跳只报音量/亮度：期望里有别的键（定时开关机）时心跳证明不了追平，不算
-    if (!keys.length || keys.some((k) => k !== 'volume' && k !== 'brightness')) return false
-    const failedAt = failed.completed_at ? new Date(failed.completed_at).getTime() : 0
-    return heartbeats.some((h) => {
-      if (h.deviceId !== row.id || h.receivedAt.getTime() <= failedAt) return false
-      // 心跳载荷顶层带 volume/brightness（可为 null，没读到不算追平）
-      const t = (h.payload ?? {}) as Record<string, unknown>
-      return keys.every((k) => typeof t[k] === 'number' && t[k] === desired[k])
-    })
+    return heartbeatFacts.get(row.id)?.caughtUp === true
   }
   return rows.map((row) => {
     const desired = desiredOf(row)
