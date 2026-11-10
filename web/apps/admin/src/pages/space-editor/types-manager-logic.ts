@@ -4,18 +4,22 @@
  * 存进内存快照；撤销时先（必要时）按原 ID 重建类型——服务端 createType 不保原 ID，
  * 因此撤销走的是「新建同名类型 + 把快照里的点位逐个改回新类型」：点位归属恢复，
  * 类型 ID 会变（界面文案里如实说明）。快照只存最近一次操作，组件卸载即失效。
+ * C07：快照还带删除前的 sort 与全量顺序，重建后用 reorderTypes 按原顺序归位，
+ * 不让撤销的类型跑到列表末尾。
  */
 import type { PoiType } from '@zhijing/contract'
 
 export interface TypeUndoSnapshot {
   kind: 'delete' | 'merge'
-  /** 被删/被合并掉的类型（合并时是来源类型） */
-  removedType: Pick<PoiType, 'id' | 'name' | 'iconKey'>
+  /** 被删/被合并掉的类型（合并时是来源类型），sort 是它删除前的位置（C07） */
+  removedType: Pick<PoiType, 'id' | 'name' | 'iconKey' | 'sort'>
   /** 操作前属于 removedType 的点位 ID */
   poiIds: string[]
   /** 点位被转去的类型 ID（删除未指定时为 null = 未分类） */
   targetId: string | null
   targetName: string
+  /** 操作前全部类型的顺序（id 数组，C07）：撤销重建后按这份顺序归位 */
+  orderIds: string[]
 }
 
 export function deleteConfirmText(type: Pick<PoiType, 'name' | 'poiCount'>, targetName: string) {
@@ -34,14 +38,60 @@ export function makeSnapshot(
   removedType: PoiType,
   poiIds: readonly string[],
   target: Pick<PoiType, 'name'> | null,
+  orderIds: readonly string[] = [],
 ): TypeUndoSnapshot {
   return {
     kind,
-    removedType: { id: removedType.id, name: removedType.name, iconKey: removedType.iconKey },
+    removedType: {
+      id: removedType.id,
+      name: removedType.name,
+      iconKey: removedType.iconKey,
+      sort: removedType.sort,
+    },
     poiIds: [...poiIds],
     targetId: null,
     targetName: target?.name.zh ?? '未分类',
+    orderIds: [...orderIds],
   }
+}
+
+/**
+ * 撤销后的类型顺序（C07）：重建的类型在服务端默认排末尾（sort 变最大），
+ * 直接恢复会让它跑到列表最后。以操作前顺序为底本：被删位置换成重建的新 ID；
+ * 期间被删掉的类型剔除，期间新建的类型按其当前相对顺序追加到末尾。
+ * currentIds 须是重建后从服务端取到的最新顺序（且包含 recreatedId）。
+ */
+export function restoredTypeOrder(
+  beforeIds: readonly string[],
+  removedId: string,
+  recreatedId: string,
+  currentIds: readonly string[],
+): string[] {
+  const alive = new Set(currentIds)
+  const restored = beforeIds
+    .map((id) => (id === removedId ? recreatedId : id))
+    .filter((id) => alive.has(id))
+  const placed = new Set(restored)
+  for (const id of currentIds) if (!placed.has(id)) restored.push(id)
+  if (!placed.has(recreatedId)) {
+    // 兜底：currentIds 没带上重建项时，按原位置插回（正常路径不会走到）
+    const at = beforeIds.indexOf(removedId)
+    restored.splice(at < 0 ? restored.length : Math.min(at, restored.length), 0, recreatedId)
+  }
+  return restored
+}
+
+/**
+ * 弹窗内撤销行文案（C09）：删除/合并成功后在弹窗顶部就地出「已删除「X」· 撤销」，
+ * 键盘可达、点击不关弹窗。toast 的「撤销」与这一行共用同一条 UndoSlot 通路：
+ * 谁先 take 谁生效，另一边再点只会得到「已经撤销过了」的提示。
+ */
+export function undoNoticeText(
+  snap: Pick<TypeUndoSnapshot, 'kind' | 'removedType' | 'targetName'>,
+): string {
+  return snap.kind === 'delete'
+    ? `已删除「${snap.removedType.name.zh}」`
+    : `已合并「${snap.removedType.name.zh}」到「${snap.targetName}」`
 }
 
 /**

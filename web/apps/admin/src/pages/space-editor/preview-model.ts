@@ -93,3 +93,15 @@ export function previewFrame(orient: 'portrait' | 'landscape') {
 export function previewBoundedWidthVh(frame: { w: number; h: number }, vhPercent: number): number {
   return Math.round(((vhPercent * frame.w) / frame.h) * 100) / 100
 }
+
+/**
+ * 吸顶预览需要的 scroll-padding-top（C01）：直接按实测边算——吸顶块底边相对
+ * 滚动容器顶边的位置就是它在滚动口内盖住内容的高度。不按「块高 + 负 top」
+ * 推导：本布局里容器的内边距与 sticky 的负 top 正好抵消（外壳顶边与滚动口
+ * 顶边齐平），推导会少算一个内边距（桌面端实测少 24px，焦点仍被盖一线）。
+ * 滚动容器留出这段 padding 后，被聚焦或 scrollIntoView 的控件停在吸顶块
+ * 下方。结果四舍五入到整数像素且不为负。
+ */
+export function stickyScrollPaddingTop(shellBottom: number, containerTop: number): number {
+  return Math.max(0, Math.round(shellBottom - containerTop))
+}

@@ -5,6 +5,8 @@ import {
   deleteConfirmText,
   makeSnapshot,
   mergeConfirmText,
+  restoredTypeOrder,
+  undoNoticeText,
   validateTypeIconFile,
 } from '../src/pages/space-editor/types-manager-logic.ts'
 
@@ -26,6 +28,7 @@ describe('类型删除/合并确认文案（R23）', () => {
         id: 't1',
         name: { zh: '景点' },
         iconKey: 'ic_poi_scenic',
+        sort: 70,
         poiCount: 2,
       } as never,
       ['p1', 'p2'],
@@ -34,6 +37,85 @@ describe('类型删除/合并确认文案（R23）', () => {
     expect(snap.poiIds).toEqual(['p1', 'p2'])
     expect(snap.targetName).toBe('未分类')
     expect(snap.removedType.iconKey).toBe('ic_poi_scenic')
+  })
+  it('快照带删除前的 sort 与全量顺序（C07 撤销归位用）', () => {
+    const snap = makeSnapshot(
+      'delete',
+      { id: 't2', name: { zh: '停车场' }, iconKey: null, sort: 70, poiCount: 0 } as never,
+      [],
+      null,
+      ['t1', 't2', 't3'],
+    )
+    expect(snap.removedType.sort).toBe(70)
+    expect(snap.orderIds).toEqual(['t1', 't2', 't3'])
+  })
+})
+
+describe('撤销后顺序恢复（C07）', () => {
+  it('删中间位置：重建项回到原位，不跑到末尾', () => {
+    // 删除前 [a,b,c,d]，删 b；重建后服务端顺序 [a,c,d,b2]（新项在末尾）
+    expect(restoredTypeOrder(['a', 'b', 'c', 'd'], 'b', 'b2', ['a', 'c', 'd', 'b2'])).toEqual([
+      'a',
+      'b2',
+      'c',
+      'd',
+    ])
+  })
+  it('删末尾：顺序不变', () => {
+    expect(restoredTypeOrder(['a', 'b'], 'b', 'b2', ['a', 'b2'])).toEqual(['a', 'b2'])
+  })
+  it('删第一位：重建项回到第一位', () => {
+    expect(restoredTypeOrder(['a', 'b', 'c'], 'a', 'a2', ['b', 'c', 'a2'])).toEqual([
+      'a2',
+      'b',
+      'c',
+    ])
+  })
+  it('期间新建的类型保留在末尾（按当前相对顺序）', () => {
+    // 删 b 后又新建 e，服务端顺序 [a,c,d,e,b2]
+    expect(restoredTypeOrder(['a', 'b', 'c', 'd'], 'b', 'b2', ['a', 'c', 'd', 'e', 'b2'])).toEqual([
+      'a',
+      'b2',
+      'c',
+      'd',
+      'e',
+    ])
+  })
+  it('期间又删掉的类型不再出现在恢复顺序里', () => {
+    expect(restoredTypeOrder(['a', 'b', 'c', 'd'], 'b', 'b2', ['a', 'd', 'b2'])).toEqual([
+      'a',
+      'b2',
+      'd',
+    ])
+  })
+})
+
+describe('弹窗内撤销行（C09）', () => {
+  it('删除文案：已删除「X」', () => {
+    const snap = makeSnapshot(
+      'delete',
+      { id: 't2', name: { zh: '停车场' }, iconKey: null, sort: 70, poiCount: 3 } as never,
+      ['p1'],
+      { name: { zh: '景点' } },
+      ['t1', 't2'],
+    )
+    expect(undoNoticeText(snap)).toBe('已删除「停车场」')
+  })
+  it('合并文案：已合并「X」到「Y」', () => {
+    const snap = makeSnapshot(
+      'merge',
+      { id: 't2', name: { zh: '观景台' }, iconKey: null, sort: 30, poiCount: 1 } as never,
+      ['p1'],
+      { name: { zh: '景点' } },
+      ['t1', 't2'],
+    )
+    expect(undoNoticeText(snap)).toBe('已合并「观景台」到「景点」')
+  })
+  it('两处入口共用同一槽：弹窗行先撤销后，toast 再取为 null（不重复执行）', () => {
+    const slot = createUndoSlot<string>()
+    slot.set('snap')
+    expect(slot.take()).toBe('snap') // 弹窗内撤销行 take 成功
+    expect(slot.take()).toBeNull() // toast 的 onUndo 再 take 得到 null，只提示已撤销
   })
 })
 

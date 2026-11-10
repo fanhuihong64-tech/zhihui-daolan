@@ -4,6 +4,7 @@ import {
   type PreviewFormState,
   previewBoundedWidthVh,
   previewFrame,
+  stickyScrollPaddingTop,
 } from '../src/pages/space-editor/preview-model.ts'
 
 const media = [
@@ -74,5 +75,16 @@ describe('实时大屏预览模型（R01）', () => {
       expect(heightVh).toBeLessThanOrEqual(40.01)
       expect(heightVh).toBeGreaterThan(39.9)
     }
+  })
+  it('吸顶 scroll-padding 换算（C01）：盖住高度 = 外壳底边 − 容器顶边（实测边）', () => {
+    // 桌面 1440 复验实测：外壳底边距滚动口顶 432（旧推导口径曾少算 24）
+    expect(stickyScrollPaddingTop(532, 100)).toBe(432)
+    // 平板 Sheet：同理按边算，不受内边距/负 top 组合影响
+    expect(stickyScrollPaddingTop(459, 100)).toBe(359)
+    // 折叠后块变矮，padding 跟着变小
+    expect(stickyScrollPaddingTop(164, 100)).toBe(64)
+    // 底边与顶边齐平为 0；底边在顶边之上钳制为 0，不为负
+    expect(stickyScrollPaddingTop(100, 100)).toBe(0)
+    expect(stickyScrollPaddingTop(90, 100)).toBe(0)
   })
 })

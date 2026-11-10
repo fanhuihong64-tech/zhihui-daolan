@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { PoiType } from '@zhijing/contract'
 import { Button, Dialog, Field, IconButton, Input, Menu, Notice, useToast } from '@zhijing/ui'
-import { GripVertical, MoreHorizontal, Plus, Upload } from 'lucide-react'
+import { GripVertical, MoreHorizontal, Plus, Undo2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { keys, usePois, usePoiTypes } from '../../api/queries.ts'
@@ -14,8 +14,10 @@ import {
   deleteConfirmText,
   makeSnapshot,
   mergeConfirmText,
+  restoredTypeOrder,
   type TypeUndoSnapshot,
   type UndoSlot,
+  undoNoticeText,
   validateTypeIconFile,
 } from './types-manager-logic.ts'
 
@@ -58,6 +60,9 @@ export function TypesManager({
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<ConfirmState>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
+  // C09：删除/合并成功后在弹窗顶部就地出一行撤销（键盘可达、点击不关弹窗）；
+  // 它只是 UndoSlot 的另一个入口，状态本体仍在槽里，两边谁先撤销谁生效
+  const [undoNotice, setUndoNotice] = useState<TypeUndoSnapshot | null>(null)
   // B08：撤销快照放命令式槽（不用 useState）：doConfirm 与 toast 的 onUndo 在
   // 同一次事件链里生成，闭包读 state 只能读到更新前的 null，撤销永远失效
   const [undoSlot] = useState<UndoSlot<TypeUndoSnapshot>>(() => createUndoSlot())
@@ -77,11 +82,16 @@ export function TypesManager({
     setError(null)
     try {
       await fn()
+      // 快照在操作成功后才入槽并亮出弹窗内撤销行（C09）：失败时两处都不给撤销
+      if (undoSnap) {
+        undoSlot.set(undoSnap)
+        setUndoNotice(undoSnap)
+      }
       refresh()
       toast.toast({
         title: ok,
         tone: 'success',
-        ...(undoSnap ? { onUndo: () => void undoLast() } : {}),
+        ...(undoSnap ? { onUndo: () => void undoLast('toast') } : {}),
       })
     } catch (e) {
       setError(toUserMessage(e))
@@ -94,10 +104,19 @@ export function TypesManager({
   const poiIdsOf = (typeId: string) =>
     (pois.data ?? []).filter((p) => p.typeId === typeId).map((p) => p.id)
 
-  /** 撤销删除/合并：重建同名类型（新 ID），把快照里的点位逐个改回去 */
-  const undoLast = async () => {
+  /**
+   * 撤销删除/合并：重建同名类型（新 ID），把快照里的点位逐个改回去，
+   * 并按删除前的顺序归位（C07）。toast 与弹窗内撤销行（C09）共用本通路：
+   * 快照被任一处 take 后，另一处再点只提示「已撤销」，不报错、不重复执行。
+   */
+  const undoLast = async (source: 'toast' | 'notice') => {
     const snap = undoSlot.take()
-    if (!snap) return
+    if (!snap) {
+      setUndoNotice(null)
+      if (source === 'toast') toast.toast({ title: '这条操作已经撤销过了', tone: 'neutral' })
+      return
+    }
+    setUndoNotice(null)
     try {
       const recreated = await api.poi.createType({
         projectId,
@@ -108,6 +127,16 @@ export function TypesManager({
         await api.poi.batchUpdate({
           items: snap.poiIds.slice(i, i + 500).map((id) => ({ id, typeId: recreated.id })),
         })
+      // C07：重建的类型默认排在末尾，按删除前顺序写回；顺序没变就不多写一次
+      const fresh = (await api.poi.types({ projectId })).items
+      const order = restoredTypeOrder(
+        snap.orderIds,
+        snap.removedType.id,
+        recreated.id,
+        fresh.map((t) => t.id),
+      )
+      if (order.join('|') !== fresh.map((t) => t.id).join('|'))
+        await api.poi.reorderTypes({ projectId, ids: order })
       refresh()
       toast.toast({ title: `已撤销，点位已转回「${snap.removedType.name.zh}」`, tone: 'success' })
     } catch (e) {
@@ -120,8 +149,13 @@ export function TypesManager({
     const c = confirm
     setConfirm(null)
     if (c.kind === 'delete') {
-      const snap = makeSnapshot('delete', c.from, poiIdsOf(c.from.id), c.to)
-      undoSlot.set(snap)
+      const snap = makeSnapshot(
+        'delete',
+        c.from,
+        poiIdsOf(c.from.id),
+        c.to,
+        items.map((t) => t.id),
+      )
       void run(
         () =>
           api.poi.deleteType({
@@ -133,8 +167,13 @@ export function TypesManager({
         snap,
       )
     } else {
-      const snap = makeSnapshot('merge', c.from, poiIdsOf(c.from.id), c.to)
-      undoSlot.set(snap)
+      const snap = makeSnapshot(
+        'merge',
+        c.from,
+        poiIdsOf(c.from.id),
+        c.to,
+        items.map((t) => t.id),
+      )
       void run(
         () => api.poi.mergeTypes({ fromId: c.from.id, toId: c.to.id }),
         `已把「${c.from.name.zh}」合并到「${c.to.name.zh}」`,
@@ -171,6 +210,22 @@ export function TypesManager({
       >
         <div className="flex max-h-(--zj-layout-dialog) flex-col gap-4 overflow-auto">
           {error && <Notice tone="danger">{error}</Notice>}
+          {/* C09：就地撤销行——toast 在弹窗焦点陷阱外、键盘够不着，这里给同通路入口 */}
+          {undoNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-control bg-surface-raised px-3 py-2">
+              <span className="min-w-0 text-small text-text-primary">
+                {undoNoticeText(undoNotice)}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                leading={<Undo2 className="size-4" aria-hidden />}
+                onClick={() => void undoLast('notice')}
+              >
+                撤销
+              </Button>
+            </div>
+          )}
           <input
             ref={iconInput}
             type="file"
@@ -258,7 +313,7 @@ export function TypesManager({
           </div>
         }
       >
-        <p className="text-small text-text-secondary">完成后可以在提示里点「撤销」恢复。</p>
+        <p className="text-small text-text-secondary">完成后可以在弹窗顶部点「撤销」恢复。</p>
       </Dialog>
     </>
   )

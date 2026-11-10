@@ -54,6 +54,7 @@ import { PoiMediaPanel } from './space-editor/poi-media-panel.tsx'
 import { type LiveDraft, PoiLivePreview } from './space-editor/poi-preview.tsx'
 import { CategoryFilter, PoiTools } from './space-editor/poi-tools.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
+import { StickyPreviewShell } from './space-editor/sticky-preview.tsx'
 import { TypesManager } from './space-editor/types-manager.tsx'
 import { useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
@@ -651,8 +652,10 @@ function SpacePage() {
   // 底图左右两侧落不中点（e2e 实测）；面板列内常驻既不挤地图，也不会随选中变化跳动。
   // B13：sticky 吸顶——编辑列滚动时预览始终可见；-mx-6/-mt-6 让吸顶后的底色
   // 铺满内边距带，滚动内容从其下穿过不露白
+  // C01：外壳同时把吸顶块高度写成 aside 的 scroll-padding-top，聚焦与
+  // scrollIntoView 的控件停在预览下方，不被吸顶块盖住
   const desktopPreviewBlock = space ? (
-    <div className="sticky -top-6 z-10 -mx-6 -mt-6 shrink-0 bg-surface-card px-6 pt-6 pb-3">
+    <StickyPreviewShell className="sticky -top-6 z-10 -mx-6 -mt-6 shrink-0 bg-surface-card px-6 pt-6 pb-3">
       {previewAside ?? (
         <div className="flex flex-col gap-2" data-testid="poi-live-preview-empty">
           <span className="text-small text-text-secondary">大屏预览（未保存也会刷新）</span>
@@ -661,7 +664,7 @@ function SpacePage() {
           </p>
         </div>
       )}
-    </div>
+    </StickyPreviewShell>
   ) : null
 
   const list = (
@@ -1023,7 +1026,12 @@ function SpacePage() {
           }
         >
           {!mobile && previewAside && (
-            <div className="sticky top-0 z-10 bg-surface-card">{previewAside}</div>
+            // C01：Sheet 滚动区是 px-6 py-4，吸顶块按同法补偿（-top-4/-mt-4 盖住
+            // 上内边距带、-mx-6/px-6 满宽底色），顶边与容器对齐、不漏半行字；
+            // 外壳同样给滚动区写 scroll-padding-top
+            <StickyPreviewShell className="sticky -top-4 z-10 -mx-6 -mt-4 bg-surface-card px-6 pt-4 pb-3">
+              {previewAside}
+            </StickyPreviewShell>
           )}
           {panel}
         </Sheet>
