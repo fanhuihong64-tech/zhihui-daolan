@@ -99,14 +99,14 @@ const spaceRoute = page(
   () => import('./pages/space.tsx'),
   'SpacePage',
   { module: 'space', crumbs: ['空间与点位'] },
-  ['poi', 'create', 'space', 'panel', 'lang'],
+  ['poi', 'create', 'space', 'panel', 'lang', 'todo', 'move', 'near', 'name'],
 )
 const contentRoute = page(
   '/content',
   () => import('./pages/content.tsx'),
   'ContentPage',
   { module: 'content', crumbs: ['内容'] },
-  ['tab', 'lang'],
+  ['tab', 'lang', 'todo'],
 )
 const knowledgeRoute = page(
   '/knowledge',
@@ -134,7 +134,7 @@ const devicesRoute = page(
   () => import('./pages/devices.tsx'),
   'DevicesPage',
   { module: 'device', crumbs: ['设备'] },
-  ['device', 'status', 'create', 'count', 'claim', 'code'],
+  ['device', 'status', 'create', 'count', 'claim', 'code', 'todo'],
 )
 /** 设备完整配置详情：设备位配置、生效定制、内容版本、硬件、健康、指令与日志 */
 const deviceRoute = page(

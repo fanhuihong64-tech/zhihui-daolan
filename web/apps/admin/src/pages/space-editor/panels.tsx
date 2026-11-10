@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { DeviceSlot, Poi, PoiIconKey, Space } from '@zhijing/contract'
 import { POI_ICON_KEYS } from '@zhijing/contract'
+import { mergePoiBlocks } from '@zhijing/core'
 import {
   Button,
   cx,
@@ -14,11 +15,13 @@ import {
   Tooltip,
   useToast,
 } from '@zhijing/ui'
-import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2, Upload } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Plus, Trash2, Upload } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { usePoiTypes } from '../../api/queries.ts'
 import { toUserMessage } from '../states.tsx'
+import { dayChipClass } from './display-panel-logic.ts'
+import { moveBy, moveItem } from './drag-sort.ts'
 import type { Pixel } from './editor-map.tsx'
 import { IconGlyph } from './icon-glyph.tsx'
 import { POI_ICON_LABELS } from './markers.ts'
@@ -146,6 +149,7 @@ export function PoiForm({
   actions,
   compact,
   onDone,
+  onNameDraft,
 }: {
   spaceId: string
   projectId?: string
@@ -153,9 +157,11 @@ export function PoiForm({
   pixel: Pixel
   initialName?: string
   actions: EditorActions
-  /** 手机：只改名称、图标、可见档与显示 */
+  /** 手机：只改名称、图标、可见档与显示状态（三态，含临时关闭） */
   compact?: boolean
   onDone: (created?: Poi) => void
+  /** 实时预览（R01）：名称输入即上报草稿，不等保存 */
+  onNameDraft?: (name: string) => void
 }) {
   const toast = useToast()
   const [zh, setZh] = useState(poi?.name.zh ?? initialName ?? '')
@@ -165,8 +171,12 @@ export function PoiForm({
   const [tags, setTags] = useState((poi?.tags ?? []).join('、'))
   const [iconKey, setIconKey] = useState<PoiIconKey | null>(poi?.iconKey ?? null)
   const [level, setLevel] = useState<Poi['displayLevel']>(poi?.displayLevel ?? 'far')
-  const [visible, setVisible] = useState((poi?.status ?? 'active') === 'active')
+  // R20：compact 也用三态 status——原来用布尔「终端显示」保存，临时关闭会被压成不显示
+  const [status, setStatus] = useState<Poi['status']>(poi?.status ?? 'active')
   const [label, setLabel] = useState(poi?.labelVisible ?? true)
+  useEffect(() => {
+    onNameDraft?.(zh)
+  }, [zh, onNameDraft])
   const [error, setError] = useState<string | null>(null)
   const conflicts = useConflicts(spaceId, zh, poi?.pixel ?? pixel, level, poi?.id)
   const first = useRef<HTMLInputElement>(null)
@@ -217,7 +227,7 @@ export function PoiForm({
       ...(compact
         ? {
             displayLevel: level,
-            status: visible ? 'active' : ('hidden' as const),
+            status,
             labelVisible: label,
           }
         : {
@@ -420,12 +430,19 @@ export function PoiForm({
               options={LEVEL_OPTIONS.map((o) => ({ ...o }))}
             />
           </div>
-          <Switch
-            label="终端显示"
-            description="关掉后终端不显示，后台仍可编辑"
-            checked={visible}
-            onCheckedChange={setVisible}
-          />
+          <div className="flex flex-col gap-2">
+            <span className="text-small text-text-secondary">终端上怎么显示</span>
+            <RadioGroup
+              aria-label="显示状态"
+              value={status}
+              onValueChange={(v) => setStatus(v as Poi['status'])}
+              options={[
+                { value: 'active', label: '正常显示' },
+                { value: 'closed', label: '临时关闭', description: '大屏上变灰，并写明关闭原因' },
+                { value: 'hidden', label: '不显示', description: '终端完全不出现，后台仍可编辑' },
+              ]}
+            />
+          </div>
           <Switch
             label="显示地图标签"
             description="底图上已经印着这个地名时关掉，免得重复"
@@ -449,7 +466,16 @@ export function PoiForm({
 const DAY_LABELS = ['日', '一', '二', '三', '四', '五', '六']
 
 /** 「显示」页签：是否显示、开放时间、临时关闭（关闭后大屏变灰并显示原因） */
-export function PoiDisplayPanel({ poi, actions }: { poi: Poi; actions: EditorActions }) {
+export function PoiDisplayPanel({
+  poi,
+  actions,
+  onStatusDraft,
+}: {
+  poi: Poi
+  actions: EditorActions
+  /** 实时预览（R01）：状态/关闭原因输入即上报草稿 */
+  onStatusDraft?: (draft: { status: Poi['status']; closedReason: string }) => void
+}) {
   const toast = useToast()
   const [status, setStatus] = useState<Poi['status']>(poi.status)
   const [reason, setReason] = useState(poi.closedReason?.zh ?? '')
@@ -457,6 +483,9 @@ export function PoiDisplayPanel({ poi, actions }: { poi: Poi; actions: EditorAct
   const [label, setLabel] = useState(poi.labelVisible)
   const [hours, setHours] = useState<NonNullable<Poi['openHours']>>(poi.openHours ?? [])
   const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    onStatusDraft?.({ status, closedReason: reason })
+  }, [status, reason, onStatusDraft])
 
   const save = async () => {
     try {
@@ -520,9 +549,8 @@ export function PoiDisplayPanel({ poi, actions }: { poi: Poi; actions: EditorAct
                   aria-pressed={rule.days.includes(day)}
                   className={cx(
                     'rounded-round px-2 py-1 text-caption transition-colors',
-                    rule.days.includes(day)
-                      ? 'bg-(--zj-map-marker-selected-fill) text-text-primary'
-                      : 'bg-surface-hover text-text-secondary hover:text-text-primary',
+                    // R27：选中态用令牌色（石青浅底 + 主文字色，对比度 ≥4.5:1），不用地图选中填充
+                    dayChipClass(rule.days.includes(day)),
                   )}
                   onClick={() =>
                     setHours((prev) =>
@@ -543,10 +571,12 @@ export function PoiDisplayPanel({ poi, actions }: { poi: Poi; actions: EditorAct
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Input
                 aria-label="开始时间"
                 type="time"
+                step={60}
+                className="min-w-24 flex-1"
                 value={rule.open}
                 onChange={(e) =>
                   setHours((prev) =>
@@ -558,6 +588,8 @@ export function PoiDisplayPanel({ poi, actions }: { poi: Poi; actions: EditorAct
               <Input
                 aria-label="结束时间"
                 type="time"
+                step={60}
+                className="min-w-24 flex-1"
                 value={rule.close}
                 onChange={(e) =>
                   setHours((prev) =>
@@ -645,58 +677,101 @@ export function PoiNavPanel({ poi }: { poi: Poi }) {
   )
 }
 
-/** 「内容」页签顶部的顺序条：文字、每项图片/视频、讲解音频是一条可拖排的内容流 */
-export function PoiBlocksBar({ poi, actions }: { poi: Poi; actions: EditorActions }) {
+/**
+ * 「内容」页签顶部的顺序条：文字、图集、每项图片/视频、讲解音频是一条可排的内容流。
+ * R25 合并逻辑不在本文件里实现：用 @zhijing/core 的纯函数 mergePoiBlocks（可单测）——
+ * 打开时把存过的顺序与当前媒体列表合并（已存相对次序保留、新挂媒体自动进顺序、
+ * 已移除媒体的残项剔除、新图片进图集块）；本组件只负责显示合并结果与保存移动后的顺序，
+ * 保存时会把合并后的干净顺序一并落库，残项不会再被带回去。
+ */
+export function PoiBlocksBar({
+  poi,
+  actions,
+  onBlocksDraft,
+}: {
+  poi: Poi
+  actions: EditorActions
+  /** 实时预览（R01）：顺序变化即上报草稿 */
+  onBlocksDraft?: (blocks: NonNullable<Poi['blocks']>) => void
+}) {
   const media = useQuery({
     queryKey: ['poi', 'media', poi.id],
     queryFn: () => api.media.ofPoi({ poiId: poi.id }),
   })
   const items = media.data?.items ?? []
   const byId = new Map(items.map((m) => [m.id, m]))
-  const fallback: NonNullable<Poi['blocks']> = [
-    { kind: 'text' },
-    ...items.map((m) => ({ kind: 'media' as const, mediaId: m.id })),
-    { kind: 'audio' },
-  ]
-  const blocks = poi.blocks?.length ? poi.blocks : fallback
+  const blocks: NonNullable<Poi['blocks']> = mergePoiBlocks(
+    poi.blocks,
+    // poi_media 只挂图片/视频（音频走讲解音频块）；kind 类型上带 audio，这里按实际挂载收窄
+    items.flatMap((m) =>
+      m.kind === 'image' || m.kind === 'video' ? [{ id: m.id, kind: m.kind }] : [],
+    ),
+  )
   const labelOf = (b: NonNullable<Poi['blocks']>[number]): string => {
     if (b.kind === 'text') return '文字介绍'
     if (b.kind === 'audio') return '讲解音频'
+    if (b.kind === 'gallery') {
+      const titles = (b.mediaIds ?? [])
+        .map((id) => byId.get(id)?.title)
+        .filter((t): t is string => Boolean(t))
+      return titles.length
+        ? `图集 · ${titles.length} 张（${titles.join('、')}）`
+        : `图集 · ${(b.mediaIds ?? []).length} 张`
+    }
     const item = b.mediaId ? byId.get(b.mediaId) : undefined
     if (!item) return '图片/视频（已移除）'
     return item.kind === 'video' ? `视频 · ${item.title}` : `图片 · ${item.title}`
   }
-  const move = async (index: number, dir: -1 | 1) => {
-    const next = [...blocks]
-    const target = index + dir
-    if (target < 0 || target >= next.length) return
-    const [moved] = next.splice(index, 1)
-    if (!moved) return
-    next.splice(target, 0, moved)
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const save = async (next: NonNullable<Poi['blocks']>) => {
+    onBlocksDraft?.(next)
     try {
       await actions.update(poi, { blocks: next })
     } catch {
       // 失败原因由 actions 统一提示
     }
   }
+  // R22：拖动排序为主，上下箭头保留作键盘/无障碍替代
+  const move = (index: number, dir: -1 | 1) => void save(moveBy(blocks, index, dir))
+  const drop = (index: number) => {
+    if (dragIndex !== null && dragIndex !== index) void save(moveItem(blocks, dragIndex, index))
+    setDragIndex(null)
+  }
   if (!media.data) return null
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-small text-text-secondary">内容顺序（大屏上从上到下这样播）</span>
+      <span className="text-small text-text-secondary">
+        内容顺序（拖动排序，大屏上从上到下这样播）
+      </span>
       <ol className="flex flex-col gap-1">
         {blocks.map((b, i) => (
           <li
-            key={`${b.kind}-${b.mediaId ?? ''}-${i}`}
-            className="flex items-center justify-between gap-2 rounded-control border border-line-hairline px-2 py-1"
+            key={`${b.kind}-${b.mediaId ?? b.mediaIds?.join(',') ?? ''}-${i}`}
+            draggable
+            onDragStart={() => setDragIndex(i)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={() => drop(i)}
+            onDragEnd={() => setDragIndex(null)}
+            className={cx(
+              'flex items-center justify-between gap-2 rounded-control border border-line-hairline px-2 py-1',
+              dragIndex === i && 'opacity-40',
+            )}
           >
-            <span className="truncate text-small text-text-primary">{labelOf(b)}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <GripVertical
+                {...icon}
+                aria-hidden
+                className="shrink-0 cursor-grab text-text-muted"
+              />
+              <span className="truncate text-small text-text-primary">{labelOf(b)}</span>
+            </span>
             <span className="flex shrink-0 gap-1">
               <Button
                 type="button"
                 variant="ghost"
                 aria-label={`上移 ${labelOf(b)}`}
                 disabled={i === 0 || actions.busy}
-                onClick={() => void move(i, -1)}
+                onClick={() => move(i, -1)}
               >
                 <ArrowUp {...icon} aria-hidden />
               </Button>
@@ -705,7 +780,7 @@ export function PoiBlocksBar({ poi, actions }: { poi: Poi; actions: EditorAction
                 variant="ghost"
                 aria-label={`下移 ${labelOf(b)}`}
                 disabled={i === blocks.length - 1 || actions.busy}
-                onClick={() => void move(i, 1)}
+                onClick={() => move(i, 1)}
               >
                 <ArrowDown {...icon} aria-hidden />
               </Button>

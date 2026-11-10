@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import type { Poi, PoiIconKey } from '@zhijing/contract'
-import { countByCategory, inferIconKey, POI_CATEGORY_GROUPS } from '@zhijing/core'
+import type { Poi, PoiIconKey, PoiType } from '@zhijing/contract'
+import { inferIconKey } from '@zhijing/core'
 import { Button, cx, Dialog, focusRing, icon, Tooltip, useToast } from '@zhijing/ui'
 import { Hash, Shapes, Sparkles } from 'lucide-react'
 import { useState } from 'react'
@@ -11,19 +11,28 @@ import { IconGlyph } from './icon-glyph.tsx'
 import { IconManager } from './icon-manager.tsx'
 
 /**
- * 分类筛选：终端首页的 6 个分类按钮，每个显示挂了几个点（按点位实际图标归类，没选图标按名称猜，
- * 和终端同一规则）。点一下只看这一类（列表与地图），再点取消；0 个的置灰并说明怎么归进来。
+ * 分类筛选（R26）：按项目类型筛（类型来自 usePoiTypes，就是点位编辑里选的那套），
+ * 每个类型显示挂了几个点。原来按图标大类分（6 个固定分类）与项目类型对不上账
+ * （景点 14 对 13），已废弃。点一下只看这一类（列表与地图），再点取消；0 个的置灰。
  */
 export function CategoryFilter({
   pois,
+  types,
   value,
   onChange,
 }: {
   pois: readonly Poi[]
+  types: readonly PoiType[]
+  /** 选中的类型 ID；null = 全部 */
   value: string | null
   onChange: (key: string | null) => void
 }) {
-  const counts = countByCategory(pois.map((p) => ({ iconKey: p.iconKey, name: p.name.zh })))
+  const counts = new Map<string, number>()
+  let untyped = 0
+  for (const p of pois) {
+    if (p.typeId) counts.set(p.typeId, (counts.get(p.typeId) ?? 0) + 1)
+    else untyped += 1
+  }
   const chip = (on: boolean, disabled: boolean) =>
     cx(
       focusRing,
@@ -36,7 +45,7 @@ export function CategoryFilter({
   return (
     <fieldset
       className="m-0 flex flex-wrap gap-2 border-0 p-0"
-      aria-label="按分类看"
+      aria-label="按类型看"
       data-testid="category-filter"
     >
       <button
@@ -47,31 +56,36 @@ export function CategoryFilter({
       >
         全部 <span className="font-mono tabular-nums">{pois.length}</span>
       </button>
-      {POI_CATEGORY_GROUPS.map((g) => {
-        const n = counts[g.key] ?? 0
+      {types.map((t) => {
+        const n = counts.get(t.id) ?? 0
         const button = (
           <button
-            key={g.key}
+            key={t.id}
             type="button"
-            data-category={g.key}
+            data-category={t.id}
             data-count={n}
-            aria-pressed={value === g.key}
+            aria-pressed={value === t.id}
             aria-disabled={n === 0 || undefined}
-            className={chip(value === g.key, n === 0)}
-            onClick={() => n > 0 && onChange(value === g.key ? null : g.key)}
+            className={chip(value === t.id, n === 0)}
+            onClick={() => n > 0 && onChange(value === t.id ? null : t.id)}
           >
-            <IconGlyph name={g.iconKey as PoiIconKey} className="size-4" />
-            {g.label} <span className="font-mono tabular-nums">{n}</span>
+            {t.iconKey && <IconGlyph name={t.iconKey} className="size-4" />}
+            {t.name.zh} <span className="font-mono tabular-nums">{n}</span>
           </button>
         )
         return n === 0 ? (
-          <Tooltip key={g.key} content="还没有点位归到这一类：给点位选这一类的图标就会归进来">
+          <Tooltip key={t.id} content="还没有点位归到这个类型：在点位编辑里把类型选成它就会归进来">
             <span className="inline-flex">{button}</span>
           </Tooltip>
         ) : (
           button
         )
       })}
+      {untyped > 0 && (
+        <span className="inline-flex h-(--zj-control-sm) items-center px-3 text-small text-text-muted">
+          未分类 <span className="ml-1 font-mono tabular-nums">{untyped}</span>
+        </span>
+      )}
     </fieldset>
   )
 }

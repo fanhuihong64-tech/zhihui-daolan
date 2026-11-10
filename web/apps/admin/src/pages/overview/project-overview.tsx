@@ -533,8 +533,9 @@ export function OverviewPage() {
         />
       ) : (
         <>
-          {pr && <StartGuide key={pr.projectId} progress={pr} />}
+          {/* R30：待办条提到开局引导之前——手机端首屏就能看到、点到，不用先滚过引导 */}
           <TodoBar projectId={projectId} offlineCount={devices.data ? offline : undefined} />
+          {pr && <StartGuide key={pr.projectId} progress={pr} />}
 
           <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-5">
             <Card

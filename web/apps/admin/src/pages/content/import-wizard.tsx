@@ -1,12 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ImportBatch, ImportColumn, ImportRow, ProjectLanguage } from '@zhijing/contract'
 import { languageLabel } from '@zhijing/core'
-import { Button, cx, focusRing, Notice, Select, useToast } from '@zhijing/ui'
+import { Button, cx, focusRing, Input, Notice, Select, useToast } from '@zhijing/ui'
 import { ArrowRight, AudioLines, Check, FileUp, Undo2 } from 'lucide-react'
 import { type DragEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
-import { useSpaces } from '../../api/queries.ts'
+import { usePoiTypes, useSpaces } from '../../api/queries.ts'
 import { toUserMessage } from '../states.tsx'
+import {
+  AMBIGUOUS_ACTIONS,
+  doneExtras,
+  doneHeadline,
+  type RowEdit,
+  recomputeAfterEdit,
+  WIZARD_STEPS,
+  type WizardStep,
+} from './import-wizard-logic.ts'
 import { contentKeys } from './matrix.tsx'
 import { Figure } from './shared.tsx'
 
@@ -41,29 +50,23 @@ const REASON_LABELS: Record<NonNullable<ImportRow['conflictReason']>, string> = 
   ambiguous_match: '名称接近多个点位',
 }
 
-type Step = 'upload' | 'map' | 'check' | 'preview' | 'done'
-const STEPS: { id: Step; label: string }[] = [
-  { id: 'upload', label: '上传' },
-  { id: 'map', label: '对列' },
-  { id: 'check', label: '核对' },
-  { id: 'preview', label: '预览' },
-]
+type Step = WizardStep
 
+/** R31：五步与流水线对应（上传/认值/核对/落位/完成）；390 横向滚动不折行 */
 function Stepper({ step }: { step: Step }) {
-  const at = STEPS.findIndex((s) => s.id === step)
+  const at = WIZARD_STEPS.findIndex((s) => s.id === step)
   return (
-    <ol className="flex items-center gap-2 text-small" aria-label="导入步骤">
-      {STEPS.map((s, i) => (
-        <li key={s.id} className="flex items-center gap-2">
+    <ol
+      className="flex items-center gap-2 overflow-x-auto text-small whitespace-nowrap"
+      aria-label="导入步骤"
+    >
+      {WIZARD_STEPS.map((s, i) => (
+        <li key={s.id} className="flex shrink-0 items-center gap-2">
           <span
             aria-current={i === at ? 'step' : undefined}
             className={cx(
               'inline-flex items-center gap-1',
-              i === at
-                ? 'text-text-primary'
-                : i < at || step === 'done'
-                  ? 'text-text-secondary'
-                  : 'text-text-muted',
+              i === at ? 'text-text-primary' : i < at ? 'text-text-secondary' : 'text-text-muted',
             )}
           >
             <span
@@ -72,32 +75,42 @@ function Stepper({ step }: { step: Step }) {
                 i === at ? 'border-text-primary' : 'border-line-hairline',
               )}
             >
-              {i < at || step === 'done' ? <Check className="size-3" aria-hidden /> : i + 1}
+              {i < at ? <Check className="size-3" aria-hidden /> : i + 1}
             </span>
             {s.label}
           </span>
-          {i < STEPS.length - 1 && <span className="h-px w-6 bg-line-hairline" aria-hidden />}
+          {i < WIZARD_STEPS.length - 1 && (
+            <span className="h-px w-6 shrink-0 bg-line-hairline" aria-hidden />
+          )}
         </li>
       ))}
     </ol>
   )
 }
 
-/** 整行把握分：绿直接过、黄建议看一眼、红必须处理 */
-function BandChip({ row }: { row: ImportRow }) {
-  const label = row.band === 'green' ? '把握大' : row.band === 'yellow' ? '建议看一眼' : '必须处理'
+/** 整行把握分：绿直接过、黄建议看一眼、红必须处理（band/confidence 可传行内编辑后的重算值） */
+function BandChip({
+  row,
+  band = row.band,
+  confidence = row.confidence,
+}: {
+  row: ImportRow
+  band?: ImportRow['band']
+  confidence?: number
+}) {
+  const label = band === 'green' ? '把握大' : band === 'yellow' ? '建议看一眼' : '必须处理'
   return (
     <span
       className={cx(
         'font-mono text-caption tabular-nums',
-        row.band === 'green'
+        band === 'green'
           ? 'text-text-secondary'
-          : row.band === 'yellow'
+          : band === 'yellow'
             ? 'text-status-warning'
             : 'text-status-danger',
       )}
     >
-      {label} {row.confidence}
+      {label} {confidence}
     </span>
   )
 }
@@ -303,6 +316,46 @@ export function ImportWizard({
   const input = useRef<HTMLInputElement>(null)
   const { toast } = useToast()
   const qc = useQueryClient()
+  // R09：核对步行内改名称/类型——输入时本地即时重算把握分展示，失焦时经 resolve
+  // 把 title/typeName 持久化到后端（后端按新名重新匹配并重算），apply 按新值入库
+  const [rowEdits, setRowEdits] = useState<Record<string, RowEdit>>({})
+  const [placedCount, setPlacedCount] = useState(0)
+  const poiTypes = usePoiTypes(projectId)
+  const typeNames = useMemo(() => (poiTypes.data ?? []).map((t) => t.name.zh), [poiTypes.data])
+  const editOf = (r: ImportRow): RowEdit => rowEdits[r.id] ?? {}
+  const commitEdit = (r: ImportRow) => {
+    const edit = editOf(r)
+    if (edit.title === undefined && edit.typeName === undefined) return
+    resolve.mutate(
+      [
+        {
+          rowId: r.id,
+          ...(edit.title !== undefined ? { title: edit.title } : {}),
+          ...(edit.typeName !== undefined ? { typeName: edit.typeName } : {}),
+        },
+      ],
+      {
+        onSuccess: () =>
+          setRowEdits((prev) => {
+            const next = { ...prev }
+            delete next[r.id]
+            return next
+          }),
+      },
+    )
+  }
+  const displayRow = (r: ImportRow): ImportRow => {
+    const edit = editOf(r)
+    if (edit.title === undefined && edit.typeName === undefined) return r
+    const rec = recomputeAfterEdit(r, edit)
+    return {
+      ...r,
+      after: { ...r.after, title: edit.title ?? r.after.title },
+      typeName: edit.typeName !== undefined ? edit.typeName || null : r.typeName,
+      confidence: rec.confidence,
+      band: rec.band,
+    }
+  }
 
   const upload = useMutation({
     mutationFn: (file: File) => api.contentImport.upload({ projectId, file, encoding: 'auto' }),
@@ -338,6 +391,8 @@ export function ImportWizard({
         resolution?: ImportRow['resolution']
         poiId?: string
         lang?: string
+        title?: string
+        typeName?: string
       }[],
     ) => api.contentImport.resolve({ id: batch?.id as string, items: items as never }),
     onSuccess: setBatch,
@@ -375,7 +430,10 @@ export function ImportWizard({
       const a = document.createElement('a')
       a.href = url
       a.download = t.fileName
+      // 挂到文档里再点：游离锚点在部分浏览器/自动化环境里会丢 download 文件名
+      document.body.appendChild(a)
       a.click()
+      a.remove()
       URL.revokeObjectURL(url)
     } catch (e) {
       toast({ tone: 'danger', title: '模板没下载下来', description: toUserMessage(e) })
@@ -576,6 +634,18 @@ export function ImportWizard({
       {step === 'check' && batch && (
         <div className="flex flex-col gap-4">
           <p className="text-body text-text-primary">只列出需要你决定的；其余已自动处理</p>
+          <datalist id={`import-type-options-${batch.id}`}>
+            {[
+              ...new Set([
+                ...typeNames,
+                ...(rowsQuery.data?.items
+                  .map((r) => r.typeName)
+                  .filter((t): t is string => Boolean(t)) ?? []),
+              ]),
+            ].map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
           {(stats?.unmatched ?? 0) > 0 && (
             <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-raised p-3 text-small">
               <span className="text-text-secondary">未匹配的点位新建为「待落位」，放在</span>
@@ -614,10 +684,16 @@ export function ImportWizard({
                       {r.lang ? languageLabel(r.lang) : '语种未定'} · 第 {r.rowNo} 行
                     </span>
                     <span className="ml-2">
-                      <BandChip row={r} />
+                      <BandChip
+                        row={r}
+                        band={displayRow(r).band}
+                        confidence={displayRow(r).confidence}
+                      />
                     </span>
-                    {r.typeName && (
-                      <span className="ml-2 text-small text-text-muted">类型：{r.typeName}</span>
+                    {displayRow(r).typeName && (
+                      <span className="ml-2 text-small text-text-muted">
+                        类型：{displayRow(r).typeName}
+                      </span>
                     )}
                   </span>
                   <span className="text-small text-status-warning">
@@ -649,6 +725,37 @@ export function ImportWizard({
                       ))}
                     </span>
                   )}
+                  {/* R09：逐行改名称、类型（类型可从已有里选，也可打字新建）；改完即重算把握分 */}
+                  <span className="flex flex-wrap items-center gap-2 pt-1">
+                    <Input
+                      size="sm"
+                      aria-label={`第 ${r.rowNo} 行名称`}
+                      className="w-(--zj-layout-menu)"
+                      value={editOf(r).title ?? r.after.title}
+                      onChange={(e) =>
+                        setRowEdits((prev) => ({
+                          ...prev,
+                          [r.id]: { ...editOf(r), title: e.target.value },
+                        }))
+                      }
+                      onBlur={() => commitEdit(r)}
+                    />
+                    <Input
+                      size="sm"
+                      aria-label={`第 ${r.rowNo} 行类型`}
+                      className="w-(--zj-layout-menu)"
+                      placeholder="类型（可打字新建）"
+                      list={`import-type-options-${batch.id}`}
+                      value={editOf(r).typeName ?? r.typeName ?? ''}
+                      onChange={(e) =>
+                        setRowEdits((prev) => ({
+                          ...prev,
+                          [r.id]: { ...editOf(r), typeName: e.target.value },
+                        }))
+                      }
+                      onBlur={() => commitEdit(r)}
+                    />
+                  </span>
                 </span>
                 <span className="flex shrink-0 flex-wrap items-center gap-2">
                   {r.langBand === 'low' && r.langDecidedBy === 'auto' && (
@@ -679,6 +786,29 @@ export function ImportWizard({
                       </Button>
                     </>
                   )}
+                  {/* R10：歧义行除了选候选，还能新建或跳过 */}
+                  {r.conflictReason === 'ambiguous_match' &&
+                    !r.match &&
+                    AMBIGUOUS_ACTIONS.map((a) => (
+                      <Button
+                        key={a.resolution}
+                        size="sm"
+                        variant={
+                          r.resolution === a.resolution
+                            ? 'primary'
+                            : a.resolution === 'create'
+                              ? 'secondary'
+                              : 'ghost'
+                        }
+                        onClick={() =>
+                          resolve.mutate([
+                            { rowId: r.id, resolution: a.resolution as 'create' | 'skip' },
+                          ])
+                        }
+                      >
+                        {a.label}
+                      </Button>
+                    ))}
                   {r.diff === 'conflict' && r.conflictReason !== 'ambiguous_match' && (
                     <>
                       <Button
@@ -725,6 +855,11 @@ export function ImportWizard({
 
       {step === 'preview' && batch && stats && (
         <div className="flex flex-col gap-4">
+          <datalist id={`import-type-options-${batch.id}`}>
+            {typeNames.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
           {batch.mediaFiles.length > 0 && (
             <Notice tone="info">
               压缩包里 {batch.mediaFiles.length} 个图片/视频：
@@ -768,8 +903,44 @@ export function ImportWizard({
                 <li key={r.id} className="flex flex-col gap-1 py-3">
                   <span className="text-small text-text-muted">
                     {DIFF_LABELS[r.diff]} · {r.match?.title ?? r.key} ·{' '}
-                    {r.lang ? languageLabel(r.lang) : '—'} · <BandChip row={r} />
-                    {r.typeName && ` · 类型：${r.typeName}`}
+                    {r.lang ? languageLabel(r.lang) : '—'} ·{' '}
+                    <BandChip
+                      row={r}
+                      band={displayRow(r).band}
+                      confidence={displayRow(r).confidence}
+                    />
+                    {displayRow(r).typeName && ` · 类型：${displayRow(r).typeName}`}
+                  </span>
+                  {/* R09：预览步也能逐行改名称、类型 */}
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Input
+                      size="sm"
+                      aria-label={`预览第 ${r.rowNo} 行名称`}
+                      className="w-(--zj-layout-menu)"
+                      value={editOf(r).title ?? r.after.title}
+                      onChange={(e) =>
+                        setRowEdits((prev) => ({
+                          ...prev,
+                          [r.id]: { ...editOf(r), title: e.target.value },
+                        }))
+                      }
+                      onBlur={() => commitEdit(r)}
+                    />
+                    <Input
+                      size="sm"
+                      aria-label={`预览第 ${r.rowNo} 行类型`}
+                      className="w-(--zj-layout-menu)"
+                      placeholder="类型（可打字新建）"
+                      list={`import-type-options-${batch.id}`}
+                      value={editOf(r).typeName ?? r.typeName ?? ''}
+                      onChange={(e) =>
+                        setRowEdits((prev) => ({
+                          ...prev,
+                          [r.id]: { ...editOf(r), typeName: e.target.value },
+                        }))
+                      }
+                      onBlur={() => commitEdit(r)}
+                    />
                   </span>
                   {(['title', 'summary', 'body', 'script'] as const)
                     .filter((k) => r.after[k] && r.after[k] !== (r.before?.[k] ?? ''))
@@ -783,7 +954,19 @@ export function ImportWizard({
             <Button variant="ghost" onClick={() => setStep(needs ? 'check' : 'map')}>
               上一步
             </Button>
-            <Button loading={apply.isPending} onClick={() => apply.mutate()}>
+            <Button
+              loading={apply.isPending}
+              onClick={() => {
+                // 已落位数：预览步落过位的新建行（按行 key 去重），完成文案分开写（R28）
+                const placed = new Set(
+                  (rowsQuery.data?.items ?? [])
+                    .filter((r) => r.diff === 'unmatched' && r.resolution === 'create' && r.pixel)
+                    .map((r) => r.key),
+                )
+                setPlacedCount(placed.size)
+                apply.mutate()
+              }}
+            >
               导入：新增 {stats.new} 条，更新 {stats.update} 条
             </Button>
           </div>
@@ -793,24 +976,14 @@ export function ImportWizard({
       {step === 'done' && result && (
         <div className="flex flex-col gap-4">
           <p className="text-body-large text-text-primary">
-            已导入 {result.created + result.updated} 条
-            {result.newPois ? `，新建 ${result.newPois} 个待落位点位` : ''}
+            {doneHeadline({ ...result, placedPois: placedCount })}
           </p>
           <p className="text-small text-text-secondary">
             介绍表是你们自己写的文字，导入即为已审，不用逐条审核。下一步：一键生成讲解音频，然后发布，终端下载到本地离线播放
             {result.staleAudio > 0 && `。其中 ${result.staleAudio} 条讲解稿有变化，音频会一并更新`}
           </p>
-          {(result.summariesDerived > 0 ||
-            result.voiceQueued > 0 ||
-            result.typesCreated > 0 ||
-            result.mediaAttached > 0) && (
-            <p className="text-small text-text-secondary">
-              导入时顺手办完：
-              {result.summariesDerived > 0 && `给 ${result.summariesDerived} 个点位自动摘了简介`}
-              {result.voiceQueued > 0 && `；${result.voiceQueued} 个点位的讲解音频已排队生成`}
-              {result.typesCreated > 0 && `；新建了 ${result.typesCreated} 个类型`}
-              {result.mediaAttached > 0 && `；${result.mediaAttached} 个图片/视频已挂到点位上`}
-            </p>
+          {doneExtras(result) && (
+            <p className="text-small text-text-secondary">{doneExtras(result)}</p>
           )}
           <div className="flex flex-wrap gap-2">
             {onVoice && (

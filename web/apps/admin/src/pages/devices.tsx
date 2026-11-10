@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import type { Device, IssuedActivationCode, Space } from '@zhijing/contract'
 import {
   Button,
@@ -64,6 +64,7 @@ import {
 } from './devices/fleet.ts'
 import { DISPLAY_TIME_ZONE, formatMoment } from './format.ts'
 import { LoadError } from './states.tsx'
+import { deviceStateMatchesTodo, parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
 const BATCH_ICON: Record<BatchKind, typeof RotateCw> = {
   reboot: RotateCw,
@@ -219,6 +220,21 @@ function Devices() {
   const spaces = useSpaces(projectId)
 
   const [filter, setFilter] = useState<FleetFilter>(() => filterFromStatus(search().get('status')))
+  // 待办条「有屏离线」跳过来（R02/R03）：从路由 search 读，同页跳转也要生效
+  const routeSearch = useSearch({ strict: false }) as { todo?: string }
+  const todo = parseTodo(routeSearch.todo)
+  useEffect(() => {
+    if (todo === 'offline') setFilter('offline')
+  }, [todo])
+  const clearTodo = () =>
+    void navigate({
+      to: '/devices',
+      search: ((prev: Record<string, unknown>) => ({
+        ...prev,
+        todo: undefined,
+        status: undefined,
+      })) as never,
+    })
   const [typeFilter, setTypeFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -262,10 +278,11 @@ function Devices() {
       all.filter(
         (r) =>
           matchesFilter(r, filter) &&
+          deviceStateMatchesTodo(r.state, todo) &&
           matchesQuery(r, query) &&
           (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
       ),
-    [all, filter, query, typeFilter],
+    [all, filter, query, typeFilter, todo],
   )
 
   // 打开的行：按行 ID，或按设备 ID（⌘K、通知带来的是设备 ID）
@@ -564,6 +581,14 @@ function Devices() {
             </div>
           )}
         </div>
+        {todo === 'offline' && (
+          <div className="flex items-center justify-between gap-2 text-small">
+            <span className="text-text-secondary">{TODO_FILTER_LABEL.offline}</span>
+            <Button variant="ghost" size="sm" onClick={clearTodo}>
+              看全部
+            </Button>
+          </div>
+        )}
         {filterBar}
         {body}
       </main>

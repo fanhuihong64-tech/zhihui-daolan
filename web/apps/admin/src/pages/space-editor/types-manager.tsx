@@ -1,17 +1,43 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { PoiType } from '@zhijing/contract'
-import { Button, Dialog, Field, Input, Notice, Select, useToast } from '@zhijing/ui'
-import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
-import { useState } from 'react'
-import { api } from '../../api/client.ts'
-import { keys, usePoiTypes } from '../../api/queries.ts'
+import { Button, Dialog, Field, IconButton, Input, Menu, Notice, useToast } from '@zhijing/ui'
+import { GripVertical, MoreHorizontal, Plus, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { api, assetUrl } from '../../api/client.ts'
+import { keys, usePois, usePoiTypes } from '../../api/queries.ts'
 import { toUserMessage } from '../states.tsx'
+import { moveBy, moveItem } from './drag-sort.ts'
 import { IconGlyph } from './icon-glyph.tsx'
 import { IconPicker } from './panels.tsx'
+import {
+  deleteConfirmText,
+  makeSnapshot,
+  mergeConfirmText,
+  type TypeUndoSnapshot,
+  validateTypeIconFile,
+} from './types-manager-logic.ts'
 
 /**
- * 类型管理：改名、换图标、上下排序、合并、删除（点位自动转移）。
- * 类型只有一层；新建也可以在点位编辑里打字即建，这里管存量。
+ * 后端新增的类型图标上传接口（R24）：契约已定版为 poi.uploadTypeIcon
+ * （POST /poi-types/{id}/icon，SVG/PNG ≤512 KB，服务端单色化后返回更新后的类型）。
+ * 这里用窄类型转换调用，契约 dist 重新 gen 后即与 api.poi 的正式类型合流。
+ */
+const uploadTypeIcon = (input: { id: string; file: File }): Promise<PoiType> =>
+  (
+    api.poi as unknown as {
+      uploadTypeIcon: (input: { id: string; file: File }) => Promise<PoiType>
+    }
+  ).uploadTypeIcon(input)
+
+type ConfirmState =
+  | { kind: 'delete'; from: PoiType; to: PoiType | null }
+  | { kind: 'merge'; from: PoiType; to: PoiType }
+  | null
+
+/**
+ * 类型管理（R21）：一行一个类型——拖柄、图标、就地改名、点位数、更多菜单
+ * （合并到、删除并转到、上传自定义图标、上下移动）。390 下也不溢出。
+ * 删除/合并先弹确认（写清 N 个点位转到 X），完成后可撤销（见 types-manager-logic 的快照机制）。
  */
 export function TypesManager({
   projectId,
@@ -23,88 +49,215 @@ export function TypesManager({
   onOpenChange: (open: boolean) => void
 }) {
   const types = usePoiTypes(open ? projectId : undefined)
+  const pois = usePois(open ? projectId : undefined)
   const qc = useQueryClient()
   const toast = useToast()
   const [newName, setNewName] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<ConfirmState>(null)
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [undoSnapshot, setUndoSnapshot] = useState<TypeUndoSnapshot | null>(null)
+  const iconInput = useRef<HTMLInputElement>(null)
+  const iconTarget = useRef<PoiType | null>(null)
   const items = types.data ?? []
-  const refresh = () => qc.invalidateQueries({ queryKey: keys.poiTypes(projectId) })
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.poiTypes(projectId) })
+    void qc.invalidateQueries({ queryKey: keys.pois(projectId) })
+  }
 
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
+  const run = async (
+    fn: () => Promise<unknown>,
+    ok: string,
+    undoSnap?: TypeUndoSnapshot | null,
+  ) => {
     setError(null)
     try {
       await fn()
-      await refresh()
-      toast.toast({ title: ok, tone: 'success' })
+      refresh()
+      toast.toast({
+        title: ok,
+        tone: 'success',
+        ...(undoSnap ? { onUndo: () => void undoLast() } : {}),
+      })
     } catch (e) {
       setError(toUserMessage(e))
     }
   }
 
-  const move = (index: number, dir: -1 | 1) => {
-    const ids = items.map((t) => t.id)
-    const target = index + dir
-    if (target < 0 || target >= ids.length) return
-    const [moved] = ids.splice(index, 1)
-    if (!moved) return
-    ids.splice(target, 0, moved)
-    void run(() => api.poi.reorderTypes({ projectId, ids }), '顺序已保存')
+  const reorder = (next: readonly PoiType[]) =>
+    void run(() => api.poi.reorderTypes({ projectId, ids: next.map((t) => t.id) }), '顺序已保存')
+
+  const poiIdsOf = (typeId: string) =>
+    (pois.data ?? []).filter((p) => p.typeId === typeId).map((p) => p.id)
+
+  /** 撤销删除/合并：重建同名类型（新 ID），把快照里的点位逐个改回去 */
+  const undoLast = async () => {
+    const snap = undoSnapshot
+    if (!snap) return
+    setUndoSnapshot(null)
+    try {
+      const recreated = await api.poi.createType({
+        projectId,
+        name: snap.removedType.name,
+        ...(snap.removedType.iconKey ? { iconKey: snap.removedType.iconKey } : {}),
+      })
+      for (let i = 0; i < snap.poiIds.length; i += 500)
+        await api.poi.batchUpdate({
+          items: snap.poiIds.slice(i, i + 500).map((id) => ({ id, typeId: recreated.id })),
+        })
+      refresh()
+      toast.toast({ title: `已撤销，点位已转回「${snap.removedType.name.zh}」`, tone: 'success' })
+    } catch (e) {
+      setError(toUserMessage(e))
+    }
+  }
+
+  const doConfirm = () => {
+    if (!confirm) return
+    const c = confirm
+    setConfirm(null)
+    if (c.kind === 'delete') {
+      const snap = makeSnapshot('delete', c.from, poiIdsOf(c.from.id), c.to)
+      setUndoSnapshot(snap)
+      void run(
+        () =>
+          api.poi.deleteType({
+            id: c.from.id,
+            expectedVersion: c.from.version,
+            ...(c.to ? { transferToId: c.to.id } : {}),
+          }),
+        `已删除「${c.from.name.zh}」，${snap.poiIds.length} 个点位转到「${snap.targetName}」`,
+        snap,
+      )
+    } else {
+      const snap = makeSnapshot('merge', c.from, poiIdsOf(c.from.id), c.to)
+      setUndoSnapshot(snap)
+      void run(
+        () => api.poi.mergeTypes({ fromId: c.from.id, toId: c.to.id }),
+        `已把「${c.from.name.zh}」合并到「${c.to.name.zh}」`,
+        snap,
+      )
+    }
+  }
+
+  const pickIconFor = (type: PoiType) => {
+    iconTarget.current = type
+    iconInput.current?.click()
+  }
+  const onIconFile = (file: File | undefined) => {
+    const type = iconTarget.current
+    if (!file || !type) return
+    const check = validateTypeIconFile(file)
+    if (!check.ok) {
+      setError(check.problem ?? '图标文件不对')
+      return
+    }
+    void run(
+      () => uploadTypeIcon({ id: type.id, file }),
+      `已给「${type.name.zh}」换上自定义图标（已统一成单色）`,
+    )
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="点位类型"
-      description="类型只有一层，决定终端上怎么分类、用什么图标。删掉类型时，它的点位会转到你指定的类型（或未分类）。"
-    >
-      <div className="flex max-h-(--zj-layout-dialog) flex-col gap-4 overflow-auto">
-        {error && <Notice tone="danger">{error}</Notice>}
-        <div className="flex items-end gap-2">
-          <div className="flex-1">
-            <Field label="新建类型">
-              <Input
-                aria-label="新类型名称"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="如 茶室、观景台"
-              />
-            </Field>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title="点位类型"
+        description="类型只有一层，决定终端上怎么分类、用什么图标。删掉或合并类型时，点位会转到你指定的类型（或未分类），操作后可以撤销。"
+      >
+        <div className="flex max-h-(--zj-layout-dialog) flex-col gap-4 overflow-auto">
+          {error && <Notice tone="danger">{error}</Notice>}
+          <input
+            ref={iconInput}
+            type="file"
+            accept=".svg,.png,image/svg+xml,image/png"
+            className="sr-only"
+            aria-label="选择类型图标文件"
+            onChange={(e) => {
+              onIconFile(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Field label="新建类型">
+                <Input
+                  aria-label="新类型名称"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="如 茶室、观景台"
+                />
+              </Field>
+            </div>
+            <Button
+              variant="secondary"
+              disabled={!newName.trim()}
+              onClick={() =>
+                void run(async () => {
+                  await api.poi.createType({ projectId, name: { zh: newName.trim() } })
+                  setNewName('')
+                }, `已新建类型「${newName.trim()}」`)
+              }
+            >
+              <Plus className="size-4" aria-hidden />
+              新建
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            disabled={!newName.trim()}
-            onClick={() =>
-              void run(async () => {
-                await api.poi.createType({ projectId, name: { zh: newName.trim() } })
-                setNewName('')
-              }, `已新建类型「${newName.trim()}」`)
-            }
-          >
-            <Plus className="size-4" aria-hidden />
-            新建
-          </Button>
+          <ul className="flex flex-col divide-y divide-line-hairline">
+            {items.map((t, i) => (
+              <TypeRow
+                key={t.id}
+                type={t}
+                all={items}
+                first={i === 0}
+                last={i === items.length - 1}
+                dragging={dragIndex === i}
+                onDragStart={() => setDragIndex(i)}
+                onDrop={() => {
+                  if (dragIndex !== null && dragIndex !== i) reorder(moveItem(items, dragIndex, i))
+                  setDragIndex(null)
+                }}
+                onMove={(dir) => reorder(moveBy(items, i, dir))}
+                onAskDelete={(to) => setConfirm({ kind: 'delete', from: t, to })}
+                onAskMerge={(to) => setConfirm({ kind: 'merge', from: t, to })}
+                onUploadIcon={() => pickIconFor(t)}
+                run={run}
+              />
+            ))}
+          </ul>
+          {items.length === 0 && !types.isPending && (
+            <p className="text-small text-text-muted">
+              还没有类型，在上面新建，或在点位里输入类型名自动建。
+            </p>
+          )}
         </div>
-        <ul className="flex flex-col divide-y divide-line-hairline">
-          {items.map((t, i) => (
-            <TypeRow
-              key={t.id}
-              type={t}
-              all={items}
-              first={i === 0}
-              last={i === items.length - 1}
-              onMove={(dir) => move(i, dir)}
-              run={run}
-            />
-          ))}
-        </ul>
-        {items.length === 0 && !types.isPending && (
-          <p className="text-small text-text-muted">
-            还没有类型，在上面新建，或在点位里输入类型名自动建。
-          </p>
-        )}
-      </div>
-    </Dialog>
+      </Dialog>
+      <Dialog
+        open={confirm !== null}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title={confirm?.kind === 'merge' ? '合并类型' : '删除类型'}
+        description={
+          confirm
+            ? confirm.kind === 'merge'
+              ? mergeConfirmText(confirm.from, confirm.to)
+              : deleteConfirmText(confirm.from, confirm.to?.name.zh ?? '未分类')
+            : undefined
+        }
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setConfirm(null)}>
+              取消
+            </Button>
+            <Button variant="danger" onClick={doConfirm}>
+              {confirm?.kind === 'merge' ? '合并' : '删除'}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-small text-text-secondary">完成后可以在提示里点「撤销」恢复。</p>
+      </Dialog>
+    </>
   )
 }
 
@@ -113,31 +266,67 @@ function TypeRow({
   all,
   first,
   last,
+  dragging,
+  onDragStart,
+  onDrop,
   onMove,
+  onAskDelete,
+  onAskMerge,
+  onUploadIcon,
   run,
 }: {
   type: PoiType
   all: readonly PoiType[]
   first: boolean
   last: boolean
+  dragging: boolean
+  onDragStart: () => void
+  onDrop: () => void
   onMove: (dir: -1 | 1) => void
+  onAskDelete: (to: PoiType | null) => void
+  onAskMerge: (to: PoiType) => void
+  onUploadIcon: () => void
   run: (fn: () => Promise<unknown>, ok: string) => Promise<void>
 }) {
   const [name, setName] = useState(type.name.zh)
   const [pickingIcon, setPickingIcon] = useState(false)
-  const [mergeTo, setMergeTo] = useState('')
-  const [transferTo, setTransferTo] = useState('')
   const others = all.filter((t) => t.id !== type.id)
+  const commitName = () => {
+    const next = name.trim()
+    if (!next || next === type.name.zh) {
+      setName(type.name.zh)
+      return
+    }
+    void run(
+      () => api.poi.updateType({ id: type.id, expectedVersion: type.version, name: { zh: next } }),
+      '已改名',
+    )
+  }
   return (
-    <li className="flex flex-col gap-2 py-3">
+    <li
+      className={`flex flex-col gap-2 py-2 ${dragging ? 'opacity-40' : ''}`}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={onDrop}
+    >
       <div className="flex items-center gap-2">
         <button
           type="button"
-          className="flex size-8 shrink-0 items-center justify-center rounded-control border border-line-hairline text-text-secondary hover:bg-surface-hover"
+          draggable
+          onDragStart={onDragStart}
+          className="flex shrink-0 cursor-grab items-center text-text-muted"
+          aria-label={`拖动排序「${type.name.zh}」`}
+        >
+          <GripVertical className="size-4" aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-control border border-line-hairline text-text-secondary hover:bg-surface-hover"
           aria-label={`给「${type.name.zh}」换图标`}
           onClick={() => setPickingIcon((v) => !v)}
         >
-          {type.iconKey ? (
+          {type.icon ? (
+            <img src={assetUrl(type.icon.assetId)} alt="" className="size-6 object-contain" />
+          ) : type.iconKey ? (
             <IconGlyph name={type.iconKey} />
           ) : (
             <span className="text-caption">无</span>
@@ -147,34 +336,51 @@ function TypeRow({
           aria-label="类型名称"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="flex-1"
+          onBlur={commitName}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          className="min-w-0 flex-1"
         />
-        <span className="shrink-0 font-mono text-small text-text-muted tabular-nums">
-          {type.poiCount} 个点位
+        <span className="shrink-0 font-mono text-small whitespace-nowrap text-text-muted tabular-nums">
+          {type.poiCount} 个
         </span>
-        <Button variant="ghost" aria-label="上移" disabled={first} onClick={() => onMove(-1)}>
-          <ArrowUp className="size-4" aria-hidden />
-        </Button>
-        <Button variant="ghost" aria-label="下移" disabled={last} onClick={() => onMove(1)}>
-          <ArrowDown className="size-4" aria-hidden />
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={name.trim() === type.name.zh || !name.trim()}
-          onClick={() =>
-            void run(
-              () =>
-                api.poi.updateType({
-                  id: type.id,
-                  expectedVersion: type.version,
-                  name: { zh: name.trim() },
-                }),
-              '已改名',
-            )
+        <Menu
+          aria-label={`「${type.name.zh}」的更多操作`}
+          trigger={
+            <IconButton label={`「${type.name.zh}」更多操作`} size="sm">
+              <MoreHorizontal className="size-4" aria-hidden />
+            </IconButton>
           }
-        >
-          改名
-        </Button>
+          items={[
+            { label: '上移', disabled: first, onSelect: () => onMove(-1) },
+            { label: '下移', disabled: last, onSelect: () => onMove(1) },
+            { type: 'separator' },
+            {
+              label: '上传自定义图标（SVG/PNG）',
+              icon: <Upload className="size-4" aria-hidden />,
+              onSelect: onUploadIcon,
+            },
+            { type: 'separator' },
+            {
+              type: 'submenu',
+              label: '合并到',
+              items: others.map((t) => ({
+                label: t.name.zh,
+                onSelect: () => onAskMerge(t),
+              })),
+            },
+            {
+              type: 'submenu',
+              label: '删除并转到',
+              items: [
+                { label: '未分类', onSelect: () => onAskDelete(null) },
+                ...others.map((t) => ({
+                  label: t.name.zh,
+                  onSelect: () => onAskDelete(t),
+                })),
+              ],
+            },
+          ]}
+        />
       </div>
       {pickingIcon && (
         <IconPicker
@@ -188,55 +394,6 @@ function TypeRow({
           }
         />
       )}
-      <div className="flex flex-wrap items-center gap-2 text-small">
-        <Select
-          size="sm"
-          aria-label="合并到"
-          placeholder="合并到…"
-          options={others.map((t) => ({ value: t.id, label: t.name.zh }))}
-          value={mergeTo}
-          onValueChange={setMergeTo}
-        />
-        <Button
-          variant="ghost"
-          disabled={!mergeTo}
-          onClick={() =>
-            void run(
-              () => api.poi.mergeTypes({ fromId: type.id, toId: mergeTo }),
-              `已合并到「${others.find((t) => t.id === mergeTo)?.name.zh ?? ''}」`,
-            )
-          }
-        >
-          合并
-        </Button>
-        <Select
-          size="sm"
-          aria-label="删除后点位转到"
-          placeholder="删除后转到…"
-          options={[
-            { value: '', label: '未分类' },
-            ...others.map((t) => ({ value: t.id, label: t.name.zh })),
-          ]}
-          value={transferTo}
-          onValueChange={setTransferTo}
-        />
-        <Button
-          variant="ghost"
-          onClick={() =>
-            void run(
-              () =>
-                api.poi.deleteType({
-                  id: type.id,
-                  expectedVersion: type.version,
-                  ...(transferTo ? { transferToId: transferTo } : {}),
-                }),
-              `已删除「${type.name.zh}」`,
-            )
-          }
-        >
-          删除
-        </Button>
-      </div>
     </li>
   )
 }

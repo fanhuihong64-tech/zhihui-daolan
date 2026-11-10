@@ -1,13 +1,16 @@
 import { Link } from '@tanstack/react-router'
 import { cx, focusRing } from '@zhijing/ui'
+import { ChevronRight } from 'lucide-react'
 import { useProjectProgress } from '../api/queries.ts'
+import { buildTodoItems } from './todo-filter.ts'
 
 const keepP = (extra: Record<string, string> = {}) =>
   ((prev: Record<string, unknown>) => ({ p: prev.p, ...extra })) as never
 
 /**
- * 待办提醒（A7）：管理员首页与点位列表顶部常驻——缺照片、讲解未生成、
- * 没英文、类型待确认、有屏离线，点一项跳到对应的地方处理。
+ * 待办提醒（A7 + R02/R30）：概览页与点位列表顶部常驻——缺照片、讲解未生成、
+ * 没英文、类型待确认、有屏离线。每项是明显可点的条目（触控高 ≥44px），
+ * 点一项跳到对应页并按行过滤（过滤键 todo，各页从路由 search 读）。
  */
 export function TodoBar({
   projectId,
@@ -15,48 +18,17 @@ export function TodoBar({
   className,
 }: {
   projectId: string | undefined
-  /** 有屏离线只在概览页有现成数据时传 */
+  /** 有屏离线：概览页传设备离线数；空间页传设备位离线计数（见 space.tsx） */
   offlineCount?: number
   className?: string
 }) {
   const progress = useProjectProgress(projectId)
-  const p = progress.data
-  if (!p && !offlineCount) return null
-  const missingAudio = p ? Math.max(0, p.pois - p.poisWithAudio) : 0
-  const items: {
-    key: string
-    text: string
-    to: '/space' | '/content' | '/devices'
-    search?: Record<string, string>
-  }[] = [
-    ...(p && p.poisMissingPhoto > 0
-      ? [{ key: 'photo', text: `${p.poisMissingPhoto} 个点位缺照片`, to: '/space' as const }]
-      : []),
-    ...(missingAudio > 0
-      ? [{ key: 'audio', text: `${missingAudio} 个点位讲解未生成`, to: '/content' as const }]
-      : []),
-    ...(p && p.poisMissingEn > 0
-      ? [{ key: 'en', text: `${p.poisMissingEn} 个点位没英文`, to: '/content' as const }]
-      : []),
-    ...(p && p.poisTypeUnconfirmed > 0
-      ? [
-          {
-            key: 'type',
-            text: `${p.poisTypeUnconfirmed} 个点位类型待确认`,
-            to: '/space' as const,
-            search: { todo: 'type' },
-          },
-        ]
-      : []),
-    ...(offlineCount
-      ? [{ key: 'offline', text: `${offlineCount} 台屏离线`, to: '/devices' as const }]
-      : []),
-  ]
+  const items = buildTodoItems(progress.data, offlineCount)
   if (items.length === 0) return null
   return (
     <section
       className={cx(
-        'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line-hairline bg-surface-card px-4 py-3',
+        'flex flex-wrap items-center gap-2 rounded-card border border-line-hairline bg-surface-card px-4 py-3',
         className,
       )}
       aria-label="待办提醒"
@@ -67,12 +39,14 @@ export function TodoBar({
           key={item.key}
           to={item.to}
           search={keepP(item.search)}
+          data-todo={item.key}
           className={cx(
             focusRing,
-            'text-small text-text-secondary underline-offset-4 transition-colors hover:text-text-primary hover:underline',
+            'inline-flex min-h-12 items-center gap-1 rounded-control border border-line-hairline px-3 text-small text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary',
           )}
         >
           {item.text}
+          <ChevronRight className="size-4" aria-hidden />
         </Link>
       ))}
     </section>

@@ -12,6 +12,7 @@ import { MediaLibraryView } from './content/media-library.tsx'
 import { VoicePanel } from './content/voice-panel.tsx'
 import { Page, RequirePermission } from './page.tsx'
 import { RowsSkeleton } from './states.tsx'
+import { parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
 type Tab = 'texts' | 'import' | 'voice' | 'media'
 
@@ -22,8 +23,16 @@ type Tab = 'texts' | 'import' | 'voice' | 'media'
 export function ContentPage() {
   const { project } = useCurrentProject()
   const session = useSession()
-  const search = useSearch({ strict: false }) as { tab?: string; lang?: string }
+  const search = useSearch({ strict: false }) as { tab?: string; lang?: string; todo?: string }
   const navigate = useNavigate()
+  // 待办条跳过来时按行过滤（R02）：讲解未生成 / 没英文，只在内容表这一页生效
+  const todo = parseTodo(search.todo)
+  const todoFilter = todo === 'audio' || todo === 'en' ? todo : null
+  const clearTodo = () =>
+    void navigate({
+      to: '/content',
+      search: ((prev: Record<string, unknown>) => ({ ...prev, todo: undefined })) as never,
+    })
 
   const setTab = (next: string) =>
     void navigate({
@@ -109,7 +118,21 @@ export function ContentPage() {
         ) : tab === 'media' ? (
           <MediaLibraryView projectId={project.id} />
         ) : (
-          <ContentMatrixView projectId={project.id} onImport={() => setTab('import')} />
+          <div className="flex flex-col gap-4">
+            {todoFilter && (
+              <div className="flex items-center justify-between gap-2 text-small">
+                <span className="text-text-secondary">{TODO_FILTER_LABEL[todoFilter]}</span>
+                <Button variant="ghost" size="sm" onClick={clearTodo}>
+                  看全部
+                </Button>
+              </div>
+            )}
+            <ContentMatrixView
+              projectId={project.id}
+              onImport={() => setTab('import')}
+              todo={todoFilter}
+            />
+          </div>
         )}
       </RequirePermission>
     </Page>
