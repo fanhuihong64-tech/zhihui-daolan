@@ -9,10 +9,19 @@ import { usePoiTypes, useSpaces } from '../../api/queries.ts'
 import { toUserMessage } from '../states.tsx'
 import {
   AMBIGUOUS_ACTIONS,
+  applyButtonLabel,
+  countNewPois,
+  type DuplicateGroup,
   doneExtras,
   doneHeadline,
+  doneMediaLine,
+  doneTranslationLine,
+  duplicateGroupByRowId,
+  duplicateHint,
+  mediaNotice,
   type RowEdit,
   recomputeAfterEdit,
+  unhandledRedIds,
   WIZARD_STEPS,
   type WizardStep,
 } from './import-wizard-logic.ts'
@@ -52,12 +61,16 @@ const REASON_LABELS: Record<NonNullable<ImportRow['conflictReason']>, string> = 
 
 type Step = WizardStep
 
-/** R31：五步与流水线对应（上传/认值/核对/落位/完成）；390 横向滚动不折行 */
+/**
+ * R31：五步与流水线对应（上传/认值/核对/落位/完成）。
+ * 第二轮返工小问题：390 下步骤条曾被右侧裁掉（只见「4 落」）——窄屏只显示
+ * 当前步名（其余步只留序号），且整条可横滑、容器可收缩，五步不得被裁切。
+ */
 function Stepper({ step }: { step: Step }) {
   const at = WIZARD_STEPS.findIndex((s) => s.id === step)
   return (
     <ol
-      className="flex items-center gap-2 overflow-x-auto text-small whitespace-nowrap"
+      className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto text-small whitespace-nowrap"
       aria-label="导入步骤"
     >
       {WIZARD_STEPS.map((s, i) => (
@@ -77,7 +90,7 @@ function Stepper({ step }: { step: Step }) {
             >
               {i < at ? <Check className="size-3" aria-hidden /> : i + 1}
             </span>
-            {s.label}
+            <span className={i === at ? undefined : 'hidden tablet:inline'}>{s.label}</span>
           </span>
           {i < WIZARD_STEPS.length - 1 && (
             <span className="h-px w-6 shrink-0 bg-line-hairline" aria-hidden />
@@ -372,11 +385,17 @@ export function ImportWizard({
       field: ImportColumn['field']
       lang: string | null
     }) => api.contentImport.remap({ id: batch?.id as string, columns: [c] }),
-    onSuccess: setBatch,
+    onSuccess: (b) => {
+      setBatch(b)
+      void qc.invalidateQueries({ queryKey: ['content', 'import', batch?.id] })
+    },
     onError: (e) => toast({ tone: 'danger', title: '没改成功', description: toUserMessage(e) }),
   })
   const rowsQuery = useQuery({
-    queryKey: ['content', 'import', batch?.id, step, batch?.stats],
+    // B03：key 不再挂 batch.stats——resolve 后行分数变了但 stats 计数可能没变，
+    // 旧 key 会让列表停留在旧行（后端已存黄 70、界面仍显示必须处理 56）。
+    // 改成稳定 key，resolve/remap 成功时显式失效刷新。
+    queryKey: ['content', 'import', batch?.id, 'rows', step],
     queryFn: () =>
       api.contentImport.rows({
         id: batch?.id as string,
@@ -395,7 +414,11 @@ export function ImportWizard({
         typeName?: string
       }[],
     ) => api.contentImport.resolve({ id: batch?.id as string, items: items as never }),
-    onSuccess: setBatch,
+    onSuccess: (b) => {
+      setBatch(b)
+      // B03：决定一存就刷新行列表，分数/带色即时更新（如全部新建后红 56 → 黄 70）
+      void qc.invalidateQueries({ queryKey: ['content', 'import', batch?.id] })
+    },
   })
   const apply = useMutation({
     mutationFn: () =>
@@ -456,6 +479,19 @@ export function ImportWizard({
   ]
   const stats = batch?.stats
   const needs = stats ? stats.conflict + stats.unmatched + stats.lowLang : 0
+  // B02/B04：重复分组、未处理红行数（band 取展示口径，含行内编辑的本地重算）、
+  // 将新建点位数——都从当前步的行现算，resolve 刷新后即时跟随
+  const currentRows = rowsQuery.data?.items ?? []
+  const groupByRow = useMemo(() => duplicateGroupByRowId(currentRows), [currentRows])
+  const redCount = unhandledRedIds(currentRows.map((r) => displayRow(r))).size
+  const newPoiCount = countNewPois(currentRows)
+  const groupOf = (r: ImportRow): DuplicateGroup | undefined => groupByRow.get(r.id)
+  const hintOf = (r: ImportRow): string | null => {
+    const g = groupByRow.get(r.id)
+    return g ? duplicateHint(r, g) : null
+  }
+  // B11：预览步媒体清单（格式不支持的不算配上，单列提示）
+  const media = useMemo(() => mediaNotice(batch?.mediaFiles ?? []), [batch])
 
   return (
     <div className="flex flex-col gap-6 rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6">
@@ -697,14 +733,20 @@ export function ImportWizard({
                     )}
                   </span>
                   <span className="text-small text-status-warning">
-                    {r.diff === 'unmatched'
-                      ? '没找到对应的点位'
-                      : r.conflictReason
-                        ? REASON_LABELS[r.conflictReason]
-                        : r.langBand === 'low'
-                          ? '语种拿不准'
-                          : DIFF_LABELS[r.diff]}
+                    {r.conflictReason === 'duplicate_in_file' && hintOf(r)
+                      ? hintOf(r)
+                      : r.diff === 'unmatched'
+                        ? '没找到对应的点位'
+                        : r.conflictReason
+                          ? REASON_LABELS[r.conflictReason]
+                          : r.langBand === 'low'
+                            ? '语种拿不准'
+                            : DIFF_LABELS[r.diff]}
                   </span>
+                  {/* B04：未匹配重复的第一行也把话说清——同名行只建这一个 */}
+                  {r.conflictReason !== 'duplicate_in_file' && hintOf(r) && (
+                    <span className="text-small text-text-secondary">{hintOf(r)}</span>
+                  )}
                   {r.candidates.length > 0 && !r.match && (
                     <span className="flex flex-wrap gap-2">
                       {r.candidates.map((c) => (
@@ -809,32 +851,96 @@ export function ImportWizard({
                         {a.label}
                       </Button>
                     ))}
-                  {r.diff === 'conflict' && r.conflictReason !== 'ambiguous_match' && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant={
-                          r.resolution === 'keep' || r.resolution === 'skip'
-                            ? 'primary'
-                            : 'secondary'
-                        }
-                        onClick={() => resolve.mutate([{ rowId: r.id, resolution: 'keep' }])}
-                      >
-                        保留后台
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={
-                          r.resolution === 'overwrite' || r.resolution === 'apply'
-                            ? 'primary'
-                            : 'secondary'
-                        }
-                        onClick={() => resolve.mutate([{ rowId: r.id, resolution: 'overwrite' }])}
-                      >
-                        用表里的
-                      </Button>
-                    </>
+                  {/* B04：未匹配重复行——跳过，或合并到第一组那一行（不再给保留后台/用表里的） */}
+                  {groupOf(r) &&
+                    !groupOf(r)?.matched &&
+                    r.conflictReason === 'duplicate_in_file' && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            resolve.mutate([{ rowId: r.id, resolution: 'merge' }])
+                          }}
+                        >
+                          合并到第 {groupOf(r)?.targetRowNo} 行
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => resolve.mutate([{ rowId: r.id, resolution: 'skip' }])}
+                        >
+                          跳过
+                        </Button>
+                      </>
+                    )}
+                  {/* B04：已匹配重复行——先选一行用，选定给整组存决定（选中的 apply、其余 skip） */}
+                  {groupOf(r)?.matched && (
+                    <span
+                      className="flex flex-wrap items-center gap-2"
+                      role="radiogroup"
+                      aria-label={`第 ${r.rowNo} 行：重复内容选一行用`}
+                    >
+                      {groupOf(r)?.members.map((m) => (
+                        <Button
+                          key={m.id}
+                          size="sm"
+                          variant={groupOf(r)?.chosenRowNo === m.rowNo ? 'primary' : 'secondary'}
+                          aria-pressed={groupOf(r)?.chosenRowNo === m.rowNo}
+                          onClick={() =>
+                            resolve.mutate(
+                              (groupOf(r)?.members ?? []).map((x) => ({
+                                rowId: x.id,
+                                resolution: (x.rowNo === m.rowNo
+                                  ? 'apply'
+                                  : 'skip') as ImportRow['resolution'],
+                              })),
+                            )
+                          }
+                        >
+                          用第 {m.rowNo} 行
+                        </Button>
+                      ))}
+                    </span>
                   )}
+                  {/* 重复行没能分组时的兜底：至少能跳过，不给保留后台/用表里的 */}
+                  {!groupOf(r) && r.conflictReason === 'duplicate_in_file' && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => resolve.mutate([{ rowId: r.id, resolution: 'skip' }])}
+                    >
+                      跳过
+                    </Button>
+                  )}
+                  {r.diff === 'conflict' &&
+                    r.conflictReason !== 'ambiguous_match' &&
+                    r.conflictReason !== 'duplicate_in_file' && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant={
+                            r.resolution === 'keep' || r.resolution === 'skip'
+                              ? 'primary'
+                              : 'secondary'
+                          }
+                          onClick={() => resolve.mutate([{ rowId: r.id, resolution: 'keep' }])}
+                        >
+                          保留后台
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={
+                            r.resolution === 'overwrite' || r.resolution === 'apply'
+                              ? 'primary'
+                              : 'secondary'
+                          }
+                          onClick={() => resolve.mutate([{ rowId: r.id, resolution: 'overwrite' }])}
+                        >
+                          用表里的
+                        </Button>
+                      </>
+                    )}
                 </span>
               </li>
             ))}
@@ -860,17 +966,7 @@ export function ImportWizard({
               <option key={t} value={t} />
             ))}
           </datalist>
-          {batch.mediaFiles.length > 0 && (
-            <Notice tone="info">
-              压缩包里 {batch.mediaFiles.length} 个图片/视频：
-              {batch.mediaFiles.filter((m) => m.matched).length} 个已按文件名配上点位
-              {batch.mediaFiles.some((m) => !m.matched) &&
-                `，没配上的：${batch.mediaFiles
-                  .filter((m) => !m.matched)
-                  .map((m) => m.fileName)
-                  .join('、')}`}
-            </Notice>
-          )}
+          {media && <Notice tone={media.hasUnsupported ? 'warning' : 'info'}>{media.text}</Notice>}
           <PlacementStep
             batchId={batch.id}
             projectId={projectId}
@@ -954,21 +1050,34 @@ export function ImportWizard({
             <Button variant="ghost" onClick={() => setStep(needs ? 'check' : 'map')}>
               上一步
             </Button>
-            <Button
-              loading={apply.isPending}
-              onClick={() => {
-                // 已落位数：预览步落过位的新建行（按行 key 去重），完成文案分开写（R28）
-                const placed = new Set(
-                  (rowsQuery.data?.items ?? [])
-                    .filter((r) => r.diff === 'unmatched' && r.resolution === 'create' && r.pixel)
-                    .map((r) => r.key),
-                )
-                setPlacedCount(placed.size)
-                apply.mutate()
-              }}
-            >
-              导入：新增 {stats.new} 条，更新 {stats.update} 条
-            </Button>
+            <span className="flex flex-wrap items-center justify-end gap-3">
+              {redCount > 0 && (
+                <span className="text-small text-status-danger">
+                  标红的行还没处理完，回到核对步处理后才能导入
+                </span>
+              )}
+              <Button
+                loading={apply.isPending}
+                disabled={redCount > 0}
+                onClick={() => {
+                  // 已落位数：预览步落过位的新建行（按行 key 去重），完成文案分开写（R28）
+                  const placed = new Set(
+                    (rowsQuery.data?.items ?? [])
+                      .filter((r) => r.diff === 'unmatched' && r.resolution === 'create' && r.pixel)
+                      .map((r) => r.key),
+                  )
+                  setPlacedCount(placed.size)
+                  apply.mutate()
+                }}
+              >
+                {applyButtonLabel({
+                  redCount,
+                  newPois: newPoiCount,
+                  addedTexts: stats.new,
+                  updatedTexts: stats.update,
+                })}
+              </Button>
+            </span>
           </div>
         </div>
       )}
@@ -984,6 +1093,13 @@ export function ImportWizard({
           </p>
           {doneExtras(result) && (
             <p className="text-small text-text-secondary">{doneExtras(result)}</p>
+          )}
+          {/* B07：翻译结果必须写出来——生成了写条数，没生成写接口给的原因 */}
+          {doneTranslationLine(result) && (
+            <p className="text-small text-text-secondary">{doneTranslationLine(result)}</p>
+          )}
+          {doneMediaLine(result) && (
+            <p className="text-small text-text-secondary">{doneMediaLine(result)}</p>
           )}
           <div className="flex flex-wrap gap-2">
             {onVoice && (
