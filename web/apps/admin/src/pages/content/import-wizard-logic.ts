@@ -14,6 +14,9 @@
  * - C05：步骤条当前步滚入可视区的目标 scrollLeft 计算
  * - C06：预览步按 apply 的计数口径预演新增/更新条数（与完成页同数）；
  *   完成页媒体拆开写（图片/视频与讲解音频分开，合计与后端 mediaAttached 一致）
+ * - 第四轮 C06：新建点位数按 resolution='create' 计（含歧义/冲突行选新建），
+ *   落位列表与已落位数同源（newPoiGroups）；预览五格改由行数据现算
+ *   （previewFigures），预览/按钮/完成页三处数字同源
  */
 
 export type WizardStep = 'upload' | 'map' | 'check' | 'preview' | 'done'
@@ -177,6 +180,8 @@ export interface DupRowLike {
   conflictReason?: string | null
   resolution?: string | null
   match?: { poiId: string } | null
+  /** 预览步落位后行上带的像素坐标（落位列表与已落位数按组判定时用） */
+  pixel?: { x: number; y: number } | null
   /**
    * 后端字段（0027 轮定版形状）：文件内重复组元数据。kind 区分已匹配/未匹配，
    * rowNos 为同组全部行号（含本行、升序），primaryRowNo 为主行行号；
@@ -371,12 +376,47 @@ export function unhandledRedIds(rows: readonly (DupRowLike & { band: Band })[]):
   return ids
 }
 
-/** 将新建的点位数：已决定新建的未匹配行按名称去重（行是点位×语种，点位按名数） */
+/**
+ * 将新建的点位分组（第四轮 C06 口径）：与服务端 apply 的新建集合一致——
+ * resolution='create' 且没命中既有点位的行，按名称折叠分组（近似服务端
+ * raw.group），一个组建一个点位。不看 diff：歧义/冲突行被处置为「新建」
+ * 时 diff 仍是 conflict，旧口径只数 diff='unmatched' 会漏掉它（按钮写 1、
+ * 完成页写 2 的病灶）；未处置的行（resolution 为空）服务端不会建，不计。
+ */
+export function newPoiGroups<T extends DupRowLike>(rows: readonly T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const r of rows) {
+    if (r.resolution !== 'create' || r.match?.poiId) continue
+    const k = foldKeyLoose(r.key)
+    const members = groups.get(k)
+    if (members) members.push(r)
+    else groups.set(k, [r])
+  }
+  return groups
+}
+
+/** 落位步要列的新点位：每个新建组取第一行作代表，与 countNewPois 同源同数 */
+export function newPoiRows<T extends DupRowLike>(rows: readonly T[]): T[] {
+  return [...newPoiGroups(rows).values()].map((members) => members[0] as T)
+}
+
+/** 将新建的点位数（行是点位×语种，点位按名数；口径见 newPoiGroups） */
 export function countNewPois(rows: readonly DupRowLike[]): number {
-  const keys = new Set<string>()
-  for (const r of rows)
-    if (r.diff === 'unmatched' && r.resolution === 'create') keys.add(foldKeyLoose(r.key))
-  return keys.size
+  return newPoiGroups(rows).size
+}
+
+/**
+ * 已落位的新点位数：同名行里任一行带了像素坐标就算这个点位落过位
+ * （像素记在落位时选中的代表行上，代表行随处置变化可能换人，按名兜底）
+ */
+export function placedNewPoiCount(rows: readonly DupRowLike[]): number {
+  const groupKeys = new Set(newPoiGroups(rows).keys())
+  const placed = new Set<string>()
+  for (const r of rows) {
+    const k = foldKeyLoose(r.key)
+    if (r.pixel && groupKeys.has(k)) placed.add(k)
+  }
+  return placed.size
 }
 
 /**
@@ -473,6 +513,35 @@ export function predictApplyCounts(rows: readonly ApplyRowLike[]): {
     written.set(k, sig(r))
   }
   return { created, updated }
+}
+
+/**
+ * 预览步五格统计（第四轮 C06）：全部从行数据现算，与按钮/完成页同源，不再读
+ * batch.stats 的 diff 旧口径（旧口径下 s5 显示「新增 0 / 未匹配 3」、按钮却是
+ * 「新增 3 条」）。五格含义：
+ * - 新增/更新：predictApplyCounts 预演的将写动条数，与按钮文案、完成页
+ *   「已导入 N 条」同数；
+ * - 无变化：diff='unchanged' 的行数（写不写都不变，与服务端 unchanged 同义）；
+ * - 冲突待选/未匹配待定：还没给处置（resolution 为空）的冲突行/未匹配行数——
+ *   是「待决定」计数，处置完即归零，不再把已决定新建的行算进「未匹配」。
+ */
+export function previewFigures(rows: readonly ApplyRowLike[]): {
+  created: number
+  updated: number
+  unchanged: number
+  conflictPending: number
+  unmatchedPending: number
+} {
+  const { created, updated } = predictApplyCounts(rows)
+  let unchanged = 0
+  let conflictPending = 0
+  let unmatchedPending = 0
+  for (const r of rows) {
+    if (r.diff === 'unchanged') unchanged += 1
+    else if (!r.resolution && r.diff === 'conflict') conflictPending += 1
+    else if (!r.resolution && r.diff === 'unmatched') unmatchedPending += 1
+  }
+  return { created, updated, unchanged, conflictPending, unmatchedPending }
 }
 
 // ───────────────────────── B11：媒体格式 ─────────────────────────

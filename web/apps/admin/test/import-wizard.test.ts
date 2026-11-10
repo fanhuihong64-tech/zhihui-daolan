@@ -17,7 +17,10 @@ import {
   duplicateHint,
   mediaNotice,
   mediaSupport,
+  newPoiRows,
+  placedNewPoiCount,
   predictApplyCounts,
+  previewFigures,
   recomputeAfterEdit,
   stepScrollLeft,
   unhandledRedIds,
@@ -699,6 +702,154 @@ describe('导入条数按 apply 口径预演（C06）', () => {
     expect(predictApplyCounts([{ ...low, langDecidedBy: 'user' }])).toEqual({
       created: 1,
       updated: 0,
+    })
+  })
+})
+
+describe('新建计数与预览统计三处同源（第四轮 C06）', () => {
+  type ApplyRowLike = import('../src/pages/content/import-wizard-logic.ts').ApplyRowLike
+  const arow = (p: Partial<ApplyRowLike> & { id: string }): ApplyRowLike => ({
+    sheet: 'Sheet1',
+    rowNo: 1,
+    key: '花房',
+    lang: 'zh-CN',
+    diff: 'unmatched',
+    conflictReason: null,
+    resolution: null,
+    match: null,
+    langBand: 'high',
+    langDecidedBy: 'user',
+    after: { title: '花房', summary: '', body: '正文', script: '' },
+    ...p,
+  })
+  it('歧义行选「新建」计入新建数（旧口径只认 diff=unmatched 会漏，按钮 1 / 完成页 2 的病灶）', () => {
+    const rows = [
+      arow({ id: 'a', rowNo: 1, resolution: 'create' }),
+      arow({
+        id: 'b',
+        rowNo: 2,
+        key: '望湖亭',
+        diff: 'conflict',
+        conflictReason: 'ambiguous_match',
+        resolution: 'create',
+        after: { title: '望湖亭', summary: '', body: '正文', script: '' },
+      }),
+    ]
+    expect(countNewPois(rows)).toBe(2)
+    // 条数同源：两个新点位各写一条 zh 文本，按钮与完成页同数
+    const figures = previewFigures(rows)
+    expect(figures.created).toBe(2)
+    expect(
+      applyButtonLabel({
+        redCount: 0,
+        newPois: countNewPois(rows),
+        addedTexts: figures.created,
+        updatedTexts: figures.updated,
+      }),
+    ).toBe('导入：新建 2 个点位，新增 2 条，更新 0 条')
+  })
+  it('歧义行未处置不计；create 行若已命中既有点位也不计（不是新建）', () => {
+    const undecided = arow({
+      id: 'a',
+      diff: 'conflict',
+      conflictReason: 'ambiguous_match',
+      resolution: null,
+    })
+    expect(countNewPois([undecided])).toBe(0)
+    const matchedCreate = arow({ id: 'b', resolution: 'create', match: { poiId: 'p1' } })
+    expect(countNewPois([matchedCreate])).toBe(0)
+  })
+  it('同名多行（含 conflict 的合并成员）仍只算一个点位', () => {
+    const rows = [
+      arow({ id: 'a', rowNo: 6, resolution: 'create' }),
+      arow({
+        id: 'b',
+        rowNo: 7,
+        diff: 'conflict',
+        conflictReason: 'duplicate_in_file',
+        resolution: 'merge',
+      }),
+      arow({ id: 'c', rowNo: 8, lang: 'en', resolution: 'create' }),
+    ]
+    expect(countNewPois(rows)).toBe(1)
+  })
+  it('落位列表与新建数同源：每组一个代表行，歧义新建也在列；已落位按组内任一成员带像素算', () => {
+    const rows = [
+      arow({ id: 'a1', rowNo: 6, resolution: 'create' }),
+      arow({
+        id: 'a2',
+        rowNo: 7,
+        diff: 'conflict',
+        conflictReason: 'duplicate_in_file',
+        resolution: 'merge',
+        pixel: { x: 10, y: 20 },
+      }),
+      arow({
+        id: 'b1',
+        rowNo: 9,
+        key: '望湖亭',
+        diff: 'conflict',
+        conflictReason: 'ambiguous_match',
+        resolution: 'create',
+      }),
+      arow({ id: 'c1', rowNo: 10, key: '东门', resolution: 'skip' }),
+    ]
+    expect(newPoiRows(rows).map((r) => r.id)).toEqual(['a1', 'b1'])
+    expect(newPoiRows(rows)).toHaveLength(countNewPois(rows))
+    // a 组代表行没像素、合并成员有 → 该组算已落位；b 组没落 → 1
+    expect(placedNewPoiCount(rows)).toBe(1)
+  })
+  it('s5 五格与按钮同数：处置完后新增 3、未匹配待定 0（旧 stats 口径是新增 0 / 未匹配 3）', () => {
+    const decided = [
+      arow({ id: 'a', rowNo: 1, resolution: 'create' }),
+      arow({ id: 'b', rowNo: 2, key: '湖亭', resolution: 'create' }),
+      arow({ id: 'c', rowNo: 3, key: '东门', resolution: 'create' }),
+    ]
+    expect(previewFigures(decided)).toEqual({
+      created: 3,
+      updated: 0,
+      unchanged: 0,
+      conflictPending: 0,
+      unmatchedPending: 0,
+    })
+    // 还没处置时：新增 0、未匹配待定 3——待决定计数随处置归零
+    const pending = decided.map((r) => ({ ...r, resolution: null }))
+    expect(previewFigures(pending)).toEqual({
+      created: 0,
+      updated: 0,
+      unchanged: 0,
+      conflictPending: 0,
+      unmatchedPending: 3,
+    })
+  })
+  it('五格混合：更新/无变化按行算，冲突只数未处置的', () => {
+    const rows = [
+      arow({ id: 'a', rowNo: 1, diff: 'update', resolution: 'apply', match: { poiId: 'p1' } }),
+      arow({ id: 'b', rowNo: 2, key: '湖亭', diff: 'unchanged', match: { poiId: 'p2' } }),
+      arow({
+        id: 'c',
+        rowNo: 3,
+        key: '东门',
+        diff: 'conflict',
+        conflictReason: 'ambiguous_match',
+        resolution: null,
+      }),
+      arow({
+        id: 'd',
+        rowNo: 4,
+        key: '西门',
+        diff: 'conflict',
+        conflictReason: 'locked',
+        resolution: 'keep',
+        match: { poiId: 'p4' },
+      }),
+    ]
+    expect(previewFigures(rows)).toEqual({
+      created: 0,
+      updated: 1,
+      unchanged: 1,
+      conflictPending: 1,
+      unmatchedPending: 0,
     })
   })
 })

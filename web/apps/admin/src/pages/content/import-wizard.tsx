@@ -21,7 +21,9 @@ import {
   duplicateGroupByRowId,
   duplicateHint,
   mediaNotice,
-  predictApplyCounts,
+  newPoiRows,
+  placedNewPoiCount,
+  previewFigures,
   type RowEdit,
   recomputeAfterEdit,
   stepScrollLeft,
@@ -189,13 +191,9 @@ function PlacementStep({
   const space = spaces.data?.find((s) => s.id === spaceId)
   const basemap = space?.basemap ?? null
   const { toast } = useToast()
-  const placeable = useMemo(() => {
-    const seen = new Map<string, ImportRow>()
-    for (const r of rows)
-      if (r.diff === 'unmatched' && r.resolution === 'create' && !seen.has(r.key))
-        seen.set(r.key, r)
-    return [...seen.values()]
-  }, [rows])
+  // 第四轮 C06：落位列表与按钮新建数同源——按 resolution='create' 分组取代表行
+  // （含歧义行选新建的，旧口径只认 diff='unmatched' 会漏列）
+  const placeable = useMemo(() => newPoiRows(rows), [rows])
   const [points, setPoints] = useState<ReadonlyMap<string, { x: number; y: number }>>(new Map())
   const [active, setActive] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
@@ -523,8 +521,9 @@ export function ImportWizard({
   )
   const redCount = unhandledRedIds(currentRows.map((r) => displayRow(r))).size
   const newPoiCount = countNewPois(currentRows)
-  // C06：按钮条数按 apply 口径从全量行预演（预览步 currentRows 即全量），与完成页同数
-  const applyCounts = useMemo(() => predictApplyCounts(currentRows), [currentRows])
+  // C06 + 第四轮：预览五格与按钮条数都由全量行现算（previewFigures 内部即
+  // predictApplyCounts 口径），与完成页同源同数，不读 batch.stats 旧口径
+  const figures = useMemo(() => previewFigures(currentRows), [currentRows])
   const groupOf = (r: ImportRow): DuplicateGroup | undefined => groupByRow.get(r.id)
   const hintOf = (r: ImportRow): string | null => {
     const g = groupByRow.get(r.id)
@@ -1000,7 +999,7 @@ export function ImportWizard({
         </div>
       )}
 
-      {step === 'preview' && batch && stats && (
+      {step === 'preview' && batch && (
         <div className="flex flex-col gap-4">
           <datalist id={`import-type-options-${batch.id}`}>
             {typeNames.map((t) => (
@@ -1015,19 +1014,21 @@ export function ImportWizard({
             rows={rowsQuery.data?.items ?? []}
             onPlaced={() => void rowsQuery.refetch()}
           />
+          {/* 第四轮 C06：五格全部现算——新增/更新与按钮、完成页同数；
+              后两格是待决定计数（还没给处置的行），处置完归零 */}
           <div className="grid grid-cols-2 gap-4 tablet:grid-cols-5">
-            <Figure label="新增" value={stats.new} />
-            <Figure label="更新" value={stats.update} />
-            <Figure label="无变化" value={stats.unchanged} />
+            <Figure label="新增" value={figures.created} />
+            <Figure label="更新" value={figures.updated} />
+            <Figure label="无变化" value={figures.unchanged} />
             <Figure
-              label="冲突"
-              value={stats.conflict}
-              tone={stats.conflict ? 'text-status-warning' : undefined}
+              label="冲突待选"
+              value={figures.conflictPending}
+              tone={figures.conflictPending ? 'text-status-warning' : undefined}
             />
             <Figure
-              label="未匹配"
-              value={stats.unmatched}
-              tone={stats.unmatched ? 'text-status-warning' : undefined}
+              label="未匹配待定"
+              value={figures.unmatchedPending}
+              tone={figures.unmatchedPending ? 'text-status-warning' : undefined}
             />
           </div>
           <ul
@@ -1101,21 +1102,16 @@ export function ImportWizard({
                 loading={apply.isPending}
                 disabled={redCount > 0}
                 onClick={() => {
-                  // 已落位数：预览步落过位的新建行（按行 key 去重），完成文案分开写（R28）
-                  const placed = new Set(
-                    (rowsQuery.data?.items ?? [])
-                      .filter((r) => r.diff === 'unmatched' && r.resolution === 'create' && r.pixel)
-                      .map((r) => r.key),
-                  )
-                  setPlacedCount(placed.size)
+                  // 已落位数：与落位列表同组口径——组内任一成员落过位就算（R28）
+                  setPlacedCount(placedNewPoiCount(rowsQuery.data?.items ?? []))
                   apply.mutate()
                 }}
               >
                 {applyButtonLabel({
                   redCount,
                   newPois: newPoiCount,
-                  addedTexts: applyCounts.created,
-                  updatedTexts: applyCounts.updated,
+                  addedTexts: figures.created,
+                  updatedTexts: figures.updated,
                 })}
               </Button>
             </span>
