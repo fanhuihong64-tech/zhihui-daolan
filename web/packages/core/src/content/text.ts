@@ -57,11 +57,19 @@ function stripZeroWidthAndControls(text: string): string {
 
 /**
  * 名称类清洗（导入的名称、别名、类型）：NFKC（全角字母数字转半角、兼容字转统一字）、
- * 去零宽与控制字符、空白合并成一个空格、去首尾空白。
+ * 去零宽与控制字符、空白合并成一个空格、去首尾空白；部首区（U+2E80–U+2FDF）再逐字
+ * 查 RADICAL_UNIFIED 表转统一汉字——部首补充区多数字没有 NFKC 分解，光靠 NFKC 转不动
+ * （如 ⻓廊 不转成长廊，匹配/别名索引都会对不上）；表中没有的 ⺀、⺚ 保留原字。
  */
 export function cleanImportName(text: string | null | undefined): string {
   if (!text) return ''
-  return stripZeroWidthAndControls(text.normalize('NFKC')).replace(/\s+/g, ' ').trim()
+  const cleaned = stripZeroWidthAndControls(text.normalize('NFKC')).replace(/\s+/g, ' ').trim()
+  let out = ''
+  for (const ch of cleaned) {
+    const cp = ch.codePointAt(0) as number
+    out += cp >= 0x2e80 && cp <= 0x2fdf ? (RADICAL_UNIFIED.get(ch) ?? ch) : ch
+  }
+  return out
 }
 
 /**

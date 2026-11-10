@@ -112,6 +112,13 @@ describe('导入认值清洗（R12）', () => {
     expect(cleanImportName('  山门\u0007  牌坊\t')).toBe('山门 牌坊')
     expect(cleanImportName(null)).toBe('')
   })
+  it('名称类：部首补充区同正文一样查表转统一汉字，无对应统一字的两字保留', () => {
+    // ⻓ = U+2ED3、⻔ = U+2ED4、⻋ = U+2ECB，均无 NFKC 分解：名字不转的话匹配与别名索引都会对不上
+    expect(cleanImportName('⻓廊')).toBe('长廊')
+    expect(cleanImportName('⻔⻋集散点')).toBe('门车集散点')
+    // U+2E80（⺀）与 U+2E9A（⺚）没有对应统一汉字，按定版保留原字
+    expect(cleanImportName('\u2e80心\u2e9a桥')).toBe('\u2e80心\u2e9a桥')
+  })
   it('正文：康熙部首与兼容汉字转统一汉字，全角字母数字转半角，中文标点不变', () => {
     // ⽂ = U+2F42、⽰ = U+2F70（康熙部首），\uF974 是兼容汉字「若」
     expect(cleanImportBody('⽂化⽰范点')).toBe('文化示范点')
