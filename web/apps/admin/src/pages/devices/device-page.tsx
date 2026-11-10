@@ -31,7 +31,14 @@ import { formatMoment, statusLabel } from '../format.ts'
 import { screenText } from '../platform/shared.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
-import { Commands, ConfigSync, DeviceActions, Heartbeats, Upkeep } from './detail.tsx'
+import {
+  Commands,
+  ConfigSync,
+  DeviceActions,
+  DeviceDangerZone,
+  Heartbeats,
+  Upkeep,
+} from './detail.tsx'
 import { formatMb, headingLabel, healthSummary } from './fleet.ts'
 import { GoLocateButton, SlotPositionDialog } from './slot-position.tsx'
 
@@ -673,6 +680,10 @@ export function DevicePage() {
           description="停用或退役的终端不再接收指令，配置保留在设备位上"
         />
       )}
+      <DeviceDangerZone
+        device={d}
+        onDeleted={() => void navigate({ to: '/devices', search: keepP })}
+      />
     </main>
   )
 }

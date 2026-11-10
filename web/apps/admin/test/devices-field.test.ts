@@ -1,6 +1,7 @@
 import type { Device, DeviceCommand, DeviceSlot } from '@zhijing/contract'
 import { describe, expect, it } from 'vitest'
 import {
+  CONFIG_SYNC_LABEL,
   configAnomaly,
   configCommandFacts,
   configSyncState,
@@ -8,6 +9,7 @@ import {
   deleteSlotCopy,
   desiredConfigOf,
   deviceConfigState,
+  locateAction,
   reportedConfigStatus,
   rowUnplaced,
   slotUnplaced,
@@ -131,6 +133,18 @@ describe('期望配置读法（契约字段未到位时为 null）', () => {
     expect(reportedConfigStatus(device('d5', { configStatus: 'synced' }))).toBe('synced')
     expect(desiredConfigOf(device('d6', { desiredConfig: {} }))).toBeNull()
   })
+  it('R7：pending_online（待上线同步）原样透传，文案定版为「待上线同步」', () => {
+    expect(reportedConfigStatus(device('d7', { configStatus: 'pending_online' }))).toBe(
+      'pending_online',
+    )
+    expect(CONFIG_SYNC_LABEL.pending_online).toBe('待上线同步')
+    expect(CONFIG_SYNC_LABEL).toEqual({
+      synced: '已生效',
+      syncing: '同步中',
+      failed: '失败',
+      pending_online: '待上线同步',
+    })
+  })
 })
 
 describe('配置指令事实', () => {
@@ -203,10 +217,32 @@ describe('设备级对账与列表异常', () => {
     const d = device('d3', { configStatus: 'failed' })
     expect(configAnomaly(d)).toBe(true)
   })
+  it('R7：服务端报 pending_online → 对账为待上线同步，列表不露「配置同步失败」', () => {
+    const d = device('d5', {
+      configStatus: 'pending_online',
+      desiredConfig: { volume: 80 },
+      telemetry: telemetry(60),
+      status: 'offline',
+    })
+    expect(deviceConfigState(d)).toBe('pending_online')
+    expect(configAnomaly(d)).toBe(false)
+  })
   it('没有期望字段的老设备 → 不露、对账为 null', () => {
     const d = device('d4', { telemetry: telemetry(60), status: 'offline' })
     expect(deviceConfigState(d)).toBeNull()
     expect(configAnomaly(d)).toBe(false)
+  })
+})
+
+describe('去标注去向（R14）', () => {
+  it('有所属空间 → 空间页带 space 与 slot 定位', () => {
+    expect(locateAction(slot('s1', { spaceId: 'sp1' }))).toEqual({
+      kind: 'locate',
+      search: { p: 'p', space: 'sp1', slot: 's1' },
+    })
+  })
+  it('没有所属空间 → 先建空间：只带项目参数', () => {
+    expect(locateAction(slot('s2'))).toEqual({ kind: 'create-space', search: { p: 'p' } })
   })
 })
 

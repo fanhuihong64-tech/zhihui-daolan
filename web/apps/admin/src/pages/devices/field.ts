@@ -76,17 +76,18 @@ export function desiredConfigOf(device: Device): DesiredConfig | null {
   return out.volume === null && out.brightness === null ? null : out
 }
 
-export type ConfigSyncState = 'synced' | 'syncing' | 'failed'
+export type ConfigSyncState = 'synced' | 'syncing' | 'failed' | 'pending_online'
 
 export const CONFIG_SYNC_LABEL: Record<ConfigSyncState, string> = {
   synced: '已生效',
   syncing: '同步中',
   failed: '失败',
+  pending_online: '待上线同步',
 }
 
-/** 服务端直接给的对账结论（0029 服务端派生，有就优先用） */
+/** 服务端直接给的对账结论（0029 服务端派生，有就优先用；pending_online 为 R7 新增枚举，老契约下不会出现） */
 export function reportedConfigStatus(device: Device): ConfigSyncState | null {
-  return device.configStatus ?? null
+  return (device.configStatus as ConfigSyncState | null | undefined) ?? null
 }
 
 const CONFIG_KINDS: readonly string[] = ['setVolume', 'setBrightness']
@@ -141,6 +142,20 @@ export function deviceConfigState(
     reported: reportedConfigStatus(device),
     ...facts,
   })
+}
+
+/**
+ * 「去标注」点击去向（R14）：有所属空间 → 空间页并选中该设备位；
+ * 没有空间 → 先去空间页建空间（带项目参数），按钮不再灰着不说话。
+ */
+export function locateAction(
+  slot: Pick<DeviceSlot, 'id' | 'projectId' | 'spaceId'>,
+):
+  | { kind: 'locate'; search: { p: string; space: string; slot: string } }
+  | { kind: 'create-space'; search: { p: string } } {
+  if (slot.spaceId)
+    return { kind: 'locate', search: { p: slot.projectId, space: slot.spaceId, slot: slot.id } }
+  return { kind: 'create-space', search: { p: slot.projectId } }
 }
 
 /** 列表关键列只露异常：配置同步失败 */

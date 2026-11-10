@@ -1,12 +1,12 @@
 /**
  * 第七件新增接口的收口层：设备删除、设备位删除、认领新建位带位置。
  * 契约（0029）已落地，这里只做强类型转发 + 统一幂等键，权限口径与契约一致：
- * 删设备 = device.unit.retire（与退役同权，另需二次验证）；删设备位 = device.slot.manage。
+ * 删设备 = device.unit.delete（返工 R5 起独立权限点，另需二次验证）；删设备位 = device.slot.manage。
  */
 import type { Device } from '@zhijing/contract'
 import { api } from '../../api/client.ts'
 
-export const PERM_DEVICE_DELETE = 'device.unit.retire'
+export const PERM_DEVICE_DELETE = 'device.unit.delete'
 export const PERM_SLOT_DELETE = 'device.slot.manage'
 
 const idem = () => ({ context: { idempotencyKey: crypto.randomUUID() } })

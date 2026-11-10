@@ -6,18 +6,27 @@ import { Button, Dialog, Field, icon, Notice, Select, useToast } from '@zhijing/
 import { MapPin } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
+import { locateAction } from './field.ts'
 import { HEADING_OPTIONS, type PixelPoint, PositionPicker } from './position-picker.tsx'
 
 /**
  * 「去标注」：跳到空间页并选中这个设备位，在那边的大底图上标位置。
- * 空间页读 ?space= 与 ?slot= 定位（见 space.tsx）；没指定空间的设备位无处可跳，按钮禁用并说明。
+ * 空间页读 ?space= 与 ?slot= 定位（见 space.tsx）。
+ * 没有所属空间时（R14）不再灰着禁用：按钮改叫「先建空间」，跳空间页（带项目参数）先建空间。
  */
 export function GoLocateButton({ slot }: { slot: DeviceSlot }) {
   const navigate = useNavigate()
-  if (!slot.spaceId)
+  const action = locateAction(slot)
+  if (action.kind === 'create-space')
     return (
-      <Button size="sm" variant="secondary" disabled title="先给设备位指定所属空间">
-        去标注
+      <Button
+        size="sm"
+        variant="secondary"
+        leading={<MapPin {...icon} aria-hidden />}
+        title="这个设备位还没有所属空间，先去空间页建一个"
+        onClick={() => void navigate({ to: '/space', search: action.search as never })}
+      >
+        先建空间
       </Button>
     )
   return (
@@ -28,7 +37,7 @@ export function GoLocateButton({ slot }: { slot: DeviceSlot }) {
       onClick={() =>
         void navigate({
           to: '/space',
-          search: { p: slot.projectId, space: slot.spaceId, slot: slot.id } as never,
+          search: action.search as never,
         })
       }
     >

@@ -30,3 +30,15 @@
     background-color: var(--zj-accent-subtle);
   }
 }
+
+@layer components {
+  /* R17：类型管理弹窗在小屏是底部弹层，撤销行与操作按钮都在底部；弹窗打开期间（TypesManager
+     给 body 挂 zj-modal-toast-top）把通知区改到顶部出现，不再压住弹窗底部。
+     平板与桌面通知在右下角、本就不与弹窗冲突，保持不动。 */
+  @media (max-width: 767.98px) {
+    body.zj-modal-toast-top section[aria-label="通知"] {
+      bottom: auto;
+      top: 0;
+    }
+  }
+}

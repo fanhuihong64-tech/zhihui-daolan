@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
-import type { Device, IssuedActivationCode, Space } from '@zhijing/contract'
+import type { Device, DeviceSlot, IssuedActivationCode, Space } from '@zhijing/contract'
 import {
   Badge,
   Button,
@@ -14,6 +14,7 @@ import {
   icon,
   Select,
   Sheet,
+  Skeleton,
   Status,
   Tabs,
   useBreakpoint,
@@ -64,6 +65,7 @@ import {
   mergeFleet,
   type RowState,
 } from './devices/fleet.ts'
+import { SlotPositionDialog } from './devices/slot-position.tsx'
 import { DISPLAY_TIME_ZONE, formatMoment } from './format.ts'
 import { LoadError, RowsSkeleton } from './states.tsx'
 import { deviceStateMatchesTodo, parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
@@ -131,17 +133,12 @@ function makeColumns(
       grow: 2,
       mobile: 'title',
       cell: (r) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            className={r.id === openId ? 'truncate font-medium text-accent-primary' : 'truncate'}
-          >
+        // R11：名称与「未标位置」标签上下两行——同行时标签挤得名称被省略号截断，现在名称完整显示、标签放第二行
+        <span className="flex min-w-0 flex-col items-start gap-1">
+          <span className={r.id === openId ? 'font-medium text-accent-primary' : undefined}>
             {r.name}
           </span>
-          {rowUnplaced(r) && (
-            <Badge tone="danger" className="shrink-0">
-              未标位置
-            </Badge>
-          )}
+          {rowUnplaced(r) && <Badge tone="danger">未标位置</Badge>}
         </span>
       ),
     },
@@ -258,6 +255,8 @@ function Devices() {
   const [openId, setOpenId] = useState<string | null | undefined>(
     () => clean(search().get('device')) ?? undefined,
   )
+  // R13：「调整位置」弹窗挂在页面级（不嵌在详情抽屉/侧栏里），任何屏宽都只有一层弹层
+  const [positionSlot, setPositionSlot] = useState<DeviceSlot | null>(null)
   const [creating, setCreating] = useState(() => search().get('create') === '1')
   const [createCount] = useState(() => Number(clean(search().get('count'))) || undefined)
   const [claiming, setClaiming] = useState(
@@ -405,10 +404,16 @@ function Devices() {
           now={now}
           typeName={open.slot?.deviceType.name}
           slot={open.slot}
-          spaces={spaces.data ?? []}
+          onDeleted={() => setOpenId(null)}
+          onRequestPosition={setPositionSlot}
         />
       ) : open.slot ? (
-        <SlotDetail slot={open.slot} space={openSpace} now={now} spaces={spaces.data ?? []} />
+        <SlotDetail
+          slot={open.slot}
+          space={openSpace}
+          now={now}
+          onRequestPosition={setPositionSlot}
+        />
       ) : null
     ) : null
     const previewSlotId = open ? (open.slot?.id ?? open.device?.slotId ?? null) : null
@@ -532,6 +537,16 @@ function Devices() {
             {detailBody}
           </Sheet>
         )}
+        {positionSlot && (
+          <SlotPositionDialog
+            slot={positionSlot}
+            spaces={spaces.data ?? []}
+            open
+            onOpenChange={(o) => {
+              if (!o) setPositionSlot(null)
+            }}
+          />
+        )}
       </div>
     )
   }
@@ -595,18 +610,25 @@ function Devices() {
         <div className="flex flex-col gap-4 tablet:flex-row tablet:items-end tablet:justify-between">
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="text-headline text-text-primary">设备</h1>
-            <p className="text-small text-text-muted">
-              {projectName || '—'} · 设备位{' '}
-              <span className="font-mono tabular-nums">{counts.all}</span> 个 · 在线{' '}
-              <span className="font-mono text-text-primary tabular-nums">{counts.online}</span> 台
-              {counts.alert > 0 && (
-                <>
-                  {' '}
-                  · 告警{' '}
-                  <span className="font-mono text-status-warning tabular-nums">{counts.alert}</span>
-                </>
-              )}
-            </p>
+            {/* R10：计数只在数据真的到了之后显示；加载中/报错时放骨架占位，不再先报「设备位 0 个 · 在线 0 台」 */}
+            {loaded && !error ? (
+              <p className="text-small text-text-muted">
+                {projectName || '—'} · 设备位{' '}
+                <span className="font-mono tabular-nums">{counts.all}</span> 个 · 在线{' '}
+                <span className="font-mono text-text-primary tabular-nums">{counts.online}</span> 台
+                {counts.alert > 0 && (
+                  <>
+                    {' '}
+                    · 告警{' '}
+                    <span className="font-mono text-status-warning tabular-nums">
+                      {counts.alert}
+                    </span>
+                  </>
+                )}
+              </p>
+            ) : (
+              <Skeleton className="w-1/2" />
+            )}
           </div>
           {all.length > 0 && (createButton || claimButton) && (
             <div className="flex shrink-0 gap-2">

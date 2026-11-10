@@ -1088,7 +1088,8 @@ export function ImportWizard({
                 </li>
               ))}
           </ul>
-          <div className="flex items-center justify-between gap-4">
+          {/* R15：390 下这一行（上一步 + 长文案导入按钮）横向溢出 37px——小屏纵向堆叠，平板起恢复两端对齐（与对列步 538 行同款排法） */}
+          <div className="flex flex-col gap-2 tablet:flex-row tablet:items-center tablet:justify-between tablet:gap-4">
             <Button variant="ghost" onClick={() => setStep(needs ? 'check' : 'map')}>
               上一步
             </Button>

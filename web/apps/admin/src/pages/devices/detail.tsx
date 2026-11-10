@@ -92,7 +92,7 @@ import {
   refreshResultText,
 } from './fleet.ts'
 import { ScreenshotDialog } from './screenshot.tsx'
-import { GoLocateButton, SlotPositionDialog } from './slot-position.tsx'
+import { GoLocateButton } from './slot-position.tsx'
 
 const ORIENTATION_LABEL = { landscape: '横屏', portrait: '竖屏', auto: '跟随终端' } as const
 
@@ -255,18 +255,16 @@ export function SlotDetail({
   slot,
   space,
   now,
-  spaces,
+  onRequestPosition,
 }: {
   slot: DeviceSlot
   space: Space | undefined
   now: Date
-  /** 全部空间（调整位置时可换空间）；不传时只能在当前空间里改 */
-  spaces?: readonly Space[] | undefined
+  /** R13：「调整位置」交给宿主在页面级打开弹窗（弹窗不挂在详情抽屉里，避免小屏两层弹层叠加） */
+  onRequestPosition?: ((slot: DeviceSlot) => void) | undefined
 }) {
   const has = useHasAll()
-  const [positionOpen, setPositionOpen] = useState(false)
   const code = slot.activationCode
-  const spaceList = spaces ?? (space ? [space] : [])
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2 rounded-card border border-line-hairline bg-surface-page p-4">
@@ -305,7 +303,7 @@ export function SlotDetail({
               <span className="flex flex-wrap gap-2">
                 <GoLocateButton slot={slot} />
                 {has(['device.slot.manage']) && (
-                  <Button size="sm" variant="ghost" onClick={() => setPositionOpen(true)}>
+                  <Button size="sm" variant="ghost" onClick={() => onRequestPosition?.(slot)}>
                     调整位置
                   </Button>
                 )}
@@ -321,18 +319,12 @@ export function SlotDetail({
       </dl>
       {slot.position && has(['device.slot.manage']) && (
         <div>
-          <Button size="sm" variant="secondary" onClick={() => setPositionOpen(true)}>
+          <Button size="sm" variant="secondary" onClick={() => onRequestPosition?.(slot)}>
             调整位置
           </Button>
         </div>
       )}
       <ReactivateSection slot={slot} now={now} />
-      <SlotPositionDialog
-        slot={slot}
-        spaces={spaceList}
-        open={positionOpen}
-        onOpenChange={setPositionOpen}
-      />
     </div>
   )
 }
@@ -868,10 +860,11 @@ export function Upkeep({ device, now }: { device: Device; now: Date }) {
   )
 }
 
-const CONFIG_TONE: Record<ConfigSyncState, 'success' | 'info' | 'danger'> = {
+const CONFIG_TONE: Record<ConfigSyncState, 'success' | 'info' | 'danger' | 'warning'> = {
   synced: 'success',
   syncing: 'info',
   failed: 'danger',
+  pending_online: 'warning',
 }
 
 /**
@@ -965,6 +958,11 @@ export function ConfigSync({ device }: { device: Device }) {
         ))}
       </dl>
       {facts.inflight && <p className="text-caption text-text-muted">指令已下发，等终端回执</p>}
+      {state === 'pending_online' && (
+        <p className="text-caption text-text-muted">
+          设备离线，指令已过期作废；上线后自动按期望值重新下发
+        </p>
+      )}
       {state === 'failed' && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-caption text-text-muted">上次下发没成功，终端可能离线或拒绝执行</p>
@@ -985,7 +983,7 @@ function Overview({
   now,
   typeName,
   slot,
-  spaces,
+  onRequestPosition,
 }: {
   device: Device
   space: Space | undefined
@@ -993,12 +991,10 @@ function Overview({
   typeName?: string | undefined
   /** 绑定的设备位（位置、重新激活都挂在设备位上） */
   slot?: DeviceSlot | null | undefined
-  /** 全部空间（调整位置时可换空间） */
-  spaces?: readonly Space[] | undefined
+  /** R13：同 SlotDetail，「调整位置」由宿主在页面级打开 */
+  onRequestPosition?: ((slot: DeviceSlot) => void) | undefined
 }) {
   const session = useDeviceSession(device.id, device.lifecycle === 'active')
-  const [positionOpen, setPositionOpen] = useState(false)
-  const spaceList = spaces ?? (space ? [space] : [])
   const health = healthSummary(device)
   const t = device.telemetry
   const toneClass = {
@@ -1099,7 +1095,7 @@ function Overview({
                 <span className="text-text-muted">终端不知道自己在哪，「您在这里」不会显示</span>
                 <span className="flex flex-wrap gap-2">
                   <GoLocateButton slot={slot} />
-                  <Button size="sm" variant="ghost" onClick={() => setPositionOpen(true)}>
+                  <Button size="sm" variant="ghost" onClick={() => onRequestPosition?.(slot)}>
                     调整位置
                   </Button>
                 </span>
@@ -1157,14 +1153,6 @@ function Overview({
       )}
 
       {slot && <ReactivateSection slot={slot} now={now} />}
-      {slot && (
-        <SlotPositionDialog
-          slot={slot}
-          spaces={spaceList}
-          open={positionOpen}
-          onOpenChange={setPositionOpen}
-        />
-      )}
     </div>
   )
 }
@@ -1175,7 +1163,8 @@ export function DeviceDetail({
   now,
   typeName,
   slot,
-  spaces,
+  onDeleted,
+  onRequestPosition,
 }: {
   device: Device
   space: Space | undefined
@@ -1184,7 +1173,10 @@ export function DeviceDetail({
   typeName?: string | undefined
   /** 绑定的设备位（位置与重新激活的入口） */
   slot?: DeviceSlot | null | undefined
-  spaces?: readonly Space[] | undefined
+  /** 删除设备成功后回调（关详情面板等） */
+  onDeleted?: () => void
+  /** R13：「调整位置」由宿主在页面级打开（透传给 Overview） */
+  onRequestPosition?: ((slot: DeviceSlot) => void) | undefined
 }) {
   const [tab, setTab] = useState('overview')
   return (
@@ -1215,11 +1207,12 @@ export function DeviceDetail({
           now={now}
           typeName={typeName}
           slot={slot}
-          spaces={spaces}
+          onRequestPosition={onRequestPosition}
         />
       )}
       {tab === 'commands' && <Commands device={device} now={now} />}
       {tab === 'heartbeats' && <Heartbeats device={device} now={now} />}
+      <DeviceDangerZone device={device} onDeleted={onDeleted} />
     </div>
   )
 }
@@ -1232,7 +1225,6 @@ type Pending =
   | { kind: 'schedule' }
   | { kind: 'revoke' }
   | { kind: 'retire' }
-  | { kind: 'delete' }
 
 const DANGER_COPY: Partial<
   Record<DeviceCommandKind, { title: string; body: string; action: string }>
@@ -1248,10 +1240,10 @@ const DANGER_COPY: Partial<
 export function DeviceActions({
   device,
   onSent,
-  onDeleted,
 }: {
   device: Device
   onSent?: () => void
+  /** 兼容旧调用点：删除已移至详情底部危险区（DeviceDangerZone），这里不再处理 */
   onDeleted?: () => void
 }) {
   const has = useHasAll()
@@ -1315,25 +1307,6 @@ export function DeviceActions({
       setBusy(false)
     }
   }
-  /** 删除设备（第七件 7）：服务端先吊销在线设备再删记录、写审计；删完设备位回到待安装 */
-  const removeDevice = async () => {
-    setBusy(true)
-    try {
-      await stepUp.run(() => deleteDevice(device.id))
-      toast({ title: `已删除设备「${device.name}」`, tone: 'success' })
-      setPending(null)
-      void client.invalidateQueries({ queryKey: ['device'] })
-      void client.invalidateQueries({ queryKey: ['deviceSlot'] })
-      onDeleted?.()
-    } catch (e) {
-      if (e instanceof Error && e.message === '已取消二次验证') return
-      const u = toUserFacingError(e)
-      toast({ title: u.reason, description: u.action, tone: 'danger' })
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const more = [
     ...(allowed('setVolume')
       ? [
@@ -1368,7 +1341,7 @@ export function DeviceActions({
           },
         ]
       : []),
-    ...(has(['device.unit.revoke']) || has(['device.unit.retire']) || has([PERM_DEVICE_DELETE])
+    ...(has(['device.unit.revoke']) || has(['device.unit.retire'])
       ? [{ type: 'separator' as const }]
       : []),
     ...(has(['device.unit.revoke'])
@@ -1388,16 +1361,6 @@ export function DeviceActions({
             danger: true,
             icon: <Trash2 {...icon} aria-hidden />,
             onSelect: () => setPending({ kind: 'retire' }),
-          },
-        ]
-      : []),
-    ...(has([PERM_DEVICE_DELETE])
-      ? [
-          {
-            label: '删除设备',
-            danger: true,
-            icon: <Trash2 {...icon} aria-hidden />,
-            onSelect: () => setPending({ kind: 'delete' }),
           },
         ]
       : []),
@@ -1607,18 +1570,81 @@ export function DeviceActions({
         <Notice tone="warning">需要再验证一次身份</Notice>
       </Dialog>
 
+      {stepUp.dialog}
+    </div>
+  )
+}
+
+/**
+ * 危险区（R12）：删除设备不再藏在「更多指令」菜单里，单独放在详情底部：
+ * 红色边框区 + 后果说明 + 独立按钮，点后仍走二次确认与二次验证。
+ * 服务端先吊销在线设备再删记录、写审计；删完设备位回到待安装（第七件 7）。
+ */
+export function DeviceDangerZone({
+  device,
+  onDeleted,
+}: {
+  device: Device
+  onDeleted?: () => void
+}) {
+  const has = useHasAll()
+  const client = useQueryClient()
+  const { toast } = useToast()
+  const stepUp = useStepUp('这项操作会让终端断开连接')
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (device.lifecycle !== 'active' || !has([PERM_DEVICE_DELETE])) return null
+
+  const removeDevice = async () => {
+    setBusy(true)
+    try {
+      await stepUp.run(() => deleteDevice(device.id))
+      toast({ title: `已删除设备「${device.name}」`, tone: 'success' })
+      setConfirming(false)
+      void client.invalidateQueries({ queryKey: ['device'] })
+      void client.invalidateQueries({ queryKey: ['deviceSlot'] })
+      onDeleted?.()
+    } catch (e) {
+      if (e instanceof Error && e.message === '已取消二次验证') return
+      const u = toUserFacingError(e)
+      toast({ title: u.reason, description: u.action, tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const copy = deleteDeviceCopy(device)
+
+  return (
+    <section
+      aria-label="危险区"
+      className="flex flex-col gap-3 rounded-card border border-status-danger bg-status-danger-subtle p-4"
+    >
+      <span className="text-small font-medium text-status-danger">危险区</span>
+      <p className="text-small text-text-secondary">
+        删除这台设备的记录{device.status === 'online' ? '，会先吊销凭据、立即断开连接' : ''}
+        ，不可恢复；它绑定的设备位会回到待安装，位置与配置保留，换新终端重新激活即可。
+      </p>
+      <div>
+        <Button
+          variant="danger"
+          leading={<Trash2 {...icon} aria-hidden />}
+          onClick={() => setConfirming(true)}
+        >
+          删除设备
+        </Button>
+      </div>
       <Dialog
-        open={pending?.kind === 'delete'}
-        onOpenChange={(o) => !o && setPending(null)}
-        title={deleteDeviceCopy(device).title}
-        description={deleteDeviceCopy(device).body}
+        open={confirming}
+        onOpenChange={(o) => !o && setConfirming(false)}
+        title={copy.title}
+        description={copy.body}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setPending(null)}>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>
               取消
             </Button>
             <Button variant="danger" loading={busy} onClick={() => void removeDevice()}>
-              {deleteDeviceCopy(device).action}
+              {copy.action}
             </Button>
           </>
         }
@@ -1626,7 +1652,7 @@ export function DeviceActions({
         <Notice tone="warning">需要再验证一次身份</Notice>
       </Dialog>
       {stepUp.dialog}
-    </div>
+    </section>
   )
 }
 
