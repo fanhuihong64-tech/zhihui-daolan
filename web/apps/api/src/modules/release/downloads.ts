@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { isUuidV7 } from '@zhijing/core'
 import { type Database, eq, releaseArtifacts, withTenant } from '@zhijing/db'
+import { readZip } from '@zhijing/pack'
 import type { ObjectStorage } from '@zhijing/storage'
 import type { FastifyInstance } from 'fastify'
 
@@ -14,13 +15,29 @@ const CHUNK = 4 * 1024 * 1024
  * 必须拿到清单即覆盖目标的整包，否则装完校验必然 HASH_MISMATCH。合并整包不能落
  * release_artifacts 行——0009 的 release_artifacts_full_key 唯一索引（一版一行 full）、
  * base_check（kind='full' 当且仅当 base 为空）与 kind_check（只许 full/delta）三重约束
- * 挡死，所以本体放对象存储固定键，元信息（目标哈希/大小/sha256）放侧车 JSON；
+ * 挡死，所以本体放对象存储，元信息（目标哈希/本体键/大小/sha256）放侧车 JSON；
  * 下载借覆盖差分产物的签名链接加变体参数 v=full 寻址（变体进 MAC，防篡改）。
+ *
+ * 按代写键（G3b）：覆盖三件（差分、合并整包、侧车）的键都带代号——覆盖目标哈希的
+ * 前 16 位，内容寻址、每代不可变。重建时先把新一代三件全写完，最后才切产物行
+ * （差分的指针）到新一代；读端按产物行找到差分、由差分里的目标哈希推出侧车键，
+ * 再由侧车找到整包——任何中间窗口读到的要么是完整旧代、要么是完整新代，
+ * 不会拼出混合字节，也不会出现「差分已是新代、侧车还是旧代」的错代整包
+ * （侧车与差分的目标哈希还要再对一次，对不上当作没有整包）。
  */
-export const layerOverlayFullKey = (tenantId: string, releaseId: string) =>
-  `t/${tenantId}/releases/${releaseId}/layer-overlay-full.zip`
-export const layerOverlayFullMetaKey = (tenantId: string, releaseId: string) =>
-  `t/${tenantId}/releases/${releaseId}/layer-overlay-full.json`
+export const layerOverlayGen = (targetContentHash: string) => targetContentHash.slice(0, 16)
+export const layerOverlayKey = (tenantId: string, releaseId: string, gen: string) =>
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-${gen}.zip`
+export const layerOverlayFullKey = (tenantId: string, releaseId: string, gen: string) =>
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-full-${gen}.zip`
+export const layerOverlayFullMetaKey = (tenantId: string, releaseId: string, gen: string) =>
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-full-${gen}.json`
+/** F2 时期的固定键（无代号）：重建/清理时顺手删掉，免得旧数据残留 */
+export const layerOverlayLegacyKeys = (tenantId: string, releaseId: string) => [
+  `t/${tenantId}/releases/${releaseId}/layer-overlay.zip`,
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-full.zip`,
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-full.json`,
+]
 
 /**
  * 包下载的限时签名链接：HMAC(租户.产物.设备.过期时间)。链接绑定到一台设备，过期时间 = 指令有效期，
@@ -132,28 +149,39 @@ export function registerArtifactDownloads(
       if (!artifact) return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
       let serving = artifact
       if (ok.variant === 'full') {
-        // 变体只对覆盖差分产物（kind=delta 且基线是版本自身）成立：给的是同版本的合并整包
+        // 变体只对覆盖差分产物（kind=delta 且基线是版本自身）成立：给的是同版本的合并整包。
+        // 整包按代寻址：先读差分里的目标哈希推出侧车键，侧车的目标哈希与差分对上才供包。
         if (
           artifact.kind !== 'delta' ||
           !artifact.baseReleaseId ||
           artifact.baseReleaseId !== artifact.releaseId
         )
           return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
-        const metaStored = await deps.storage.get(
-          layerOverlayFullMetaKey(ok.tenantId, artifact.releaseId),
-        )
-        if (!metaStored) return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
+        const deltaStored = await deps.storage.get(artifact.storageKey)
+        if (!deltaStored) return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
         try {
+          const entry = readZip(Buffer.from(deltaStored.body)).find((e) => e.path === 'delta.json')
+          if (!entry) throw new Error('差分缺 delta.json')
+          const delta = JSON.parse(new TextDecoder().decode(entry.data)) as {
+            targetContentHash: string
+          }
+          const metaStored = await deps.storage.get(
+            layerOverlayFullMetaKey(
+              ok.tenantId,
+              artifact.releaseId,
+              layerOverlayGen(delta.targetContentHash),
+            ),
+          )
+          if (!metaStored) throw new Error('侧车不存在')
           const meta = JSON.parse(new TextDecoder().decode(metaStored.body)) as {
+            targetContentHash: string
+            key: string
             size: number
             sha256: string
           }
-          serving = {
-            ...artifact,
-            storageKey: layerOverlayFullKey(ok.tenantId, artifact.releaseId),
-            size: meta.size,
-            sha256: meta.sha256,
-          }
+          if (meta.targetContentHash !== delta.targetContentHash)
+            throw new Error('侧车与差分不同代')
+          serving = { ...artifact, storageKey: meta.key, size: meta.size, sha256: meta.sha256 }
         } catch {
           return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
         }

@@ -153,13 +153,22 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
         error: null,
         result: { stage: 'downloading', via: 'full', bytes: 50, total: 100 },
       })
+      // 成功回执报的哈希必须是这条指令参数里的哈希（真机装完校验的就是它）：
+      // 服务端按 G3d 核对回执哈希与期望，编个假哈希会被判未收敛并重发
+      const [cmd] = await withTenant(db, TENANT, (tx) =>
+        tx
+          .select({ params: deviceCommands.params })
+          .from(deviceCommands)
+          .where(eq(deviceCommands.id, t.commandId as string)),
+      )
+      const commandedHash = (cmd?.params as { contentHash?: string } | undefined)?.contentHash
       await service.onCommandAck(TENANT, t.deviceId, {
         commandId: t.commandId,
         phase,
         error: phase === 'failed' ? { code: 'DISK_FULL', message: '剩余 12 MB' } : null,
         result:
           phase === 'succeeded'
-            ? { contentHash: 'a'.repeat(64), releaseSeq: 1, via: 'full' }
+            ? { contentHash: commandedHash as string, releaseSeq: 1, via: 'full' }
             : null,
       })
     }

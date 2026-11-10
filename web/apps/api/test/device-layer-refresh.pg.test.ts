@@ -40,37 +40,46 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     deltas: Array<{ url: string; size: number; sha256: string; baseContentHash: string }>
   }
 
-  /** 按服务端真实供包口径取一个下载 URL 指向的对象（变体 v=full 走侧车清单指的合并整包键） */
+  /** 按服务端真实供包口径取一个下载 URL 指向的对象（变体 v=full 按代寻址：差分 → 目标哈希 → 同代侧车 → 整包） */
   async function servedObject(url: string): Promise<Buffer> {
     const u = new URL(url)
     const artifactId = u.pathname.split('/').pop() as string
-    let storageKey: string
-    if (u.searchParams.get('v') === 'full') {
-      const metaStored = await storage.get(
-        `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full.json`,
+    const row = (
+      await admin.query<{ storage_key: string; release_id: string }>(
+        'select storage_key, release_id from release_artifacts where id = $1',
+        [artifactId],
       )
-      expect(metaStored, '合并整包侧车应存在').toBeTruthy()
+    ).rows[0]
+    expect(row, '产物行应存在').toBeTruthy()
+    if (u.searchParams.get('v') === 'full') {
+      const deltaObj = await storage.get(row?.storage_key as string)
+      expect(deltaObj, '覆盖差分应存在').toBeTruthy()
+      const files = new Map(
+        readZip(Buffer.from(deltaObj?.body as Uint8Array)).map((e) => [e.path, e.data]),
+      )
+      const dj = JSON.parse(Buffer.from(files.get('delta.json') as Uint8Array).toString()) as {
+        targetContentHash: string
+      }
+      const gen = dj.targetContentHash.slice(0, 16)
+      const metaStored = await storage.get(
+        `t/${TENANT}/releases/${row?.release_id}/layer-overlay-full-${gen}.json`,
+      )
+      expect(metaStored, '同代合并整包侧车应存在').toBeTruthy()
       const meta = JSON.parse(Buffer.from(metaStored?.body as Uint8Array).toString()) as {
+        targetContentHash: string
+        key: string
         size: number
         sha256: string
       }
-      storageKey = `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full.zip`
-      const obj = await storage.get(storageKey)
+      expect(meta.targetContentHash).toBe(dj.targetContentHash)
+      const obj = await storage.get(meta.key)
       expect(obj).toBeTruthy()
       const body = Buffer.from(obj?.body as Uint8Array)
       expect(body.length).toBe(meta.size)
       expect(sha256Hex(body)).toBe(meta.sha256)
       return body
     }
-    const row = (
-      await admin.query<{ storage_key: string }>(
-        'select storage_key from release_artifacts where id = $1',
-        [artifactId],
-      )
-    ).rows[0]
-    expect(row, '产物行应存在').toBeTruthy()
-    storageKey = row?.storage_key as string
-    const obj = await storage.get(storageKey)
+    const obj = await storage.get(row?.storage_key as string)
     expect(obj).toBeTruthy()
     return Buffer.from(obj?.body as Uint8Array)
   }
@@ -347,5 +356,176 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     expect(keptParams.contentHash).toBe(state.overlay2Hash)
     const viaKept = await expectTerminalConverges(keptParams, state.releaseHash)
     expect(viaKept).toBe('delta')
+  })
+
+  // ── G3（第三轮返工）：覆盖的资源与一致性 ──────────────────────────────
+  // 以下四条共用 F2-b 之后的状态：在役设备是换机后的 device2（按 slot 查），
+  // 当前收敛在 state.overlay2Hash。move 辅助走 fleet 正式入口（同步 + 钩子重建覆盖）。
+  async function activeDeviceId(): Promise<string> {
+    const row = (
+      await admin.query<{ id: string }>(
+        `select id from devices where slot_id = $1 and lifecycle = 'active' and deleted_at is null`,
+        [ids.slot],
+      )
+    ).rows[0]
+    return row?.id as string
+  }
+  async function moveSlot(x: number, y: number, heading: number) {
+    const slotRow = (
+      await admin.query<{ version: number }>('select version from device_slots where id = $1', [
+        ids.slot,
+      ])
+    ).rows[0]
+    await fleet.updateSlot(actor, {
+      id: ids.slot,
+      expectedVersion: slotRow?.version as number,
+      position: { pixel: { x, y }, floor: 0 },
+      heading,
+    })
+  }
+  async function targetOf(deviceId: string) {
+    return (
+      await admin.query<{ status: string; command_id: string }>(
+        `select status, command_id from rollout_targets
+          where device_id = $1 order by updated_at desc limit 1`,
+        [deviceId],
+      )
+    ).rows[0] as { status: string; command_id: string }
+  }
+  const g3 = { h3: '', h4: '', h5: '' }
+
+  it('G3d：succeeded 回执报旧哈希不判收敛——目标不置 active 并重发，报对才生效', async () => {
+    const deviceId = await activeDeviceId()
+    await moveSlot(700, 300, 90)
+    const res = await service.desiredFor(TENANT, deviceId, state.overlay2Hash)
+    expect(res.state).toBe('update')
+    const h3 = res.contentHash as string
+    expect(h3).not.toBe(state.overlay2Hash)
+    g3.h3 = h3
+    const t1 = await targetOf(deviceId)
+    // 终端把旧指令装完回 succeeded，但报的是旧哈希：装的不是期望内容
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t1.command_id,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: state.overlay2Hash, releaseSeq: 1, via: 'full' },
+    })
+    const t2 = await targetOf(deviceId)
+    expect(t2.status).not.toBe('active')
+    expect(t2.command_id).not.toBe(t1.command_id)
+    // 重发的指令报对哈希才置 active
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t2.command_id,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: h3, releaseSeq: 1, via: 'delta' },
+    })
+    const t3 = await targetOf(deviceId)
+    expect(t3.status).toBe('active')
+    const settled = await service.desiredFor(TENANT, deviceId, h3)
+    expect(settled.state).toBe('current')
+  })
+
+  it('G3c：在途指令参数已过期时，对账作废旧指令并下发与顶层一致的新参数', async () => {
+    const deviceId = await activeDeviceId()
+    await moveSlot(500, 500, 45)
+    const first = await service.desiredFor(TENANT, deviceId, g3.h3)
+    expect(first.state).toBe('update')
+    const h4 = first.contentHash as string
+    g3.h4 = h4
+    const staleCommandId = first.commandId as string
+    expect((first.params as unknown as UpdateParams).contentHash).toBe(h4)
+    // 指令还开着的时候又改了一次位：覆盖目标再变，旧指令参数过期
+    await moveSlot(550, 550, 135)
+    const second = await service.desiredFor(TENANT, deviceId, g3.h3)
+    expect(second.state).toBe('update')
+    const h5 = second.contentHash as string
+    expect(h5).not.toBe(h4)
+    g3.h5 = h5
+    // 顶层哈希与参数哈希必须一致，且不是过期的那条指令
+    expect((second.params as unknown as UpdateParams).contentHash).toBe(h5)
+    expect(second.commandId).not.toBe(staleCommandId)
+    const staleRow = (
+      await admin.query<{ status: string }>('select status from device_commands where id = $1', [
+        staleCommandId,
+      ])
+    ).rows[0]
+    expect(staleRow?.status).toBe('cancelled')
+    const t = await targetOf(deviceId)
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t.command_id,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: h5, releaseSeq: 1, via: 'delta' },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+  })
+
+  it('G3b：覆盖三件按代写键，上一代在指针切换后被回收', async () => {
+    const prefix = `t/${TENANT}/releases/${state.releaseId}`
+    const gen = (h: string) => h.slice(0, 16)
+    const artifact = (
+      await admin.query<{ storage_key: string }>(
+        `select storage_key from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [state.releaseId],
+      )
+    ).rows[0]
+    // 当前代：产物行指向按代键，整包与侧车同代齐全
+    expect(artifact?.storage_key).toBe(`${prefix}/layer-overlay-${gen(g3.h5)}.zip`)
+    expect(await storage.get(`${prefix}/layer-overlay-full-${gen(g3.h5)}.zip`)).toBeTruthy()
+    expect(await storage.get(`${prefix}/layer-overlay-full-${gen(g3.h5)}.json`)).toBeTruthy()
+    // 上几代与 F2 时期固定键：都应已被回收
+    for (const h of [g3.h4, g3.h3, state.overlay2Hash]) {
+      expect(await storage.get(`${prefix}/layer-overlay-${gen(h)}.zip`)).toBeNull()
+      expect(await storage.get(`${prefix}/layer-overlay-full-${gen(h)}.zip`)).toBeNull()
+      expect(await storage.get(`${prefix}/layer-overlay-full-${gen(h)}.json`)).toBeNull()
+    }
+    expect(await storage.get(`${prefix}/layer-overlay.zip`)).toBeNull()
+    expect(await storage.get(`${prefix}/layer-overlay-full.zip`)).toBeNull()
+    expect(await storage.get(`${prefix}/layer-overlay-full.json`)).toBeNull()
+  })
+
+  it('G3a：只给在用版本重建覆盖；不再被使用的版本覆盖对象被清理', async () => {
+    const deviceId = await activeDeviceId()
+    // 第二个 ready 版本：从没下发给任何设备，不在用
+    const release2 = await service.create(actor, { projectId: ids.project, notes: '无人用版' })
+    expect(release2.status).toBe('ready')
+    await moveSlot(600, 620, 200)
+    const overlayOf = async (releaseId: string) =>
+      (
+        await admin.query<{ storage_key: string }>(
+          `select storage_key from release_artifacts
+            where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+          [releaseId],
+        )
+      ).rows[0]
+    // 不在用：连覆盖产物行都不该生成（更不会有整包对象被白白构建）
+    expect(await overlayOf(release2.id)).toBeUndefined()
+    // 在用版本：覆盖照常重建到新目标
+    const res = await service.desiredFor(TENANT, deviceId, g3.h5)
+    expect(res.state).toBe('update')
+    const h6 = res.contentHash as string
+    const artifact = await overlayOf(state.releaseId)
+    expect(artifact?.storage_key).toBe(
+      `t/${TENANT}/releases/${state.releaseId}/layer-overlay-${h6.slice(0, 16)}.zip`,
+    )
+    expect(await storage.get(artifact?.storage_key as string)).toBeTruthy()
+    // 让在用版本「不再被使用」：目标作废后再次改位，覆盖对象应被清理
+    await admin.query(`update rollout_targets set status = 'superseded' where device_id = $1`, [
+      deviceId,
+    ])
+    await moveSlot(620, 640, 220)
+    expect(await storage.get(artifact?.storage_key as string)).toBeNull()
+    expect(
+      await storage.get(
+        `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full-${h6.slice(0, 16)}.zip`,
+      ),
+    ).toBeNull()
+    expect(
+      await storage.get(
+        `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full-${h6.slice(0, 16)}.json`,
+      ),
+    ).toBeNull()
   })
 })

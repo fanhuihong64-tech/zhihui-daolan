@@ -74,7 +74,14 @@ import type { DeviceFleetService } from '../device/fleet.pg.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { rasterizePoiIcon } from '../space/poi-icons.pg.js'
 import { checkProject } from './checks.js'
-import { type DownloadSigner, layerOverlayFullKey, layerOverlayFullMetaKey } from './downloads.js'
+import {
+  type DownloadSigner,
+  layerOverlayFullKey,
+  layerOverlayFullMetaKey,
+  layerOverlayGen,
+  layerOverlayKey,
+  layerOverlayLegacyKeys,
+} from './downloads.js'
 
 export interface ReleaseActor {
   tenantId: string
@@ -1301,11 +1308,13 @@ export class ReleaseService {
           targetContentHash: string
           added: { path: string }[]
         }
-        // 合并整包侧车：与差分同一次重建写下，按目标哈希对代——对不上（旧数据、构建失败
-        // 降级）就不用它，整包回退退回版本整包（与 F2 之前的行为一致，不给错包）
+        // 合并整包侧车：按差分的目标哈希推出代号取同代侧车，再按目标哈希对一次代——
+        // 对不上（旧数据、构建失败降级）就不用它，整包回退退回版本整包（不给错包）
         let full: { size: number; sha256: string } | null = null
         try {
-          const metaStored = await this.#storage.get(layerOverlayFullMetaKey(tenantId, release.id))
+          const metaStored = await this.#storage.get(
+            layerOverlayFullMetaKey(tenantId, release.id, layerOverlayGen(delta.targetContentHash)),
+          )
           if (metaStored) {
             const meta = JSON.parse(new TextDecoder().decode(metaStored.body)) as {
               targetContentHash: string
@@ -1379,7 +1388,33 @@ export class ReleaseService {
           .from(releases)
           .where(and(eq(releases.projectId, projectId), eq(releases.status, 'ready'))),
       )
+      // 只给「有设备在用、或正作为下发目标」的版本重建覆盖（G3a）：项目里每攒一个
+      // ready 版本就整包重做一份合并整包，版本一多，一次改位就把全部版本读进内存
+      // 重建一遍、存储里还只增不减。不在用的版本反过来清掉它的覆盖对象——
+      // 没设备指向它，覆盖留着也不会被读到，只占存储。
+      const inUse = await withTenant(this.#db, tenantId, async (tx) => {
+        const rows = await tx
+          .selectDistinct({ releaseId: rollouts.releaseId })
+          .from(rollouts)
+          .innerJoin(rolloutTargets, eq(rolloutTargets.rolloutId, rollouts.id))
+          .where(
+            and(
+              eq(rollouts.projectId, projectId),
+              inArray(rollouts.status, ['running', 'paused', 'completed']),
+              sql`${rolloutTargets.status} not in ('cancelled', 'superseded')`,
+            ),
+          )
+        return new Set(rows.map((r) => r.releaseId))
+      })
       for (const release of ready) {
+        if (!inUse.has(release.id)) {
+          try {
+            await this.#clearLayerOverlay(tenantId, release.id)
+          } catch (error) {
+            this.#log.warn({ err: error, releaseId: release.id }, '设备层覆盖清理失败')
+          }
+          continue
+        }
         if (!release.manifest || !release.contentHash) continue
         try {
           await this.#rebuildLayerOverlay(tenantId, release, fresh, freshLayers)
@@ -1420,7 +1455,11 @@ export class ReleaseService {
     const removed = base.files.some((f) => f.path.startsWith('devices/') && !fresh.has(f.path))
     const [existing] = await withTenant(this.#db, tenantId, (tx) =>
       tx
-        .select({ id: releaseArtifacts.id })
+        .select({
+          id: releaseArtifacts.id,
+          storageKey: releaseArtifacts.storageKey,
+          sha256: releaseArtifacts.sha256,
+        })
         .from(releaseArtifacts)
         .where(
           and(
@@ -1450,10 +1489,18 @@ export class ReleaseService {
     ])
     const { entries } = makeDelta(base, target, targetFiles)
     const zip = writeZip(entries)
+    // 上一代的代号（清理用）：旧差分还在存储里时从它的 delta.json 读目标哈希
+    const previous = existing ? await this.#overlayGeneration(existing.storageKey) : null
+    // ── 按代写新键、最后切指针（G3b）：新一代三件（合并整包 → 侧车 → 差分）先全写完，
+    // 产物行（差分的指针）最后才在一次 upsert 里切到新键。写一半时读端仍指向完整旧代。
+    const gen = layerOverlayGen(target.contentHash)
+    const fullKey = layerOverlayFullKey(tenantId, release.id, gen)
     // 合并整包（F2）：版本文件集换入现算设备层 + 同一份已签名目标清单。终端不在差分
     // 基线上（已在上一次覆盖哈希上、或有覆盖后新激活）走整包回退时，只有它能收敛到
-    // 覆盖目标哈希。构建失败只降级（记日志、侧车不对代 → #layerOverlay 不用它），
-    // 不拖累差分主路径。产物行存不下（见 downloads.ts 的约束说明），放存储固定键。
+    // 覆盖目标哈希。构建失败只降级（记日志、新代没有侧车 → 读端当作没有整包），
+    // 不拖累差分主路径。文件数据直接复用版本整包的条目字节（只存储 zip 的条目是
+    // 原包的子视图），不逐个拷贝；整包只在本版本这一份上构建，不跨版本囤积。
+    let fullBuilt = false
     try {
       const [fullRow] = await withTenant(this.#db, tenantId, (tx) =>
         tx
@@ -1482,23 +1529,23 @@ export class ReleaseService {
         }),
       ]
       const fullZip = writeZip(fullEntries)
-      await this.#storage.put(layerOverlayFullKey(tenantId, release.id), fullZip, {
-        contentType: 'application/zip',
-      })
+      await this.#storage.put(fullKey, fullZip, { contentType: 'application/zip' })
       const meta = Buffer.from(
         `${JSON.stringify({
           targetContentHash: target.contentHash,
+          key: fullKey,
           size: fullZip.length,
           sha256: sha256Hex(fullZip),
         })}\n`,
       )
-      await this.#storage.put(layerOverlayFullMetaKey(tenantId, release.id), meta, {
+      await this.#storage.put(layerOverlayFullMetaKey(tenantId, release.id, gen), meta, {
         contentType: 'application/json',
       })
+      fullBuilt = true
     } catch (error) {
       this.#log.warn({ err: error, releaseId: release.id }, '设备层覆盖合并整包构建失败')
     }
-    const storageKey = `t/${tenantId}/releases/${release.id}/layer-overlay.zip`
+    const storageKey = layerOverlayKey(tenantId, release.id, gen)
     await this.#storage.put(storageKey, zip, { contentType: 'application/zip' })
     await withTenant(this.#db, tenantId, async (tx) => {
       await tx
@@ -1518,6 +1565,77 @@ export class ReleaseService {
           set: { storageKey, size: zip.length, sha256: sha256Hex(zip) },
         })
     })
+    if (existing) this.#overlayCache.delete(existing.id)
+    // 指针已切：上一代三件与 F2 时期的固定键对象一并回收（同代重建时键相同则跳过）。
+    // 回收失败只记日志——残留对象不可达（读端只按当前代寻址），下次重建还会再清。
+    const staleKeys = new Set<string>(layerOverlayLegacyKeys(tenantId, release.id))
+    if (existing && existing.storageKey !== storageKey) staleKeys.add(existing.storageKey)
+    if (previous && previous.gen !== gen) {
+      staleKeys.add(layerOverlayKey(tenantId, release.id, previous.gen))
+      staleKeys.add(layerOverlayFullKey(tenantId, release.id, previous.gen))
+      staleKeys.add(layerOverlayFullMetaKey(tenantId, release.id, previous.gen))
+    }
+    if (!fullBuilt) staleKeys.delete(fullKey)
+    for (const key of staleKeys) {
+      await this.#storage.delete(key).catch((error) => {
+        this.#log.warn({ err: error, releaseId: release.id, key }, '设备层覆盖旧代对象回收失败')
+      })
+    }
+  }
+
+  /** 读一个已存覆盖差分的目标哈希与代号（清理上一代时用）；读不到返回 null */
+  async #overlayGeneration(
+    storageKey: string,
+  ): Promise<{ targetHash: string; gen: string } | null> {
+    try {
+      const stored = await this.#storage.get(storageKey)
+      if (!stored) return null
+      const entry = readZip(Buffer.from(stored.body)).find((e) => e.path === 'delta.json')
+      if (!entry) return null
+      const delta = JSON.parse(new TextDecoder().decode(entry.data)) as {
+        targetContentHash: string
+      }
+      return { targetHash: delta.targetContentHash, gen: layerOverlayGen(delta.targetContentHash) }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 清除一个版本的全部覆盖对象（G3a：版本不再被任何设备使用/作为目标时调用）。
+   * 产物行受表权限约束删不掉，留着无妨：差分本体删掉后 #layerOverlay 读不到存储
+   * 自然返回 null，期望哈希回落到版本哈希。缓存同步驱逐。
+   */
+  async #clearLayerOverlay(tenantId: string, releaseId: string): Promise<void> {
+    const [artifact] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({
+          id: releaseArtifacts.id,
+          storageKey: releaseArtifacts.storageKey,
+          sha256: releaseArtifacts.sha256,
+        })
+        .from(releaseArtifacts)
+        .where(
+          and(
+            eq(releaseArtifacts.releaseId, releaseId),
+            eq(releaseArtifacts.baseReleaseId, releaseId),
+            eq(releaseArtifacts.kind, 'delta'),
+          ),
+        ),
+    )
+    if (!artifact) return
+    const generation = await this.#overlayGeneration(artifact.storageKey)
+    const keys = new Set<string>([
+      artifact.storageKey,
+      ...layerOverlayLegacyKeys(tenantId, releaseId),
+    ])
+    if (generation) {
+      keys.add(layerOverlayKey(tenantId, releaseId, generation.gen))
+      keys.add(layerOverlayFullKey(tenantId, releaseId, generation.gen))
+      keys.add(layerOverlayFullMetaKey(tenantId, releaseId, generation.gen))
+    }
+    for (const key of keys) await this.#storage.delete(key).catch(() => undefined)
+    this.#overlayCache.delete(artifact.id)
   }
 
   /**
@@ -1638,7 +1756,28 @@ export class ReleaseService {
           .from(deviceCommands)
           .where(eq(deviceCommands.id, target.commandId as string)),
       )
-      if (
+      // 改位后覆盖目标已变、这条在途指令的参数还是旧哈希（G3c）：顶层 contentHash 是
+      // 现算的新目标，照旧参数返回的话两者对不上，终端装完必然错位。作废旧指令，
+      // 落到下面 rearm 重新下发一条参数与期望一致的新指令；旧指令的事后回执按
+      // commandId 找不到目标（目标随后指向新指令），会被忽略。
+      const openParams = open?.params as UpdateContentParams | null
+      const stale =
+        open?.kind === 'updateContent' &&
+        typeof openParams?.contentHash === 'string' &&
+        openParams.contentHash !== desiredHash
+      if (stale && ['queued', 'delivered', 'acknowledged'].includes(open.status)) {
+        await withTenant(this.#db, tenantId, (tx) =>
+          tx
+            .update(deviceCommands)
+            .set({ status: 'cancelled', completedAt: this.#now() })
+            .where(
+              and(
+                eq(deviceCommands.id, open.id),
+                inArray(deviceCommands.status, ['queued', 'delivered', 'acknowledged']),
+              ),
+            ),
+        )
+      } else if (
         open &&
         ['queued', 'delivered', 'acknowledged'].includes(open.status) &&
         open.expiresAt > this.#now()
@@ -1885,6 +2024,58 @@ export class ReleaseService {
     }
     if (ack.phase === 'succeeded') {
       const parsed = updateContentResultSchema.safeParse(ack.result)
+      // 回执报的哈希要和当前期望对上才算收敛（G3d）：改位后旧指令装完也会回 succeeded，
+      // 但装的是旧哈希——不核对就置 active，界面显示已生效、终端却还停在旧位置，
+      // 要等下次重连对账才可能发现。对不上：判未收敛，目标回 pending 并立即重发
+      // 一条新参数指令。回执没有可解析哈希（老终端）时无从核对，维持原口径。
+      if (parsed.success) {
+        const [rollout] = await withTenant(this.#db, tenantId, (tx) =>
+          tx.select().from(rollouts).where(eq(rollouts.id, target.rolloutId)),
+        )
+        const [release] = rollout
+          ? await withTenant(this.#db, tenantId, (tx) =>
+              tx.select().from(releases).where(eq(releases.id, rollout.releaseId)),
+            )
+          : []
+        const overlay =
+          release?.contentHash && rollout
+            ? await this.#layerOverlay(tenantId, release, deviceId)
+            : null
+        const desiredHash = overlay?.targetHash ?? release?.contentHash ?? null
+        if (rollout && desiredHash && parsed.data.contentHash !== desiredHash) {
+          this.#log.warn(
+            {
+              deviceId,
+              commandId: ack.commandId,
+              reported: parsed.data.contentHash,
+              desired: desiredHash,
+            },
+            'updateContent 回执哈希与期望不一致，判未收敛并重发',
+          )
+          const rearmed = await withTenant(this.#db, tenantId, async (tx) => {
+            const [t] = await tx
+              .update(rolloutTargets)
+              .set({
+                status: 'pending',
+                errorCode: null,
+                errorMessage: null,
+                progress: 0,
+                finishedAt: null,
+                updatedAt: this.#now(),
+              })
+              .where(
+                and(
+                  eq(rolloutTargets.id, target.id),
+                  inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT]),
+                ),
+              )
+              .returning({ id: rolloutTargets.id })
+            return !!t
+          })
+          if (rearmed) await this.#dispatch(tenantId, rollout, target.id, deviceId)
+          return
+        }
+      }
       await this.#finishTarget(
         tenantId,
         target.id,

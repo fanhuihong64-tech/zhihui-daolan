@@ -83,7 +83,9 @@ export function writeZip(entries: readonly ZipEntry[]): Buffer {
   let offset = 0
   for (const entry of entries) {
     const name = Buffer.from(entry.path, 'utf8')
-    const data = Buffer.from(entry.data)
+    // 条目已是 Buffer 时直接引用不拷贝（调用方常把整包条目转手组装，逐个拷贝等于
+    // 把整包在内存里再翻一倍）；输出的字节与拷贝与否无关，最终 concat 仍是一份。
+    const data = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data)
     const crc = crc32(data)
     const local = Buffer.alloc(30)
     local.writeUInt32LE(0x04034b50, 0)
