@@ -250,6 +250,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @content
 
+      - name: 阶段一返工冒烟（@rework：待办计数对齐、导入红行拦截与重复行处理、类型删除撤销与拖动排序，依赖 @content 的语种设置）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @rework
+
       - name: 点位媒体冒烟（@poi-media：点位传图与视频 → 排序与封面 → 内容包带媒体，依赖 @space 的点位）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @poi-media

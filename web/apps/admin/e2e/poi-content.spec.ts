@@ -176,6 +176,13 @@ test.describe('点位内容 @poi-content', () => {
     )
 
     // 多语对照：三种语言并排
+    // 「多语对照」按钮在右下角，正上方是刚写入的通知：通知悬停即暂停自动关闭，
+    // 而 Playwright 点击前的鼠标正停在通知上 → 通知永不消失、点击永远被拦。
+    // 先把鼠标移开，等通知自己散去再点（真人操作同理）。
+    await page.mouse.move(0, 0)
+    await expect(page.locator('section[aria-label="通知"] [role="status"]')).toHaveCount(0, {
+      timeout: 15_000,
+    })
     await narration(page).getByRole('button', { name: '多语对照' }).click()
     const compare = page.getByRole('dialog', { name: /^多语对照/ })
     await expect(compare.getByTestId('compare-grid')).toBeVisible()
@@ -227,16 +234,36 @@ test.describe('点位内容 @poi-content', () => {
     )
   })
 
-  test('分类筛选：每类显示点位数，点「场馆」只剩场馆类点位', async ({ page }) => {
-    const { projectId } = await setup(page)
+  test('分类筛选：按项目类型显示点位数，点「纪念馆」只剩该类型点位', async ({ page }) => {
+    const { projectId, ids } = await setup(page)
+    // R26 后分类筛选按项目类型渲染 chip（data-category=类型 id、data-count=该类型点位数），
+    // 不再是旧的 venue/transport 图标大类。先把两个点位的类型摆正：
+    // 韶山烈士陵园归「纪念馆」、车站路归「出入口」；chip 按类型名定位，不写死类型 id。
+    const types = (await (await page.request.get(`/v1/poi-types?projectId=${projectId}`)).json())
+      .items as { id: string; name: { zh: string } }[]
+    const memorial = types.find((t) => t.name.zh === '纪念馆')
+    const entrance = types.find((t) => t.name.zh === '出入口')
+    expect(memorial, '项目里没有「纪念馆」类型').toBeTruthy()
+    expect(entrance, '项目里没有「出入口」类型').toBeTruthy()
+    for (const [poiId, typeId] of [
+      [ids.韶山烈士陵园, memorial?.id],
+      [ids.车站路, entrance?.id],
+    ] as const) {
+      const poi = await (await page.request.get(`/v1/pois/${poiId}`)).json()
+      if (poi.typeId === typeId) continue
+      const r = await page.request.patch(`/v1/pois/${poiId}`, {
+        headers: idem(),
+        data: { expectedVersion: poi.version, typeId },
+      })
+      expect(r.ok(), `改点位类型失败：${r.status()} ${await r.text()}`).toBe(true)
+    }
     await page.goto(`/space?p=${projectId}`)
     const filter = page.getByTestId('category-filter')
     await expect(filter).toBeVisible({ timeout: 20_000 })
-    const venue = filter.locator('[data-category="venue"]')
-    const transport = filter.locator('[data-category="transport"]')
+    const venue = filter.getByRole('button', { name: /^纪念馆/ })
+    await expect(venue).toBeVisible()
     const n = Number(await venue.getAttribute('data-count'))
     expect(n).toBeGreaterThanOrEqual(1)
-    expect(Number(await transport.getAttribute('data-count'))).toBeGreaterThanOrEqual(1)
     await venue.click()
     await expect(venue).toHaveAttribute('aria-pressed', 'true')
     const list = page.getByRole('list', { name: '点位列表' })
