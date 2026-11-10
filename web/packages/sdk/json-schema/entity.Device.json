@@ -285,6 +285,21 @@
           ],
           "description": "能提供的最高求助档；没上报能力为 null（设备页显示「仅求助」）"
         },
+        "desiredConfig": {
+          "description": "期望配置（0029）：设备位的期望（无设备位时为设备自身）；未纳管为 {}",
+          "$ref": "#/$defs/DeviceDesiredConfig"
+        },
+        "configStatus": {
+          "description": "配置同步状态（0029）；没有期望配置时为 null",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceConfigStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -715,6 +730,84 @@
       "type": "string",
       "enum": ["video", "voice", "text", "alarm"],
       "title": "求助能力档"
+    },
+    "DeviceDesiredConfig": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "description": "期望音量 0–100",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "brightness": {
+          "description": "期望亮度 0–100",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "powerSchedule": {
+          "description": "期望的定时开关机（空 rules = 取消）",
+          "$ref": "#/$defs/SetPowerScheduleParams"
+        }
+      },
+      "additionalProperties": false,
+      "title": "期望配置"
+    },
+    "SetPowerScheduleParams": {
+      "type": "object",
+      "properties": {
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "rules": {
+          "maxItems": 14,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PowerScheduleRule"
+          },
+          "description": "空数组表示取消定时开关机"
+        }
+      },
+      "required": ["timezone", "rules"],
+      "additionalProperties": false,
+      "title": "定时开关机"
+    },
+    "PowerScheduleRule": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "minItems": 1,
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "description": "ISO 星期：1 周一 … 7 周日"
+        },
+        "on": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "description": "开机时间 HH:mm（项目时区）"
+        },
+        "off": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "description": "关机时间 HH:mm（项目时区）"
+        }
+      },
+      "required": ["days", "on", "off"],
+      "additionalProperties": false,
+      "title": "开关机规则"
+    },
+    "DeviceConfigStatus": {
+      "type": "string",
+      "enum": ["synced", "syncing", "failed"],
+      "title": "配置同步状态"
     }
   }
 }

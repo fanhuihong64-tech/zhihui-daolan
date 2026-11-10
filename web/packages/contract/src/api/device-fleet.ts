@@ -298,6 +298,18 @@ export const deviceSlot = {
               projectId: idSchema,
               name: slotName,
               spaceId: idSchema.nullable().optional(),
+              position: z
+                .object({ pixel: pixelPointSchema, floor: z.int() })
+                .nullable()
+                .optional()
+                .meta({ description: '当场落位（0029）：认领弹窗里在底图上点选的位置' }),
+              heading: z
+                .number()
+                .min(0)
+                .max(360)
+                .nullable()
+                .optional()
+                .meta({ description: '屏幕朝向角（0029）；与 position 一起在认领时选定' }),
             })
             .optional(),
           replace: z.boolean().default(false),
@@ -320,6 +332,20 @@ export const deviceSlot = {
     .errors(errorsFor('DEVICE_SLOT_NOT_FOUND', 'STEP_UP_REQUIRED'))
     .input(z.object({ id: idSchema }))
     .output(deviceSlotSchema),
+
+  delete: base
+    .meta({ permission: 'device.slot.manage', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/device-slots/{id}`,
+      summary: '删除设备位',
+      description:
+        '软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时拒绝（DEVICE_SLOT_OCCUPIED），先删设备或退役换机。未用激活码一并作废。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_SLOT_NOT_FOUND', 'DEVICE_SLOT_OCCUPIED'))
+    .input(z.object({ id: idSchema }))
+    .output(z.object({ id: idSchema })),
 }
 
 export const deviceCommand = {
@@ -552,8 +578,22 @@ export const deviceAuth = {
     .output(deviceContentDesiredResponseSchema),
 }
 
-/** 设备详情页的附加接口（吊销、退役、心跳、会话）。 */
+/** 设备详情页的附加接口（吊销、退役、删除、心跳、会话）。 */
 export const deviceOps = {
+  delete: base
+    .meta({ permission: 'device.unit.retire', idempotent: true, stepUp: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/devices/{id}`,
+      summary: '删除设备（物理删除）',
+      description:
+        '彻底删除这台设备的记录：在线/在役的先吊销凭据并断开连接，绑定的设备位回到待安装；凭据、指令、心跳按外键级联一并删除，发布目标里的引用置空。删除写审计。区别于退役（保留记录）。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_NOT_FOUND', 'STEP_UP_REQUIRED'))
+    .input(z.object({ id: idSchema }))
+    .output(z.object({ id: idSchema })),
+
   revoke: base
     .meta({ permission: 'device.unit.revoke', idempotent: true, stepUp: true })
     .route({

@@ -142,6 +142,7 @@ export const deviceSlotUpdatedEvent = eventEnvelopeSchema(
       'bound',
       'unbound',
       'retired',
+      'deleted',
     ]),
   }),
 ).meta({ id: 'DeviceSlotUpdatedEvent', title: '设备位已变化' })

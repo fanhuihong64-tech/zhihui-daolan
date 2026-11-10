@@ -57,7 +57,8 @@
                 "code_voided",
                 "bound",
                 "unbound",
-                "retired"
+                "retired",
+                "deleted"
               ]
             }
           },
