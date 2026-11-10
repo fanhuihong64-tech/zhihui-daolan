@@ -109,6 +109,14 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
     val screenOff by ScreenControl.screenOff.collectAsState()
     val guideContent by graph.contentSync.content.collectAsState()
     val syncProgress by graph.contentMonitor.state.collectAsState()
+    // 激活成功页只在激活那一刻展示：内容开始下载或已就绪后，停留一会儿（看完动效）就复位，
+    // 否则本进程一直停在「等待后台发布导览内容」，要重开 App 才进导览。
+    LaunchedEffect(justActivated, guideContent != null, syncProgress != null) {
+        if (justActivated && (guideContent != null || syncProgress != null)) {
+            delay(JUST_ACTIVATED_LINGER_MS)
+            controller.justActivated.value = false
+        }
+    }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(1_000)
@@ -436,3 +444,6 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
 
 private const val MIN_SPLASH_MS = 900L
 private const val CONTENT_PAGE_LINGER_MS = 10_000L
+
+/** 激活成功页在内容到来后再停留的时长（动效约 1 秒，留足看清项目名） */
+private const val JUST_ACTIVATED_LINGER_MS = 4_000L
