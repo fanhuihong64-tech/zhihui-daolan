@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { moveBy, moveItem } from '../src/pages/space-editor/drag-sort.ts'
 import {
+  createUndoSlot,
   deleteConfirmText,
   makeSnapshot,
   mergeConfirmText,
@@ -33,6 +34,29 @@ describe('类型删除/合并确认文案（R23）', () => {
     expect(snap.poiIds).toEqual(['p1', 'p2'])
     expect(snap.targetName).toBe('未分类')
     expect(snap.removedType.iconKey).toBe('ic_poi_scenic')
+  })
+})
+
+describe('撤销快照槽（B08）', () => {
+  it('同一事件里 set 的快照，之后 take 读得到（不依赖渲染周期）', () => {
+    const slot = createUndoSlot<{ id: string }>()
+    slot.set({ id: 'snap-1' })
+    expect(slot.take()).toEqual({ id: 'snap-1' })
+  })
+  it('take 取走即清空，第二次取为 null（防重复撤销）', () => {
+    const slot = createUndoSlot<string>()
+    slot.set('a')
+    expect(slot.take()).toBe('a')
+    expect(slot.take()).toBeNull()
+  })
+  it('连续两次操作只保留最近一次快照', () => {
+    const slot = createUndoSlot<string>()
+    slot.set('first')
+    slot.set('second')
+    expect(slot.take()).toBe('second')
+  })
+  it('从未 set 过时 take 为 null', () => {
+    expect(createUndoSlot<string>().take()).toBeNull()
   })
 })
 

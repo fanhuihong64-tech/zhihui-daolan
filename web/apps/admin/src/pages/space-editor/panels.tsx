@@ -20,7 +20,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { usePoiTypes } from '../../api/queries.ts'
 import { toUserMessage } from '../states.tsx'
-import { dayChipClass } from './display-panel-logic.ts'
+import { dayChipClass, parseTimeInput } from './display-panel-logic.ts'
 import { moveBy, moveItem } from './drag-sort.ts'
 import type { Pixel } from './editor-map.tsx'
 import { IconGlyph } from './icon-glyph.tsx'
@@ -465,6 +465,74 @@ export function PoiForm({
 
 const DAY_LABELS = ['日', '一', '二', '三', '四', '五', '六']
 
+/**
+ * 开放时间输入（B09）：自有 24 小时制 HH:MM 文本输入，不用原生 type=time——
+ * 原生控件按浏览器区域显示 12 小时制（「09:00 A」「05:00 P」），窄屏还会把
+ * 17:00 截显示成「05:00」。输入过程只存文本，失焦/回车时经 parseTimeInput
+ * 归一后才写回；非法值不落状态，恢复上一个有效值并给出提示。
+ */
+function TimeInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (next: string) => void
+}) {
+  const [text, setText] = useState(value)
+  const [invalid, setInvalid] = useState(false)
+  const focused = useRef(false)
+  useEffect(() => {
+    if (!focused.current) setText(value)
+  }, [value])
+  const commit = () => {
+    const parsed = parseTimeInput(text)
+    if (parsed) {
+      setInvalid(false)
+      setText(parsed)
+      if (parsed !== value) onChange(parsed)
+    } else {
+      setInvalid(true)
+      setText(value)
+    }
+  }
+  return (
+    <div className="flex min-w-24 flex-1 flex-col gap-1">
+      <Input
+        aria-label={label}
+        value={text}
+        inputMode="numeric"
+        placeholder="17:00"
+        aria-invalid={invalid || undefined}
+        className="font-mono tabular-nums"
+        onFocus={() => {
+          focused.current = true
+        }}
+        onChange={(e) => {
+          setText(e.target.value)
+          setInvalid(false)
+        }}
+        onBlur={() => {
+          focused.current = false
+          commit()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            ;(e.target as HTMLInputElement).blur()
+          }
+        }}
+      />
+      {invalid && (
+        <span className="text-caption text-status-danger">
+          时间不对，已恢复为 {value}（请用 24 小时制，如 17:00）
+        </span>
+      )}
+    </div>
+  )
+}
+
 /** 「显示」页签：是否显示、开放时间、临时关闭（关闭后大屏变灰并显示原因） */
 export function PoiDisplayPanel({
   poi,
@@ -572,29 +640,19 @@ export function PoiDisplayPanel({
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Input
-                aria-label="开始时间"
-                type="time"
-                step={60}
-                className="min-w-24 flex-1"
+              <TimeInput
+                label="开始时间"
                 value={rule.open}
-                onChange={(e) =>
-                  setHours((prev) =>
-                    prev.map((r, j) => (j === i ? { ...r, open: e.target.value } : r)),
-                  )
+                onChange={(v) =>
+                  setHours((prev) => prev.map((r, j) => (j === i ? { ...r, open: v } : r)))
                 }
               />
               <span className="text-text-muted">至</span>
-              <Input
-                aria-label="结束时间"
-                type="time"
-                step={60}
-                className="min-w-24 flex-1"
+              <TimeInput
+                label="结束时间"
                 value={rule.close}
-                onChange={(e) =>
-                  setHours((prev) =>
-                    prev.map((r, j) => (j === i ? { ...r, close: e.target.value } : r)),
-                  )
+                onChange={(v) =>
+                  setHours((prev) => prev.map((r, j) => (j === i ? { ...r, close: v } : r)))
                 }
               />
               <Button

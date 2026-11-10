@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPreviewModel,
   type PreviewFormState,
+  previewBoundedWidthVh,
   previewFrame,
 } from '../src/pages/space-editor/preview-model.ts'
 
@@ -61,5 +62,17 @@ describe('实时大屏预览模型（R01）', () => {
   it('竖/横屏尺寸', () => {
     expect(previewFrame('portrait')).toEqual({ w: 1080, h: 1920 })
     expect(previewFrame('landscape')).toEqual({ w: 1920, h: 1080 })
+  })
+  it('限高宽度换算（B13）：按宽高比整框缩放，高恰好压到视口百分比', () => {
+    const portrait = previewFrame('portrait')
+    const landscape = previewFrame('landscape')
+    expect(previewBoundedWidthVh(portrait, 40)).toBe(22.5)
+    expect(previewBoundedWidthVh(landscape, 40)).toBe(71.11)
+    // 用换算出的宽度（vh）摆框，实际高 = 宽 × h/w，不超过目标 vh
+    for (const f of [portrait, landscape]) {
+      const heightVh = (previewBoundedWidthVh(f, 40) * f.h) / f.w
+      expect(heightVh).toBeLessThanOrEqual(40.01)
+      expect(heightVh).toBeGreaterThan(39.9)
+    }
   })
 })

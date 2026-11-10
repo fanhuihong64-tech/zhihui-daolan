@@ -84,3 +84,12 @@ export function buildPreviewModel(state: PreviewFormState): PoiPreviewModel {
 export function previewFrame(orient: 'portrait' | 'landscape') {
   return orient === 'portrait' ? { w: 1080, h: 1920 } : { w: 1920, h: 1080 }
 }
+
+/**
+ * 限高模式下预览框的宽度上限（单位 vh，B13）：框保持宽高比整框缩放、不裁内容，
+ * 高 = 宽 × h/w ≤ vhPercent（视口高百分比）⇒ 宽 ≤ vhPercent × w/h（vh）。
+ * 组件里最终宽度取 min(100%, 本值 vh)：列宽先到顶时按列宽走，视口先到顶时按高走。
+ */
+export function previewBoundedWidthVh(frame: { w: number; h: number }, vhPercent: number): number {
+  return Math.round(((vhPercent * frame.w) / frame.h) * 100) / 100
+}

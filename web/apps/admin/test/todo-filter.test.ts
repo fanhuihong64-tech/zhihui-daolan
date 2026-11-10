@@ -69,34 +69,73 @@ describe('按行过滤（R02/R03）', () => {
     expect(poiMatchesTodo({}, null, false)).toBe(true)
   })
 
-  it('内容页：讲解未生成只看默认语种缺音频；没英文只看英文格没文本', () => {
+  it('内容页：讲解未生成只看默认语种缺音频', () => {
     const langs = [
       { lang: 'zh-Hans', isDefault: true },
       { lang: 'en', isDefault: false },
     ]
     const missingAudio = {
       cells: {
-        'zh-Hans': { text: { title: '甲' }, audio: { status: 'missing' } },
-        en: { text: { title: 'A' }, audio: { status: 'ready' } },
+        'zh-Hans': { text: { title: '甲', body: '正文' }, audio: { status: 'missing' } },
+        en: { text: { title: 'A', body: 'Body' }, audio: { status: 'ready' } },
       },
     }
     const full = {
       cells: {
-        'zh-Hans': { text: { title: '甲' }, audio: { status: 'ready' } },
-        en: { text: { title: 'A' }, audio: { status: 'ready' } },
-      },
-    }
-    const noEn = {
-      cells: {
-        'zh-Hans': { text: { title: '甲' }, audio: { status: 'ready' } },
-        en: { audio: { status: 'missing' } },
+        'zh-Hans': { text: { title: '甲', body: '正文' }, audio: { status: 'ready' } },
+        en: { text: { title: 'A', body: 'Body' }, audio: { status: 'ready' } },
       },
     }
     expect(matrixRowMatchesTodo(missingAudio, 'audio', langs)).toBe(true)
     expect(matrixRowMatchesTodo(full, 'audio', langs)).toBe(false)
-    expect(matrixRowMatchesTodo(noEn, 'en', langs)).toBe(true)
-    expect(matrixRowMatchesTodo(full, 'en', langs)).toBe(false)
     expect(matrixRowMatchesTodo(full, null, langs)).toBe(true)
+  })
+
+  it('内容页没英文与 progress 同口径（B10）：默认语种有正文且英文正文/标题皆无才算', () => {
+    const langs = [
+      { lang: 'zh-Hans', isDefault: true },
+      { lang: 'en', isDefault: false },
+    ]
+    const row = (
+      zh: { title: string; body: string } | null,
+      en: { title: string; body: string } | null,
+    ) => ({
+      cells: { 'zh-Hans': { text: zh }, en: { text: en } },
+    })
+    // 默认语种有正文、英文整格为空 → 没英文（计数内）
+    expect(matrixRowMatchesTodo(row({ title: '甲', body: '正文' }, null), 'en', langs)).toBe(true)
+    expect(
+      matrixRowMatchesTodo(
+        row({ title: '甲', body: '正文' }, { title: ' ', body: '' }),
+        'en',
+        langs,
+      ),
+    ).toBe(true)
+    // 英文只有正文没标题 → 已有英文，不算（旧谓词只看标题会误列）
+    expect(
+      matrixRowMatchesTodo(
+        row({ title: '甲', body: '正文' }, { title: '', body: 'Body' }),
+        'en',
+        langs,
+      ),
+    ).toBe(false)
+    // 英文只有标题没正文 → 已有英文，不算
+    expect(
+      matrixRowMatchesTodo(
+        row({ title: '甲', body: '正文' }, { title: 'A', body: '' }),
+        'en',
+        langs,
+      ),
+    ).toBe(false)
+    // 默认语种只有标题没有正文 → 不在计数内（progress 的 missing_en 先要求默认语种正文非空）
+    expect(matrixRowMatchesTodo(row({ title: '甲', body: '' }, null), 'en', langs)).toBe(false)
+    expect(matrixRowMatchesTodo(row(null, null), 'en', langs)).toBe(false)
+    // 项目没启用英文 → 永不匹配（progress 计数为 0）
+    expect(
+      matrixRowMatchesTodo(row({ title: '甲', body: '正文' }, null), 'en', [
+        { lang: 'zh-Hans', isDefault: true },
+      ]),
+    ).toBe(false)
   })
 
   it('设备页：离线只留 offline/never', () => {

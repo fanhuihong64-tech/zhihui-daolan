@@ -645,11 +645,14 @@ function SpacePage() {
   }
 
   // R01：宽屏常驻预览列（1440/1024）；390 走点位面板的「预览」页签
-  const previewAside = space && one ? <PoiLivePreview poi={one} live={live} /> : null
+  // B13：宽屏实例限高（视口约 40%）+ 可折叠，编辑列内吸顶常驻
+  const previewAside = space && one ? <PoiLivePreview poi={one} live={live} bounded /> : null
   // 桌面预览放在编辑面板列顶部常驻：单独成列会把地图挤到瓦片最小缩放以下，
-  // 底图左右两侧落不中点（e2e 实测）；面板列内常驻既不挤地图，也不会随选中变化跳动
+  // 底图左右两侧落不中点（e2e 实测）；面板列内常驻既不挤地图，也不会随选中变化跳动。
+  // B13：sticky 吸顶——编辑列滚动时预览始终可见；-mx-6/-mt-6 让吸顶后的底色
+  // 铺满内边距带，滚动内容从其下穿过不露白
   const desktopPreviewBlock = space ? (
-    <div className="shrink-0">
+    <div className="sticky -top-6 z-10 -mx-6 -mt-6 shrink-0 bg-surface-card px-6 pt-6 pb-3">
       {previewAside ?? (
         <div className="flex flex-col gap-2" data-testid="poi-live-preview-empty">
           <span className="text-small text-text-secondary">大屏预览（未保存也会刷新）</span>
@@ -1019,7 +1022,9 @@ function SpacePage() {
             draft ? '新点位' : one ? one.name.zh : slot ? '设备位' : `已选 ${selected.size} 个点位`
           }
         >
-          {!mobile && previewAside}
+          {!mobile && previewAside && (
+            <div className="sticky top-0 z-10 bg-surface-card">{previewAside}</div>
+          )}
           {panel}
         </Sheet>
       </>

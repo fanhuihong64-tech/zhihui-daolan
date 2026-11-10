@@ -10,10 +10,12 @@ import { moveBy, moveItem } from './drag-sort.ts'
 import { IconGlyph } from './icon-glyph.tsx'
 import { IconPicker } from './panels.tsx'
 import {
+  createUndoSlot,
   deleteConfirmText,
   makeSnapshot,
   mergeConfirmText,
   type TypeUndoSnapshot,
+  type UndoSlot,
   validateTypeIconFile,
 } from './types-manager-logic.ts'
 
@@ -56,7 +58,9 @@ export function TypesManager({
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<ConfirmState>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
-  const [undoSnapshot, setUndoSnapshot] = useState<TypeUndoSnapshot | null>(null)
+  // B08：撤销快照放命令式槽（不用 useState）：doConfirm 与 toast 的 onUndo 在
+  // 同一次事件链里生成，闭包读 state 只能读到更新前的 null，撤销永远失效
+  const [undoSlot] = useState<UndoSlot<TypeUndoSnapshot>>(() => createUndoSlot())
   const iconInput = useRef<HTMLInputElement>(null)
   const iconTarget = useRef<PoiType | null>(null)
   const items = types.data ?? []
@@ -92,9 +96,8 @@ export function TypesManager({
 
   /** 撤销删除/合并：重建同名类型（新 ID），把快照里的点位逐个改回去 */
   const undoLast = async () => {
-    const snap = undoSnapshot
+    const snap = undoSlot.take()
     if (!snap) return
-    setUndoSnapshot(null)
     try {
       const recreated = await api.poi.createType({
         projectId,
@@ -118,7 +121,7 @@ export function TypesManager({
     setConfirm(null)
     if (c.kind === 'delete') {
       const snap = makeSnapshot('delete', c.from, poiIdsOf(c.from.id), c.to)
-      setUndoSnapshot(snap)
+      undoSlot.set(snap)
       void run(
         () =>
           api.poi.deleteType({
@@ -131,7 +134,7 @@ export function TypesManager({
       )
     } else {
       const snap = makeSnapshot('merge', c.from, poiIdsOf(c.from.id), c.to)
-      setUndoSnapshot(snap)
+      undoSlot.set(snap)
       void run(
         () => api.poi.mergeTypes({ fromId: c.from.id, toId: c.to.id }),
         `已把「${c.from.name.zh}」合并到「${c.to.name.zh}」`,

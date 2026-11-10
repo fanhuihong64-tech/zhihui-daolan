@@ -44,6 +44,32 @@ export function makeSnapshot(
   }
 }
 
+/**
+ * 撤销快照槽（B08）：set/take 都是命令式读写，不经过 React 渲染周期。
+ * 删除确认、发 toast、用户点「撤销」发生在不同时刻，槽里永远是最近一次
+ * 操作的快照；take 取走即清空，防重复撤销。用它取代 useState 存快照：
+ * 确认与 run() 在同一次事件里执行时，toast 的 onUndo 闭包捕获的 state
+ * 还是更新前的 null，点撤销永远读不到快照（实测无效）。
+ */
+export interface UndoSlot<T> {
+  set(value: T): void
+  take(): T | null
+}
+
+export function createUndoSlot<T>(): UndoSlot<T> {
+  let current: T | null = null
+  return {
+    set(value) {
+      current = value
+    },
+    take() {
+      const value = current
+      current = null
+      return value
+    },
+  }
+}
+
 /** R24：自定义图标文件校验（与后端 uploadTypeIcon 契约一致：SVG/PNG、≤512 KB） */
 export const TYPE_ICON_MAX_BYTES = 512 * 1024
 

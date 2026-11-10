@@ -1,7 +1,10 @@
 /**
  * 待办条与各页行过滤的纯逻辑（R02/R03）：待办项 → 目标页 + search 参数；
  * 各页从路由 search 读过滤键，按行判断。计数口径与服务端 progress 一致：
- * 讲解未生成 = 点位总数 − 有讲解音频的点位数。
+ * 讲解未生成 = 点位总数 − 有讲解音频的点位数；
+ * 没英文（B10 统一口径，与 progress 的 missing_en SQL 逐条对齐）=
+ * 默认语种正文非空、且任一 en* 语种都没有正文也没有标题的点位
+ * （以点位为单位；项目没启用英文时计数为 0、过滤也不出）。
  */
 import type { ProjectProgress } from '@zhijing/contract'
 
@@ -100,7 +103,7 @@ export function poiMatchesTodo(
 }
 
 export interface MatrixCellLike {
-  text?: { title?: string } | null | undefined
+  text?: { title?: string; body?: string } | null | undefined
   audio?: { status?: string } | null | undefined
 }
 
@@ -111,7 +114,10 @@ export interface MatrixRowLike {
 /**
  * 内容页行过滤：讲解未生成 = 任一启用语种没有可用音频（与 progress 的
  * 「有讲解音频点位数」互补口径按行近似：默认语种缺音频即算）；
- * 没英文 = 项目启用了英文（en*）且该行英文格没有文本。
+ * 没英文 = 与 progress 的 missing_en 同一口径（B10）：默认语种正文非空，
+ * 且所有 en* 语种格都没有正文、也没有标题（空白按未填计，与 SQL 的 trim 一致）。
+ * 旧谓词只看英文格有没有标题：既把「有英文正文、没标题」的行误列，也把
+ * 「连默认语种正文都没有」的行误列，行数大于待办计数。
  */
 export function matrixRowMatchesTodo(
   row: MatrixRowLike,
@@ -126,10 +132,17 @@ export function matrixRowMatchesTodo(
     return !cell?.audio || cell.audio.status === 'missing' || cell.audio.status === 'failed'
   }
   if (todo === 'en') {
-    const en = langs.find((l) => l.lang.toLowerCase().startsWith('en'))
-    if (!en) return false
-    const cell = row.cells[en.lang]
-    return !cell?.text?.title
+    const enLangs = langs.filter((l) => l.lang.toLowerCase().startsWith('en'))
+    if (!enLangs.length) return false
+    const def = langs.find((l) => l.isDefault) ?? langs[0]
+    if (!def) return false
+    const defBody = row.cells[def.lang]?.text?.body
+    if (!defBody?.trim()) return false
+    const hasEn = enLangs.some((l) => {
+      const text = row.cells[l.lang]?.text
+      return !!text && (!!text.body?.trim() || !!text.title?.trim())
+    })
+    return !hasEn
   }
   return true
 }
