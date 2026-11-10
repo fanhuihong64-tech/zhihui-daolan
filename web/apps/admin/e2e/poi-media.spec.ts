@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
+import { PACKAGE_FORMAT_REVISION } from '@zhijing/contract'
 
 /**
  * 点位图片与视频冒烟（@poi-media）：拖入两张图一段短视频 → 视频后台转码 → 调停留秒数与顺序、设封面、写说明 →
@@ -28,10 +29,12 @@ function makeAssets() {
     const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args])
     if (r.status !== 0) throw new Error(r.stderr.toString())
   }
+  // 临时文件名用 ASCII：本机 Chromium 构建经 CDP 设中文名文件会静默丢弃（files 为空、不发 change 事件，
+  // 上传根本不发出），图面绘制的「测试素材」字样不受影响。
   const files = {
-    one: join(dir, '测试素材一.png'),
-    two: join(dir, '测试素材二.png'),
-    clip: join(dir, '测试素材视频.mp4'),
+    one: join(dir, 'test-one.png'),
+    two: join(dir, 'test-two.png'),
+    clip: join(dir, 'test-clip.mp4'),
   }
   run([
     '-f',
@@ -258,7 +261,7 @@ test.describe('点位图片与视频 @poi-media', () => {
     expect(zipPath, '没找到完整包').toBeTruthy()
     const entries = readStoredZip(readFileSync(zipPath as string))
     const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'))
-    expect(manifest.formatRevision).toBe(6)
+    expect(manifest.formatRevision).toBe(PACKAGE_FORMAT_REVISION)
     const pois = JSON.parse((entries.get('pois.json') as Buffer).toString('utf8')).pois as Array<{
       id: string
       images: { file: string; role: string }[]

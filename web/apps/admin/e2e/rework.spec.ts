@@ -359,8 +359,8 @@ test.describe('阶段一返工二轮 @rework', () => {
       'rework-b04a.csv',
     )
     expect(await toCheckStep(page)).toBe(true)
-    const dupRow = page.locator('li', { hasText: '与第 2 行重名' })
-    await expect(dupRow.getByText(/与第 2 行重名：同一点位、同一语种在表里出现多次/)).toBeVisible()
+    const dupRow = page.locator('li', { hasText: '表里重名：与第 2 行同名' })
+    await expect(dupRow.getByText(/表里重名：与第 2 行同名/)).toBeVisible()
     const primaryRow = page
       .locator('li', { hasText: name })
       .filter({ has: page.getByRole('button', { name: '新建', exact: true }) })
@@ -496,14 +496,21 @@ test.describe('阶段一返工二轮 @rework', () => {
     await page.getByRole('menuitem', { name: '景点', exact: true }).click()
     await expect(page.getByText(/个点位会转到「景点」/)).toBeVisible()
     await page.getByRole('button', { name: '删除', exact: true }).click()
-    await expect(page.getByText(new RegExp(`已删除「${typeName}」`))).toBeVisible({
+    // C09 后弹窗内也有一行「已删除「X」」，toast 断言要圈在通知区里，免得二义
+    await expect(
+      page.locator('section[aria-label="通知"]').getByText(new RegExp(`已删除「${typeName}」`)),
+    ).toBeVisible({
       timeout: 10_000,
     })
     await expect(dialog.locator(`input[value="${typeName}"]`)).toHaveCount(0)
     // B08：toast 上的撤销必须真生效（旧实现读到旧快照，点了没反应）。
     // 注意：类型弹窗开着时通知区被标 aria-hidden，getByRole 找不到里面的按钮，按文本定位。
     await page.locator('section[aria-label="通知"] button', { hasText: '撤销' }).click()
-    await expect(page.getByText(new RegExp(`已撤销，点位已转回「${typeName}」`))).toBeVisible({
+    await expect(
+      page
+        .locator('section[aria-label="通知"]')
+        .getByText(new RegExp(`已撤销，点位已转回「${typeName}」`)),
+    ).toBeVisible({
       timeout: 10_000,
     })
     // 点 toast 按钮会被类型弹窗当作「点击外部」顺带关掉弹窗：关了就重开，
@@ -596,5 +603,355 @@ test.describe('阶段一返工二轮 @rework', () => {
     await expect(translation.first()).toBeVisible()
     const poi = (await listPois(page, projectId)).find((p) => p.name.zh === name)
     expect(poi, '导入后没找到点位').toBeTruthy()
+  })
+})
+
+// ───────────────────────── 第三轮返工（C01/C03/C05/C07/C09） ─────────────────────────
+
+const SHOTS3 = '/home/hatch/workspace/zhijing-easy/shots3'
+
+async function ensureShots3() {
+  const { mkdir } = await import('node:fs/promises')
+  await mkdir(SHOTS3, { recursive: true })
+}
+
+const SPOT_TEXTS: Record<string, { title: string; summary?: string; body: string }> = {
+  'zh-Hans': {
+    title: '示例讲解点',
+    summary: '测试文本：这是一段中文简介。',
+    body: '测试文本：这是一段用来检查中文朗读的短文，没有实际内容。',
+  },
+  en: {
+    title: 'Sample Stop',
+    summary: 'Test text: a short English summary.',
+    body: 'Test text: a short passage used to check English narration. It has no real content.',
+  },
+  ja: {
+    title: 'サンプル地点',
+    body: 'テスト用の文章です。これは地点の文章で、よみあげのテストにつかいます。',
+  },
+  ko: {
+    title: '샘플 지점',
+    body: '테스트용 문장입니다. 한국어 낭독을 확인하기 위한 짧은 글입니다.',
+  },
+}
+
+/** 与 @narration 同一个讲解点：四语种文字齐全，内容页签里控件多，适合验焦点不被盖 */
+async function ensureSpot(page: Page, projectId: string, spaceId: string) {
+  const langs = await page.request.put(`/v1/projects/${projectId}/languages`, {
+    headers: idem(),
+    data: {
+      items: [
+        { lang: 'zh-Hans', enabled: true, isDefault: true },
+        { lang: 'en', enabled: true, isDefault: false },
+        { lang: 'ja', enabled: true, isDefault: false, fallbackLang: 'en' },
+        { lang: 'ko', enabled: true, isDefault: false, fallbackLang: 'en' },
+      ],
+    },
+  })
+  expect(langs.ok(), `启用语种失败：${langs.status()}`).toBe(true)
+  const poi = await ensurePoi(page, projectId, spaceId, '示例讲解点', { x: 320, y: 240 })
+  for (const [lang, t] of Object.entries(SPOT_TEXTS)) {
+    const w = await page.request.put(`/v1/pois/${poi.id}/texts/${lang}`, {
+      headers: idem(),
+      data: t,
+    })
+    expect(w.ok(), `写 ${lang} 文本失败：${w.status()} ${await w.text()}`).toBe(true)
+  }
+  return poi
+}
+
+async function openPoiPanel(page: Page, projectId: string, poiId: string, name: string) {
+  // ?poi= 会直接打开该点位的编辑面板（数据异步加载，必须等，不能用瞬时 isVisible 判断）
+  await page.goto(`/space?p=${projectId}&poi=${poiId}`)
+  const form = page.getByRole('form', { name: '点位属性' })
+  await expect(form).toBeVisible({ timeout: 15_000 })
+  await expect(form.getByLabel('名称')).toHaveValue(name)
+  await expect(page.getByTestId('poi-live-preview')).toBeVisible()
+}
+
+/**
+ * C01：从当前焦点起连按 Tab，逐个验焦点元素与吸顶预览框的关系——
+ * 完全不相交、或焦点就在预览内部（预览自己的控件）都算可见；
+ * 部分重叠 = 被预览盖住一段，判失败。
+ */
+async function expectFocusNeverCovered(page: Page, tabs: number) {
+  const violations: string[] = []
+  for (let i = 0; i < tabs; i++) {
+    await page.keyboard.press('Tab')
+    const v = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null
+      const pv = document.querySelector('[data-testid="poi-live-preview"]')
+      if (!el || !pv || el === document.body) return null
+      const a = el.getBoundingClientRect()
+      const b = pv.getBoundingClientRect()
+      if (a.width === 0 || a.height === 0) return null
+      const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+      const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      if (ix <= 0 || iy <= 0) return null
+      const contained =
+        a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom
+      if (contained) return null
+      const label = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 24)
+      return `${el.tagName}[${label}] 与预览部分重叠 ${Math.round(ix)}x${Math.round(iy)}`
+    })
+    if (v) violations.push(`第 ${i + 1} 次 Tab：${v}`)
+  }
+  expect(violations, `焦点被吸顶预览盖住：\n${violations.join('\n')}`).toEqual([])
+}
+
+test.describe('第三轮返工 @rework', () => {
+  test.describe.configure({ mode: 'serial' })
+
+  for (const vp of [
+    { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
+  ]) {
+    test(`C01 焦点不被吸顶预览遮挡（${vp.width}×${vp.height}）`, async ({ page }) => {
+      test.setTimeout(180_000)
+      const projectId = await openProject(page, vp.width, vp.height)
+      const spaceId = await firstSpaceId(page, projectId)
+      const spot = await ensureSpot(page, projectId, spaceId)
+      await openPoiPanel(page, projectId, spot.id, '示例讲解点')
+      // 内容页签：控件最密，从页签起连 Tab 30 次，焦点不许被预览盖住
+      await page.getByRole('tab', { name: '内容', exact: true }).click()
+      await expectFocusNeverCovered(page, 30)
+      // 显示页签：开始时间框 scrollIntoView 后必须露全（点命中自身）
+      await page.getByRole('tab', { name: '显示', exact: true }).click()
+      let start = page.getByLabel('开始时间')
+      if ((await start.count()) === 0) {
+        await page.getByRole('button', { name: '加一条开放时间' }).click()
+        start = page.getByLabel('开始时间')
+      }
+      await expect(start).toBeVisible()
+      const hit = await start.evaluate(async (el) => {
+        el.scrollIntoView()
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))
+        const r = el.getBoundingClientRect()
+        const topEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return topEl === el || (topEl !== null && el.contains(topEl))
+      })
+      expect(hit, '开始时间输入框被吸顶预览盖住').toBe(true)
+    })
+  }
+
+  test('C03 已匹配重复：选行后整组留在列表，状态文案与选中态跟随选行', async ({ page }) => {
+    test.setTimeout(120_000)
+    await ensureShots3()
+    const projectId = await openProject(page, 1440, 900)
+    const spaceId = await firstSpaceId(page, projectId)
+    await ensurePoi(page, projectId, spaceId, '望湖亭', { x: 220, y: 220 })
+    const t = tag()
+    await uploadCsv(
+      page,
+      projectId,
+      [
+        ['名称', '简介'],
+        ['望湖亭', `望湖亭甲版${t}的介绍文字，内容中性。`],
+        ['望湖亭', `望湖亭乙版${t}的介绍文字，内容中性。`],
+        ['望湖亭', `望湖亭丙版${t}的介绍文字，内容中性。`],
+      ],
+      'rework-c03a.csv',
+    )
+    expect(await toCheckStep(page)).toBe(true)
+    // 未选时：整组三行都在，每行写「先选一行用」
+    await expect(page.getByText(/先选一行用/)).toHaveCount(3)
+    // 选最后一行（第 4 行）：三行不许消失（旧实现选完行就从列表蒸发）
+    await page.getByRole('button', { name: '用第 4 行', exact: true }).first().click()
+    await expect(page.getByText('已选这一行', { exact: true })).toHaveCount(1, {
+      timeout: 10_000,
+    })
+    await expect(page.getByText('已选第 4 行，这一行不导入', { exact: true })).toHaveCount(2)
+    // 三个选行按钮恒在（三行各一份），选中者 aria-pressed=true
+    for (const n of [2, 3, 4]) {
+      await expect(page.getByRole('button', { name: `用第 ${n} 行`, exact: true })).toHaveCount(3)
+    }
+    await expect(
+      page.getByRole('button', { name: '用第 4 行', exact: true }).first(),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await expect(
+      page.getByRole('button', { name: '用第 2 行', exact: true }).first(),
+    ).toHaveAttribute('aria-pressed', 'false')
+    await page.screenshot({ path: `${SHOTS3}/c03-check-selected.png` })
+    // 改选第 2 行：状态整组跟着变
+    await page.getByRole('button', { name: '用第 2 行', exact: true }).first().click()
+    await expect(page.getByText('已选第 2 行，这一行不导入', { exact: true })).toHaveCount(2, {
+      timeout: 10_000,
+    })
+    await expect(page.getByText('已选这一行', { exact: true })).toHaveCount(1)
+    await expect(
+      page.getByRole('button', { name: '用第 2 行', exact: true }).first(),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await expect(
+      page.getByRole('button', { name: '用第 4 行', exact: true }).first(),
+    ).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('C03 未匹配重复：文案改「表里重名」，合并后有选中态并写明介绍以哪行为准', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    const projectId = await openProject(page, 1440, 900)
+    const t = tag()
+    const name = `并房${t}`
+    await uploadCsv(
+      page,
+      projectId,
+      [
+        ['名称', '简介'],
+        [name, body(`${name}甲`)],
+        [name, body(`${name}乙`)],
+      ],
+      'rework-c03b.csv',
+    )
+    expect(await toCheckStep(page)).toBe(true)
+    const dupRow = page.locator('li', {
+      has: page.getByRole('button', { name: '合并到第 2 行' }),
+    })
+    await expect(dupRow).toHaveCount(1)
+    // 新文案：对新点位只说表里重名，不提「同一点位、同一语种」
+    await expect(dupRow.getByText('表里重名：与第 2 行同名', { exact: true })).toBeVisible()
+    const mergeBtn = dupRow.getByRole('button', { name: '合并到第 2 行' })
+    await expect(mergeBtn).toHaveAttribute('aria-pressed', 'false')
+    await mergeBtn.click()
+    // 合并后：按钮选中态 + 文案写明并入哪一行、介绍以本行为准
+    await expect(mergeBtn).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 })
+    await expect(
+      dupRow.getByText('并入第 2 行的新点位，介绍以第 3 行为准', { exact: true }),
+    ).toBeVisible()
+    // 主行同步写明有内容并进来
+    const primaryRow = page
+      .locator('li', { hasText: name })
+      .filter({ has: page.getByRole('button', { name: '新建', exact: true }) })
+    await expect(primaryRow.getByText(/内容并入这一行/)).toBeVisible({ timeout: 10_000 })
+  })
+
+  test('C05 390 五步走完：每一步当前步名都完整在视口内', async ({ page }) => {
+    test.setTimeout(180_000)
+    await ensureShots3()
+    const projectId = await openProject(page, 390, 844)
+    const name = `步进亭${tag()}`
+    const stepShot = async (n: number, label: string) => {
+      const cur = page.locator('[aria-current="step"]')
+      await expect(cur).toBeVisible()
+      await expect(cur).toContainText(label)
+      // 当前步自动滚入可视区需要一点时间，轮询等它停稳
+      await expect
+        .poll(
+          async () => {
+            const box = await cur.boundingBox()
+            return box ? Math.round(box.x) : -999
+          },
+          { timeout: 10_000 },
+        )
+        .toBeGreaterThanOrEqual(0)
+      const box = await cur.boundingBox()
+      expect(box, `第 ${n} 步当前步没量到尺寸`).toBeTruthy()
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
+      expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(391)
+      await page.screenshot({ path: `${SHOTS3}/step-${n}.png` })
+    }
+    await page.goto(`/content?p=${projectId}&tab=import`)
+    await expect(page.getByTestId('zj-shell')).toBeVisible()
+    await stepShot(1, '上传')
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'rework-c05.csv',
+      mimeType: 'text/csv',
+      buffer: csvBuffer([
+        ['名称', '简介'],
+        [name, body(name)],
+      ]),
+    })
+    await expect(page.getByRole('table', { name: '列映射' })).toBeVisible({ timeout: 15_000 })
+    await stepShot(2, '认值')
+    expect(await toCheckStep(page)).toBe(true)
+    await stepShot(3, '核对')
+    const row = page.locator('li', { hasText: name })
+    await row.getByRole('button', { name: '新建', exact: true }).click()
+    await toPreviewStep(page)
+    await stepShot(4, '落位')
+    await importButton(page).click()
+    await expect(page.getByText(/新建 1 个点位/)).toBeVisible({ timeout: 15_000 })
+    await stepShot(5, '完成')
+  })
+
+  test('C07 类型撤销归位：删中间类型后撤销，顺序与删除前逐项一致', async ({ page }) => {
+    test.setTimeout(120_000)
+    const projectId = await openProject(page, 1440, 900)
+    await page.goto(`/space?p=${projectId}`)
+    await expect(page.getByTestId('zj-shell')).toBeVisible()
+    await page.getByRole('button', { name: '管理点位类型' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    const nameInputs = dialog.locator('li input[aria-label="类型名称"]')
+    await expect(nameInputs.first()).toBeVisible()
+    const readOrder = () =>
+      nameInputs.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))
+    const before = await readOrder()
+    expect(before.length).toBeGreaterThanOrEqual(4)
+    const victim = before[Math.floor(before.length / 2)] as string
+    const target =
+      before.find((n) => n !== victim && n === '景点') ??
+      (before.find((n) => n !== victim) as string)
+    const row = dialog.locator(`li:has(input[value="${victim}"])`)
+    await row.getByRole('button', { name: `「${victim}」更多操作` }).click()
+    await page.getByRole('menuitem', { name: '删除并转到' }).hover()
+    await page.getByRole('menuitem', { name: target, exact: true }).click()
+    await expect(page.getByText(new RegExp(`个点位会转到「${target}」`))).toBeVisible()
+    await page.getByRole('button', { name: '删除', exact: true }).click()
+    // 弹窗内撤销行出现，删后顺序 = 删除前去掉 victim
+    await expect(dialog.getByText(`已删除「${victim}」`, { exact: true })).toBeVisible({
+      timeout: 10_000,
+    })
+    await expect.poll(readOrder, { timeout: 10_000 }).toEqual(before.filter((n) => n !== victim))
+    await dialog.getByRole('button', { name: '撤销', exact: true }).click()
+    // C07：撤销后回到原位置，不是追加到末尾
+    await expect.poll(readOrder, { timeout: 15_000 }).toEqual(before)
+  })
+
+  test('C09 键盘撤销：弹窗内只用 Tab+Enter 撤销，弹窗保持打开', async ({ page }) => {
+    test.setTimeout(120_000)
+    const projectId = await openProject(page, 1440, 900)
+    const spaceId = await firstSpaceId(page, projectId)
+    const t = tag()
+    const typeName = `键盘类${t}`
+    const tc = await page.request.post('/v1/poi-types', {
+      headers: idem(),
+      data: { projectId, name: { zh: typeName } },
+    })
+    expect(tc.ok(), `建类型失败：${tc.status()} ${await tc.text()}`).toBe(true)
+    const typeId = ((await tc.json()) as { id: string }).id
+    await createPoiRaw(page, spaceId, `键盘点位${t}`, { x: 260, y: 260 }, { typeId })
+
+    await page.goto(`/space?p=${projectId}`)
+    await expect(page.getByTestId('zj-shell')).toBeVisible()
+    await page.getByRole('button', { name: '管理点位类型' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    const row = dialog.locator(`li:has(input[value="${typeName}"])`)
+    await expect(row).toHaveCount(1)
+    await row.getByRole('button', { name: `「${typeName}」更多操作` }).click()
+    await page.getByRole('menuitem', { name: '删除并转到' }).hover()
+    await page.getByRole('menuitem', { name: '景点', exact: true }).click()
+    await expect(page.getByText(/个点位会转到「景点」/)).toBeVisible()
+    await page.getByRole('button', { name: '删除', exact: true }).click()
+    await expect(dialog.getByText(`已删除「${typeName}」`, { exact: true })).toBeVisible({
+      timeout: 10_000,
+    })
+    // 不碰鼠标：焦点陷在弹窗内循环 Tab，直到落到弹窗内的「撤销」按钮
+    let hit = false
+    for (let i = 0; i < 120 && !hit; i++) {
+      await page.keyboard.press('Tab')
+      hit = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null
+        if (el?.tagName !== 'BUTTON') return false
+        if (!el.closest('[role="dialog"]')) return false
+        return (el.textContent ?? '').trim() === '撤销'
+      })
+    }
+    expect(hit, '120 次 Tab 内焦点没落到弹窗内的「撤销」按钮').toBe(true)
+    await page.keyboard.press('Enter')
+    await expect(dialog.locator(`input[value="${typeName}"]`)).toBeVisible({ timeout: 15_000 })
+    await expect(dialog).toBeVisible()
   })
 })
