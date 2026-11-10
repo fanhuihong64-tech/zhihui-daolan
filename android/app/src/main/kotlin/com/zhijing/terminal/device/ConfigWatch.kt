@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
-import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -62,8 +61,9 @@ class ConfigWatch(
         context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
         runCatching {
             val filter = IntentFilter().apply {
-                addAction(AudioManager.VOLUME_CHANGED_ACTION)
-                addAction(AudioManager.STREAM_MUTE_CHANGED_ACTION)
+                // 这两个广播动作在公开 SDK 里没有常量（AudioManager 里是隐藏 API），只能写字符串原值
+                addAction("android.media.VOLUME_CHANGED_ACTION")
+                addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
             }
             ContextCompat.registerReceiver(context, volumeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
