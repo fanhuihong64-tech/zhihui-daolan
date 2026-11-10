@@ -1097,6 +1097,9 @@ export class ContentImporter {
           if (item.title !== undefined) {
             const cleaned = cleanImportName(item.title)
             editedRaw.title = cleaned
+            // C04 判据：管理员在核对步显式改名才允许改既有点位名；raw.renamed 标记与
+            // 「行名恰好是某点位的别名/近名」区分——apply 见此标记才写 title
+            editedRaw.renamed = '1'
             names = [cleaned, ...names.filter((n) => n !== (row.raw.title ?? ''))].filter(Boolean)
             editedRaw.names = names.join('\u001f')
           }
@@ -1513,8 +1516,16 @@ export class ContentImporter {
           out.skipped += 1
           continue
         }
+        // C04：别名/模糊命中的行只更新介绍类内容，不许把表里的行名写成既有点位的标题
+        // （标题变了 pois.name 会跟着变，下轮同名导入随即变歧义）。显式改名（resolve 里
+        // 管理员改过名称、raw.renamed='1'）与精确命中/新建照旧写 title。
+        const keepExistingTitle =
+          r.matchPoiId != null &&
+          (r.matchMethod === 'alias' || r.matchMethod === 'fuzzy') &&
+          r.raw.renamed !== '1'
         const fields = nonEmpty({
-          title: r.raw.title ?? '',
+          // 不写标题时给空串，nonEmpty 会剔除（writeText 合并时保留既有标题）
+          title: keepExistingTitle ? '' : (r.raw.title ?? ''),
           summary: r.raw.summary ?? '',
           body: r.raw.body ?? '',
           script: r.raw.script ?? '',
@@ -2034,6 +2045,11 @@ export class ContentImporter {
             .where(and(eq(pois.id, poiId), isNull(pois.deletedAt)))
             .returning({ id: pois.id })
           if (deleted.length) {
+            // C08：点位删了别名不能留孤儿（文本已由上面的修订回滚处理）
+            await tx
+              .update(poiAliases)
+              .set({ deletedAt: new Date() })
+              .where(and(eq(poiAliases.poiId, poiId), isNull(poiAliases.deletedAt)))
             out.removedPois += 1
             touched.delete(poiId)
           }

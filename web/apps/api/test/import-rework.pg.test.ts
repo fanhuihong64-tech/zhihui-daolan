@@ -367,7 +367,7 @@ describe.skipIf(!hasTestDatabase())('批量导入返工样本（PostgreSQL + SDK
       [ghost.id],
     )
     expect(Number(ghostTexts.rows[0]?.n)).toBe(1)
-    // 产品删除只软删点位行，文本残留（复现线上路径）
+    // C08 后产品删除同事务级联软删文本：删完点位，其文本已软删、不再是活孤儿
     const fresh = await client.poi.get({ id: ghost.id })
     await client.poi.delete({ id: ghost.id, expectedVersion: fresh.version })
     const live = await client.poi.create({
@@ -396,12 +396,148 @@ describe.skipIf(!hasTestDatabase())('批量导入返工样本（PostgreSQL + SDK
     )
     expect(liveTexts.rows).toHaveLength(1)
     expect(liveTexts.rows[0]?.body).toContain('孤儿亭新版')
-    const ghostAfter = await admin.query<{ body: string }>(
-      `select body from poi_texts where poi_id = $1 and deleted_at is null`,
+    const ghostAfter = await admin.query<{ body: string; deleted_at: Date | null }>(
+      `select body, deleted_at from poi_texts where poi_id = $1`,
       [ghost.id],
     )
     expect(ghostAfter.rows).toHaveLength(1)
     expect(ghostAfter.rows[0]?.body).toContain('孤儿亭旧版')
+    // 已随点位级联软删（C08），且内容没有被新导入改写
+    expect(ghostAfter.rows[0]?.deleted_at).not.toBeNull()
+  }, 60_000)
+
+  it('C04 别名命中入库：只更新正文，不改点位名与既有标题', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '听雨楼' },
+      pixel: { x: 80, y: 80 },
+    })
+    const seed = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['听雨楼', body('听雨楼种子版')],
+      ]),
+    })
+    await client.contentImport.apply({ id: seed.id, spaceId: ids.space })
+    await admin.query(
+      `insert into poi_aliases (tenant_id, project_id, poi_id, alias, alias_norm)
+       values ($1, $2, $3, '雨楼', '雨楼')`,
+      [TENANT, ids.project, poi.id],
+    )
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['雨楼', body('雨楼新版正文')],
+      ]),
+    })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(1)
+    expect(rows.items[0]?.match?.poiId).toBe(poi.id)
+    expect(rows.items[0]?.match?.method).toBe('alias')
+    await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    const texts = await admin.query<{ title: string; body: string }>(
+      `select title, body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [poi.id],
+    )
+    expect(texts.rows).toHaveLength(1)
+    expect(texts.rows[0]?.title).toBe('听雨楼')
+    expect(texts.rows[0]?.body).toContain('雨楼新版正文')
+    const name = await admin.query<{ zh: string }>(
+      `select name ->> 'zh' as zh from pois where id = $1`,
+      [poi.id],
+    )
+    expect(name.rows[0]?.zh).toBe('听雨楼')
+  }, 60_000)
+
+  it('C04 模糊命中入库：只更新正文，不改点位名与既有标题', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '青云山庄游客服务中心' },
+      pixel: { x: 90, y: 90 },
+    })
+    const seed = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['青云山庄游客服务中心', body('青云山庄游客服务中心种子版')],
+      ]),
+    })
+    await client.contentImport.apply({ id: seed.id, spaceId: ids.space })
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['青云山庄游客服务中心前', body('服务中心前新版正文')],
+      ]),
+    })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(1)
+    expect(rows.items[0]?.match?.poiId).toBe(poi.id)
+    expect(rows.items[0]?.match?.method).toBe('fuzzy')
+    await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    const texts = await admin.query<{ title: string; body: string }>(
+      `select title, body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [poi.id],
+    )
+    expect(texts.rows).toHaveLength(1)
+    expect(texts.rows[0]?.title).toBe('青云山庄游客服务中心')
+    expect(texts.rows[0]?.body).toContain('服务中心前新版正文')
+    const name = await admin.query<{ zh: string }>(
+      `select name ->> 'zh' as zh from pois where id = $1`,
+      [poi.id],
+    )
+    expect(name.rows[0]?.zh).toBe('青云山庄游客服务中心')
+  }, 60_000)
+
+  it('C04 回归链：别名行入库后，再传同名两行仍精确命中成重复组、不变歧义', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '临江阁' },
+      pixel: { x: 100, y: 100 },
+    })
+    const seed = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['临江阁', body('临江阁种子版')],
+      ]),
+    })
+    await client.contentImport.apply({ id: seed.id, spaceId: ids.space })
+    await admin.query(
+      `insert into poi_aliases (tenant_id, project_id, poi_id, alias, alias_norm)
+       values ($1, $2, $3, '江阁', '江阁')`,
+      [TENANT, ids.project, poi.id],
+    )
+    const aliasBatch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['江阁', body('江阁别名行正文')],
+      ]),
+    })
+    await client.contentImport.apply({ id: aliasBatch.id, spaceId: ids.space })
+    const name = await admin.query<{ zh: string }>(
+      `select name ->> 'zh' as zh from pois where id = $1`,
+      [poi.id],
+    )
+    expect(name.rows[0]?.zh).toBe('临江阁')
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['临江阁', body('临江阁甲版')],
+        ['临江阁', body('临江阁乙版')],
+      ]),
+    })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(2)
+    for (const r of rows.items) {
+      expect(r.conflictReason).toBe('duplicate_in_file')
+      expect(r.duplicate?.kind).toBe('matched')
+      expect(r.match?.poiId).toBe(poi.id)
+    }
   }, 60_000)
 
   it('B11 压缩包 wav/m4a 音频：清单标格式不支持，入库未挂计数如实、不静默丢弃', async () => {

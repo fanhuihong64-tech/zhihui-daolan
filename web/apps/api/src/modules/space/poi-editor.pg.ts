@@ -17,7 +17,9 @@ import {
   isNull,
   type PoiRow,
   type PoiTypeRow,
+  poiAliases,
   pois,
+  poiTexts,
   poiTypes,
   sql,
   type Transaction,
@@ -389,9 +391,12 @@ export class PoiEditor {
   async delete(actor: SpaceActor, input: { id: string; expectedVersion: number }) {
     await this.get(actor, input.id)
     await withTenant(this.#db, actor.tenantId, async (tx) => {
+      // C08：点位与文本/别名同事务软删，deleted_at 用同一时间戳——restore 靠它辨认
+      // 「随点位一起删的」子行，只恢复那一批，此前被单独删的子行不误恢复
+      const now = new Date()
       const [row] = await tx
         .update(pois)
-        .set({ deletedAt: new Date(), version: sql`${pois.version} + 1` })
+        .set({ deletedAt: now, version: sql`${pois.version} + 1` })
         .where(
           and(
             eq(pois.id, input.id),
@@ -408,6 +413,14 @@ export class PoiEditor {
           updatedBy: null,
         })
       }
+      await tx
+        .update(poiTexts)
+        .set({ deletedAt: now })
+        .where(and(eq(poiTexts.poiId, input.id), isNull(poiTexts.deletedAt)))
+      await tx
+        .update(poiAliases)
+        .set({ deletedAt: now })
+        .where(and(eq(poiAliases.poiId, input.id), isNull(poiAliases.deletedAt)))
       await this.#audit(tx, actor, 'poi.deleted', row)
       await appendToOutbox(tx, [this.#event(actor, 'deleted', [row])])
     })
@@ -423,6 +436,19 @@ export class PoiEditor {
           .set({ deletedAt: null, version: sql`${pois.version} + 1` })
           .where(eq(pois.id, id))
           .returning()
+        // C08：只恢复 deleted_at 与点位删除时间戳完全一致的子行（删除时同事务同戳级联的）；
+        // 历史孤儿（旧删除留下的活子行）本就没有被删，不在此列
+        const cascadeAt = deleted.deletedAt
+        if (cascadeAt) {
+          await tx
+            .update(poiTexts)
+            .set({ deletedAt: null })
+            .where(and(eq(poiTexts.poiId, id), eq(poiTexts.deletedAt, cascadeAt)))
+          await tx
+            .update(poiAliases)
+            .set({ deletedAt: null })
+            .where(and(eq(poiAliases.poiId, id), eq(poiAliases.deletedAt, cascadeAt)))
+        }
         await this.#audit(tx, actor, 'poi.restored', row as PoiRow)
         await appendToOutbox(tx, [this.#event(actor, 'restored', [row as PoiRow])])
         return { row: row as PoiRow, spaceId: deleted.spaceId }
@@ -518,11 +544,24 @@ export class PoiEditor {
     for (const spaceId of new Set(rows.map((r) => r.spaceId)))
       await this.#spaces.space(actor, spaceId)
     await withTenant(this.#db, actor.tenantId, async (tx) => {
+      // C08：同 delete，整批共用一个时间戳级联软删文本/别名
+      const now = new Date()
       const deleted = await tx
         .update(pois)
-        .set({ deletedAt: new Date(), version: sql`${pois.version} + 1` })
+        .set({ deletedAt: now, version: sql`${pois.version} + 1` })
         .where(and(inArray(pois.id, ids), isNull(pois.deletedAt)))
         .returning()
+      const deletedIds = deleted.map((r) => r.id)
+      if (deletedIds.length) {
+        await tx
+          .update(poiTexts)
+          .set({ deletedAt: now })
+          .where(and(inArray(poiTexts.poiId, deletedIds), isNull(poiTexts.deletedAt)))
+        await tx
+          .update(poiAliases)
+          .set({ deletedAt: now })
+          .where(and(inArray(poiAliases.poiId, deletedIds), isNull(poiAliases.deletedAt)))
+      }
       for (const row of deleted)
         await this.#audit(tx, actor, 'poi.deleted', row, { after: { batch: true } })
       const bySpace = Map.groupBy(deleted, (r) => r.spaceId)
