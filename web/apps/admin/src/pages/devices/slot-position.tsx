@@ -70,12 +70,15 @@ export function SlotPositionDialog({
   open,
   onOpenChange,
   onSaved,
+  stacked,
 }: {
   slot: DeviceSlot
   spaces: readonly Space[]
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaved?: () => void
+  /** 从详情抽屉（Sheet）里打开时传：弹窗整体抬层，抽屉被压暗、不外露（R13） */
+  stacked?: boolean
 }) {
   const client = useQueryClient()
   const { toast } = useToast()
@@ -139,6 +142,7 @@ export function SlotPositionDialog({
       open={open}
       onOpenChange={onOpenChange}
       dismissible={!busy}
+      stacked={stacked}
       width="wide"
       title={`调整「${slot.name}」的位置`}
       description="位置是设备位的配置：换终端不换位置。在底图上点终端要装的地方，箭头是屏幕正对的方向"

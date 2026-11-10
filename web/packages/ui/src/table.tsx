@@ -371,8 +371,11 @@ function CardBody<T>({ row, columns }: { row: T; columns: readonly Column<T>[] }
   return (
     <div role="gridcell" className="flex min-w-0 flex-1 flex-col gap-1">
       <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 truncate text-body font-medium text-text-primary">
-          {title?.cell(row)}
+        {/* 标题不整段 truncate：纯文本标题由 cellContent 包成单行省略（效果同前）；
+            元素标题（如设备名+状态徽标）自己管换行与截断，否则长名会在 flex 里被
+            右侧 trailing 直接挤断、连省略号都出不来（G2） */}
+        <span className="min-w-0 flex-1 text-body font-medium text-text-primary">
+          {cellContent(title?.cell(row))}
         </span>
         {trailing.map((c) => (
           <span key={c.key} className="shrink-0">

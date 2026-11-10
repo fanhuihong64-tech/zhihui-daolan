@@ -133,12 +133,24 @@ function makeColumns(
       grow: 2,
       mobile: 'title',
       cell: (r) => (
-        // R11：名称与「未标位置」标签上下两行——同行时标签挤得名称被省略号截断，现在名称完整显示、标签放第二行
-        <span className="flex min-w-0 flex-col items-start gap-1">
-          <span className={r.id === openId ? 'font-medium text-accent-primary' : undefined}>
+        // G2（改 R11 的上下两行）：虚拟列表行高固定 44px，名称折两行时标签掉到第三行、
+        // 溢出行高覆到下一行文字上。改为名称与标签同行：名称最多两行（行高 22px×2 正好
+        // 满行高）超出省略号、悬停看全名；标签不收缩不换行，永远在一行高内。
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            title={r.name}
+            className={cx(
+              'line-clamp-2 min-w-0',
+              r.id === openId && 'font-medium text-accent-primary',
+            )}
+          >
             {r.name}
           </span>
-          {rowUnplaced(r) && <Badge tone="danger">未标位置</Badge>}
+          {rowUnplaced(r) && (
+            <Badge tone="danger" className="shrink-0">
+              未标位置
+            </Badge>
+          )}
         </span>
       ),
     },
@@ -544,6 +556,7 @@ function Devices() {
             slot={positionSlot}
             spaces={spaces.data ?? []}
             open
+            stacked={!desktop}
             onOpenChange={(o) => {
               if (!o) setPositionSlot(null)
             }}

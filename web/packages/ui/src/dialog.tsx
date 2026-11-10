@@ -20,6 +20,13 @@ export interface DialogProps {
   /** 打开的触发元素（可选；也可以完全受控） */
   trigger?: ReactElement
   width?: 'default' | 'wide'
+  /**
+   * 叠在另一层弹层（抽屉 Sheet）之上打开时用：遮罩与框整体抬到 modal 与 popover 之间。
+   * 默认层级里第二层遮罩（z-overlay 1100）盖不住第一层抽屉内容（z-modal 1200），
+   * 抽屉不会被压暗、标题还露在弹窗上沿（R13）。抬层后仍低于 popover（1300）与 toast（1400），
+   * 框内下拉与通知不受影响。
+   */
+  stacked?: boolean
   /** 阻止点遮罩关闭（有未保存内容时） */
   dismissible?: boolean
 }
@@ -38,6 +45,7 @@ export function Dialog({
   trigger,
   width = 'default',
   dismissible = true,
+  stacked = false,
 }: DialogProps) {
   const p = usePresets()
   const returnFocus = useReturnFocus()
@@ -55,10 +63,14 @@ export function Dialog({
                 initial="hidden"
                 animate="visible"
                 exit="exit"
+                style={stacked ? { zIndex: 1250 } : undefined}
                 className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay will-change-transform"
               />
             </D.Overlay>
-            <div className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex items-end justify-center p-4 tablet:items-center">
+            <div
+              style={stacked ? { zIndex: 1260 } : undefined}
+              className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex items-end justify-center p-4 tablet:items-center"
+            >
               <D.Content
                 asChild
                 forceMount
