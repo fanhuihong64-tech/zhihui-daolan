@@ -30,6 +30,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { Maximize, Minus, Plus, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { buildSprites, readMapColors } from './markers.ts'
+import { tileUrlsAround } from './tile-prefetch.ts'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -213,7 +214,14 @@ export function EditorMap(props: EditorMapProps) {
       sources: { basemap: source },
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': surface || 'transparent' } },
-        { id: 'basemap', type: 'raster', source: 'basemap', paint: { 'raster-fade-duration': 0 } },
+        {
+          id: 'basemap',
+          type: 'raster',
+          source: 'basemap',
+          // 淡入 300ms（原为 0）：新瓦片就绪前旧瓦片一直在下面显示，淡入完成后才换下，
+          // 缩放途中不闪空白；配合下面放大的瓦片缓存与 moveend 预取（第七件 13）
+          paint: { 'raster-fade-duration': 300 },
+        },
       ],
     }
     const pad = (bounds[1][0] - bounds[0][0]) * 0.15
@@ -235,6 +243,9 @@ export function EditorMap(props: EditorMapProps) {
       minZoom: props.basemap.tiles ? minZoom : minZoom - 2,
       maxZoom: maxZoom + 1,
       renderWorldCopies: false,
+      // 瓦片缓存放大（默认按视口估算、几十块量级）：缩放后上一级瓦片留在缓存里当覆盖，
+      // 新瓦片到达前先显示放大的旧瓦片，不露底（第七件 13）
+      maxTileCacheSize: 256,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
@@ -286,6 +297,35 @@ export function EditorMap(props: EditorMapProps) {
       setStatus('ready')
       map.triggerRepaint()
     })
+
+    // ── 瓦片预取（第七件 13）：停稳后把视口外一圈与下一级的瓦片先热进浏览器缓存，
+    // 接着缩放时 MapLibre 取同地址直接命中，不出现空白瓦片。已热过的地址不重复请求 ──
+    const warmed = new Set<string>()
+    let prefetchTimer: ReturnType<typeof setTimeout> | undefined
+    const prefetch = () => {
+      const tiles = props.basemap.tiles
+      if (!tiles) return
+      const b = map.getBounds()
+      const nw = pseudoToPixel(frame, b.getWest(), b.getNorth())
+      const se = pseudoToPixel(frame, b.getEast(), b.getSouth())
+      const urls = tileUrlsAround(
+        tiles.url,
+        frame,
+        { x0: nw.x, y0: nw.y, x1: se.x, y1: se.y },
+        map.getZoom(),
+      )
+      for (const u of urls) {
+        if (warmed.has(u)) continue
+        warmed.add(u)
+        void fetch(u).catch(() => undefined)
+      }
+    }
+    const schedulePrefetch = () => {
+      clearTimeout(prefetchTimer)
+      prefetchTimer = setTimeout(prefetch, 350)
+    }
+    map.on('moveend', schedulePrefetch)
+    map.once('idle', schedulePrefetch)
     // 端到端测试与截图脚本用：底图像素 → 屏幕坐标（生产包不挂）
     if (import.meta.env.MODE !== 'production')
       (window as unknown as { __zjEditorMap?: unknown }).__zjEditorMap = {
@@ -961,6 +1001,7 @@ export function EditorMap(props: EditorMapProps) {
       ro.disconnect()
       clearTimeout(slowTimer)
       clearTimeout(lostTimer)
+      clearTimeout(prefetchTimer)
       const c = map.getCenter()
       camera.current = { key: basemapKey, center: [c.lng, c.lat], zoom: map.getZoom() }
       map.remove()

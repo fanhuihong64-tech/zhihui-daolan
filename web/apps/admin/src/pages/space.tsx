@@ -65,7 +65,8 @@ import { parseTodo, poiMatchesTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 /**
  * 空间编辑器（M2 I2）：MapLibre GL JS 读该空间生效版本的瓦片（与终端同一份 PMTiles、同一套样式规范）。
  * 1440：地图 + 右侧面板（点位 / 空间 / 底图）；820：地图在上、面板在下，属性在抽屉里；375：只读浏览 + 简化编辑。
- * 地址参数：?space= 指定空间，?poi= 选中点位，?create=1&name= 进入落点模式（⌘K「新建点位叫 X」），
+ * 地址参数：?space= 指定空间，?poi= 选中点位，?slot= 选中设备位（设备页「去标注」跳过来标位置），
+ * ?create=1&name= 进入落点模式（⌘K「新建点位叫 X」），
  * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」），?panel=narration&lang=ja 打开点位的「内容」并编辑该语种
  * （内容表单元格跳过来）。
  */
@@ -196,7 +197,7 @@ function SpacePage() {
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(params().get('poi') ? [params().get('poi') as string] : []),
   )
-  const [slotId, setSlotId] = useState<string | null>(null)
+  const [slotId, setSlotId] = useState<string | null>(() => params().get('slot'))
   const [mode, setMode] = useState<'select' | 'place' | 'draw'>(() =>
     params().get('create') === '1' ? 'place' : 'select',
   )
@@ -352,6 +353,25 @@ function SpacePage() {
   const fail = useCallback(
     (e: unknown) => toast.toast({ title: toUserMessage(e), tone: 'danger' }),
     [toast],
+  )
+
+  // 设备位改位（拖动方块 / 面板点选共用）：保存成功明确提示已下发（第七件 10②）
+  const moveSlotWithToast = useCallback(
+    (id: string, from: Pixel | null, to: Pixel) => {
+      setSlotId(id)
+      void actions
+        .moveSlot(id, from, to)
+        .then(() =>
+          toast.toast({
+            title: '已保存并下发终端',
+            description: '终端下次同步时按新位置显示「您在这里」',
+            tone: 'success',
+            onUndo: () => void actions.undo(),
+          }),
+        )
+        .catch(fail)
+    },
+    [actions, toast, fail],
   )
 
   // ⌘K「把 X 移到 Y 附近」：进页后执行一次（可撤销）
@@ -642,7 +662,7 @@ function SpacePage() {
       <MultiPanel ids={[...selected]} actions={actions} onClear={() => setSelected(new Set())} />
     )
   } else if (slot) {
-    panel = <SlotPanel slot={slot} />
+    panel = <SlotPanel slot={slot} space={space} onMoveSlot={moveSlotWithToast} />
   }
 
   // R01：宽屏常驻预览列（1440/1024）；390 走点位面板的「预览」页签
@@ -916,10 +936,7 @@ function SpacePage() {
           setTab('pois')
         }}
         onMovePois={(moves) => void actions.move(moves).catch(fail)}
-        onMoveSlot={(id, from, to) => {
-          setSlotId(id)
-          void actions.moveSlot(id, from, to).catch(fail)
-        }}
+        onMoveSlot={moveSlotWithToast}
         className={cx(
           'rounded-card border border-line-hairline',
           // 主题清空了 aspect-* 刻度（aspect-video 不生成，地图会塌成 0 高），窄屏用布局令牌给定高

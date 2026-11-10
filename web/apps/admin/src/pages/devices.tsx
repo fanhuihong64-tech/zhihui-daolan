@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import type { Device, IssuedActivationCode, Space } from '@zhijing/contract'
 import {
+  Badge,
   Button,
   buttonClass,
   type Column,
@@ -47,6 +48,7 @@ import {
   SlotActions,
   SlotDetail,
 } from './devices/detail.tsx'
+import { configAnomaly, rowUnplaced } from './devices/field.ts'
 import {
   BATCH_KINDS,
   type BatchKind,
@@ -63,7 +65,7 @@ import {
   type RowState,
 } from './devices/fleet.ts'
 import { DISPLAY_TIME_ZONE, formatMoment } from './format.ts'
-import { LoadError } from './states.tsx'
+import { LoadError, RowsSkeleton } from './states.tsx'
 import { deviceStateMatchesTodo, parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
 const BATCH_ICON: Record<BatchKind, typeof RotateCw> = {
@@ -129,12 +131,17 @@ function makeColumns(
       grow: 2,
       mobile: 'title',
       cell: (r) => (
-        <span className="flex min-w-0 items-baseline gap-2">
+        <span className="flex min-w-0 items-center gap-2">
           <span
             className={r.id === openId ? 'truncate font-medium text-accent-primary' : 'truncate'}
           >
             {r.name}
           </span>
+          {rowUnplaced(r) && (
+            <Badge tone="danger" className="shrink-0">
+              未标位置
+            </Badge>
+          )}
         </span>
       ),
     },
@@ -149,8 +156,8 @@ function makeColumns(
       key: 'health',
       header: '健康',
       grow: 1.4,
-      cell: (r) =>
-        !r.device ? (
+      cell: (r) => {
+        const main = !r.device ? (
           <span className="text-text-muted">
             {r.slot?.activationCode ? (
               <>
@@ -164,7 +171,17 @@ function makeColumns(
           <span className="truncate text-text-secondary">{r.device.healthIssues[0].message}</span>
         ) : (
           <span className="text-text-muted">{r.device.health === 'ok' ? '正常' : '—'}</span>
-        ),
+        )
+        // 配置同步失败是可处置的异常，露在关键列里（口径见 field.ts configAnomaly）
+        if (r.device && configAnomaly(r.device))
+          return (
+            <span className="flex min-w-0 flex-col gap-1">
+              {main}
+              <span className="text-status-danger">配置同步失败</span>
+            </span>
+          )
+        return main
+      },
     },
     {
       key: 'assist',
@@ -348,6 +365,20 @@ function Devices() {
         }}
       />
     )
+  } else if (!loaded) {
+    // 首屏骨架（第七件 14）：形状与加载后的列表 + 详情一致，数据到了不跳版
+    body = (
+      <div aria-busy className="flex min-h-0 flex-1 gap-6">
+        <div className="min-w-0 flex-1 rounded-card border border-line-hairline bg-surface-card">
+          <RowsSkeleton rows={8} />
+        </div>
+        {desktop && (
+          <div className="w-(--zj-layout-sheet) shrink-0 rounded-card border border-line-hairline bg-surface-card">
+            <RowsSkeleton rows={6} />
+          </div>
+        )}
+      </div>
+    )
   } else if (loaded && all.length === 0) {
     body = (
       <EmptyState
@@ -373,9 +404,11 @@ function Devices() {
           space={openSpace}
           now={now}
           typeName={open.slot?.deviceType.name}
+          slot={open.slot}
+          spaces={spaces.data ?? []}
         />
       ) : open.slot ? (
-        <SlotDetail slot={open.slot} space={openSpace} now={now} />
+        <SlotDetail slot={open.slot} space={openSpace} now={now} spaces={spaces.data ?? []} />
       ) : null
     ) : null
     const previewSlotId = open ? (open.slot?.id ?? open.device?.slotId ?? null) : null
@@ -390,7 +423,7 @@ function Devices() {
       open.device ? (
         <div className="flex w-full flex-col gap-3">
           {previewLink}
-          <DeviceActions device={open.device} />
+          <DeviceActions device={open.device} onDeleted={() => setOpenId(null)} />
         </div>
       ) : open.slot ? (
         <div className="flex w-full flex-col gap-3">
@@ -402,6 +435,7 @@ function Devices() {
               setClaimSlotId(open.slot?.id)
               setClaiming(true)
             }}
+            onDeleted={() => setOpenId(null)}
           />
         </div>
       ) : null
