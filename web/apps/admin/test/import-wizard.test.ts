@@ -3,18 +3,23 @@ import {
   AMBIGUOUS_ACTIONS,
   applyButtonLabel,
   bandOf,
+  checkListRows,
   countNewPois,
+  type DuplicateGroup,
   type DupRowLike,
   doneExtras,
   doneHeadline,
   doneMediaLine,
+  doneMediaSplit,
   doneTranslationLine,
   duplicateGroupByRowId,
   duplicateGroups,
   duplicateHint,
   mediaNotice,
   mediaSupport,
+  predictApplyCounts,
   recomputeAfterEdit,
+  stepScrollLeft,
   unhandledRedIds,
   WIZARD_STEPS,
 } from '../src/pages/content/import-wizard-logic.ts'
@@ -159,7 +164,7 @@ describe('文件内重复分组（B04）', () => {
     expect(byId.has('c')).toBe(false)
   })
 
-  it('未匹配重复文案写明与哪一行重名', () => {
+  it('未匹配重复文案写明与哪一行重名（C03：统一叫「表里重名」）', () => {
     const rows = [
       row({ id: 'a', rowNo: 3 }),
       row({ id: 'b', rowNo: 7, diff: 'conflict', conflictReason: 'duplicate_in_file' }),
@@ -167,7 +172,7 @@ describe('文件内重复分组（B04）', () => {
     const g = duplicateGroups(rows)[0]
     expect(g).toBeDefined()
     if (!g) return
-    expect(duplicateHint(rows[1] as DupRowLike, g)).toContain('与第 3 行重名')
+    expect(duplicateHint(rows[1] as DupRowLike, g)).toBe('表里重名：与第 3 行同名')
     expect(duplicateHint(rows[0] as DupRowLike, g)).toContain('只会新建这一个点位')
   })
 
@@ -430,5 +435,312 @@ describe('重复分组读后端定版字段（B04 集成）', () => {
     const g = duplicateGroups(rows).find((x) => !x.matched)
     expect(g?.targetRowNo).toBe(5)
     expect(g?.members.map((m) => m.rowNo)).toEqual([5, 7])
+  })
+})
+
+describe('核对步选行后整组状态（C03）', () => {
+  const matchedRow = (over: Partial<DupRowLike>): DupRowLike => ({
+    id: 'r',
+    sheet: 'Sheet1',
+    rowNo: 1,
+    key: '望湖亭',
+    lang: 'zh-CN',
+    diff: 'conflict',
+    conflictReason: 'duplicate_in_file',
+    resolution: null,
+    match: { poiId: 'p1' },
+    duplicate: { kind: 'matched', name: '望湖亭', rowNos: [2, 3, 8], primaryRowNo: 2 },
+    ...over,
+  })
+  it('已选行不在列表（被 needsDecision 过滤）时，全组行号与已选行仍正确', () => {
+    // 核对步待决定列表只剩被后端自动 skip 的第 2/3 行，第 8 行 diff 已变 new 不在列表
+    const rows = [
+      matchedRow({ id: 'a', rowNo: 2, resolution: 'skip' }),
+      matchedRow({ id: 'b', rowNo: 3, resolution: 'skip' }),
+    ]
+    const g = duplicateGroups(rows)[0]
+    expect(g?.rowNos).toEqual([2, 3, 8])
+    expect(g?.members.map((m) => m.rowNo)).toEqual([2, 3])
+    expect(g?.chosenRowNo).toBe(8)
+    expect(duplicateHint(rows[0] as DupRowLike, g as DuplicateGroup)).toBe(
+      '已选第 8 行，这一行不导入',
+    )
+  })
+  it('没选时不推断已选行：成员未决、缺一行，chosenRowNo 仍为 null', () => {
+    const rows = [matchedRow({ id: 'a', rowNo: 2 }), matchedRow({ id: 'b', rowNo: 3 })]
+    expect(duplicateGroups(rows)[0]?.chosenRowNo).toBeNull()
+  })
+  it('已选行在场：被选行写「已选这一行」，其余写「已选第 N 行，这一行不导入」', () => {
+    const rows = [
+      matchedRow({ id: 'a', rowNo: 2, resolution: 'skip' }),
+      matchedRow({ id: 'b', rowNo: 3, resolution: 'skip' }),
+      matchedRow({ id: 'c', rowNo: 8, diff: 'new', resolution: 'apply' }),
+    ]
+    const g = duplicateGroups(rows)[0] as DuplicateGroup
+    expect(g.chosenRowNo).toBe(8)
+    expect(duplicateHint(rows[2] as DupRowLike, g)).toBe('已选这一行')
+    expect(duplicateHint(rows[0] as DupRowLike, g)).toBe('已选第 8 行，这一行不导入')
+  })
+  it('未匹配合并：并入行写明并入哪一行、介绍以哪行为准；主行写明内容并入', () => {
+    const dup = { kind: 'unmatched' as const, name: '花房', rowNos: [6, 7], primaryRowNo: 6 }
+    const rows = [
+      row({ id: 'a', rowNo: 6, key: '花房', duplicate: { ...dup, isPrimary: true } }),
+      row({
+        id: 'b',
+        rowNo: 7,
+        key: '花房',
+        diff: 'conflict',
+        conflictReason: 'duplicate_in_file',
+        resolution: 'merge',
+        duplicate: { ...dup, isPrimary: false },
+      }),
+    ]
+    const g = duplicateGroups(rows)[0] as DuplicateGroup
+    expect(g.mergedRowNos).toEqual([7])
+    expect(duplicateHint(rows[1] as DupRowLike, g)).toBe('并入第 6 行的新点位，介绍以第 7 行为准')
+    expect(duplicateHint(rows[0] as DupRowLike, g)).toContain('第 7 行的内容并入这一行')
+    // 还没点合并时，非主行只写表里重名
+    const before = [rows[0] as DupRowLike, { ...(rows[1] as DupRowLike), resolution: null }]
+    const g0 = duplicateGroups(before)[0] as DuplicateGroup
+    expect(duplicateHint(before[1] as DupRowLike, g0)).toBe('表里重名：与第 6 行同名')
+  })
+  it('checkListRows：已处置的重复组整组留在列表，非重复行不补', () => {
+    const chosen = matchedRow({ id: 'c', rowNo: 8, diff: 'new', resolution: 'apply' })
+    const sibA = matchedRow({ id: 'a', rowNo: 2, resolution: 'skip' })
+    const sibB = matchedRow({ id: 'b', rowNo: 3, resolution: 'skip' })
+    const plain = row({ id: 'z', rowNo: 9, key: '湖亭' })
+    const all = [sibA, sibB, chosen, plain]
+    // 待决定列表里只有被自动 skip 的两行（diff 仍 conflict）与一行无关行
+    const list = checkListRows([sibA, sibB], all)
+    expect(list.map((r) => r.id)).toEqual(['a', 'b', 'c'])
+    // 另一组从没被处置、成员也不在待决定列表 → 不凭空出现
+    const untouched = [20, 21].map((n) =>
+      matchedRow({
+        id: `u${n}`,
+        rowNo: n,
+        duplicate: { kind: 'matched', name: '望湖亭', rowNos: [20, 21], primaryRowNo: 20 },
+      }),
+    )
+    expect(checkListRows([plain], [plain, ...untouched]).map((r) => r.id)).toEqual(['z'])
+    // 全量行还没加载完 → 退回待决定列表本身
+    expect(checkListRows([sibA], []).map((r) => r.id)).toEqual(['a'])
+  })
+})
+
+describe('步骤条当前步滚动（C05）', () => {
+  it('当前步尽量居中，两头 clamp', () => {
+    expect(
+      stepScrollLeft({ itemLeft: 150, itemWidth: 40, containerWidth: 200, maxScrollLeft: 500 }),
+    ).toBe(70)
+    expect(
+      stepScrollLeft({ itemLeft: 0, itemWidth: 50, containerWidth: 300, maxScrollLeft: 100 }),
+    ).toBe(0)
+    // PM 实测口径：容器 111、内容 310（max 199），当前步在 400 处也要 clamp 到 max
+    expect(
+      stepScrollLeft({ itemLeft: 400, itemWidth: 60, containerWidth: 111, maxScrollLeft: 199 }),
+    ).toBe(199)
+    expect(
+      stepScrollLeft({ itemLeft: 10, itemWidth: 60, containerWidth: 390, maxScrollLeft: 0 }),
+    ).toBe(0)
+  })
+})
+
+describe('导入条数按 apply 口径预演（C06）', () => {
+  type ApplyRowLike = import('../src/pages/content/import-wizard-logic.ts').ApplyRowLike
+  const arow = (p: Partial<ApplyRowLike> & { id: string }): ApplyRowLike => ({
+    sheet: 'Sheet1',
+    rowNo: 1,
+    key: '花房',
+    lang: 'zh-CN',
+    diff: 'unmatched',
+    conflictReason: null,
+    resolution: null,
+    match: null,
+    langBand: 'high',
+    langDecidedBy: 'user',
+    after: { title: '花房', summary: '', body: '正文', script: '' },
+    ...p,
+  })
+  it('s5 回归：3 个新建点位自带文本算新增 3 条，与完成页同数（旧口径 stats.new 为 0）', () => {
+    const rows = [
+      arow({ id: 'a', rowNo: 1, resolution: 'create' }),
+      arow({ id: 'b', rowNo: 2, key: '湖亭', resolution: 'create' }),
+      arow({ id: 'c', rowNo: 3, key: '东门', resolution: 'create' }),
+    ]
+    const counts = predictApplyCounts(rows)
+    expect(counts).toEqual({ created: 3, updated: 0 })
+    const label = applyButtonLabel({
+      redCount: 0,
+      newPois: countNewPois(rows),
+      addedTexts: counts.created,
+      updatedTexts: counts.updated,
+    })
+    expect(label).toBe('导入：新建 3 个点位，新增 3 条，更新 0 条')
+    // 与完成页标题同数：已导入 = created + updated
+    expect(
+      doneHeadline({
+        created: counts.created,
+        updated: counts.updated,
+        newPois: 3,
+        summariesDerived: 0,
+        voiceQueued: 0,
+        typesCreated: 0,
+        mediaAttached: 0,
+        staleAudio: 0,
+      }),
+    ).toContain('已导入 3 条')
+  })
+  it('匹配点位：diff new 算新增、update 算更新、unchanged 与 keep 冲突不写', () => {
+    const rows = [
+      arow({ id: 'a', rowNo: 1, diff: 'new', resolution: 'apply', match: { poiId: 'p1' } }),
+      arow({
+        id: 'b',
+        rowNo: 2,
+        key: '湖亭',
+        diff: 'update',
+        resolution: 'apply',
+        match: { poiId: 'p2' },
+      }),
+      arow({ id: 'c', rowNo: 3, key: '东门', diff: 'unchanged', match: { poiId: 'p3' } }),
+      arow({
+        id: 'd',
+        rowNo: 4,
+        key: '西门',
+        diff: 'conflict',
+        conflictReason: 'locked',
+        resolution: 'keep',
+        match: { poiId: 'p4' },
+      }),
+    ]
+    expect(predictApplyCounts(rows)).toEqual({ created: 1, updated: 1 })
+  })
+  it('已匹配重复只算被选行：选行 diff 已按既有文本重算为 update', () => {
+    const dup = { kind: 'matched' as const, name: '望湖亭', rowNos: [2, 3, 8], primaryRowNo: 2 }
+    const rows = [
+      arow({
+        id: 'a',
+        rowNo: 2,
+        key: '望湖亭',
+        diff: 'conflict',
+        conflictReason: 'duplicate_in_file',
+        resolution: 'skip',
+        match: { poiId: 'p1' },
+        duplicate: { ...dup, isPrimary: true },
+      }),
+      arow({
+        id: 'b',
+        rowNo: 3,
+        key: '望湖亭',
+        diff: 'conflict',
+        conflictReason: 'duplicate_in_file',
+        resolution: 'skip',
+        match: { poiId: 'p1' },
+        duplicate: { ...dup, isPrimary: false },
+      }),
+      arow({
+        id: 'c',
+        rowNo: 8,
+        key: '望湖亭',
+        diff: 'update',
+        resolution: 'apply',
+        match: { poiId: 'p1' },
+        duplicate: { ...dup, isPrimary: false },
+      }),
+    ]
+    expect(predictApplyCounts(rows)).toEqual({ created: 0, updated: 1 })
+  })
+  it('合并行覆盖主行：同语种内容不同算更新、相同不算、异语种算新增', () => {
+    const dup = { kind: 'unmatched' as const, name: '花房', rowNos: [6, 7], primaryRowNo: 6 }
+    const primary = arow({
+      id: 'a',
+      rowNo: 6,
+      resolution: 'create',
+      duplicate: { ...dup, isPrimary: true },
+      after: { title: '花房', summary: '', body: '花房第一遍', script: '' },
+    })
+    const mergeRow = (over: Partial<ApplyRowLike>): ApplyRowLike =>
+      arow({
+        id: 'b',
+        rowNo: 7,
+        diff: 'conflict',
+        conflictReason: 'duplicate_in_file',
+        resolution: 'merge',
+        duplicate: { ...dup, isPrimary: false },
+        after: { title: '花房', summary: '', body: '花房第二遍', script: '' },
+        ...over,
+      })
+    expect(predictApplyCounts([primary, mergeRow({})])).toEqual({ created: 1, updated: 1 })
+    expect(
+      predictApplyCounts([
+        primary,
+        mergeRow({ after: { title: '花房', summary: '', body: '花房第一遍', script: '' } }),
+      ]),
+    ).toEqual({ created: 1, updated: 0 })
+    expect(predictApplyCounts([primary, mergeRow({ lang: 'en' })])).toEqual({
+      created: 2,
+      updated: 0,
+    })
+    // 主行被跳过没建点位：合并行无处可并，不计数
+    expect(predictApplyCounts([{ ...primary, resolution: 'skip' }, mergeRow({})])).toEqual({
+      created: 0,
+      updated: 0,
+    })
+  })
+  it('语种自动判定低档的行不写；人工定语种照常', () => {
+    const low = arow({
+      id: 'a',
+      diff: 'new',
+      resolution: 'apply',
+      match: { poiId: 'p1' },
+      langBand: 'low',
+      langDecidedBy: 'auto',
+    })
+    expect(predictApplyCounts([low])).toEqual({ created: 0, updated: 0 })
+    expect(predictApplyCounts([{ ...low, langDecidedBy: 'user' }])).toEqual({
+      created: 1,
+      updated: 0,
+    })
+  })
+})
+
+describe('完成页媒体拆分（C06）', () => {
+  const base = {
+    created: 3,
+    updated: 0,
+    newPois: 3,
+    summariesDerived: 0,
+    voiceQueued: 0,
+    typesCreated: 0,
+    mediaAttached: 2,
+    staleAudio: 0,
+  }
+  const files = [
+    { fileName: '花房讲解.mp3', poiName: '花房', matched: true },
+    { fileName: '花房-1.jpg', poiName: '花房', matched: true },
+    { fileName: '湖亭.wav', poiName: '湖亭', matched: true },
+  ]
+  it('mp3 算讲解音频、图片算图片/视频，合计等于后端总数；wav 不算', () => {
+    expect(doneMediaSplit(files, 2)).toEqual({ audio: 1, visual: 1 })
+    const text = doneExtras(base, doneMediaSplit(files, 2))
+    expect(text).toBe('导入时顺手办完：1 个图片/视频已挂到点位上、1 条讲解音频已挂上')
+    expect(text).not.toContain('2 个图片/视频')
+  })
+  it('只有讲解音频时不写图片/视频', () => {
+    const split = doneMediaSplit([files[0] as (typeof files)[number]], 1)
+    expect(split).toEqual({ audio: 1, visual: 0 })
+    expect(doneExtras({ ...base, mediaAttached: 1 }, split)).toBe(
+      '导入时顺手办完：1 条讲解音频已挂上',
+    )
+  })
+  it('推算自相矛盾（音频推算数大于总数）返回 null，完成页退回合计口径', () => {
+    const two = [
+      files[0] as (typeof files)[number],
+      { fileName: '湖亭.opus', poiName: '湖亭', matched: true },
+    ]
+    expect(doneMediaSplit(two, 1)).toBeNull()
+    expect(doneExtras({ ...base, mediaAttached: 1 }, null)).toBe(
+      '导入时顺手办完：1 个图片/视频已挂到点位上',
+    )
+    expect(doneMediaSplit(files, 0)).toBeNull()
   })
 })

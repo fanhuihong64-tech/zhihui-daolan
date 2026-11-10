@@ -10,17 +10,21 @@ import { toUserMessage } from '../states.tsx'
 import {
   AMBIGUOUS_ACTIONS,
   applyButtonLabel,
+  checkListRows,
   countNewPois,
   type DuplicateGroup,
   doneExtras,
   doneHeadline,
   doneMediaLine,
+  doneMediaSplit,
   doneTranslationLine,
   duplicateGroupByRowId,
   duplicateHint,
   mediaNotice,
+  predictApplyCounts,
   type RowEdit,
   recomputeAfterEdit,
+  stepScrollLeft,
   unhandledRedIds,
   WIZARD_STEPS,
   type WizardStep,
@@ -65,11 +69,29 @@ type Step = WizardStep
  * R31：五步与流水线对应（上传/认值/核对/落位/完成）。
  * 第二轮返工小问题：390 下步骤条曾被右侧裁掉（只见「4 落」）——窄屏只显示
  * 当前步名（其余步只留序号），且整条可横滑、容器可收缩，五步不得被裁切。
+ * C05：390 下文件名单独一行（见向导头部布局），步骤条占满整行；
+ * 当前步变化时把当前步滚到可视区中间（窄屏横滑时当前步名必须完整可见）。
  */
 function Stepper({ step }: { step: Step }) {
   const at = WIZARD_STEPS.findIndex((s) => s.id === step)
+  const listRef = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    const ol = listRef.current
+    const li = ol?.children[at] as HTMLElement | undefined
+    if (!ol || !li) return
+    ol.scrollTo({
+      left: stepScrollLeft({
+        itemLeft: li.offsetLeft,
+        itemWidth: li.offsetWidth,
+        containerWidth: ol.clientWidth,
+        maxScrollLeft: ol.scrollWidth - ol.clientWidth,
+      }),
+      behavior: 'smooth',
+    })
+  }, [at])
   return (
     <ol
+      ref={listRef}
       className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto text-small whitespace-nowrap"
       aria-label="导入步骤"
     >
@@ -403,6 +425,14 @@ export function ImportWizard({
       }),
     enabled: Boolean(batch) && (step === 'check' || step === 'preview'),
   })
+  // C03：核对步另查一份全量行——已匹配重复选行后，被选行 diff 变 new/update
+  // 离开 needsDecision 集合，只靠待决定行算分组会丢掉已选行、整组状态错乱。
+  // 全量行只用于补齐重复组与算分组，不改变待决定行的处置语义。
+  const allRowsQuery = useQuery({
+    queryKey: ['content', 'import', batch?.id, 'rows', 'all'],
+    queryFn: () => api.contentImport.rows({ id: batch?.id as string }),
+    enabled: Boolean(batch) && step === 'check',
+  })
   const resolve = useMutation({
     mutationFn: (
       items: {
@@ -482,9 +512,19 @@ export function ImportWizard({
   // B02/B04：重复分组、未处理红行数（band 取展示口径，含行内编辑的本地重算）、
   // 将新建点位数——都从当前步的行现算，resolve 刷新后即时跟随
   const currentRows = rowsQuery.data?.items ?? []
-  const groupByRow = useMemo(() => duplicateGroupByRowId(currentRows), [currentRows])
+  // C03：分组按全组算——核对步用全量行（已选行已离开待决定集合），预览步本就是全量
+  const groupSourceRows = step === 'check' ? (allRowsQuery.data?.items ?? currentRows) : currentRows
+  const groupByRow = useMemo(() => duplicateGroupByRowId(groupSourceRows), [groupSourceRows])
+  // C03：核对步显示行 = 待决定行 + 已处置重复组的缺席成员（整组状态一起看）
+  const checkRows = useMemo(
+    () =>
+      step === 'check' ? checkListRows(currentRows, allRowsQuery.data?.items ?? []) : currentRows,
+    [step, currentRows, allRowsQuery.data],
+  )
   const redCount = unhandledRedIds(currentRows.map((r) => displayRow(r))).size
   const newPoiCount = countNewPois(currentRows)
+  // C06：按钮条数按 apply 口径从全量行预演（预览步 currentRows 即全量），与完成页同数
+  const applyCounts = useMemo(() => predictApplyCounts(currentRows), [currentRows])
   const groupOf = (r: ImportRow): DuplicateGroup | undefined => groupByRow.get(r.id)
   const hintOf = (r: ImportRow): string | null => {
     const g = groupByRow.get(r.id)
@@ -495,7 +535,8 @@ export function ImportWizard({
 
   return (
     <div className="flex flex-col gap-6 rounded-card border border-line-hairline bg-surface-card p-4 tablet:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* C05：窄屏纵排——文件名单独一行（可截断），步骤条占满整行，当前步不被挤出可视区 */}
+      <div className="flex flex-col gap-2 tablet:flex-row tablet:flex-wrap tablet:items-center tablet:justify-between tablet:gap-4">
         <Stepper step={step} />
         {batch && (
           <span className="truncate font-mono text-caption text-text-muted">
@@ -674,9 +715,7 @@ export function ImportWizard({
             {[
               ...new Set([
                 ...typeNames,
-                ...(rowsQuery.data?.items
-                  .map((r) => r.typeName)
-                  .filter((t): t is string => Boolean(t)) ?? []),
+                ...(checkRows.map((r) => r.typeName).filter((t): t is string => Boolean(t)) ?? []),
               ]),
             ].map((t) => (
               <option key={t} value={t} />
@@ -708,7 +747,7 @@ export function ImportWizard({
             </div>
           )}
           <ul className="flex flex-col divide-y divide-line-hairline">
-            {rowsQuery.data?.items.map((r) => (
+            {checkRows.map((r) => (
               <li
                 key={r.id}
                 className="flex flex-col gap-2 py-3 tablet:flex-row tablet:items-start tablet:justify-between"
@@ -851,14 +890,16 @@ export function ImportWizard({
                         {a.label}
                       </Button>
                     ))}
-                  {/* B04：未匹配重复行——跳过，或合并到第一组那一行（不再给保留后台/用表里的） */}
+                  {/* B04：未匹配重复行——跳过，或合并到第一组那一行（不再给保留后台/用表里的）；
+                      C03：合并后按钮要有选中态（主按钮 + aria-pressed），文案在行提示里写清并入与介绍口径 */}
                   {groupOf(r) &&
                     !groupOf(r)?.matched &&
                     r.conflictReason === 'duplicate_in_file' && (
                       <>
                         <Button
                           size="sm"
-                          variant="secondary"
+                          variant={r.resolution === 'merge' ? 'primary' : 'secondary'}
+                          aria-pressed={r.resolution === 'merge'}
                           onClick={() => {
                             resolve.mutate([{ rowId: r.id, resolution: 'merge' }])
                           }}
@@ -1073,8 +1114,8 @@ export function ImportWizard({
                 {applyButtonLabel({
                   redCount,
                   newPois: newPoiCount,
-                  addedTexts: stats.new,
-                  updatedTexts: stats.update,
+                  addedTexts: applyCounts.created,
+                  updatedTexts: applyCounts.updated,
                 })}
               </Button>
             </span>
@@ -1091,8 +1132,11 @@ export function ImportWizard({
             介绍表是你们自己写的文字，导入即为已审，不用逐条审核。下一步：一键生成讲解音频，然后发布，终端下载到本地离线播放
             {result.staleAudio > 0 && `。其中 ${result.staleAudio} 条讲解稿有变化，音频会一并更新`}
           </p>
-          {doneExtras(result) && (
-            <p className="text-small text-text-secondary">{doneExtras(result)}</p>
+          {/* C06：媒体拆开写——图片/视频与讲解音频分开，合计与后端 mediaAttached 一致 */}
+          {doneExtras(result, doneMediaSplit(batch?.mediaFiles ?? [], result.mediaAttached)) && (
+            <p className="text-small text-text-secondary">
+              {doneExtras(result, doneMediaSplit(batch?.mediaFiles ?? [], result.mediaAttached))}
+            </p>
           )}
           {/* B07：翻译结果必须写出来——生成了写条数，没生成写接口给的原因 */}
           {doneTranslationLine(result) && (
