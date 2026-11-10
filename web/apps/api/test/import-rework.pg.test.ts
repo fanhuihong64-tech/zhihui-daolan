@@ -26,9 +26,10 @@ const PNG_1PX =
 const MP3_BYTES = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x76])
 
 /**
- * 批量导入阶段一返工样本（R05/R06/R07/R08/R09/R14/R15/R16/R32 导入侧）：
+ * 批量导入阶段一返工样本（R05/R06/R07/R08/R09/R14/R15/R16/R32 导入侧；第二轮 B01/B04/B11）：
  * 文件内重复、撤销完整性与先校验、红必改拦截、行内改名改类型、压缩包音频挂讲解、
- * 自动翻译说明、模板示例行、导入建类型审计。
+ * 自动翻译说明、模板示例行、导入建类型审计；中文新行不落红、重复行跳过/合并/选行、
+ * wav/m4a 格式不支持如实计数。
  */
 describe.skipIf(!hasTestDatabase())('批量导入返工样本（PostgreSQL + SDK）', () => {
   let database: TestDatabase
@@ -214,6 +215,239 @@ describe.skipIf(!hasTestDatabase())('批量导入返工样本（PostgreSQL + SDK
     ).toBe(1)
   }, 60_000)
 
+  it('B01 逻辑：名称齐全的未决中文新行语种中档（0.75）保黄不落红，低档（0.5）才进红', () => {
+    const unit = {
+      lang: 'zh-Hans',
+      langConfidence: 0.75,
+      names: ['某点位'],
+      fields: { title: '某点位', summary: '', body: '正文', script: '' },
+    }
+    const mid = rowConfidence(
+      unit,
+      { poiId: null, method: null, score: 0, ambiguous: false },
+      { diff: 'unmatched', resolution: null },
+    )
+    expect(mid).toBeGreaterThanOrEqual(60)
+    expect(mid).toBeLessThan(85)
+    const low = rowConfidence(
+      { ...unit, langConfidence: 0.5 },
+      { poiId: null, method: null, score: 0, ambiguous: false },
+      { diff: 'unmatched', resolution: null },
+    )
+    expect(low).toBeLessThan(60)
+  })
+
+  it('B04 未匹配重复：重复组信息透出，第二行可合并到主行、只建一个点位且内容并入', async () => {
+    const file = await xlsxFile([
+      ['名称', '介绍'],
+      ['归雁楼', body('归雁楼甲版')],
+      ['归雁楼', body('归雁楼乙版')],
+    ])
+    const batch = await client.contentImport.upload({ projectId: ids.project, file })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(2)
+    const first = rows.items[0] as (typeof rows.items)[number]
+    const second = rows.items[1] as (typeof rows.items)[number]
+    // 重复组信息：哪个名字重复、组内全部行号、主行是谁，两行都透出
+    expect(first.duplicate).toEqual({
+      kind: 'unmatched',
+      name: '归雁楼',
+      rowNos: [first.rowNo, second.rowNo],
+      primaryRowNo: first.rowNo,
+      isPrimary: true,
+    })
+    expect(second.duplicate).toEqual({
+      kind: 'unmatched',
+      name: '归雁楼',
+      rowNos: [first.rowNo, second.rowNo],
+      primaryRowNo: first.rowNo,
+      isPrimary: false,
+    })
+    expect(second.band).toBe('red')
+    await expect(
+      client.contentImport.apply({ id: batch.id, spaceId: ids.space }),
+    ).rejects.toMatchObject({ code: 'IMPORT_HAS_UNRESOLVED_RED' })
+    await client.contentImport.resolve({
+      id: batch.id,
+      items: [
+        { rowId: first.id, resolution: 'create' },
+        { rowId: second.id, resolution: 'merge' },
+      ],
+    })
+    const after = await client.contentImport.rows({ id: batch.id })
+    expect(after.items[1]?.resolution).toBe('merge')
+    expect(after.items[1]?.band).not.toBe('red')
+    const result = await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    expect(result.newPois).toBe(1)
+    expect(
+      await count(
+        `select count(*) as n from pois where project_id = $1 and name->>'zh' = '归雁楼' and deleted_at is null`,
+        [ids.project],
+      ),
+    ).toBe(1)
+    // 合并语义：两行内容都写进主行点位，同语种按行序以后一行（乙版）为准
+    const text = (
+      await admin.query<{ body: string }>(
+        `select t.body from poi_texts t join pois p on p.id = t.poi_id
+          where p.project_id = $1 and p.name->>'zh' = '归雁楼' and t.deleted_at is null`,
+        [ids.project],
+      )
+    ).rows[0]
+    expect(text?.body).toContain('归雁楼乙版')
+  }, 60_000)
+
+  it('B04 已匹配重复：三行同点位同语种全红未决，选定一行后其余自动跳过、按所选行入库', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '望湖亭' },
+      pixel: { x: 50, y: 50 },
+    })
+    const file = await xlsxFile([
+      ['名称', '介绍'],
+      ['望湖亭', body('望湖亭甲版')],
+      ['望湖亭', body('望湖亭乙版')],
+      ['望湖亭', body('望湖亭丙版')],
+    ])
+    const batch = await client.contentImport.upload({ projectId: ids.project, file })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(3)
+    for (const r of rows.items) {
+      expect(r.diff).toBe('conflict')
+      expect(r.conflictReason).toBe('duplicate_in_file')
+      expect(r.resolution).toBeNull()
+      expect(r.band).toBe('red')
+      expect(r.duplicate?.kind).toBe('matched')
+      expect(r.duplicate?.name).toBe('望湖亭')
+      expect(r.duplicate?.rowNos).toEqual(rows.items.map((x) => x.rowNo))
+    }
+    // 未选定不许放行：不再静默用最后一行覆盖
+    await expect(
+      client.contentImport.apply({ id: batch.id, spaceId: ids.space }),
+    ).rejects.toMatchObject({ code: 'IMPORT_HAS_UNRESOLVED_RED' })
+    const chosen = rows.items[1] as (typeof rows.items)[number]
+    await client.contentImport.resolve({
+      id: batch.id,
+      items: [{ rowId: chosen.id, resolution: 'apply' }],
+    })
+    const after = await client.contentImport.rows({ id: batch.id })
+    const chosenAfter = after.items.find((r) => r.id === chosen.id)
+    expect(chosenAfter?.resolution).toBe('apply')
+    expect(chosenAfter?.diff).toBe('new')
+    expect(chosenAfter?.band).not.toBe('red')
+    for (const r of after.items.filter((r) => r.id !== chosen.id)) {
+      expect(r.resolution).toBe('skip')
+      expect(r.band).not.toBe('red')
+    }
+    const result = await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    expect(result.created).toBe(1)
+    const texts = await admin.query<{ body: string }>(
+      `select body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [poi.id],
+    )
+    expect(texts.rows).toHaveLength(1)
+    expect(texts.rows[0]?.body).toContain('望湖亭乙版')
+  }, 60_000)
+
+  it('B04 回归：已删点位的残留文本不污染匹配索引，同名活点位精确命中、内容不写进已删点位', async () => {
+    const ghost = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '孤儿亭' },
+      pixel: { x: 60, y: 60 },
+    })
+    const seed = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['孤儿亭', body('孤儿亭旧版')],
+      ]),
+    })
+    await client.contentImport.apply({ id: seed.id, spaceId: ids.space })
+    const ghostTexts = await admin.query<{ n: string }>(
+      `select count(*)::text as n from poi_texts where poi_id = $1 and deleted_at is null`,
+      [ghost.id],
+    )
+    expect(Number(ghostTexts.rows[0]?.n)).toBe(1)
+    // 产品删除只软删点位行，文本残留（复现线上路径）
+    const fresh = await client.poi.get({ id: ghost.id })
+    await client.poi.delete({ id: ghost.id, expectedVersion: fresh.version })
+    const live = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '孤儿亭' },
+      pixel: { x: 70, y: 70 },
+    })
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['孤儿亭', body('孤儿亭新版')],
+      ]),
+    })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(1)
+    const row = rows.items[0] as (typeof rows.items)[number]
+    expect(row.conflictReason).not.toBe('ambiguous_match')
+    expect(row.band).not.toBe('red')
+    expect(row.match?.poiId).toBe(live.id)
+    expect(row.candidates.map((c) => c.poiId)).not.toContain(ghost.id)
+    await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    const liveTexts = await admin.query<{ body: string }>(
+      `select body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [live.id],
+    )
+    expect(liveTexts.rows).toHaveLength(1)
+    expect(liveTexts.rows[0]?.body).toContain('孤儿亭新版')
+    const ghostAfter = await admin.query<{ body: string }>(
+      `select body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [ghost.id],
+    )
+    expect(ghostAfter.rows).toHaveLength(1)
+    expect(ghostAfter.rows[0]?.body).toContain('孤儿亭旧版')
+  }, 60_000)
+
+  it('B11 压缩包 wav/m4a 音频：清单标格式不支持，入库未挂计数如实、不静默丢弃', async () => {
+    const xlsx = await xlsxFile([
+      ['名称', '介绍'],
+      ['听涛榭', body('听涛榭')],
+    ])
+    const zip = new JSZip()
+    zip.file('intro.xlsx', new Uint8Array(await xlsx.arrayBuffer()))
+    zip.file('听涛榭-讲解.wav', new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00]))
+    zip.file('听涛榭-讲解.m4a', new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]))
+    const zipBuf = await zip.generateAsync({ type: 'uint8array' })
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: new File([zipBuf as Uint8Array<ArrayBuffer>], '音频包wav.zip', {
+        type: 'application/zip',
+      }),
+    })
+    // 清单阶段就标格式不支持：名字配上了也不能当「已配上」
+    expect(batch.mediaFiles).toHaveLength(2)
+    expect(batch.mediaFiles.map((m) => m.fileName).sort()).toEqual([
+      '听涛榭-讲解.m4a',
+      '听涛榭-讲解.wav',
+    ])
+    expect(batch.mediaFiles.every((m) => m.matched && m.unsupported)).toBe(true)
+    const rows = await client.contentImport.rows({ id: batch.id })
+    // B01：zip 里的中文新行也是黄，不是红
+    expect(rows.items[0]?.band).toBe('yellow')
+    await client.contentImport.resolve({
+      id: batch.id,
+      items: [{ rowId: rows.items[0]?.id as string, resolution: 'create' }],
+    })
+    const result = await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    expect(result.newPois).toBe(1)
+    expect(result.mediaAttached).toBe(0)
+    expect(result.mediaUnsupported).toBe(2)
+    expect(
+      await count(
+        `select count(*) as n from audio_assets a
+          join poi_texts t on t.id = a.poi_text_id join pois p on p.id = t.poi_id
+          where p.project_id = $1 and p.name->>'zh' = '听涛榭' and a.deleted_at is null`,
+        [ids.project],
+      ),
+    ).toBe(0)
+  }, 60_000)
+
   it('R06 撤销完整：预览落位的新点位也删、本批新建类型无引用才删、计数如实（R32 导入建类型审计）', async () => {
     const poisBefore = await count(
       `select count(*) as n from pois where project_id = $1 and deleted_at is null`,
@@ -330,7 +564,7 @@ describe.skipIf(!hasTestDatabase())('批量导入返工样本（PostgreSQL + SDK
       }),
     })
     expect(batch.mediaFiles).toEqual([
-      { fileName: '桂香园-讲解.mp3', poiName: '桂香园', matched: true },
+      { fileName: '桂香园-讲解.mp3', poiName: '桂香园', matched: true, unsupported: false },
     ])
     const rows = await client.contentImport.rows({ id: batch.id })
     await client.contentImport.resolve({

@@ -80,11 +80,21 @@ import {
 
 const fold = (t: string) => matchKey(t, foldHan)
 
+/** 讲解音频只收 mp3 / opus（audio_assets 格式约束）；wav / m4a 等格式不支持，挂不上 */
+export const NARRATION_AUDIO_FORMATS = new Set(['mp3', 'opus'])
+
+export function isUnsupportedMedia(m: { kind: string; fileName: string }): boolean {
+  if (m.kind !== 'audio') return false
+  const ext = m.fileName.toLowerCase().split('.').pop() ?? ''
+  return !NARRATION_AUDIO_FORMATS.has(ext)
+}
+
 /**
  * 整行把握分（D5；返工 R08「红必改」）：红只给必须人处理的行——歧义、未决冲突、缺名称、
- * 语种拿不准、文件内重复未决。未匹配的新行本身不是红：还没决定时给黄（68，建议看），
+ * 语种低档拿不准、文件内重复未决。未匹配的新行本身不是红：还没决定时给黄（68，建议看），
  * 人点了「新建」转黄上沿（82）、点了「跳过」视为已处理（90）；冲突一旦有了决定
  * （保留 / 覆盖 / 跳过 / 新建等）也不再封顶到红。
+ * B01：名称齐全的未决新行语种中档（中文 0.75 常态）扣分后保黄带下沿 60，不落红。
  */
 export function rowConfidence(
   u: Pick<ImportUnit, 'lang' | 'langConfidence' | 'fields' | 'names'>,
@@ -102,13 +112,18 @@ export function rowConfidence(
   const band = u.lang ? confidenceBand(u.langConfidence) : 'low'
   if (band === 'medium') s -= 12
   if (band === 'low') s -= 35
+  const hasName = Boolean(u.fields.title || u.names.some(Boolean))
+  // B01：名称齐全的未决新行，语种中档不落红——中文行语种置信常态就是 0.75（中档），
+  // 68 − 12 = 56 会把整批新行压成「必须处理」并拦住导入；这类行扣完分保住黄带下沿，
+  // 只有语种低档（33 档）才进红。歧义 / 冲突行不适用（下方冲突封顶照常压红）。
+  if (!m.poiId && !m.ambiguous && band === 'medium' && hasName && d.diff !== 'conflict')
+    s = Math.max(s, 60)
   // 未决冲突封顶到红；已决冲突（有 resolution）回到黄区，不拦导入
   if (d.diff === 'conflict') s = d.resolution ? Math.max(s, 70) : Math.min(s, 40)
   if (d.diff === 'unchanged') s = Math.max(s, 90)
   // 缺名称：未匹配又没标题（建点位都不知道叫什么）才必须人处理（选了跳过除外）；
   // 名称看整组的名字候选——外语单元自己没有标题列、但同组有中文名，不算缺名称；
   // 已匹配的行只有简介 / 讲解稿也是正常形态，不算缺名称
-  const hasName = Boolean(u.fields.title || u.names.some(Boolean))
   if (!m.poiId && !hasName && d.resolution !== 'skip') s = Math.min(s, 30)
   if (
     !u.fields.title &&
@@ -156,6 +171,8 @@ interface Match {
 
 interface MediaManifestEntry extends ZipMediaEntry {
   matched: boolean
+  /** B11：格式不支持（讲解音频 wav / m4a 等），清单不得标已配上、入库不挂 */
+  unsupported?: boolean
 }
 
 /** 批次 mapping 里跨重算保留的键（媒体清单、来源形态、落位、已挂媒体） */
@@ -292,7 +309,11 @@ export class ContentImporter {
       )
       sheets = parsed.sheets
       parsedEncoding = parsed.encoding
-      mediaManifest = pkg.media.map((m) => ({ ...m, matched: false }))
+      mediaManifest = pkg.media.map((m) => ({
+        ...m,
+        matched: false,
+        unsupported: isUnsupportedMedia(m),
+      }))
       sourceKind = 'zip'
     } else {
       const parsed = await this.#parse(bytes, fileName, input.encoding)
@@ -417,14 +438,57 @@ export class ContentImporter {
         const k = keyOf(u, matches.get(u.group) as Match)
         if (k) seen.set(k, (seen.get(k) ?? 0) + 1)
       }
-      const used = new Map<string, number>()
+      // B04 重复组元数据（写进 raw，rows() 透出 duplicate 字段，resolve / apply 据此处置）：
+      // matched = 同点位同语种多行（组键 poiId|lang）；unmatched = 同名多组（组键 unmatched|折叠名）。
+      // 主行 = 组内最先出现的行（行号最小）。
+      interface DupInfo {
+        group: string
+        kind: 'matched' | 'unmatched'
+        name: string
+        rowNos: number[]
+        primaryRowNo: number
+      }
+      const dupInfoByUnit = new Map<ImportUnit, DupInfo>()
+      const matchedSets = new Map<string, ImportUnit[]>()
+      for (const u of analysis.units) {
+        const k = keyOf(u, matches.get(u.group) as Match)
+        if (k) matchedSets.set(k, [...(matchedSets.get(k) ?? []), u])
+      }
+      for (const [k, us] of matchedSets) {
+        if (us.length < 2) continue
+        const rowNos = [...new Set(us.map((u) => u.rowNo))].sort((a, b) => a - b)
+        for (const u of us)
+          dupInfoByUnit.set(u, {
+            group: k,
+            kind: 'matched',
+            name: u.names[0] ?? u.fields.title ?? '',
+            rowNos,
+            primaryRowNo: rowNos[0] as number,
+          })
+      }
+      for (const [key, gs] of unmatchedNameGroups) {
+        if (gs.length < 2) continue
+        const groupUnits = gs.map((g) => groups.get(g) as ImportUnit[])
+        const rowNos = [
+          ...new Set(groupUnits.map((us) => Math.min(...us.map((u) => u.rowNo)))),
+        ].sort((a, b) => a - b)
+        const name = groupUnits[0]?.[0]?.names[0] ?? groupUnits[0]?.[0]?.fields.title ?? ''
+        for (const us of groupUnits)
+          for (const u of us)
+            dupInfoByUnit.set(u, {
+              group: `unmatched|${key}`,
+              kind: 'unmatched',
+              name,
+              rowNos,
+              primaryRowNo: rowNos[0] as number,
+            })
+      }
       const values: (typeof importRows.$inferInsert)[] = []
       for (const u of analysis.units) {
         const m = matches.get(u.group) as Match
         const k = keyOf(u, m)
-        const occurrence = k ? (used.get(k) ?? 0) + 1 : 0
-        if (k) used.set(k, occurrence)
         const dup = k ? (seen.get(k) ?? 0) > 1 : false
+        const dupInfo = dupInfoByUnit.get(u)
         const existing =
           m.poiId && u.lang ? (index.texts.get(`${m.poiId}|${u.lang}`) ?? null) : null
         const d = this.#diff(
@@ -433,7 +497,6 @@ export class ContentImporter {
           existing,
           index.importedTexts,
           dup,
-          dup && occurrence === seen.get(k as string),
           duplicateUnmatched.has(u.group),
         )
         const confidence = rowConfidence(u, m, d)
@@ -453,6 +516,15 @@ export class ContentImporter {
             confidence: String(confidence),
             band: confidenceBand3(confidence),
             conflictReason: d.conflictReason ?? '',
+            ...(dupInfo
+              ? {
+                  dupGroup: dupInfo.group,
+                  dupKind: dupInfo.kind,
+                  dupName: dupInfo.name,
+                  dupRows: dupInfo.rowNos.join(','),
+                  dupPrimary: String(dupInfo.primaryRowNo),
+                }
+              : {}),
           },
           lang: u.lang,
           langConfidence: u.langConfidence,
@@ -479,6 +551,7 @@ export class ContentImporter {
       const kept = (current?.mapping ?? {}) as BatchExtras
       const mediaFiles = (extras?.mediaFiles ?? kept.mediaFiles ?? []).map((m) => ({
         ...m,
+        unsupported: m.unsupported ?? isUnsupportedMedia(m),
         // 媒体配对：文件名认出的点位名与本批任一行名称或既有点位名称折叠后相同
         matched:
           index.names.has(fold(m.poiName)) ||
@@ -549,6 +622,10 @@ export class ContentImporter {
       if (!key) return
       map.set(key, (map.get(key) ?? new Set()).add(id))
     }
+    // 删点位只软删 pois 行，poi_texts / poi_aliases 会残留孤儿行；索引只收活点位的
+    // 文本与别名，否则已删点位的同名标题会把新点位顶成歧义、候选还会指向已删点位
+    const live = new Set(poiRows.map((p) => p.id))
+    const liveTextRows = textRows.filter((t) => live.has(t.poiId))
     const codes = new Map<string, Set<string>>()
     const keys = new Map<string, Set<string>>()
     const names = new Map<string, Set<string>>()
@@ -562,8 +639,8 @@ export class ContentImporter {
       for (const n of Object.values(p.name)) if (n) add(names, fold(n), p.id)
       for (const a of p.aliases) add(aliases, fold(a), p.id)
     }
-    for (const t of textRows) if (t.title) add(names, fold(t.title), t.poiId)
-    for (const a of aliasRows) add(aliases, fold(a.alias), a.poiId)
+    for (const t of liveTextRows) if (t.title) add(names, fold(t.title), t.poiId)
+    for (const a of aliasRows) if (live.has(a.poiId)) add(aliases, fold(a.alias), a.poiId)
     for (const [key, ids] of names) for (const id of ids) fuzzy.push({ key, poiId: id })
     return {
       codes,
@@ -572,7 +649,7 @@ export class ContentImporter {
       aliases,
       titles,
       fuzzy,
-      texts: new Map(textRows.map((t) => [`${t.poiId}|${t.lang}`, t])),
+      texts: new Map(liveTextRows.map((t) => [`${t.poiId}|${t.lang}`, t])),
       importedTexts: new Set(imported.map((r) => r.id)),
     }
   }
@@ -643,7 +720,6 @@ export class ContentImporter {
     existing: PoiTextRow | null,
     imported: ReadonlySet<string>,
     duplicate: boolean,
-    lastDuplicate: boolean,
     unmatchedDuplicate = false,
   ): {
     diff: NonNullable<ImportRowRow['diff']>
@@ -658,12 +734,10 @@ export class ContentImporter {
         return { diff: 'conflict', resolution: null, conflictReason: 'duplicate_in_file' }
       return { diff: 'unmatched', resolution: null, conflictReason: null }
     }
+    // B04：同一点位同一语种出现多次——全部未决（红），等人选定用哪一行；
+    // 不再默认最后一行覆盖（旧口径 lastDuplicate 给 apply、其余 skip 是静默覆盖）
     if (duplicate)
-      return {
-        diff: 'conflict',
-        resolution: lastDuplicate ? 'apply' : 'skip',
-        conflictReason: 'duplicate_in_file',
-      }
+      return { diff: 'conflict', resolution: null, conflictReason: 'duplicate_in_file' }
     if (!existing) return { diff: 'new', resolution: 'apply', conflictReason: null }
     const { contentHash } = hashesOf(normalizeFields({ ...existing, ...nonEmpty(u.fields) }))
     if (contentHash === existing.contentHash)
@@ -729,6 +803,7 @@ export class ContentImporter {
         fileName: m.fileName,
         poiName: m.poiName,
         matched: m.matched,
+        unsupported: m.unsupported ?? isUnsupportedMedia(m),
       })),
       stats: {
         new: 0,
@@ -948,6 +1023,18 @@ export class ContentImporter {
                   (raw.names ?? '').split('\u001f').some((n) => fold(n) === fold(m.poiName)),
               )
               .map((m) => m.fileName),
+            duplicate: raw.dupKind
+              ? {
+                  kind: raw.dupKind as 'matched' | 'unmatched',
+                  name: raw.dupName ?? '',
+                  rowNos: (raw.dupRows ?? '')
+                    .split(',')
+                    .filter(Boolean)
+                    .map((n) => Number(n)),
+                  primaryRowNo: Number(raw.dupPrimary ?? r.rowNo),
+                  isPrimary: Number(raw.dupPrimary ?? r.rowNo) === r.rowNo,
+                }
+              : null,
           }
         })
         .filter((r) =>
@@ -986,6 +1073,10 @@ export class ContentImporter {
             .where(and(eq(importRows.batchId, batch.id), inArray(importRows.id, ids)))
         : []
       const byId = new Map(rows.map((r) => [r.id, r]))
+      // B04：重复行处置要看同组其他行（合并指向主行、选行后同组自动跳过），整批行一并读出
+      const allRows = await tx.select().from(importRows).where(eq(importRows.batchId, batch.id))
+      const allById = new Map(allRows.map((r) => [r.id, r]))
+      const siblingSkip = new Set<string>()
       for (const item of input.items) {
         const row = byId.get(item.rowId)
         if (!row) continue
@@ -1080,6 +1171,56 @@ export class ContentImporter {
           })
         }
         if (item.resolution !== undefined) patch.resolution = item.resolution
+        // B04 重复行处置（合并 / 选行）：赶在把握分重算之前定下 resolution / diff / raw
+        if (item.resolution === 'merge') {
+          // 未匹配重复的非主行：并入主行所在分组（apply 时只建主行点位，本行内容写进主行点位）
+          const primary =
+            row.raw.dupKind === 'unmatched' && row.raw.dupPrimary
+              ? allRows.find(
+                  (r) =>
+                    r.raw.dupGroup === row.raw.dupGroup && r.rowNo === Number(row.raw.dupPrimary),
+                )
+              : undefined
+          if (primary && primary.id !== row.id) {
+            patch.resolution = 'merge'
+            patch.raw = {
+              ...((patch.raw as Record<string, string> | undefined) ?? row.raw),
+              mergedInto: primary.raw.group ?? primary.id,
+            }
+          } else {
+            // 不是未匹配重复的非主行，合并无从谈起：忽略这次决定，保持原 resolution
+            patch.resolution = row.resolution
+          }
+        } else if (item.resolution !== undefined && row.raw.mergedInto) {
+          // 改成别的处置：清掉旧的合并指向
+          const baseRaw = { ...((patch.raw as Record<string, string> | undefined) ?? row.raw) }
+          delete baseRaw.mergedInto
+          patch.raw = baseRaw
+        }
+        if (
+          row.raw.dupKind === 'matched' &&
+          (item.resolution === 'apply' || item.resolution === 'overwrite')
+        ) {
+          // 已匹配重复选行：本行按非重复重算差异；同组其余行在主循环后自动跳过
+          const fields = {
+            title: row.raw.title ?? '',
+            summary: row.raw.summary ?? '',
+            body: row.raw.body ?? '',
+            script: row.raw.script ?? '',
+          }
+          const existing = poiId && lang ? (index.texts.get(`${poiId}|${lang}`) ?? null) : null
+          const d = this.#diff(
+            { fields, lang },
+            { poiId, ambiguous: false },
+            existing,
+            index.importedTexts,
+            false,
+          )
+          patch.diff = d.diff
+          patch.resolution = d.diff === 'conflict' ? d.resolution : item.resolution
+          for (const sib of allRows)
+            if (sib.raw.dupGroup === row.raw.dupGroup && sib.id !== row.id) siblingSkip.add(sib.id)
+        }
         // R08：决定变了，把握分跟着重算并写回 raw（rows() 优先读存量分）——
         // 选了新建 / 候选 / 跳过之后，未匹配行与已决冲突行要脱离红档，不再拦导入
         if (
@@ -1125,6 +1266,43 @@ export class ContentImporter {
           }
         }
         await tx.update(importRows).set(patch).where(eq(importRows.id, row.id))
+      }
+      // B04：已匹配重复选定一行后，同组其余行自动跳过（本轮显式给过决定的行不覆盖）
+      for (const sibId of siblingSkip) {
+        if (ids.includes(sibId)) continue
+        const sib = allById.get(sibId)
+        if (!sib || sib.resolution === 'skip') continue
+        const confidence = rowConfidence(
+          {
+            lang: sib.lang,
+            langConfidence: sib.langConfidence ?? 0,
+            names: (sib.raw.names ?? '').split('\u001f').filter(Boolean),
+            fields: {
+              title: sib.raw.title ?? '',
+              summary: sib.raw.summary ?? '',
+              body: sib.raw.body ?? '',
+              script: sib.raw.script ?? '',
+            },
+          },
+          {
+            poiId: sib.matchPoiId,
+            method: sib.matchMethod,
+            score: sib.matchScore ?? 0,
+            ambiguous: false,
+          },
+          { diff: sib.diff ?? 'conflict', resolution: 'skip' },
+        )
+        await tx
+          .update(importRows)
+          .set({
+            resolution: 'skip',
+            raw: {
+              ...sib.raw,
+              confidence: String(confidence),
+              band: confidenceBand3(confidence),
+            },
+          })
+          .where(eq(importRows.id, sib.id))
       }
       await tx
         .update(importBatches)
@@ -1313,11 +1491,20 @@ export class ContentImporter {
       const touched = new Set<string>()
       for (const r of rows) {
         const poiId =
-          r.matchPoiId ?? (r.resolution === 'create' ? newPoi.get(r.raw.group ?? r.id) : undefined)
+          r.matchPoiId ??
+          (r.resolution === 'create'
+            ? newPoi.get(r.raw.group ?? r.id)
+            : // B04 合并：并入主行分组新建的点位（主行没建点位时本行自然跳过）
+              r.resolution === 'merge' && r.raw.mergedInto
+              ? newPoi.get(r.raw.mergedInto)
+              : undefined)
         const lowLang =
           r.langDecidedBy === 'auto' && (!r.lang || confidenceBand(r.langConfidence ?? 0) === 'low')
         const go =
-          r.resolution === 'apply' || r.resolution === 'overwrite' || r.resolution === 'create'
+          r.resolution === 'apply' ||
+          r.resolution === 'overwrite' ||
+          r.resolution === 'create' ||
+          r.resolution === 'merge'
         if (r.diff === 'unchanged') {
           out.unchanged += 1
           continue
@@ -1441,6 +1628,7 @@ export class ContentImporter {
     })
     // 压缩包媒体按文件名挂点位（图片/视频走媒体库同一条线；音频挂为讲解音频，见 #attachNarrationAudio）
     let mediaAttached = 0
+    let mediaUnsupported = 0
     const attachedMedia: { poiId: string; mediaId: string }[] = []
     const attachedAudio: { poiId: string; audioId: string }[] = []
     const manifest = ((batch.mapping ?? {}) as BatchExtras).mediaFiles ?? []
@@ -1481,6 +1669,11 @@ export class ContentImporter {
           const poiId = poiByName.get(fold(entry.poiName))
           const zipEntry = byEntry.get(entry.entryName)
           if (!poiId || !zipEntry) continue
+          if (entry.kind === 'audio' && isUnsupportedMedia(entry)) {
+            // B11：格式不支持（wav / m4a 等）不挂，如实计数——清单阶段已标 unsupported，不静默丢弃
+            mediaUnsupported += 1
+            continue
+          }
           const data = await pkg.bytesOf(entry.entryName)
           if (entry.kind === 'audio') {
             // R14：音频不进 poi_media（角色只有封面/图集/视频），挂成该点位默认语种文本的讲解音频
@@ -1568,13 +1761,21 @@ export class ContentImporter {
         translationNote = `自动翻译未完成：${(error as Error).message.slice(0, 120)}`
       }
     }
-    return { ...result.out, voiceQueued, mediaAttached, translationsQueued, translationNote }
+    return {
+      ...result.out,
+      voiceQueued,
+      mediaAttached,
+      mediaUnsupported,
+      translationsQueued,
+      translationNote,
+    }
   }
 
   /**
    * R14 压缩包音频 → 讲解音频：存文件后，在该点位默认语种（没有就第一条）文本上建一条
    * origin=human 的现成音频（ready + isCurrent，发布打包照常带上）。格式只收 mp3 / opus
-   * （audio_assets 的格式约束）， wav / m4a 等返回 null 不挂，调用方计数如实。
+   * （audio_assets 的格式约束）；wav / m4a 等在 apply 循环里先按 B11 计数未挂、不到这里，
+   * 这里再兜底返回 null。
    */
   async #attachNarrationAudio(
     actor: ContentActor,

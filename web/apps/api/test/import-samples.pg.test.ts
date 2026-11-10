@@ -137,8 +137,9 @@ describe.skipIf(!hasTestDatabase())('批量导入验收样本集（PostgreSQL + 
     expect(fields).toContain('body')
     const rows = await client.contentImport.rows({ id: batch.id })
     expect(rows.items).toHaveLength(12)
-    // 都是新点位（未匹配）：把握分不给绿——必须人点「新建」才入库（绿只给能直接过的行）
-    expect(rows.items.every((r) => r.diff === 'unmatched' && r.band !== 'green')).toBe(true)
+    // 都是新点位（未匹配）：B01——中文行语种置信 0.75（中档）不落红，整批是黄（建议看）；
+    // 不给绿（绿只给能直接过的行），必须人点「新建」才入库
+    expect(rows.items.every((r) => r.diff === 'unmatched' && r.band === 'yellow')).toBe(true)
     await client.contentImport.resolve({
       id: batch.id,
       items: rows.items.map((r) => ({ rowId: r.id, resolution: 'create' as const })),
@@ -249,6 +250,8 @@ describe.skipIf(!hasTestDatabase())('批量导入验收样本集（PostgreSQL + 
     expect(batch.sourceKind).toBe('document')
     const rows = await client.contentImport.rows({ id: batch.id })
     expect(rows.items.map((r) => r.after.title).sort()).toEqual(['临湖茶室', '山顶钟楼'])
+    // B01：Word 里的中文新行同样是黄，不是红
+    expect(rows.items.every((r) => r.band === 'yellow')).toBe(true)
     await client.contentImport.resolve({
       id: batch.id,
       items: rows.items.map((r) => ({ rowId: r.id, resolution: 'create' as const })),
@@ -273,8 +276,13 @@ describe.skipIf(!hasTestDatabase())('批量导入验收样本集（PostgreSQL + 
     const batch = await client.contentImport.upload({ projectId: ids.project, file })
     expect(batch.sourceKind).toBe('zip')
     expect(batch.mediaFiles).toEqual([
-      { fileName: '不存在的点位-1.png', poiName: '不存在的点位', matched: false },
-      { fileName: '观景台-1.png', poiName: '观景台', matched: true },
+      {
+        fileName: '不存在的点位-1.png',
+        poiName: '不存在的点位',
+        matched: false,
+        unsupported: false,
+      },
+      { fileName: '观景台-1.png', poiName: '观景台', matched: true, unsupported: false },
     ])
     const rows = await client.contentImport.rows({ id: batch.id })
     expect(rows.items[0]?.mediaFiles).toEqual(['观景台-1.png'])
