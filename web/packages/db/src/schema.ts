@@ -1281,7 +1281,7 @@ export const importRows = pgTable(
     ),
     check(
       'import_rows_resolution_check',
-      sql`${t.resolution} is null or ${t.resolution} in ('apply', 'skip', 'create', 'overwrite', 'keep')`,
+      sql`${t.resolution} is null or ${t.resolution} in ('apply', 'skip', 'create', 'overwrite', 'keep', 'merge')`,
     ),
   ],
 )

@@ -388,7 +388,7 @@ export const contentImport = {
       path: `${API_PREFIX}/imports/{id}/resolve`,
       summary: '核对：逐条或批量决定',
       description:
-        '低置信语种选定语种；冲突选采用 / 跳过 / 仍然覆盖 / 保留后台；未匹配选新建（待落位）/ 跳过 / 改匹配到某点位。',
+        '低置信语种选定语种；冲突选采用 / 跳过 / 仍然覆盖 / 保留后台；未匹配选新建（待落位）/ 跳过 / 改匹配到某点位。文件内重复：已匹配重复选定一行 apply（同组其余行自动跳过）；未匹配重复的主行之外可选 merge（并入主行，只建一个点位）/ skip / create。',
       tags: ['content'],
     })
     .errors(errorsFor('IMPORT_NOT_FOUND', 'IMPORT_NOT_READY'))
@@ -399,7 +399,9 @@ export const contentImport = {
           .array(
             z.object({
               rowId: idSchema,
-              resolution: z.enum(['apply', 'skip', 'create', 'overwrite', 'keep']).optional(),
+              resolution: z
+                .enum(['apply', 'skip', 'create', 'overwrite', 'keep', 'merge'])
+                .optional(),
               poiId: idSchema.optional(),
               lang: languageSchema.optional(),
               /** 行内改名（R09）：改后按新名重新匹配、重算把握分并持久化 */

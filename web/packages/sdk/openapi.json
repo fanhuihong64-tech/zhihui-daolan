@@ -3681,12 +3681,16 @@
                 },
                 "matched": {
                   "type": "boolean"
+                },
+                "unsupported": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "fileName",
                 "poiName",
-                "matched"
+                "matched",
+                "unsupported"
               ]
             }
           },
@@ -96455,7 +96459,8 @@
                                   "skip",
                                   "create",
                                   "overwrite",
-                                  "keep"
+                                  "keep",
+                                  "merge"
                                 ],
                                 "type": "string"
                               },
@@ -96575,6 +96580,51 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "duplicate": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "enum": [
+                                      "matched",
+                                      "unmatched"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "rowNos": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "primaryRowNo": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "isPrimary": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name",
+                                  "rowNos",
+                                  "primaryRowNo",
+                                  "isPrimary"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -96597,7 +96647,8 @@
                           "band",
                           "typeName",
                           "pixel",
-                          "mediaFiles"
+                          "mediaFiles",
+                          "duplicate"
                         ],
                         "title": "导入单元（点位 × 语种）"
                       }
@@ -97135,7 +97186,7 @@
       "post": {
         "operationId": "contentImport.resolve",
         "summary": "核对：逐条或批量决定",
-        "description": "低置信语种选定语种；冲突选采用 / 跳过 / 仍然覆盖 / 保留后台；未匹配选新建（待落位）/ 跳过 / 改匹配到某点位。",
+        "description": "低置信语种选定语种；冲突选采用 / 跳过 / 仍然覆盖 / 保留后台；未匹配选新建（待落位）/ 跳过 / 改匹配到某点位。文件内重复：已匹配重复选定一行 apply（同组其余行自动跳过）；未匹配重复的主行之外可选 merge（并入主行，只建一个点位）/ skip / create。",
         "tags": [
           "content"
         ],
@@ -97185,7 +97236,8 @@
                             "skip",
                             "create",
                             "overwrite",
-                            "keep"
+                            "keep",
+                            "merge"
                           ],
                           "type": "string"
                         },
@@ -97940,6 +97992,12 @@
                       "maximum": 9007199254740991,
                       "description": "压缩包媒体按文件名配上并挂到点位的个数"
                     },
+                    "mediaUnsupported": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "压缩包里格式不支持、未挂上的媒体个数（讲解音频只收 mp3 / opus）"
+                    },
                     "translationsQueued": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -97969,6 +98027,7 @@
                     "voiceQueued",
                     "typesCreated",
                     "mediaAttached",
+                    "mediaUnsupported",
                     "translationsQueued",
                     "translationNote"
                   ],

@@ -248,7 +248,13 @@ export const importBatchSchema = z
     sourceKind: z.enum(['sheet', 'document', 'zip']),
     /** 压缩包里的媒体文件与配对结果（非压缩包为空） */
     mediaFiles: z.array(
-      z.object({ fileName: z.string(), poiName: z.string(), matched: z.boolean() }),
+      z.object({
+        fileName: z.string(),
+        poiName: z.string(),
+        matched: z.boolean(),
+        /** 格式不支持、入库时挂不上（讲解音频只收 mp3 / opus，wav / m4a 为 true）；清单不得标「已配上」 */
+        unsupported: z.boolean(),
+      }),
     ),
     createdAt: isoTime,
     appliedAt: isoTime.nullable(),
@@ -284,7 +290,7 @@ export const importRowSchema = z
     conflictReason: z
       .enum(['locked', 'approved', 'edited_after_import', 'duplicate_in_file', 'ambiguous_match'])
       .nullable(),
-    resolution: z.enum(['apply', 'skip', 'create', 'overwrite', 'keep']).nullable(),
+    resolution: z.enum(['apply', 'skip', 'create', 'overwrite', 'keep', 'merge']).nullable(),
     before: poiTextFieldsSchema.nullable(),
     after: poiTextFieldsSchema,
     /** 整行把握分（0–100）：匹配、语种、差异、缺项综合；band 绿 ≥85 直接过、黄 60–84 建议看、红 <60 必须改 */
@@ -296,6 +302,24 @@ export const importRowSchema = z
     pixel: z.object({ x: z.number(), y: z.number() }).nullable(),
     /** 压缩包里配到这个点位的文件名（图片/音视频） */
     mediaFiles: z.array(z.string()),
+    /**
+     * 文件内重复组（B04）：同一文件里出现多次时给出（不是重复行为 null）。
+     * matched = 多行匹配到同一点位同一语种，人选定一行（该行 resolution=apply）后其余行由后端自动 skip；
+     * unmatched = 多行同名未匹配，主行（isPrimary）之外可选 skip / merge（并入主行）/ create（另建一个）。
+     */
+    duplicate: z
+      .object({
+        kind: z.enum(['matched', 'unmatched']),
+        /** 重复的名字（行自己的名称） */
+        name: z.string(),
+        /** 组内全部单元的行号（含自己），升序去重 */
+        rowNos: z.array(z.int()),
+        /** 主行行号（组内第一行） */
+        primaryRowNo: z.int(),
+        /** 自己是不是主行 */
+        isPrimary: z.boolean(),
+      })
+      .nullable(),
   })
   .meta({ id: 'ImportRow', title: '导入单元（点位 × 语种）' })
 
@@ -315,6 +339,9 @@ export const importApplyResultSchema = z
       .meta({ description: '入库后已自动排队生成讲解音频的条数（未配置语音时为 0）' }),
     typesCreated: z.int().meta({ description: '类型列里新出现、已顺手建好的类型数' }),
     mediaAttached: z.int().meta({ description: '压缩包媒体按文件名配上并挂到点位的个数' }),
+    mediaUnsupported: z
+      .int()
+      .meta({ description: '压缩包里格式不支持、未挂上的媒体个数（讲解音频只收 mp3 / opus）' }),
     translationsQueued: z.int().meta({
       description:
         '入库后已自动生成的机器译稿条数（没有可用翻译引擎时为 0，原因见 translationNote）',

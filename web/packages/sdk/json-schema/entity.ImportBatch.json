@@ -160,9 +160,12 @@
               },
               "matched": {
                 "type": "boolean"
+              },
+              "unsupported": {
+                "type": "boolean"
               }
             },
-            "required": ["fileName", "poiName", "matched"],
+            "required": ["fileName", "poiName", "matched", "unsupported"],
             "additionalProperties": false
           }
         },

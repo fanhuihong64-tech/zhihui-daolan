@@ -169,6 +169,13 @@
       "when": 1795000000000,
       "tag": "0026_preset_poi_types_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795100000000,
+      "tag": "0027_import_resolution_merge",
+      "breakpoints": true
     }
   ]
 }

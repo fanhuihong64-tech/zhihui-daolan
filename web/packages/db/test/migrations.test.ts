@@ -36,6 +36,7 @@ describe('迁移文件', () => {
       '0024_platform_templates_in_customize',
       '0025_poi_simplification',
       '0026_preset_poi_types_backfill',
+      '0027_import_resolution_merge',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -84,6 +85,7 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(
@@ -105,7 +107,9 @@ describe.skipIf(!dbAvailable)(
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
+        '0027_import_resolution_merge',
       ])
+      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
@@ -116,7 +120,9 @@ describe.skipIf(!dbAvailable)(
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
+        '0027_import_resolution_merge',
       ])
+      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
@@ -129,7 +135,9 @@ describe.skipIf(!dbAvailable)(
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
+        '0027_import_resolution_merge',
       ])
+      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
@@ -144,7 +152,9 @@ describe.skipIf(!dbAvailable)(
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
+        '0027_import_resolution_merge',
       ])
+      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
@@ -161,7 +171,9 @@ describe.skipIf(!dbAvailable)(
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
+        '0027_import_resolution_merge',
       ])
+      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
@@ -191,6 +203,7 @@ describe.skipIf(!dbAvailable)(
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
+        '0027_import_resolution_merge',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
@@ -277,6 +290,7 @@ describe.skipIf(!dbAvailable)(
         )
       ).rows[0]?.id as string
       const migrator = new Migrator(admin, await loadMigrations())
+      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       const after = await admin.query<{ status: string }>('select status from pois where id = $1', [
@@ -286,6 +300,7 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.up()).toEqual([
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
+        '0027_import_resolution_merge',
       ])
     })
 
