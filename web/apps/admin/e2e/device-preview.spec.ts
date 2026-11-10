@@ -8,15 +8,24 @@ import { expect, type Page, test } from '@playwright/test'
  * 别的地方改了点位名，预览不重载就刷新。设了 SCREENS_DIR 时竖屏、横屏各截一张。
  * 底图：项目空间还没切片时上传 ZJ_BASEMAP_FILE（本地用韶山底图），没设时用 fixtures/space-basemap.png。
  * 点位名与介绍是「测试文本：……」中性占位，可重复执行（按名字找，已有就复用）。
+ *
+ * G4 解耦（与别套共用第一个空间是产品现状：预览模型取内容包 spaces[0]，设备不在
+ * 第一个空间时「您在这里」根本不渲染，所以不能靠自建空间隔离）：
+ * ① 「附近」只列直线距离最近 3 个点位——三个自有点位收成紧凑簇（离设备位 <110px），
+ *    别套的固定像素点位（导入向导「落位亭」在底图正中、@poi-content「韶山广场」）都在
+ *    150px 开外，挤不进前 3；此前展馆/洗手间散在 230–260px 处，在全新库按 CI 顺序
+ *    跑时被那两个点位挤掉，确定性失败。
+ * ② 本套要整张替换这个空间的路网，跑完在 afterAll 里把进场时的路网快照原样写回，
+ *    不给排在后面的 @knowledge 留下被换掉的路网。
  */
 const identifier = process.env.DEV_ADMIN_IDENTIFIER
 const password = process.env.DEV_ADMIN_PASSWORD
 const SCREENS = process.env.SCREENS_DIR
 const SLOT = 'E2E 预览机'
 const POIS = [
-  { name: '测试文本：预览入口', icon: 'ic_poi_entrance', fx: 0.42, fy: 0.62 },
-  { name: '测试文本：预览展馆', icon: 'ic_poi_exhibition', fx: 0.56, fy: 0.48 },
-  { name: '测试文本：预览洗手间', icon: 'ic_poi_toilet', fx: 0.36, fy: 0.44 },
+  { name: '测试文本：预览入口', icon: 'ic_poi_entrance', fx: 0.44, fy: 0.6 },
+  { name: '测试文本：预览展馆', icon: 'ic_poi_exhibition', fx: 0.5, fy: 0.6 },
+  { name: '测试文本：预览洗手间', icon: 'ic_poi_toilet', fx: 0.42, fy: 0.57 },
 ] as const
 
 type Space = {
@@ -26,6 +35,12 @@ type Space = {
   tiles: unknown
 }
 type Poi = { id: string; version: number; name: { zh?: string }; pixel: { x: number; y: number } }
+type RouteNetwork = {
+  version: number
+  nodes: unknown[]
+  edges: unknown[]
+  settings?: unknown
+}
 
 function client(page: Page) {
   return async <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, data?: unknown) => {
@@ -57,9 +72,44 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(SCREENS, name), fullPage: false })
 }
 
+/** 进场时的路网快照：测试跑完（无论过没过）在 afterAll 里写回，见文件头 G4 ② */
+let netSnapshot: {
+  spaceId: string
+  nodes: unknown[]
+  edges: unknown[]
+  settings?: unknown
+} | null = null
+
 test.describe('终端预览 @device-preview', () => {
   test.skip(!identifier || !password, '未配置 DEV_ADMIN_IDENTIFIER / DEV_ADMIN_PASSWORD')
   test.describe.configure({ mode: 'serial' })
+
+  test.afterAll(async () => {
+    if (!netSnapshot || !identifier || !password) return
+    const base = `http://127.0.0.1:${process.env.PW_PORT || '4173'}`
+    const login = await fetch(`${base}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier, password }),
+    })
+    if (!login.ok) return
+    const cookie = login.headers.getSetCookie().join('; ')
+    const headers = { cookie, 'content-type': 'application/json' }
+    const current = (await (
+      await fetch(`${base}/v1/spaces/${netSnapshot.spaceId}/route-network`, { headers })
+    ).json()) as { version: number }
+    await fetch(`${base}/v1/spaces/${netSnapshot.spaceId}/route-network`, {
+      method: 'PUT',
+      headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify({
+        expectedVersion: current.version,
+        nodes: netSnapshot.nodes,
+        edges: netSnapshot.edges,
+        ...(netSnapshot.settings ? { settings: netSnapshot.settings } : {}),
+      }),
+    })
+    netSnapshot = null
+  })
 
   test('打开设备预览 → 分类 → 详情 → 到这去 → 切语言 → 横屏 → 草稿改动自动刷新', async ({
     page,
@@ -78,10 +128,11 @@ test.describe('终端预览 @device-preview', () => {
     test.skip(!project, '库里没有项目：先导入数据集')
     if (!project) return
 
-    // 底图：没切片就上传一张，等切片完成
+    // 空间：项目的第一个空间（预览模型取内容包 spaces[0]，见文件头 G4 说明）
     let space = (await call<{ items: Space[] }>('GET', `/v1/spaces?projectId=${project.id}`))
       .items[0]
     if (!space) throw new Error('项目没有空间')
+    // 底图：没切片就上传一张，等切片完成
     if (!space.tiles) {
       const file =
         process.env.ZJ_BASEMAP_FILE ?? join(import.meta.dirname, 'fixtures', 'space-basemap.png')
@@ -117,16 +168,28 @@ test.describe('终端预览 @device-preview', () => {
     ).items
     const pois: Poi[] = []
     for (const p of POIS) {
+      const pixel = { x: Math.round(W * p.fx), y: Math.round(H * p.fy) }
       const found = existing.find((x) => x.name.zh === p.name || x.name.zh?.startsWith(p.name))
-      pois.push(
-        found ??
-          (await call<Poi>('POST', '/v1/pois', {
+      if (!found) {
+        pois.push(
+          await call<Poi>('POST', '/v1/pois', {
             spaceId: space.id,
             name: { zh: p.name, en: `Test text: ${p.icon.slice(7)}` },
-            pixel: { x: Math.round(W * p.fx), y: Math.round(H * p.fy) },
+            pixel,
             iconKey: p.icon,
             intro: { zh: '测试文本：这是一段中性占位介绍，用来查看详情排版。' },
-          })),
+          }),
+        )
+        continue
+      }
+      // 复用的旧点位挪回紧凑簇位置（G4 之前散布的位置在重跑的库里会继续把「附近」挤乱）
+      pois.push(
+        found.pixel.x === pixel.x && found.pixel.y === pixel.y
+          ? found
+          : await call<Poi>('PATCH', `/v1/pois/${found.id}`, {
+              expectedVersion: found.version,
+              pixel,
+            }),
       )
     }
     const [gate, hall, toilet] = pois as [Poi, Poi, Poi]
@@ -153,8 +216,11 @@ test.describe('终端预览 @device-preview', () => {
       slotId = made.slot.id
     }
 
-    // 路网：设备位 → 路口 → 三个点位（整张替换，可重复执行）
-    const net = await call<{ version: number }>('GET', `/v1/spaces/${space.id}/route-network`)
+    // 路网：设备位 → 路口 → 三个点位（整张替换，可重复执行）。
+    // 进场快照存下来，afterAll 原样写回（G4 ②）：这个空间是全项目共用的，
+    // 不能把本套的路网留给后面的套。
+    const net = await call<RouteNetwork>('GET', `/v1/spaces/${space.id}/route-network`)
+    netSnapshot = { spaceId: space.id, nodes: net.nodes, edges: net.edges, settings: net.settings }
     const id = uuidv7
     const n = {
       slot: id(),
@@ -171,7 +237,7 @@ test.describe('终端预览 @device-preview', () => {
       slotId: null,
       ...extra,
     })
-    const cross = { x: Math.round(W * 0.45), y: Math.round(H * 0.55) }
+    const cross = { x: Math.round(W * 0.46), y: Math.round(H * 0.6) }
     const edge = (from: string, to: string) => ({
       id: id(),
       from,

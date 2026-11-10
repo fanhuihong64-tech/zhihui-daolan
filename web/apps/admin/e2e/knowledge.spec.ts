@@ -66,7 +66,13 @@ test.describe('知识库 @knowledge', () => {
     test.skip(!project, '库里没有项目：先导入数据集')
     const spaces = (await (await page.request.get(`/v1/spaces?projectId=${project.id}`)).json())
       .items as { id: string; basemap: unknown }[]
-    const space = spaces.find((s) => s.basemap)
+    // 借 @routes 的路网与「E2E 入口机」是写明的依赖（见文件头）：按入口机所在空间
+    // 定位，不按列表顺序挑——别的套新增空间（G4 后 @device-preview 的专用空间）不许带偏
+    const slots = (
+      await (await page.request.get(`/v1/device-slots?projectId=${project.id}&limit=100`)).json()
+    ).items as { name: string; spaceId: string | null }[]
+    const entrance = slots.find((s) => s.name === 'E2E 入口机')
+    const space = spaces.find((s) => s.id === entrance?.spaceId) ?? spaces.find((s) => s.basemap)
     test.skip(!space, '没有底图：先跑 @space')
     const spaceId = space?.id as string
     const network = await (await page.request.get(`/v1/spaces/${spaceId}/route-network`)).json()
