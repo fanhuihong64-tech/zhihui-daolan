@@ -97,10 +97,16 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": ["text", "media", "audio"]
+                "enum": ["text", "media", "audio", "gallery"]
               },
               "mediaId": {
                 "type": "string"
+              },
+              "mediaIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             },
             "required": ["kind"],
@@ -298,6 +304,9 @@
               "type": "null"
             }
           ]
+        },
+        "id": {
+          "type": "string"
         }
       },
       "required": ["lang", "file", "sha256", "durationMs"],

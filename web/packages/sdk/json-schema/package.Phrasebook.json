@@ -192,6 +192,9 @@
               "type": "null"
             }
           ]
+        },
+        "id": {
+          "type": "string"
         }
       },
       "required": ["lang", "file", "sha256", "durationMs"],

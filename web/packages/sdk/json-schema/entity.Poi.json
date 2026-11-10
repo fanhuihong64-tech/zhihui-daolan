@@ -386,14 +386,25 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["text", "media", "audio"],
-          "description": "文字 / 单个图片或视频 / 讲解音频"
+          "enum": ["text", "media", "audio", "gallery"],
+          "description": "文字 / 单个图片或视频 / 讲解音频 / 图集（多张图片）"
         },
         "mediaId": {
           "description": "kind = media 时引用的媒体关联 id",
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
           "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "mediaIds": {
+          "description": "kind = gallery 时引用的媒体关联 id 列表（顺序即图集内顺序）",
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "UUIDv7 标识",
+            "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+          }
         }
       },
       "required": ["kind"],

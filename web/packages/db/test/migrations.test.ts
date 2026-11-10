@@ -35,6 +35,7 @@ describe('迁移文件', () => {
       '0023_insight',
       '0024_platform_templates_in_customize',
       '0025_poi_simplification',
+      '0026_preset_poi_types_backfill',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -83,6 +84,7 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(
         (
@@ -102,7 +104,9 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.up()).toEqual([
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
+        '0026_preset_poi_types_backfill',
       ])
+      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
@@ -111,7 +115,9 @@ describe.skipIf(!dbAvailable)(
         '0023_insight',
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
+        '0026_preset_poi_types_backfill',
       ])
+      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
@@ -122,7 +128,9 @@ describe.skipIf(!dbAvailable)(
         '0023_insight',
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
+        '0026_preset_poi_types_backfill',
       ])
+      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
@@ -135,7 +143,9 @@ describe.skipIf(!dbAvailable)(
         '0023_insight',
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
+        '0026_preset_poi_types_backfill',
       ])
+      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
@@ -150,7 +160,9 @@ describe.skipIf(!dbAvailable)(
         '0023_insight',
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
+        '0026_preset_poi_types_backfill',
       ])
+      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
@@ -178,6 +190,7 @@ describe.skipIf(!dbAvailable)(
         '0023_insight',
         '0024_platform_templates_in_customize',
         '0025_poi_simplification',
+        '0026_preset_poi_types_backfill',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
@@ -196,6 +209,84 @@ describe.skipIf(!dbAvailable)(
         'poi_playback',
       )
       expect(await migrator.up()).toEqual([])
+    })
+
+    it('0026 补种：存量项目补齐 13 个预置类型，同名不覆盖、重复执行不重种（R17）', async () => {
+      const tenantId = '019a5d00-0000-7000-8000-0000000000e1'
+      await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+        tenantId,
+        '补种测试',
+        'backfill-test',
+      ])
+      const projectId = (
+        await admin.query<{ id: string }>(
+          `insert into projects (tenant_id, name, code) values ($1, '存量项目', 'OLD-1') returning id`,
+          [tenantId],
+        )
+      ).rows[0]?.id as string
+      // 已有同名类型（管理员改过图标）：补种不许覆盖
+      await admin.query(
+        `insert into poi_types (tenant_id, project_id, name, icon_key, sort) values ($1, $2, '{"zh":"景点"}', 'ic_custom_keep', 10)`,
+        [tenantId, projectId],
+      )
+      const mig = (await loadMigrations()).find((m) => m.tag === '0026_preset_poi_types_backfill')
+      if (!mig) throw new Error('找不到 0026 迁移')
+      await admin.query(mig.up)
+      const count = async () =>
+        (
+          await admin.query<{ n: number }>(
+            `select count(*)::int as n from poi_types where project_id = $1 and deleted_at is null`,
+            [projectId],
+          )
+        ).rows[0]?.n
+      expect(await count()).toBe(13)
+      const kept = await admin.query<{ icon_key: string }>(
+        `select icon_key from poi_types where project_id = $1 and name ->> 'zh' = '景点'`,
+        [projectId],
+      )
+      expect(kept.rows).toHaveLength(1)
+      expect(kept.rows[0]?.icon_key).toBe('ic_custom_keep')
+      await admin.query(mig.up)
+      expect(await count()).toBe(13)
+    })
+
+    it('0025 回退：有临时关闭点位时 down 成功并转 hidden，再 up 恢复结构（R19）', async () => {
+      const tenantId = '019a5d00-0000-7000-8000-0000000000e2'
+      await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+        tenantId,
+        '回退测试',
+        'rollback-closed-test',
+      ])
+      const projectId = (
+        await admin.query<{ id: string }>(
+          `insert into projects (tenant_id, name, code) values ($1, '关闭回退项目', 'RB-1') returning id`,
+          [tenantId],
+        )
+      ).rows[0]?.id as string
+      const spaceId = (
+        await admin.query<{ id: string }>(
+          `insert into spaces (tenant_id, project_id, name) values ($1, $2, '{"zh":"主园区"}') returning id`,
+          [tenantId, projectId],
+        )
+      ).rows[0]?.id as string
+      const poiId = (
+        await admin.query<{ id: string }>(
+          `insert into pois (tenant_id, project_id, space_id, name, x, y, status)
+           values ($1, $2, $3, '{"zh":"检修点位"}', 10, 10, 'closed') returning id`,
+          [tenantId, projectId, spaceId],
+        )
+      ).rows[0]?.id as string
+      const migrator = new Migrator(admin, await loadMigrations())
+      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
+      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
+      const after = await admin.query<{ status: string }>('select status from pois where id = $1', [
+        poiId,
+      ])
+      expect(after.rows[0]?.status).toBe('hidden')
+      expect(await migrator.up()).toEqual([
+        '0025_poi_simplification',
+        '0026_preset_poi_types_backfill',
+      ])
     })
 
     it('已执行的迁移被改动：拒绝继续', async () => {

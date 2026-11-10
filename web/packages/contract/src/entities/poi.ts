@@ -61,15 +61,21 @@ export const poiOpenHourRuleSchema = z
 export type PoiOpenHourRule = z.infer<typeof poiOpenHourRuleSchema>
 
 /**
- * 点位内容积木块的编排（v1.7）：文字块至多一块、讲解音频至多一块，媒体块逐项引用 poi_media。
- * 不存顺序时终端按「文字 → 媒体（播放顺序）→ 音频」的默认编排显示。
+ * 点位内容积木块的编排（v1.7）：文字块至多一块、讲解音频至多一块，媒体块逐项引用 poi_media，
+ * 图集块一次引用多项图片媒体（mediaIds）。不存顺序时终端按
+ * 「文字 → 图集（全部图片）/ 媒体（视频逐项）→ 音频」的默认编排显示（见 @zhijing/core mergePoiBlocks）。
  */
 export const poiBlockSchema = z
   .object({
     kind: z
-      .enum(['text', 'media', 'audio'])
-      .meta({ description: '文字 / 单个图片或视频 / 讲解音频' }),
+      .enum(['text', 'media', 'audio', 'gallery'])
+      .meta({ description: '文字 / 单个图片或视频 / 讲解音频 / 图集（多张图片）' }),
     mediaId: idSchema.optional().meta({ description: 'kind = media 时引用的媒体关联 id' }),
+    mediaIds: z
+      .array(idSchema)
+      .max(200)
+      .optional()
+      .meta({ description: 'kind = gallery 时引用的媒体关联 id 列表（顺序即图集内顺序）' }),
   })
   .meta({ id: 'PoiBlock', title: '点位内容块' })
 

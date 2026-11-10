@@ -315,6 +315,14 @@ export const importApplyResultSchema = z
       .meta({ description: '入库后已自动排队生成讲解音频的条数（未配置语音时为 0）' }),
     typesCreated: z.int().meta({ description: '类型列里新出现、已顺手建好的类型数' }),
     mediaAttached: z.int().meta({ description: '压缩包媒体按文件名配上并挂到点位的个数' }),
+    translationsQueued: z.int().meta({
+      description:
+        '入库后已自动生成的机器译稿条数（没有可用翻译引擎时为 0，原因见 translationNote）',
+    }),
+    translationNote: z
+      .string()
+      .nullable()
+      .meta({ description: '自动翻译的说明：无需翻译 / 未接入引擎的原因 / 已生成条数' }),
   })
   .meta({ id: 'ImportApplyResult', title: '导入结果' })
 
@@ -323,6 +331,9 @@ export const importUndoResultSchema = z
     restored: z.int(),
     removed: z.int(),
     removedPois: z.int(),
+    removedTypes: z
+      .int()
+      .meta({ description: '本批顺手新建、撤销时已无点位在用、一并删掉的类型数' }),
     kept: z.array(z.object({ poiId: idSchema, lang: z.string(), title: z.string() })).meta({
       description: '导入之后又被人编辑过、因此保留未还原的条目',
     }),

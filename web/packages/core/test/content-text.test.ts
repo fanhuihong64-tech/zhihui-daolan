@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkQuality,
+  cleanImportBody,
+  cleanImportName,
   contentHashInput,
   deriveSummary,
   estimateReadMs,
   fitDisplayText,
   fuzzyScore,
+  hasConflictingQualifier,
   inferColumnsByContent,
   langCellValue,
+  MATCH_MIN,
   matchKey,
   normalizeContent,
   parseHeader,
@@ -59,6 +63,42 @@ describe('点位匹配', () => {
     expect(matchKey('Main  Gate')).toBe('maingate')
     expect(fuzzyScore('游客服务中心', '游客中心')).toBeGreaterThan(0.6)
     expect(fuzzyScore('停车场', '展览馆')).toBeLessThan(0.3)
+  })
+  it('R11：数字序号不同不算同一点位——六号卫生间对三号/四号卫生间低于候选阈值（未匹配）', () => {
+    expect(hasConflictingQualifier('六号卫生间', '三号卫生间')).toBe(true)
+    expect(hasConflictingQualifier('六号卫生间', '四号卫生间')).toBe(true)
+    expect(fuzzyScore('六号卫生间', '三号卫生间')).toBeLessThan(MATCH_MIN)
+    expect(fuzzyScore('六号卫生间', '四号卫生间')).toBeLessThan(MATCH_MIN)
+    // 阿拉伯与中文数字记同一个数：不压分，照常进候选交给人确认
+    expect(hasConflictingQualifier('6号卫生间', '六号卫生间')).toBe(false)
+    expect(fuzzyScore('6号卫生间', '六号卫生间')).toBeGreaterThanOrEqual(MATCH_MIN)
+    expect(hasConflictingQualifier('第一观景台', '第1观景台')).toBe(false)
+  })
+  it('R11：方位不同不算同一点位；只有一边有数字/方位时不压分', () => {
+    expect(hasConflictingQualifier('南区卫生间', '北区卫生间')).toBe(true)
+    expect(fuzzyScore('南区卫生间', '北区卫生间')).toBeLessThan(MATCH_MIN)
+    expect(fuzzyScore('东门', '西门')).toBeLessThan(MATCH_MIN)
+    expect(hasConflictingQualifier('卫生间', '北区卫生间')).toBe(false)
+    expect(hasConflictingQualifier('卫生间', '六号卫生间')).toBe(false)
+    expect(fuzzyScore('游客服务中心', '游客中心')).toBeGreaterThan(0.6)
+  })
+})
+
+describe('导入认值清洗（R12）', () => {
+  it('名称类：NFKC 转半角、去零宽与控制字符、合并空白', () => {
+    expect(cleanImportName('ＡＢＣ廊桥')).toBe('ABC廊桥')
+    expect(cleanImportName('第１观景台')).toBe('第1观景台')
+    expect(cleanImportName('湖\u200b心\ufeff亭')).toBe('湖心亭')
+    expect(cleanImportName('  山门\u0007  牌坊\t')).toBe('山门 牌坊')
+    expect(cleanImportName(null)).toBe('')
+  })
+  it('正文：康熙部首与兼容汉字转统一汉字，全角字母数字转半角，中文标点不变', () => {
+    // ⽂ = U+2F42、⽰ = U+2F70（康熙部首），\uF974 是兼容汉字「若」
+    expect(cleanImportBody('⽂化⽰范点')).toBe('文化示范点')
+    expect(cleanImportBody('\uF974水长流')).toBe('若水长流')
+    expect(cleanImportBody('ＡＢＣ１２３号馆')).toBe('ABC123号馆')
+    expect(cleanImportBody('介绍：位于山间，环境清幽。')).toBe('介绍：位于山间，环境清幽。')
+    expect(cleanImportBody('湖\u200b心亭')).toBe('湖心亭')
   })
 })
 
@@ -204,5 +244,37 @@ describe('inferColumnsByContent（无表头按内容认列）', () => {
     const cols = inferColumnsByContent([['中文', '英文', '中文'], [], ['短', '短', '短']])
     expect(cols[0]).toBe('lang')
     expect(cols[1]).toBeNull()
+  })
+  it('R04：5 行无表头「名称+介绍」——名称列全是不同值，不能判成类型', () => {
+    const names = ['湖心亭', '纪念碑', '临水长廊', '竹林小径', '云端索道站']
+    const cols = inferColumnsByContent([
+      names,
+      names.map(
+        (n) => `${n}的介绍文字写在这里，内容比较长，包含位置、历史与游览提示信息，足够区分。`,
+      ),
+    ])
+    expect(cols).toEqual(['title', 'body'])
+  })
+  it('R04：8 行无表头「编号+名称+类型+介绍」——只出一列类型', () => {
+    const names = [
+      '湖心亭',
+      '纪念碑',
+      '临水长廊',
+      '竹林小径',
+      '云端索道站',
+      '山门牌坊',
+      '问询处',
+      '临溪茶室',
+    ]
+    const cols = inferColumnsByContent([
+      names.map((_, i) => `A${String(i + 1).padStart(2, '0')}`),
+      names,
+      ['景点', '景点', '景点', '景点', '交通', '景点', '服务', '景点'],
+      names.map(
+        (n) => `${n}的介绍文字写在这里，内容比较长，包含位置、历史与游览提示信息，足够区分。`,
+      ),
+    ])
+    expect(cols).toEqual(['code', 'title', 'type', 'body'])
+    expect(cols.filter((c) => c === 'type')).toHaveLength(1)
   })
 })

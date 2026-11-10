@@ -162,6 +162,13 @@
       "when": 1794900000000,
       "tag": "0025_poi_simplification",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795000000000,
+      "tag": "0026_preset_poi_types_backfill",
+      "breakpoints": true
     }
   ]
 }

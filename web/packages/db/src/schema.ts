@@ -323,7 +323,7 @@ export const pois = pgTable(
     typeUnconfirmed: boolean('type_unconfirmed').notNull().default(false),
     closedReason: jsonb('closed_reason').$type<{ zh: string; en?: string }>(),
     openHours: jsonb('open_hours').$type<{ days: number[]; open: string; close: string }[]>(),
-    blocks: jsonb('blocks').$type<{ kind: string; mediaId?: string }[]>(),
+    blocks: jsonb('blocks').$type<{ kind: string; mediaId?: string; mediaIds?: string[] }[]>(),
   },
   (t) => [
     uniqueIndex('pois_project_import_key')

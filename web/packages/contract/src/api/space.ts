@@ -193,8 +193,9 @@ const poiWritable = {
   blocks: z
     .array(
       z.object({
-        kind: z.enum(['text', 'media', 'audio']),
+        kind: z.enum(['text', 'media', 'audio', 'gallery']),
         mediaId: idSchema.optional(),
+        mediaIds: z.array(idSchema).max(200).optional(),
       }),
     )
     .max(200)
@@ -332,6 +333,20 @@ export const poi = {
     .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_TYPE_NOT_FOUND'))
     .input(z.object({ projectId: idSchema, ids: z.array(idSchema).min(1).max(200) }))
     .output(z.object({ items: z.array(poiTypeSchema) })),
+
+  uploadTypeIcon: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types/{id}/icon`,
+      summary: '上传点位类型的自定义图标',
+      description:
+        'multipart 上传 SVG 或 PNG（≤ 512 KB，与图标位图标共用上限 POI_ICON_MAX_BYTES），给这个类型换上自定义图标（存入类型 icon 引用的资源，类型原 iconKey 保留作回退）。PNG：等比缩放并居中到 128×128 透明画布，再按原透明度转成纯黑单色剪影（单色化）；SVG：先按图标位图标同一套规则清理（拒脚本/事件/外链），再把 fill / stroke 的颜色统一改成 currentColor（fill="none" 与 stroke="none" 保留），根元素缺 fill 时补 currentColor。处理后的文件沿用现有资源存储（storeAsset），不接任何外部服务。成功返回更新后的完整类型（icon 为处理后资源的引用）。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND', 'POI_ICON_INVALID'))
+    .input(z.object({ id: idSchema, file: z.file() }))
+    .output(poiTypeSchema),
 
   get: base
     .meta({ permission: 'space.poi.read' })

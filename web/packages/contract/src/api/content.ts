@@ -402,6 +402,10 @@ export const contentImport = {
               resolution: z.enum(['apply', 'skip', 'create', 'overwrite', 'keep']).optional(),
               poiId: idSchema.optional(),
               lang: languageSchema.optional(),
+              /** 行内改名（R09）：改后按新名重新匹配、重算把握分并持久化 */
+              title: z.string().max(200).optional(),
+              /** 行内改类型（R09）：类型名，空串 = 清除类型列 */
+              typeName: z.string().max(100).optional(),
             }),
           )
           .max(50_000),
@@ -419,7 +423,14 @@ export const contentImport = {
         '一个事务内写内容、修订快照、刷新点位名称缓存、标出过期音频，写 Outbox 事件 content.import.applied。未匹配且选了「新建」的，在 spaceId 里建待落位点位。成功后记住这张表的列映射。',
       tags: ['content'],
     })
-    .errors(errorsFor('IMPORT_NOT_FOUND', 'IMPORT_NOT_READY', 'SPACE_NOT_FOUND'))
+    .errors(
+      errorsFor(
+        'IMPORT_NOT_FOUND',
+        'IMPORT_NOT_READY',
+        'SPACE_NOT_FOUND',
+        'IMPORT_HAS_UNRESOLVED_RED',
+      ),
+    )
     .input(z.object({ id: idSchema, spaceId: idSchema.optional() }))
     .output(importApplyResultSchema),
 

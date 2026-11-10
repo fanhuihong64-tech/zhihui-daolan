@@ -398,7 +398,7 @@ export async function collectPackage(
       tags: string[]
       closed_reason: Record<string, string> | null
       open_hours: { days: number[]; open: string; close: string }[] | null
-      blocks: { kind: string; mediaId?: string }[] | null
+      blocks: { kind: string; mediaId?: string; mediaIds?: string[] }[] | null
     }>(
       `select id, space_id, code, icon_key, x, y, display_level, name, intro, aliases,
               status, tags, closed_reason, open_hours, blocks
@@ -488,6 +488,7 @@ export async function collectPackage(
     ? (
         await db.query<{
           poi_id: string
+          media_id: string
           role: 'cover' | 'gallery' | 'video'
           kind: 'image' | 'video' | 'audio'
           width: number | null
@@ -503,7 +504,7 @@ export async function collectPackage(
           video_end: 'next' | 'loop' | null
           muted: boolean | null
         }>(
-          `select pm.poi_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
+          `select pm.poi_id, pm.media_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
                   a.storage_key, a.content_type, pa.storage_key as poster_key,
                   case when m.transcode_status = 'ready' then va.storage_key end as playback_key,
                   pm.caption, pm.dwell_ms, pm.video_end, pm.muted
@@ -577,6 +578,7 @@ export async function collectPackage(
         : await blobFromStorage(m.storage_key, extOf(m.content_type, 'jpg'), 'image')
       const list = imagesByPoi.get(m.poi_id) ?? []
       list.push({
+        id: m.media_id,
         lang: null,
         file: main.path,
         sha256: main.sha,
@@ -607,6 +609,7 @@ export async function collectPackage(
       const poster = m.poster_key ? await blobFromStorage(m.poster_key, 'webp', 'image') : null
       const list = videosByPoi.get(m.poi_id) ?? []
       list.push({
+        id: m.media_id,
         lang: null,
         file: video.path,
         sha256: video.sha,
@@ -702,12 +705,22 @@ export async function collectPackage(
         ? {
             blocks: p.blocks
               .filter(
-                (b): b is { kind: 'text' | 'media' | 'audio'; mediaId?: string } =>
-                  b.kind === 'text' || b.kind === 'media' || b.kind === 'audio',
+                (
+                  b,
+                ): b is {
+                  kind: 'text' | 'media' | 'audio' | 'gallery'
+                  mediaId?: string
+                  mediaIds?: string[]
+                } =>
+                  b.kind === 'text' ||
+                  b.kind === 'media' ||
+                  b.kind === 'audio' ||
+                  b.kind === 'gallery',
               )
               .map((b) => ({
                 kind: b.kind,
                 ...(b.mediaId ? { mediaId: b.mediaId } : {}),
+                ...(b.mediaIds?.length ? { mediaIds: b.mediaIds } : {}),
               })),
           }
         : {}),

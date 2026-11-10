@@ -33,6 +33,61 @@ export function scriptSource(t: { body?: string | null; script?: string | null }
   return script || normalizeContent(t.body)
 }
 
+// ───────────────────────── 导入认值清洗 ─────────────────────────
+
+/** 去零宽与控制字符（保留换行/制表：名称清洗会把它们折成空格，正文要保住段落） */
+function stripZeroWidthAndControls(text: string): string {
+  let out = ''
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) as number
+    const bad =
+      cp <= 0x08 ||
+      cp === 0x0b ||
+      cp === 0x0c ||
+      (cp >= 0x0e && cp <= 0x1f) ||
+      (cp >= 0x7f && cp <= 0x9f) ||
+      (cp >= 0x200b && cp <= 0x200f) ||
+      (cp >= 0x202a && cp <= 0x202e) ||
+      cp === 0x2060 ||
+      cp === 0xfeff
+    if (!bad) out += ch
+  }
+  return out
+}
+
+/**
+ * 名称类清洗（导入的名称、别名、类型）：NFKC（全角字母数字转半角、兼容字转统一字）、
+ * 去零宽与控制字符、空白合并成一个空格、去首尾空白。
+ */
+export function cleanImportName(text: string | null | undefined): string {
+  if (!text) return ''
+  return stripZeroWidthAndControls(text.normalize('NFKC')).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * 正文清洗：只做定向映射，不做整体 NFKC（整体转会把中文标点改成半角）。
+ * 康熙部首（U+2E80–U+2FDF）与兼容汉字（U+F900–U+FAFF）逐字转统一汉字、
+ * 全角字母数字（U+FF10–U+FF19 / U+FF21–U+FF3A / U+FF41–U+FF5A）转半角、去零宽字符；
+ * 其余字符（包括中文标点）原样保留。
+ */
+export function cleanImportBody(text: string | null | undefined): string {
+  if (!text) return ''
+  let out = ''
+  for (const ch of stripZeroWidthAndControls(text)) {
+    const cp = ch.codePointAt(0) as number
+    if ((cp >= 0x2e80 && cp <= 0x2fdf) || (cp >= 0xf900 && cp <= 0xfaff)) {
+      out += ch.normalize('NFKC')
+    } else if (
+      (cp >= 0xff10 && cp <= 0xff19) ||
+      (cp >= 0xff21 && cp <= 0xff3a) ||
+      (cp >= 0xff41 && cp <= 0xff5a)
+    ) {
+      out += String.fromCodePoint(cp - 0xfee0)
+    } else out += ch
+  }
+  return out
+}
+
 /**
  * 简介自动摘取：正文第一段压平空白后，优先在 maxChars 内最后一个句末收尾；没有句末就硬截并加省略号。
  * 保存时简介为空才摘，摘完就是普通字段值，管理员可改。
@@ -191,7 +246,7 @@ const median = (xs: number[]): number => {
 
 /**
  * 没有表头时按内容认列（批量导入 D2）：看每列的值长什么样——
- * 语种词列 → lang；短而唯一的编码列 → code；取值少而短的列 → type（类型）；
+ * 语种词列 → lang；短而唯一的编码列 → code；取值明显重复而短的列 → type（类型，最多一列）；
  * 其余文本列按中位长度分：最短的是名称 title、最长的是介绍 body、中间的是简介 summary。
  * 认不出的返回 null（忽略）。纯启发式，认错了用户可在对列步改，改过的映射会被记住。
  */
@@ -220,14 +275,32 @@ export function inferColumnsByContent(
       s.values.length
     if (codeLike >= 0.8 && s.distinct / s.values.length >= 0.8) out[i] = 'code'
   })
+  // 类型列只认「取值明显重复的短列」：全是不同值的短列多半是名称，不能因为行数少就判类型
+  // （小表里名称列曾被误判成类型，导致标题全空、还多出一列类型）。且全表最多一列类型，
+  // 多列都像时取重复程度最高的一列，其余留给下面的文本列逻辑。
+  const typeCandidates: number[] = []
   stats.forEach((s, i) => {
     if (out[i] || !s.values.length) return
+    const ratio = s.distinct / s.values.length
     const shortSet =
       s.distinct <= 12 &&
       s.values.every((v) => [...v].length <= 10 && !/[。！？.!?\n]/.test(v)) &&
-      (s.values.length < 10 || s.distinct / s.values.length <= 0.34)
-    if (shortSet) out[i] = 'type'
+      s.distinct < s.values.length &&
+      ratio <= 0.7
+    if (shortSet) typeCandidates.push(i)
   })
+  if (typeCandidates.length) {
+    typeCandidates.sort((a, b) => {
+      const sa = stats[a] as (typeof stats)[number]
+      const sb = stats[b] as (typeof stats)[number]
+      return (
+        sa.distinct / sa.values.length - sb.distinct / sb.values.length ||
+        sa.medianLen - sb.medianLen ||
+        a - b
+      )
+    })
+    out[typeCandidates[0] as number] = 'type'
+  }
   const textCols = stats
     .map((s, i) => ({ i, medianLen: s.medianLen, n: s.values.length }))
     .filter((c) => !out[c.i] && c.n > 0)
@@ -425,7 +498,80 @@ function isSubsequence(small: string, big: string): boolean {
   return i === s.length
 }
 
-/** 模糊相似度：Dice 与编辑距离各占一半（0–1） */
+const CN_DIGITS: Record<string, number> = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+}
+const CN_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 }
+
+function parseCnNumber(seq: string): number | null {
+  if (!seq) return null
+  let result = 0
+  let current = 0
+  let seen = false
+  for (const ch of seq) {
+    if (ch in CN_DIGITS) {
+      current = CN_DIGITS[ch] as number
+      seen = true
+    } else if (ch in CN_UNITS) {
+      const unit = CN_UNITS[ch] as number
+      result += (seen && current !== 0 ? current : 1) * unit
+      current = 0
+      seen = true
+    } else return null
+  }
+  return seen ? result + current : null
+}
+
+/** 名称里的数字（阿拉伯数字与中文数字都认，「六号」与「6号」记同一个数） */
+function extractNameNumbers(text: string): Set<number> {
+  const out = new Set<number>()
+  for (const m of text.matchAll(/\d+/g)) out.add(Number(m[0]))
+  for (const m of text.matchAll(/[零〇一二两三四五六七八九十百千万]+/g)) {
+    const n = parseCnNumber(m[0])
+    if (n !== null) out.add(n)
+  }
+  return out
+}
+
+const DIRECTION_SUFFIXES = '区门口侧岸馆厅部楼层台站场园桥亭洞室'
+
+/** 名称里的方位词（「北区」「东门」一类；单字方位须带方位后缀才算，避免误伤地名用字） */
+function extractNameDirections(text: string): Set<string> {
+  const out = new Set<string>()
+  for (const compound of ['东北', '东南', '西北', '西南'])
+    if (text.includes(compound)) out.add(compound)
+  const re = new RegExp(`([东南西北中])(?=[${DIRECTION_SUFFIXES}])`, 'g')
+  for (const m of text.matchAll(re)) if (m[1]) out.add(m[1])
+  return out
+}
+
+/**
+ * 区分性成分冲突：两边都有数字（序号）且不同、或两边都有方位且不同，就不是同一个点位——
+ * 「六号卫生间」不是「三号卫生间」，「南区卫生间」也不是「北区卫生间」，哪怕其余字全同。
+ * 只有一边有时不算冲突（「卫生间」与「北区卫生间」仍可能是同一个）。
+ */
+export function hasConflictingQualifier(a: string, b: string): boolean {
+  const na = extractNameNumbers(a)
+  const nb = extractNameNumbers(b)
+  if (na.size && nb.size && ![...na].some((n) => nb.has(n))) return true
+  const da = extractNameDirections(a)
+  const db = extractNameDirections(b)
+  if (da.size && db.size && ![...da].some((d) => db.has(d))) return true
+  return false
+}
+
+/** 模糊相似度：Dice 与编辑距离各占一半（0–1）；数字/方位冲突的名字压到候选阈值以下 */
 export function fuzzyScore(a: string, b: string): number {
   if (!a || !b) return 0
   const len = Math.max([...a].length, [...b].length)
@@ -435,6 +581,7 @@ export function fuzzyScore(a: string, b: string): number {
   const short = Math.min([...a].length, [...b].length)
   if (short >= 2 && (isSubsequence(a, b) || isSubsequence(b, a)))
     score = Math.max(score, 0.6 + (0.3 * short) / len)
+  if (hasConflictingQualifier(a, b)) score = Math.min(score, 0.5)
   return Math.round(score * 1000) / 1000
 }
 

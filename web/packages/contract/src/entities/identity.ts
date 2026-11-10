@@ -213,6 +213,7 @@ export const AUDIT_ACTIONS = [
   'poi_type.updated',
   'poi_type.deleted',
   'poi_type.merged',
+  'poi_type.reordered',
   'poi.icon.uploaded',
   'poi.icon.removed',
   'route.network_saved',

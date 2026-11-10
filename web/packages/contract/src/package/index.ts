@@ -42,7 +42,7 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  *     旧项目的内容哈希不变。role 同 phrases 登记为 pois，终端按路径 notices.json 识别。旧终端忽略不认识的字段与文件，照常读包。
  * 6 = v1.6：现场求助（manifest.assist：急救电话 120 与景区救援电话）。可选：旧终端忽略；新终端缺省时只显示 120。
  * 7 = v1.7：点位简化——PackagePoi 加可选 tags（标签）、closed + closedReason（临时关闭：终端变灰显示原因）、
- *     blocks（内容积木块编排顺序）、openHours 开始按点位开放时间填写（此前恒为空数组）。
+ *     blocks（内容积木块编排顺序，含 gallery 图集块：mediaIds 引用多项图片媒体）、openHours 开始按点位开放时间填写（此前恒为空数组）。
  *     全部可选/增量：旧终端忽略新字段，照常读包；关闭点位在旧终端上与正常点位无异（不变灰），不影响可用。
  */
 export const PACKAGE_FORMAT_REVISION = 7 as const
@@ -483,6 +483,12 @@ export const packageMediaRefSchema = z
     thumbFile: pathSchema.nullable().optional(),
     /** v1.1：视频封面帧（WebP） */
     posterFile: pathSchema.nullable().optional(),
+    /**
+     * v1.7（R25）：媒体资产 id（media_assets.id），只对点位图片/视频给出——blocks 的
+     * mediaId / mediaIds 引用的就是这个 id，终端据此把图集块/媒体块对到具体文件；
+     * 讲解音频不给（音频块不引用单项）。旧包没有此字段，终端按默认编排显示。
+     */
+    id: z.string().optional(),
   })
   .meta({ id: 'PackageMediaRef', title: '音频 / 图片 / 视频引用（哈希寻址）' })
 
@@ -538,12 +544,13 @@ export const packagePoiSchema = z
     closed: z.boolean().optional(),
     /** v1.7：关闭原因（按语种）；closed 为 true 时给出 */
     closedReason: z.array(packageTextSchema).optional(),
-    /** v1.7：内容积木块编排；缺省时终端按文字→媒体→音频默认顺序显示 */
+    /** v1.7：内容积木块编排；缺省时终端按文字→媒体→音频默认顺序显示。gallery = 图集块，mediaIds 为 poi_media 关联 id 列表 */
     blocks: z
       .array(
         z.object({
-          kind: z.enum(['text', 'media', 'audio']),
+          kind: z.enum(['text', 'media', 'audio', 'gallery']),
           mediaId: z.string().optional(),
+          mediaIds: z.array(z.string()).optional(),
         }),
       )
       .optional(),

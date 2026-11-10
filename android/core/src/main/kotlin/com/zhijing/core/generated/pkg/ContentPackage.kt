@@ -321,6 +321,7 @@ data class PackageMediaRef(
     val role: PackageMediaRefRole? = null,
     val thumbFile: String? = null,
     val posterFile: String? = null,
+    val id: String? = null,
 )
 
 @Serializable
@@ -481,6 +482,7 @@ data class PackagePoi(
 data class PackagePoiBlocksItem(
     val kind: PackagePoiBlocksItemKind,
     val mediaId: String? = null,
+    val mediaIds: List<String>? = null,
 )
 
 @Serializable
@@ -491,6 +493,8 @@ enum class PackagePoiBlocksItemKind {
     MEDIA,
     @SerialName("audio")
     AUDIO,
+    @SerialName("gallery")
+    GALLERY,
 }
 
 /** 项目自定义点位图标（v1.4） */
