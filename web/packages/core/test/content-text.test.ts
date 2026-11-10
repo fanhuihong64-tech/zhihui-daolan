@@ -82,6 +82,26 @@ describe('点位匹配', () => {
     expect(hasConflictingQualifier('卫生间', '六号卫生间')).toBe(false)
     expect(fuzzyScore('游客服务中心', '游客中心')).toBeGreaterThan(0.6)
   })
+  it('B05：名称开头方位不同即不同点位——西停车场对东停车场、南入口对北入口不进歧义', () => {
+    // 「停车场」的停、「入口」的入此前不在方位后缀表里，开头方位提不出来，曾判 0.708 歧义
+    expect(hasConflictingQualifier('西停车场', '东停车场')).toBe(true)
+    expect(fuzzyScore('西停车场', '东停车场')).toBeLessThan(MATCH_MIN)
+    expect(hasConflictingQualifier('南入口', '北入口')).toBe(true)
+    expect(fuzzyScore('南入口', '北入口')).toBeLessThan(MATCH_MIN)
+    expect(hasConflictingQualifier('中门', '西门')).toBe(true)
+    // 同方位或只有一边有方位：不冲突，照旧判定
+    expect(hasConflictingQualifier('东停车场', '东停车场')).toBe(false)
+    expect(fuzzyScore('东停车场', '东停车场')).toBe(1)
+    expect(hasConflictingQualifier('停车场', '东停车场')).toBe(false)
+    expect(hasConflictingQualifier('停车场', '停车场')).toBe(false)
+  })
+  it('B05：序号旁方位不同即不同点位——1号东门对1号西门、东1门对西1门', () => {
+    expect(hasConflictingQualifier('1号东门', '1号西门')).toBe(true)
+    expect(fuzzyScore('1号东门', '1号西门')).toBeLessThan(MATCH_MIN)
+    expect(hasConflictingQualifier('东1门', '西1门')).toBe(true)
+    expect(hasConflictingQualifier('3号东出口', '3号西出口')).toBe(true)
+    expect(hasConflictingQualifier('1号东门', '1号东门')).toBe(false)
+  })
 })
 
 describe('导入认值清洗（R12）', () => {
@@ -99,6 +119,24 @@ describe('导入认值清洗（R12）', () => {
     expect(cleanImportBody('ＡＢＣ１２３号馆')).toBe('ABC123号馆')
     expect(cleanImportBody('介绍：位于山间，环境清幽。')).toBe('介绍：位于山间，环境清幽。')
     expect(cleanImportBody('湖\u200b心亭')).toBe('湖心亭')
+  })
+  it('B06：部首补充区查表转统一汉字（NFKC 转不动这批字）——⻓⻔⻋⻝⻩', () => {
+    // ⻓ = U+2ED3、⻔ = U+2ED4、⻋ = U+2ECB、⻝ = U+2EDD、⻩ = U+2EE9，均无 NFKC 分解
+    expect(cleanImportBody('⻓江两岸，⻔⻋往来，⻝⻩鱼')).toBe('长江两岸，门车往来，食黄鱼')
+    expect(cleanImportBody('⾦⽔')).toBe('金水')
+  })
+  it('B06：两区全部已分配字清洗后不残留部首区字符（仅 ⺀、⺚ 无对应统一字保留）', () => {
+    const assigned: string[] = []
+    for (let cp = 0x2e80; cp <= 0x2ef3; cp++) assigned.push(String.fromCodePoint(cp))
+    for (let cp = 0x2f00; cp <= 0x2fd5; cp++) assigned.push(String.fromCodePoint(cp))
+    const cleaned = cleanImportBody(assigned.join(''))
+    const rest = [...cleaned].filter((ch) => {
+      const cp = ch.codePointAt(0) as number
+      return cp >= 0x2e80 && cp <= 0x2fdf
+    })
+    expect(rest).toEqual(['\u2e80', '\u2e9a'])
+    // 普通正文不被误改：已是统一汉字的正文与中文标点原样
+    expect(cleanImportBody('山长青，水长流。')).toBe('山长青，水长流。')
   })
 })
 

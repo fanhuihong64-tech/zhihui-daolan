@@ -65,8 +65,42 @@ export function cleanImportName(text: string | null | undefined): string {
 }
 
 /**
+ * 部首区 → 统一汉字映射表（U+2E80–U+2FDF）。来源：Unicode 的 EquivalentUnifiedIdeograph
+ * 数据与康熙部首的 NFKC 兼容分解（两批数据零冲突，合并取并集），共 328 条，覆盖两区
+ * 全部已分配字。两串按码点一一对应（源串按码位升序）。U+2E80（⺀）与 U+2E9A（⺚）
+ * 在 Unicode 里没有对应的统一汉字，不在表中，清洗时保留原字。
+ */
+const RADICAL_FROM =
+  '⺁⺂⺃⺄⺅⺆⺇⺈⺉⺊⺋⺌⺍⺎⺏⺐⺑⺒⺓⺔⺕⺖⺗⺘⺙⺛⺜⺝⺞⺟⺠⺡⺢⺣⺤⺥⺦⺧' +
+  '⺨⺩⺪⺫⺬⺭⺮⺯⺰⺱⺲⺳⺴⺵⺶⺷⺸⺹⺺⺻⺼⺽⺾⺿⻀⻁⻂⻃⻄⻅⻆⻇⻈⻉⻊⻋⻌⻍' +
+  '⻎⻏⻐⻑⻒⻓⻔⻕⻖⻗⻘⻙⻚⻛⻜⻝⻞⻟⻠⻡⻢⻣⻤⻥⻦⻧⻨⻩⻪⻫⻬⻭⻮⻯⻰⻱⻲⻳' +
+  '⼀⼁⼂⼃⼄⼅⼆⼇⼈⼉⼊⼋⼌⼍⼎⼏⼐⼑⼒⼓⼔⼕⼖⼗⼘⼙⼚⼛⼜⼝⼞⼟⼠⼡⼢⼣⼤⼥' +
+  '⼦⼧⼨⼩⼪⼫⼬⼭⼮⼯⼰⼱⼲⼳⼴⼵⼶⼷⼸⼹⼺⼻⼼⼽⼾⼿⽀⽁⽂⽃⽄⽅⽆⽇⽈⽉⽊⽋' +
+  '⽌⽍⽎⽏⽐⽑⽒⽓⽔⽕⽖⽗⽘⽙⽚⽛⽜⽝⽞⽟⽠⽡⽢⽣⽤⽥⽦⽧⽨⽩⽪⽫⽬⽭⽮⽯⽰⽱' +
+  '⽲⽳⽴⽵⽶⽷⽸⽹⽺⽻⽼⽽⽾⽿⾀⾁⾂⾃⾄⾅⾆⾇⾈⾉⾊⾋⾌⾍⾎⾏⾐⾑⾒⾓⾔⾕⾖⾗' +
+  '⾘⾙⾚⾛⾜⾝⾞⾟⾠⾡⾢⾣⾤⾥⾦⾧⾨⾩⾪⾫⾬⾭⾮⾯⾰⾱⾲⾳⾴⾵⾶⾷⾸⾹⾺⾻⾼⾽' +
+  '⾾⾿⿀⿁⿂⿃⿄⿅⿆⿇⿈⿉⿊⿋⿌⿍⿎⿏⿐⿑⿒⿓⿔⿕'
+const RADICAL_TO =
+  '厂乛乚乙亻冂𠘨刀刂卜㔾小尐兀尣尢𡯂巳幺彑𫜹忄心扌攵旡日月歺母民氵氺灬爫爬丬牛' +
+  '犭王𤴔目示礻𥫗糹纟罓罒㓁冗𦉫羊𦍌𦍋耂肀聿肉𦥑艹艺艻虎衤覀西见角𧢲讠贝𧾷车辶辷' +
+  '辸邑钅長镸长门𨸏阝雨青韦页风飞食𩙿飠饣𩠐马骨鬼鱼鸟卤麦黄黾斉齐歯齿竜龙龜亀龟' +
+  '一丨丶丿乙亅二亠人儿入八冂冖冫几凵刀力勹匕匚匸十卜卩厂厶又口囗土士夂夊夕大女' +
+  '子宀寸小尢尸屮山巛工己巾干幺广廴廾弋弓彐彡彳心戈戶手支攴文斗斤方无日曰月木欠' +
+  '止歹殳毋比毛氏气水火爪父爻爿片牙牛犬玄玉瓜瓦甘生用田疋疒癶白皮皿目矛矢石示禸' +
+  '禾穴立竹米糸缶网羊羽老而耒耳聿肉臣自至臼舌舛舟艮色艸虍虫血行衣襾見角言谷豆豕' +
+  '豸貝赤走足身車辛辰辵邑酉釆里金長門阜隶隹雨靑非面革韋韭音頁風飛食首香馬骨高髟' +
+  '鬥鬯鬲鬼魚鳥鹵鹿麥麻黃黍黑黹黽鼎鼓鼠鼻齊齒龍龜龠'
+const RADICAL_FROM_CHARS = [...RADICAL_FROM]
+const RADICAL_TO_CHARS = [...RADICAL_TO]
+const RADICAL_UNIFIED: ReadonlyMap<string, string> = new Map(
+  RADICAL_FROM_CHARS.map((ch, i) => [ch, RADICAL_TO_CHARS[i] as string] as const),
+)
+
+/**
  * 正文清洗：只做定向映射，不做整体 NFKC（整体转会把中文标点改成半角）。
- * 康熙部首（U+2E80–U+2FDF）与兼容汉字（U+F900–U+FAFF）逐字转统一汉字、
+ * 部首区（U+2E80–U+2FDF）逐字查 RADICAL_UNIFIED 表转统一汉字（部首补充区多数字
+ * 没有 NFKC 分解、靠查表才转得动；表中没有的 ⺀、⺚ 无对应统一字，保留原字）、
+ * 兼容汉字（U+F900–U+FAFF）走 NFKC 逐字转统一汉字、
  * 全角字母数字（U+FF10–U+FF19 / U+FF21–U+FF3A / U+FF41–U+FF5A）转半角、去零宽字符；
  * 其余字符（包括中文标点）原样保留。
  */
@@ -75,7 +109,9 @@ export function cleanImportBody(text: string | null | undefined): string {
   let out = ''
   for (const ch of stripZeroWidthAndControls(text)) {
     const cp = ch.codePointAt(0) as number
-    if ((cp >= 0x2e80 && cp <= 0x2fdf) || (cp >= 0xf900 && cp <= 0xfaff)) {
+    if (cp >= 0x2e80 && cp <= 0x2fdf) {
+      out += RADICAL_UNIFIED.get(ch) ?? ch
+    } else if (cp >= 0xf900 && cp <= 0xfaff) {
       out += ch.normalize('NFKC')
     } else if (
       (cp >= 0xff10 && cp <= 0xff19) ||
@@ -544,22 +580,42 @@ function extractNameNumbers(text: string): Set<number> {
   return out
 }
 
-const DIRECTION_SUFFIXES = '区门口侧岸馆厅部楼层台站场园桥亭洞室'
+const DIRECTION_SUFFIXES = '区门口侧岸馆厅部楼层台站场园桥亭洞室停入出'
+const DIRECTION_CHARS = '东南西北中'
 
-/** 名称里的方位词（「北区」「东门」一类；单字方位须带方位后缀才算，避免误伤地名用字） */
+/**
+ * 名称里的方位词。单字方位在三处算数：
+ * ① 名称开头（「东停车场」「南入口」——开头方位不同就是不同点位）；
+ * ② 序号旁（紧挨着数字或「号」字：「1号东门」「东1门」「3号西出口」）；
+ * ③ 后接方位后缀（「北区」「东门」一类；用后缀表是为了避免误伤地名用字，
+ * 「停车场」的停、「入口」的入、「出口」的出都已入表）。
+ * 复合方位（东北/东南/西北/西南）出现即算。
+ */
 function extractNameDirections(text: string): Set<string> {
   const out = new Set<string>()
   for (const compound of ['东北', '东南', '西北', '西南'])
     if (text.includes(compound)) out.add(compound)
-  const re = new RegExp(`([东南西北中])(?=[${DIRECTION_SUFFIXES}])`, 'g')
-  for (const m of text.matchAll(re)) if (m[1]) out.add(m[1])
+  const chars = [...text]
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i] as string
+    if (!DIRECTION_CHARS.includes(ch)) continue
+    const prev = chars[i - 1]
+    const next = chars[i + 1]
+    const atStart = i === 0 && chars.length > 1
+    const byNumber =
+      (prev !== undefined && /[\d零〇一二两三四五六七八九十号]/u.test(prev)) ||
+      (next !== undefined && /\d/u.test(next))
+    const withSuffix = next !== undefined && DIRECTION_SUFFIXES.includes(next)
+    if (atStart || byNumber || withSuffix) out.add(ch)
+  }
   return out
 }
 
 /**
  * 区分性成分冲突：两边都有数字（序号）且不同、或两边都有方位且不同，就不是同一个点位——
  * 「六号卫生间」不是「三号卫生间」，「南区卫生间」也不是「北区卫生间」，哪怕其余字全同。
- * 只有一边有时不算冲突（「卫生间」与「北区卫生间」仍可能是同一个）。
+ * 方位含名称开头与序号旁的位置（见 extractNameDirections）：「西停车场」与「东停车场」、
+ * 「南入口」与「北入口」同理。只有一边有时不算冲突（「卫生间」与「北区卫生间」仍可能是同一个）。
  */
 export function hasConflictingQualifier(a: string, b: string): boolean {
   const na = extractNameNumbers(a)
