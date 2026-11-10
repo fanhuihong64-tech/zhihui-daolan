@@ -35,6 +35,8 @@ data class MarkerItem(
     val labelPrinted: Boolean,
     /** 与 MarkerPlanner 同义：选中 100、当前分类 10、其他 0 */
     val priority: Int,
+    /** 类别 key：FAR 档预聚合只聚同类（R6），与后备路径 MarkerInput.group 同源 */
+    val group: String?,
 )
 
 /** 一帧完整的标记数据（data class 相等性决定引擎是否需要重新同步 GL） */
@@ -68,4 +70,5 @@ fun MarkerItem.toGeoInput(): MarkerGeoInput = MarkerGeoInput(
     priority = priority,
     title = title,
     labelPrinted = labelPrinted,
+    group = group,
 )

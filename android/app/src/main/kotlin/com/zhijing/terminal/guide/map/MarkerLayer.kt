@@ -259,6 +259,7 @@ fun MarkerLayer(
                         categoryKey != null -> 10
                         else -> 0
                     },
+                    group = content.categoryOf(poi)?.key,
                 )
             }
         SideEffect {

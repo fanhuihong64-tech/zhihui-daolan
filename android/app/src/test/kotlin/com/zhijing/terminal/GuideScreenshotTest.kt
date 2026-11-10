@@ -135,6 +135,19 @@ class GuideScreenshotTest {
         }
     }
 
+    /** 语言方案二横屏：主页大按钮 + 右侧边面板（与竖屏同一套侧边落位，拍完恢复默认方案一） */
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun languageScheme2Landscape() {
+        LanguageUiConfig.variant = LanguagePanelLogic.Variant.HOME_BUTTON
+        try {
+            shoot("language-scheme2-home-landscape")
+            shoot("language-scheme2-panel-landscape", { _, s -> s.langPanelOpen = true })
+        } finally {
+            LanguageUiConfig.variant = LanguagePanelLogic.Variant.TOP_BUTTON
+        }
+    }
+
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun searchLandscape() = shoot("search-landscape", { _, s ->
