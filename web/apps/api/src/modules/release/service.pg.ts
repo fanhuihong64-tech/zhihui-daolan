@@ -74,7 +74,7 @@ import type { DeviceFleetService } from '../device/fleet.pg.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { rasterizePoiIcon } from '../space/poi-icons.pg.js'
 import { checkProject } from './checks.js'
-import type { DownloadSigner } from './downloads.js'
+import { type DownloadSigner, layerOverlayFullKey, layerOverlayFullMetaKey } from './downloads.js'
 
 export interface ReleaseActor {
   tenantId: string
@@ -1182,7 +1182,7 @@ export class ReleaseService {
         .where(eq(releaseArtifacts.releaseId, rollout.releaseId))
       return { release: release as ReleaseRow, artifacts }
     })
-    const full = artifacts.find((a) => a.kind === 'full')
+    const full = artifacts.find((a) => a.kind === 'full' && !a.baseReleaseId)
     if (!full || !release.contentHash) return null
     const baseHashes = await withTenant(this.#db, tenantId, async (tx) => {
       const ids = artifacts.map((a) => a.baseReleaseId).filter((x): x is string => !!x)
@@ -1203,16 +1203,27 @@ export class ReleaseService {
     })
     // 改位后挂了设备层覆盖时，期望哈希是覆盖目标的哈希（终端下覆盖差分即更新）
     const overlay = await this.#layerOverlay(tenantId, release, deviceId)
+    // 有覆盖时整包回退必须给「合并整包」（清单已是覆盖目标），否则终端不在版本基线上
+    // （已在上一次覆盖哈希上、或新激活还没机会走差分）装完版本整包必然 HASH_MISMATCH（F2）。
+    // 合并整包借覆盖差分产物的签名链接以变体 v=full 给出（见 downloads.ts 的说明）。
+    const fullRef =
+      overlay?.full != null
+        ? {
+            url: this.#downloads.url(tenantId, overlay.artifactId, deviceId, expiresAt, 'full'),
+            size: overlay.full.size,
+            sha256: overlay.full.sha256,
+          }
+        : {
+            url: this.#downloads.url(tenantId, full.id, deviceId, expiresAt),
+            size: full.size,
+            sha256: full.sha256,
+          }
     const params: UpdateContentParams = {
       releaseId: release.id,
       rolloutId: rollout.id,
       releaseSeq: release.seq,
       contentHash: overlay?.targetHash ?? release.contentHash,
-      full: {
-        url: this.#downloads.url(tenantId, full.id, deviceId, expiresAt),
-        size: full.size,
-        sha256: full.sha256,
-      },
+      full: fullRef,
       deltas: artifacts
         .filter((a) => a.kind === 'delta' && a.baseReleaseId && baseHashes.get(a.baseReleaseId))
         .map((a) => ({
@@ -1232,7 +1243,13 @@ export class ReleaseService {
 
   readonly #overlayCache = new Map<
     string,
-    { sha256: string; targetHash: string; paths: ReadonlySet<string> }
+    {
+      sha256: string
+      targetHash: string
+      paths: ReadonlySet<string>
+      /** 合并整包元信息（侧车与差分同代才有效）；缺失/对不上代时为 null，整包回退降级用版本整包 */
+      full: { size: number; sha256: string } | null
+    }
   >()
 
   /**
@@ -1240,12 +1257,17 @@ export class ReleaseService {
    * refreshDeviceLayers 把新设备层做成「以本版本为基线、只换设备层文件」的差分挂在版本上，
    * 本设备的期望哈希随之变成覆盖目标的哈希——终端只下这一份小差分就能更新
    * devices/<设备位>.json，不必重发整版。没有覆盖、或覆盖不含本设备位的层时返回 null。
+   * 同时带出合并整包的元信息（full）：终端不在差分基线上时靠它整包收敛（F2）。
    */
   async #layerOverlay(
     tenantId: string,
     release: ReleaseRow,
     deviceId: string,
-  ): Promise<{ targetHash: string } | null> {
+  ): Promise<{
+    targetHash: string
+    artifactId: string
+    full: { size: number; sha256: string } | null
+  } | null> {
     if (!release.contentHash) return null
     const slotId = await withTenant(this.#db, tenantId, async (tx) => {
       const [d] = await tx
@@ -1279,10 +1301,28 @@ export class ReleaseService {
           targetContentHash: string
           added: { path: string }[]
         }
+        // 合并整包侧车：与差分同一次重建写下，按目标哈希对代——对不上（旧数据、构建失败
+        // 降级）就不用它，整包回退退回版本整包（与 F2 之前的行为一致，不给错包）
+        let full: { size: number; sha256: string } | null = null
+        try {
+          const metaStored = await this.#storage.get(layerOverlayFullMetaKey(tenantId, release.id))
+          if (metaStored) {
+            const meta = JSON.parse(new TextDecoder().decode(metaStored.body)) as {
+              targetContentHash: string
+              size: number
+              sha256: string
+            }
+            if (meta.targetContentHash === delta.targetContentHash)
+              full = { size: meta.size, sha256: meta.sha256 }
+          }
+        } catch {
+          full = null
+        }
         parsed = {
           sha256: artifact.sha256,
           targetHash: delta.targetContentHash,
           paths: new Set(delta.added.map((f) => f.path)),
+          full,
         }
         if (this.#overlayCache.size > 64) this.#overlayCache.clear()
         this.#overlayCache.set(artifact.id, parsed)
@@ -1290,7 +1330,9 @@ export class ReleaseService {
         return null
       }
     }
-    return parsed.paths.has(deviceLayerPath(slotId)) ? { targetHash: parsed.targetHash } : null
+    return parsed.paths.has(deviceLayerPath(slotId))
+      ? { targetHash: parsed.targetHash, artifactId: artifact.id, full: parsed.full }
+      : null
   }
 
   /**
@@ -1408,6 +1450,54 @@ export class ReleaseService {
     ])
     const { entries } = makeDelta(base, target, targetFiles)
     const zip = writeZip(entries)
+    // 合并整包（F2）：版本文件集换入现算设备层 + 同一份已签名目标清单。终端不在差分
+    // 基线上（已在上一次覆盖哈希上、或有覆盖后新激活）走整包回退时，只有它能收敛到
+    // 覆盖目标哈希。构建失败只降级（记日志、侧车不对代 → #layerOverlay 不用它），
+    // 不拖累差分主路径。产物行存不下（见 downloads.ts 的约束说明），放存储固定键。
+    try {
+      const [fullRow] = await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .select({ storageKey: releaseArtifacts.storageKey })
+          .from(releaseArtifacts)
+          .where(
+            and(
+              eq(releaseArtifacts.releaseId, release.id),
+              eq(releaseArtifacts.kind, 'full'),
+              isNull(releaseArtifacts.baseReleaseId),
+            ),
+          ),
+      )
+      const storedFull = fullRow ? await this.#storage.get(fullRow.storageKey) : null
+      if (!storedFull) throw new Error('版本完整包不在存储里')
+      const baseFiles = new Map(
+        readZip(Buffer.from(storedFull.body)).map((e) => [e.path, e.data] as const),
+      )
+      const fullEntries = [
+        { path: 'manifest.json', data: manifestBytes },
+        { path: 'manifest.sig', data: Buffer.from(signature) },
+        ...target.files.map((f) => {
+          const data = changed.get(f.path) ?? fresh.get(f.path) ?? baseFiles.get(f.path)
+          if (!data) throw new Error(`合并整包缺文件 ${f.path}`)
+          return { path: f.path, data }
+        }),
+      ]
+      const fullZip = writeZip(fullEntries)
+      await this.#storage.put(layerOverlayFullKey(tenantId, release.id), fullZip, {
+        contentType: 'application/zip',
+      })
+      const meta = Buffer.from(
+        `${JSON.stringify({
+          targetContentHash: target.contentHash,
+          size: fullZip.length,
+          sha256: sha256Hex(fullZip),
+        })}\n`,
+      )
+      await this.#storage.put(layerOverlayFullMetaKey(tenantId, release.id), meta, {
+        contentType: 'application/json',
+      })
+    } catch (error) {
+      this.#log.warn({ err: error, releaseId: release.id }, '设备层覆盖合并整包构建失败')
+    }
     const storageKey = `t/${tenantId}/releases/${release.id}/layer-overlay.zip`
     await this.#storage.put(storageKey, zip, { contentType: 'application/zip' })
     await withTenant(this.#db, tenantId, async (tx) => {

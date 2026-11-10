@@ -10,6 +10,19 @@ export const ARTIFACT_DOWNLOAD_PATH = '/v1/device/artifacts/:id'
 const CHUNK = 4 * 1024 * 1024
 
 /**
+ * 设备层覆盖的「合并整包」（F2）：改位覆盖的期望哈希是覆盖目标哈希，终端走整包回退时
+ * 必须拿到清单即覆盖目标的整包，否则装完校验必然 HASH_MISMATCH。合并整包不能落
+ * release_artifacts 行——0009 的 release_artifacts_full_key 唯一索引（一版一行 full）、
+ * base_check（kind='full' 当且仅当 base 为空）与 kind_check（只许 full/delta）三重约束
+ * 挡死，所以本体放对象存储固定键，元信息（目标哈希/大小/sha256）放侧车 JSON；
+ * 下载借覆盖差分产物的签名链接加变体参数 v=full 寻址（变体进 MAC，防篡改）。
+ */
+export const layerOverlayFullKey = (tenantId: string, releaseId: string) =>
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-full.zip`
+export const layerOverlayFullMetaKey = (tenantId: string, releaseId: string) =>
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-full.json`
+
+/**
  * 包下载的限时签名链接：HMAC(租户.产物.设备.过期时间)。链接绑定到一台设备，过期时间 = 指令有效期，
  * 换成 CDN 时只需把签名规则换成 CDN 的 URL 鉴权（地址仍由这里生成）。
  */
@@ -22,19 +35,20 @@ export class DownloadSigner {
     this.#baseUrl = baseUrl.replace(/\/$/, '')
   }
 
-  #mac(tenantId: string, artifactId: string, deviceId: string, exp: number) {
+  #mac(tenantId: string, artifactId: string, deviceId: string, exp: number, variant?: 'full') {
     return createHmac('sha256', this.#key)
-      .update(`${tenantId}.${artifactId}.${deviceId}.${exp}`)
+      .update(`${tenantId}.${artifactId}.${deviceId}.${exp}${variant ? `.${variant}` : ''}`)
       .digest('base64url')
   }
 
-  url(tenantId: string, artifactId: string, deviceId: string, expiresAt: Date) {
+  url(tenantId: string, artifactId: string, deviceId: string, expiresAt: Date, variant?: 'full') {
     const exp = Math.floor(expiresAt.getTime() / 1000)
     const q = new URLSearchParams({
       t: tenantId,
       d: deviceId,
       e: String(exp),
-      s: this.#mac(tenantId, artifactId, deviceId, exp),
+      s: this.#mac(tenantId, artifactId, deviceId, exp, variant),
+      ...(variant ? { v: variant } : {}),
     })
     return `${this.#baseUrl}${ARTIFACT_DOWNLOAD_PATH.replace(':id', artifactId)}?${q}`
   }
@@ -43,15 +57,17 @@ export class DownloadSigner {
     artifactId: string,
     q: Record<string, string | undefined>,
     now = Date.now(),
-  ): { tenantId: string; deviceId: string } | null {
+  ): { tenantId: string; deviceId: string; variant: 'full' | null } | null {
     const { t, d, e, s } = q
     if (!t || !d || !e || !s || !isUuidV7(t) || !isUuidV7(d) || !isUuidV7(artifactId)) return null
+    const variant = q.v === undefined ? null : q.v === 'full' ? 'full' : undefined
+    if (variant === undefined) return null
     const exp = Number(e)
     if (!Number.isInteger(exp) || exp * 1000 < now) return null
-    const expected = Buffer.from(this.#mac(t, artifactId, d, exp))
+    const expected = Buffer.from(this.#mac(t, artifactId, d, exp, variant ?? undefined))
     const given = Buffer.from(s)
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
-    return { tenantId: t, deviceId: d }
+    return { tenantId: t, deviceId: d, variant }
   }
 }
 
@@ -106,14 +122,45 @@ export function registerArtifactDownloads(
             storageKey: releaseArtifacts.storageKey,
             size: releaseArtifacts.size,
             sha256: releaseArtifacts.sha256,
+            kind: releaseArtifacts.kind,
+            baseReleaseId: releaseArtifacts.baseReleaseId,
+            releaseId: releaseArtifacts.releaseId,
           })
           .from(releaseArtifacts)
           .where(eq(releaseArtifacts.id, request.params.id)),
       )
       if (!artifact) return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
-      const size = artifact.size
+      let serving = artifact
+      if (ok.variant === 'full') {
+        // 变体只对覆盖差分产物（kind=delta 且基线是版本自身）成立：给的是同版本的合并整包
+        if (
+          artifact.kind !== 'delta' ||
+          !artifact.baseReleaseId ||
+          artifact.baseReleaseId !== artifact.releaseId
+        )
+          return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
+        const metaStored = await deps.storage.get(
+          layerOverlayFullMetaKey(ok.tenantId, artifact.releaseId),
+        )
+        if (!metaStored) return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
+        try {
+          const meta = JSON.parse(new TextDecoder().decode(metaStored.body)) as {
+            size: number
+            sha256: string
+          }
+          serving = {
+            ...artifact,
+            storageKey: layerOverlayFullKey(ok.tenantId, artifact.releaseId),
+            size: meta.size,
+            sha256: meta.sha256,
+          }
+        } catch {
+          return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
+        }
+      }
+      const size = serving.size
       reply.header('accept-ranges', 'bytes')
-      reply.header('etag', `"${artifact.sha256}"`)
+      reply.header('etag', `"${serving.sha256}"`)
       reply.header('content-type', 'application/zip')
       reply.header('cache-control', 'private, max-age=0')
       const range = parseRange(request.headers.range, size)
@@ -124,7 +171,7 @@ export function registerArtifactDownloads(
       reply.header('content-length', String(end - start + 1))
       if (range) reply.code(206).header('content-range', `bytes ${start}-${end}/${size}`)
       if (request.method === 'HEAD' || size === 0) return reply.send()
-      return reply.send(Readable.from(chunks(deps.storage, artifact.storageKey, start, end)))
+      return reply.send(Readable.from(chunks(deps.storage, serving.storageKey, start, end)))
     },
   )
 }

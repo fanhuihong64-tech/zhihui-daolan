@@ -32,6 +32,84 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
   const key = privateKeyFromSeed(SEED)
   const ids = {} as Record<'project' | 'space' | 'poi' | 'slot' | 'device', string>
   const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+  const state = { releaseId: '', releaseHash: '', overlay1Hash: '', overlay2Hash: '' }
+
+  type UpdateParams = {
+    contentHash: string
+    full: { url: string; size: number; sha256: string }
+    deltas: Array<{ url: string; size: number; sha256: string; baseContentHash: string }>
+  }
+
+  /** 按服务端真实供包口径取一个下载 URL 指向的对象（变体 v=full 走侧车清单指的合并整包键） */
+  async function servedObject(url: string): Promise<Buffer> {
+    const u = new URL(url)
+    const artifactId = u.pathname.split('/').pop() as string
+    let storageKey: string
+    if (u.searchParams.get('v') === 'full') {
+      const metaStored = await storage.get(
+        `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full.json`,
+      )
+      expect(metaStored, '合并整包侧车应存在').toBeTruthy()
+      const meta = JSON.parse(Buffer.from(metaStored?.body as Uint8Array).toString()) as {
+        size: number
+        sha256: string
+      }
+      storageKey = `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full.zip`
+      const obj = await storage.get(storageKey)
+      expect(obj).toBeTruthy()
+      const body = Buffer.from(obj?.body as Uint8Array)
+      expect(body.length).toBe(meta.size)
+      expect(sha256Hex(body)).toBe(meta.sha256)
+      return body
+    }
+    const row = (
+      await admin.query<{ storage_key: string }>(
+        'select storage_key from release_artifacts where id = $1',
+        [artifactId],
+      )
+    ).rows[0]
+    expect(row, '产物行应存在').toBeTruthy()
+    storageKey = row?.storage_key as string
+    const obj = await storage.get(storageKey)
+    expect(obj).toBeTruthy()
+    return Buffer.from(obj?.body as Uint8Array)
+  }
+
+  /**
+   * 按终端 ContentUpdater 口径模拟收敛：当前哈希能对上某条差分的基线就走差分
+   * （装完必须到达 params.contentHash）；否则走整包（整包清单哈希必须等于
+   * params.contentHash）。任一路径对不上就是 HASH_MISMATCH。
+   */
+  async function expectTerminalConverges(
+    params: UpdateParams,
+    currentHash: string | null,
+  ): Promise<'delta' | 'full'> {
+    const delta = currentHash
+      ? params.deltas.find((d) => d.baseContentHash === currentHash)
+      : undefined
+    if (delta) {
+      const body = await servedObject(delta.url)
+      expect(body.length).toBe(delta.size)
+      expect(sha256Hex(body)).toBe(delta.sha256)
+      const files = new Map(readZip(body).map((e) => [e.path, e.data]))
+      const dj = JSON.parse(Buffer.from(files.get('delta.json') as Uint8Array).toString()) as {
+        baseContentHash: string
+        targetContentHash: string
+      }
+      expect(dj.baseContentHash).toBe(currentHash)
+      expect(dj.targetContentHash).toBe(params.contentHash)
+      return 'delta'
+    }
+    const body = await servedObject(params.full.url)
+    expect(body.length).toBe(params.full.size)
+    expect(sha256Hex(body)).toBe(params.full.sha256)
+    const files = new Map(readZip(body).map((e) => [e.path, e.data]))
+    const manifest = JSON.parse(
+      Buffer.from(files.get('manifest.json') as Uint8Array).toString(),
+    ) as { contentHash: string }
+    expect(manifest.contentHash).toBe(params.contentHash)
+    return 'full'
+  }
 
   beforeAll(async () => {
     database = await createTestDatabase()
@@ -193,5 +271,81 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     const settled = await service.desiredFor(TENANT, ids.device, after.contentHash as string)
     expect(settled.state).toBe('current')
     expect(settled.contentHash).toBe(after.contentHash)
+
+    // F2 收敛基线：在版本哈希上的终端走覆盖差分即达期望（差分基线 == 版本哈希）
+    state.releaseId = release.id
+    state.releaseHash = release.contentHash as string
+    state.overlay1Hash = after.contentHash as string
+    const viaDelta = await expectTerminalConverges(
+      after.params as unknown as UpdateParams,
+      release.contentHash as string,
+    )
+    expect(viaDelta).toBe('delta')
+  })
+
+  it('F2-a：在第一次覆盖哈希上再改位，整包回退收敛到新目标（无 HASH_MISMATCH）', async () => {
+    const slotRow = (
+      await admin.query<{ version: number }>('select version from device_slots where id = $1', [
+        ids.slot,
+      ])
+    ).rows[0]
+    const moved = await fleet.updateSlot(actor, {
+      id: ids.slot,
+      expectedVersion: slotRow?.version as number,
+      position: { pixel: { x: 900, y: 700 }, floor: 0 },
+      heading: 270,
+    })
+    expect(moved.position).toEqual({ pixel: { x: 900, y: 700 }, floor: 0 })
+
+    // 终端还停在第一次覆盖的哈希上：新差分基线是版本哈希，对不上 → 只能走整包
+    const res = await service.desiredFor(TENANT, ids.device, state.overlay1Hash)
+    expect(res.state).toBe('update')
+    expect(res.contentHash).not.toBe(state.overlay1Hash)
+    expect(res.contentHash).not.toBe(state.releaseHash)
+    const params = res.params as unknown as UpdateParams
+    expect(params.contentHash).toBe(res.contentHash)
+    const via = await expectTerminalConverges(params, state.overlay1Hash)
+    expect(via).toBe('full')
+
+    state.overlay2Hash = res.contentHash as string
+    const settled = await service.desiredFor(TENANT, ids.device, state.overlay2Hash)
+    expect(settled.state).toBe('current')
+  })
+
+  it('F2-b：覆盖已存在后新激活的设备，首次整包即收敛（无 HASH_MISMATCH）', async () => {
+    // 换机/重新激活的真实语义：新设备绑回原位时旧设备退役（一槽一台在役）
+    await admin.query(`update devices set lifecycle = 'retired' where id = $1`, [ids.device])
+    const device2 = (
+      await admin.query<{ id: string }>(
+        `insert into devices (tenant_id, project_id, name, lifecycle, slot_id, space_id, x, y, floor)
+         values ($1, $2, '大厅导览屏（换机）', 'active', $3, $4, 900, 700, 0) returning id`,
+        [TENANT, ids.project, ids.slot, ids.space],
+      )
+    ).rows[0]?.id as string
+    const rollout = await service.createRollout(actor, {
+      releaseId: state.releaseId,
+      targetKind: 'device',
+      targetDeviceId: device2,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    expect(rollout.id).toBeTruthy()
+
+    // 全新终端（本地无内容）：没有差分基线可对，只能走整包——整包必须是合并整包
+    const fresh = await service.desiredFor(TENANT, device2, null)
+    expect(fresh.state).toBe('update')
+    expect(fresh.contentHash).toBe(state.overlay2Hash)
+    const freshParams = fresh.params as unknown as UpdateParams
+    const viaFresh = await expectTerminalConverges(freshParams, null)
+    expect(viaFresh).toBe('full')
+
+    // 重装/重新激活但本地还留着版本包：差分基线对得上，走差分同样收敛
+    const kept = await service.desiredFor(TENANT, device2, state.releaseHash)
+    expect(kept.state).toBe('update')
+    const keptParams = kept.params as unknown as UpdateParams
+    expect(keptParams.contentHash).toBe(state.overlay2Hash)
+    const viaKept = await expectTerminalConverges(keptParams, state.releaseHash)
+    expect(viaKept).toBe('delta')
   })
 })
