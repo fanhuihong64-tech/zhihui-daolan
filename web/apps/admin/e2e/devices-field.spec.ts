@@ -271,6 +271,46 @@ async function listCommands(page: Page, deviceId: string): Promise<CommandLite[]
   return ((await res.json()).items ?? []) as CommandLite[]
 }
 
+/**
+ * 发布前置（G1）：CI 数据集点位数为 0，CI 顺序里本套排在 @space 前面，全新库里一个
+ * 可发布点位都没有时 POST /v1/releases 直接 422 RELEASE_CHECK_FAILED（no_pois），
+ * 本套不能指望别的套先把点位建好。先查发布前检查：报 no_pois 才在本用例的切片
+ * 空间里补一个点位（落在底图内、状态 active，即满足发布检查的纳入条件），
+ * 再等检查无 blocker 才往下走（与 release.spec 的自备点位同款做法）。
+ * 补的点位记下 id，本 describe 块 afterAll 删除——不许给后面的套留计数尾巴。
+ */
+/** 本套自备的发布点位 id：R3 块跑完在 afterAll 里删掉（见下方说明） */
+let publishPoiId: string | null = null
+
+async function ensurePublishablePoi(page: Page, projectId: string, spaceId: string): Promise<void> {
+  type Check = { issues: { code: string; severity: string }[] }
+  const getCheck = async (): Promise<Check> => {
+    const res = await page.request.get(`/v1/release-checks?projectId=${projectId}`)
+    expect(res.ok(), `发布前检查查询失败：${res.status()}`).toBe(true)
+    return (await res.json()) as Check
+  }
+  const first = await getCheck()
+  if (first.issues.some((i) => i.code === 'no_pois')) {
+    const made = await page.request.post('/v1/pois', {
+      headers: { 'idempotency-key': `r3-3-poi-${Date.now()}` },
+      data: {
+        spaceId,
+        name: { zh: `返工拖动改位发布点位 ${Date.now().toString(36)}` },
+        pixel: { x: 40, y: 40 },
+      },
+    })
+    expect(made.ok(), `补建可发布点位失败：${made.status()} ${await made.text()}`).toBe(true)
+    publishPoiId = ((await made.json()) as { id: string }).id
+  }
+  await expect
+    .poll(
+      async () =>
+        (await getCheck()).issues.filter((i) => i.severity === 'blocker').map((i) => i.code),
+      { timeout: 90_000, message: '发布前检查一直有必须修改的问题' },
+    )
+    .toEqual([])
+}
+
 /** 发布一版并单台下发给 deviceId，等终端用 updateContent 回执证明持有发布版哈希后返回该哈希 */
 async function publishAndAwaitDevice(
   page: Page,
@@ -448,6 +488,30 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
     for (const sim of [...sims]) stopSim(sim)
   })
 
+  // G1 的自备发布点位用完删掉：发布物是快照，删点位不影响已发布版本与 R3 后续断言；
+  // 不删的话它会留在共用空间里，把排在后面的 @space「点位 3」计数断言顶成 4（实测中招）。
+  test.afterAll(async () => {
+    if (!publishPoiId || !identifier || !password) return
+    const base = `http://127.0.0.1:${process.env.PW_PORT || '4173'}`
+    const login = await fetch(`${base}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier, password }),
+    })
+    if (!login.ok) return
+    const cookie = login.headers.getSetCookie().join('; ')
+    const headers = { cookie, 'content-type': 'application/json' }
+    const poi = (await (await fetch(`${base}/v1/pois/${publishPoiId}`, { headers })).json()) as {
+      version: number
+    }
+    await fetch(`${base}/v1/pois/${publishPoiId}`, {
+      method: 'DELETE',
+      headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify({ expectedVersion: poi.version }),
+    })
+    publishPoiId = null
+  })
+
   test('R3-1 删除设备：危险区删除 → 二次验证 → API 查 404、设备位回到待安装', async ({ page }) => {
     test.skip(!(await gatewayUp()), '网关没在跑（GATEWAY_URL），跳过要真终端的用例')
     // 超时含 startSimBound 的限流退避余量（最坏等 600 秒窗口恢复），正常路径用不到
@@ -561,6 +625,8 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
 
     // F3 补断言前置：先发布并下发一版内容、等终端切换收敛，改位前哈希才有据可比
     // （没有内容时 /content 的 desired 为 null，根本没有哈希可断言）。
+    // G1：全新库按 CI 顺序跑到这里时项目里可能一个点位都没有，发布会 422——自备。
+    await ensurePublishablePoi(page, project.id, tiled.id)
     const content0 = await publishAndAwaitDevice(page, project.id, deviceId)
     const hash0 = content0.desiredHash
     // 服务端期望此刻就是发布版哈希（还没有设备层覆盖）
