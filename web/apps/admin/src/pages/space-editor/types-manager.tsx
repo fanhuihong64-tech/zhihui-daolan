@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { PoiType } from '@zhijing/contract'
 import { Button, Dialog, Field, IconButton, Input, Menu, Notice, useToast } from '@zhijing/ui'
 import { GripVertical, MoreHorizontal, Plus, Undo2, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { keys, usePois, usePoiTypes } from '../../api/queries.ts'
 import { toUserMessage } from '../states.tsx'
@@ -17,6 +17,7 @@ import {
   restoredTypeOrder,
   type TypeUndoSnapshot,
   type UndoSlot,
+  undoFocusReturn,
   undoNoticeText,
   validateTypeIconFile,
 } from './types-manager-logic.ts'
@@ -68,6 +69,45 @@ export function TypesManager({
   const [undoSlot] = useState<UndoSlot<TypeUndoSnapshot>>(() => createUndoSlot())
   const iconInput = useRef<HTMLInputElement>(null)
   const iconTarget = useRef<PoiType | null>(null)
+  // 第四轮 C09：撤销行一出现就把焦点直达它的「撤销」按钮（省去几十次 Tab）；
+  // 行消失时若焦点随之会丢，还给当初触发删除/合并的那行菜单按钮、再不行退弹窗标题
+  const undoButtonRef = useRef<HTMLButtonElement>(null)
+  const noticeRowRef = useRef<HTMLDivElement>(null)
+  const noticeDialogRef = useRef<HTMLElement | null>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const noticeHadFocusRef = useRef(false)
+  const noticeFocusLostRef = useRef(false)
+
+  // 焦点兜底：退到弹窗标题（标题本不可聚焦，临时给 -1；行已卸载，弹窗元素在行出现时先存好）
+  const focusDialogTitle = () => {
+    const dialog = noticeDialogRef.current
+    if (!dialog) return
+    const title = dialog.querySelector<HTMLElement>('h2')
+    const target = title ?? dialog
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
+    target.focus()
+  }
+
+  useEffect(() => {
+    if (undoNotice) {
+      // 行出现（含换上新一次操作的撤销行）：焦点直达撤销按钮，并记下所在弹窗备退焦用
+      noticeDialogRef.current =
+        undoButtonRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null
+      undoButtonRef.current?.focus()
+      noticeHadFocusRef.current = true
+      return
+    }
+    if (!noticeHadFocusRef.current) return
+    noticeHadFocusRef.current = false
+    const target = undoFocusReturn({
+      noticeHadFocus: true,
+      focusLost: noticeFocusLostRef.current,
+      savedConnected: !!returnFocusRef.current?.isConnected,
+    })
+    noticeFocusLostRef.current = false
+    if (target === 'saved') returnFocusRef.current?.focus()
+    else if (target === 'title') focusDialogTitle()
+  }, [undoNotice])
   const items = types.data ?? []
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: keys.poiTypes(projectId) })
@@ -110,6 +150,10 @@ export function TypesManager({
    * 快照被任一处 take 后，另一处再点只提示「已撤销」，不报错、不重复执行。
    */
   const undoLast = async (source: 'toast' | 'notice') => {
+    // 行马上要卸载：先记下焦点是否在行内（在行内 = 卸载后会落到 body，需要还焦点）
+    const active = document.activeElement
+    noticeFocusLostRef.current =
+      !active || active === document.body || (noticeRowRef.current?.contains(active) ?? false)
     const snap = undoSlot.take()
     if (!snap) {
       setUndoNotice(null)
@@ -148,6 +192,12 @@ export function TypesManager({
     if (!confirm) return
     const c = confirm
     setConfirm(null)
+    // C09 回焦目标：触发本次删除/合并的那一行菜单按钮（行还在主弹窗里，按无障碍名找）
+    const triggerLabel = `「${c.from.name.zh}」更多操作`
+    returnFocusRef.current =
+      [...document.querySelectorAll<HTMLElement>('button')].find(
+        (b) => b.getAttribute('aria-label') === triggerLabel,
+      ) ?? null
     if (c.kind === 'delete') {
       const snap = makeSnapshot(
         'delete',
@@ -212,11 +262,15 @@ export function TypesManager({
           {error && <Notice tone="danger">{error}</Notice>}
           {/* C09：就地撤销行——toast 在弹窗焦点陷阱外、键盘够不着，这里给同通路入口 */}
           {undoNotice && (
-            <div className="flex items-center justify-between gap-2 rounded-control bg-surface-raised px-3 py-2">
+            <div
+              ref={noticeRowRef}
+              className="flex items-center justify-between gap-2 rounded-control bg-surface-raised px-3 py-2"
+            >
               <span className="min-w-0 text-small text-text-primary">
                 {undoNoticeText(undoNotice)}
               </span>
               <Button
+                ref={undoButtonRef}
                 variant="secondary"
                 size="sm"
                 leading={<Undo2 className="size-4" aria-hidden />}

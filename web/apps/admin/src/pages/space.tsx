@@ -996,7 +996,13 @@ function SpacePage() {
         </div>
         <aside
           aria-label="编辑面板"
-          className="flex w-(--zj-layout-sheet) shrink-0 flex-col gap-6 overflow-auto rounded-card border border-line-hairline bg-surface-card p-6"
+          // contain-layout（第四轮 C01）：本列是行 flex 的 stretch 子项、自身又是列 flex
+          // 滚动容器，列内吸顶预览帧（高度由视口驱动的 aspect-ratio 框）的内容尺寸会经
+          // flex 回路把可滚动溢出漏给外层 zj-main——打开点位后外层多出约 150px 滚动高度
+          // （实测溢出量与预览帧高严格 1:1），编辑列里 scrollIntoView 会连整页一起拉走。
+          // layout containment 把列内布局与外部隔开：溢出只留在本列内部滚动，
+          // 外层与文档不再跟着滚；列本身的滚动、吸顶与 scroll-padding 不受影响。
+          className="flex w-(--zj-layout-sheet) shrink-0 flex-col gap-6 overflow-auto rounded-card border border-line-hairline bg-surface-card p-6 contain-layout"
         >
           {desktopPreviewBlock}
           {tabs}

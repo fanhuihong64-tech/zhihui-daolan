@@ -95,6 +95,25 @@ export function undoNoticeText(
 }
 
 /**
+ * 撤销行消失后焦点去哪（第四轮 C09）：撤销行出现时组件会把焦点直达「撤销」
+ * 按钮（不抢这一下，键盘用户删除后要 Tab 几十次才够得到它）。行消失时只有
+ * 「焦点原本就在行上、随行卸载会丢到 body」才需要还焦点：优先还给当初触发
+ * 删除/合并的那一行菜单按钮（savedConnected 为真时），按钮也没了就退到弹窗
+ * 标题（'title'）；焦点若已被用户移到弹窗内别处，一律不打扰（'none'）。
+ */
+export function undoFocusReturn(input: {
+  /** 撤销行出现时是否把焦点移进去过 */
+  noticeHadFocus: boolean
+  /** 行消失时焦点是否会丢（焦点在行内或已落到 body） */
+  focusLost: boolean
+  /** 存好的回焦按钮是否还在文档里 */
+  savedConnected: boolean
+}): 'saved' | 'title' | 'none' {
+  if (!input.noticeHadFocus || !input.focusLost) return 'none'
+  return input.savedConnected ? 'saved' : 'title'
+}
+
+/**
  * 撤销快照槽（B08）：set/take 都是命令式读写，不经过 React 渲染周期。
  * 删除确认、发 toast、用户点「撤销」发生在不同时刻，槽里永远是最近一次
  * 操作的快照；take 取走即清空，防重复撤销。用它取代 useState 存快照：

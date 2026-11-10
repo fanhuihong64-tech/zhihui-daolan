@@ -6,6 +6,7 @@ import {
   makeSnapshot,
   mergeConfirmText,
   restoredTypeOrder,
+  undoFocusReturn,
   undoNoticeText,
   validateTypeIconFile,
 } from '../src/pages/space-editor/types-manager-logic.ts'
@@ -116,6 +117,24 @@ describe('弹窗内撤销行（C09）', () => {
     slot.set('snap')
     expect(slot.take()).toBe('snap') // 弹窗内撤销行 take 成功
     expect(slot.take()).toBeNull() // toast 的 onUndo 再 take 得到 null，只提示已撤销
+  })
+  it('撤销行消失后的焦点归还（第四轮 C09）：丢焦点才还，先还触发按钮、再退标题', () => {
+    // 没把焦点移进撤销行过：不管
+    expect(undoFocusReturn({ noticeHadFocus: false, focusLost: true, savedConnected: true })).toBe(
+      'none',
+    )
+    // 焦点在弹窗别处（用户已移走）：不打扰
+    expect(undoFocusReturn({ noticeHadFocus: true, focusLost: false, savedConnected: true })).toBe(
+      'none',
+    )
+    // 焦点随行卸载会丢 + 触发按钮还在：还给它
+    expect(undoFocusReturn({ noticeHadFocus: true, focusLost: true, savedConnected: true })).toBe(
+      'saved',
+    )
+    // 触发按钮也没了：退到弹窗标题，别落 body
+    expect(undoFocusReturn({ noticeHadFocus: true, focusLost: true, savedConnected: false })).toBe(
+      'title',
+    )
   })
 })
 
