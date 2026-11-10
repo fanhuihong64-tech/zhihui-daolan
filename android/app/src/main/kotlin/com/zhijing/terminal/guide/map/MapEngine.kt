@@ -33,8 +33,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 底图渲染引擎（终端体验设计 §11.3「MapEngine 接口」）：只负责底图与手势，点位、您在这里等叠加层由
- * MarkerLayer 按 [MapCamera] 统一画，所以换引擎不影响叠加层。
+ * 底图渲染引擎（终端体验设计 §11.3「MapEngine 接口」）：负责底图与手势。
+ * 叠加层分工：导航线路由 [drawsRoute] 决定谁画；点位标记与「您在这里」由 [drawsMarkers] 决定——
+ * MapLibre 引擎把标记画进 GL 符号层（与底图同一场景，拖动缩放零漂移，数据经 LocalMarkerFeed 喂入），
+ * 后备渲染器没有 GL，仍由 MarkerLayer 按 [MapCamera] 用 Compose 画在上面。
  *
  * - [MapLibreEngine]：正式渲染器（GPU 瓦片引擎，直接读本地 PMTiles）。
  * - [TileMapEngine]：Compose 后备渲染器（自己读 PMTiles 解码瓦片）。用于 JVM 截图测试（Robolectric 不能加载
@@ -46,6 +48,12 @@ interface MapEngine {
 
     /** 引擎自己画导航路线（line 层，读 LocalRouteLine）；为 false 时由 Compose 叠加层 RouteLayer 画 */
     val drawsRoute: Boolean get() = false
+
+    /**
+     * 引擎自己画点位标记与「您在这里」（GL 符号层，读 LocalMarkerFeed）；为 true 时 MarkerLayer
+     * 只负责把标记数据写进 feed、不再画 Compose 覆盖层。为 false（后备渲染器）时 MarkerLayer 照旧画。
+     */
+    val drawsMarkers: Boolean get() = false
 }
 
 val LocalMapEngine = staticCompositionLocalOf<MapEngine> { TileMapEngine }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,11 +37,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.zhijing.core.content.DisplayLevel
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.MarkerInput
 import com.zhijing.core.content.MarkerPlanner
-import com.zhijing.core.generated.pkg.PackageDisplayLevel
 import com.zhijing.terminal.R
 import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.ui.components.Txt
@@ -212,12 +211,6 @@ fun YouAreHere(label: String, modifier: Modifier = Modifier) {
     }
 }
 
-private fun PackageDisplayLevel.toLevel() = when (this) {
-    PackageDisplayLevel.FAR -> DisplayLevel.FAR
-    PackageDisplayLevel.MID -> DisplayLevel.MID
-    PackageDisplayLevel.NEAR -> DisplayLevel.NEAR
-}
-
 /** 在 (x, y) 像素处放一个内容，内容的 (anchorX, anchorY)（0–1）对准该点 */
 @Composable
 private fun Anchored(x: Float, y: Float, anchorX: Float, anchorY: Float, content: @Composable () -> Unit) {
@@ -228,8 +221,11 @@ private fun Anchored(x: Float, y: Float, anchorX: Float, anchorY: Float, content
 }
 
 /**
- * 点位与「您在这里」叠加层：按相机投影到屏幕，经 [MarkerPlanner] 分级显示、碰撞避让、同类聚合后再画。
- * 点按标记选中；点按聚合标记放大一级。
+ * 点位与「您在这里」叠加层。两种分工（见 MapEngine.drawsMarkers）：
+ * - GL 引擎（正式渲染器 MapLibreEngine）：标记画在 GL 符号层里与底图同场景（零漂移），本函数
+ *   只把当前标记数据写进 LocalMarkerFeed 就返回，不画任何 Compose 内容；
+ * - 后备渲染器（TileMapEngine，无 GL）：走下面原有的 Compose 画法——按相机投影到屏幕，经
+ *   [MarkerPlanner] 分级显示、碰撞避让、同类聚合后再画；点按标记选中、点按聚合标记放大一级。
  */
 @Composable
 fun MarkerLayer(
@@ -242,6 +238,35 @@ fun MarkerLayer(
     onSelect: (String) -> Unit,
     showPois: Boolean = true,
 ) {
+    if (LocalMapEngine.current.drawsMarkers) {
+        val feed = LocalMarkerFeed.current
+        val glItems = if (!showPois) emptyList() else content.pois
+            .filter { content.inCategory(it, categoryKey) || it.id == selectedId }
+            .map { poi ->
+                MarkerItem(
+                    id = poi.id,
+                    x = poi.x,
+                    y = poi.y,
+                    iconKey = poi.iconKey,
+                    customIcon = content.customIcon(poi.iconKey),
+                    title = content.title(poi, lang).text,
+                    closed = poi.closed == true,
+                    selected = poi.id == selectedId,
+                    level = poi.displayLevel.toDisplayLevel(),
+                    labelPrinted = poi.labelPrinted,
+                    priority = when {
+                        poi.id == selectedId -> 100
+                        categoryKey != null -> 10
+                        else -> 0
+                    },
+                )
+            }
+        SideEffect {
+            feed.data = MarkerData(glItems, content.here, hereLabel)
+            feed.onSelect = onSelect
+        }
+        return
+    }
     val density = LocalDensity.current
     val d = density.density
     val fontScale = density.fontScale
@@ -267,7 +292,7 @@ fun MarkerLayer(
                     else -> 0
                 },
                 group = content.categoryOf(it)?.key,
-                level = it.displayLevel.toLevel(),
+                level = it.displayLevel.toDisplayLevel(),
                 labelPrinted = it.labelPrinted,
                 selected = it.id == selectedId,
                 labelWidth = labelWidth(title, fontScale),
