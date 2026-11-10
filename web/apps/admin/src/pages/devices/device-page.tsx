@@ -479,7 +479,7 @@ function SlotConfig({
               调整位置
             </Button>
           )}
-          {!slot.position && <GoLocateButton slot={slot} />}
+          {!slot.position && <GoLocateButton slot={slot} projectSpaceCount={spaces.length} />}
         </div>
         <SlotPositionDialog
           slot={slot}

@@ -145,16 +145,23 @@ export function deviceConfigState(
 }
 
 /**
- * 「去标注」点击去向（R14）：有所属空间 → 空间页并选中该设备位；
- * 没有空间 → 先去空间页建空间（带项目参数），按钮不再灰着不说话。
+ * 「去标注」点击去向（R14；F5 口径修正）：有所属空间 → 空间页并选中该设备位；
+ * 没有所属空间时看项目里有没有空间：一个都没有才「先建空间」；
+ * 项目已有空间 → 仍叫「去标注」，带设备位跳空间页选空间落位
+ * （空间页收 ?slot= 会预选该设备位、未归属的位在任一空间的列表里都能选，
+ * 用户切到目标空间后把位拖到底图上即归属该空间）。
  */
 export function locateAction(
   slot: Pick<DeviceSlot, 'id' | 'projectId' | 'spaceId'>,
+  projectSpaceCount: number,
 ):
   | { kind: 'locate'; search: { p: string; space: string; slot: string } }
+  | { kind: 'pick-space'; search: { p: string; slot: string } }
   | { kind: 'create-space'; search: { p: string } } {
   if (slot.spaceId)
     return { kind: 'locate', search: { p: slot.projectId, space: slot.spaceId, slot: slot.id } }
+  if (projectSpaceCount > 0)
+    return { kind: 'pick-space', search: { p: slot.projectId, slot: slot.id } }
   return { kind: 'create-space', search: { p: slot.projectId } }
 }
 

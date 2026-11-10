@@ -234,15 +234,29 @@ describe('设备级对账与列表异常', () => {
   })
 })
 
-describe('去标注去向（R14）', () => {
-  it('有所属空间 → 空间页带 space 与 slot 定位', () => {
-    expect(locateAction(slot('s1', { spaceId: 'sp1' }))).toEqual({
+describe('去标注去向（R14；F5 口径修正）', () => {
+  it('有所属空间 → 空间页带 space 与 slot 定位（与项目空间数无关）', () => {
+    expect(locateAction(slot('s1', { spaceId: 'sp1' }), 0)).toEqual({
+      kind: 'locate',
+      search: { p: 'p', space: 'sp1', slot: 's1' },
+    })
+    expect(locateAction(slot('s1', { spaceId: 'sp1' }), 3)).toEqual({
       kind: 'locate',
       search: { p: 'p', space: 'sp1', slot: 's1' },
     })
   })
-  it('没有所属空间 → 先建空间：只带项目参数', () => {
-    expect(locateAction(slot('s2'))).toEqual({ kind: 'create-space', search: { p: 'p' } })
+  it('没有所属空间且项目一个空间都没有 → 先建空间：只带项目参数', () => {
+    expect(locateAction(slot('s2'), 0)).toEqual({ kind: 'create-space', search: { p: 'p' } })
+  })
+  it('没有所属空间但项目已有空间 → 去标注选空间：带项目与设备位，不带 space', () => {
+    expect(locateAction(slot('s3'), 1)).toEqual({
+      kind: 'pick-space',
+      search: { p: 'p', slot: 's3' },
+    })
+    expect(locateAction(slot('s3'), 5)).toEqual({
+      kind: 'pick-space',
+      search: { p: 'p', slot: 's3' },
+    })
   })
 })
 

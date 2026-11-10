@@ -256,12 +256,15 @@ export function SlotDetail({
   space,
   now,
   onRequestPosition,
+  projectSpaceCount,
 }: {
   slot: DeviceSlot
   space: Space | undefined
   now: Date
   /** R13：「调整位置」交给宿主在页面级打开弹窗（弹窗不挂在详情抽屉里，避免小屏两层弹层叠加） */
   onRequestPosition?: ((slot: DeviceSlot) => void) | undefined
+  /** F5：「去标注/先建空间」口径要看项目里有没有空间，由宿主用已加载的空间列表给出 */
+  projectSpaceCount: number
 }) {
   const has = useHasAll()
   const code = slot.activationCode
@@ -301,7 +304,7 @@ export function SlotDetail({
                 还没在底图上标位置，终端不知道自己在哪，「您在这里」不会显示
               </span>
               <span className="flex flex-wrap gap-2">
-                <GoLocateButton slot={slot} />
+                <GoLocateButton slot={slot} projectSpaceCount={projectSpaceCount} />
                 {has(['device.slot.manage']) && (
                   <Button size="sm" variant="ghost" onClick={() => onRequestPosition?.(slot)}>
                     调整位置
@@ -984,6 +987,7 @@ function Overview({
   typeName,
   slot,
   onRequestPosition,
+  projectSpaceCount,
 }: {
   device: Device
   space: Space | undefined
@@ -993,6 +997,8 @@ function Overview({
   slot?: DeviceSlot | null | undefined
   /** R13：同 SlotDetail，「调整位置」由宿主在页面级打开 */
   onRequestPosition?: ((slot: DeviceSlot) => void) | undefined
+  /** F5：同 SlotDetail，项目空间数（「去标注/先建空间」口径） */
+  projectSpaceCount: number
 }) {
   const session = useDeviceSession(device.id, device.lifecycle === 'active')
   const health = healthSummary(device)
@@ -1094,7 +1100,7 @@ function Overview({
                 <Badge tone="danger">未标位置</Badge>
                 <span className="text-text-muted">终端不知道自己在哪，「您在这里」不会显示</span>
                 <span className="flex flex-wrap gap-2">
-                  <GoLocateButton slot={slot} />
+                  <GoLocateButton slot={slot} projectSpaceCount={projectSpaceCount} />
                   <Button size="sm" variant="ghost" onClick={() => onRequestPosition?.(slot)}>
                     调整位置
                   </Button>
@@ -1165,6 +1171,7 @@ export function DeviceDetail({
   slot,
   onDeleted,
   onRequestPosition,
+  projectSpaceCount,
 }: {
   device: Device
   space: Space | undefined
@@ -1177,6 +1184,8 @@ export function DeviceDetail({
   onDeleted?: () => void
   /** R13：「调整位置」由宿主在页面级打开（透传给 Overview） */
   onRequestPosition?: ((slot: DeviceSlot) => void) | undefined
+  /** F5：项目空间数，透传给 Overview 的「去标注」口径 */
+  projectSpaceCount: number
 }) {
   const [tab, setTab] = useState('overview')
   return (
@@ -1208,6 +1217,7 @@ export function DeviceDetail({
           typeName={typeName}
           slot={slot}
           onRequestPosition={onRequestPosition}
+          projectSpaceCount={projectSpaceCount}
         />
       )}
       {tab === 'commands' && <Commands device={device} now={now} />}

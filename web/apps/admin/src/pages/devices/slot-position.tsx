@@ -12,18 +12,26 @@ import { HEADING_OPTIONS, type PixelPoint, PositionPicker } from './position-pic
 /**
  * 「去标注」：跳到空间页并选中这个设备位，在那边的大底图上标位置。
  * 空间页读 ?space= 与 ?slot= 定位（见 space.tsx）。
- * 没有所属空间时（R14）不再灰着禁用：按钮改叫「先建空间」，跳空间页（带项目参数）先建空间。
+ * 没有所属空间时（R14）不再灰着禁用；但只有项目一个空间都没有才改叫「先建空间」（F5），
+ * 项目已有空间时仍叫「去标注」：带设备位跳空间页，选好空间把位落到底图上即归属。
+ * projectSpaceCount 由调用方用已加载的项目空间列表给出（不为这个按钮新发请求）。
  */
-export function GoLocateButton({ slot }: { slot: DeviceSlot }) {
+export function GoLocateButton({
+  slot,
+  projectSpaceCount,
+}: {
+  slot: DeviceSlot
+  projectSpaceCount: number
+}) {
   const navigate = useNavigate()
-  const action = locateAction(slot)
+  const action = locateAction(slot, projectSpaceCount)
   if (action.kind === 'create-space')
     return (
       <Button
         size="sm"
         variant="secondary"
         leading={<MapPin {...icon} aria-hidden />}
-        title="这个设备位还没有所属空间，先去空间页建一个"
+        title="这个项目还没有空间，先去空间页建一个"
         onClick={() => void navigate({ to: '/space', search: action.search as never })}
       >
         先建空间
@@ -34,6 +42,11 @@ export function GoLocateButton({ slot }: { slot: DeviceSlot }) {
       size="sm"
       variant="secondary"
       leading={<MapPin {...icon} aria-hidden />}
+      title={
+        action.kind === 'pick-space'
+          ? '这个设备位还没归属空间，去空间页选一个空间再标位置'
+          : undefined
+      }
       onClick={() =>
         void navigate({
           to: '/space',

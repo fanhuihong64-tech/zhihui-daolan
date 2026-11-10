@@ -406,6 +406,7 @@ function Devices() {
           slot={open.slot}
           onDeleted={() => setOpenId(null)}
           onRequestPosition={setPositionSlot}
+          projectSpaceCount={(spaces.data ?? []).length}
         />
       ) : open.slot ? (
         <SlotDetail
@@ -413,6 +414,7 @@ function Devices() {
           space={openSpace}
           now={now}
           onRequestPosition={setPositionSlot}
+          projectSpaceCount={(spaces.data ?? []).length}
         />
       ) : null
     ) : null
