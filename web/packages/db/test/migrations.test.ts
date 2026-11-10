@@ -37,6 +37,7 @@ describe('迁移文件', () => {
       '0025_poi_simplification',
       '0026_preset_poi_types_backfill',
       '0027_import_resolution_merge',
+      '0028_poi_orphan_children_cleanup',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -85,6 +86,7 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
@@ -108,7 +110,9 @@ describe.skipIf(!dbAvailable)(
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
+        '0028_poi_orphan_children_cleanup',
       ])
+      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
@@ -121,7 +125,9 @@ describe.skipIf(!dbAvailable)(
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
+        '0028_poi_orphan_children_cleanup',
       ])
+      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
@@ -136,7 +142,9 @@ describe.skipIf(!dbAvailable)(
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
+        '0028_poi_orphan_children_cleanup',
       ])
+      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
@@ -153,7 +161,9 @@ describe.skipIf(!dbAvailable)(
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
+        '0028_poi_orphan_children_cleanup',
       ])
+      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
@@ -172,7 +182,9 @@ describe.skipIf(!dbAvailable)(
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
+        '0028_poi_orphan_children_cleanup',
       ])
+      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
@@ -204,6 +216,7 @@ describe.skipIf(!dbAvailable)(
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
+        '0028_poi_orphan_children_cleanup',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
@@ -263,6 +276,93 @@ describe.skipIf(!dbAvailable)(
       expect(await count()).toBe(13)
     })
 
+    it('0028 孤儿清理：已删点位的活文本/别名一次性软删，down 只按标记时间戳恢复（C08）', async () => {
+      const tenantId = '019a5d00-0000-7000-8000-0000000000e3'
+      await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+        tenantId,
+        '孤儿清理测试',
+        'orphan-cleanup-test',
+      ])
+      const projectId = (
+        await admin.query<{ id: string }>(
+          `insert into projects (tenant_id, name, code) values ($1, '孤儿项目', 'ORF-1') returning id`,
+          [tenantId],
+        )
+      ).rows[0]?.id as string
+      const spaceId = (
+        await admin.query<{ id: string }>(
+          `insert into spaces (tenant_id, project_id, name) values ($1, $2, '{"zh":"主园区"}') returning id`,
+          [tenantId, projectId],
+        )
+      ).rows[0]?.id as string
+      const mkPoi = async (name: string, deleted: boolean) =>
+        (
+          await admin.query<{ id: string }>(
+            `insert into pois (tenant_id, project_id, space_id, name, x, y, deleted_at)
+             values ($1, $2, $3, $4, 1, 1, $5) returning id`,
+            [
+              tenantId,
+              projectId,
+              spaceId,
+              JSON.stringify({ zh: name }),
+              deleted ? new Date() : null,
+            ],
+          )
+        ).rows[0]?.id as string
+      const deadPoi = await mkPoi('已删点位', true)
+      const livePoi = await mkPoi('活点位', false)
+      const mkText = async (poiId: string, deletedAt: Date | null) =>
+        (
+          await admin.query<{ id: string }>(
+            `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, content_hash, script_hash, deleted_at)
+             values ($1, $2, $3, 'zh-Hans', '标题', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', $4) returning id`,
+            [tenantId, projectId, poiId, deletedAt],
+          )
+        ).rows[0]?.id as string
+      const mkAlias = async (poiId: string, alias: string) =>
+        (
+          await admin.query<{ id: string }>(
+            `insert into poi_aliases (tenant_id, project_id, poi_id, alias, alias_norm)
+             values ($1, $2, $3, $4, $4) returning id`,
+            [tenantId, projectId, poiId, alias],
+          )
+        ).rows[0]?.id as string
+      const orphanText = await mkText(deadPoi, null)
+      const orphanAlias = await mkAlias(deadPoi, '孤儿别名')
+      const liveText = await mkText(livePoi, null)
+      const liveAlias = await mkAlias(livePoi, '活别名')
+      const preDeletedText = await mkText(deadPoi, new Date('2026-01-01T00:00:00Z'))
+      const mig = (await loadMigrations()).find((m) => m.tag === '0028_poi_orphan_children_cleanup')
+      if (!mig) throw new Error('找不到 0028 迁移')
+      const deletedAt = async (table: string, id: string) =>
+        (
+          await admin.query<{ d: Date | null }>(
+            `select deleted_at as d from ${table} where id = $1`,
+            [id],
+          )
+        ).rows[0]?.d
+      const SENTINEL = '2026-11-10 13:00:00.123456+08'
+      await admin.query(mig.up)
+      expect((await deletedAt('poi_texts', orphanText))?.toISOString()).toBe(
+        new Date(SENTINEL).toISOString(),
+      )
+      expect((await deletedAt('poi_aliases', orphanAlias))?.toISOString()).toBe(
+        new Date(SENTINEL).toISOString(),
+      )
+      expect(await deletedAt('poi_texts', liveText)).toBeNull()
+      expect(await deletedAt('poi_aliases', liveAlias)).toBeNull()
+      // 此前已单独软删的文本不被本迁移触碰
+      expect((await deletedAt('poi_texts', preDeletedText))?.toISOString()).toBe(
+        new Date('2026-01-01T00:00:00Z').toISOString(),
+      )
+      await admin.query(mig.down)
+      expect(await deletedAt('poi_texts', orphanText)).toBeNull()
+      expect(await deletedAt('poi_aliases', orphanAlias)).toBeNull()
+      expect((await deletedAt('poi_texts', preDeletedText))?.toISOString()).toBe(
+        new Date('2026-01-01T00:00:00Z').toISOString(),
+      )
+    })
+
     it('0025 回退：有临时关闭点位时 down 成功并转 hidden，再 up 恢复结构（R19）', async () => {
       const tenantId = '019a5d00-0000-7000-8000-0000000000e2'
       await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
@@ -290,6 +390,7 @@ describe.skipIf(!dbAvailable)(
         )
       ).rows[0]?.id as string
       const migrator = new Migrator(admin, await loadMigrations())
+      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
       expect(await migrator.down()).toEqual(['0025_poi_simplification'])
@@ -301,6 +402,7 @@ describe.skipIf(!dbAvailable)(
         '0025_poi_simplification',
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
+        '0028_poi_orphan_children_cleanup',
       ])
     })
 
