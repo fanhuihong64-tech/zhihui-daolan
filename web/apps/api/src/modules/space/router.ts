@@ -162,6 +162,43 @@ export function createSpaceRouters(
         }
         return { items: await repository.listPoiTypes(tenantId, input.projectId) }
       }),
+      createType: guarded.poi.createType.handler(async ({ input, context, errors }) => {
+        const tenantId = tenantOf(context)
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
+          throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
+        }
+        return poiNeed().createType(actorOf(context), input)
+      }),
+      // 改/删/合并的入参只有类型 ID：先按类型所在项目过数据范围（R18），
+      // 范围外由编辑层按 POI_TYPE_NOT_FOUND（404）处理，编辑层内部还会再自检一遍。
+      updateType: guarded.poi.updateType.handler(async ({ input, context }) => {
+        const actor = actorOf(context)
+        await poiNeed().assertTypeInScope(actor, input.id)
+        return poiNeed().updateType(actor, input)
+      }),
+      deleteType: guarded.poi.deleteType.handler(async ({ input, context }) => {
+        const actor = actorOf(context)
+        await poiNeed().assertTypeInScope(actor, input.id)
+        if (input.transferToId) await poiNeed().assertTypeInScope(actor, input.transferToId)
+        return poiNeed().deleteType(actor, input)
+      }),
+      mergeTypes: guarded.poi.mergeTypes.handler(async ({ input, context }) => {
+        const actor = actorOf(context)
+        await poiNeed().assertTypeInScope(actor, input.fromId)
+        await poiNeed().assertTypeInScope(actor, input.toId)
+        return poiNeed().mergeTypes(actor, input)
+      }),
+      uploadTypeIcon: guarded.poi.uploadTypeIcon.handler(({ input, context }) =>
+        iconsNeed().uploadTypeIcon(actorOf(context), input),
+      ),
+      reorderTypes: guarded.poi.reorderTypes.handler(async ({ input, context, errors }) => {
+        const tenantId = tenantOf(context)
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
+          throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
+        }
+        await poiNeed().reorderTypes(actorOf(context), input)
+        return { items: await repository.listPoiTypes(tenantId, input.projectId) }
+      }),
       get: guarded.poi.get.handler(({ input, context }) =>
         poiNeed().get(actorOf(context), input.id),
       ),

@@ -1,12 +1,8 @@
+import { useQueries } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import type { Poi } from '@zhijing/contract'
 import type { Pt } from '@zhijing/core'
-import {
-  basemapMaxLevel,
-  categoryOfIcon,
-  chainOf,
-  effectiveIconKey,
-  selectInBox,
-} from '@zhijing/core'
+import { basemapMaxLevel, chainOf, selectInBox } from '@zhijing/core'
 import {
   Button,
   cx,
@@ -26,8 +22,15 @@ import {
 } from '@zhijing/ui'
 import { MapPinned, MapPinPlus, MousePointer2, Redo2, Route, Search, Undo2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
-import { assetUrl } from '../api/client.ts'
-import { useDeviceSlots, usePoiIcons, usePois, useSpaces } from '../api/queries.ts'
+import { api, assetUrl } from '../api/client.ts'
+import {
+  useDeviceSlots,
+  useDevices,
+  usePoiIcons,
+  usePois,
+  usePoiTypes,
+  useSpaces,
+} from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
@@ -37,19 +40,33 @@ import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
 import { iconOverridesOf } from './space-editor/icon-manager.tsx'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
-import { BasemapPanel, MultiPanel, PoiForm, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
+import {
+  BasemapPanel,
+  MultiPanel,
+  PoiBlocksBar,
+  PoiDisplayPanel,
+  PoiForm,
+  PoiNavPanel,
+  SlotPanel,
+  SpaceTree,
+} from './space-editor/panels.tsx'
 import { PoiMediaPanel } from './space-editor/poi-media-panel.tsx'
+import { type LiveDraft, PoiLivePreview } from './space-editor/poi-preview.tsx'
 import { CategoryFilter, PoiTools } from './space-editor/poi-tools.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
+import { StickyPreviewShell } from './space-editor/sticky-preview.tsx'
+import { TypesManager } from './space-editor/types-manager.tsx'
 import { useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
+import { TodoBar } from './todo-bar.tsx'
+import { parseTodo, poiMatchesTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
 /**
  * 空间编辑器（M2 I2）：MapLibre GL JS 读该空间生效版本的瓦片（与终端同一份 PMTiles、同一套样式规范）。
  * 1440：地图 + 右侧面板（点位 / 空间 / 底图）；820：地图在上、面板在下，属性在抽屉里；375：只读浏览 + 简化编辑。
  * 地址参数：?space= 指定空间，?poi= 选中点位，?create=1&name= 进入落点模式（⌘K「新建点位叫 X」），
- * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」），?panel=narration&lang=ja 打开点位的「介绍与讲解」并编辑该语种
+ * ?move=<点位>&near=<参照点位>（⌘K「把 X 移到 Y 附近」），?panel=narration&lang=ja 打开点位的「内容」并编辑该语种
  * （内容表单元格跳过来）。
  */
 function params() {
@@ -141,6 +158,11 @@ function PoiList({
               >
                 {p.name.zh}
               </span>
+              {p.typeUnconfirmed && (
+                <span className="shrink-0 rounded-round bg-(--zj-status-warning-subtle) px-2 py-1 text-caption text-status-warning">
+                  待确认
+                </span>
+              )}
               {p.code && (
                 <span className="shrink-0 font-mono text-caption text-text-muted">{p.code}</span>
               )}
@@ -187,15 +209,47 @@ function SpacePage() {
   const [collision, setCollision] = useState(false)
   const [showRoutes, setShowRoutes] = useState(true)
   const [tab, setTab] = useState('pois')
+  const [typesOpen, setTypesOpen] = useState(false)
+  // R03：过滤状态从路由 search 读——同页点待办条改 URL，列表立刻跟着变（不能只在首次挂载读）
+  const routeSearch = useSearch({ strict: false }) as { todo?: string }
+  const navigate = useNavigate()
+  const todo = parseTodo(routeSearch.todo)
+  const clearTodo = () =>
+    void navigate({
+      to: '/space',
+      search: ((prev: Record<string, unknown>) => ({ ...prev, todo: undefined })) as never,
+    })
+  const poiTypes = usePoiTypes(projectId)
+  const devices = useDevices(projectId)
+  const offlineCount = devices.data
+    ? devices.data.filter((d) => d.status !== 'online' && d.lifecycle === 'active').length
+    : undefined
+  // R01 实时预览草稿：各页签顶上来的未保存输入，按值合并（同值不触发重渲染）
+  const [live, setLive] = useState<LiveDraft>({})
+  const mergeLive = useCallback((patch: Partial<LiveDraft>) => {
+    setLive((prev) => {
+      const next = { ...prev }
+      let changed = false
+      for (const [k, v] of Object.entries(patch)) {
+        if ((next as Record<string, unknown>)[k] !== v) {
+          ;(next as Record<string, unknown>)[k] = v
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [])
   const session = useSession()
   const canNarration = can(session, 'content.translation.read')
-  const [poiTab, setPoiTab] = useState(() =>
-    params().get('panel') === 'narration'
-      ? 'narration'
-      : params().get('panel') === 'media'
-        ? 'media'
-        : 'props',
-  )
+  const [poiTab, setPoiTab] = useState(() => {
+    const p = params().get('panel')
+    // 旧深链 narration/media 并入「内容」
+    return p === 'narration' || p === 'media'
+      ? 'content'
+      : p === 'nav' || p === 'display'
+        ? p
+        : 'props'
+  })
   const [focusLang] = useState(() => ({ poi: params().get('poi'), lang: params().get('lang') }))
   const [tier, setTier] = useState<'far' | 'mid' | 'near'>('far')
   const [showLabels, setShowLabels] = useState(true)
@@ -216,23 +270,45 @@ function SpacePage() {
     [slots.data, space?.id],
   )
   const placedSlots = spaceSlots.filter((s) => s.spaceId === space?.id && s.position)
-  // 分类筛选：按点位实际图标归类（没选图标按名称猜），与终端分类按钮同一规则
-  const inCategory = useCallback(
-    (p: Poi) => !category || categoryOfIcon(effectiveIconKey(p.iconKey, p.name.zh)) === category,
-    [category],
-  )
+  // 分类筛选（R26）：按项目类型筛（value = 类型 ID），不再按旧的图标大类
+  const inCategory = useCallback((p: Poi) => !category || p.typeId === category, [category])
   const shownPois = useMemo(() => spacePois.filter(inCategory), [spacePois, inCategory])
+  // 缺照片过滤需要逐个点位查媒体（与 progress 的 poisMissingPhoto 同一数据源 poi_media）；
+  // 只在 todo=photo 时才发这些查询，结果走 react-query 缓存（内容顺序条用同一键）
+  const photoQueries = useQueries({
+    queries:
+      todo === 'photo'
+        ? spacePois.map((p) => ({
+            queryKey: ['poi', 'media', p.id] as const,
+            queryFn: () => api.media.ofPoi({ poiId: p.id }),
+          }))
+        : [],
+  })
+  const photoMap = useMemo(() => {
+    const map = new Map<string, boolean>()
+    if (todo !== 'photo') return map
+    spacePois.forEach((p, i) => {
+      const items = photoQueries[i]?.data?.items
+      if (items)
+        map.set(
+          p.id,
+          items.some((m) => m.kind === 'image'),
+        )
+    })
+    return map
+  }, [todo, spacePois, photoQueries])
   const listed = useMemo(() => {
     const q = query.trim().toLowerCase()
     return shownPois.filter(
       (p) =>
-        !q ||
-        p.name.zh.includes(q) ||
-        (p.code ?? '').toLowerCase().includes(q) ||
-        p.aliases.some((a) => a.toLowerCase().includes(q)) ||
-        p.searchTerms.some((t) => t.toLowerCase().includes(q)),
+        poiMatchesTodo(p, todo, photoMap.get(p.id)) &&
+        (!q ||
+          p.name.zh.includes(q) ||
+          (p.code ?? '').toLowerCase().includes(q) ||
+          p.aliases.some((a) => a.toLowerCase().includes(q)) ||
+          p.searchTerms.some((t) => t.toLowerCase().includes(q))),
     )
-  }, [shownPois, query])
+  }, [shownPois, query, todo, photoMap])
   const net = useNetwork(space, spacePois, spaceSlots)
   const roadsActive = mode === 'draw' || tab === 'roads'
   // 路网有未保存的修改时离开页面先提醒
@@ -243,6 +319,10 @@ function SpacePage() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [net.dirty])
   const one = selected.size === 1 ? (spacePois.find((p) => selected.has(p.id)) ?? null) : null
+  // 换点位时清掉上一个点位的预览草稿
+  useEffect(() => {
+    setLive({})
+  }, [one?.id])
   const slot = spaceSlots.find((s) => s.id === slotId) ?? null
   useRegisterSelection(one ? { type: 'poi', id: one.id, name: one.name.zh } : undefined)
 
@@ -475,6 +555,7 @@ function SpacePage() {
       <PoiForm
         key={`draft-${draft.x}-${draft.y}`}
         spaceId={space.id}
+        projectId={projectId}
         poi={null}
         pixel={draft}
         initialName={draftName}
@@ -491,13 +572,16 @@ function SpacePage() {
       <PoiForm
         key={`${one.id}-${one.version}`}
         spaceId={space.id}
+        projectId={projectId}
         poi={one}
         pixel={one.pixel}
         actions={actions}
         compact={mobile}
         onDone={() => setSelected(new Set())}
+        onNameDraft={(name) => mergeLive({ name })}
       />
     )
+    const preview = <PoiLivePreview poi={one} live={live} />
     panel =
       canNarration && projectId ? (
         <Tabs
@@ -505,23 +589,49 @@ function SpacePage() {
           value={poiTab}
           onValueChange={setPoiTab}
           items={[
-            { value: 'props', label: '属性', content: form },
+            { value: 'props', label: '基本', content: form },
             {
-              value: 'narration',
-              label: '介绍与讲解',
+              value: 'content',
+              label: '内容',
               content: (
-                <NarrationPanel
-                  projectId={projectId}
-                  poiId={one.id}
-                  focusLang={focusLang.poi === one.id ? (focusLang.lang ?? undefined) : undefined}
-                />
+                <div className="flex flex-col gap-6">
+                  <PoiBlocksBar
+                    key={`blocks-${one.id}-${one.version}`}
+                    poi={one}
+                    actions={actions}
+                    onBlocksDraft={(blocks) => mergeLive({ blocks })}
+                  />
+                  <NarrationPanel
+                    projectId={projectId}
+                    poiId={one.id}
+                    focusLang={focusLang.poi === one.id ? (focusLang.lang ?? undefined) : undefined}
+                    onDefaultTextDraft={(draft) => mergeLive({ summary: draft.summary })}
+                  />
+                  <PoiMediaPanel projectId={projectId} poiId={one.id} />
+                </div>
               ),
             },
             {
-              value: 'media',
-              label: '图片与视频',
-              content: <PoiMediaPanel projectId={projectId} poiId={one.id} />,
+              value: 'nav',
+              label: '导航',
+              content: <PoiNavPanel poi={one} />,
             },
+            {
+              value: 'display',
+              label: '显示',
+              content: (
+                <PoiDisplayPanel
+                  key={`display-${one.id}-${one.version}`}
+                  poi={one}
+                  actions={actions}
+                  onStatusDraft={(draft) =>
+                    mergeLive({ status: draft.status, closedReason: draft.closedReason })
+                  }
+                />
+              ),
+            },
+            // R01：390 上预览做成页签；宽屏用面板旁的常驻预览列（见 body 布局）
+            ...(mobile ? [{ value: 'preview', label: '预览', content: preview } as const] : []),
           ]}
         />
       ) : (
@@ -535,8 +645,39 @@ function SpacePage() {
     panel = <SlotPanel slot={slot} />
   }
 
+  // R01：宽屏常驻预览列（1440/1024）；390 走点位面板的「预览」页签
+  // B13：宽屏实例限高（视口约 40%）+ 可折叠，编辑列内吸顶常驻
+  const previewAside = space && one ? <PoiLivePreview poi={one} live={live} bounded /> : null
+  // 桌面预览放在编辑面板列顶部常驻：单独成列会把地图挤到瓦片最小缩放以下，
+  // 底图左右两侧落不中点（e2e 实测）；面板列内常驻既不挤地图，也不会随选中变化跳动。
+  // B13：sticky 吸顶——编辑列滚动时预览始终可见；-mx-6/-mt-6 让吸顶后的底色
+  // 铺满内边距带，滚动内容从其下穿过不露白
+  // C01：外壳同时把吸顶块高度写成 aside 的 scroll-padding-top，聚焦与
+  // scrollIntoView 的控件停在预览下方，不被吸顶块盖住
+  const desktopPreviewBlock = space ? (
+    <StickyPreviewShell className="sticky -top-6 z-10 -mx-6 -mt-6 shrink-0 bg-surface-card px-6 pt-6 pb-3">
+      {previewAside ?? (
+        <div className="flex flex-col gap-2" data-testid="poi-live-preview-empty">
+          <span className="text-small text-text-secondary">大屏预览（未保存也会刷新）</span>
+          <p className="text-small text-text-muted">
+            选中一个点位，这里会实时显示它在大屏上的样子。
+          </p>
+        </div>
+      )}
+    </StickyPreviewShell>
+  ) : null
+
   const list = (
     <div className="flex flex-col gap-3">
+      <TodoBar projectId={projectId} offlineCount={offlineCount} />
+      {todo && (
+        <div className="flex items-center justify-between gap-2 text-small">
+          <span className="text-text-secondary">{TODO_FILTER_LABEL[todo]}</span>
+          <Button variant="ghost" size="sm" onClick={clearTodo}>
+            看全部
+          </Button>
+        </div>
+      )}
       <Input
         aria-label="搜索点位"
         placeholder="名称、编号、拼音或别名"
@@ -544,7 +685,20 @@ function SpacePage() {
         onChange={(e) => setQuery(e.target.value)}
         leading={<Search {...icon} aria-hidden />}
       />
-      <CategoryFilter pois={spacePois} value={category} onChange={setCategory} />
+      <CategoryFilter
+        pois={spacePois}
+        types={poiTypes.data ?? []}
+        value={category}
+        onChange={setCategory}
+      />
+      {projectId && (
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => setTypesOpen(true)}>
+            管理点位类型
+          </Button>
+          <TypesManager projectId={projectId} open={typesOpen} onOpenChange={setTypesOpen} />
+        </div>
+      )}
       {projectId && space && !mobile && (
         <PoiTools
           projectId={projectId}
@@ -842,8 +996,15 @@ function SpacePage() {
         </div>
         <aside
           aria-label="编辑面板"
-          className="flex w-(--zj-layout-sheet) shrink-0 flex-col overflow-auto rounded-card border border-line-hairline bg-surface-card p-6"
+          // contain-layout（第四轮 C01）：本列是行 flex 的 stretch 子项、自身又是列 flex
+          // 滚动容器，列内吸顶预览帧（高度由视口驱动的 aspect-ratio 框）的内容尺寸会经
+          // flex 回路把可滚动溢出漏给外层 zj-main——打开点位后外层多出约 150px 滚动高度
+          // （实测溢出量与预览帧高严格 1:1），编辑列里 scrollIntoView 会连整页一起拉走。
+          // layout containment 把列内布局与外部隔开：溢出只留在本列内部滚动，
+          // 外层与文档不再跟着滚；列本身的滚动、吸顶与 scroll-padding 不受影响。
+          className="flex w-(--zj-layout-sheet) shrink-0 flex-col gap-6 overflow-auto rounded-card border border-line-hairline bg-surface-card p-6 contain-layout"
         >
+          {desktopPreviewBlock}
           {tabs}
         </aside>
       </div>
@@ -870,6 +1031,14 @@ function SpacePage() {
             draft ? '新点位' : one ? one.name.zh : slot ? '设备位' : `已选 ${selected.size} 个点位`
           }
         >
+          {!mobile && previewAside && (
+            // C01：Sheet 滚动区是 px-6 py-4，吸顶块按同法补偿（-top-4/-mt-4 盖住
+            // 上内边距带、-mx-6/px-6 满宽底色），顶边与容器对齐、不漏半行字；
+            // 外壳同样给滚动区写 scroll-padding-top
+            <StickyPreviewShell className="sticky -top-4 z-10 -mx-6 -mt-4 bg-surface-card px-6 pt-4 pb-3">
+              {previewAside}
+            </StickyPreviewShell>
+          )}
           {panel}
         </Sheet>
       </>

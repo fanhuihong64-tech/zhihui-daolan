@@ -317,6 +317,13 @@ export const pois = pgTable(
     labelVisible: boolean('label_visible').notNull().default(true),
     // M2 I4（0008）：false = 导入时一键新建的「待落位」点位（x / y 暂为 0，不进地图层，内容可编辑与搜索）
     placed: boolean('placed').notNull().default(true),
+    // v0.6（0025）：自由标签（主题/线路）、类型待确认（自动猜的未确认）、临时关闭原因、
+    // 开放时间规则、内容积木块编排——点位简化一组字段
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    typeUnconfirmed: boolean('type_unconfirmed').notNull().default(false),
+    closedReason: jsonb('closed_reason').$type<{ zh: string; en?: string }>(),
+    openHours: jsonb('open_hours').$type<{ days: number[]; open: string; close: string }[]>(),
+    blocks: jsonb('blocks').$type<{ kind: string; mediaId?: string; mediaIds?: string[] }[]>(),
   },
   (t) => [
     uniqueIndex('pois_project_import_key')
@@ -331,7 +338,7 @@ export const pois = pgTable(
     ),
     check('pois_geo_pair_check', sql`(${t.location} is null) = (${t.geoSource} is null)`),
     check('pois_display_level_check', sql`${t.displayLevel} in ('far', 'mid', 'near')`),
-    check('pois_status_check', sql`${t.status} in ('active', 'hidden')`),
+    check('pois_status_check', sql`${t.status} in ('active', 'hidden', 'closed')`),
     check('pois_icon_key_check', sql`${t.iconKey} is null or ${t.iconKey} ~ '^ic_poi_[a-z_]+$'`),
     uniqueIndex('pois_space_code_key')
       .on(t.spaceId, t.code)
@@ -1274,7 +1281,7 @@ export const importRows = pgTable(
     ),
     check(
       'import_rows_resolution_check',
-      sql`${t.resolution} is null or ${t.resolution} in ('apply', 'skip', 'create', 'overwrite', 'keep')`,
+      sql`${t.resolution} is null or ${t.resolution} in ('apply', 'skip', 'create', 'overwrite', 'keep', 'merge')`,
     ),
   ],
 )

@@ -142,10 +142,22 @@ describe.skipIf(!hasTestDatabase())('importDataset（PostgreSQL 18，应用账�
     expect(report.pois).toMatchObject({ inserted: 2, geoSurveyed: 1, geoFromGeoref: 1 })
     expect(report.routes.inserted).toBe(1)
     expect(report.devices.inserted).toBe(1)
+    expect(report.presetPoiTypesSeeded).toBe(12)
     const { rows } = await admin.query('select storage_key from assets where tenant_id = $1', [
       TENANT,
     ])
     for (const row of rows) expect(await storage.head(row.storage_key)).not.toBeNull()
+  })
+
+  it('数据集导入补种预置类型：项目共 13 个预置名、数据集自带的景点不重复（R17）', async () => {
+    const { rows } = await admin.query<{ name: string }>(
+      `select name ->> 'zh' as name from poi_types where tenant_id = $1 and deleted_at is null`,
+      [TENANT],
+    )
+    expect(rows).toHaveLength(13)
+    expect(rows.filter((r) => r.name === '景点')).toHaveLength(1)
+    expect(rows.map((r) => r.name)).toContain('卫生间')
+    expect(rows.map((r) => r.name)).toContain('停车场')
   })
 
   it('经纬度统一存 WGS-84：实测点按 BD-09 换算，缺经纬度的按底图配准推算', async () => {

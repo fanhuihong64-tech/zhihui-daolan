@@ -34,6 +34,8 @@ export interface TableStats {
 export interface ImportReport {
   projectId: string
   tenantCreated: boolean
+  /** 本次为该项目补种的预置点位类型数（R17；数据集已带同名的不重种） */
+  presetPoiTypesSeeded: number
   assets: { uploaded: number; reused: number }
   project: 'inserted' | 'updated' | 'unchanged'
   spaces: TableStats
@@ -197,6 +199,7 @@ export async function importDataset(
   const report: ImportReport = {
     projectId: '',
     tenantCreated,
+    presetPoiTypesSeeded: 0,
     assets: { uploaded: 0, reused: 0 },
     project: 'unchanged',
     spaces: emptyStats(),
@@ -329,6 +332,36 @@ export async function importDataset(
       typeIds.set(t.key, r.id)
       count(report.poiTypes, r.outcome)
     }
+
+    // ---- 6b. 预置类型补种（R17）：与后台新建项目的预置清单保持一致
+    // （apps/api 的 poi-type-presets.ts 与迁移 0026），数据集已带同名的不覆盖、不重种 ----
+    const seeded = await app.query(
+      `insert into poi_types (tenant_id, project_id, name, icon_key, sort)
+       select $1, $2, preset.name, preset.icon_key, preset.sort
+       from (values
+         ('{"zh": "景点"}'::jsonb, 'ic_poi_scenic', 10),
+         ('{"zh": "展馆"}'::jsonb, 'ic_poi_exhibition', 20),
+         ('{"zh": "纪念馆"}'::jsonb, 'ic_poi_memorial', 30),
+         ('{"zh": "游客中心"}'::jsonb, 'ic_poi_visitor_center', 40),
+         ('{"zh": "售票处"}'::jsonb, 'ic_poi_ticket', 50),
+         ('{"zh": "卫生间"}'::jsonb, 'ic_poi_toilet', 60),
+         ('{"zh": "停车场"}'::jsonb, 'ic_poi_parking', 70),
+         ('{"zh": "出入口"}'::jsonb, 'ic_poi_entrance', 80),
+         ('{"zh": "餐饮"}'::jsonb, 'ic_poi_food', 90),
+         ('{"zh": "购物"}'::jsonb, 'ic_poi_shop', 100),
+         ('{"zh": "医务室"}'::jsonb, 'ic_poi_medical', 110),
+         ('{"zh": "休息区"}'::jsonb, 'ic_poi_rest', 120),
+         ('{"zh": "观景台"}'::jsonb, 'ic_poi_viewpoint', 130)
+       ) as preset(name, icon_key, sort)
+       where not exists (
+         select 1 from poi_types t
+         where t.project_id = $2 and t.deleted_at is null and t.name ->> 'zh' = preset.name ->> 'zh'
+       )
+       returning id`,
+      [target.tenantId, projectId],
+    )
+    report.presetPoiTypesSeeded = seeded.rowCount ?? 0
+    if (report.presetPoiTypesSeeded) log(`补种预置点位类型 ${report.presetPoiTypesSeeded} 个`)
 
     // ---- 7. 点位：有实测经纬度用实测，否则按空间配准推算 ----
     for (const poi of dataset.pois) {

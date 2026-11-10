@@ -12,15 +12,14 @@
         },
         "summary": {
           "type": "string",
-          "maxLength": 2000
+          "description": "简介；留空时保存正文后自动从正文摘取，可改"
         },
         "body": {
           "type": "string",
-          "maxLength": 20000
+          "description": "介绍正文；讲解语音默认朗读它"
         },
         "script": {
           "type": "string",
-          "maxLength": 20000,
           "description": "讲解稿（TTS 朗读用；为空时朗读正文）"
         },
         "id": {

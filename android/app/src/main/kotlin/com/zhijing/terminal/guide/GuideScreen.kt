@@ -210,10 +210,24 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             .fillMaxWidth()
             .height(if (compact) 200.dp else 320.dp)
             .clip(RoundedCornerShape(24.dp))
-        // 图片视频按后台编排轮播（PoiMedia.kt）；一项都没有时用底图裁切
-        if (!PoiMediaCarousel(content, poi, lang, mediaModifier)) BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
-        Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
-        Txt(title.text, TerminalType.title, c.textPrimary, maxLines = 2)
+        // R25：存过 blocks 编排时不在这里放整组轮播，媒体/图集/讲解/正文都到下面按 blocks 顺序逐段渲染；
+        // 没存过编排（旧包/未排过）时维持原来的整组轮播在标题之上。
+        val ordered = !poi.blocks.isNullOrEmpty()
+        if (!ordered) {
+            // 图片视频按后台编排轮播（PoiMedia.kt）；一项都没有时用底图裁切
+            if (!PoiMediaCarousel(content, poi, lang, mediaModifier)) BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
+            Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
+        }
+        Txt(title.text, TerminalType.title, if (poi.closed == true) c.textMuted else c.textPrimary, maxLines = 2)
+        if (poi.closed == true) {
+            Spacer(Modifier.height(12.dp))
+            val reason = poi.closedReason?.let { content.pick(it, lang)?.text }
+            Txt(
+                listOfNotNull(s.temporarilyClosed, reason).joinToString(" · "),
+                TerminalType.body,
+                c.textMuted,
+            )
+        }
         if (title.isFallbackFor(lang)) {
             Spacer(Modifier.height(8.dp))
             Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
@@ -226,25 +240,72 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             Spacer(Modifier.height(12.dp))
             Txt(position, TerminalType.body, c.textSecondary)
         }
-        if (audio != null) {
-            Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
-            NarrationBar(poi.id, audio, lang)
-        }
-        // 正文（没有时用简介）：栏内滚动，不截断；语种回退时在段首标注
+        // 正文（没有时用简介）；语种回退时在段首标注
         val text = body ?: summary
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            if (text != null) {
+        if (!ordered) {
+            if (audio != null) {
                 Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
-                if (text.isFallbackFor(lang) && !title.isFallbackFor(lang)) {
-                    Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
-                    Spacer(Modifier.height(8.dp))
+                NarrationBar(poi.id, audio, lang)
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (text != null) {
+                    Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
+                    if (text.isFallbackFor(lang) && !title.isFallbackFor(lang)) {
+                        Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Txt(text.text, TerminalType.body, c.textPrimary)
                 }
-                Txt(text.text, TerminalType.body, c.textPrimary)
+            }
+        } else {
+            // 按 blocks 顺序逐段编排（编排规则在 :core PoiBlockPlan，含图集块与失效引用剔除）：
+            // 整段区域滚动，段与段之间统一间距；某一段没有内容（没讲解、没正文）就不占位。
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 28.dp),
+            ) {
+                Spacer(Modifier.height(4.dp))
+                for (section in com.zhijing.core.content.PoiBlockPlan.plan(poi)) {
+                    when (section) {
+                        is com.zhijing.core.content.PoiBlockPlan.Section.Text -> {
+                            if (text != null) {
+                                Column {
+                                    if (text.isFallbackFor(lang) && !title.isFallbackFor(lang)) {
+                                        Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+                                    Txt(text.text, TerminalType.body, c.textPrimary)
+                                }
+                            }
+                        }
+                        is com.zhijing.core.content.PoiBlockPlan.Section.Audio -> {
+                            if (audio != null) NarrationBar(poi.id, audio, lang)
+                        }
+                        is com.zhijing.core.content.PoiBlockPlan.Section.Media -> {
+                            val ref = section.ref
+                            val single = if (poi.videos.orEmpty().any { it.file == ref.file }) {
+                                poi.copy(images = emptyList(), videos = listOf(ref), playback = null)
+                            } else {
+                                poi.copy(images = listOf(ref), videos = emptyList(), playback = null)
+                            }
+                            if (!PoiMediaCarousel(content, single, lang, mediaModifier)) {
+                                BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
+                            }
+                        }
+                        is com.zhijing.core.content.PoiBlockPlan.Section.Gallery -> {
+                            GalleryBlock(content, section.refs, compact)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
@@ -254,6 +315,32 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
         }
         // 主操作「到这去」：有路网且起点、目的地都接上时可用；否则如实说明，不给假导航
         DetailActions(content, session, poi)
+    }
+}
+
+/**
+ * 图集块（R25）：blocks 里 gallery 的图片按顺序两列平铺（最后一张落单时占满整行），
+ * 文件不在本地的跳过（PoiBlockPlan 已按 id 对位，这里再按文件存在兜底）。
+ */
+@Composable
+fun GalleryBlock(content: GuideContent, refs: List<com.zhijing.core.generated.pkg.PackageMediaRef>, compact: Boolean) {
+    val files = refs.mapNotNull { ref -> content.pkg.file(ref.file).takeIf { it.isFile } }
+    if (files.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (row in files.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (file in row) {
+                    PoiImage(
+                        file,
+                        Modifier
+                            .weight(1f)
+                            .height(if (compact) 160.dp else 240.dp)
+                            .clip(RoundedCornerShape(24.dp)),
+                    )
+                }
+                if (row.size == 1 && files.size > 1) Spacer(Modifier.weight(1f))
+            }
+        }
     }
 }
 

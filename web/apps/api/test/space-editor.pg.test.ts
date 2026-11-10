@@ -403,6 +403,55 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
     expect(left.items.map((p) => p.name.zh).sort()).toEqual(['实测点', '推算点'])
   })
 
+  it('C08 删点位级联：文本/别名同事务软删（同时间戳），撤销只恢复随点位一起删的', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.root as string,
+      name: { zh: '级联亭' },
+      pixel: { x: 640, y: 480 },
+    })
+    await admin.query(
+      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, body, content_hash, script_hash)
+       values ($1, $2, $3, 'zh-Hans', '级联亭', '正文', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`,
+      [TENANT, ids.project, poi.id],
+    )
+    // 事先被单独软删的 en 文本：删点位/撤销都不许动它
+    await admin.query(
+      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, body, content_hash, script_hash, deleted_at)
+       values ($1, $2, $3, 'en', 'Cascade', 'old', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '2026-01-01T00:00:00Z')`,
+      [TENANT, ids.project, poi.id],
+    )
+    await admin.query(
+      `insert into poi_aliases (tenant_id, project_id, poi_id, alias, alias_norm)
+       values ($1, $2, $3, '级联别名', '级联别名')`,
+      [TENANT, ids.project, poi.id],
+    )
+    const state = async () =>
+      (
+        await admin.query<{ p: Date | null; t: Date | null; a: Date | null; pre: Date | null }>(
+          `select
+             (select deleted_at from pois where id = $1) as p,
+             (select deleted_at from poi_texts where poi_id = $1 and lang = 'zh-Hans') as t,
+             (select deleted_at from poi_aliases where poi_id = $1) as a,
+             (select deleted_at from poi_texts where poi_id = $1 and lang = 'en') as pre`,
+          [poi.id],
+        )
+      ).rows[0]
+    const fresh = await client.poi.get({ id: poi.id })
+    await client.poi.delete({ id: poi.id, expectedVersion: fresh.version })
+    const deleted = await state()
+    expect(deleted?.p).not.toBeNull()
+    // 级联子行与点位共用同一删除时间戳
+    expect(deleted?.t?.toISOString()).toBe(deleted?.p?.toISOString())
+    expect(deleted?.a?.toISOString()).toBe(deleted?.p?.toISOString())
+    expect(deleted?.pre?.toISOString()).toBe(new Date('2026-01-01T00:00:00Z').toISOString())
+    await client.poi.restore({ id: poi.id })
+    const restored = await state()
+    expect(restored?.p).toBeNull()
+    expect(restored?.t).toBeNull()
+    expect(restored?.a).toBeNull()
+    expect(restored?.pre?.toISOString()).toBe(new Date('2026-01-01T00:00:00Z').toISOString())
+  })
+
   it('编号：不传按名称拼音首字母生成，重复加序号；搜索词自动带拼音；按名称批量重新生成', async () => {
     const root = await client.space.get({ id: ids.root as string })
     // 名称取自韶山底图上印着的地名

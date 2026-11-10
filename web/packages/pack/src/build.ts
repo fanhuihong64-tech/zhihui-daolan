@@ -34,7 +34,7 @@ import {
   POI_MEDIA_DEFAULT_IMAGE_MS,
   packageManifestSchema,
 } from '@zhijing/contract'
-import { effectiveIconKey } from '@zhijing/core'
+import { effectiveIconKey, fitDisplayText } from '@zhijing/core'
 import type { ObjectStorage } from '@zhijing/storage'
 import { pinyin } from 'pinyin-pro'
 import { collectBrand, makeStandbyFiller } from './brand.ts'
@@ -394,10 +394,16 @@ export async function collectPackage(
       name: Record<string, string>
       intro: Record<string, string> | null
       aliases: string[]
+      status: string
+      tags: string[]
+      closed_reason: Record<string, string> | null
+      open_hours: { days: number[]; open: string; close: string }[] | null
+      blocks: { kind: string; mediaId?: string; mediaIds?: string[] }[] | null
     }>(
-      `select id, space_id, code, icon_key, x, y, display_level, name, intro, aliases
+      `select id, space_id, code, icon_key, x, y, display_level, name, intro, aliases,
+              status, tags, closed_reason, open_hours, blocks
          from pois
-        where project_id = $1 and deleted_at is null and status = 'active'
+        where project_id = $1 and deleted_at is null and status in ('active', 'closed')
           and x is not null and y is not null
         order by created_at, id`,
       [opts.projectId],
@@ -482,6 +488,7 @@ export async function collectPackage(
     ? (
         await db.query<{
           poi_id: string
+          media_id: string
           role: 'cover' | 'gallery' | 'video'
           kind: 'image' | 'video' | 'audio'
           width: number | null
@@ -497,7 +504,7 @@ export async function collectPackage(
           video_end: 'next' | 'loop' | null
           muted: boolean | null
         }>(
-          `select pm.poi_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
+          `select pm.poi_id, pm.media_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
                   a.storage_key, a.content_type, pa.storage_key as poster_key,
                   case when m.transcode_status = 'ready' then va.storage_key end as playback_key,
                   pm.caption, pm.dwell_ms, pm.video_end, pm.muted
@@ -571,6 +578,7 @@ export async function collectPackage(
         : await blobFromStorage(m.storage_key, extOf(m.content_type, 'jpg'), 'image')
       const list = imagesByPoi.get(m.poi_id) ?? []
       list.push({
+        id: m.media_id,
         lang: null,
         file: main.path,
         sha256: main.sha,
@@ -601,6 +609,7 @@ export async function collectPackage(
       const poster = m.poster_key ? await blobFromStorage(m.poster_key, 'webp', 'image') : null
       const list = videosByPoi.get(m.poi_id) ?? []
       list.push({
+        id: m.media_id,
         lang: null,
         file: video.path,
         sha256: video.sha,
@@ -652,10 +661,12 @@ export async function collectPackage(
       const row = published.get(lang)
       const legacyTitle = titles.find((t) => t.lang === lang)?.text ?? ''
       const legacySummary = intros.find((i) => i.lang === lang)?.text ?? null
+      const rawSummary = (row ? row.summary.trim() || null : null) ?? legacySummary
       return {
         lang,
         title: row?.title.trim() || legacyTitle,
-        summary: (row ? row.summary.trim() || null : null) ?? legacySummary,
+        // 简介是屏上短文案：超长时按句末规则缩短显示（存量与正文不动）
+        summary: rawSummary ? fitDisplayText(rawSummary, 140) || null : null,
         body: row ? row.body.trim() || null : null,
         script: row ? row.script.trim() || null : null,
       }
@@ -680,7 +691,39 @@ export async function collectPackage(
         ...p.aliases,
         ...(p.code ? [p.code] : []),
       ]),
-      openHours: [],
+      openHours: openHoursTexts(p.open_hours, languages),
+      ...(p.tags?.length ? { tags: p.tags } : {}),
+      ...(p.status === 'closed'
+        ? {
+            closed: true,
+            closedReason: p.closed_reason
+              ? i18n(p.closed_reason).filter((t) => enabled.has(t.lang))
+              : [],
+          }
+        : {}),
+      ...(p.blocks?.length
+        ? {
+            blocks: p.blocks
+              .filter(
+                (
+                  b,
+                ): b is {
+                  kind: 'text' | 'media' | 'audio' | 'gallery'
+                  mediaId?: string
+                  mediaIds?: string[]
+                } =>
+                  b.kind === 'text' ||
+                  b.kind === 'media' ||
+                  b.kind === 'audio' ||
+                  b.kind === 'gallery',
+              )
+              .map((b) => ({
+                kind: b.kind,
+                ...(b.mediaId ? { mediaId: b.mediaId } : {}),
+                ...(b.mediaIds?.length ? { mediaIds: b.mediaIds } : {}),
+              })),
+          }
+        : {}),
       images: imagesByPoi.get(p.id) ?? [],
       audio: audioByPoi.get(p.id) ?? [],
       videos: videosByPoi.get(p.id) ?? [],
@@ -1237,6 +1280,36 @@ function i18n(value: Record<string, string>) {
   return Object.entries(value)
     .filter(([, text]) => typeof text === 'string' && text.trim() !== '')
     .map(([lang, text]) => ({ lang: normalizeLang(lang), text }))
+}
+
+const DAY_NAMES: Record<string, string[]> = {
+  zh: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+}
+
+/** 开放时间规则 → 各语种显示文案（内容包 openHours 是给人看的文本数组） */
+function openHoursTexts(
+  rules: { days: number[]; open: string; close: string }[] | null,
+  languages: string[],
+): { lang: string; text: string }[] {
+  if (!rules?.length) return []
+  return languages.map((lang) => {
+    const names = DAY_NAMES[lang.split('-')[0] as string] ?? DAY_NAMES.en
+    const parts = rules.map((r) => {
+      const days = [...r.days].sort((a, b) => a - b)
+      const label =
+        days.length === 7
+          ? lang.startsWith('zh')
+            ? '每天'
+            : 'Daily'
+          : days
+              .map((d) => (names as string[])[d] ?? '')
+              .filter(Boolean)
+              .join(lang.startsWith('zh') ? '、' : ', ')
+      return `${label} ${r.open}–${r.close}`
+    })
+    return { lang, text: parts.join(lang.startsWith('zh') ? '；' : '; ') }
+  })
 }
 
 /** 带时区偏移的 ISO 8601（如 2026-11-09T08:00:00+08:00）：偏移按给定时区在该时刻的实际偏移算（含夏令时） */

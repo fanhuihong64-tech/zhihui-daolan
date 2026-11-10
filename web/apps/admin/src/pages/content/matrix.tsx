@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { TextSheet } from '../space-editor/narration-panel.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
+import { matrixRowMatchesTodo, type TodoKey } from '../todo-filter.ts'
 import {
   AUDIO_META,
   type Cell,
@@ -102,9 +103,12 @@ function MatrixCell({
 export function ContentMatrixView({
   projectId,
   onImport,
+  todo,
 }: {
   projectId: string
   onImport: () => void
+  /** 待办过滤（R02）：audio 只列缺音频行、en 只列缺英文行；从路由 search 读，响应同页跳转 */
+  todo?: TodoKey | null
 }) {
   const query = useContentMatrix(projectId)
   const bp = useBreakpoint()
@@ -129,8 +133,13 @@ export function ContentMatrixView({
   const matrix = query.data
   const langs = useMemo(() => matrix?.languages.filter((l) => l.enabled) ?? [], [matrix])
   const rows = useMemo(
-    () => (matrix ? matrix.rows.filter((r) => rowMatches(r, langs, filter)) : []),
-    [matrix, langs, filter],
+    () =>
+      matrix
+        ? matrix.rows.filter(
+            (r) => rowMatches(r, langs, filter) && matrixRowMatchesTodo(r, todo ?? null, langs),
+          )
+        : [],
+    [matrix, langs, filter, todo],
   )
   useEffect(() => {
     if (!mobileLang && langs[0]) setMobileLang(langs[0].lang)

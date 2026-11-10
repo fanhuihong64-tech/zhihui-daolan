@@ -4,6 +4,7 @@
  * 点位名用中性示例名，音频与图片是测试字节，不是业务数据。
  */
 import {
+  PACKAGE_FORMAT_REVISION,
   type PackageDevice,
   type PackageManifest,
   type PackagePoi,
@@ -336,7 +337,7 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
     expect(m.formatVersion).toBe(1)
-    expect(m.formatRevision).toBe(6)
+    expect(m.formatRevision).toBe(PACKAGE_FORMAT_REVISION)
     expect(m.languages).toEqual(['zh-Hans', 'en', 'ja', 'ko'])
     expect(m.defaultLanguage).toBe('zh-Hans')
     expect(m.languageSettings).toEqual([
@@ -479,7 +480,7 @@ describe('内容包 v1.1：图片与视频档位', () => {
 describe('内容包 v1.4：点位图片视频播放编排', () => {
   it('没设置过：按播放顺序出 playback，图片默认 6 秒、视频播完下一项、自动轮播、播视频时暂停讲解', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(6)
+    expect(pkg.manifest.formatRevision).toBe(PACKAGE_FORMAT_REVISION)
     const [a, b] = poisOf(pkg) as [PackagePoi, PackagePoi]
     expect(a.playback).toEqual({
       advance: 'auto',
@@ -606,7 +607,7 @@ describe('内容包 v1.5：公告', () => {
     })
     expect(parsed.notices[0]?.titles.map((t) => t.lang)).toEqual(['zh-Hans', 'en'])
     expect(pkg.manifest.files.find((f) => f.path === 'notices.json')?.role).toBe('pois')
-    expect(pkg.manifest.formatRevision).toBe(6)
+    expect(pkg.manifest.formatRevision).toBe(PACKAGE_FORMAT_REVISION)
   })
 
   it('设备层按设备位预过滤：全部 + 所在设备组 + 单个设备位', async () => {
@@ -631,7 +632,7 @@ describe('内容包 v1.5：公告', () => {
   it('公告与现场求助同时存在（v1.6）：notices.json、设备层公告与 manifest.assist 都在，清单整体过校验', async () => {
     const pkg = await collect({ ...withNotices(), rescuePhone: '0731-0000000' })
     const m = packageManifestSchema.parse(pkg.manifest)
-    expect(m.formatRevision).toBe(6)
+    expect(m.formatRevision).toBe(PACKAGE_FORMAT_REVISION)
     expect(m.assist).toEqual({ emergencyPhone: '120', rescuePhone: '0731-0000000' })
     const parsed = packageNoticesSchema.parse(
       JSON.parse(Buffer.from(fileOf(pkg, 'notices.json') ?? []).toString()),
@@ -834,7 +835,7 @@ describe('内容包 v1.3：常用短语库 phrases.json', () => {
 
   it('没有短语时不出 phrases.json（老项目内容哈希不变），清单修订号为 6（v1.6 起）', async () => {
     const pkg = await collect(fixture())
-    expect(pkg.manifest.formatRevision).toBe(6)
+    expect(pkg.manifest.formatRevision).toBe(PACKAGE_FORMAT_REVISION)
     expect(pkg.manifest.files.some((f) => f.path === 'phrases.json')).toBe(false)
   })
 
@@ -978,7 +979,7 @@ describe('内容包 v1.6：现场求助电话', () => {
   it('没配过求助设置：assist 带 120，救援电话为 null', async () => {
     const pkg = await collect(fixture())
     const m = packageManifestSchema.parse(pkg.manifest)
-    expect(m.formatRevision).toBe(6)
+    expect(m.formatRevision).toBe(PACKAGE_FORMAT_REVISION)
     expect(m.assist).toEqual({ emergencyPhone: '120', rescuePhone: null })
   })
 

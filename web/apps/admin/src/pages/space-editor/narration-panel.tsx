@@ -75,11 +75,14 @@ export function NarrationPanel({
   projectId,
   poiId,
   focusLang,
+  onDefaultTextDraft,
 }: {
   projectId: string
   poiId: string
   /** 从内容表跳过来：直接打开这一语种的编辑 */
   focusLang?: string | undefined
+  /** 实时预览（R01）：默认语种标题/简介输入即上报草稿 */
+  onDefaultTextDraft?: ((draft: { title: string; summary: string }) => void) | undefined
 }) {
   const session = useSession()
   const { toast } = useToast()
@@ -268,6 +271,7 @@ export function NarrationPanel({
               onPlay={(assetId) => play(l.lang, assetId)}
               onGenerate={(args) => generate.mutate({ langs: [l.lang], ...args })}
               onExpand={() => setEditing(l.lang)}
+              onTextDraft={l.isDefault ? onDefaultTextDraft : undefined}
             />
           )
         })}
@@ -321,6 +325,7 @@ function LangRow({
   onPlay,
   onGenerate,
   onExpand,
+  onTextDraft,
 }: {
   lang: ProjectLanguage
   cell: Cell | undefined
@@ -333,6 +338,7 @@ function LangRow({
   onPlay: (assetId: string) => void
   onGenerate: (args: { voice?: string; force?: boolean }) => void
   onExpand: () => void
+  onTextDraft?: ((draft: { title: string; summary: string }) => void) | undefined
 }) {
   const session = useSession()
   const text = cell?.text ?? null
@@ -345,6 +351,10 @@ function LangRow({
   useEffect(() => {
     setDraft({ title: text?.title ?? '', summary: text?.summary ?? '' })
   }, [text?.title, text?.summary])
+  // 实时预览：默认语种的草稿输入即上报（父级合并时按值去重，不会循环渲染）
+  useEffect(() => {
+    onTextDraft?.(draft)
+  }, [draft, onTextDraft])
   const titleRef = useRef<HTMLInputElement>(null)
   const id = useId()
   const canEdit = can(session, 'content.translation.edit') && text?.status !== 'locked'

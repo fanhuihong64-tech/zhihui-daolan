@@ -176,6 +176,31 @@ const poiWritable = {
   status: poiStatusSchema.optional(),
   labelVisible: z.boolean().optional(),
   intro: i18nTextSchema.nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
+  typeUnconfirmed: z.boolean().optional(),
+  closedReason: i18nTextSchema.nullable().optional(),
+  openHours: z
+    .array(
+      z.object({
+        days: z.array(z.int().min(0).max(6)).min(1),
+        open: z.string().regex(/^\d{2}:\d{2}$/),
+        close: z.string().regex(/^\d{2}:\d{2}$/),
+      }),
+    )
+    .max(14)
+    .nullable()
+    .optional(),
+  blocks: z
+    .array(
+      z.object({
+        kind: z.enum(['text', 'media', 'audio', 'gallery']),
+        mediaId: idSchema.optional(),
+        mediaIds: z.array(idSchema).max(200).optional(),
+      }),
+    )
+    .max(200)
+    .nullable()
+    .optional(),
 }
 
 export const poiConflictsSchema = z
@@ -224,6 +249,104 @@ export const poi = {
         .object({ items: z.array(poiTypeSchema) })
         .meta({ id: 'PoiTypeList', title: '点位类型列表' }),
     ),
+
+  createType: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types`,
+      summary: '新建点位类型',
+      description: '点位编辑里打字即建也走这里；图标不给时按名称自动配。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'NAME_TAKEN'))
+    .input(
+      z.object({
+        projectId: idSchema,
+        name: i18nTextSchema,
+        iconKey: poiIconKeySchema.nullable().optional(),
+      }),
+    )
+    .output(poiTypeSchema),
+
+  updateType: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/poi-types/{id}`,
+      summary: '修改点位类型（名称、图标）',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND', 'VERSION_CONFLICT', 'NAME_TAKEN'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        name: i18nTextSchema.optional(),
+        iconKey: poiIconKeySchema.nullable().optional(),
+        iconAssetId: idSchema.nullable().optional(),
+      }),
+    )
+    .output(poiTypeSchema),
+
+  deleteType: base
+    .meta({ permission: 'space.poi.delete', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/poi-types/{id}`,
+      summary: '删除点位类型',
+      description: '该类型的点位自动转移：给了 transferToId 转到目标类型，不给则转未分类。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND', 'VERSION_CONFLICT'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        transferToId: idSchema.nullable().optional(),
+      }),
+    )
+    .output(z.object({ id: idSchema, movedPois: z.int().nonnegative() })),
+
+  mergeTypes: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types/merge`,
+      summary: '合并点位类型',
+      description: '源类型的点位全部转到目标类型，源类型删除。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND'))
+    .input(z.object({ fromId: idSchema, toId: idSchema }))
+    .output(z.object({ id: idSchema, movedPois: z.int().nonnegative() })),
+
+  reorderTypes: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types/reorder`,
+      summary: '点位类型排序',
+      description: 'ids 给全项目的类型按新顺序排列（拖动排序后一次提交）。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_TYPE_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema, ids: z.array(idSchema).min(1).max(200) }))
+    .output(z.object({ items: z.array(poiTypeSchema) })),
+
+  uploadTypeIcon: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types/{id}/icon`,
+      summary: '上传点位类型的自定义图标',
+      description:
+        'multipart 上传 SVG 或 PNG（≤ 512 KB，与图标位图标共用上限 POI_ICON_MAX_BYTES），给这个类型换上自定义图标（存入类型 icon 引用的资源，类型原 iconKey 保留作回退）。PNG：等比缩放并居中到 128×128 透明画布，再按原透明度转成纯黑单色剪影（单色化）；SVG：先按图标位图标同一套规则清理（拒脚本/事件/外链），再把 fill / stroke 的颜色统一改成 currentColor（fill="none" 与 stroke="none" 保留），根元素缺 fill 时补 currentColor。处理后的文件沿用现有资源存储（storeAsset），不接任何外部服务。成功返回更新后的完整类型（icon 为处理后资源的引用）。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND', 'POI_ICON_INVALID'))
+    .input(z.object({ id: idSchema, file: z.file() }))
+    .output(poiTypeSchema),
 
   get: base
     .meta({ permission: 'space.poi.read' })

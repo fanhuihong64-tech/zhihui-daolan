@@ -194,6 +194,11 @@ export function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
     displayLevel: row.displayLevel as Poi['displayLevel'],
     status: row.status as Poi['status'],
     labelVisible: row.labelVisible,
+    tags: row.tags ?? [],
+    typeUnconfirmed: row.typeUnconfirmed ?? false,
+    closedReason: (row.closedReason as I18nText | null) ?? null,
+    openHours: (row.openHours as Poi['openHours']) ?? null,
+    blocks: (row.blocks as Poi['blocks']) ?? null,
     ...audit(row),
   }
 }

@@ -14,6 +14,7 @@ import {
   checkQuality,
   contentHashInput,
   countUnits,
+  deriveSummary,
   estimateReadMs,
   LANGUAGE_INFO,
   normalizeContent,
@@ -73,10 +74,13 @@ export function hashesOf(fields: Partial<TextFields>) {
 }
 
 export function normalizeFields(fields: Partial<TextFields>): TextFields {
+  const body = normalizeContent(fields.body)
+  const given = normalizeContent(fields.summary)
   return {
     title: normalizeContent(fields.title),
-    summary: normalizeContent(fields.summary),
-    body: normalizeContent(fields.body),
+    // 简介留空且有正文时自动从正文摘取（点位简化 A2）；摘完是普通值，管理员可改
+    summary: given || deriveSummary(body),
+    body,
     script: normalizeContent(fields.script),
   }
 }

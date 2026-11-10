@@ -64,9 +64,10 @@ export const qualityIssueSchema = z
 
 export const poiTextFieldsSchema = z.object({
   title: z.string().max(200),
-  summary: z.string().max(2000),
-  body: z.string().max(20000),
-  script: z.string().max(20000).meta({ description: '讲解稿（TTS 朗读用；为空时朗读正文）' }),
+  // 简介/正文/讲解稿不设字数上限（发版前简化口径）：写多长都收，屏上放不下由终端按规则缩短显示。
+  summary: z.string().meta({ description: '简介；留空时保存正文后自动从正文摘取，可改' }),
+  body: z.string().meta({ description: '介绍正文；讲解语音默认朗读它' }),
+  script: z.string().meta({ description: '讲解稿（TTS 朗读用；为空时朗读正文）' }),
 })
 
 export const poiTextSchema = poiTextFieldsSchema
@@ -199,6 +200,7 @@ export const importFieldSchema = z.enum([
   'script',
   'lang',
   'alias',
+  'type',
 ])
 
 export const importColumnSchema = z
@@ -242,6 +244,18 @@ export const importBatchSchema = z
     detectedLangs: z.array(z.object({ lang: z.string(), cells: z.int(), enabled: z.boolean() })),
     templateApplied: z.boolean(),
     stats: importStatsSchema,
+    /** 来源形态：sheet 表格（xlsx/csv）、document 文档（Word/PDF 按标题+段落或表格抽取）、zip 压缩包（表格+媒体） */
+    sourceKind: z.enum(['sheet', 'document', 'zip']),
+    /** 压缩包里的媒体文件与配对结果（非压缩包为空） */
+    mediaFiles: z.array(
+      z.object({
+        fileName: z.string(),
+        poiName: z.string(),
+        matched: z.boolean(),
+        /** 格式不支持、入库时挂不上（讲解音频只收 mp3 / opus，wav / m4a 为 true）；清单不得标「已配上」 */
+        unsupported: z.boolean(),
+      }),
+    ),
     createdAt: isoTime,
     appliedAt: isoTime.nullable(),
     undoneAt: isoTime.nullable(),
@@ -276,9 +290,36 @@ export const importRowSchema = z
     conflictReason: z
       .enum(['locked', 'approved', 'edited_after_import', 'duplicate_in_file', 'ambiguous_match'])
       .nullable(),
-    resolution: z.enum(['apply', 'skip', 'create', 'overwrite', 'keep']).nullable(),
+    resolution: z.enum(['apply', 'skip', 'create', 'overwrite', 'keep', 'merge']).nullable(),
     before: poiTextFieldsSchema.nullable(),
     after: poiTextFieldsSchema,
+    /** 整行把握分（0–100）：匹配、语种、差异、缺项综合；band 绿 ≥85 直接过、黄 60–84 建议看、红 <60 必须改 */
+    confidence: z.number().min(0).max(100),
+    band: z.enum(['green', 'yellow', 'red']),
+    /** 这一行识别出的类型名（类型列的值；没有为 null） */
+    typeName: z.string().nullable(),
+    /** 新建点位的落位（预览步在底图上定的位置；没定为 null，入库后是待落位） */
+    pixel: z.object({ x: z.number(), y: z.number() }).nullable(),
+    /** 压缩包里配到这个点位的文件名（图片/音视频） */
+    mediaFiles: z.array(z.string()),
+    /**
+     * 文件内重复组（B04）：同一文件里出现多次时给出（不是重复行为 null）。
+     * matched = 多行匹配到同一点位同一语种，人选定一行（该行 resolution=apply）后其余行由后端自动 skip；
+     * unmatched = 多行同名未匹配，主行（isPrimary）之外可选 skip / merge（并入主行）/ create（另建一个）。
+     */
+    duplicate: z
+      .object({
+        kind: z.enum(['matched', 'unmatched']),
+        /** 重复的名字（行自己的名称） */
+        name: z.string(),
+        /** 组内全部单元的行号（含自己），升序去重 */
+        rowNos: z.array(z.int()),
+        /** 主行行号（组内第一行） */
+        primaryRowNo: z.int(),
+        /** 自己是不是主行 */
+        isPrimary: z.boolean(),
+      })
+      .nullable(),
   })
   .meta({ id: 'ImportRow', title: '导入单元（点位 × 语种）' })
 
@@ -292,6 +333,23 @@ export const importApplyResultSchema = z
     skipped: z.int(),
     newPois: z.int(),
     staleAudio: z.int().meta({ description: '讲解稿有变化、音频已过期的条数' }),
+    summariesDerived: z.int().meta({ description: '入库时简介为空、已自动从正文摘取的条数' }),
+    voiceQueued: z
+      .int()
+      .meta({ description: '入库后已自动排队生成讲解音频的条数（未配置语音时为 0）' }),
+    typesCreated: z.int().meta({ description: '类型列里新出现、已顺手建好的类型数' }),
+    mediaAttached: z.int().meta({ description: '压缩包媒体按文件名配上并挂到点位的个数' }),
+    mediaUnsupported: z
+      .int()
+      .meta({ description: '压缩包里格式不支持、未挂上的媒体个数（讲解音频只收 mp3 / opus）' }),
+    translationsQueued: z.int().meta({
+      description:
+        '入库后已自动生成的机器译稿条数（没有可用翻译引擎时为 0，原因见 translationNote）',
+    }),
+    translationNote: z
+      .string()
+      .nullable()
+      .meta({ description: '自动翻译的说明：无需翻译 / 未接入引擎的原因 / 已生成条数' }),
   })
   .meta({ id: 'ImportApplyResult', title: '导入结果' })
 
@@ -300,6 +358,9 @@ export const importUndoResultSchema = z
     restored: z.int(),
     removed: z.int(),
     removedPois: z.int(),
+    removedTypes: z
+      .int()
+      .meta({ description: '本批顺手新建、撤销时已无点位在用、一并删掉的类型数' }),
     kept: z.array(z.object({ poiId: idSchema, lang: z.string(), title: z.string() })).meta({
       description: '导入之后又被人编辑过、因此保留未还原的条目',
     }),

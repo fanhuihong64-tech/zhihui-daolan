@@ -81,6 +81,18 @@ export const projectProgressSchema = z
     pois: z.int().nonnegative(),
     poisWithIntro: z.int().nonnegative().meta({ description: '默认语种有介绍正文的点位数' }),
     poisWithAudio: z.int().nonnegative().meta({ description: '默认语种有讲解音频的点位数' }),
+    poisMissingPhoto: z
+      .int()
+      .nonnegative()
+      .meta({ description: '一张图片都没有的点位数（待办提醒）' }),
+    poisMissingEn: z
+      .int()
+      .nonnegative()
+      .meta({ description: '项目含英文时：有中文内容但缺英文文字的点位数（待办提醒）' }),
+    poisTypeUnconfirmed: z
+      .int()
+      .nonnegative()
+      .meta({ description: '类型是自动猜的、还没人确认的点位数（待办提醒）' }),
     slots: z.int().nonnegative().meta({ description: '在用的设备位数' }),
     devices: z.int().nonnegative().meta({ description: '已激活的设备数' }),
     lastReleaseAt: z.string().nullable(),

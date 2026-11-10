@@ -257,6 +257,38 @@ export function effectiveIconKey(iconKey: string | null | undefined, name: strin
   return iconKey ?? inferIconKey(name) ?? 'ic_poi_scenic'
 }
 
+export interface PoiTypeGuess {
+  typeId: string
+  /** true = 名称关键词明确命中；false = 没猜准、归到景点类，需人工确认（后台标黄） */
+  certain: boolean
+}
+
+/**
+ * 按点位名称猜类型（点位简化口径：只有一个类型，管理员不用先选）：
+ * 先按名称推图标，再在项目类型里找——图标相同且类型名与点位名互相包含的最优先；
+ * 其次图标相同的任意类型；再其次类型名出现在点位名里的。都没命中时归到景点类
+ * （图标 ic_poi_scenic 或名字含「景点」），certain = false。项目里连景点类都没有时返回 null。
+ */
+export function guessPoiTypeByName(
+  name: string,
+  types: readonly { id: string; name: string; iconKey: string | null }[],
+): PoiTypeGuess | null {
+  if (!types.length) return null
+  const n = norm(name)
+  const inferred = inferIconKey(name)
+  const byIcon = inferred ? types.filter((t) => t.iconKey === inferred) : []
+  const named = byIcon.find((t) => n.includes(norm(t.name)) || norm(t.name).includes(n))
+  if (named) return { typeId: named.id, certain: true }
+  if (byIcon.length === 1) return { typeId: (byIcon[0] as { id: string }).id, certain: true }
+  if (byIcon.length > 1) return { typeId: (byIcon[0] as { id: string }).id, certain: false }
+  const nameHit = types.find((t) => t.name && n.includes(norm(t.name)))
+  if (nameHit) return { typeId: nameHit.id, certain: true }
+  const scenic =
+    types.find((t) => t.iconKey === 'ic_poi_scenic') ??
+    types.find((t) => norm(t.name).includes(norm('景点')))
+  return scenic ? { typeId: scenic.id, certain: false } : null
+}
+
 export interface IconFileMatch {
   iconKey: string | null
   /** exact 文件名就是图标名或图标键；word 包含同义词；none 没匹配上 */

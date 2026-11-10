@@ -54,6 +54,12 @@ import kotlin.math.roundToInt
 object MapInk {
     val plate = Color(0xFF1F2A37) // 黛蓝 dai.875
     val selected = Color(0xFF2B5F92) // 石青 azurite.600
+    /**
+     * 临时关闭的点位：标记变灰（详情里写明原因）。颜色取 :core 的设计令牌
+     * [com.zhijing.core.design.TerminalTokens.Map.closedPlate]（#5B6572），不在这里写裸色值：
+     * 对白字 5.92:1、对图标墨色 #E3E8EE 4.80:1，均 ≥ 4.5:1（R29；旧值 #8A94A0 对白只有约 3.08:1）。
+     */
+    val closed = com.zhijing.core.design.TerminalTokens.Map.closedPlate
     val here = Color(0xFFB4412A) // 朱砂 cinnabar.600
     val hereHalo = Color(0x33B4412A)
     val stroke = Color.White
@@ -288,7 +294,11 @@ fun MarkerLayer(
                         iconKey = poi.iconKey,
                         customIcon = content.customIcon(poi.iconKey),
                         size = size.dp,
-                        color = if (m.selected) MapInk.selected else MapInk.plate,
+                        color = when {
+                            m.selected -> MapInk.selected
+                            poi.closed == true -> MapInk.closed
+                            else -> MapInk.plate
+                        },
                         count = m.count,
                         modifier = Modifier
                             .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) {
@@ -299,7 +309,11 @@ fun MarkerLayer(
                     if (m.showLabel) {
                         NamePlate(
                             title,
-                            if (m.selected) MapInk.selected else MapInk.plate,
+                            when {
+                                m.selected -> MapInk.selected
+                                poi.closed == true -> MapInk.closed
+                                else -> MapInk.plate
+                            },
                             Modifier
                                 .padding(start = MarkerPlanner.LABEL_GAP.dp)
                                 .offset(y = ((size - MarkerPlanner.LABEL_HEIGHT) / 2).dp),

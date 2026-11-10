@@ -101,7 +101,8 @@ test.describe('路网 @routes', () => {
       await page.keyboard.press('Enter')
     }
     await expect(page.getByRole('tab', { name: /路网\s*8/ })).toBeVisible()
-    await expect(page.getByText('未保存')).toBeVisible()
+    // exact：页面上还有「大屏预览（未保存也会刷新）」，子串匹配会撞多元素；只认路网这个未保存标记
+    await expect(page.getByText('未保存', { exact: true })).toBeVisible()
 
     // 撤销最后一段再重做
     await page.keyboard.press('Control+z')

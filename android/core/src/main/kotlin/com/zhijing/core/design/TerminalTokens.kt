@@ -110,6 +110,18 @@ object TerminalTokens {
         val edge = 40.dp
     }
 
+    /**
+     * 地图标记专用色（在任何主题下都不变色，语义独立于界面配色）。
+     * R29：临时关闭点位的底板色。此前裸用 #8A94A0 配白字对比度只有约 3.08:1，不达标；
+     * 这里的石板灰 #5B6572 按 WCAG 相对亮度计算：对白字（名称牌）5.92:1、对图标墨色
+     * #E3E8EE（Dai100）4.80:1，两边都 ≥ 4.5:1，同时比正常点位底板 #1F2A37 明显更灰更浅，
+     * 「变灰 = 临时关闭」的语义保留。组件只引用本令牌，不再写裸色值。
+     */
+    object Map {
+        /** 临时关闭点位标记底板（石板灰） */
+        val closedPlate = Color(0xFF5B6572)
+    }
+
     object Idle {
         const val homeSeconds = 60
         const val attractSeconds = 180

@@ -36,6 +36,7 @@ import { hashPassword } from '../../auth/crypto.js'
 import { contractError } from '../../auth/errors.js'
 import type { ProjectScope } from '../../context.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
+import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
 
 /** 调用者：平台接口要求当前会话租户是平台方 */
 export interface PlatformActor {
@@ -225,6 +226,7 @@ export class PlatformService {
             })
             .returning({ id: projects.id })
           projectId = p[0]?.id ?? null
+          if (projectId) await seedPresetPoiTypes(tx, tenantId, projectId)
         }
         await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
         const row = (
@@ -777,6 +779,16 @@ export class PlatformService {
                join poi_texts t on t.id = a.poi_text_id join pois p on p.id = t.poi_id
                where p.project_id = ${projectId} and p.deleted_at is null and t.lang = ${lang}
                  and a.asset_id is not null) as audio,
+            (select count(*) from pois p where p.project_id = ${projectId} and p.deleted_at is null
+               and not exists (select 1 from poi_media m join media_assets a on a.id = m.media_id
+                 where m.poi_id = p.id and a.kind = 'image' and a.deleted_at is null)) as missing_photo,
+            (select count(*) from pois p where p.project_id = ${projectId} and p.deleted_at is null
+               and p.type_unconfirmed) as type_unconfirmed,
+            (select count(*) from pois p where p.project_id = ${projectId} and p.deleted_at is null
+               and exists (select 1 from poi_texts t where t.poi_id = p.id and t.lang = ${lang}
+                     and char_length(trim(t.body)) > 0)
+               and not exists (select 1 from poi_texts t where t.poi_id = p.id and t.lang like 'en%'
+                     and (char_length(trim(t.body)) > 0 or char_length(trim(t.title)) > 0))) as missing_en,
             (select count(*) from device_slots s where s.project_id = ${projectId}
                and s.deleted_at is null and s.status <> 'retired') as slots,
             (select count(*) from devices d where d.project_id = ${projectId}
@@ -794,6 +806,11 @@ export class PlatformService {
         pois: num(r.pois),
         poisWithIntro: num(r.intro),
         poisWithAudio: num(r.audio),
+        poisMissingPhoto: num(r.missing_photo),
+        poisMissingEn: (project.languages ?? []).some((l) => l.startsWith('en'))
+          ? num(r.missing_en)
+          : 0,
+        poisTypeUnconfirmed: num(r.type_unconfirmed),
         slots: num(r.slots),
         devices: num(r.devices),
         lastReleaseAt: iso(r.last_release_at),
