@@ -2,6 +2,7 @@ import type { KeyObject } from 'node:crypto'
 import {
   type DeviceGroup,
   type EventType,
+  type PackageManifest,
   type Release,
   type ReleaseChanges,
   type ReleaseCheckIssue,
@@ -47,7 +48,16 @@ import {
   users,
   withTenant,
 } from '@zhijing/db'
-import { collectPackage, makeDelta, sha256Hex, writeZip } from '@zhijing/pack'
+import {
+  collectPackage,
+  contentHash,
+  deviceLayerPath,
+  makeDelta,
+  readZip,
+  sha256Hex,
+  signManifest,
+  writeZip,
+} from '@zhijing/pack'
 import type { ObjectStorage } from '@zhijing/storage'
 import {
   appendAudit,
@@ -1191,11 +1201,13 @@ export class ReleaseService {
         .where(eq(devices.id, deviceId))
       return d?.slotId ?? null
     })
+    // 改位后挂了设备层覆盖时，期望哈希是覆盖目标的哈希（终端下覆盖差分即更新）
+    const overlay = await this.#layerOverlay(tenantId, release, deviceId)
     const params: UpdateContentParams = {
       releaseId: release.id,
       rolloutId: rollout.id,
       releaseSeq: release.seq,
-      contentHash: release.contentHash,
+      contentHash: overlay?.targetHash ?? release.contentHash,
       full: {
         url: this.#downloads.url(tenantId, full.id, deviceId, expiresAt),
         size: full.size,
@@ -1214,6 +1226,208 @@ export class ReleaseService {
       slotId,
     }
     return { release, params }
+  }
+
+  // ── 设备层覆盖（R2）：改位不重发版，也让受影响设备的「您在这里」更新 ──
+
+  readonly #overlayCache = new Map<
+    string,
+    { sha256: string; targetHash: string; paths: ReadonlySet<string> }
+  >()
+
+  /**
+   * 本设备在本版本上的设备层覆盖（自差分）：发布后设备位的位置/朝向变了，
+   * refreshDeviceLayers 把新设备层做成「以本版本为基线、只换设备层文件」的差分挂在版本上，
+   * 本设备的期望哈希随之变成覆盖目标的哈希——终端只下这一份小差分就能更新
+   * devices/<设备位>.json，不必重发整版。没有覆盖、或覆盖不含本设备位的层时返回 null。
+   */
+  async #layerOverlay(
+    tenantId: string,
+    release: ReleaseRow,
+    deviceId: string,
+  ): Promise<{ targetHash: string } | null> {
+    if (!release.contentHash) return null
+    const slotId = await withTenant(this.#db, tenantId, async (tx) => {
+      const [d] = await tx
+        .select({ slotId: devices.slotId })
+        .from(devices)
+        .where(eq(devices.id, deviceId))
+      return d?.slotId ?? null
+    })
+    if (!slotId) return null
+    const [artifact] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select()
+        .from(releaseArtifacts)
+        .where(
+          and(
+            eq(releaseArtifacts.releaseId, release.id),
+            eq(releaseArtifacts.baseReleaseId, release.id),
+            eq(releaseArtifacts.kind, 'delta'),
+          ),
+        ),
+    )
+    if (!artifact) return null
+    let parsed = this.#overlayCache.get(artifact.id)
+    if (!parsed || parsed.sha256 !== artifact.sha256) {
+      try {
+        const stored = await this.#storage.get(artifact.storageKey)
+        if (!stored) return null
+        const entry = readZip(Buffer.from(stored.body)).find((e) => e.path === 'delta.json')
+        if (!entry) return null
+        const delta = JSON.parse(new TextDecoder().decode(entry.data)) as {
+          targetContentHash: string
+          added: { path: string }[]
+        }
+        parsed = {
+          sha256: artifact.sha256,
+          targetHash: delta.targetContentHash,
+          paths: new Set(delta.added.map((f) => f.path)),
+        }
+        if (this.#overlayCache.size > 64) this.#overlayCache.clear()
+        this.#overlayCache.set(artifact.id, parsed)
+      } catch {
+        return null
+      }
+    }
+    return parsed.paths.has(deviceLayerPath(slotId)) ? { targetHash: parsed.targetHash } : null
+  }
+
+  /**
+   * 设备位位置/朝向保存后由 fleet 的改位钩子调用：用发布管线同款收集（collectPackage，
+   * 与 build() 完全一致的入口）现算项目全部设备层，再逐个 ready 版本重建/清除设备层覆盖。
+   * 失败只记日志——改位本身已落库，终端最迟在下次发布或重连对账时收敛。
+   */
+  async refreshDeviceLayers(tenantId: string, projectId: string): Promise<void> {
+    if (!this.#key) return
+    try {
+      const client = await this.#db.$client.connect()
+      let fresh: Map<string, Uint8Array>
+      let freshLayers: PackageManifest['deviceLayers']
+      try {
+        await client.query('begin')
+        await client.query(`select set_config('app.tenant_id', $1, true)`, [tenantId])
+        const terminal = await loadPublishedTerminal(client, projectId)
+        const pkg = await collectPackage(client, this.#storage, {
+          terminal,
+          projectId,
+          privateKey: this.#key,
+          releaseSeq: 0,
+          labelPrinted: 'all',
+          deviceLayers: true,
+          generatedAt: this.#now().toISOString(),
+          rasterizeIcon: rasterizePoiIcon,
+        })
+        await client.query('commit')
+        fresh = new Map(
+          pkg.entries
+            .filter((e) => e.path.startsWith('devices/'))
+            .map((e) => [e.path, e.data] as const),
+        )
+        freshLayers = pkg.manifest.deviceLayers
+      } catch (error) {
+        await client.query('rollback').catch(() => {})
+        throw error
+      } finally {
+        client.release()
+      }
+      const ready = await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .select()
+          .from(releases)
+          .where(and(eq(releases.projectId, projectId), eq(releases.status, 'ready'))),
+      )
+      for (const release of ready) {
+        if (!release.manifest || !release.contentHash) continue
+        try {
+          await this.#rebuildLayerOverlay(tenantId, release, fresh, freshLayers)
+        } catch (error) {
+          this.#log.warn({ err: error, releaseId: release.id }, '设备层覆盖重建失败')
+        }
+      }
+    } catch (error) {
+      this.#log.warn({ err: error, projectId }, '设备层刷新失败')
+    }
+  }
+
+  /** 单个版本：清单里的设备层与现算结果不一致才重建覆盖；完全一致则清掉旧覆盖 */
+  async #rebuildLayerOverlay(
+    tenantId: string,
+    release: ReleaseRow,
+    fresh: Map<string, Uint8Array>,
+    freshLayers: PackageManifest['deviceLayers'],
+  ): Promise<void> {
+    const base = release.manifest as unknown as PackageManifest
+    const changed = new Map<string, Uint8Array>()
+    const files: PackageManifest['files'] = []
+    for (const f of base.files) {
+      if (!f.path.startsWith('devices/')) {
+        files.push(f)
+        continue
+      }
+      const data = fresh.get(f.path)
+      if (!data) continue // 设备位已删除/退役：目标清单里去掉这一层
+      if (sha256Hex(data) !== f.sha256) changed.set(f.path, data)
+      files.push({ path: f.path, sha256: sha256Hex(data), size: data.length, role: f.role })
+    }
+    for (const [path, data] of fresh) {
+      if (base.files.some((f) => f.path === path)) continue
+      changed.set(path, data)
+      files.push({ path, sha256: sha256Hex(data), size: data.length, role: 'device' })
+    }
+    const removed = base.files.some((f) => f.path.startsWith('devices/') && !fresh.has(f.path))
+    const [existing] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ id: releaseArtifacts.id })
+        .from(releaseArtifacts)
+        .where(
+          and(
+            eq(releaseArtifacts.releaseId, release.id),
+            eq(releaseArtifacts.baseReleaseId, release.id),
+            eq(releaseArtifacts.kind, 'delta'),
+          ),
+        ),
+    )
+    // 与现算结果完全一致：从没挂过覆盖就什么都不做；挂过则在下面把覆盖改写成
+    // 「目标 == 版本本身」的空差分（产物行不可删，见表权限；空差分不含设备层文件，
+    // #layerOverlay 自然回落到版本哈希，等效于覆盖已清除）
+    if (changed.size === 0 && !removed && !existing) return
+    const target: PackageManifest = {
+      ...base,
+      files: [...files].sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path))),
+      contentHash: contentHash(files),
+    }
+    if (freshLayers?.length) target.deviceLayers = freshLayers
+    else delete target.deviceLayers
+    const manifestBytes = Buffer.from(`${JSON.stringify(target, null, 2)}\n`)
+    const signature = signManifest(manifestBytes, this.#key as KeyObject)
+    const targetFiles = new Map<string, Uint8Array>([
+      ['manifest.json', manifestBytes],
+      ['manifest.sig', Buffer.from(signature)],
+      ...changed,
+    ])
+    const { entries } = makeDelta(base, target, targetFiles)
+    const zip = writeZip(entries)
+    const storageKey = `t/${tenantId}/releases/${release.id}/layer-overlay.zip`
+    await this.#storage.put(storageKey, zip, { contentType: 'application/zip' })
+    await withTenant(this.#db, tenantId, async (tx) => {
+      await tx
+        .insert(releaseArtifacts)
+        .values({
+          tenantId,
+          releaseId: release.id,
+          kind: 'delta',
+          baseReleaseId: release.id,
+          storageKey,
+          size: zip.length,
+          sha256: sha256Hex(zip),
+        })
+        .onConflictDoUpdate({
+          target: [releaseArtifacts.releaseId, releaseArtifacts.baseReleaseId],
+          targetWhere: eq(releaseArtifacts.kind, 'delta'),
+          set: { storageKey, size: zip.length, sha256: sha256Hex(zip) },
+        })
+    })
   }
 
   /**
@@ -1310,15 +1524,18 @@ export class ReleaseService {
     )
     if (!release?.contentHash) return none
     const { rollout, target } = latest
+    // 期望哈希：本设备有设备层覆盖（改位后重生成的自差分）时用覆盖目标的哈希
+    const overlay = await this.#layerOverlay(tenantId, release, deviceId)
+    const desiredHash = overlay?.targetHash ?? release.contentHash
     const base = {
       releaseId: release.id,
       releaseSeq: release.seq,
-      contentHash: release.contentHash,
+      contentHash: desiredHash,
       rolloutId: rollout.id,
     }
     const status = target.status as RolloutTargetStatus
     // 终端报完整哈希；旧终端的回退路径只有心跳里的前 12 位，前缀至少 12 位才算数
-    if (currentHash && currentHash.length >= 12 && release.contentHash.startsWith(currentHash)) {
+    if (currentHash && currentHash.length >= 12 && desiredHash.startsWith(currentHash)) {
       if (status !== 'active') await this.#markAlreadyActive(tenantId, target.id, rollout.id)
       return { ...base, state: 'current' as const, commandId: null, params: null }
     }
@@ -1427,12 +1644,15 @@ export class ReleaseService {
       : []
     const m = current ? /^v(\d+)\s+([0-9a-f]{6,64})/.exec(current) : null
     const currentSeq = m ? Number(m[1]) : null
+    // 后台口径与终端对账一致：本设备有设备层覆盖时，期望是覆盖目标的哈希
+    const overlay =
+      latest && release?.contentHash ? await this.#layerOverlay(tenantId, release, deviceId) : null
     const desired =
       latest && release?.contentHash
         ? {
             releaseId: release.id,
             releaseSeq: release.seq,
-            contentHash: release.contentHash,
+            contentHash: overlay?.targetHash ?? release.contentHash,
             rolloutId: latest.rollout.id,
             rolloutStatus: latest.rollout.status,
             targetStatus: latest.target.status,

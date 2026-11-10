@@ -65,13 +65,48 @@ describe('配置期望/实际折算（0029）', () => {
         lastFinishedConfigStatus: 'succeeded',
       }),
     ).toBe('syncing')
-    // 漂移（物理按键改过）+ 最近完结是失败 → failed 可重试
+    // 漂移（物理按键改过）+ 最近完结是失败、且失败后从未追上 → failed 可重试
     expect(
       configStatusFor({
         desired,
         actual: { volume: 30, brightness: 50 },
         hasOpenConfigCommand: false,
         lastFinishedConfigStatus: 'failed',
+        recoveredAfterFailure: false,
+        deviceOnline: true,
+      }),
+    ).toBe('failed')
+    // R7：失败过但之后实际曾追上、如今再漂移 → syncing（通道是通的，等对账），不是 failed
+    expect(
+      configStatusFor({
+        desired,
+        actual: { volume: 30, brightness: 50 },
+        hasOpenConfigCommand: false,
+        lastFinishedConfigStatus: 'failed',
+        recoveredAfterFailure: true,
+        deviceOnline: true,
+      }),
+    ).toBe('syncing')
+    // R7：离线设备 + 最近完结是指令过期 → pending_online（待上线同步），不标失败
+    expect(
+      configStatusFor({
+        desired,
+        actual: { volume: 30, brightness: 50 },
+        hasOpenConfigCommand: false,
+        lastFinishedConfigStatus: 'expired',
+        recoveredAfterFailure: false,
+        deviceOnline: false,
+      }),
+    ).toBe('pending_online')
+    // R7：在线设备 + 指令过期且从未追上 → 仍是 failed
+    expect(
+      configStatusFor({
+        desired,
+        actual: { volume: 30, brightness: 50 },
+        hasOpenConfigCommand: false,
+        lastFinishedConfigStatus: 'expired',
+        recoveredAfterFailure: false,
+        deviceOnline: true,
       }),
     ).toBe('failed')
     // 漂移 + 最近完结是成功 → syncing（等重连对账）

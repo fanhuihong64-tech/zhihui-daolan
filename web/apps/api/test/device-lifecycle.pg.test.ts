@@ -514,6 +514,22 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       )
     })
 
+    it('删设备权限（R5）：有 device.unit.retire、无 device.unit.delete 时删设备被拒；退役不受影响', async () => {
+      const { deviceId } = await activateNew('SN-DEL-PERM')
+      permissions.delete('device.unit.delete')
+      try {
+        const denied = await call('DELETE', `/v1/devices/${deviceId}`)
+        expect(denied.status).toBe(403)
+        // 没删掉：设备还在
+        expect((await call('GET', `/v1/devices/${deviceId}`)).status).toBe(200)
+        // 退役走 device.unit.retire，不受影响
+        const retired = await call('POST', `/v1/devices/${deviceId}/retire`)
+        expect(retired.status).toBe(200)
+      } finally {
+        permissions.add('device.unit.delete')
+      }
+    })
+
     it('删设备位：有在役设备绑定被拒；设备删掉后可删（软删），审计落库', async () => {
       const { slotId, deviceId } = await activateNew('SN-DEL-2')
       const blocked = await call('DELETE', `/v1/device-slots/${slotId}`)

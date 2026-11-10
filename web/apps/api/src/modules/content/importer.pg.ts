@@ -1578,13 +1578,10 @@ export class ContentImporter {
         else out.unchanged += 1
         // 同批多行写同一（点位，语种）时，后行要看得见先行刚建的文本标题（C04 补洞口径）
         if (written.created) existingTextTitle.set(`${poiId}|${r.lang}`, written.row.title)
-        // 简介是写入时由正文自动摘的（raw 里没给、正文非空、且确实写动了）
-        if (
-          (written.created || written.changed) &&
-          !(r.raw.summary ?? '').trim() &&
-          (r.raw.body ?? '').trim()
-        )
-          out.summariesDerived += 1
+        // 简介计数只认 writeText 的实判：本次确实新摘出（写入前无简介、由正文摘取）才计。
+        // 此前按行原文（没给简介、正文非空、写动了）计，已有简介的点位只更新正文也被
+        // 算成「自动摘了简介」，多计（R16）。
+        if (written.summaryDerived) out.summariesDerived += 1
         if (written.scriptChanged && !written.created) {
           const [a] = await tx
             .select({ id: audioAssets.id })

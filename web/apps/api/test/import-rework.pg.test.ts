@@ -901,4 +901,40 @@ describe.skipIf(!hasTestDatabase())('批量导入返工样本（PostgreSQL + SDK
       ),
     ).toBe(1)
   }, 60_000)
+
+  it('R16：点位已有简介、导入行只更新正文 → 「自动摘了简介」不计数，简介原样保留', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '听涛轩' },
+      pixel: { x: 130, y: 130 },
+    })
+    // 种子批次：显式给简介 + 正文（简介不是摘的）
+    const seed = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '简介', '介绍'],
+        ['听涛轩', '轩临水岸，听涛声入耳。', body('听涛轩旧正文')],
+      ]),
+    })
+    const seedResult = await client.contentImport.apply({ id: seed.id, spaceId: ids.space })
+    expect(seedResult.summariesDerived).toBe(0)
+    // 第二批：只更新正文、不给简介 —— 旧口径会把这行算成「自动摘了简介」
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['听涛轩', body('听涛轩新正文')],
+      ]),
+    })
+    const result = await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    expect(result.updated).toBe(1)
+    expect(result.summariesDerived).toBe(0)
+    const texts = await admin.query<{ summary: string; body: string }>(
+      `select summary, body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [poi.id],
+    )
+    expect(texts.rows).toHaveLength(1)
+    expect(texts.rows[0]?.summary).toBe('轩临水岸，听涛声入耳。')
+    expect(texts.rows[0]?.body).toContain('听涛轩新正文')
+  }, 60_000)
 })

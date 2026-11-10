@@ -135,9 +135,9 @@ export function createSpaceRouters(
         )
         return {
           // 瓦片 URL 自带底图版本号（/v1/basemaps/{versionId}/tiles/...），同一 URL 的
-          // 内容永不变，可长期强缓存（第七件·13）。public 允许网关/代理等共享缓存也
-          // 存一份，弱网与慢机上多终端/多标签页不必每份都回源；URL 里的 versionId 是
-          // 不可猜的 uuid，且接口本身仍要登录态，共享缓存只按完整 URL 存取。
+          // 内容永不变，可长期强缓存（第七件·13；返工 R4 定版 private）。接口要登录，
+          // 头里又没有 Vary，接共享缓存会有越权风险，所以只许浏览器私有缓存，
+          // 不进任何共享缓存；进程内解析缓存与长 max-age、immutable 都保留。
           headers: {
             'cache-control': TILE_CACHE_CONTROL,
             'content-type': 'image/webp',

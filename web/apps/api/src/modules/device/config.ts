@@ -124,19 +124,32 @@ const FAILED_FINALS = ['failed', 'rejected', 'expired']
 /**
  * 配置同步状态派生（不落库）：
  * 未纳管（无期望）→ null；有未完结的配置指令 → syncing；
- * 期望与实际全对上 → synced；最近一条完结的配置指令是失败/拒绝/过期 → failed（可重试）；
- * 其余（实际漂移，如物理按键改了音量、还没重连对账）→ syncing。
+ * 期望与实际全对上 → synced；其余（实际漂移）按下述口径在 failed / syncing /
+ * pending_online 之间选：
+ * - 最近一条完结的配置指令失败/被拒/过期，且此后实际从未追上过期望 → failed（可重试）；
+ * - 同样失败过，但失败之后实际曾追上过（有更晚的成功回执，或心跳曾报到期望值）→
+ *   说明同步通道是通的、这次只是又漂移了 → syncing（等重连对账），不再挂失败；
+ * - 失败形态是「指令过期」且设备当前离线 → pending_online（待上线同步）：终端没
+ *   上线指令送不达，不是同步失败，上线后对账会补下。
+ * recoveredAfterFailure / deviceOnline 由仓储层按指令与心跳事实算好传入。
  */
 export function configStatusFor(args: {
   desired: DeviceDesiredConfig
   actual: Record<string, unknown>
   hasOpenConfigCommand: boolean
   lastFinishedConfigStatus: string | null
+  /** 最近一次失败完结之后，实际是否曾追上过期望（成功回执或心跳追平） */
+  recoveredAfterFailure?: boolean
+  /** 设备当前是否在线（离线 + 指令过期 → 待上线同步） */
+  deviceOnline?: boolean
 }): DeviceConfigStatus | null {
   if (Object.keys(args.desired).length === 0) return null
   if (args.hasOpenConfigCommand) return 'syncing'
   if (mismatchedKeys(args.desired, args.actual).length === 0) return 'synced'
-  if (args.lastFinishedConfigStatus && FAILED_FINALS.includes(args.lastFinishedConfigStatus))
-    return 'failed'
+  if (args.lastFinishedConfigStatus && FAILED_FINALS.includes(args.lastFinishedConfigStatus)) {
+    if (args.lastFinishedConfigStatus === 'expired' && args.deviceOnline === false)
+      return 'pending_online'
+    if (!args.recoveredAfterFailure) return 'failed'
+  }
   return 'syncing'
 }

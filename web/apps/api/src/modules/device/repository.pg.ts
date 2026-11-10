@@ -14,6 +14,7 @@ import {
   type Database,
   type DeviceRow,
   deviceCommands,
+  deviceHeartbeats,
   deviceSlots,
   devices,
   eq,
@@ -76,7 +77,7 @@ export function toDevice(
 
 /**
  * 给设备行批量补上配置口径（0029）：期望配置（设备位优先合并）与派生同步状态。
- * 三笔批量查询（设备位期望、未完结配置指令、最近完结配置指令），不逐行查。
+ * 批量查询（设备位期望、未完结/最近完结/最近失败/最近成功的配置指令，必要时加失败后心跳），不逐行查。
  * fleet 与仓储共用，保证设备详情、列表、认领结果口径一致。
  */
 export async function withConfigState(
@@ -88,7 +89,7 @@ export async function withConfigState(
   if (!rows.length) return []
   const slotIds = [...new Set(rows.map((r) => r.slotId).filter((x): x is string => !!x))]
   const deviceIds = rows.map((r) => r.id)
-  const { slotDesired, openDevices, lastFinished } = await withTenant(db, tenantId, async (tx) => {
+  const facts = await withTenant(db, tenantId, async (tx) => {
     const slotDesired = new Map<string, DeviceDesiredConfig>()
     if (slotIds.length) {
       const slots = await tx
@@ -117,17 +118,99 @@ export async function withConfigState(
          and kind in ('setVolume', 'setBrightness', 'setPowerSchedule')
          and status in ('succeeded', 'failed', 'rejected', 'expired')
        order by device_id, id desc`)
+    // R7 口径补证：最近一次失败完结的配置指令、最近一次成功完结的配置指令，
+    // 以及失败之后的心跳（判「实际曾追上过」用）。指令 id 是 uuidv7，大小即时间序。
+    const failed = await tx.execute<{
+      device_id: string
+      id: string
+      completed_at: Date | null
+    }>(sql`
+      select distinct on (device_id) device_id, id, completed_at
+        from device_commands
+       where device_id in (${sql.join(
+         deviceIds.map((id) => sql`${id}`),
+         sql`, `,
+       )})
+         and kind in ('setVolume', 'setBrightness', 'setPowerSchedule')
+         and status in ('failed', 'rejected', 'expired')
+       order by device_id, id desc`)
+    const succeeded = await tx.execute<{ device_id: string; id: string }>(sql`
+      select distinct on (device_id) device_id, id
+        from device_commands
+       where device_id in (${sql.join(
+         deviceIds.map((id) => sql`${id}`),
+         sql`, `,
+       )})
+         and kind in ('setVolume', 'setBrightness', 'setPowerSchedule')
+         and status = 'succeeded'
+       order by device_id, id desc`)
+    const failedBy = new Map(failed.rows.map((r) => [r.device_id, r]))
+    const succeededBy = new Map(succeeded.rows.map((r) => [r.device_id, r.id]))
+    // 失败之后的心跳：只对「有失败、无更晚成功回执」的设备取证，量按最早失败时刻截断、上限兜底
+    const needHeartbeat = [...failedBy.entries()].filter(
+      ([deviceId, f]) =>
+        !(succeededBy.get(deviceId) && (succeededBy.get(deviceId) as string) > f.id),
+    )
+    let heartbeats: { deviceId: string; payload: unknown; receivedAt: Date }[] = []
+    if (needHeartbeat.length) {
+      const since = needHeartbeat.reduce<Date | null>((min, [, f]) => {
+        const at = f.completed_at ? new Date(f.completed_at) : null
+        return at && (!min || at < min) ? at : min
+      }, null)
+      heartbeats = await tx
+        .select({
+          deviceId: deviceHeartbeats.deviceId,
+          payload: deviceHeartbeats.payload,
+          receivedAt: deviceHeartbeats.receivedAt,
+        })
+        .from(deviceHeartbeats)
+        .where(
+          and(
+            inArray(
+              deviceHeartbeats.deviceId,
+              needHeartbeat.map(([id]) => id),
+            ),
+            ...(since ? [gt(deviceHeartbeats.receivedAt, since)] : []),
+          ),
+        )
+        .orderBy(asc(deviceHeartbeats.receivedAt))
+        .limit(5000)
+    }
     return {
       slotDesired,
       openDevices: new Set(open.map((o) => o.deviceId)),
       lastFinished: new Map(finished.rows.map((r) => [r.device_id, r.status])),
+      failedBy,
+      succeededBy,
+      heartbeats,
     }
   })
-  return rows.map((row) => {
-    const desired = effectiveDesired(
+  const { slotDesired, openDevices, lastFinished, failedBy, succeededBy, heartbeats } = facts
+  const desiredOf = (row: DeviceRow) =>
+    effectiveDesired(
       (row.desiredConfig ?? {}) as DeviceDesiredConfig,
       row.slotId ? slotDesired.get(row.slotId) : undefined,
     )
+  /** 失败之后实际曾追上：更晚的成功回执，或一条把遥测键全部报到期望值的心跳 */
+  const recoveredAfterFailure = (row: DeviceRow): boolean => {
+    const failed = failedBy.get(row.id)
+    if (!failed) return false
+    const okId = succeededBy.get(row.id)
+    if (okId && okId > failed.id) return true
+    const desired = desiredOf(row)
+    const keys = Object.keys(desired) as Array<keyof DeviceDesiredConfig>
+    // 心跳只报音量/亮度：期望里有别的键（定时开关机）时心跳证明不了追平，不算
+    if (!keys.length || keys.some((k) => k !== 'volume' && k !== 'brightness')) return false
+    const failedAt = failed.completed_at ? new Date(failed.completed_at).getTime() : 0
+    return heartbeats.some((h) => {
+      if (h.deviceId !== row.id || h.receivedAt.getTime() <= failedAt) return false
+      // 心跳载荷顶层带 volume/brightness（可为 null，没读到不算追平）
+      const t = (h.payload ?? {}) as Record<string, unknown>
+      return keys.every((k) => typeof t[k] === 'number' && t[k] === desired[k])
+    })
+  }
+  return rows.map((row) => {
+    const desired = desiredOf(row)
     return toDevice(row, now, {
       desiredConfig: desired,
       configStatus: configStatusFor({
@@ -138,6 +221,8 @@ export async function withConfigState(
         }),
         hasOpenConfigCommand: openDevices.has(row.id),
         lastFinishedConfigStatus: lastFinished.get(row.id) ?? null,
+        recoveredAfterFailure: recoveredAfterFailure(row),
+        deviceOnline: deviceStatusAt(row.lastSeenAt, now, row.lastDisconnectedAt) === 'online',
       }),
     })
   })

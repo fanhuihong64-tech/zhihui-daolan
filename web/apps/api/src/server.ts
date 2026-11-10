@@ -291,6 +291,10 @@ const releaseService = new ReleaseService({
   },
   log: logger,
 })
+// R2：改位后先重生成设备层覆盖，fleet 落 refreshContent 时终端对账才会判 update
+deviceFleet.setSlotPositionChangedHook((info) =>
+  releaseService.refreshDeviceLayers(info.tenantId, info.projectId),
+)
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
 

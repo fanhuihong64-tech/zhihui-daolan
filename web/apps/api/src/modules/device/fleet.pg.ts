@@ -110,6 +110,17 @@ export interface DeviceFleetOptions {
   health?: HealthAssessor
   /** 截屏签名上传地址；不传时截屏指令 uploadUrl 为 null（终端内联小图） */
   uploads?: UploadSigner
+  /**
+   * 设备位位置/朝向保存后的钩子（R2）：发布服务据此重生成设备层覆盖，让终端拉到新「您在这里」。
+   * 由 server.ts 在发布服务构造后回填（发布服务依赖 fleet，构造顺序上只能后挂）；
+   * 钩子在落 refreshContent 指令之前 await，失败只记日志、不回滚改位。
+   */
+  onSlotPositionChanged?: (info: {
+    tenantId: string
+    projectId: string
+    slotId: string
+    deviceId: string
+  }) => Promise<void>
   now?: () => Date
 }
 
@@ -162,6 +173,7 @@ export class DeviceFleetService {
   readonly #assess: HealthAssessor
   readonly #uploads: UploadSigner | null
   readonly #now: () => Date
+  #onSlotPositionChanged: DeviceFleetOptions['onSlotPositionChanged']
 
   constructor(options: DeviceFleetOptions) {
     this.#db = options.db
@@ -172,7 +184,13 @@ export class DeviceFleetService {
     this.#adminUrl = options.adminUrl ?? null
     this.#assess = options.health ?? assessHealthByRules
     this.#uploads = options.uploads ?? null
+    this.#onSlotPositionChanged = options.onSlotPositionChanged
     this.#now = options.now ?? (() => new Date())
+  }
+
+  /** 改位钩子后挂（server.ts 在发布服务构造完后调用，见 DeviceFleetOptions 说明） */
+  setSlotPositionChangedHook(hook: NonNullable<DeviceFleetOptions['onSlotPositionChanged']>): void {
+    this.#onSlotPositionChanged = hook
   }
 
   // ── 匿名期：注册、轮询、激活码激活、换令牌 ─────────────────
@@ -1248,15 +1266,37 @@ export class DeviceFleetService {
         }
       },
     )
-    if (positionChanged && boundDeviceId) await this.#notifyPositionChanged(actor, boundDeviceId)
+    if (positionChanged && boundDeviceId)
+      await this.#notifyPositionChanged(actor, boundDeviceId, {
+        slotId: input.id,
+        projectId: row.projectId,
+      })
     return (await this.#decorateSlots(actor.tenantId, [row]))[0] as DeviceSlot
   }
 
   /**
-   * 改位后通知终端：落一条 refreshContent 指令（在线立即下发、离线排队补发），
-   * 终端据此重查期望内容并刷新设备层（「您在这里」）。通知失败不回滚改位本身。
+   * 改位后通知终端（R2）：先让发布服务按新位置重生成设备层覆盖——该设备的期望
+   * 内容哈希随之变化，refreshContent 对账才会判 update；再落 refreshContent 指令
+   * （在线立即下发、离线排队补发），终端重查期望、只下覆盖差分即刷新「您在这里」。
+   * 钩子与通知失败都不回滚改位本身（发布服务内部已吞错记日志，这里再兜一层）。
    */
-  async #notifyPositionChanged(actor: Actor, deviceId: string) {
+  async #notifyPositionChanged(
+    actor: Actor,
+    deviceId: string,
+    slot: { slotId: string; projectId: string },
+  ) {
+    if (this.#onSlotPositionChanged) {
+      try {
+        await this.#onSlotPositionChanged({
+          tenantId: actor.tenantId,
+          projectId: slot.projectId,
+          slotId: slot.slotId,
+          deviceId,
+        })
+      } catch {
+        /* 覆盖生成失败只影响即时生效，下次发布/重连对账仍会收敛 */
+      }
+    }
     try {
       await this.createCommand(actor, { deviceId, kind: 'refreshContent', params: {} })
     } catch {
@@ -1275,9 +1315,9 @@ export class DeviceFleetService {
       floor: number
     }[],
   ) {
-    const { rows, changedDeviceIds } = await withTenant(this.#db, actor.tenantId, async (tx) => {
+    const { rows, changed } = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const out: (typeof deviceSlots.$inferSelect)[] = []
-      const changedDeviceIds: string[] = []
+      const changed: { deviceId: string; slotId: string; projectId: string }[] = []
       for (const item of items) {
         const current = await this.#slotRow(tx, actor, item.id)
         await this.#assertProjectAndSpace(tx, actor, current.projectId, item.spaceId)
@@ -1317,7 +1357,7 @@ export class DeviceFleetService {
             current.y !== updated.y ||
             current.floor !== updated.floor)
         )
-          changedDeviceIds.push(bound.id)
+          changed.push({ deviceId: bound.id, slotId: item.id, projectId: updated.projectId })
         await appendAudit(tx, {
           tenantId: actor.tenantId,
           actorUserId: actor.userId,
@@ -1342,9 +1382,13 @@ export class DeviceFleetService {
           }),
         ),
       )
-      return { rows: out, changedDeviceIds }
+      return { rows: out, changed }
     })
-    for (const deviceId of changedDeviceIds) await this.#notifyPositionChanged(actor, deviceId)
+    for (const c of changed)
+      await this.#notifyPositionChanged(actor, c.deviceId, {
+        slotId: c.slotId,
+        projectId: c.projectId,
+      })
     return this.#decorateSlots(actor.tenantId, rows)
   }
 
