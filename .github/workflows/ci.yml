@@ -234,6 +234,10 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @devices
 
+      - name: 真机反馈修复冒烟（@devices-field：未标位置与去标注、认领点位、删位、危险区删设备、重新激活回原位、拖动改位下发、配置三态、瓦片缓存头）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @devices-field
+
       - name: 空间编辑器冒烟（@space：上传底图切片 → 落点 → 拖动撤销 → 属性面板，1440；820 / 375 地图与列表）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @space

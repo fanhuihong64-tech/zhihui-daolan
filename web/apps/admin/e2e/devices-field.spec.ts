@@ -1,4 +1,10 @@
+import { type ChildProcess, spawn } from 'node:child_process'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, type Page, test } from '@playwright/test'
+
+const ADMIN_DIR = fileURLToPath(new URL('.', import.meta.url))
+const WEB_ROOT = join(ADMIN_DIR, '../../..')
 
 /**
  * 第七件「真机反馈修复」后台侧（@devices-field）：
@@ -134,5 +140,436 @@ test.describe('真机反馈修复 · 后台 @devices-field', () => {
     await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0, {
       timeout: 15_000,
     })
+  })
+})
+
+/* ── R3 返工补测：删除设备 / 重新激活 / 拖动改位下发 / 配置三态 / 瓦片缓存头 ──
+   需要网关在跑（ws://127.0.0.1:8080）+ device-sim；激活与下发走 API，界面断言落在列表与详情。 */
+
+interface SlotLite {
+  id: string
+  name: string
+  currentDeviceId: string | null
+  position: { pixel: { x: number; y: number }; floor: number } | null
+  version: number
+}
+interface DeviceLite {
+  id: string
+  slotId: string | null
+  status: string
+  lifecycle: string
+  configStatus: string | null
+  position: { pixel: { x: number; y: number }; floor: number } | null
+  desiredConfig: { volume?: number | null; brightness?: number | null } | null
+}
+
+async function gatewayUp(): Promise<boolean> {
+  try {
+    const r = await fetch('http://127.0.0.1:8080/healthz')
+    return r.ok
+  } catch {
+    return false
+  }
+}
+
+const sims: ChildProcess[] = []
+function startSim(code: string): ChildProcess {
+  const sim = spawn('node', ['tools/device-sim/main.ts', '--code', code, '--serve'], {
+    cwd: WEB_ROOT,
+    env: process.env,
+    stdio: 'ignore',
+  })
+  sims.push(sim)
+  return sim
+}
+function stopSim(sim: ChildProcess) {
+  sim.kill('SIGTERM')
+  const i = sims.indexOf(sim)
+  if (i >= 0) sims.splice(i, 1)
+}
+
+/** API 直建设备位（可带空间与位置），返回设备位与明文激活码 */
+async function apiCreateSlot(
+  page: Page,
+  projectId: string,
+  name: string,
+  extra: { spaceId?: string; position?: { pixel: { x: number; y: number }; floor: number } } = {},
+): Promise<{ slot: SlotLite; code: string }> {
+  const res = await page.request.post('/v1/device-slots', {
+    data: { projectId, name, ...extra },
+  })
+  expect(res.ok(), `建设备位失败：${res.status()} ${await res.text()}`).toBe(true)
+  const json = (await res.json()) as { slot: SlotLite; activationCode: { code: string } }
+  return { slot: json.slot, code: json.activationCode.code }
+}
+
+async function getSlot(page: Page, slotId: string): Promise<SlotLite> {
+  const res = await page.request.get(`/v1/device-slots/${slotId}`)
+  expect(res.ok(), `查设备位失败：${res.status()}`).toBe(true)
+  return (await res.json()) as SlotLite
+}
+
+async function getDevice(page: Page, deviceId: string): Promise<DeviceLite> {
+  const res = await page.request.get(`/v1/devices/${deviceId}`)
+  expect(res.ok(), `查设备失败：${res.status()}`).toBe(true)
+  return (await res.json()) as DeviceLite
+}
+
+async function postCommand(
+  page: Page,
+  deviceId: string,
+  kind: string,
+  params: Record<string, unknown>,
+  ttlSeconds?: number,
+) {
+  const res = await page.request.post(`/v1/devices/${deviceId}/commands`, {
+    data: { kind, params, ...(ttlSeconds ? { ttlSeconds } : {}) },
+  })
+  expect(res.ok(), `下发 ${kind} 失败：${res.status()} ${await res.text()}`).toBe(true)
+}
+
+/** 二次验证弹窗（删除设备等敏感操作）：出现就输登录密码确认，没出现直接返回 */
+async function passStepUp(page: Page) {
+  const dialog = page.getByRole('dialog', { name: '确认是你本人' })
+  const shown = await dialog
+    .waitFor({ state: 'visible', timeout: 4_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!shown) return
+  await dialog.getByLabel('登录密码').fill(password as string)
+  await dialog.getByRole('button', { name: '确认' }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
+/** 等模拟终端激活并绑定到设备位，返回设备 id */
+async function waitBoundDevice(page: Page, slotId: string): Promise<string> {
+  let deviceId: string | null = null
+  await expect
+    .poll(
+      async () => {
+        deviceId = (await getSlot(page, slotId)).currentDeviceId
+        return deviceId
+      },
+      { timeout: 45_000, message: '模拟终端未在 45 秒内激活绑定' },
+    )
+    .not.toBeNull()
+  return deviceId as unknown as string
+}
+
+const BASEMAP_PNG = join(ADMIN_DIR, 'fixtures', 'space-basemap.png')
+
+interface TiledSpace {
+  id: string
+  tiles: { versionId: string; minZoom: number }
+}
+
+/**
+ * 找一个带瓦片的空间；都没有就给第一个带底图的空间上传夹具底图（1600×900）等切片完成。
+ * 数据集自带的底图只有 320×180 且无瓦片，拖动改位与瓦片缓存头都得用真瓦片空间（与 @space 同法）。
+ */
+async function ensureTiledSpace(page: Page, projectId: string): Promise<TiledSpace> {
+  const res = await page.request.get(`/v1/spaces?projectId=${projectId}&limit=100`)
+  const items = ((await res.json()).items ?? []) as SpaceLite[]
+  for (const s of items) {
+    if (!s.basemap) continue
+    const full = (await (await page.request.get(`/v1/spaces/${s.id}`)).json()) as {
+      tiles?: { versionId: string; minZoom: number } | null
+    }
+    if (full.tiles?.versionId)
+      return { id: s.id, tiles: full.tiles as { versionId: string; minZoom: number } }
+  }
+  const target = items.find((s) => s.basemap)
+  test.skip(!target, '第一个项目没有带底图的空间可上传切片')
+  const t = target as SpaceLite
+  await page.goto(`/space?p=${projectId}&space=${t.id}`)
+  await page.getByRole('tab', { name: '底图' }).click()
+  await page.getByTestId('basemap-file').setInputFiles(BASEMAP_PNG)
+  await expect(page.getByText('切片完成')).toBeVisible({ timeout: 120_000 })
+  const full = (await (await page.request.get(`/v1/spaces/${t.id}`)).json()) as {
+    tiles?: { versionId: string; minZoom: number } | null
+  }
+  expect(full.tiles?.versionId, '切片完成后仍没有瓦片版本').toBeTruthy()
+  return { id: t.id, tiles: full.tiles as { versionId: string; minZoom: number } }
+}
+
+test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
+  test.skip(!identifier || !password, '未配置 DEV_ADMIN_IDENTIFIER / DEV_ADMIN_PASSWORD')
+  test.describe.configure({ mode: 'serial' })
+
+  test.afterEach(() => {
+    for (const sim of [...sims]) stopSim(sim)
+  })
+
+  test('R3-1 删除设备：危险区删除 → 二次验证 → API 查 404、设备位回到待安装', async ({ page }) => {
+    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
+    test.setTimeout(180_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
+    const project = await signIn(page)
+
+    const name = `返工删除设备 ${Date.now().toString(36)}`
+    const { slot, code } = await apiCreateSlot(page, project.id, name)
+    startSim(code)
+    const deviceId = await waitBoundDevice(page, slot.id)
+
+    await page.goto(`/devices?p=${project.id}`)
+    const row = page.getByRole('row').filter({ hasText: name })
+    await expect(row).toContainText('在线', { timeout: 30_000 })
+    await page.getByText(name, { exact: true }).first().click()
+    const panel = page.getByRole('complementary', { name: '设备详情' })
+    // R12：删除入口在详情底部「危险区」，菜单里不该再有
+    const zone = panel.locator('section[aria-label="危险区"]')
+    await zone.scrollIntoViewIfNeeded()
+    await expect(zone.getByText(/不可恢复/)).toBeVisible()
+    await zone.getByRole('button', { name: '删除设备' }).click()
+
+    const confirm = page.getByRole('dialog', { name: /删除设备「/ })
+    await expect(confirm).toBeVisible()
+    await expect(confirm.getByText(/不可恢复/)).toBeVisible()
+    await confirm.getByRole('button', { name: '删除设备' }).click()
+    await passStepUp(page)
+
+    await expect
+      .poll(async () => (await page.request.get(`/v1/devices/${deviceId}`)).status(), {
+        timeout: 15_000,
+      })
+      .toBe(404)
+    await expect(row).toContainText('待安装', { timeout: 15_000 })
+    await expect(row).not.toContainText('在线')
+  })
+
+  test('R3-2 重新激活回原位：新设备继承位置与期望配置，旧设备退役', async ({ page }) => {
+    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
+    test.setTimeout(240_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
+    const project = await signIn(page)
+    const space = await basemapSpace(page, project.id)
+
+    const name = `返工重新激活 ${Date.now().toString(36)}`
+    const position = { pixel: { x: 600, y: 500 }, floor: 0 }
+    const { slot, code } = await apiCreateSlot(page, project.id, name, {
+      spaceId: space.id,
+      position,
+    })
+    const sim1 = startSim(code)
+    const deviceId1 = await waitBoundDevice(page, slot.id)
+    // 先把期望音量 66 下发并等它在旧设备上生效——期望值记在设备位上，换机要继承
+    await postCommand(page, deviceId1, 'setVolume', { level: 66 })
+    await expect
+      .poll(async () => (await getDevice(page, deviceId1)).desiredConfig?.volume ?? null, {
+        timeout: 15_000,
+      })
+      .toBe(66)
+    stopSim(sim1)
+
+    // 换机：重发激活码，新终端用新码激活
+    const reissue = await page.request.post(`/v1/device-slots/${slot.id}/activation-code`, {
+      data: {},
+    })
+    expect(reissue.ok(), `重发激活码失败：${reissue.status()}`).toBe(true)
+    const code2 = ((await reissue.json()) as { code: string }).code
+    startSim(code2)
+    let deviceId2 = ''
+    await expect
+      .poll(
+        async () => {
+          deviceId2 = (await getSlot(page, slot.id)).currentDeviceId ?? ''
+          return deviceId2
+        },
+        { timeout: 45_000, message: '新终端未绑回原设备位' },
+      )
+      .not.toBe(deviceId1)
+
+    const d2 = await getDevice(page, deviceId2)
+    expect(d2.slotId).toBe(slot.id)
+    expect(d2.position?.pixel).toEqual({ x: 600, y: 500 })
+    expect(d2.desiredConfig?.volume).toBe(66)
+    expect((await getDevice(page, deviceId1)).lifecycle).toBe('retired')
+
+    // 界面断言：详情里能看到新设备与继承的期望音量
+    await page.goto(`/devices?p=${project.id}`)
+    await page.getByText(name, { exact: true }).first().click()
+    const panel = page.getByRole('complementary', { name: '设备详情' })
+    await expect(panel.getByText('期望 66 · 实际 66')).toBeVisible({ timeout: 15_000 })
+  })
+
+  test('R3-3 空间页拖动改位：保存后 refreshContent 指令落库、设备位置同步', async ({ page }) => {
+    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
+    test.setTimeout(240_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
+    const project = await signIn(page)
+    const tiled = await ensureTiledSpace(page, project.id)
+
+    const name = `返工拖动改位 ${Date.now().toString(36)}`
+    const { slot, code } = await apiCreateSlot(page, project.id, name, {
+      spaceId: tiled.id,
+      position: { pixel: { x: 400, y: 300 }, floor: 0 },
+    })
+    startSim(code)
+    const deviceId = await waitBoundDevice(page, slot.id)
+
+    await page.goto(`/space?p=${project.id}&space=${tiled.id}&slot=${slot.id}`)
+    // 等编辑器加载完成（瓦片与图层就绪），slots 源里出现要素再拖
+    await page.waitForFunction(
+      () => {
+        const hook = (
+          window as unknown as {
+            __zjEditorMap?: { loaded: () => boolean; featureCount: (id: string) => number }
+          }
+        ).__zjEditorMap
+        return !!hook?.loaded() && hook.featureCount('slots') >= 1
+      },
+      undefined,
+      { timeout: 60_000 },
+    )
+    const at = (x: number, y: number) =>
+      page.evaluate(
+        ([px, py]) => {
+          const hook = (
+            window as unknown as {
+              __zjEditorMap: { project: (a: number, b: number) => { x: number; y: number } }
+            }
+          ).__zjEditorMap
+          const p = hook.project(px, py)
+          const r = document.querySelector('[data-testid="space-map"]')?.getBoundingClientRect()
+          if (!r) throw new Error('找不到地图容器')
+          return { x: r.left + p.x, y: r.top + p.y }
+        },
+        [x, y] as const,
+      )
+    const from = await at(400, 300)
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 60, from.y + 30, { steps: 10 })
+    await page.mouse.up()
+
+    await expect(page.getByText('已保存并下发终端').first()).toBeVisible({ timeout: 15_000 })
+    await expect
+      .poll(async () => (await getSlot(page, slot.id)).position?.pixel.x ?? 0, {
+        timeout: 15_000,
+        message: '拖动后设备位坐标没变',
+      })
+      .toBeGreaterThan(400)
+    await expect
+      .poll(
+        async () => {
+          const res = await page.request.get(`/v1/devices/${deviceId}/commands?limit=50`)
+          const items = ((await res.json()).items ?? []) as { kind: string }[]
+          return items.some((c) => c.kind === 'refreshContent')
+        },
+        { timeout: 15_000, message: '改位后没有 refreshContent 指令落库' },
+      )
+      .toBe(true)
+    const slotNow = await getSlot(page, slot.id)
+    await expect
+      .poll(async () => (await getDevice(page, deviceId)).position?.pixel ?? null, {
+        timeout: 15_000,
+      })
+      .toEqual(slotNow.position?.pixel)
+  })
+
+  test('R3-4 配置三态：已生效 / 同步中 / 待上线同步，徽标文案逐一断言', async ({ page }) => {
+    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
+    test.setTimeout(360_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
+    const project = await signIn(page)
+
+    // ① 已生效：在线设备下发 setVolume，等服务端对账报 synced，详情徽标「已生效」
+    const nameA = `返工配置生效 ${Date.now().toString(36)}`
+    const a = await apiCreateSlot(page, project.id, nameA)
+    startSim(a.code)
+    const deviceA = await waitBoundDevice(page, a.slot.id)
+    await postCommand(page, deviceA, 'setVolume', { level: 55 })
+    await expect
+      .poll(async () => (await getDevice(page, deviceA)).configStatus, {
+        timeout: 45_000,
+        message: '在线设备下发后未对账到 synced',
+      })
+      .toBe('synced')
+    await page.goto(`/devices?p=${project.id}`)
+    await page.getByText(nameA, { exact: true }).first().click()
+    const panelA = page.getByRole('complementary', { name: '设备详情' })
+    await expect(panelA.getByText('已生效', { exact: true })).toBeVisible({ timeout: 15_000 })
+
+    // ② 同步中：设备激活后下线，再下发 setVolume（指令开着没人接）→ configStatus=syncing
+    const nameB = `返工配置同步中 ${Date.now().toString(36)}`
+    const b = await apiCreateSlot(page, project.id, nameB)
+    const simB = startSim(b.code)
+    const deviceB = await waitBoundDevice(page, b.slot.id)
+    stopSim(simB)
+    await expect
+      .poll(async () => (await getDevice(page, deviceB)).status, {
+        timeout: 60_000,
+        message: '模拟终端停掉后设备未变离线',
+      })
+      .toBe('offline')
+    await postCommand(page, deviceB, 'setVolume', { level: 77 })
+    await expect
+      .poll(async () => (await getDevice(page, deviceB)).configStatus, {
+        timeout: 20_000,
+        message: '离线设备挂着未过期指令时未报 syncing',
+      })
+      .toBe('syncing')
+    await page.goto(`/devices?p=${project.id}`)
+    await page.getByText(nameB, { exact: true }).first().click()
+    const panelB = page.getByRole('complementary', { name: '设备详情' })
+    await expect(panelB.getByText('同步中', { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(panelB.getByText(/期望 77 · 实际/)).toBeVisible()
+
+    // ③ 待上线同步：另一台离线设备，下发带 10 秒有效期的 setVolume，过期作废 →
+    // configStatus=pending_online（R7 新枚举），详情徽标「待上线同步」，列表不露「配置同步失败」
+    const nameC = `返工配置待上线 ${Date.now().toString(36)}`
+    const c = await apiCreateSlot(page, project.id, nameC)
+    const simC = startSim(c.code)
+    const deviceC = await waitBoundDevice(page, c.slot.id)
+    stopSim(simC)
+    await expect
+      .poll(async () => (await getDevice(page, deviceC)).status, { timeout: 60_000 })
+      .toBe('offline')
+    await postCommand(page, deviceC, 'setVolume', { level: 78 }, 10)
+    await expect
+      .poll(async () => (await getDevice(page, deviceC)).configStatus, {
+        timeout: 150_000,
+        message: '指令过期作废后未报 pending_online（待 R7 后端枚举落地）',
+      })
+      .toBe('pending_online')
+    await page.goto(`/devices?p=${project.id}`)
+    const rowC = page.getByRole('row').filter({ hasText: nameC })
+    await expect(rowC).not.toContainText('配置同步失败')
+    await page.getByText(nameC, { exact: true }).first().click()
+    const panelC = page.getByRole('complementary', { name: '设备详情' })
+    await expect(panelC.getByText('待上线同步', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    })
+  })
+
+  test('R3-4b 配置「失败」态：模拟终端对配置类指令恒回成功，界面/API 都造不出——由单测覆盖', async () => {
+    // device-sim 只对 screenshot 回 rejected，setVolume/setBrightness 恒成功，
+    // 离线过期走的是 pending_online 而非 failed；failed 只能由真机回执失败产生。
+    // 覆盖在单测：apps/admin/test/devices-field.test.ts（configSyncState/configAnomaly 的 failed 行）
+    // 与后端 configStatusFor 的失败用例。此处留痕，不假跑。
+    test.skip(true, '模拟终端造不出配置失败回执，见注释')
+  })
+
+  test('R3-5 瓦片缓存头：private + max-age=31536000 + immutable（R4 口径）', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const project = await signIn(page)
+    const tiled = await ensureTiledSpace(page, project.id)
+    // 伪投影下瓦片索引不从 0,0 起：捕获编辑器真实发出的第一张瓦片请求，再用同一地址断言响应头
+    const tileRequest = page.waitForRequest(
+      (r) => r.url().includes(`/basemaps/${tiled.tiles.versionId}/tiles/`),
+      { timeout: 60_000 },
+    )
+    await page.goto(`/space?p=${project.id}&space=${tiled.id}`)
+    const req = await tileRequest
+    const res = await page.request.get(req.url())
+    expect(res.status()).toBe(200)
+    const cc = res.headers()['cache-control'] ?? ''
+    expect(cc, `cache-control 实际为：${cc}`).toContain('private')
+    expect(cc).toContain('max-age=31536000')
+    expect(cc).toContain('immutable')
   })
 })
