@@ -540,6 +540,77 @@ describe.skipIf(!hasTestDatabase())('批量导入返工样本（PostgreSQL + SDK
     }
   }, 60_000)
 
+  it('C04 补洞：无文本点位被别名命中，新建文本标题用点位名（不留空标题）', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '揽月台' },
+      pixel: { x: 110, y: 110 },
+    })
+    // 不种任何文本（模拟 POST /v1/pois 建完就没写过内容的点位），只给别名
+    await admin.query(
+      `insert into poi_aliases (tenant_id, project_id, poi_id, alias, alias_norm)
+       values ($1, $2, $3, '月台', '月台')`,
+      [TENANT, ids.project, poi.id],
+    )
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['月台', body('月台别名行正文')],
+      ]),
+    })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(1)
+    expect(rows.items[0]?.match?.poiId).toBe(poi.id)
+    expect(rows.items[0]?.match?.method).toBe('alias')
+    await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    const texts = await admin.query<{ title: string; body: string }>(
+      `select title, body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [poi.id],
+    )
+    expect(texts.rows).toHaveLength(1)
+    // 没有既有标题可保留时，用点位名作标题，不落成空标题
+    expect(texts.rows[0]?.title).toBe('揽月台')
+    expect(texts.rows[0]?.body).toContain('月台别名行正文')
+    const name = await admin.query<{ zh: string }>(
+      `select name ->> 'zh' as zh from pois where id = $1`,
+      [poi.id],
+    )
+    expect(name.rows[0]?.zh).toBe('揽月台')
+  }, 60_000)
+
+  it('C04 补洞：无文本点位被模糊命中，新建文本标题用点位名（不留空标题）', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '碧波潭游客服务中心' },
+      pixel: { x: 120, y: 120 },
+    })
+    const batch = await client.contentImport.upload({
+      projectId: ids.project,
+      file: await xlsxFile([
+        ['名称', '介绍'],
+        ['碧波潭游客服务中心前', body('碧波潭模糊行正文')],
+      ]),
+    })
+    const rows = await client.contentImport.rows({ id: batch.id })
+    expect(rows.items).toHaveLength(1)
+    expect(rows.items[0]?.match?.poiId).toBe(poi.id)
+    expect(rows.items[0]?.match?.method).toBe('fuzzy')
+    await client.contentImport.apply({ id: batch.id, spaceId: ids.space })
+    const texts = await admin.query<{ title: string; body: string }>(
+      `select title, body from poi_texts where poi_id = $1 and deleted_at is null`,
+      [poi.id],
+    )
+    expect(texts.rows).toHaveLength(1)
+    expect(texts.rows[0]?.title).toBe('碧波潭游客服务中心')
+    expect(texts.rows[0]?.body).toContain('碧波潭模糊行正文')
+    const name = await admin.query<{ zh: string }>(
+      `select name ->> 'zh' as zh from pois where id = $1`,
+      [poi.id],
+    )
+    expect(name.rows[0]?.zh).toBe('碧波潭游客服务中心')
+  }, 60_000)
+
   it('B11 压缩包 wav/m4a 音频：清单标格式不支持，入库未挂计数如实、不静默丢弃', async () => {
     const xlsx = await xlsxFile([
       ['名称', '介绍'],

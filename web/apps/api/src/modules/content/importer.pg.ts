@@ -1394,6 +1394,8 @@ export class ContentImporter {
       // 未匹配 + 选了新建：每个分组建一个待落位点位
       const creating = rows.filter((r) => r.resolution === 'create' && !r.matchPoiId)
       const newPoi = new Map<string, string>()
+      // 点位名（C04 补洞兜底用）：本批新建的在建时记下，命中的既有点位在写行前预查
+      const poiNameById = new Map<string, string>()
       if (creating.length) {
         let spaceId = input.spaceId
         if (spaceId) {
@@ -1488,8 +1490,28 @@ export class ContentImporter {
               })
               .onConflictDoNothing()
           newPoi.set(group, id)
+          poiNameById.set(id, title)
           out.newPois += 1
         }
+      }
+      // C04 补洞预查：命中既有点位的点位名与既有文本标题。别名/模糊行抑制标题写入的
+      // 前提是「有既有标题可保留」；点位压根没有该语种文本（如刚建的点位）时没有标题
+      // 可留，新建文本会落成 title=''——写行时改用点位名补上（见循环内 title 计算）。
+      const matchedIds = [
+        ...new Set(rows.map((r) => r.matchPoiId).filter((v): v is string => v != null)),
+      ]
+      const existingTextTitle = new Map<string, string>()
+      if (matchedIds.length) {
+        const nameRows = await tx
+          .select({ id: pois.id, name: pois.name })
+          .from(pois)
+          .where(and(inArray(pois.id, matchedIds), isNull(pois.deletedAt)))
+        for (const p of nameRows) poiNameById.set(p.id, (p.name as { zh: string }).zh ?? '')
+        const textTitleRows = await tx
+          .select({ poiId: poiTexts.poiId, lang: poiTexts.lang, title: poiTexts.title })
+          .from(poiTexts)
+          .where(and(inArray(poiTexts.poiId, matchedIds), isNull(poiTexts.deletedAt)))
+        for (const t of textTitleRows) existingTextTitle.set(`${t.poiId}|${t.lang}`, t.title)
       }
       const touched = new Set<string>()
       for (const r of rows) {
@@ -1523,9 +1545,15 @@ export class ContentImporter {
           r.matchPoiId != null &&
           (r.matchMethod === 'alias' || r.matchMethod === 'fuzzy') &&
           r.raw.renamed !== '1'
+        // C04 补洞：没有可保留的既有标题（该语种还没文本，或既有标题本就是空串——
+        // 多半是本缺陷早前落下的空标题行）且行标题也定不下来时，用点位名作标题；
+        // 点位名本身不动。已有非空标题的更新路径不受影响。
+        let title = keepExistingTitle ? '' : (r.raw.title ?? '')
+        if (!title && !existingTextTitle.get(`${poiId}|${r.lang}`))
+          title = poiNameById.get(poiId) ?? ''
         const fields = nonEmpty({
           // 不写标题时给空串，nonEmpty 会剔除（writeText 合并时保留既有标题）
-          title: keepExistingTitle ? '' : (r.raw.title ?? ''),
+          title,
           summary: r.raw.summary ?? '',
           body: r.raw.body ?? '',
           script: r.raw.script ?? '',
@@ -1548,6 +1576,8 @@ export class ContentImporter {
         if (written.created) out.created += 1
         else if (written.changed) out.updated += 1
         else out.unchanged += 1
+        // 同批多行写同一（点位，语种）时，后行要看得见先行刚建的文本标题（C04 补洞口径）
+        if (written.created) existingTextTitle.set(`${poiId}|${r.lang}`, written.row.title)
         // 简介是写入时由正文自动摘的（raw 里没给、正文非空、且确实写动了）
         if (
           (written.created || written.changed) &&
