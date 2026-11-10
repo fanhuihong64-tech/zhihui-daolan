@@ -25,6 +25,7 @@ import {
   isNull,
   type OutboxEvent,
   pois,
+  projects,
   type SpaceGeorefValue,
   spaces,
   sql,
@@ -119,6 +120,23 @@ export class SpaceEditor {
   readonly #projects: ProjectRepository
   /** 打开过的 PMTiles（目录缓存在实例里）；按资源 ID，最多留 32 个 */
   readonly #archives = new Map<string, PMTiles>()
+  /**
+   * 瓦片解析缓存（第七件·13）：底图版本 ID → 归档资源与所属项目（含 region / createdBy，
+   * 供命中时在内存里复核数据范围）。底图版本一旦就绪，归档永不变（重新切片是新版本新 ID），
+   * 故解析结果可缓存；TTL 60 秒兜住「版本被删 / 项目归属刚调整」的陈旧窗口。命中时一块
+   * 瓦片零查库——此前每块瓦片都要走 getBasemap 的约 4 个事务（版本行、空间行、资源描述、
+   * 项目范围校验），一张地图几十块瓦片就是几百次往返，全压在连接池与慢 CPU 上。
+   */
+  readonly #tileSources = new Map<
+    string,
+    {
+      archiveAssetId: string
+      projectId: string
+      region: string | null
+      createdBy: string | null
+      expiresAt: number
+    }
+  >()
 
   constructor(deps: {
     db: Database
@@ -690,10 +708,51 @@ export class SpaceEditor {
 
   // ───────────────────────── 瓦片读取 ─────────────────────────
 
-  async readTile(actor: SpaceActor, id: string, z: number, x: number, y: number) {
+  /** 数据范围内存复核：与 projectScopeCondition 同语义，只是对着缓存里的项目行判断。 */
+  #tileScopeAllows(
+    actor: SpaceActor,
+    entry: { projectId: string; region: string | null; createdBy: string | null },
+  ): boolean {
+    const scope = actor.scope
+    if (!scope || scope.kind === 'all') return true
+    if (scope.kind === 'projects') return scope.projectIds.includes(entry.projectId)
+    if (scope.kind === 'regions')
+      return entry.region !== null && scope.regions.includes(entry.region)
+    // own：仅自己创建的项目（范围为空集时 projectScopeCondition 给 false，这里同理）
+    return entry.createdBy !== null && entry.createdBy === scope.userId
+  }
+
+  /**
+   * 瓦片归档资源 ID：先查进程内解析缓存（命中且数据范围内存复核通过则零查库），
+   * 未命中走 getBasemap 全量校验（版本行 + 项目范围）后回填缓存。
+   */
+  async #tileAssetId(actor: SpaceActor, id: string): Promise<string> {
+    const cacheKey = `${actor.tenantId}:${id}`
+    const cached = this.#tileSources.get(cacheKey)
+    if (cached && cached.expiresAt > Date.now() && this.#tileScopeAllows(actor, cached))
+      return cached.archiveAssetId
     const version = await this.getBasemap(actor, id)
     if (!version.archive) throw contractError('TILE_NOT_FOUND')
-    const assetId = version.archive.assetId
+    const [project] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select({ region: projects.region, createdBy: projects.createdBy })
+        .from(projects)
+        .where(eq(projects.id, version.projectId)),
+    )
+    if (this.#tileSources.size >= 256)
+      this.#tileSources.delete(this.#tileSources.keys().next().value as string)
+    this.#tileSources.set(cacheKey, {
+      archiveAssetId: version.archive.assetId,
+      projectId: version.projectId,
+      region: project?.region ?? null,
+      createdBy: project?.createdBy ?? null,
+      expiresAt: Date.now() + 60_000,
+    })
+    return version.archive.assetId
+  }
+
+  async readTile(actor: SpaceActor, id: string, z: number, x: number, y: number) {
+    const assetId = await this.#tileAssetId(actor, id)
     const tile = await readArchiveTile(this.#archives, assetId, z, x, y, async () => {
       const record = await this.#assets.get(actor.tenantId, assetId)
       return record ? new PMTiles(new StorageSource(this.#storage, record.storageKey)) : null
