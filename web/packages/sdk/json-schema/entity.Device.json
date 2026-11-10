@@ -806,7 +806,7 @@
     },
     "DeviceConfigStatus": {
       "type": "string",
-      "enum": ["synced", "syncing", "failed"],
+      "enum": ["synced", "syncing", "failed", "pending_online"],
       "title": "配置同步状态"
     }
   }

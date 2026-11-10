@@ -581,7 +581,7 @@ export const deviceAuth = {
 /** 设备详情页的附加接口（吊销、退役、删除、心跳、会话）。 */
 export const deviceOps = {
   delete: base
-    .meta({ permission: 'device.unit.retire', idempotent: true, stepUp: true })
+    .meta({ permission: 'device.unit.delete', idempotent: true, stepUp: true })
     .route({
       method: 'DELETE',
       path: `${API_PREFIX}/devices/{id}`,

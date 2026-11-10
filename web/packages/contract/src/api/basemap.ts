@@ -6,7 +6,7 @@ import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
 /** 瓦片不可变（版本号进了 URL），浏览器与终端可长期缓存。 */
-export const TILE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+export const TILE_CACHE_CONTROL = 'private, max-age=31536000, immutable'
 
 /** 底图上传上限：文件 512 MB（像素上限 5 亿，见切片器）。 */
 export const BASEMAP_MAX_BYTES = 512 * 1024 * 1024

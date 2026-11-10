@@ -2097,7 +2097,8 @@
                 "enum": [
                   "synced",
                   "syncing",
-                  "failed"
+                  "failed",
+                  "pending_online"
                 ],
                 "type": "string",
                 "title": "配置同步状态"
@@ -3096,7 +3097,8 @@
                 "enum": [
                   "synced",
                   "syncing",
-                  "failed"
+                  "failed",
+                  "pending_online"
                 ],
                 "type": "string",
                 "title": "配置同步状态"
@@ -6341,6 +6343,7 @@
                 "device.unit.screenshot",
                 "device.unit.revoke",
                 "device.unit.retire",
+                "device.unit.delete",
                 "device.slot.read",
                 "device.slot.manage",
                 "device.command.read",
@@ -6941,6 +6944,7 @@
                 "device.unit.screenshot",
                 "device.unit.revoke",
                 "device.unit.retire",
+                "device.unit.delete",
                 "device.slot.read",
                 "device.slot.manage",
                 "device.command.read",
@@ -20468,6 +20472,7 @@
                         "device.unit.screenshot",
                         "device.unit.revoke",
                         "device.unit.retire",
+                        "device.unit.delete",
                         "device.slot.read",
                         "device.slot.manage",
                         "device.command.read",
@@ -21726,6 +21731,7 @@
                         "device.unit.screenshot",
                         "device.unit.revoke",
                         "device.unit.retire",
+                        "device.unit.delete",
                         "device.slot.read",
                         "device.slot.manage",
                         "device.command.read",
@@ -59180,8 +59186,8 @@
           }
         },
         "x-zhijing-step-up": true,
-        "x-zhijing-permission": "device.unit.retire",
-        "x-zhijing-permission-label": "退役设备（解绑设备位、清除终端数据）"
+        "x-zhijing-permission": "device.unit.delete",
+        "x-zhijing-permission-label": "删除设备（物理删除记录，先吊销再删）"
       }
     },
     "/v1/devices/{id}/revoke": {

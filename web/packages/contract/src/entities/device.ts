@@ -54,7 +54,7 @@ export type DeviceDesiredConfig = z.infer<typeof deviceDesiredConfigSchema>
  * synced 已生效；syncing 同步中（含期望未下发完、或实际已漂移待重连对账重推）；failed 最近一次配置指令失败，可重试。
  */
 export const deviceConfigStatusSchema = z
-  .enum(['synced', 'syncing', 'failed'])
+  .enum(['synced', 'syncing', 'failed', 'pending_online'])
   .meta({ id: 'DeviceConfigStatus', title: '配置同步状态' })
 
 export type DeviceConfigStatus = z.infer<typeof deviceConfigStatusSchema>

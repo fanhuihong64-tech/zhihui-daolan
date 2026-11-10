@@ -61,6 +61,7 @@
               "device.unit.screenshot",
               "device.unit.revoke",
               "device.unit.retire",
+              "device.unit.delete",
               "device.slot.read",
               "device.slot.manage",
               "device.command.read",
