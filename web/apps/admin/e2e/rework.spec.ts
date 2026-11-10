@@ -608,7 +608,9 @@ test.describe('阶段一返工二轮 @rework', () => {
 
 // ───────────────────────── 第三轮返工（C01/C03/C05/C07/C09） ─────────────────────────
 
-const SHOTS3 = '/home/hatch/workspace/zhijing-easy/shots3'
+/** 截图落盘目录：默认相对工作目录（CI 可写），可用环境变量 SHOTS3 指到别处 */
+// biome-ignore lint/suspicious/noUndeclaredEnvVars: 截图目录是 e2e 专用可选覆盖，不进 turbo 任务环境声明
+const SHOTS3 = process.env.SHOTS3 ?? 'test-results/shots3-round4'
 
 async function ensureShots3() {
   const { mkdir } = await import('node:fs/promises')
@@ -909,7 +911,7 @@ test.describe('第三轮返工 @rework', () => {
     await expect.poll(readOrder, { timeout: 15_000 }).toEqual(before)
   })
 
-  test('C09 键盘撤销：弹窗内只用 Tab+Enter 撤销，弹窗保持打开', async ({ page }) => {
+  test('C09 焦点直达撤销：删后焦点自动落到撤销按钮，Enter 撤销且弹窗保持打开', async ({ page }) => {
     test.setTimeout(120_000)
     const projectId = await openProject(page, 1440, 900)
     const spaceId = await firstSpaceId(page, projectId)
@@ -938,20 +940,95 @@ test.describe('第三轮返工 @rework', () => {
     await expect(dialog.getByText(`已删除「${typeName}」`, { exact: true })).toBeVisible({
       timeout: 10_000,
     })
-    // 不碰鼠标：焦点陷在弹窗内循环 Tab，直到落到弹窗内的「撤销」按钮
-    let hit = false
-    for (let i = 0; i < 120 && !hit; i++) {
-      await page.keyboard.press('Tab')
-      hit = await page.evaluate(() => {
-        const el = document.activeElement as HTMLElement | null
-        if (el?.tagName !== 'BUTTON') return false
-        if (!el.closest('[role="dialog"]')) return false
-        return (el.textContent ?? '').trim() === '撤销'
-      })
-    }
-    expect(hit, '120 次 Tab 内焦点没落到弹窗内的「撤销」按钮').toBe(true)
+    // 第四轮：撤销行出现时焦点自动直达弹窗内的「撤销」按钮（零次 Tab）
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const el = document.activeElement as HTMLElement | null
+            if (el?.tagName !== 'BUTTON') return false
+            if (!el.closest('[role="dialog"]')) return false
+            return (el.textContent ?? '').trim() === '撤销'
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe(true)
     await page.keyboard.press('Enter')
     await expect(dialog.locator(`input[value="${typeName}"]`)).toBeVisible({ timeout: 15_000 })
     await expect(dialog).toBeVisible()
+    // 撤销后焦点留在弹窗内（触发按钮或弹窗标题），不丢到 body
+    const focusInside = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null
+      return !!el && el !== document.body && !!el.closest('[role="dialog"]')
+    })
+    expect(focusInside, '撤销后焦点丢出弹窗').toBe(true)
+  })
+})
+
+// ───────────────────────── 第四轮返工（C06 三处同源） ─────────────────────────
+
+test.describe('第四轮返工 @rework', () => {
+  /** 歧义行（同名近名多候选）选「新建」：预览五格、按钮、落位列表、完成页四处同数 */
+  async function ambiguousCreateFlow(page: Page, width: number, height: number, shotTag: string) {
+    test.setTimeout(180_000)
+    await ensureShots3()
+    const projectId = await openProject(page, width, height)
+    const spaceId = await firstSpaceId(page, projectId)
+    await ensureAmbiguousPair(page, projectId, spaceId)
+    const before = (await listPois(page, projectId)).filter((p) => p.name.zh === '同心亭').length
+    await uploadCsv(
+      page,
+      projectId,
+      [
+        ['名称', '简介'],
+        ['同心亭', body('同心亭')],
+      ],
+      'rework-r4-c06.csv',
+    )
+    expect(await toCheckStep(page)).toBe(true)
+    const row = page.locator('li', { hasText: '同心亭' }).first()
+    await row.getByRole('button', { name: '新建', exact: true }).click()
+    await toPreviewStep(page)
+    // 预览五格：新增 1 条、冲突待选 0、未匹配待定 0（不再是旧口径的新增 0）
+    // Figure 是「标签+数值」的小块，按整块文本锚定
+    await expect(
+      page
+        .locator('div')
+        .filter({ hasText: /^新增\s*1$/ })
+        .first(),
+    ).toBeVisible()
+    await expect(
+      page
+        .locator('div')
+        .filter({ hasText: /^冲突待选\s*0$/ })
+        .first(),
+    ).toBeVisible()
+    await expect(
+      page
+        .locator('div')
+        .filter({ hasText: /^未匹配待定\s*0$/ })
+        .first(),
+    ).toBeVisible()
+    // 按钮：新建 1 个点位、新增 1 条（与五格、完成页同源）
+    await expect(importButton(page)).toHaveText(/新建 1 个点位，新增 1 条/)
+    // 落位列表同口径：歧义新建行在待落位列表里
+    await expect(page.getByText('同心亭', { exact: false }).first()).toBeVisible()
+    await page.screenshot({ path: `${SHOTS3}/r4-c06-preview-${shotTag}.png`, fullPage: true })
+    await importButton(page).click()
+    await expect(page.getByText(/导入完成|已导入/)).toBeVisible({ timeout: 20_000 })
+    const doneText = (await page.textContent('body')) ?? ''
+    expect(doneText, '完成页新建数与按钮不一致').toContain('新建 1 个点位')
+    expect(doneText).toContain('已导入 1 条')
+    await page.screenshot({ path: `${SHOTS3}/r4-c06-done-${shotTag}.png`, fullPage: true })
+    const after = (await listPois(page, projectId)).filter((p) => p.name.zh === '同心亭').length
+    expect(after).toBe(before + 1)
+  }
+
+  test('C06 近名冲突行选新建：预览/按钮/落位/完成页同数（1440）', async ({ page }) => {
+    await ambiguousCreateFlow(page, 1440, 900, '1440')
+  })
+
+  test('C06 近名冲突行选新建：预览/按钮/落位/完成页同数（390）', async ({ page }) => {
+    await ambiguousCreateFlow(page, 390, 844, '390')
   })
 })
