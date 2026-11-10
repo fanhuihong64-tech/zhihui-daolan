@@ -18,6 +18,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableFloatStateOf
+import com.zhijing.terminal.ui.theme.ZjEase
 import com.zhijing.core.content.GuideAudio
 import java.io.File
 import androidx.compose.animation.core.LinearEasing
@@ -63,8 +70,10 @@ import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackageAttractMode
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.LocalMapEngine
+import com.zhijing.terminal.guide.map.LocalMarkerFeed
 import com.zhijing.terminal.guide.map.MapInk
 import com.zhijing.terminal.guide.map.MapRecenter
+import com.zhijing.terminal.guide.map.MarkerFeed
 import com.zhijing.terminal.guide.map.MarkerLayer
 import com.zhijing.terminal.guide.map.TileSource
 import com.zhijing.terminal.guide.map.drawBasemap
@@ -84,12 +93,16 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     val s = GuideStrings.of(session.lang)
     val portrait = LocalTerminalMetrics.current.layout.isPortraitFamily
     val engine = LocalMapEngine.current
+    val reduced = reducedMotion()
     val navigating = session.mode == GuideMode.NAV && nav != null
     LaunchedEffect(camera.viewWidth, camera.viewHeight, session.homeRevision) {
         if (camera.viewWidth > 0 && session.mode != GuideMode.NAV && (!camera.initialized || session.selectedId == null)) camera.home(content, portrait)
     }
+    // 选中点位：相机平滑飞过去把它移到画面中上部（第七件·4）；系统减动效时直接到位
     LaunchedEffect(session.selectedId, camera.viewHeight) {
-        if (session.mode != GuideMode.NAV) session.selected?.let { camera.focus(it.x, it.y) }
+        if (session.mode != GuideMode.NAV) session.selected?.let {
+            if (reduced) camera.focus(it.x, it.y) else camera.focusAnimated(it.x, it.y)
+        }
     }
     // 开始导航：缩放到能完整看到全程（含「您在这里」与各站）
     LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight) {
@@ -101,20 +114,24 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     // 无操作 N 秒自动回中（默认视角 / 路线整段进视野），规则在 :core MapViewport
     MapRecenter(content, session, camera, nav)
     val lines = if (navigating) nav!!.lines else emptyList()
+    // GL 标记的数据通道：MarkerLayer 写、引擎读（后备渲染器不读，照旧自己画）
+    val markerFeed = remember { MarkerFeed() }
     Box(modifier.background(camera.edgeColor?.let { edgeFill(it) } ?: c.surfacePage).trackMapTouches(camera)) {
-        CompositionLocalProvider(LocalRouteLine provides lines) {
+        CompositionLocalProvider(LocalRouteLine provides lines, LocalMarkerFeed provides markerFeed) {
             engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
         }
         if (navigating) RouteLayer(nav!!, camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
-        MarkerLayer(
-            content = content,
-            camera = camera,
-            lang = session.lang,
-            hereLabel = s.youAreHere,
-            categoryKey = if (navigating) null else session.category,
-            selectedId = if (navigating) nav!!.ordered.lastOrNull()?.id else session.selectedId,
-            onSelect = { if (!navigating) session.select(it) },
-        )
+        CompositionLocalProvider(LocalMarkerFeed provides markerFeed) {
+            MarkerLayer(
+                content = content,
+                camera = camera,
+                lang = session.lang,
+                hereLabel = s.youAreHere,
+                categoryKey = if (navigating) null else session.category,
+                selectedId = if (navigating) nav!!.ordered.lastOrNull()?.id else session.selectedId,
+                onSelect = { if (!navigating) session.select(it) },
+            )
+        }
         // 北：手绘图不旋转，左上固定一个指示，方便对照（终端体验设计 §4.2）
         Column(
             Modifier
@@ -127,6 +144,18 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
         ) {
             Glyph(GuideGlyph.NORTH, 36.dp, c.textPrimary)
             Txt(s.north, TerminalType.label, c.textSecondary)
+        }
+        // 设备位还没标位置（内容包里本机位置为空）：地图左下角常驻小字说明，标好后自动消失；
+        // 不进 GL 是因为这行字属于界面提示而非地图内容，且后备渲染器也要一致显示
+        if (content.here == null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(24.dp)
+                    .clip(RoundedCornerShape(TerminalTokens.Radius.control))
+                    .background(c.surfacePanel.copy(alpha = 0.92f))
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
         }
         Column(
             Modifier
@@ -170,7 +199,7 @@ fun BasemapCrop(source: TileSource, x: Double, y: Double, modifier: Modifier = M
     }
 }
 
-/** 景点详情（竖屏在地图下方，横屏为右侧 840 栏）：图片视频轮播（没有时用底图裁切）、标题、位置、讲解播放条、多语言正文（栏内滚动）、开放时间 */
+/** 景点详情（竖屏在地图下方，横屏为右侧 840 栏）：方形小地图与标题并排、图片视频轮播、讲解播放条、多语言正文（栏内滚动）、开放时间 */
 @Composable
 fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, tiles: TileSource, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
@@ -211,34 +240,57 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             .height(if (compact) 200.dp else 320.dp)
             .clip(RoundedCornerShape(24.dp))
         // R25：存过 blocks 编排时不在这里放整组轮播，媒体/图集/讲解/正文都到下面按 blocks 顺序逐段渲染；
-        // 没存过编排（旧包/未排过）时维持原来的整组轮播在标题之上。
+        // 没存过编排（旧包/未排过）时维持原来的整组轮播。
         val ordered = !poi.blocks.isNullOrEmpty()
-        if (!ordered) {
-            // 图片视频按后台编排轮播（PoiMedia.kt）；一项都没有时用底图裁切
-            if (!PoiMediaCarousel(content, poi, lang, mediaModifier)) BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
-            Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
-        }
-        Txt(title.text, TerminalType.title, if (poi.closed == true) c.textMuted else c.textPrimary, maxLines = 2)
-        if (poi.closed == true) {
-            Spacer(Modifier.height(12.dp))
-            val reason = poi.closedReason?.let { content.pick(it, lang)?.text }
-            Txt(
-                listOfNotNull(s.temporarilyClosed, reason).joinToString(" · "),
-                TerminalType.body,
-                c.textMuted,
-            )
-        }
-        if (title.isFallbackFor(lang)) {
-            Spacer(Modifier.height(8.dp))
-            Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
-        }
         val position = listOfNotNull(
             dir?.let { s.position(s.directions[it]) },
             meters?.let { s.meters(((it / 10).roundToInt() * 10)) },
         ).joinToString(" · ")
-        if (position.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Txt(position, TerminalType.body, c.textSecondary)
+        // 方形小地图 + 标题（第七件·4）：详情里的地图退成标题旁的方形小块——竖屏在标题左侧、横屏左图右文；
+        // 点位在小地图正中，用朱砂点标出（朱砂只给「当前选中」）。有照片 / 视频时轮播在标题行下方整幅放。
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Box(
+                Modifier
+                    .size(DetailTransition.thumbSizeDp(compact).dp)
+                    .clip(RoundedCornerShape(24.dp)),
+            ) {
+                BasemapCrop(tiles, poi.x, poi.y, Modifier.fillMaxSize())
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(c.keyFigure)
+                        .border(3.dp, Color.White, CircleShape),
+                )
+            }
+            Spacer(Modifier.width(24.dp))
+            Column(Modifier.weight(1f)) {
+                Txt(title.text, TerminalType.title, if (poi.closed == true) c.textMuted else c.textPrimary, maxLines = 2)
+                if (poi.closed == true) {
+                    Spacer(Modifier.height(12.dp))
+                    val reason = poi.closedReason?.let { content.pick(it, lang)?.text }
+                    Txt(
+                        listOfNotNull(s.temporarilyClosed, reason).joinToString(" · "),
+                        TerminalType.body,
+                        c.textMuted,
+                    )
+                }
+                if (title.isFallbackFor(lang)) {
+                    Spacer(Modifier.height(8.dp))
+                    Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
+                }
+                if (position.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Txt(position, TerminalType.body, c.textSecondary)
+                }
+            }
+        }
+        if (!ordered) {
+            // 图片视频按后台编排轮播（PoiMedia.kt）；一项都没有时不占位（小地图已在标题旁）
+            if (PoiMediaCarousel(content, poi, lang, mediaModifier)) {
+                Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
+            }
         }
         // 正文（没有时用简介）；语种回退时在段首标注
         val text = body ?: summary
@@ -588,6 +640,7 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
         }
     }
     val dx = (phase - 0.5f) * 0.08f
+    val attractFeed = remember { MarkerFeed() }
     Box(Modifier.fillMaxSize().background(c.surfacePage)) {
         Box(
             Modifier
@@ -599,8 +652,10 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
                     scaleY = zoom
                 },
         ) {
-            LocalMapEngine.current.Basemap(content, camera, interactive = false, modifier = Modifier.fillMaxSize())
-            MarkerLayer(content, camera, ui, GuideStrings.of(ui).youAreHere, null, null, {}, showPois = false)
+            CompositionLocalProvider(LocalMarkerFeed provides attractFeed) {
+                LocalMapEngine.current.Basemap(content, camera, interactive = false, modifier = Modifier.fillMaxSize())
+                MarkerLayer(content, camera, ui, GuideStrings.of(ui).youAreHere, null, null, {}, showPois = false)
+            }
         }
         Txt(
             clock(nowMs, content.manifest.timeZone),
@@ -638,15 +693,17 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
 /**
  * 导览主界面（竖横屏完整；方屏用横屏布局）。树结构在模式之间保持不变：地图永远是同一位置的同一个节点，
  * 切换首页 / 搜索 / 详情只改尺寸与右侧（下方）面板，MapLibre 视图不重建。
+ * [topBarAssist] 是顶栏工具区里的求助按钮（第七件·6，由宿主传入；没有求助能力时为 null）。
  */
 @Composable
-fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera, nowMs: Long, idle: IdlePhase = IdlePhase.Active, flowPhase: Float? = null) {
+fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera, nowMs: Long, idle: IdlePhase = IdlePhase.Active, flowPhase: Float? = null, topBarAssist: (@Composable () -> Unit)? = null) {
     val c = LocalTerminalColors.current
     val metrics = LocalTerminalMetrics.current
     val portrait = metrics.layout.isPortraitFamily
     val layout = content.custom.layoutFor(portrait)
     val tiles = remember(content.basemapFile) { TileSource(content.basemap, content.basemapFile) }
     val s = GuideStrings.of(session.lang)
+    val reduced = reducedMotion()
     if (session.mode == GuideMode.ATTRACT) {
         AttractScreen(content, nowMs)
         return
@@ -656,26 +713,39 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
         planNav(content, session, clock(nowMs, content.manifest.timeZone).ifEmpty { null })
     }
     val navigating = session.mode == GuideMode.NAV && nav != null
+    // 详情布局过渡（第七件·4）：竖屏地图高度、横屏右栏宽度都按 280 ms 平滑变化，地图随之平滑缩小 / 恢复；
+    // 系统减动效时 snap 瞬切。返回首页 / 其它模式时同一条动画反向走完。
+    val layoutSpec = if (reduced) snap<Dp>() else tween<Dp>(DetailTransition.DURATION_MS, easing = ZjEase)
     Box(Modifier.fillMaxSize().background(c.surfacePage)) {
         Column(Modifier.fillMaxSize()) {
-            GuideTopBar(content, session, nowMs)
+            GuideTopBar(content, session, nowMs, assistButton = topBarAssist)
             if (portrait) {
                 val screenUnits = (metrics.heightPx / (metrics.widthPx / 1080f)) - 112f
                 val homeFraction = portraitMapFraction(content, layout, metrics.widthPx, metrics.heightPx)
-                val mapModifier = when {
-                    session.mode == GuideMode.DETAIL && selected != null -> Modifier.fillMaxWidth().height(screenUnits.dp / 3)
-                    session.mode == GuideMode.PHRASES -> Modifier.fillMaxWidth().height(screenUnits.dp / 4)
-                    navigating -> Modifier.fillMaxWidth().height(screenUnits.dp * 0.48f)
+                // 有定高（详情 / 常用语 / 导航 / 按比例的首页）时套一层 animateContentSize：高度变化平滑过渡；
+                // 地图为主的首页没有定高（吃剩余空间），维持权重布局不变。
+                val mapFixedHeight: Dp? = when {
+                    session.mode == GuideMode.DETAIL && selected != null -> screenUnits.dp / 3
+                    session.mode == GuideMode.PHRASES -> screenUnits.dp / 4
+                    navigating -> (screenUnits * 0.48f).dp
                     session.mode == GuideMode.HOME && homeFraction != null ->
-                        Modifier.fillMaxWidth().height(((screenUnits + 112f) * homeFraction - 112f).coerceAtLeast(screenUnits * 0.25f).dp)
-                    else -> Modifier.fillMaxWidth().weight(1f)
+                        ((screenUnits + 112f) * homeFraction - 112f).coerceAtLeast(screenUnits * 0.25f).dp
+                    else -> null
                 }
-                // 地图裁在自己的格子里，导航面板自带底色：切换布局的那几帧地图不会透到面板文字下面
-                MapPane(content, session, camera, mapModifier.clipToBounds(), nav, flowPhase)
+                if (mapFixedHeight != null) {
+                    Box(Modifier.fillMaxWidth().animateContentSize(if (reduced) snap() else tween(DetailTransition.DURATION_MS, easing = ZjEase))) {
+                        // 地图裁在自己的格子里，导航面板自带底色：切换布局的那几帧地图不会透到面板文字下面
+                        MapPane(content, session, camera, Modifier.fillMaxWidth().height(mapFixedHeight).clipToBounds(), nav, flowPhase)
+                    }
+                } else {
+                    MapPane(content, session, camera, Modifier.fillMaxWidth().weight(1f).clipToBounds(), nav, flowPhase)
+                }
                 when {
                     navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxWidth().weight(1f).background(c.surfacePage))
                     session.mode == GuideMode.DETAIL && selected != null ->
-                        DetailPanel(content, session, selected, tiles, Modifier.fillMaxWidth().weight(1f))
+                        DetailEnter(selected.id, reduced, portrait = true, modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
+                        }
                     session.mode == GuideMode.SEARCH ->
                         SearchPanel(content, session, 92.dp, 104.dp, 3, Modifier.fillMaxWidth().height(1000.dp))
                     session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxWidth().weight(1f))
@@ -684,12 +754,15 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
             } else {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     MapPane(content, session, camera, Modifier.weight(1f).fillMaxHeight(), nav, flowPhase)
-                    val panelWidth = if (session.mode == GuideMode.HOME) landscapePanelWidth(layout, metrics.layout == TerminalLayout.SQUARE) else 840.dp
-                    Box(Modifier.width(panelWidth).fillMaxHeight().background(c.surfacePanel)) {
+                    val targetPanelWidth = if (session.mode == GuideMode.HOME) landscapePanelWidth(layout, metrics.layout == TerminalLayout.SQUARE) else 840.dp
+                    val panelWidth by animateDpAsState(targetPanelWidth, layoutSpec, label = "panelWidth")
+                    Box(Modifier.width(panelWidth).fillMaxHeight().background(c.surfacePanel).clipToBounds()) {
                         when {
                             navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxSize())
                             session.mode == GuideMode.DETAIL && selected != null ->
-                                DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
+                                DetailEnter(selected.id, reduced, portrait = false, modifier = Modifier.fillMaxSize()) {
+                                    DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
+                                }
                             session.mode == GuideMode.SEARCH ->
                                 SearchPanel(content, session, 68.dp, 88.dp, 3, Modifier.fillMaxSize())
                             session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxSize())
@@ -699,7 +772,33 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                 }
             }
         }
+        if (session.langPanelOpen) LanguagePanel(content, session) { session.langPanelOpen = false }
         if (session.takeawayOpen) TakeawayOverlay(content, session, if (navigating) nav else null, if (navigating) null else selected)
         if (idle is IdlePhase.Countdown) CountdownStrip(s.returning, idle.secondsLeft, Modifier.align(Alignment.TopCenter))
     }
+}
+
+/**
+ * 详情面板入场（第七件·4）：竖屏从下方升起、横屏从右侧轻移入，280 ms；换点位重新走一遍。
+ * 退出时面板随模式切换卸下，地图尺寸由外层动画平滑恢复（反向收回）。
+ */
+@Composable
+private fun DetailEnter(id: String, reduced: Boolean, portrait: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var target by remember(id) { mutableFloatStateOf(0f) }
+    LaunchedEffect(id) { target = 1f }
+    val p by animateFloatAsState(
+        target,
+        if (reduced) snap() else tween(DetailTransition.DURATION_MS, easing = ZjEase),
+        label = "detailEnter",
+    )
+    Box(
+        modifier.graphicsLayer {
+            alpha = 0.3f + 0.7f * p
+            if (portrait) {
+                translationY = (1f - p) * DetailTransition.RISE_DP.dp.toPx()
+            } else {
+                translationX = (1f - p) * DetailTransition.SLIDE_DP.dp.toPx()
+            }
+        },
+    ) { content() }
 }

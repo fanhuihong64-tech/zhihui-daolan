@@ -19,6 +19,8 @@ import com.zhijing.terminal.guide.GuideScreen
 import com.zhijing.terminal.guide.GuideSession
 import com.zhijing.terminal.guide.IdlePhase
 import com.zhijing.terminal.guide.IdlePolicy
+import com.zhijing.terminal.guide.LanguagePanelLogic
+import com.zhijing.terminal.guide.LanguageUiConfig
 import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.ui.screens.ActivatedScreen
 import com.zhijing.terminal.ui.theme.TerminalTheme
@@ -109,6 +111,29 @@ class GuideScreenshotTest {
         s.openSearch()
         s.query = "ga"
     })
+
+    /** 语言面板方案一（默认）：竖屏底部面板，列出夹具的全部 4 个语种 */
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun languagePanelPortrait() = shoot("language-panel-portrait", { _, s -> s.langPanelOpen = true })
+
+    /** 语言面板方案一：横屏侧边面板 */
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun languagePanelLandscape() = shoot("language-panel-landscape", { _, s -> s.langPanelOpen = true })
+
+    /** 语言方案二：主页大按钮 + 侧边面板（拍完恢复默认方案一） */
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun languageScheme2Portrait() {
+        LanguageUiConfig.variant = LanguagePanelLogic.Variant.HOME_BUTTON
+        try {
+            shoot("language-scheme2-home-portrait")
+            shoot("language-scheme2-panel-portrait", { _, s -> s.langPanelOpen = true })
+        } finally {
+            LanguageUiConfig.variant = LanguagePanelLogic.Variant.TOP_BUTTON
+        }
+    }
 
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
