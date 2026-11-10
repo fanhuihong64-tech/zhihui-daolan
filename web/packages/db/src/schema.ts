@@ -503,6 +503,10 @@ export const devices = pgTable(
     telemetry: jsonb('telemetry'),
     // 0022：设备能力（摄像头、麦克风、扬声器、板卡），心跳或注册时上报
     capabilities: jsonb('capabilities'),
+    // 0029：期望配置的设备侧副本（无设备位时用；有设备位时以设备位为准，读时合并）
+    desiredConfig: jsonb('desired_config').notNull().default(sql`'{}'::jsonb`),
+    // 0029：最近已知实际配置（指令回执回写 + 心跳折入：volume/brightness/powerSchedule）
+    appliedConfig: jsonb('applied_config').notNull().default(sql`'{}'::jsonb`),
   },
   (t) => [
     uniqueIndex('devices_slot_active_key')
@@ -515,6 +519,12 @@ export const devices = pgTable(
       .where(sql`${t.importKey} is not null`),
     index('devices_tenant_idx').on(t.tenantId, t.id).where(sql`${t.deletedAt} is null`),
     index('devices_project_idx').on(t.tenantId, t.projectId),
+    // 0030：项目内设备列表（按 id 游标翻页）与项目设备计数专用——与 pois / device_slots 的
+    // (tenant_id, project_id, id) 部分索引同构；缺它时规划器在项目设备较多时改走主键全序
+    // 扫描再过滤，代价随租户设备总量涨而不是随页大小涨。
+    index('devices_project_list_idx')
+      .on(t.tenantId, t.projectId, t.id)
+      .where(sql`${t.deletedAt} is null`),
     check('devices_name_check', sql`char_length(${t.name}) between 1 and 100`),
     check('devices_position_pair_check', sql`(${t.x} is null) = (${t.y} is null)`),
   ],
@@ -578,6 +588,8 @@ export const deviceSlots = pgTable(
     createdBy: uuid('created_by'),
     /** 设备类型（平台目录 device_types，0015）；插入时不给由触发器补成「导览屏」 */
     deviceTypeId: uuid('device_type_id'),
+    // 0029：期望配置（音量/亮度/定时开关机）的主人；换机不换配置，新设备激活即继承
+    desiredConfig: jsonb('desired_config').notNull().default(sql`'{}'::jsonb`),
   },
   (t) => [
     index('device_slots_project_idx')
