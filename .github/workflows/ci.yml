@@ -232,7 +232,7 @@ jobs:
 
       - name: 设备闭环冒烟（@devices：新建位 → 激活码 → device-sim 激活 → 在线 → 重启回执，375 / 820 / 1440）
         working-directory: web/apps/admin
-        run: pnpm exec playwright test --grep @devices
+        run: pnpm exec playwright test --grep "@devices(?!-field)"
 
       - name: 真机反馈修复冒烟（@devices-field：未标位置与去标注、认领点位、删位、危险区删设备、重新激活回原位、拖动改位下发、配置三态、瓦片缓存头）
         working-directory: web/apps/admin

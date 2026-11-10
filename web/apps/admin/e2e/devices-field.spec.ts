@@ -72,7 +72,7 @@ test.describe('真机反馈修复 · 后台 @devices-field', () => {
     const name = `真机反馈位置 ${Date.now().toString(36)}`
     await createBareSlot(page, name)
 
-    const row = page.getByRole('row').filter({ hasText: name })
+    const row = await searchRow(page, name)
     await expect(row.getByText('未标位置')).toBeVisible()
 
     // 桌面详情面板自动打开新建的这个；保险起见点一行
@@ -128,6 +128,7 @@ test.describe('真机反馈修复 · 后台 @devices-field', () => {
 
     const name = `真机反馈删除 ${Date.now().toString(36)}`
     await createBareSlot(page, name)
+    await searchRow(page, name)
     await page.getByText(name, { exact: true }).first().click()
     const panel = page.getByRole('complementary', { name: '设备详情' })
     await panel.getByRole('button', { name: '删除设备位' }).click()
@@ -144,7 +145,7 @@ test.describe('真机反馈修复 · 后台 @devices-field', () => {
 })
 
 /* ── R3 返工补测：删除设备 / 重新激活 / 拖动改位下发 / 配置三态 / 瓦片缓存头 ──
-   需要网关在跑（ws://127.0.0.1:8080）+ device-sim；激活与下发走 API，界面断言落在列表与详情。 */
+   需要网关在跑（地址读 GATEWAY_URL，与 device-sim 同一约定）+ device-sim；激活与下发走 API，界面断言落在列表与详情。 */
 
 interface SlotLite {
   id: string
@@ -163,9 +164,17 @@ interface DeviceLite {
   desiredConfig: { volume?: number | null; brightness?: number | null } | null
 }
 
+/** 网关地址与 device-sim、devices.spec 同一约定：GATEWAY_URL（WS），未设时默认本机 8080 */
+const GATEWAY_URL = process.env.GATEWAY_URL ?? 'ws://127.0.0.1:8080/v1/device/connect'
+
 async function gatewayUp(): Promise<boolean> {
   try {
-    const r = await fetch('http://127.0.0.1:8080/healthz')
+    // 健康检查是 HTTP：由 WS 地址推导（ws→http、wss→https，路径换 /healthz）
+    const u = new URL(GATEWAY_URL)
+    u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'
+    u.pathname = '/healthz'
+    u.search = ''
+    const r = await fetch(u)
     return r.ok
   } catch {
     return false
@@ -173,12 +182,25 @@ async function gatewayUp(): Promise<boolean> {
 }
 
 const sims: ChildProcess[] = []
+/** 每个 sim 的输出与退出状态：激活失败时 sim 直接退出，输出是唯一的诊断证据，必须留着 */
+const simState = new Map<ChildProcess, { buf: string; exited: boolean }>()
 function startSim(code: string): ChildProcess {
   const sim = spawn('node', ['tools/device-sim/main.ts', '--code', code, '--serve'], {
     cwd: WEB_ROOT,
     env: process.env,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
   })
+  const st = { buf: '', exited: false }
+  sim.stdout?.on('data', (d) => {
+    st.buf += String(d)
+  })
+  sim.stderr?.on('data', (d) => {
+    st.buf += String(d)
+  })
+  sim.on('exit', () => {
+    st.exited = true
+  })
+  simState.set(sim, st)
   sims.push(sim)
   return sim
 }
@@ -215,6 +237,103 @@ async function getDevice(page: Page, deviceId: string): Promise<DeviceLite> {
   return (await res.json()) as DeviceLite
 }
 
+interface DeviceContent {
+  current: string | null
+  currentSeq: number | null
+  desired: { contentHash: string } | null
+  upToDate: boolean | null
+}
+
+/** 后台口径的设备内容版本：desired.contentHash 已含设备层覆盖目标（见 api contentStatus） */
+async function getDeviceContent(page: Page, deviceId: string): Promise<DeviceContent> {
+  const res = await page.request.get(`/v1/devices/${deviceId}/content`)
+  expect(res.ok(), `查设备内容版本失败：${res.status()}`).toBe(true)
+  return (await res.json()) as DeviceContent
+}
+
+interface ReleaseLite {
+  id: string
+  seq: number
+  status: string
+  contentHash: string
+}
+
+interface CommandLite {
+  id: string
+  kind: string
+  status: string
+  result: { contentHash?: string } | null
+}
+
+async function listCommands(page: Page, deviceId: string): Promise<CommandLite[]> {
+  const res = await page.request.get(`/v1/devices/${deviceId}/commands?limit=50`)
+  expect(res.ok(), `查指令列表失败：${res.status()}`).toBe(true)
+  return ((await res.json()).items ?? []) as CommandLite[]
+}
+
+/** 发布一版并单台下发给 deviceId，等终端用 updateContent 回执证明持有发布版哈希后返回该哈希 */
+async function publishAndAwaitDevice(
+  page: Page,
+  projectId: string,
+  deviceId: string,
+): Promise<{ desiredHash: string }> {
+  const before = await page.request.get(`/v1/releases?projectId=${projectId}&limit=1`)
+  const beforeSeq = (((await before.json()).items ?? []) as ReleaseLite[])[0]?.seq ?? 0
+  const res = await page.request.post('/v1/releases', {
+    data: { projectId, notes: '返工拖动改位：哈希断言前置发布' },
+  })
+  expect(res.ok(), `发布失败：${res.status()} ${await res.text()}`).toBe(true)
+  let release: ReleaseLite | undefined
+  await expect
+    .poll(
+      async () => {
+        const list = await page.request.get(`/v1/releases?projectId=${projectId}&limit=1`)
+        release = (((await list.json()).items ?? []) as ReleaseLite[])[0]
+        return release && release.seq > beforeSeq ? release.status : 'none'
+      },
+      { timeout: 120_000, message: '发布未就绪' },
+    )
+    .toBe('ready')
+  const rollout = await page.request.post('/v1/rollouts', {
+    data: {
+      releaseId: (release as ReleaseLite).id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+    },
+  })
+  expect(rollout.ok(), `下发失败：${rollout.status()} ${await rollout.text()}`).toBe(true)
+  // 收敛证据用终端回执，不用后台 /content 的 upToDate：device-sim 心跳的 contentVersion
+  // 只有「v<序号>」不带哈希，upToDate 对 sim 恒为 null（真机心跳带哈希才有值）。
+  // updateContent 的 succeeded 回执带 result.contentHash——下载、验签、包内哈希校验、切换
+  // 全过了才有这条回执；哈希对不齐（HASH_MISMATCH）在校验步直接回 failed。
+  const hash = (release as ReleaseLite).contentHash
+  await expect
+    .poll(
+      async () => {
+        const mine = (await listCommands(page, deviceId)).filter((c) => c.kind === 'updateContent')
+        if (mine.some((c) => c.status === 'failed')) return 'failed'
+        return mine.some((c) => c.status === 'succeeded' && c.result?.contentHash === hash)
+          ? 'ok'
+          : 'waiting'
+      },
+      { timeout: 180_000, message: '终端未用回执证明持有发布版哈希' },
+    )
+    .toBe('ok')
+  return { desiredHash: hash }
+}
+
+/**
+ * 列表是虚拟滚动（只渲染视口内的行）：同库重跑攒下几十个设备位后，
+ * 新建的那行排在窗口外、DOM 里根本没有，按名字找行必然落空。
+ * 先用页内搜索按唯一名过滤到只剩这一行，再做行断言（CI 全新库行数少时无差别）。
+ */
+async function searchRow(page: Page, name: string) {
+  await page.getByLabel('搜索设备').fill(name)
+  const row = page.getByRole('row').filter({ hasText: name })
+  await expect(row).toHaveCount(1, { timeout: 15_000 })
+  return row
+}
+
 async function postCommand(
   page: Page,
   deviceId: string,
@@ -241,19 +360,48 @@ async function passStepUp(page: Page) {
   await expect(dialog).toHaveCount(0)
 }
 
-/** 等模拟终端激活并绑定到设备位，返回设备 id */
-async function waitBoundDevice(page: Page, slotId: string): Promise<string> {
-  let deviceId: string | null = null
-  await expect
-    .poll(
-      async () => {
-        deviceId = (await getSlot(page, slotId)).currentDeviceId
-        return deviceId
-      },
-      { timeout: 45_000, message: '模拟终端未在 45 秒内激活绑定' },
-    )
-    .not.toBeNull()
-  return deviceId as unknown as string
+/**
+ * 起 sim 并等它绑定到设备位，返回绑上的 sim 与设备 id（accept 可指定认哪台设备，
+ * 重新激活场景要认新设备、不能把还挂在位上的旧设备当成绑定成功）。
+ *
+ * 为什么要带退避重启（同库重跑/CI 连跑的根因，2026-11-10 实证定版）：
+ * 设备激活有按 IP 的固定窗口限流（20 次 / 600 秒，api 的 DEVICE_LIMITS.activatePerIp），
+ * 而 CI 与本地 e2e 的浏览器、全部 sim 都同源 127.0.0.1——@devices 步里 devices 3 台 +
+ * devices-batch 4 台 + 本套一遍 7 台 = 14 次，紧接着同库第二遍会在第 21 次激活被拒：
+ * sim 在 activate 步收到 429 直接退出、设备位永不绑定，旧写法只能等 45 秒超时假红。
+ * 限流是安全设计不能绕、更不能改产品迁就测试；正解是识别「sim 已退出且未绑定」，
+ * 按退避节奏用同一激活码重启（码在成功激活前不消耗、限流也在业务之前拦截），
+ * 等窗口恢复后自然绑上。正常路径（没撞限流）行为不变：sim 不退出、一次绑上。
+ */
+async function startSimBound(
+  page: Page,
+  slotId: string,
+  code: string,
+  accept: (deviceId: string) => boolean = (id) => id !== '',
+): Promise<{ sim: ChildProcess; deviceId: string }> {
+  const deadline = Date.now() + 900_000
+  const backoff = [5_000, 20_000, 60_000, 120_000, 240_000]
+  let sim = startSim(code)
+  let restarts = 0
+  for (;;) {
+    const bound = (await getSlot(page, slotId)).currentDeviceId ?? ''
+    if (bound && accept(bound)) return { sim, deviceId: bound }
+    const st = simState.get(sim)
+    if (st?.exited) {
+      if (Date.now() > deadline)
+        throw new Error(
+          `模拟终端反复启动仍未绑定到设备位，最后一次 sim 输出：\n${st.buf.slice(-2000)}`,
+        )
+      const wait = backoff[Math.min(restarts, backoff.length - 1)] as number
+      restarts += 1
+      await page.waitForTimeout(wait)
+      sim = startSim(code)
+      continue
+    }
+    if (Date.now() > deadline)
+      throw new Error(`模拟终端未在期限内绑定到设备位，sim 输出：\n${st?.buf.slice(-2000) ?? ''}`)
+    await page.waitForTimeout(1_000)
+  }
 }
 
 const BASEMAP_PNG = join(ADMIN_DIR, 'fixtures', 'space-basemap.png')
@@ -301,19 +449,19 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
   })
 
   test('R3-1 删除设备：危险区删除 → 二次验证 → API 查 404、设备位回到待安装', async ({ page }) => {
-    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
-    test.setTimeout(180_000)
+    test.skip(!(await gatewayUp()), '网关没在跑（GATEWAY_URL），跳过要真终端的用例')
+    // 超时含 startSimBound 的限流退避余量（最坏等 600 秒窗口恢复），正常路径用不到
+    test.setTimeout(600_000)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
     const project = await signIn(page)
 
     const name = `返工删除设备 ${Date.now().toString(36)}`
     const { slot, code } = await apiCreateSlot(page, project.id, name)
-    startSim(code)
-    const deviceId = await waitBoundDevice(page, slot.id)
+    const { deviceId } = await startSimBound(page, slot.id, code)
 
     await page.goto(`/devices?p=${project.id}`)
-    const row = page.getByRole('row').filter({ hasText: name })
+    const row = await searchRow(page, name)
     await expect(row).toContainText('在线', { timeout: 30_000 })
     await page.getByText(name, { exact: true }).first().click()
     const panel = page.getByRole('complementary', { name: '设备详情' })
@@ -339,8 +487,9 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
   })
 
   test('R3-2 重新激活回原位：新设备继承位置与期望配置，旧设备退役', async ({ page }) => {
-    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
-    test.setTimeout(240_000)
+    test.skip(!(await gatewayUp()), '网关没在跑（GATEWAY_URL），跳过要真终端的用例')
+    // 超时含两台 sim 的限流退避余量，正常路径用不到
+    test.setTimeout(900_000)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
     const project = await signIn(page)
@@ -352,8 +501,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
       spaceId: space.id,
       position,
     })
-    const sim1 = startSim(code)
-    const deviceId1 = await waitBoundDevice(page, slot.id)
+    const { sim: sim1, deviceId: deviceId1 } = await startSimBound(page, slot.id, code)
     // 先把期望音量 66 下发并等它在旧设备上生效——期望值记在设备位上，换机要继承
     await postCommand(page, deviceId1, 'setVolume', { level: 66 })
     await expect
@@ -369,17 +517,13 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
     })
     expect(reissue.ok(), `重发激活码失败：${reissue.status()}`).toBe(true)
     const code2 = ((await reissue.json()) as { code: string }).code
-    startSim(code2)
-    let deviceId2 = ''
-    await expect
-      .poll(
-        async () => {
-          deviceId2 = (await getSlot(page, slot.id)).currentDeviceId ?? ''
-          return deviceId2
-        },
-        { timeout: 45_000, message: '新终端未绑回原设备位' },
-      )
-      .not.toBe(deviceId1)
+    // 位上还挂着旧设备：accept 只认新设备 id，别把旧绑定当成功
+    const { deviceId: deviceId2 } = await startSimBound(
+      page,
+      slot.id,
+      code2,
+      (id) => id !== deviceId1,
+    )
 
     const d2 = await getDevice(page, deviceId2)
     expect(d2.slotId).toBe(slot.id)
@@ -389,26 +533,40 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
 
     // 界面断言：详情里能看到新设备与继承的期望音量
     await page.goto(`/devices?p=${project.id}`)
+    await searchRow(page, name)
     await page.getByText(name, { exact: true }).first().click()
     const panel = page.getByRole('complementary', { name: '设备详情' })
     await expect(panel.getByText('期望 66 · 实际 66')).toBeVisible({ timeout: 15_000 })
   })
 
   test('R3-3 空间页拖动改位：保存后 refreshContent 指令落库、设备位置同步', async ({ page }) => {
-    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
-    test.setTimeout(240_000)
+    test.skip(!(await gatewayUp()), '网关没在跑（GATEWAY_URL），跳过要真终端的用例')
+    // 超时含发布构建、终端两次收敛与限流退避余量，正常路径用不到
+    test.setTimeout(900_000)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
     const project = await signIn(page)
     const tiled = await ensureTiledSpace(page, project.id)
 
     const name = `返工拖动改位 ${Date.now().toString(36)}`
+    // 起点必须每遍唯一：这个空间里历遍 R3-3 的位都堆在 (400,300) 同一点，
+    // 编辑器拖动命中取同点第一个要素，拖到的会是旧位而不是本遍的位（同点堆叠实测中招）。
+    const seed = Date.now()
+    const start = { x: 280 + (seed % 420), y: 180 + (Math.floor(seed / 13) % 260) }
     const { slot, code } = await apiCreateSlot(page, project.id, name, {
       spaceId: tiled.id,
-      position: { pixel: { x: 400, y: 300 }, floor: 0 },
+      position: { pixel: { x: start.x, y: start.y }, floor: 0 },
     })
-    startSim(code)
-    const deviceId = await waitBoundDevice(page, slot.id)
+    const { deviceId } = await startSimBound(page, slot.id, code)
+
+    // F3 补断言前置：先发布并下发一版内容、等终端切换收敛，改位前哈希才有据可比
+    // （没有内容时 /content 的 desired 为 null，根本没有哈希可断言）。
+    const content0 = await publishAndAwaitDevice(page, project.id, deviceId)
+    const hash0 = content0.desiredHash
+    // 服务端期望此刻就是发布版哈希（还没有设备层覆盖）
+    expect((await getDeviceContent(page, deviceId)).desired?.contentHash).toBe(hash0)
+    // 改位前已落库的指令集合：改位后要认新下的 updateContent，不能认发布那条
+    const knownCmdIds = new Set((await listCommands(page, deviceId)).map((c) => c.id))
 
     await page.goto(`/space?p=${project.id}&space=${tiled.id}&slot=${slot.id}`)
     // 等编辑器加载完成（瓦片与图层就绪），slots 源里出现要素再拖
@@ -439,7 +597,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
         },
         [x, y] as const,
       )
-    const from = await at(400, 300)
+    const from = await at(start.x, start.y)
     await page.mouse.move(from.x, from.y)
     await page.mouse.down()
     await page.mouse.move(from.x + 60, from.y + 30, { steps: 10 })
@@ -451,7 +609,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
         timeout: 15_000,
         message: '拖动后设备位坐标没变',
       })
-      .toBeGreaterThan(400)
+      .toBeGreaterThan(start.x)
     await expect
       .poll(
         async () => {
@@ -468,11 +626,38 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
         timeout: 15_000,
       })
       .toEqual(slotNow.position?.pixel)
+
+    // F3 补断言：改位后终端内容哈希必须真的变——服务端期望先换成设备层覆盖目标（≠ 发布版哈希），
+    // 终端再用一条新的 updateContent 回执证明自己已持有新哈希（result.contentHash === 覆盖目标）。
+    // 收敛依赖 R2/F2 的覆盖下发链路：整包按 params.contentHash 校验、基线对不齐会 HASH_MISMATCH，
+    // 在这里表现为回执 failed 或永远等不到 succeeded。
+    await expect
+      .poll(async () => (await getDeviceContent(page, deviceId)).desired?.contentHash ?? null, {
+        timeout: 60_000,
+        message: '改位后设备期望内容哈希没变（覆盖目标未生成）',
+      })
+      .not.toBe(hash0)
+    const hash1 = (await getDeviceContent(page, deviceId)).desired?.contentHash as string
+    await expect
+      .poll(
+        async () => {
+          const fresh = (await listCommands(page, deviceId)).filter(
+            (c) => !knownCmdIds.has(c.id) && c.kind === 'updateContent',
+          )
+          if (fresh.some((c) => c.status === 'failed')) return 'failed'
+          return fresh.some((c) => c.status === 'succeeded' && c.result?.contentHash === hash1)
+            ? 'ok'
+            : 'waiting'
+        },
+        { timeout: 180_000, message: '改位后终端未用回执证明收敛到新哈希' },
+      )
+      .toBe('ok')
   })
 
   test('R3-4 配置三态：已生效 / 同步中 / 待上线同步，徽标文案逐一断言', async ({ page }) => {
-    test.skip(!(await gatewayUp()), '网关没在跑（:8080），跳过要真终端的用例')
-    test.setTimeout(360_000)
+    test.skip(!(await gatewayUp()), '网关没在跑（GATEWAY_URL），跳过要真终端的用例')
+    // 超时含三台 sim 的限流退避余量（最坏等 600 秒窗口恢复），正常路径用不到
+    test.setTimeout(1_500_000)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
     const project = await signIn(page)
@@ -480,8 +665,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
     // ① 已生效：在线设备下发 setVolume，等服务端对账报 synced，详情徽标「已生效」
     const nameA = `返工配置生效 ${Date.now().toString(36)}`
     const a = await apiCreateSlot(page, project.id, nameA)
-    startSim(a.code)
-    const deviceA = await waitBoundDevice(page, a.slot.id)
+    const { deviceId: deviceA } = await startSimBound(page, a.slot.id, a.code)
     await postCommand(page, deviceA, 'setVolume', { level: 55 })
     await expect
       .poll(async () => (await getDevice(page, deviceA)).configStatus, {
@@ -490,6 +674,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
       })
       .toBe('synced')
     await page.goto(`/devices?p=${project.id}`)
+    await searchRow(page, nameA)
     await page.getByText(nameA, { exact: true }).first().click()
     const panelA = page.getByRole('complementary', { name: '设备详情' })
     await expect(panelA.getByText('已生效', { exact: true })).toBeVisible({ timeout: 15_000 })
@@ -497,8 +682,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
     // ② 同步中：设备激活后下线，再下发 setVolume（指令开着没人接）→ configStatus=syncing
     const nameB = `返工配置同步中 ${Date.now().toString(36)}`
     const b = await apiCreateSlot(page, project.id, nameB)
-    const simB = startSim(b.code)
-    const deviceB = await waitBoundDevice(page, b.slot.id)
+    const { sim: simB, deviceId: deviceB } = await startSimBound(page, b.slot.id, b.code)
     stopSim(simB)
     await expect
       .poll(async () => (await getDevice(page, deviceB)).status, {
@@ -514,6 +698,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
       })
       .toBe('syncing')
     await page.goto(`/devices?p=${project.id}`)
+    await searchRow(page, nameB)
     await page.getByText(nameB, { exact: true }).first().click()
     const panelB = page.getByRole('complementary', { name: '设备详情' })
     await expect(panelB.getByText('同步中', { exact: true })).toBeVisible({ timeout: 15_000 })
@@ -523,8 +708,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
     // configStatus=pending_online（R7 新枚举），详情徽标「待上线同步」，列表不露「配置同步失败」
     const nameC = `返工配置待上线 ${Date.now().toString(36)}`
     const c = await apiCreateSlot(page, project.id, nameC)
-    const simC = startSim(c.code)
-    const deviceC = await waitBoundDevice(page, c.slot.id)
+    const { sim: simC, deviceId: deviceC } = await startSimBound(page, c.slot.id, c.code)
     stopSim(simC)
     await expect
       .poll(async () => (await getDevice(page, deviceC)).status, { timeout: 60_000 })
@@ -537,7 +721,7 @@ test.describe('真机反馈修复 · 返工补测 @devices-field', () => {
       })
       .toBe('pending_online')
     await page.goto(`/devices?p=${project.id}`)
-    const rowC = page.getByRole('row').filter({ hasText: nameC })
+    const rowC = await searchRow(page, nameC)
     await expect(rowC).not.toContainText('配置同步失败')
     await page.getByText(nameC, { exact: true }).first().click()
     const panelC = page.getByRole('complementary', { name: '设备详情' })
