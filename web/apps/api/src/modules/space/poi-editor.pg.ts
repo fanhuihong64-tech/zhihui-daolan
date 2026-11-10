@@ -595,10 +595,43 @@ export class PoiEditor {
     return row
   }
 
+  /** 类型所在项目的数据范围校验（R18）：范围外按类型不存在处理，不暴露存在 */
+  async #assertTypeScope(actor: SpaceActor, row: PoiTypeRow) {
+    try {
+      await this.#spaces.project(actor, row.projectId)
+    } catch (error) {
+      if ((error as { code?: string }).code === 'PROJECT_NOT_FOUND')
+        throw contractError('POI_TYPE_NOT_FOUND', { typeId: row.id })
+      throw error
+    }
+  }
+
+  /** 路由层预检：类型存在且在调用者数据范围内，否则 POI_TYPE_NOT_FOUND（404） */
+  async assertTypeInScope(actor: SpaceActor, id: string) {
+    const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#typeRow(tx, actor, id))
+    await this.#assertTypeScope(actor, row)
+    return row.projectId
+  }
+
+  /** 被改动的点位按空间分组发 space.poi.changed 事件（R32：发布/缓存靠它感知改动） */
+  async #emitPoiUpdated(tx: Transaction, actor: SpaceActor, rows: PoiRow[]) {
+    if (!rows.length) return
+    const bySpace = Map.groupBy(rows, (r) => r.spaceId)
+    await appendToOutbox(
+      tx,
+      [...bySpace.values()].map((group) => this.#event(actor, 'updated', group)),
+    )
+  }
+
   async #auditType(
     tx: Transaction,
     actor: SpaceActor,
-    action: 'poi_type.created' | 'poi_type.updated' | 'poi_type.deleted' | 'poi_type.merged',
+    action:
+      | 'poi_type.created'
+      | 'poi_type.updated'
+      | 'poi_type.deleted'
+      | 'poi_type.merged'
+      | 'poi_type.reordered',
     row: PoiTypeRow,
     extra: { before?: Record<string, unknown>; after?: Record<string, unknown> } = {},
   ) {
@@ -616,11 +649,12 @@ export class PoiEditor {
     })
   }
 
-  // 类型写的项目数据范围由路由层先过 projects.get（与 types 列表同口径）；本类只管租户内写入。
+  // 类型写的项目数据范围：路由层先过 projects.get，编辑层再自检一遍（R18，防绕过路由的调用）。
   async createType(
     actor: SpaceActor,
     input: { projectId: string; name: I18nText; iconKey?: Poi['iconKey'] | null | undefined },
   ) {
+    await this.#spaces.project(actor, input.projectId)
     const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const siblings = await tx
         .select({ name: poiTypes.name, sort: poiTypes.sort })
@@ -659,6 +693,7 @@ export class PoiEditor {
       iconAssetId?: string | null | undefined
     },
   ) {
+    await this.assertTypeInScope(actor, input.id)
     const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const current = await this.#typeRow(tx, actor, input.id)
       const patch: Partial<typeof poiTypes.$inferInsert> = {}
@@ -703,6 +738,8 @@ export class PoiEditor {
     actor: SpaceActor,
     input: { id: string; expectedVersion: number; transferToId?: string | null | undefined },
   ) {
+    await this.assertTypeInScope(actor, input.id)
+    if (input.transferToId) await this.assertTypeInScope(actor, input.transferToId)
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       const current = await this.#typeRow(tx, actor, input.id)
       if (input.transferToId) {
@@ -714,7 +751,7 @@ export class PoiEditor {
         .update(pois)
         .set({ typeId: input.transferToId ?? null, version: sql`${pois.version} + 1` })
         .where(and(eq(pois.typeId, input.id), isNull(pois.deletedAt)))
-        .returning({ id: pois.id })
+        .returning()
       const [deleted] = await tx
         .update(poiTypes)
         .set({ deletedAt: new Date(), version: sql`${poiTypes.version} + 1` })
@@ -737,11 +774,15 @@ export class PoiEditor {
       await this.#auditType(tx, actor, 'poi_type.deleted', deleted, {
         after: { movedPois: moved.length, transferToId: input.transferToId ?? null },
       })
+      // 被转移的点位也要发点位事件（R32）：否则发布打包与缓存感知不到这次改动
+      await this.#emitPoiUpdated(tx, actor, moved as PoiRow[])
       return { id: input.id, movedPois: moved.length }
     })
   }
 
   async mergeTypes(actor: SpaceActor, input: { fromId: string; toId: string }) {
+    await this.assertTypeInScope(actor, input.fromId)
+    await this.assertTypeInScope(actor, input.toId)
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       const from = await this.#typeRow(tx, actor, input.fromId)
       const to = await this.#typeRow(tx, actor, input.toId)
@@ -751,7 +792,7 @@ export class PoiEditor {
         .update(pois)
         .set({ typeId: to.id, version: sql`${pois.version} + 1` })
         .where(and(eq(pois.typeId, from.id), isNull(pois.deletedAt)))
-        .returning({ id: pois.id })
+        .returning()
       await tx
         .update(poiTypes)
         .set({ deletedAt: new Date(), version: sql`${poiTypes.version} + 1` })
@@ -759,11 +800,14 @@ export class PoiEditor {
       await this.#auditType(tx, actor, 'poi_type.merged', from, {
         after: { toId: to.id, movedPois: moved.length },
       })
+      // 同删除：被合并转移的点位发点位事件（R32）
+      await this.#emitPoiUpdated(tx, actor, moved as PoiRow[])
       return { id: to.id, movedPois: moved.length }
     })
   }
 
   async reorderTypes(actor: SpaceActor, input: { projectId: string; ids: string[] }) {
+    await this.#spaces.project(actor, input.projectId)
     await withTenant(this.#db, actor.tenantId, async (tx) => {
       const rows = await tx
         .select({ id: poiTypes.id })
@@ -772,12 +816,26 @@ export class PoiEditor {
       const known = new Set(rows.map((r) => r.id))
       const missing = input.ids.find((id) => !known.has(id))
       if (missing) throw contractError('POI_TYPE_NOT_FOUND', { typeId: missing })
+      const before = rows.map((r) => r.id)
       for (const [i, id] of input.ids.entries()) {
         await tx
           .update(poiTypes)
           .set({ sort: (i + 1) * 10, version: sql`${poiTypes.version} + 1` })
           .where(eq(poiTypes.id, id))
       }
+      // 排序也要留审计（R32）：以项目为对象记一条，带前后顺序便于追溯
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'poi_type.reordered',
+        targetType: 'project',
+        targetId: input.projectId,
+        before: { typeIds: before },
+        after: { typeIds: [...input.ids] },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
     })
   }
 

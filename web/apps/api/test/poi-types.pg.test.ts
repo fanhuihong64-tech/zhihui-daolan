@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net'
-import { createDatabase, createPool } from '@zhijing/db'
+import { createDatabase, createPool, withTenant } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
 import { createZhijingClient, type ZhijingClient } from '@zhijing/sdk'
 import { MemoryObjectStorage } from '@zhijing/storage'
@@ -12,6 +12,7 @@ import { PgAssetRepository } from '../src/modules/content/repository.pg.js'
 import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 import { SpaceEditor } from '../src/modules/space/editor.pg.js'
 import { PoiEditor } from '../src/modules/space/poi-editor.pg.js'
+import { backfillPresetPoiTypes, PRESET_POI_TYPES } from '../src/modules/space/poi-type-presets.js'
 import { PgSpaceRepository } from '../src/modules/space/repository.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000d2'
@@ -205,5 +206,153 @@ describe.skipIf(!hasTestDatabase())('点位类型管理与自动猜类型（Post
     expect(closed.status).toBe('closed')
     expect(closed.closedReason?.zh).toBe('设备检修，暂停开放')
     expect(closed.openHours).toEqual([{ days: [1, 2, 3, 4, 5], open: '09:00', close: '17:00' }])
+  })
+
+  it('删除/合并类型：被转移点位写 space.poi.changed 事件；排序写 poi_type.reordered 审计（R32）', async () => {
+    const from = await client.poi.createType({ projectId: ids.project, name: { zh: '事件甲类' } })
+    const to = await client.poi.createType({ projectId: ids.project, name: { zh: '事件乙类' } })
+    const poi = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '事件验证点' },
+      pixel: { x: 60, y: 60 },
+      typeId: from.id,
+    })
+    const eventsForPoi = async () =>
+      (
+        await admin.query<{ n: number }>(
+          `select count(*)::int as n from outbox
+            where tenant_id = $1 and type = 'space.poi.changed'
+              and payload -> 'poiIds' @> to_jsonb(array[$2::text])`,
+          [TENANT, poi.id],
+        )
+      ).rows[0]?.n ?? 0
+    const beforeMerge = await eventsForPoi()
+    await client.poi.mergeTypes({ fromId: from.id, toId: to.id })
+    expect(await eventsForPoi()).toBeGreaterThan(beforeMerge)
+
+    const del = await client.poi.createType({ projectId: ids.project, name: { zh: '事件丙类' } })
+    const poi2 = await client.poi.create({
+      spaceId: ids.space,
+      name: { zh: '事件验证点二' },
+      pixel: { x: 70, y: 70 },
+      typeId: del.id,
+    })
+    const eventsForPoi2 = async () =>
+      (
+        await admin.query<{ n: number }>(
+          `select count(*)::int as n from outbox
+            where tenant_id = $1 and type = 'space.poi.changed'
+              and payload -> 'poiIds' @> to_jsonb(array[$2::text])`,
+          [TENANT, poi2.id],
+        )
+      ).rows[0]?.n ?? 0
+    const beforeDelete = await eventsForPoi2()
+    const freshDel = (await client.poi.types({ projectId: ids.project })).items.find(
+      (t) => t.id === del.id,
+    )
+    await client.poi.deleteType({
+      id: del.id,
+      expectedVersion: freshDel?.version as number,
+      transferToId: to.id,
+    })
+    expect(await eventsForPoi2()).toBeGreaterThan(beforeDelete)
+
+    const list = await client.poi.types({ projectId: ids.project })
+    await client.poi.reorderTypes({
+      projectId: ids.project,
+      ids: list.items.map((t) => t.id),
+    })
+    const audits = await admin.query<{ n: number }>(
+      `select count(*)::int as n from audit_events where tenant_id = $1 and action = 'poi_type.reordered'`,
+      [TENANT],
+    )
+    expect(audits.rows[0]?.n).toBeGreaterThanOrEqual(1)
+  })
+
+  it('存量项目补种：只补缺失的预置类型、同名不重种、再补为 0（R17）', async () => {
+    const db = createDatabase(pool)
+    const before = (await client.poi.types({ projectId: ids.project })).items
+    const have = new Set(before.map((t) => t.name.zh))
+    const missing = PRESET_POI_TYPES.filter((t) => !have.has(t.name))
+    const added = await withTenant(db, TENANT, (tx) =>
+      backfillPresetPoiTypes(tx, TENANT, ids.project),
+    )
+    expect(added).toBe(missing.length)
+    const after = (await client.poi.types({ projectId: ids.project })).items
+    for (const preset of PRESET_POI_TYPES)
+      expect(after.filter((t) => t.name.zh === preset.name)).toHaveLength(1)
+    const again = await withTenant(db, TENANT, (tx) =>
+      backfillPresetPoiTypes(tx, TENANT, ids.project),
+    )
+    expect(again).toBe(0)
+  })
+
+  it('类型改/删/合并/建/排序越权：限定项目的成员动别的项目类型一律 404（R18）', async () => {
+    const db = createDatabase(pool)
+    const assets = new PgAssetRepository(db)
+    const projects = new PgProjectRepository(db)
+    const spacesRepo = new PgSpaceRepository(db, assets)
+    const spaceEditor = new SpaceEditor({
+      db,
+      storage: new MemoryObjectStorage(),
+      assets,
+      spaces: spacesRepo,
+      projects,
+    })
+    const poiEd = new PoiEditor({ db, assets, spaces: spaceEditor })
+    const other = await projects.create({ tenantId: TENANT, name: '乙项目', code: 'PT-B' })
+    if (!other.ok) throw new Error('建乙项目失败')
+    const otherTypes = (
+      await admin.query<{ id: string; version: number }>(
+        `select id, version from poi_types where project_id = $1 and deleted_at is null order by sort`,
+        [other.value.id],
+      )
+    ).rows
+    const [typeB1, typeB2] = otherTypes
+    const scopedActor = {
+      tenantId: TENANT,
+      userId: null,
+      scope: {
+        kind: 'projects' as const,
+        projectIds: [ids.project],
+        regions: [],
+        userId: '019a5d00-0000-7000-8000-0000000000aa',
+      },
+    }
+    await expect(
+      poiEd.updateType(scopedActor, {
+        id: typeB1?.id as string,
+        expectedVersion: typeB1?.version as number,
+        name: { zh: '越权改名' },
+      }),
+    ).rejects.toMatchObject({ code: 'POI_TYPE_NOT_FOUND' })
+    await expect(
+      poiEd.deleteType(scopedActor, {
+        id: typeB1?.id as string,
+        expectedVersion: typeB1?.version as number,
+      }),
+    ).rejects.toMatchObject({ code: 'POI_TYPE_NOT_FOUND' })
+    await expect(
+      poiEd.mergeTypes(scopedActor, { fromId: typeB1?.id as string, toId: typeB2?.id as string }),
+    ).rejects.toMatchObject({ code: 'POI_TYPE_NOT_FOUND' })
+    await expect(
+      poiEd.createType(scopedActor, { projectId: other.value.id, name: { zh: '越权新建' } }),
+    ).rejects.toMatchObject({ code: 'PROJECT_NOT_FOUND' })
+    await expect(
+      poiEd.reorderTypes(scopedActor, {
+        projectId: other.value.id,
+        ids: [typeB1?.id as string],
+      }),
+    ).rejects.toMatchObject({ code: 'PROJECT_NOT_FOUND' })
+    // 对照：全范围调用者能正常改，证明 404 来自范围而不是数据缺失
+    const renamed = await poiEd.updateType(
+      { tenantId: TENANT, userId: null, scope: undefined },
+      {
+        id: typeB1?.id as string,
+        expectedVersion: typeB1?.version as number,
+        name: { zh: '乙类改名' },
+      },
+    )
+    expect(renamed.name.zh).toBe('乙类改名')
   })
 })

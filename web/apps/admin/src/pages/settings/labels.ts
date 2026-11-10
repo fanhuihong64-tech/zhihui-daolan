@@ -44,6 +44,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'poi_type.updated': '修改点位类型',
   'poi_type.deleted': '删除点位类型',
   'poi_type.merged': '合并点位类型',
+  'poi_type.reordered': '调整点位类型顺序',
   'poi.icon.uploaded': '换点位图标',
   'poi.icon.removed': '恢复内置图标',
   'route.network_saved': '保存路网',
