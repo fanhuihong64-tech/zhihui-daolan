@@ -6,6 +6,7 @@
 import type { ImportBatch, ImportColumn, ImportRow } from '@zhijing/contract'
 import { IMPORT_MAX_BYTES } from '@zhijing/contract'
 import {
+  cleanImportName,
   confidenceBand,
   effectiveIconKey,
   foldHan,
@@ -79,23 +80,57 @@ import {
 
 const fold = (t: string) => matchKey(t, foldHan)
 
-/** 整行把握分（D5）：匹配方式与分数打底，语种置信扣分，冲突封顶，无变化保底 */
+/**
+ * 整行把握分（D5；返工 R08「红必改」）：红只给必须人处理的行——歧义、未决冲突、缺名称、
+ * 语种拿不准、文件内重复未决。未匹配的新行本身不是红：还没决定时给黄（68，建议看），
+ * 人点了「新建」转黄上沿（82）、点了「跳过」视为已处理（90）；冲突一旦有了决定
+ * （保留 / 覆盖 / 跳过 / 新建等）也不再封顶到红。
+ */
 export function rowConfidence(
-  u: Pick<ImportUnit, 'lang' | 'langConfidence' | 'fields'>,
+  u: Pick<ImportUnit, 'lang' | 'langConfidence' | 'fields' | 'names'>,
   m: Pick<Match, 'poiId' | 'method' | 'score' | 'ambiguous'>,
   d: { diff: string; resolution: string | null },
 ): number {
   let s: number
-  if (!m.poiId) s = m.ambiguous ? 35 : d.resolution === 'create' ? 55 : 45
-  else if (m.method === 'fuzzy') s = Math.round(m.score * 100) - 5
+  if (!m.poiId) {
+    if (m.ambiguous) s = 35
+    else if (d.resolution === 'create') s = 82
+    else if (d.resolution === 'skip') s = 90
+    else s = 68
+  } else if (m.method === 'fuzzy') s = Math.round(m.score * 100) - 5
   else s = 100
   const band = u.lang ? confidenceBand(u.langConfidence) : 'low'
   if (band === 'medium') s -= 12
   if (band === 'low') s -= 35
-  if (d.diff === 'conflict') s = Math.min(s, 40)
+  // 未决冲突封顶到红；已决冲突（有 resolution）回到黄区，不拦导入
+  if (d.diff === 'conflict') s = d.resolution ? Math.max(s, 70) : Math.min(s, 40)
   if (d.diff === 'unchanged') s = Math.max(s, 90)
-  if (!u.fields.title && !u.fields.body) s = Math.min(s, 30)
+  // 缺名称：未匹配又没标题（建点位都不知道叫什么）才必须人处理（选了跳过除外）；
+  // 名称看整组的名字候选——外语单元自己没有标题列、但同组有中文名，不算缺名称；
+  // 已匹配的行只有简介 / 讲解稿也是正常形态，不算缺名称
+  const hasName = Boolean(u.fields.title || u.names.some(Boolean))
+  if (!m.poiId && !hasName && d.resolution !== 'skip') s = Math.min(s, 30)
+  if (
+    !u.fields.title &&
+    !u.fields.body &&
+    !u.fields.summary &&
+    !u.fields.script &&
+    d.resolution !== 'skip'
+  )
+    s = Math.min(s, 30)
   return Math.max(0, Math.min(100, s))
+}
+
+/** 这一行是不是「未处理的红行」（R08）：红档、且不是已明确跳过的行 */
+export function isUnresolvedRed(row: {
+  raw: Record<string, string>
+  diff: string | null
+  resolution: string | null
+}): boolean {
+  if (row.resolution === 'skip') return false
+  const stored = row.raw.confidence ? Number(row.raw.confidence) : Number.NaN
+  if (Number.isFinite(stored)) return confidenceBand3(stored) === 'red'
+  return row.diff === 'conflict' && !row.resolution
 }
 
 /** 把握分三档：绿直接过、黄建议看、红必须改 */
@@ -129,6 +164,10 @@ interface BatchExtras {
   mediaFiles?: MediaManifestEntry[]
   placements?: Record<string, { x: number; y: number }>
   attachedMedia?: { poiId: string; mediaId: string }[]
+  /** 入库时挂上的讲解音频（audio_assets 行 id；撤销时一并撤，R06/R14） */
+  attachedAudio?: { poiId: string; audioId: string }[]
+  /** 本批顺手新建的类型 id（撤销时无点位引用了才删，R06） */
+  createdTypeIds?: string[]
 }
 
 export class ContentImporter {
@@ -358,6 +397,19 @@ export class ContentImporter {
       for (const u of analysis.units) groups.set(u.group, [...(groups.get(u.group) ?? []), u])
       const matches = new Map<string, Match>()
       for (const [group, units] of groups) matches.set(group, this.#match(index, units))
+      // R05 文件内重复：未匹配（且非歧义）的分组之间再按名称折叠比一次——同名多组里
+      // 第一组照常未匹配，其余组标 duplicate_in_file 冲突，等人选（新建另一个 / 跳过），默认只建一个
+      const unmatchedNameGroups = new Map<string, string[]>()
+      for (const [group, units] of groups) {
+        const m = matches.get(group) as Match
+        if (m.poiId || m.ambiguous) continue
+        const key = fold(units.flatMap((u) => u.names)[0] ?? units[0]?.fields.title ?? '')
+        if (!key) continue
+        unmatchedNameGroups.set(key, [...(unmatchedNameGroups.get(key) ?? []), group])
+      }
+      const duplicateUnmatched = new Set<string>()
+      for (const gs of unmatchedNameGroups.values())
+        if (gs.length > 1) for (const g of gs.slice(1)) duplicateUnmatched.add(g)
       // 文件内同一点位同一语种出现多次
       const seen = new Map<string, number>()
       const keyOf = (u: ImportUnit, m: Match) => (m.poiId && u.lang ? `${m.poiId}|${u.lang}` : null)
@@ -382,6 +434,7 @@ export class ContentImporter {
           index.importedTexts,
           dup,
           dup && occurrence === seen.get(k as string),
+          duplicateUnmatched.has(u.group),
         )
         const confidence = rowConfidence(u, m, d)
         values.push({
@@ -450,6 +503,8 @@ export class ContentImporter {
             mediaFiles,
             ...(kept.placements ? { placements: kept.placements } : {}),
             ...(kept.attachedMedia ? { attachedMedia: kept.attachedMedia } : {}),
+            ...(kept.attachedAudio ? { attachedAudio: kept.attachedAudio } : {}),
+            ...(kept.createdTypeIds ? { createdTypeIds: kept.createdTypeIds } : {}),
           },
           stats: counts,
         })
@@ -589,15 +644,20 @@ export class ContentImporter {
     imported: ReadonlySet<string>,
     duplicate: boolean,
     lastDuplicate: boolean,
+    unmatchedDuplicate = false,
   ): {
     diff: NonNullable<ImportRowRow['diff']>
     resolution: ImportRowRow['resolution']
     conflictReason: string | null
   } {
-    if (!m.poiId)
-      return m.ambiguous
-        ? { diff: 'conflict', resolution: null, conflictReason: 'ambiguous_match' }
-        : { diff: 'unmatched', resolution: null, conflictReason: null }
+    if (!m.poiId) {
+      if (m.ambiguous)
+        return { diff: 'conflict', resolution: null, conflictReason: 'ambiguous_match' }
+      // R05：文件内同名未匹配的后续组——冲突未决，等人选（默认只有第一组能新建）
+      if (unmatchedDuplicate)
+        return { diff: 'conflict', resolution: null, conflictReason: 'duplicate_in_file' }
+      return { diff: 'unmatched', resolution: null, conflictReason: null }
+    }
     if (duplicate)
       return {
         diff: 'conflict',
@@ -826,6 +886,7 @@ export class ContentImporter {
                 {
                   lang: r.lang,
                   langConfidence: r.langConfidence ?? 0,
+                  names: (raw.names ?? '').split('\u001f').filter(Boolean),
                   fields: {
                     title: raw.title ?? '',
                     summary: '',
@@ -908,6 +969,8 @@ export class ContentImporter {
         resolution?: ImportRow['resolution'] | undefined
         poiId?: string | undefined
         lang?: string | undefined
+        title?: string | undefined
+        typeName?: string | undefined
       }[]
     },
   ) {
@@ -936,6 +999,57 @@ export class ContentImporter {
           method = 'user'
         }
         const patch: Partial<typeof importRows.$inferInsert> = {}
+        // R09 行内改名 / 改类型：清洗后写回 raw，按新名重新匹配并重算差异（持久化，apply 按新值入库）
+        if (item.title !== undefined || item.typeName !== undefined) {
+          const editedRaw: Record<string, string> = { ...row.raw }
+          let names = (row.raw.names ?? '').split('\u001f').filter(Boolean)
+          if (item.title !== undefined) {
+            const cleaned = cleanImportName(item.title)
+            editedRaw.title = cleaned
+            names = [cleaned, ...names.filter((n) => n !== (row.raw.title ?? ''))].filter(Boolean)
+            editedRaw.names = names.join('\u001f')
+          }
+          if (item.typeName !== undefined) editedRaw.type = cleanImportName(item.typeName)
+          const unit: ImportUnit = {
+            sheet: row.sheet,
+            rowNo: row.rowNo,
+            group: row.raw.group ?? row.id,
+            code: row.raw.code || null,
+            aliases: (row.raw.aliases ?? '').split('、').filter(Boolean),
+            names,
+            lang: row.lang,
+            langConfidence: row.langConfidence ?? 0,
+            fields: {
+              title: editedRaw.title ?? '',
+              summary: row.raw.summary ?? '',
+              body: row.raw.body ?? '',
+              script: row.raw.script ?? '',
+            },
+            typeName: editedRaw.type || null,
+          }
+          const m = this.#match(index, [unit])
+          const existing =
+            m.poiId && row.lang ? (index.texts.get(`${m.poiId}|${row.lang}`) ?? null) : null
+          const d = this.#diff(
+            { fields: unit.fields, lang: row.lang },
+            m,
+            existing,
+            index.importedTexts,
+            false,
+            false,
+          )
+          Object.assign(patch, {
+            matchPoiId: m.poiId,
+            matchMethod: m.method,
+            matchScore: m.score,
+            candidates: m.candidates,
+            diff: d.diff,
+            resolution: d.resolution,
+            raw: { ...editedRaw, conflictReason: d.conflictReason ?? '' },
+          })
+          poiId = m.poiId
+          method = m.method
+        }
         if (item.lang)
           Object.assign(patch, { lang: item.lang, langDecidedBy: 'user', langConfidence: 1 })
         if (item.poiId || item.lang) {
@@ -959,10 +1073,57 @@ export class ContentImporter {
             matchMethod: poiId ? method : null,
             diff: d.diff,
             resolution: d.resolution,
-            raw: { ...row.raw, conflictReason: d.conflictReason ?? '' },
+            raw: {
+              ...((patch.raw as Record<string, string> | undefined) ?? row.raw),
+              conflictReason: d.conflictReason ?? '',
+            },
           })
         }
         if (item.resolution !== undefined) patch.resolution = item.resolution
+        // R08：决定变了，把握分跟着重算并写回 raw（rows() 优先读存量分）——
+        // 选了新建 / 候选 / 跳过之后，未匹配行与已决冲突行要脱离红档，不再拦导入
+        if (
+          item.resolution !== undefined ||
+          item.poiId ||
+          item.lang ||
+          item.title !== undefined ||
+          item.typeName !== undefined
+        ) {
+          const effDiff = (patch.diff as string | undefined) ?? row.diff ?? 'unmatched'
+          const effResolution = patch.resolution !== undefined ? patch.resolution : row.resolution
+          const effPoiId =
+            patch.matchPoiId !== undefined ? (patch.matchPoiId as string | null) : row.matchPoiId
+          const baseRaw = (patch.raw as Record<string, string> | undefined) ?? row.raw
+          const confidence = rowConfidence(
+            {
+              lang: (patch.lang as string | undefined) ?? row.lang,
+              langConfidence:
+                (patch.langConfidence as number | undefined) ?? row.langConfidence ?? 0,
+              names: (baseRaw.names ?? '').split('\u001f').filter(Boolean),
+              fields: {
+                title: baseRaw.title ?? '',
+                summary: baseRaw.summary ?? '',
+                body: baseRaw.body ?? '',
+                script: baseRaw.script ?? '',
+              },
+            },
+            {
+              poiId: effPoiId,
+              method: (patch.matchMethod as Match['method'] | undefined) ?? row.matchMethod,
+              score: row.matchScore ?? 0,
+              ambiguous:
+                effDiff === 'conflict' &&
+                baseRaw.conflictReason === 'ambiguous_match' &&
+                !item.poiId,
+            },
+            { diff: effDiff, resolution: effResolution },
+          )
+          patch.raw = {
+            ...baseRaw,
+            confidence: String(confidence),
+            band: confidenceBand3(confidence),
+          }
+        }
         await tx.update(importRows).set(patch).where(eq(importRows.id, row.id))
       }
       await tx
@@ -976,6 +1137,8 @@ export class ContentImporter {
   async apply(actor: ContentActor, input: { id: string; spaceId?: string | undefined }) {
     const batch = await this.#batch(actor, input.id)
     if (batch.status !== 'ready') throw contractError('IMPORT_NOT_READY', { status: batch.status })
+    // 本批顺手新建的类型 id（撤销要用，R06）：在事务外收集，事务后写进批次 mapping
+    const createdTypeIds: string[] = []
     const result = await withTenant(this.#db, actor.tenantId, async (tx) => {
       // 同一项目的导入串行应用
       await tx
@@ -988,6 +1151,12 @@ export class ContentImporter {
         .from(importRows)
         .where(eq(importRows.batchId, batch.id))
         .orderBy(asc(importRows.rowNo))
+      // R08 红必改：还有未处理的红行（歧义 / 未决冲突 / 缺名称 / 语种拿不准 / 文件内重复未决）不许入库
+      const redRows = rows.filter((r) =>
+        isUnresolvedRed({ raw: r.raw, diff: r.diff, resolution: r.resolution }),
+      )
+      if (redRows.length)
+        throw contractError('IMPORT_HAS_UNRESOLVED_RED', { redRows: redRows.length })
       const out = {
         created: 0,
         updated: 0,
@@ -1027,6 +1196,18 @@ export class ContentImporter {
         typeByName.set(fold(name), row)
         typeRows.push(row)
         out.typesCreated += 1
+        createdTypeIds.push(row.id)
+        // R32：导入顺手建的类型也要写审计（复用 poi_type.created，after.source 注明来自导入）
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'poi_type.created',
+          targetType: 'poi_type',
+          targetId: row.id,
+          targetLabel: name,
+          after: { name: { zh: name }, iconKey: row.iconKey, source: 'import', batchId: batch.id },
+          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+        })
         return row
       }
       // 未匹配 + 选了新建：每个分组建一个待落位点位
@@ -1258,11 +1439,15 @@ export class ContentImporter {
       ])
       return { out, touched: [...touched] }
     })
-    // 压缩包媒体按文件名挂点位（走媒体库同一条上传/挂接线：探针、缩略图、视频转码都在里面）
+    // 压缩包媒体按文件名挂点位（图片/视频走媒体库同一条线；音频挂为讲解音频，见 #attachNarrationAudio）
     let mediaAttached = 0
     const attachedMedia: { poiId: string; mediaId: string }[] = []
+    const attachedAudio: { poiId: string; audioId: string }[] = []
     const manifest = ((batch.mapping ?? {}) as BatchExtras).mediaFiles ?? []
-    if (this.#media && manifest.some((m) => m.kind === 'image' || m.kind === 'video')) {
+    if (
+      this.#media &&
+      manifest.some((m) => m.kind === 'image' || m.kind === 'video' || m.kind === 'audio')
+    ) {
       try {
         const bytes = await this.#readFile(actor, batch)
         const pkg = await openZipPackage(bytes)
@@ -1292,11 +1477,23 @@ export class ContentImporter {
             : [],
         )
         for (const entry of manifest) {
-          if (entry.kind !== 'image' && entry.kind !== 'video') continue
+          if (entry.kind !== 'image' && entry.kind !== 'video' && entry.kind !== 'audio') continue
           const poiId = poiByName.get(fold(entry.poiName))
           const zipEntry = byEntry.get(entry.entryName)
           if (!poiId || !zipEntry) continue
           const data = await pkg.bytesOf(entry.entryName)
+          if (entry.kind === 'audio') {
+            // R14：音频不进 poi_media（角色只有封面/图集/视频），挂成该点位默认语种文本的讲解音频
+            const audioId = await this.#attachNarrationAudio(actor, batch.projectId, poiId, {
+              fileName: entry.fileName,
+              bytes: data,
+            })
+            if (audioId) {
+              attachedAudio.push({ poiId, audioId })
+              mediaAttached += 1
+            }
+            continue
+          }
           const uploaded = await this.#media.upload(actor, {
             projectId: batch.projectId,
             file: new File([data as Uint8Array<ArrayBuffer>], entry.fileName),
@@ -1313,13 +1510,17 @@ export class ContentImporter {
         }
       } catch {
         // 媒体挂接失败不回滚已入库的内容（批次结果里如实报 mediaAttached）
-        mediaAttached = attachedMedia.length
+        mediaAttached = attachedMedia.length + attachedAudio.length
       }
     }
-    if (attachedMedia.length) {
+    if (attachedMedia.length || attachedAudio.length || createdTypeIds.length) {
+      // 以库里最新 mapping 为底合并，避免盖掉落位等其他附加信息
+      const fresh = await this.#batch(actor, batch.id)
       const mapping = {
-        ...((batch.mapping ?? {}) as Record<string, unknown>),
-        attachedMedia,
+        ...((fresh.mapping ?? {}) as Record<string, unknown>),
+        ...(attachedMedia.length ? { attachedMedia } : {}),
+        ...(attachedAudio.length ? { attachedAudio } : {}),
+        ...(createdTypeIds.length ? { createdTypeIds } : {}),
       }
       await withTenant(this.#db, actor.tenantId, (tx) =>
         tx.update(importBatches).set({ mapping }).where(eq(importBatches.id, batch.id)),
@@ -1334,7 +1535,126 @@ export class ContentImporter {
         voiceQueued = 0
       }
     }
-    return { ...result.out, voiceQueued, mediaAttached }
+    // R15 入库后自动翻译：按项目启用语种、给本批点位补齐缺失语种译稿。
+    // 只用已接入的免费 / 本地引擎（ContentService 的 MT 提供方）；没有引擎时不报错，
+    // 在结果里写明原因（translationNote），译稿条数如实为 0。
+    let translationsQueued = 0
+    let translationNote: string | null = null
+    if (result.touched.length) {
+      try {
+        const { enabled, defaultLang } = await this.#langs(actor, batch.projectId)
+        const targets = enabled.filter((l) => l !== defaultLang)
+        if (!targets.length) {
+          translationNote = '项目只启用了一种语言，无需翻译'
+        } else if (!this.#content.mtStatus().configured) {
+          translationNote = `未接入免费或本地翻译引擎，${targets.join('、')} 译稿未自动生成（${this.#content.mtStatus().reason}）`
+        } else {
+          for (const target of targets) {
+            const r = await this.#content.machineTranslate(
+              actor,
+              batch.projectId,
+              target,
+              result.touched,
+            )
+            translationsQueued += r.drafted
+          }
+          translationNote =
+            translationsQueued > 0
+              ? `已为 ${targets.join('、')} 生成 ${translationsQueued} 条机器译稿（待审）`
+              : '各语种译稿已齐全或已审定，无需新译'
+        }
+      } catch (error) {
+        translationsQueued = 0
+        translationNote = `自动翻译未完成：${(error as Error).message.slice(0, 120)}`
+      }
+    }
+    return { ...result.out, voiceQueued, mediaAttached, translationsQueued, translationNote }
+  }
+
+  /**
+   * R14 压缩包音频 → 讲解音频：存文件后，在该点位默认语种（没有就第一条）文本上建一条
+   * origin=human 的现成音频（ready + isCurrent，发布打包照常带上）。格式只收 mp3 / opus
+   * （audio_assets 的格式约束）， wav / m4a 等返回 null 不挂，调用方计数如实。
+   */
+  async #attachNarrationAudio(
+    actor: ContentActor,
+    projectId: string,
+    poiId: string,
+    file: { fileName: string; bytes: Uint8Array },
+  ): Promise<string | null> {
+    const ext = file.fileName.toLowerCase().split('.').pop() ?? ''
+    const format = ext === 'mp3' ? 'mp3' : ext === 'opus' ? 'opus' : null
+    if (!format) return null
+    const { defaultLang } = await this.#langs(actor, projectId)
+    const texts = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(poiTexts)
+        .where(and(eq(poiTexts.poiId, poiId), isNull(poiTexts.deletedAt))),
+    )
+    const text = texts.find((t) => t.lang === defaultLang) ?? texts[0]
+    if (!text) return null
+    const stored = await storeAsset(
+      this.#db,
+      this.#storage,
+      actor.tenantId,
+      file.bytes,
+      format === 'mp3' ? 'audio/mpeg' : 'audio/opus',
+      `.${format}`,
+      file.fileName,
+    )
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      await tx
+        .update(audioAssets)
+        .set({ isCurrent: false })
+        .where(
+          and(
+            eq(audioAssets.poiTextId, text.id),
+            eq(audioAssets.format, format),
+            eq(audioAssets.isCurrent, true),
+          ),
+        )
+      await tx
+        .insert(audioAssets)
+        .values({
+          tenantId: actor.tenantId,
+          projectId,
+          poiTextId: text.id,
+          lang: text.lang,
+          origin: 'human',
+          provider: 'import-upload',
+          voice: 'uploaded',
+          voiceLocale: text.lang,
+          lexiconHash: sha256(''),
+          ssmlHash: text.scriptHash,
+          synthHash: stored.sha256,
+          format,
+          assetId: stored.id,
+          status: 'ready',
+          isCurrent: true,
+        })
+        .onConflictDoUpdate({
+          target: [
+            audioAssets.tenantId,
+            audioAssets.poiTextId,
+            audioAssets.synthHash,
+            audioAssets.format,
+          ],
+          set: { isCurrent: true, status: 'ready', assetId: stored.id, deletedAt: null },
+        })
+      const [row] = await tx
+        .select({ id: audioAssets.id })
+        .from(audioAssets)
+        .where(
+          and(
+            eq(audioAssets.poiTextId, text.id),
+            eq(audioAssets.synthHash, stored.sha256),
+            eq(audioAssets.format, format),
+            isNull(audioAssets.deletedAt),
+          ),
+        )
+      return row?.id ?? null
+    })
   }
 
   /** 预览步落位：按行给新建点位定底图坐标（存批次 mapping.placements，按分组键） */
@@ -1373,17 +1693,22 @@ export class ContentImporter {
     const wb = new ExcelJS.Workbook()
     const ws = wb.addWorksheet('点位介绍')
     ws.addRow(['编号', '名称', '英文名称', '别名', '类型', '简介', '介绍', '英文介绍', '讲解稿'])
-    ws.addRow([
+    // R16：示例行不进数据表（原样上传模板会把示例当数据导入）——放第二张「说明」表，
+    // 类型用预置类型名；解析侧也跳过以「示例：」开头的行，双保险
+    const note = wb.addWorksheet('说明')
+    note.addRow(['编号', '名称', '英文名称', '别名', '类型', '简介', '介绍', '英文介绍', '讲解稿'])
+    note.addRow([
       '示例：A01',
       '示例：游客中心',
       'Visitor Center',
       '服务中心、大厅',
-      '服务',
+      '景点',
       '一句话简介（可空，空着自动从介绍里摘）',
       '完整介绍（一段话即可，讲解语音默认朗读它）',
       'English introduction',
       '可空：填了讲解就念它，没填念介绍',
     ])
+    note.addRow(['这一页是示例，不会被导入；在「点位介绍」页按表头逐行填正式内容即可。'])
     const buf = await wb.xlsx.writeBuffer()
     return {
       fileName: '点位导入模板.xlsx',
@@ -1394,8 +1719,16 @@ export class ContentImporter {
 
   async undo(actor: ContentActor, id: string) {
     const batch = await this.#batch(actor, id)
-    // 本批挂上的压缩包媒体先摘（媒体本体留在素材库，摘的只是点位挂接）
-    const attached = ((batch.mapping ?? {}) as BatchExtras).attachedMedia ?? []
+    // R07：先校验能不能撤（状态 + 是不是最近一批），校验不过什么都不动——
+    // 旧顺序先摘媒体再校验，被拒时媒体已经被摘掉、留下半截
+    const canUndo = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const latest = await this.#latestApplied(tx, batch.projectId)
+      return batch.status === 'applied' && latest === batch.id
+    })
+    if (!canUndo) throw contractError('IMPORT_UNDO_UNAVAILABLE')
+    const extras = (batch.mapping ?? {}) as BatchExtras
+    // 本批挂上的压缩包媒体摘掉（媒体本体留在素材库，摘的只是点位挂接）
+    const attached = extras.attachedMedia ?? []
     if (this.#media) {
       for (const a of attached) {
         try {
@@ -1404,6 +1737,21 @@ export class ContentImporter {
           // 点位或媒体已不在了，跳过
         }
       }
+    }
+    // 本批挂上的讲解音频一并撤（软删音频行，R06/R14）
+    const attachedAudio = extras.attachedAudio ?? []
+    if (attachedAudio.length) {
+      await withTenant(this.#db, actor.tenantId, (tx) =>
+        tx
+          .update(audioAssets)
+          .set({ deletedAt: new Date(), isCurrent: false })
+          .where(
+            inArray(
+              audioAssets.id,
+              attachedAudio.map((a) => a.audioId),
+            ),
+          ),
+      )
     }
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       const latest = await this.#latestApplied(tx, batch.projectId)
@@ -1418,9 +1766,11 @@ export class ContentImporter {
         restored: 0,
         removed: 0,
         removedPois: 0,
+        removedTypes: 0,
         kept: [] as { poiId: string; lang: string; title: string }[],
       }
       const touched = new Set<string>()
+      const removedTextIds: string[] = []
       for (const { rev, text } of revisions) {
         if (text.deletedAt) continue
         if (text.contentHash !== rev.snapshot.afterHash) {
@@ -1433,6 +1783,7 @@ export class ContentImporter {
             .set({ deletedAt: new Date(), version: text.version + 1 })
             .where(eq(poiTexts.id, text.id))
           out.removed += 1
+          removedTextIds.push(text.id)
         } else {
           await writeText(tx, {
             tenantId: actor.tenantId,
@@ -1454,7 +1805,16 @@ export class ContentImporter {
         }
         touched.add(text.poiId)
       }
-      // 这次导入新建的待落位点位：内容都撤掉了就一并软删除
+      // R06：被删文本上由本批自动排队生成的讲解音频一并撤（软删音频行）；
+      // 被还原文本的音频由既有的过期哈希机制标 stale，不在这里删
+      if (removedTextIds.length) {
+        await tx
+          .update(audioAssets)
+          .set({ deletedAt: new Date(), isCurrent: false })
+          .where(and(inArray(audioAssets.poiTextId, removedTextIds), isNull(audioAssets.deletedAt)))
+      }
+      // R06：这次导入新建的点位（不论落没落位）：内容都撤掉了就一并软删除；
+      // 计数按实际删掉的行数算，不再无条件 +1
       const created = await tx
         .selectDistinct({ poiId: importRows.appliedPoiId })
         .from(importRows)
@@ -1467,13 +1827,31 @@ export class ContentImporter {
           .where(and(eq(poiTexts.poiId, poiId), isNull(poiTexts.deletedAt)))
           .limit(1)
         if (!left) {
-          await tx
+          const deleted = await tx
             .update(pois)
             .set({ deletedAt: new Date() })
-            .where(and(eq(pois.id, poiId), eq(pois.placed, false)))
-          out.removedPois += 1
-          touched.delete(poiId)
+            .where(and(eq(pois.id, poiId), isNull(pois.deletedAt)))
+            .returning({ id: pois.id })
+          if (deleted.length) {
+            out.removedPois += 1
+            touched.delete(poiId)
+          }
         }
+      }
+      // R06：本批顺手新建的类型，已经没有点位在用了就一并软删除（有引用留着）
+      for (const typeId of extras.createdTypeIds ?? []) {
+        const [used] = await tx
+          .select({ id: pois.id })
+          .from(pois)
+          .where(and(eq(pois.typeId, typeId), isNull(pois.deletedAt)))
+          .limit(1)
+        if (used) continue
+        const deleted = await tx
+          .update(poiTypes)
+          .set({ deletedAt: new Date() })
+          .where(and(eq(poiTypes.id, typeId), isNull(poiTypes.deletedAt)))
+          .returning({ id: poiTypes.id })
+        if (deleted.length) out.removedTypes += 1
       }
       await refreshPoiCache(tx, [...touched])
       await tx
@@ -1491,6 +1869,8 @@ export class ContentImporter {
           batchId: batch.id,
           restored: out.restored,
           removed: out.removed,
+          removedPois: out.removedPois,
+          removedTypes: out.removedTypes,
           kept: out.kept.length,
         },
         ...(actor.traceId ? { traceId: actor.traceId } : {}),

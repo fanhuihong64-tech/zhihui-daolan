@@ -23,10 +23,12 @@ const paraText = (para: string): string =>
       .join(''),
   ).trim()
 
-const isHeading = (para: string): boolean => {
-  const style = /<w:pStyle w:val="([^"]+)"/.exec(para)?.[1] ?? ''
-  return /^(?:heading|标题)\s*\d/i.test(style) || /^title$/i.test(style)
-}
+const paraStyle = (para: string): string => /<w:pStyle w:val="([^"]+)"/.exec(para)?.[1] ?? ''
+
+const isHeading = (para: string): boolean => /^(?:heading|标题)\s*\d/i.test(paraStyle(para))
+
+/** 文档总标题（Title 样式）不是点位，单独认出来跳过 */
+const isDocTitle = (para: string): boolean => /^title$/i.test(paraStyle(para))
 
 interface DocBlock {
   title: string | null
@@ -45,12 +47,16 @@ function blocksToSheet(blocks: DocBlock[], sheetName: string): ParsedSheet {
   return { name: sheetName, rows }
 }
 
-function paragraphBlocks(paras: { text: string; heading: boolean }[]): DocBlock[] {
-  const headed = paras.some((p) => p.heading)
+function paragraphBlocks(
+  paras: { text: string; heading: boolean; docTitle?: boolean }[],
+): DocBlock[] {
+  // 总标题（Title 样式）整段跳过，不当点位
+  const usable = paras.filter((p) => !p.docTitle)
+  const headed = usable.some((p) => p.heading)
   const blocks: DocBlock[] = []
   if (headed) {
     let cur: DocBlock | null = null
-    for (const p of paras) {
+    for (const p of usable) {
       if (!p.text) continue
       if (p.heading) {
         cur = { title: p.text, paragraphs: [] }
@@ -63,11 +69,14 @@ function paragraphBlocks(paras: { text: string; heading: boolean }[]): DocBlock[
         cur.paragraphs.push(p.text)
       }
     }
+    // 开头一个只有标题、没有正文的块多半是没标 Title 样式的总标题，后面还有点位时跳过它
+    const first = blocks[0]
+    if (blocks.length > 1 && first?.title && first.paragraphs.length === 0) blocks.shift()
     return blocks
   }
   // 无标题样式：短行（≤ 40 字）+ 后续长段 = 一个点位；一整段的，首句作标题
   let cur: DocBlock | null = null
-  for (const p of paras) {
+  for (const p of usable) {
     if (!p.text) continue
     const short = [...p.text].length <= 40 && !/[。！？.!?]$/.test(p.text)
     if (short || !cur) {
@@ -90,7 +99,7 @@ export async function parseDocxForImport(bytes: Uint8Array): Promise<ParsedSheet
   if (!file) throw new ImportParseError('docx 里没有正文（word/document.xml）')
   const xml = await file.async('string')
   const sheets: ParsedSheet[] = []
-  const outside: { text: string; heading: boolean }[] = []
+  const outside: { text: string; heading: boolean; docTitle: boolean }[] = []
   // 按出现顺序切出表格与表格外段落
   const tokenRe = /<w:tbl>[\s\S]*?<\/w:tbl>|<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g
   let tableNo = 0
@@ -111,7 +120,11 @@ export async function parseDocxForImport(bytes: Uint8Array): Promise<ParsedSheet
         sheets.push({ name: tableNo === 1 ? '表格' : `表格${tableNo}`, rows })
       }
     } else {
-      outside.push({ text: paraText(token), heading: isHeading(token) })
+      outside.push({
+        text: paraText(token),
+        heading: isHeading(token),
+        docTitle: isDocTitle(token),
+      })
     }
   }
   if (outside.some((p) => p.text)) sheets.push(blocksToSheet(paragraphBlocks(outside), '正文'))
@@ -135,7 +148,7 @@ export async function parsePdfForImport(bytes: Uint8Array): Promise<ParsedSheet[
   const chars = text.replace(/\s/g, '').length
   if (chars < 20 * Math.max(1, pages))
     throw new ImportParseError(
-      `PDF ${pages} 页只抽出 ${chars} 个字：可能是扫描件，照片/扫描识别后置，请先转成文字版再导入`,
+      `PDF ${pages} 页只抽出 ${chars} 个字：文字无法提取（可能是扫描件或字体未嵌入），请先转成文字版再导入`,
     )
   const paras = text
     .split(/\n{2,}/)
@@ -171,12 +184,30 @@ const MEDIA_KIND: Record<string, ZipMediaEntry['kind']> = {
   opus: 'audio',
 }
 
-/** 文件名 → 点位名 + 序号：「烈士陵园-1.jpg」→（烈士陵园， 1)；没有序号记 0 */
+/**
+ * 文件名 → 点位名 + 序号：「烈士陵园-1.jpg」→（烈士陵园， 1)；没有序号记 0。
+ * 结尾的用途词（讲解 / 音频 / 封面 / 视频 / 解说 / 语音）不算点位名的一部分：
+ * 「桂花园-讲解.mp3」→ 桂花园；「桂花园-讲解-1.mp3」「桂花园-1-封面.png」同理，循环剥到剥不动为止。
+ */
 export function mediaPoiName(fileName: string): { poiName: string; seq: number } {
   const base = (fileName.split(/[\\/]/).pop() ?? fileName).replace(/\.[^.]+$/, '')
-  const m = /^(.*?)[-_ ](\d{1,3})$/.exec(base.trim())
-  if (m?.[1]) return { poiName: m[1].trim(), seq: Number(m[2]) }
-  return { poiName: base.trim(), seq: 0 }
+  let name = base.trim()
+  let seq = 0
+  for (let i = 0; i < 4; i++) {
+    const withSeq = /^(.*?)[-_ ](\d{1,3})$/.exec(name)
+    if (withSeq?.[1]) {
+      if (!seq) seq = Number(withSeq[2])
+      name = withSeq[1].trim()
+      continue
+    }
+    const withWord = /^(.*?)[-_ ](讲解|音频|封面|视频|解说|语音)$/.exec(name)
+    if (withWord?.[1]) {
+      name = withWord[1].trim()
+      continue
+    }
+    break
+  }
+  return { poiName: name, seq }
 }
 
 export interface ZipPackage {
