@@ -154,6 +154,17 @@ class GatewayClient(
         send(DeviceMessageType.EVENT, DeviceProtocol.payload(event))
     }
 
+    /** 立即补发心跳的唤醒口（与周期心跳共用序号，不另起节奏） */
+    private val heartbeatWake = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * 立即补发一次心跳（第七件·11：终端本地改了音量 / 亮度后，把实际值马上送上去，不等周期心跳）。
+     * 没有连接时（心跳循环不在跑）信号留在通道里，下次连上发完第一条周期心跳后顺带再对一次账，无副作用。
+     */
+    fun heartbeatNow() {
+        heartbeatWake.trySend(Unit)
+    }
+
     /** 只在在线时发（不进通用离线队列）：现场求助自己排队、自己补发。发出去返回 true */
     fun sendLive(type: DeviceMessageType, payload: JsonObject): Boolean {
         val ws = live ?: return false
@@ -350,7 +361,8 @@ class GatewayClient(
             } catch (e: Exception) {
                 log("心跳采集失败 ${e.javaClass.simpleName}")
             }
-            delay(seconds * 1000)
+            // 周期等待可被 heartbeatNow 打断：本地配置一变就立刻补发一条（遥测键仍是心跳载荷那一套，不改协议形状）
+            withTimeoutOrNull(seconds * 1000) { heartbeatWake.receive() }
         }
     }
 

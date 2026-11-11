@@ -32,6 +32,7 @@ import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.NarrationSelect
 import com.zhijing.core.content.PhraseBoard
 import com.zhijing.terminal.assist.AssistLayer
+import com.zhijing.terminal.assist.AssistBarButton
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import com.zhijing.core.generated.protocol.DeviceUsageEventType
@@ -119,6 +120,8 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
         }
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // 求助「选原因页」的状态：顶栏里的求助按钮（GuideScreen 槽位）与求助层（AssistLayer）共用一份
+    var assistChoosing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
@@ -204,13 +207,24 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
                 },
         ) {
             CompositionLocalProvider(LocalNarration provides narration) {
+                // 导览界面在场时求助入口嵌顶栏（embeddedButton）；待机播放画面没有顶栏，求助层退回常驻按钮
+                val guideSurface = session.mode != GuideMode.ATTRACT || standby == null
                 if (session.mode == GuideMode.ATTRACT && standby != null) {
                     StandbyScreen(content, standby, now, dark = tone == ThemeTone.DARK)
                 } else {
-                    GuideScreen(content, session, camera, now, idle)
+                    GuideScreen(
+                        content, session, camera, now, idle,
+                        topBarAssist = if (assist != null) {
+                            { AssistBarButton(session) { assistChoosing = true } }
+                        } else {
+                            null
+                        },
+                    )
                 }
-                // 现场求助：底部常驻求助按钮与求助页（待机画面上也常驻）
-                if (assist != null) AssistLayer(content, session, assist)
+                // 现场求助：顶栏求助按钮与求助页（待机画面上由求助层自带常驻按钮）
+                if (assist != null) {
+                    AssistLayer(content, session, assist, assistChoosing, { assistChoosing = it }, embeddedButton = guideSurface)
+                }
             }
         }
     }

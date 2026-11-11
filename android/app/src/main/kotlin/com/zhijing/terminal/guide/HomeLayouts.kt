@@ -70,6 +70,11 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
     // 列表为主与横屏：附近吃掉剩余高度；其余模块按定制顺序排在它前后
     val nearbyFills = list || !portrait
     Column(modifier.padding(TerminalTokens.Safe.edge)) {
+        // 语言入口方案二（第七件·5）：主页工具区顶部一颗大按钮，顶栏不放语言；方案一时这里不出现
+        if (LanguageUiConfig.variant == LanguagePanelLogic.Variant.HOME_BUTTON && content.languages.size > 1) {
+            LanguageHomeButton(session)
+            Spacer(Modifier.height(20.dp))
+        }
         var first = true
         for (m in modules) {
             val gap: Dp = if (large) 24.dp else 20.dp

@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
-import type { Device, IssuedActivationCode, Space } from '@zhijing/contract'
+import type { Device, DeviceSlot, IssuedActivationCode, Space } from '@zhijing/contract'
 import {
+  Badge,
   Button,
   buttonClass,
   type Column,
@@ -13,6 +14,7 @@ import {
   icon,
   Select,
   Sheet,
+  Skeleton,
   Status,
   Tabs,
   useBreakpoint,
@@ -47,6 +49,7 @@ import {
   SlotActions,
   SlotDetail,
 } from './devices/detail.tsx'
+import { configAnomaly, rowUnplaced } from './devices/field.ts'
 import {
   BATCH_KINDS,
   type BatchKind,
@@ -62,8 +65,9 @@ import {
   mergeFleet,
   type RowState,
 } from './devices/fleet.ts'
+import { SlotPositionDialog } from './devices/slot-position.tsx'
 import { DISPLAY_TIME_ZONE, formatMoment } from './format.ts'
-import { LoadError } from './states.tsx'
+import { LoadError, RowsSkeleton } from './states.tsx'
 import { deviceStateMatchesTodo, parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
 const BATCH_ICON: Record<BatchKind, typeof RotateCw> = {
@@ -129,12 +133,24 @@ function makeColumns(
       grow: 2,
       mobile: 'title',
       cell: (r) => (
-        <span className="flex min-w-0 items-baseline gap-2">
+        // G2（改 R11 的上下两行）：虚拟列表行高固定 44px，名称折两行时标签掉到第三行、
+        // 溢出行高覆到下一行文字上。改为名称与标签同行：名称最多两行（行高 22px×2 正好
+        // 满行高）超出省略号、悬停看全名；标签不收缩不换行，永远在一行高内。
+        <span className="flex min-w-0 items-center gap-2">
           <span
-            className={r.id === openId ? 'truncate font-medium text-accent-primary' : 'truncate'}
+            title={r.name}
+            className={cx(
+              'line-clamp-2 min-w-0',
+              r.id === openId && 'font-medium text-accent-primary',
+            )}
           >
             {r.name}
           </span>
+          {rowUnplaced(r) && (
+            <Badge tone="danger" className="shrink-0">
+              未标位置
+            </Badge>
+          )}
         </span>
       ),
     },
@@ -149,8 +165,8 @@ function makeColumns(
       key: 'health',
       header: '健康',
       grow: 1.4,
-      cell: (r) =>
-        !r.device ? (
+      cell: (r) => {
+        const main = !r.device ? (
           <span className="text-text-muted">
             {r.slot?.activationCode ? (
               <>
@@ -164,7 +180,17 @@ function makeColumns(
           <span className="truncate text-text-secondary">{r.device.healthIssues[0].message}</span>
         ) : (
           <span className="text-text-muted">{r.device.health === 'ok' ? '正常' : '—'}</span>
-        ),
+        )
+        // 配置同步失败是可处置的异常，露在关键列里（口径见 field.ts configAnomaly）
+        if (r.device && configAnomaly(r.device))
+          return (
+            <span className="flex min-w-0 flex-col gap-1">
+              {main}
+              <span className="text-status-danger">配置同步失败</span>
+            </span>
+          )
+        return main
+      },
     },
     {
       key: 'assist',
@@ -241,6 +267,8 @@ function Devices() {
   const [openId, setOpenId] = useState<string | null | undefined>(
     () => clean(search().get('device')) ?? undefined,
   )
+  // R13：「调整位置」弹窗挂在页面级（不嵌在详情抽屉/侧栏里），任何屏宽都只有一层弹层
+  const [positionSlot, setPositionSlot] = useState<DeviceSlot | null>(null)
   const [creating, setCreating] = useState(() => search().get('create') === '1')
   const [createCount] = useState(() => Number(clean(search().get('count'))) || undefined)
   const [claiming, setClaiming] = useState(
@@ -348,6 +376,20 @@ function Devices() {
         }}
       />
     )
+  } else if (!loaded) {
+    // 首屏骨架（第七件 14）：形状与加载后的列表 + 详情一致，数据到了不跳版
+    body = (
+      <div aria-busy className="flex min-h-0 flex-1 gap-6">
+        <div className="min-w-0 flex-1 rounded-card border border-line-hairline bg-surface-card">
+          <RowsSkeleton rows={8} />
+        </div>
+        {desktop && (
+          <div className="w-(--zj-layout-sheet) shrink-0 rounded-card border border-line-hairline bg-surface-card">
+            <RowsSkeleton rows={6} />
+          </div>
+        )}
+      </div>
+    )
   } else if (loaded && all.length === 0) {
     body = (
       <EmptyState
@@ -373,9 +415,19 @@ function Devices() {
           space={openSpace}
           now={now}
           typeName={open.slot?.deviceType.name}
+          slot={open.slot}
+          onDeleted={() => setOpenId(null)}
+          onRequestPosition={setPositionSlot}
+          projectSpaceCount={(spaces.data ?? []).length}
         />
       ) : open.slot ? (
-        <SlotDetail slot={open.slot} space={openSpace} now={now} />
+        <SlotDetail
+          slot={open.slot}
+          space={openSpace}
+          now={now}
+          onRequestPosition={setPositionSlot}
+          projectSpaceCount={(spaces.data ?? []).length}
+        />
       ) : null
     ) : null
     const previewSlotId = open ? (open.slot?.id ?? open.device?.slotId ?? null) : null
@@ -390,7 +442,7 @@ function Devices() {
       open.device ? (
         <div className="flex w-full flex-col gap-3">
           {previewLink}
-          <DeviceActions device={open.device} />
+          <DeviceActions device={open.device} onDeleted={() => setOpenId(null)} />
         </div>
       ) : open.slot ? (
         <div className="flex w-full flex-col gap-3">
@@ -402,6 +454,7 @@ function Devices() {
               setClaimSlotId(open.slot?.id)
               setClaiming(true)
             }}
+            onDeleted={() => setOpenId(null)}
           />
         </div>
       ) : null
@@ -498,6 +551,17 @@ function Devices() {
             {detailBody}
           </Sheet>
         )}
+        {positionSlot && (
+          <SlotPositionDialog
+            slot={positionSlot}
+            spaces={spaces.data ?? []}
+            open
+            stacked={!desktop}
+            onOpenChange={(o) => {
+              if (!o) setPositionSlot(null)
+            }}
+          />
+        )}
       </div>
     )
   }
@@ -561,18 +625,25 @@ function Devices() {
         <div className="flex flex-col gap-4 tablet:flex-row tablet:items-end tablet:justify-between">
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="text-headline text-text-primary">设备</h1>
-            <p className="text-small text-text-muted">
-              {projectName || '—'} · 设备位{' '}
-              <span className="font-mono tabular-nums">{counts.all}</span> 个 · 在线{' '}
-              <span className="font-mono text-text-primary tabular-nums">{counts.online}</span> 台
-              {counts.alert > 0 && (
-                <>
-                  {' '}
-                  · 告警{' '}
-                  <span className="font-mono text-status-warning tabular-nums">{counts.alert}</span>
-                </>
-              )}
-            </p>
+            {/* R10：计数只在数据真的到了之后显示；加载中/报错时放骨架占位，不再先报「设备位 0 个 · 在线 0 台」 */}
+            {loaded && !error ? (
+              <p className="text-small text-text-muted">
+                {projectName || '—'} · 设备位{' '}
+                <span className="font-mono tabular-nums">{counts.all}</span> 个 · 在线{' '}
+                <span className="font-mono text-text-primary tabular-nums">{counts.online}</span> 台
+                {counts.alert > 0 && (
+                  <>
+                    {' '}
+                    · 告警{' '}
+                    <span className="font-mono text-status-warning tabular-nums">
+                      {counts.alert}
+                    </span>
+                  </>
+                )}
+              </p>
+            ) : (
+              <Skeleton className="w-1/2" />
+            )}
           </div>
           {all.length > 0 && (createButton || claimButton) && (
             <div className="flex shrink-0 gap-2">

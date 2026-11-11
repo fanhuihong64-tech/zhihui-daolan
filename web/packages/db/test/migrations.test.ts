@@ -38,6 +38,8 @@ describe('迁移文件', () => {
       '0026_preset_poi_types_backfill',
       '0027_import_resolution_merge',
       '0028_poi_orphan_children_cleanup',
+      '0029_device_desired_config',
+      '0030_device_list_index',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -86,6 +88,8 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0030_device_list_index'])
+      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
@@ -111,7 +115,11 @@ describe.skipIf(!dbAvailable)(
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
         '0028_poi_orphan_children_cleanup',
+        '0029_device_desired_config',
+        '0030_device_list_index',
       ])
+      expect(await migrator.down()).toEqual(['0030_device_list_index'])
+      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
@@ -126,7 +134,11 @@ describe.skipIf(!dbAvailable)(
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
         '0028_poi_orphan_children_cleanup',
+        '0029_device_desired_config',
+        '0030_device_list_index',
       ])
+      expect(await migrator.down()).toEqual(['0030_device_list_index'])
+      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
@@ -143,7 +155,11 @@ describe.skipIf(!dbAvailable)(
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
         '0028_poi_orphan_children_cleanup',
+        '0029_device_desired_config',
+        '0030_device_list_index',
       ])
+      expect(await migrator.down()).toEqual(['0030_device_list_index'])
+      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
@@ -162,7 +178,11 @@ describe.skipIf(!dbAvailable)(
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
         '0028_poi_orphan_children_cleanup',
+        '0029_device_desired_config',
+        '0030_device_list_index',
       ])
+      expect(await migrator.down()).toEqual(['0030_device_list_index'])
+      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
@@ -183,7 +203,11 @@ describe.skipIf(!dbAvailable)(
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
         '0028_poi_orphan_children_cleanup',
+        '0029_device_desired_config',
+        '0030_device_list_index',
       ])
+      expect(await migrator.down()).toEqual(['0030_device_list_index'])
+      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
@@ -217,6 +241,8 @@ describe.skipIf(!dbAvailable)(
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
         '0028_poi_orphan_children_cleanup',
+        '0029_device_desired_config',
+        '0030_device_list_index',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
@@ -390,6 +416,8 @@ describe.skipIf(!dbAvailable)(
         )
       ).rows[0]?.id as string
       const migrator = new Migrator(admin, await loadMigrations())
+      expect(await migrator.down()).toEqual(['0030_device_list_index'])
+      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
       expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
       expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
@@ -403,6 +431,8 @@ describe.skipIf(!dbAvailable)(
         '0026_preset_poi_types_backfill',
         '0027_import_resolution_merge',
         '0028_poi_orphan_children_cleanup',
+        '0029_device_desired_config',
+        '0030_device_list_index',
       ])
     })
 

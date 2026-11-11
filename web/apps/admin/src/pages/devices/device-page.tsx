@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import {
   CUSTOMIZE_FIELD_KEYS,
   CUSTOMIZE_FIELDS,
@@ -14,10 +14,10 @@ import {
   type Space,
   type TerminalCustomization,
 } from '@zhijing/contract'
-import { Badge, cx, EmptyState, focusRing, icon, Status, usePresets } from '@zhijing/ui'
+import { Badge, Button, cx, EmptyState, focusRing, icon, Status, usePresets } from '@zhijing/ui'
 import { ArrowLeft, Cpu, Navigation2 } from 'lucide-react'
 import { motion } from 'motion/react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { api, thumbUrl } from '../../api/client.ts'
 import {
   useDeviceHardware,
@@ -31,8 +31,16 @@ import { formatMoment, statusLabel } from '../format.ts'
 import { screenText } from '../platform/shared.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
-import { Commands, DeviceActions, Heartbeats, Upkeep } from './detail.tsx'
+import {
+  Commands,
+  ConfigSync,
+  DeviceActions,
+  DeviceDangerZone,
+  Heartbeats,
+  Upkeep,
+} from './detail.tsx'
 import { formatMb, headingLabel, healthSummary } from './fleet.ts'
+import { GoLocateButton, SlotPositionDialog } from './slot-position.tsx'
 
 const ORIENTATION_LABEL = { landscape: '横屏', portrait: '竖屏', auto: '跟随终端' } as const
 
@@ -122,7 +130,7 @@ function MiniMap({ slot, space }: { slot: DeviceSlot; space: Space | undefined }
   if (!basemap || !slot.position)
     return (
       <p className="rounded-control border border-line-hairline bg-surface-page p-4 text-small text-text-muted">
-        {basemap ? '还没在底图上点选位置：在设备页编辑设备位即可设定' : '这个空间还没有底图'}
+        {basemap ? '还没在底图上点选位置' : '这个空间还没有底图'}
       </p>
     )
   const { width, height } = basemap
@@ -410,13 +418,24 @@ function Hardware({ device }: { device: Device }) {
 
 // ── 设备位配置 ──
 
-function SlotConfig({ slot, space }: { slot: DeviceSlot | undefined; space: Space | undefined }) {
+function SlotConfig({
+  slot,
+  space,
+  spaces,
+}: {
+  slot: DeviceSlot | undefined
+  space: Space | undefined
+  spaces: readonly Space[]
+}) {
+  const session = useSession()
+  const [positionOpen, setPositionOpen] = useState(false)
   if (!slot)
     return (
       <p className="text-small text-text-muted">
         这台终端没有绑定设备位（早期登记的设备）。在设备页给它建一个设备位后，类型、规格、位置等配置会显示在这里
       </p>
     )
+  const canManage = can(session, 'device.slot.manage')
   return (
     <div className="grid grid-cols-1 gap-4 desktop:grid-cols-2 desktop:gap-6">
       <Facts>
@@ -453,6 +472,21 @@ function SlotConfig({ slot, space }: { slot: DeviceSlot | undefined; space: Spac
       <div className="flex flex-col gap-2">
         <p className="text-small text-text-muted">位置（终端上「您在这里」标在这）</p>
         <MiniMap slot={slot} space={space} />
+        <div className="flex flex-wrap items-center gap-2">
+          {!slot.position && <Badge tone="danger">未标位置</Badge>}
+          {canManage && (
+            <Button size="sm" variant="secondary" onClick={() => setPositionOpen(true)}>
+              调整位置
+            </Button>
+          )}
+          {!slot.position && <GoLocateButton slot={slot} projectSpaceCount={spaces.length} />}
+        </div>
+        <SlotPositionDialog
+          slot={slot}
+          spaces={spaces}
+          open={positionOpen}
+          onOpenChange={setPositionOpen}
+        />
       </div>
     </div>
   )
@@ -474,6 +508,7 @@ const SECTIONS = [
  */
 export function DevicePage() {
   const { deviceId } = useParams({ strict: false }) as { deviceId: string }
+  const navigate = useNavigate()
   const p = usePresets()
   const now = new Date()
   const device = useQuery({
@@ -537,7 +572,11 @@ export function DevicePage() {
           </div>
           {d.lifecycle === 'active' && (
             <div className="min-w-0 desktop:max-w-(--zj-layout-dialog-wide)">
-              <DeviceActions device={d} onSent={() => void device.refetch()} />
+              <DeviceActions
+                device={d}
+                onSent={() => void device.refetch()}
+                onDeleted={() => void navigate({ to: '/devices', search: keepP })}
+              />
             </div>
           )}
         </div>
@@ -575,7 +614,7 @@ export function DevicePage() {
             {slots.isPending && d.slotId ? (
               <RowsSkeleton rows={4} />
             ) : (
-              <SlotConfig slot={slot} space={space} />
+              <SlotConfig slot={slot} space={space} spaces={spaces.data ?? []} />
             )}
           </Block>
           <Block
@@ -624,7 +663,10 @@ export function DevicePage() {
             <Health device={d} now={now} />
           </Block>
           <Block id="content" title="内容版本" hint="终端在用的版本是不是最新、凭据什么时候轮换">
-            <Upkeep device={d} now={now} />
+            <div className="flex flex-col gap-4">
+              <Upkeep device={d} now={now} />
+              <ConfigSync device={d} />
+            </div>
           </Block>
           <Block id="hardware" title="硬件信息" hint="终端激活时上报，换机后会变">
             <Hardware device={d} />
@@ -638,6 +680,10 @@ export function DevicePage() {
           description="停用或退役的终端不再接收指令，配置保留在设备位上"
         />
       )}
+      <DeviceDangerZone
+        device={d}
+        onDeleted={() => void navigate({ to: '/devices', search: keepP })}
+      />
     </main>
   )
 }

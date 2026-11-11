@@ -153,13 +153,22 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
         error: null,
         result: { stage: 'downloading', via: 'full', bytes: 50, total: 100 },
       })
+      // 成功回执报的哈希必须是这条指令参数里的哈希（真机装完校验的就是它）：
+      // 服务端按 G3d 核对回执哈希与期望，编个假哈希会被判未收敛并重发
+      const [cmd] = await withTenant(db, TENANT, (tx) =>
+        tx
+          .select({ params: deviceCommands.params })
+          .from(deviceCommands)
+          .where(eq(deviceCommands.id, t.commandId as string)),
+      )
+      const commandedHash = (cmd?.params as { contentHash?: string } | undefined)?.contentHash
       await service.onCommandAck(TENANT, t.deviceId, {
         commandId: t.commandId,
         phase,
         error: phase === 'failed' ? { code: 'DISK_FULL', message: '剩余 12 MB' } : null,
         result:
           phase === 'succeeded'
-            ? { contentHash: 'a'.repeat(64), releaseSeq: 1, via: 'full' }
+            ? { contentHash: commandedHash as string, releaseSeq: 1, via: 'full' }
             : null,
       })
     }
@@ -303,7 +312,17 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     expect(rollout.batches).toBe(2)
     expect(rollout.targets.filter((t) => t.status === 'queued')).toHaveLength(1)
     expect(rollout.targets.filter((t) => t.status === 'pending')).toHaveLength(1)
-    await ackAll(rollout.id, 'failed')
+    // I3：失败先进自动重发链——反复回失败并借对账提前补发，走完 5 次重发、
+    // 第 6 次失败才判最终失败并计入失败率，批次随即自动暂停
+    for (let round = 0; round < 6; round++) {
+      await ackAll(rollout.id, 'failed')
+      const ts = await withTenant(db, TENANT, (tx) =>
+        tx.select().from(rolloutTargets).where(eq(rolloutTargets.rolloutId, rollout.id)),
+      )
+      for (const t of ts)
+        if (t.status === 'pending' && t.errorCode === 'AUTO_RESEND')
+          await service.desiredFor(TENANT, t.deviceId, null)
+    }
     const paused = await client.rollout.get({ id: rollout.id })
     expect(paused.status).toBe('paused')
     expect(paused.pausedReason).toContain('自动暂停')
@@ -501,7 +520,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     await client.rollout.cancel({ id: rollout.id })
   })
 
-  it('期望内容版本：活指令复用、失效重下、失败只在刷新指令时重下、一致记生效、漂移重下；旧终端拒绝刷新时服务端代为对账', async () => {
+  it('期望内容版本：活指令复用、失效重下、失败自动重发且超限标失败后只在刷新指令时重下、一致记生效、漂移重下；旧终端拒绝刷新时服务端代为对账', async () => {
     const [latest] = (await client.release.list({ projectId: ids.project })).items
     const release = await client.release.get({ id: latest?.id as string })
     const hash = release.contentHash as string
@@ -541,13 +560,28 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     const second = await target()
     expect(second).toMatchObject({ status: 'queued', commandId: redo.commandId, attempts: 2 })
 
-    // 失败：例行对账不越过后台的失败处理，「刷新内容」才重下
+    // 失败（I3）：先进自动重发链——回 pending 打重发标记、失败链计数 1；对账提前补发
     await ackAll(rollout.id, 'failed')
-    expect((await target()).status).toBe('failed')
+    expect(await target()).toMatchObject({
+      status: 'pending',
+      errorCode: 'AUTO_RESEND',
+      retryCount: 1,
+    })
+    const resent = await service.desiredFor(TENANT, ids.dev2, null, 'boot')
+    expect(resent.state).toBe('update')
+    expect((await target()).status).toBe('queued')
+    // 把失败链走完：再失败 5 次，第 6 次失败才标最终失败
+    for (let round = 0; round < 5; round++) {
+      await ackAll(rollout.id, 'failed')
+      if (round < 4) await service.desiredFor(TENANT, ids.dev2, null, 'boot')
+    }
+    expect(await target()).toMatchObject({ status: 'failed', retryCount: 5 })
+    // 标失败后：例行对账不越过后台的失败处理，「刷新内容」才重下且失败链清零
     expect((await service.desiredFor(TENANT, ids.dev2, null, 'boot')).state).toBe('waiting')
     const manual = await service.desiredFor(TENANT, ids.dev2, null, 'command')
     expect(manual.state).toBe('update')
     expect((await target()).commandId).toBe(manual.commandId)
+    expect((await target()).retryCount).toBe(0)
 
     // 终端报告已是这个版本（回执丢了）：记为生效、无需下载
     const current = await service.desiredFor(TENANT, ids.dev2, hash)

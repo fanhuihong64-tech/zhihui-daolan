@@ -96,6 +96,9 @@ export function createDeviceFleetRouters(
     retire: guarded.deviceSlot.retire.handler(({ input, context }) =>
       need(fleet).retireSlot(actorOf(context), input.id),
     ),
+    delete: guarded.deviceSlot.delete.handler(({ input, context }) =>
+      need(fleet).deleteSlot(actorOf(context), input.id),
+    ),
   }
 
   const deviceCommand = {
@@ -184,6 +187,9 @@ export function createDeviceFleetRouters(
   }
 
   const deviceOps = {
+    delete: guarded.device.delete.handler(({ input, context }) =>
+      need(fleet).deleteDevice(actorOf(context), input.id),
+    ),
     revoke: guarded.device.revoke.handler(({ input, context }) =>
       need(fleet).revokeDevice(actorOf(context), input.id),
     ),

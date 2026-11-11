@@ -62,15 +62,34 @@ export interface Infrastructure {
  * 创建时不阻塞等待 Redis：连不上时 /readyz 报未就绪，连上后自动恢复。
  */
 export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogger): Infrastructure {
+  // 连接池参数（第七件·12）：生产机 CPU 被超卖（steal 70%+），建连与排队都比正常机器慢，
+  // 原默认「等连接 5 秒超时 + 无保底连接 + 空闲 30 秒全关」会把慢放大成 pg-pool
+  // "timeout exceeded when trying to connect" 的 500。故：
+  // - connectionTimeoutMillis 5s → 15s：池满排队时给在途慢查询留出跑完的时间，
+  //   而不是让新请求 5 秒就整批失败（语句本身另有 15s statement_timeout 兜底）。
+  // - min：app 池保底 2 条、relay 池保底 1 条常驻，空闲期过后突发请求不必现场建连
+  //   （慢机上建连要 fork + 认证，冷启动排队正是超时高发段）。
+  // - idleTimeoutMillis 30s → 60s：建连贵，空闲连接多留一会儿，减少反复建连的抖动；
+  //   60s 仍足够短，不会长期占着 PG 的连接名额。
+  // - app 池 max 10 → 20：同一进程里 HTTP 与后台 worker（上行消费、领域事件）共用此池，
+  //   10 条在瓦片/列表并发下偏紧；PG 侧 max_connections=100，api 进程两个池加 pg-boss
+  //   自有池合计上限约 34，留有余量。relay 池只跑 Outbox 投递与定时清理，max 4 维持。
   const appPool = createPool({
     url: config.database.appUrl,
     applicationName: `${config.serviceName}`,
+    max: 20,
+    min: 2,
+    idleTimeoutMillis: 60_000,
+    connectionTimeoutMillis: 15_000,
     statementTimeoutMs: 15_000,
   })
   const relayPool = createPool({
     url: config.database.relayUrl,
     applicationName: `${config.serviceName}-relay`,
     max: 4,
+    min: 1,
+    idleTimeoutMillis: 60_000,
+    connectionTimeoutMillis: 15_000,
   })
   const db = createDatabase(appPool)
 

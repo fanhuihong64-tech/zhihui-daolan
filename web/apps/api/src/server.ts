@@ -291,6 +291,11 @@ const releaseService = new ReleaseService({
   },
   log: logger,
 })
+// R2：设备层输入一变（新建/挪动/删除/退役设备位、绑定/解绑）先重生成覆盖并对账，
+// 其他设备的期望哈希变化时由 refreshDeviceLayers 统一重下
+deviceFleet.setDeviceLayersChangedHook((info) =>
+  releaseService.refreshDeviceLayers(info.tenantId, info.projectId),
+)
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
 
@@ -374,9 +379,24 @@ const uplink = new UplinkConsumer(
   logger,
 )
 let maintenanceTimer: NodeJS.Timeout | undefined
+let tickTimer: NodeJS.Timeout | undefined
+let tickRunning = false
 async function startDeviceWorkers() {
   await uplinkRedis.connect()
   await uplink.start()
+  // 精确推进节拍（I2）：排程下发到点开跑、自动重发退避到点派发，只走 release 的
+  // 轻量 tick；60 秒维护循环做全量清扫。两者都有状态守卫，并发安全。
+  tickTimer = setInterval(() => {
+    if (tickRunning) return
+    tickRunning = true
+    deviceFleet
+      .tenantsWithDevices()
+      .then((tenants) => releaseService.tick(tenants))
+      .catch((error: unknown) => logger.warn({ err: error }, '精确推进失败'))
+      .finally(() => {
+        tickRunning = false
+      })
+  }, 1_000)
   maintenanceTimer = setInterval(() => {
     deviceFleet
       .tenantsWithDevices()
@@ -398,6 +418,7 @@ async function startDeviceWorkers() {
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, '收到退出信号，正在关闭')
   if (maintenanceTimer) clearInterval(maintenanceTimer)
+  if (tickTimer) clearInterval(tickTimer)
   await uplink.stop()
   if (uplinkRedis.isOpen) await uplinkRedis.close()
   await app.close()

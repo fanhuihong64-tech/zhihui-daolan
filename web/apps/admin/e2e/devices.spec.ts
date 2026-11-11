@@ -77,7 +77,11 @@ test.describe('设备闭环 @devices', () => {
         stdio: 'ignore',
       })
 
+      // 虚拟列表只渲染视口内的行：同库重跑攒下几十个设备位后新行可能根本不在 DOM 里。
+      // 先按唯一名搜索过滤到只剩这一行，再断言（与 devices-field 的 searchRow 同口径）
+      await page.getByLabel('搜索设备').fill(name)
       const row = page.getByRole('row').filter({ hasText: name })
+      await expect(row).toHaveCount(1, { timeout: 15_000 })
       await expect(row.getByText('在线')).toBeVisible({ timeout: 20_000 })
 
       await page.getByText(name, { exact: true }).first().click()

@@ -48,6 +48,7 @@ export const permissionCatalog = {
   'device.unit.screenshot': '远程截屏',
   'device.unit.revoke': '吊销设备凭据（设备立即断开）',
   'device.unit.retire': '退役设备（解绑设备位、清除终端数据）',
+  'device.unit.delete': '删除设备（物理删除记录，先吊销再删）',
   'device.slot.read': '查看设备位与激活码状态',
   'device.slot.manage': '新建、修改、停用设备位，生成与作废激活码',
   'device.command.read': '查看指令与回执',

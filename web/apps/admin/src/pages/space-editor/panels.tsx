@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { DeviceSlot, Poi, PoiIconKey, Space } from '@zhijing/contract'
 import { POI_ICON_KEYS } from '@zhijing/contract'
 import { mergePoiBlocks } from '@zhijing/core'
 import {
+  Badge,
   Button,
   cx,
   Field,
@@ -11,6 +12,7 @@ import {
   icon,
   Notice,
   RadioGroup,
+  Select,
   Switch,
   Tooltip,
   useToast,
@@ -18,7 +20,8 @@ import {
 import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Plus, Trash2, Upload } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
-import { usePoiTypes } from '../../api/queries.ts'
+import { keys, usePoiTypes } from '../../api/queries.ts'
+import { HEADING_OPTIONS, PositionPicker } from '../devices/position-picker.tsx'
 import { toUserMessage } from '../states.tsx'
 import { dayChipClass, parseTimeInput } from './display-panel-logic.ts'
 import { moveBy, moveItem } from './drag-sort.ts'
@@ -918,12 +921,56 @@ export function MultiPanel({
   )
 }
 
-export function SlotPanel({ slot }: { slot: DeviceSlot }) {
+export function SlotPanel({
+  slot,
+  space,
+  onMoveSlot,
+}: {
+  slot: DeviceSlot
+  space?: Space | undefined
+  /** 在面板底图上点选新位置（走编辑器的 moveSlot：place 接口 + 可撤销 + 「已保存并下发终端」提示） */
+  onMoveSlot?: ((id: string, from: Pixel | null, to: Pixel) => void) | undefined
+}) {
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [heading, setHeading] = useState(() =>
+    slot.heading === null ? 'none' : String(slot.heading),
+  )
+  useEffect(() => {
+    setHeading(slot.heading === null ? 'none' : String(slot.heading))
+  }, [slot.id, slot.heading])
+
+  const saveHeading = async (v: string) => {
+    setHeading(v)
+    try {
+      const fresh =
+        (qc.getQueryData<DeviceSlot[]>(keys.slots(slot.projectId)) ?? []).find(
+          (s) => s.id === slot.id,
+        ) ?? slot
+      await api.deviceSlot.update(
+        { id: slot.id, expectedVersion: fresh.version, heading: v === 'none' ? null : Number(v) },
+        { context: { idempotencyKey: crypto.randomUUID() } },
+      )
+      void qc.invalidateQueries({ queryKey: keys.slots(slot.projectId) })
+      toast.toast({ title: '已保存并下发终端', tone: 'success' })
+    } catch (e) {
+      toast.toast({ title: toUserMessage(e), tone: 'danger' })
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3">
       <p className="text-body text-text-primary">{slot.name}</p>
+      {!slot.position && (
+        <p className="flex items-center gap-2 text-small">
+          <Badge tone="danger">未标位置</Badge>
+          <span className="text-text-muted">终端不知道自己在哪，「您在这里」不会显示</span>
+        </p>
+      )}
       <p className="text-small text-text-muted">
-        拖动地图上的方块设定这台终端的「您在这里」。终端下次同步内容时按新位置显示。
+        {slot.position
+          ? '拖动地图上的方块，或在下面底图上点选新位置；终端下次同步内容时按新位置显示。'
+          : '在下面底图上点选这台终端的位置，或把它的方块拖到地图上的目标处。'}
       </p>
       <dl className="grid grid-cols-3 gap-y-2 text-small">
         <dt className="text-text-muted">底图位置</dt>
@@ -933,6 +980,24 @@ export function SlotPanel({ slot }: { slot: DeviceSlot }) {
             : '未设定'}
         </dd>
       </dl>
+      {space?.basemap && (
+        <div className="flex flex-col gap-3">
+          <PositionPicker
+            space={space}
+            value={slot.position?.pixel ?? null}
+            heading={slot.heading}
+            onChange={(p) => onMoveSlot?.(slot.id, slot.position?.pixel ?? null, p)}
+          />
+          <Field label="屏幕朝向" hint="屏幕正面朝哪个方向（正北为 0°）">
+            <Select
+              aria-label="屏幕朝向"
+              value={heading}
+              onValueChange={(v) => void saveHeading(v)}
+              options={HEADING_OPTIONS}
+            />
+          </Field>
+        </div>
+      )}
     </div>
   )
 }

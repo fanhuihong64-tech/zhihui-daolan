@@ -86,6 +86,9 @@ class GuideSession(initial: GuideContent, now: Long) {
     /** 扫码带走面板 */
     var takeawayOpen by mutableStateOf(false)
 
+    /** 语言面板（第七件·5）：顶栏「语言」按钮（或主页大按钮）打开，选完 / 点外面关掉；回首页时一并收起 */
+    var langPanelOpen by mutableStateOf(false)
+
     /** 常用语（「对话」最小版）：方向（游客说 / 工作人员说）、当前分类、刚点的那一条 */
     var phraseDirection by mutableStateOf(PhraseBoard.Direction.VISITOR)
     var phraseCategory by mutableStateOf<String?>(null)
@@ -97,7 +100,7 @@ class GuideSession(initial: GuideContent, now: Long) {
     val selected get() = selectedId?.let { id -> content.pois.firstOrNull { it.id == id } }
 
     val isClean get() = mode != GuideMode.ATTRACT && selectedId == null && query.isEmpty() && category == null && lang == content.uiDefaultLanguage && mode == GuideMode.HOME &&
-        trip.isEmpty() && !stepFree && navStops.isEmpty() && !takeawayOpen && a11yAtDefaults
+        trip.isEmpty() && !stepFree && navStops.isEmpty() && !takeawayOpen && !langPanelOpen && a11yAtDefaults
 
     private val a11yAtDefaults get() = content.custom.a11y.let { largeText == it.largeText && highContrast == it.highContrast && voice == it.voice }
 
@@ -154,6 +157,7 @@ class GuideSession(initial: GuideContent, now: Long) {
     fun select(id: String?) {
         selectedId = id
         takeawayOpen = false
+        langPanelOpen = false
         mode = if (id == null) GuideMode.HOME else GuideMode.DETAIL
     }
 
@@ -249,6 +253,7 @@ class GuideSession(initial: GuideContent, now: Long) {
         stepFree = false
         trip = emptyList()
         takeawayOpen = false
+        langPanelOpen = false
         clearPhrases()
         homeRevision++
     }
@@ -428,6 +433,22 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
     /** 选中点位：让它落在可视区中上部 */
     fun focus(x: Double, y: Double) {
         moveTo(x, y + viewHeight / 8 / scale)
+    }
+
+    /**
+     * 选中点位（动画版，第七件·4）：沿回中动画的同一条轨道（[MapViewport.RECENTER_ANIMATION_MS] 缓动，两个引擎共用）
+     * 把点位移到可视区中上部，而不是瞬移；手指一碰地图就打断（[touched] 清目标）。已经在附近就不动。
+     */
+    fun focusAnimated(x: Double, y: Double) {
+        if (viewWidth <= 0) {
+            focus(x, y)
+            return
+        }
+        val p = MapViewport.settleCenter(basemapWidth, basemapHeight, viewWidth, viewHeight, scale, x, y + viewHeight / 8 / scale)
+        val target = CameraView(p.x, p.y, scale)
+        if (MapViewport.near(CameraView(cx, cy, scale), target)) return
+        animTarget = target
+        animRevision++
     }
 
     fun distanceFromHereOnScreen(content: GuideContent): Double? {

@@ -69,6 +69,14 @@ export function TypesManager({
   const [undoSlot] = useState<UndoSlot<TypeUndoSnapshot>>(() => createUndoSlot())
   const iconInput = useRef<HTMLInputElement>(null)
   const iconTarget = useRef<PoiType | null>(null)
+
+  // R17：本弹窗打开期间给 body 打标记，admin 的 styles.css 据此在小屏把通知区移到顶部，
+  // 免得 390 下 toast 正压在弹窗底部（撤销行与操作按钮都在底部）
+  useEffect(() => {
+    if (!open) return
+    document.body.classList.add('zj-modal-toast-top')
+    return () => document.body.classList.remove('zj-modal-toast-top')
+  }, [open])
   // 第四轮 C09：撤销行一出现就把焦点直达它的「撤销」按钮（省去几十次 Tab）；
   // 行消失时若焦点随之会丢，还给当初触发删除/合并的那行菜单按钮、再不行退弹窗标题
   const undoButtonRef = useRef<HTMLButtonElement>(null)

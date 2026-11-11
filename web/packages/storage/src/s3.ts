@@ -73,6 +73,30 @@ export class S3ObjectStorage implements ObjectStorage {
     return { key, contentType, byteSize: body.byteLength }
   }
 
+  /**
+   * 流式写接口：单次 PutObject 必须先知道完整长度，本驱动内部仍拼整包再发
+   * （语义一致、内存不降）。真要降内存需改分片上传，另行立项。
+   */
+  async putStream(
+    key: string,
+    source: AsyncIterable<Uint8Array>,
+    { contentType }: { contentType: string },
+  ) {
+    const parts: Uint8Array[] = []
+    let byteSize = 0
+    for await (const chunk of source) {
+      parts.push(chunk)
+      byteSize += chunk.byteLength
+    }
+    const body = new Uint8Array(byteSize)
+    let at = 0
+    for (const part of parts) {
+      body.set(part, at)
+      at += part.byteLength
+    }
+    return this.put(key, body, { contentType })
+  }
+
   async head(key: string): Promise<StoredObjectInfo | null> {
     const res = await this.#send('HEAD', key)
     if (res.status === 404) return null

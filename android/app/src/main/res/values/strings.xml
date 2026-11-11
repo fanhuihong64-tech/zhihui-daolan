@@ -89,7 +89,7 @@
     <string name="code_placeholder">———— ————</string>
 
     <string name="ac_title">输入激活码</string>
-    <string name="ac_subtitle">设备位标签上的 12 位激活码，不区分大小写</string>
+    <string name="ac_subtitle">设备位标签上的 12 位激活码，不区分大小写；重装或换机时，也可用后台为原设备位生成的激活码，绑回原来的位置</string>
     <string name="ac_submit">激活</string>
     <string name="ac_submitting">正在激活</string>
     <string name="ac_back">返回</string>

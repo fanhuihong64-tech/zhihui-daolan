@@ -134,7 +134,14 @@ export function createSpaceRouters(
           input.y,
         )
         return {
-          headers: { 'cache-control': TILE_CACHE_CONTROL, 'content-type': 'image/webp' },
+          // 瓦片 URL 自带底图版本号（/v1/basemaps/{versionId}/tiles/...），同一 URL 的
+          // 内容永不变，可长期强缓存（第七件·13；返工 R4 定版 private）。接口要登录，
+          // 头里又没有 Vary，接共享缓存会有越权风险，所以只许浏览器私有缓存，
+          // 不进任何共享缓存；进程内解析缓存与长 max-age、immutable 都保留。
+          headers: {
+            'cache-control': TILE_CACHE_CONTROL,
+            'content-type': 'image/webp',
+          },
           body: new File(
             [bytes as Uint8Array<ArrayBuffer>],
             `${input.z}-${input.x}-${input.y}.webp`,

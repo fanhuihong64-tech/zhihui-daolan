@@ -16,6 +16,7 @@ import com.zhijing.hal.NetworkStatus
 import com.zhijing.core.server.NetConfig
 import com.zhijing.core.server.ServerSource
 import com.zhijing.terminal.device.AndroidTelemetry
+import com.zhijing.terminal.device.ConfigWatch
 import com.zhijing.terminal.device.PowerAlarms
 import com.zhijing.terminal.provisioning.HotspotProvisioner
 import com.zhijing.terminal.provisioning.UsbNetConfigReader
@@ -213,6 +214,9 @@ class TerminalController(private val context: Context, private val graph: AppGra
             usage = graph.usageRecorder.queue,
         )
         currentGateway = client
+        // 本地配置变更（物理音量键 / 系统设置 / 时段音量）→ 立刻补发一条心跳对账（第七件·11）
+        val configWatch = ConfigWatch(context, graph.displayAudio) { client.heartbeatNow() }
+        configWatch.start()
         graph.onCredentialsRotated = { client.reauthenticate() }
         graph.assist.link = AssistWire.link(client::sendLive)
         graph.assistCall.attach(client::sendLive, client::report)
@@ -227,6 +231,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
         try {
             client.run()
         } finally {
+            configWatch.stop()
             mirror.cancel()
             graph.assist.link = null
             graph.assistCall.detach()

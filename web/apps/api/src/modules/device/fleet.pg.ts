@@ -15,6 +15,7 @@ import {
   type DeviceCommand,
   type DeviceCommandKind,
   type DeviceCommandStatus,
+  type DeviceDesiredConfig,
   type DeviceHeartbeat,
   type DeviceHeartbeatPayload,
   type DeviceOfflineSummary,
@@ -73,8 +74,16 @@ import { projectScopeCondition } from '../project/repository.pg.js'
 import { parseIdCursor } from '../space/repository.js'
 import { type DeviceBus, kickMessage, NullDeviceBus } from './bus.js'
 import { randomCode, randomToken, sameHash, sha256Hex } from './codes.js'
+import {
+  actualConfig,
+  appliedFromAck,
+  configKindForKey,
+  desiredFromCommand,
+  isConfigCommandKind,
+  mismatchedKeys,
+} from './config.js'
 import { assessHealthByRules, type HealthAssessor, type HealthHistory } from './health.js'
-import { toDevice } from './repository.pg.js'
+import { toDevice, withConfigState } from './repository.pg.js'
 import { type DeviceTokenSigner, isP256Spki, verifyDeviceSignature } from './tokens.js'
 import { screenshotKey, type UploadSigner } from './uploads.js'
 
@@ -101,6 +110,11 @@ export interface DeviceFleetOptions {
   health?: HealthAssessor
   /** 截屏签名上传地址；不传时截屏指令 uploadUrl 为 null（终端内联小图） */
   uploads?: UploadSigner
+  /**
+   * 任何会改变设备层输入的操作（新建/挪动/删除/退役设备位、绑定/解绑）后的统一钩子：
+   * 重建设备层覆盖并对账受影响设备。与具体设备无关，失败只记日志、不回滚操作。
+   */
+  onDeviceLayersChanged?: (info: { tenantId: string; projectId: string }) => Promise<void>
   now?: () => Date
 }
 
@@ -153,6 +167,7 @@ export class DeviceFleetService {
   readonly #assess: HealthAssessor
   readonly #uploads: UploadSigner | null
   readonly #now: () => Date
+  #onDeviceLayersChanged: DeviceFleetOptions['onDeviceLayersChanged']
 
   constructor(options: DeviceFleetOptions) {
     this.#db = options.db
@@ -163,7 +178,23 @@ export class DeviceFleetService {
     this.#adminUrl = options.adminUrl ?? null
     this.#assess = options.health ?? assessHealthByRules
     this.#uploads = options.uploads ?? null
+    this.#onDeviceLayersChanged = options.onDeviceLayersChanged
     this.#now = options.now ?? (() => new Date())
+  }
+
+  /** 设备层输入变化钩子后挂（server.ts 在发布服务构造完后调用） */
+  setDeviceLayersChangedHook(hook: NonNullable<DeviceFleetOptions['onDeviceLayersChanged']>): void {
+    this.#onDeviceLayersChanged = hook
+  }
+
+  /** 设备位/绑定变化后统一入口：重建覆盖 + 对账受影响设备；失败不影响已落库的操作 */
+  async #notifyDeviceLayersChanged(actor: Actor, projectId: string): Promise<void> {
+    if (!this.#onDeviceLayersChanged) return
+    try {
+      await this.#onDeviceLayersChanged({ tenantId: actor.tenantId, projectId })
+    } catch {
+      /* 覆盖重建/对账失败由下次下发或重连兜底，不回滚设备位操作 */
+    }
   }
 
   // ── 匿名期：注册、轮询、激活码激活、换令牌 ─────────────────
@@ -468,7 +499,15 @@ export class DeviceFleetService {
     input: {
       deviceCode: string
       slotId?: string | undefined
-      newSlot?: { projectId: string; name: string; spaceId?: string | null | undefined } | undefined
+      newSlot?:
+        | {
+            projectId: string
+            name: string
+            spaceId?: string | null | undefined
+            position?: { pixel: { x: number; y: number }; floor: number } | null | undefined
+            heading?: number | null | undefined
+          }
+        | undefined
       replace: boolean
     },
   ): Promise<Device> {
@@ -706,7 +745,10 @@ export class DeviceFleetService {
       return row
     })
     await this.#afterRevoke(revoked, kicked, 'retired')
-    return toDevice(device, now)
+    // 绑定会改设备层的 deviceIds，其他设备的期望哈希也可能变（P2）
+    await this.#notifyDeviceLayersChanged(actor, device.projectId)
+    const [decorated] = await withConfigState(this.#db, tenantId, [device], now)
+    return decorated as Device
   }
 
   async #afterRevoke(credentialIds: string[], deviceIds: string[], reason: 'revoked' | 'retired') {
@@ -1003,6 +1045,8 @@ export class DeviceFleetService {
       )
       return out
     })
+    // 新设备位会进入所有在用版本的设备层，其他设备的期望哈希随之变化（P2）
+    await this.#notifyDeviceLayersChanged(actor, input.projectId)
     const slots = await this.#decorateSlots(
       actor.tenantId,
       issued.map((i) => i.slot),
@@ -1052,8 +1096,29 @@ export class DeviceFleetService {
     const latestCode = new Map<string, ActivationCodeRow>()
     for (const c of codes) if (!latestCode.has(c.slotId)) latestCode.set(c.slotId, c)
     const deviceOf = new Map(active.map((d) => [d.slotId, d.id]))
+    // 在役设备的配置同步状态（期望在本设备位上，状态按设备口径算，与设备视图一致）
+    const statusOf = new Map<string, Device['configStatus']>()
+    if (active.length) {
+      const deviceRows = await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .select()
+          .from(devices)
+          .where(
+            and(
+              inArray(
+                devices.id,
+                active.map((d) => d.id),
+              ),
+              isNull(devices.deletedAt),
+            ),
+          ),
+      )
+      const decorated = await withConfigState(this.#db, tenantId, deviceRows, this.#now())
+      for (const d of decorated) statusOf.set(d.id, d.configStatus ?? null)
+    }
     return rows.map((r) => {
       const code = latestCode.get(r.id)
+      const currentDeviceId = deviceOf.get(r.id) ?? null
       return {
         id: r.id,
         tenantId: r.tenantId,
@@ -1068,10 +1133,12 @@ export class DeviceFleetService {
         tags: r.tags,
         status: r.status as DeviceSlot['status'],
         deviceType: (r.deviceTypeId ? typeOf.get(r.deviceTypeId) : undefined) ?? fallbackType,
-        currentDeviceId: deviceOf.get(r.id) ?? null,
+        currentDeviceId,
         activationCode: code
           ? { hint: code.hint, expiresAt: code.expiresAt.toISOString(), usedAt: iso(code.usedAt) }
           : null,
+        desiredConfig: (r.desiredConfig ?? {}) as DeviceSlot['desiredConfig'],
+        configStatus: currentDeviceId ? (statusOf.get(currentDeviceId) ?? null) : null,
         createdAt: r.createdAt.toISOString(),
         updatedAt: r.updatedAt.toISOString(),
         version: r.version,
@@ -1133,55 +1200,104 @@ export class DeviceFleetService {
     actor: Actor,
     input: SlotInput & { id: string; expectedVersion: number; name?: string | undefined },
   ) {
-    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
-      const current = await this.#slotRow(tx, actor, input.id)
-      if (input.spaceId)
-        await this.#assertProjectAndSpace(tx, actor, current.projectId, input.spaceId)
-      if (input.deviceTypeId && input.deviceTypeId !== current.deviceTypeId)
-        await this.#assertDeviceType(tx, current.projectId, input.deviceTypeId)
-      const [updated] = await tx
-        .update(deviceSlots)
-        .set({
-          ...(input.name ? { name: input.name } : {}),
-          ...this.#slotValues(input),
-          version: sql`${deviceSlots.version} + 1`,
-        })
-        .where(and(eq(deviceSlots.id, input.id), eq(deviceSlots.version, input.expectedVersion)))
-        .returning()
-      if (!updated)
-        throw contractError('VERSION_CONFLICT', {
-          currentVersion: current.version,
-          updatedAt: current.updatedAt.toISOString(),
-          updatedBy: null,
-        })
-      // 设备名称跟随设备位
-      if (input.name)
-        await tx
+    const { row, boundDeviceId, layerChanged } = await withTenant(
+      this.#db,
+      actor.tenantId,
+      async (tx) => {
+        const current = await this.#slotRow(tx, actor, input.id)
+        if (input.spaceId)
+          await this.#assertProjectAndSpace(tx, actor, current.projectId, input.spaceId)
+        if (input.deviceTypeId && input.deviceTypeId !== current.deviceTypeId)
+          await this.#assertDeviceType(tx, current.projectId, input.deviceTypeId)
+        const [updated] = await tx
+          .update(deviceSlots)
+          .set({
+            ...(input.name ? { name: input.name } : {}),
+            ...this.#slotValues(input),
+            version: sql`${deviceSlots.version} + 1`,
+          })
+          .where(and(eq(deviceSlots.id, input.id), eq(deviceSlots.version, input.expectedVersion)))
+          .returning()
+        if (!updated)
+          throw contractError('VERSION_CONFLICT', {
+            currentVersion: current.version,
+            updatedAt: current.updatedAt.toISOString(),
+            updatedBy: null,
+          })
+        // 设备位是位置的主人：同步给在役设备（名称、空间、坐标、楼层）。
+        // 此前只同步名称，设备行坐标停在激活那一刻——设备详情/列表看着像「改不了位置」。
+        const [bound] = await tx
           .update(devices)
-          .set({ name: input.name })
-          .where(and(eq(devices.slotId, input.id), eq(devices.lifecycle, 'active')))
-      await appendAudit(tx, {
-        tenantId: actor.tenantId,
-        actorUserId: actor.userId,
-        action: 'device.slot.updated',
-        targetType: 'device_slot',
-        targetId: input.id,
-        targetLabel: updated.name,
-        before: { name: current.name, version: current.version },
-        after: { name: updated.name, version: updated.version },
-        ...(actor.ip ? { ip: actor.ip } : {}),
-        userAgent: actor.userAgent,
-      })
-      await appendToOutbox(tx, [
-        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
-          slotId: input.id,
-          projectId: updated.projectId,
-          change: 'updated',
-        }),
-      ])
-      return updated
-    })
+          .set({
+            ...(input.name ? { name: input.name } : {}),
+            spaceId: updated.spaceId,
+            x: updated.x,
+            y: updated.y,
+            floor: updated.floor,
+          })
+          .where(
+            and(
+              eq(devices.slotId, input.id),
+              eq(devices.lifecycle, 'active'),
+              isNull(devices.deletedAt),
+            ),
+          )
+          .returning({ id: devices.id })
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'device.slot.updated',
+          targetType: 'device_slot',
+          targetId: input.id,
+          targetLabel: updated.name,
+          before: { name: current.name, version: current.version },
+          after: { name: updated.name, version: updated.version },
+          ...(actor.ip ? { ip: actor.ip } : {}),
+          userAgent: actor.userAgent,
+        })
+        await appendToOutbox(tx, [
+          this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+            slotId: input.id,
+            projectId: updated.projectId,
+            change: 'updated',
+          }),
+        ])
+        const positionChanged =
+          current.spaceId !== updated.spaceId ||
+          current.x !== updated.x ||
+          current.y !== updated.y ||
+          current.floor !== updated.floor ||
+          current.heading !== updated.heading
+        // 设备层还带名称、朝向、屏幕与设备类型：这些变了也要重建覆盖，不能只看坐标。
+        const layerChanged =
+          positionChanged ||
+          current.name !== updated.name ||
+          current.orientation !== updated.orientation ||
+          current.deviceTypeId !== updated.deviceTypeId ||
+          JSON.stringify(current.screen) !== JSON.stringify(updated.screen)
+        return {
+          row: updated,
+          boundDeviceId: bound?.id ?? null,
+          layerChanged,
+        }
+      },
+    )
+    if (layerChanged) await this.#notifyDeviceLayersChanged(actor, row.projectId)
+    if (layerChanged && boundDeviceId) await this.#requestContentRefresh(actor, boundDeviceId)
     return (await this.#decorateSlots(actor.tenantId, [row]))[0] as DeviceSlot
+  }
+
+  /**
+   * 设备层变了之后提醒这台终端重查期望内容（refreshContent，在线立即下发、离线排队补发）。
+   * 覆盖重建与对账已由 #notifyDeviceLayersChanged 做完；这里只是让终端尽快来对一次账。
+   * 失败不回滚改位（设备刚退役等竞态：终端下次上线/刷新时自然拿到新设备层）。
+   */
+  async #requestContentRefresh(actor: Actor, deviceId: string) {
+    try {
+      await this.createCommand(actor, { deviceId, kind: 'refreshContent', params: {} })
+    } catch {
+      /* 见上 */
+    }
   }
 
   /** 批量设定设备位位置（空间编辑器拖动「您在这里」）：同一事务，任何一个版本冲突整批回滚 */
@@ -1195,8 +1311,12 @@ export class DeviceFleetService {
       floor: number
     }[],
   ) {
-    const rows = await withTenant(this.#db, actor.tenantId, async (tx) => {
+    const { rows, changed, projects } = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const out: (typeof deviceSlots.$inferSelect)[] = []
+      const changed: string[] = []
+      // 位置变了的设备位所在项目（绑没绑设备都算）：合并覆盖里有全部设备位的层，
+      // 挪未绑定的位也会改别的设备的期望哈希（R2）
+      const projects = new Set<string>()
       for (const item of items) {
         const current = await this.#slotRow(tx, actor, item.id)
         await this.#assertProjectAndSpace(tx, actor, current.projectId, item.spaceId)
@@ -1217,6 +1337,25 @@ export class DeviceFleetService {
             updatedAt: current.updatedAt.toISOString(),
             updatedBy: null,
           })
+        // 与 updateSlot 同步口径：位置同步给在役设备，并记下要通知的设备
+        const [bound] = await tx
+          .update(devices)
+          .set({ spaceId: updated.spaceId, x: updated.x, y: updated.y, floor: updated.floor })
+          .where(
+            and(
+              eq(devices.slotId, item.id),
+              eq(devices.lifecycle, 'active'),
+              isNull(devices.deletedAt),
+            ),
+          )
+          .returning({ id: devices.id })
+        const moved =
+          current.spaceId !== updated.spaceId ||
+          current.x !== updated.x ||
+          current.y !== updated.y ||
+          current.floor !== updated.floor
+        if (moved) projects.add(updated.projectId)
+        if (bound && moved) changed.push(bound.id)
         await appendAudit(tx, {
           tenantId: actor.tenantId,
           actorUserId: actor.userId,
@@ -1241,8 +1380,12 @@ export class DeviceFleetService {
           }),
         ),
       )
-      return out
+      return { rows: out, changed, projects }
     })
+    // 事务提交后按项目各走一次统一入口（整批一次，不按设备位逐个刷新）：重建覆盖、
+    // 对账受影响设备并在锁外重下；再提醒被挪的终端来对一次账。
+    for (const projectId of projects) await this.#notifyDeviceLayersChanged(actor, projectId)
+    for (const deviceId of changed) await this.#requestContentRefresh(actor, deviceId)
     return this.#decorateSlots(actor.tenantId, rows)
   }
 
@@ -1323,8 +1466,9 @@ export class DeviceFleetService {
         )
       return row?.id ?? null
     })
-    if (active) await this.retireDevice(actor, active)
-    await withTenant(this.#db, actor.tenantId, async (tx) => {
+    // 设备与设备位一起退役：设备层只在最后刷新一次（N-c）
+    if (active) await this.revokeDevice(actor, active, true, { notifyLayers: false })
+    const projectId = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const slot = await this.#slotRow(tx, actor, id)
       await tx
         .update(deviceSlots)
@@ -1357,8 +1501,65 @@ export class DeviceFleetService {
           change: 'retired',
         }),
       ])
+      return slot.projectId
     })
+    await this.#notifyDeviceLayersChanged(actor, projectId)
     return this.getSlot(actor, id)
+  }
+
+  /**
+   * 删除设备位（0029）：软删除，与仓库其他实体的删除口径一致（deleted_at）。
+   * 有在役设备绑定时拒绝 DEVICE_SLOT_OCCUPIED——先删设备或走退役/换机；只剩退役历史时可删，
+   * 历史设备行的 slot_id 保留指向（软删行仍在，展示不受影响）。未用激活码一并作废。
+   */
+  async deleteSlot(actor: Actor, id: string): Promise<{ id: string }> {
+    const projectId = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const slot = await this.#slotRow(tx, actor, id)
+      const [bound] = await tx
+        .select({ id: devices.id })
+        .from(devices)
+        .where(
+          and(eq(devices.slotId, id), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
+        )
+      if (bound) throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: id, deviceId: bound.id })
+      const now = this.#now()
+      await tx
+        .update(activationCodes)
+        .set({ voidedAt: now })
+        .where(
+          and(
+            eq(activationCodes.slotId, id),
+            isNull(activationCodes.usedAt),
+            isNull(activationCodes.voidedAt),
+          ),
+        )
+      await tx
+        .update(deviceSlots)
+        .set({ deletedAt: now, version: sql`${deviceSlots.version} + 1` })
+        .where(eq(deviceSlots.id, id))
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'device.slot.deleted',
+        targetType: 'device_slot',
+        targetId: id,
+        targetLabel: slot.name,
+        before: { name: slot.name, status: slot.status, projectId: slot.projectId },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      await appendToOutbox(tx, [
+        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+          slotId: id,
+          projectId: slot.projectId,
+          change: 'deleted',
+        }),
+      ])
+      return slot.projectId
+    })
+    await this.#notifyDeviceLayersChanged(actor, projectId)
+    return { id }
   }
 
   // ── 设备：数据范围、吊销、退役、心跳、会话 ─────────────────
@@ -1381,86 +1582,162 @@ export class DeviceFleetService {
   /** 按 ID 取设备并校验数据范围（M0 遗留：按 ID 取设备补数据范围） */
   async getDevice(actor: Actor, id: string): Promise<Device> {
     const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#deviceRow(tx, actor, id))
-    return toDevice(row, this.#now())
+    const [device] = await withConfigState(this.#db, actor.tenantId, [row], this.#now())
+    return device as Device
   }
 
-  async revokeDevice(actor: Actor, id: string, retire = false): Promise<Device> {
+  /**
+   * 吊销/退役设备。opts.notifyLayers=false 只给 retireSlot 用：它在把设备位也退役之后
+   * 自己统一刷新一次设备层，内层不再刷第二次（N-c）。
+   */
+  async revokeDevice(
+    actor: Actor,
+    id: string,
+    retire = false,
+    opts: { notifyLayers?: boolean } = {},
+  ): Promise<Device> {
     const now = this.#now()
-    const { row, credentialIds } = await withTenant(this.#db, actor.tenantId, async (tx) => {
+    const { row, credentialIds, projectId } = await withTenant(
+      this.#db,
+      actor.tenantId,
+      async (tx) => {
+        const current = await this.#deviceRow(tx, actor, id)
+        const creds = await tx
+          .update(deviceCredentials)
+          .set({ status: 'revoked', revokedAt: now })
+          .where(and(eq(deviceCredentials.deviceId, id), eq(deviceCredentials.status, 'active')))
+          .returning({ id: deviceCredentials.id })
+        let row = current
+        if (retire && current.lifecycle === 'active') {
+          const [updated] = await tx
+            .update(devices)
+            .set({ lifecycle: 'retired', retiredAt: now, version: sql`${devices.version} + 1` })
+            .where(eq(devices.id, id))
+            .returning()
+          row = updated as typeof current
+          if (current.slotId)
+            await tx
+              .update(deviceSlots)
+              .set({ status: 'pending', version: sql`${deviceSlots.version} + 1` })
+              .where(and(eq(deviceSlots.id, current.slotId), eq(deviceSlots.status, 'active')))
+          // 未执行的指令随退役作废
+          await tx
+            .update(deviceCommands)
+            .set({ status: 'cancelled', completedAt: now })
+            .where(
+              and(
+                eq(deviceCommands.deviceId, id),
+                inArray(deviceCommands.status, [...OPEN_STATUSES]),
+              ),
+            )
+        }
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: retire ? 'device.retired' : 'device.revoked',
+          targetType: 'device',
+          targetId: id,
+          targetLabel: current.name,
+          after: { credentials: creds.map((c) => c.id) },
+          ...(actor.ip ? { ip: actor.ip } : {}),
+          userAgent: actor.userAgent,
+          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+        })
+        const ref = {
+          deviceId: id,
+          projectId: current.projectId,
+          slotId: current.slotId,
+          name: current.name,
+          actorUserId: actor.userId,
+        }
+        const events = [
+          this.#event(
+            retire ? 'device.unit.retired' : 'device.unit.revoked',
+            actor.tenantId,
+            actor.traceId,
+            ref,
+          ),
+        ]
+        if (retire && current.slotId)
+          events.push(
+            this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+              slotId: current.slotId,
+              projectId: current.projectId,
+              change: 'unbound',
+            }),
+          )
+        await appendToOutbox(tx, events)
+        return { row, credentialIds: creds.map((c) => c.id), projectId: current.projectId }
+      },
+    )
+    await this.#afterRevoke(credentialIds, [id], retire ? 'retired' : 'revoked')
+    // 退役会解开设备位并把它从设备层 deviceIds 里移除（P2）
+    if (retire && opts.notifyLayers !== false)
+      await this.#notifyDeviceLayersChanged(actor, projectId)
+    return toDevice(row, now)
+  }
+
+  retireDevice(actor: Actor, id: string) {
+    return this.revokeDevice(actor, id, true)
+  }
+
+  /**
+   * 删除设备（0029）：物理删除，与退役的区别是记录不保留。
+   * 在役设备先在同一事务里吊销凭据（提交后写网关吊销表并踢下线），绑定位回到待安装；
+   * 设备行删除后，凭据/指令/心跳/求助/用量按外键 cascade 一并清除，
+   * 发布目标等引用按各自外键策略置空（schema-release 的 set null）。删除写审计（快照留在审计里）。
+   */
+  async deleteDevice(actor: Actor, id: string): Promise<{ id: string }> {
+    const now = this.#now()
+    const { credentialIds, projectId } = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const current = await this.#deviceRow(tx, actor, id)
       const creds = await tx
         .update(deviceCredentials)
         .set({ status: 'revoked', revokedAt: now })
         .where(and(eq(deviceCredentials.deviceId, id), eq(deviceCredentials.status, 'active')))
         .returning({ id: deviceCredentials.id })
-      let row = current
-      if (retire && current.lifecycle === 'active') {
-        const [updated] = await tx
-          .update(devices)
-          .set({ lifecycle: 'retired', retiredAt: now, version: sql`${devices.version} + 1` })
-          .where(eq(devices.id, id))
-          .returning()
-        row = updated as typeof current
-        if (current.slotId)
-          await tx
-            .update(deviceSlots)
-            .set({ status: 'pending', version: sql`${deviceSlots.version} + 1` })
-            .where(and(eq(deviceSlots.id, current.slotId), eq(deviceSlots.status, 'active')))
-        // 未执行的指令随退役作废
+      if (current.slotId)
         await tx
-          .update(deviceCommands)
-          .set({ status: 'cancelled', completedAt: now })
-          .where(
-            and(
-              eq(deviceCommands.deviceId, id),
-              inArray(deviceCommands.status, [...OPEN_STATUSES]),
-            ),
-          )
-      }
+          .update(deviceSlots)
+          .set({ status: 'pending', version: sql`${deviceSlots.version} + 1` })
+          .where(and(eq(deviceSlots.id, current.slotId), eq(deviceSlots.status, 'active')))
       await appendAudit(tx, {
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
-        action: retire ? 'device.retired' : 'device.revoked',
+        action: 'device.deleted',
         targetType: 'device',
         targetId: id,
         targetLabel: current.name,
+        before: {
+          name: current.name,
+          model: current.model,
+          serialNumber: current.serialNumber,
+          projectId: current.projectId,
+          slotId: current.slotId,
+          lifecycle: current.lifecycle,
+        },
         after: { credentials: creds.map((c) => c.id) },
         ...(actor.ip ? { ip: actor.ip } : {}),
         userAgent: actor.userAgent,
         ...(actor.traceId ? { traceId: actor.traceId } : {}),
       })
-      const ref = {
-        deviceId: id,
-        projectId: current.projectId,
-        slotId: current.slotId,
-        name: current.name,
-        actorUserId: actor.userId,
-      }
-      const events = [
-        this.#event(
-          retire ? 'device.unit.retired' : 'device.unit.revoked',
-          actor.tenantId,
-          actor.traceId,
-          ref,
-        ),
-      ]
-      if (retire && current.slotId)
-        events.push(
+      if (current.slotId)
+        await appendToOutbox(tx, [
           this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
             slotId: current.slotId,
             projectId: current.projectId,
             change: 'unbound',
           }),
-        )
-      await appendToOutbox(tx, events)
-      return { row, credentialIds: creds.map((c) => c.id) }
+        ])
+      await tx.delete(devices).where(eq(devices.id, id))
+      return {
+        credentialIds: creds.map((c) => c.id),
+        projectId: current.slotId ? current.projectId : null,
+      }
     })
-    await this.#afterRevoke(credentialIds, [id], retire ? 'retired' : 'revoked')
-    return toDevice(row, now)
-  }
-
-  retireDevice(actor: Actor, id: string) {
-    return this.revokeDevice(actor, id, true)
+    await this.#afterRevoke(credentialIds, [id], 'revoked')
+    if (projectId) await this.#notifyDeviceLayersChanged(actor, projectId)
+    return { id }
   }
 
   async heartbeats(
@@ -1577,6 +1854,18 @@ export class DeviceFleetService {
         })
         .returning()
       const command = created as DeviceCommandRow
+      // 下发即期望（0029）：配置类指令把目标值记进期望配置——有设备位记设备位（换机继承），
+      // 无设备位的老设备记设备自身。状态从此刻起是 syncing，直到回执/心跳证明已生效。
+      const desired = desiredFromCommand(input.kind, parsed.data as Record<string, unknown>)
+      if (desired) {
+        const patch = sql`coalesce(${device.slotId ? deviceSlots.desiredConfig : devices.desiredConfig}, '{}'::jsonb) || ${JSON.stringify(desired)}::jsonb`
+        if (device.slotId)
+          await tx
+            .update(deviceSlots)
+            .set({ desiredConfig: patch })
+            .where(eq(deviceSlots.id, device.slotId))
+        else await tx.update(devices).set({ desiredConfig: patch }).where(eq(devices.id, device.id))
+      }
       await appendAudit(tx, {
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
@@ -1813,7 +2102,110 @@ export class DeviceFleetService {
       ])
       return true
     })
-    if (ok) await this.redeliver(tenantId, deviceId)
+    if (ok) {
+      await this.redeliver(tenantId, deviceId)
+      await this.#reconcileConfig(tenantId, deviceId)
+    }
+  }
+
+  /**
+   * 重连对账（0029）：上线时比对期望与实际，不一致的键自动补下配置指令。
+   * 幂等/节流：该种类已有未完结指令、或 60 秒内刚下过同种类指令，都不重复下发；
+   * 来源记在审计里（系统对账），指令参数保持协议原样，不给终端塞额外字段。
+   * 换机继承也走这里：新设备激活后第一次上线，设备位的期望配置自动推给它。
+   */
+  async #reconcileConfig(tenantId: string, deviceId: string): Promise<number> {
+    const now = this.#now()
+    const plan = await withTenant(this.#db, tenantId, async (tx) => {
+      const device = await this.#ref(tx, deviceId)
+      if (device?.lifecycle !== 'active') return []
+      let slotDesired: Record<string, unknown> = {}
+      if (device.slotId) {
+        const [slot] = await tx
+          .select({ desiredConfig: deviceSlots.desiredConfig })
+          .from(deviceSlots)
+          .where(eq(deviceSlots.id, device.slotId))
+        slotDesired = (slot?.desiredConfig ?? {}) as Record<string, unknown>
+      }
+      const desired = {
+        ...((device.desiredConfig ?? {}) as Record<string, unknown>),
+        ...slotDesired,
+      }
+      if (!Object.keys(desired).length) return []
+      const actual = actualConfig({
+        appliedConfig: (device.appliedConfig ?? {}) as Record<string, unknown>,
+        telemetry: (device.telemetry ?? null) as Record<string, unknown> | null,
+      })
+      const keys = mismatchedKeys(desired as DeviceDesiredConfig, actual)
+      if (!keys.length) return []
+      const kinds = [...new Set(keys.map((k) => configKindForKey(k)))]
+      const open = await tx
+        .select({ kind: deviceCommands.kind })
+        .from(deviceCommands)
+        .where(
+          and(
+            eq(deviceCommands.deviceId, deviceId),
+            inArray(deviceCommands.status, [...OPEN_STATUSES]),
+            inArray(deviceCommands.kind, kinds),
+          ),
+        )
+      const recent = await tx
+        .select({ kind: deviceCommands.kind })
+        .from(deviceCommands)
+        .where(
+          and(
+            eq(deviceCommands.deviceId, deviceId),
+            inArray(deviceCommands.kind, kinds),
+            gte(deviceCommands.createdAt, new Date(now.getTime() - 60_000)),
+          ),
+        )
+      const busy = new Set([...open, ...recent].map((r) => r.kind))
+      const todo = kinds.filter((kind) => !busy.has(kind))
+      if (!todo.length) return []
+      const created: DeviceCommandRow[] = []
+      for (const kind of todo) {
+        const params =
+          kind === 'setPowerSchedule'
+            ? (desired.powerSchedule as Record<string, unknown>)
+            : { level: desired[kind === 'setVolume' ? 'volume' : 'brightness'] }
+        const [row] = await tx
+          .insert(deviceCommands)
+          .values({
+            id: uuidv7(now.getTime()),
+            tenantId,
+            deviceId,
+            kind,
+            params,
+            createdAt: now,
+            createdBy: null,
+            expiresAt: new Date(now.getTime() + COMMAND_DEFAULT_TTL_SECONDS[kind] * 1000),
+          })
+          .returning()
+        created.push(row as DeviceCommandRow)
+      }
+      for (const row of created)
+        await appendAudit(tx, {
+          tenantId,
+          actorUserId: null,
+          action: 'device.command.created',
+          targetType: 'device',
+          targetId: deviceId,
+          after: { commandId: row.id, kind: row.kind, source: 'reconcile' },
+        })
+      await appendToOutbox(
+        tx,
+        created.map((row) =>
+          this.#event('device.command.created', tenantId, undefined, {
+            commandId: row.id,
+            deviceId,
+            kind: row.kind,
+          }),
+        ),
+      )
+      return created
+    })
+    for (const row of plan) await this.dispatch(tenantId, row)
+    return plan.length
   }
 
   async deviceOffline(tenantId: string, deviceId: string, reason: string | null, at: Date) {
@@ -1865,6 +2257,10 @@ export class DeviceFleetService {
     snapshot: boolean,
   ) {
     const assessment = this.#assess(payload, history)
+    // 心跳是终端的实时上报：音量/亮度（物理按键改动也走这里）折入实际配置底账（0029）
+    const reported: Record<string, number> = {}
+    if (typeof payload.volume === 'number') reported.volume = payload.volume
+    if (typeof payload.brightness === 'number') reported.brightness = payload.brightness
     await withTenant(this.#db, tenantId, async (tx) => {
       const device = await this.#ref(tx, deviceId)
       if (device?.lifecycle !== 'active') return
@@ -1873,6 +2269,11 @@ export class DeviceFleetService {
         .set({
           lastSeenAt: at,
           telemetry: payload,
+          ...(Object.keys(reported).length
+            ? {
+                appliedConfig: sql`coalesce(${devices.appliedConfig}, '{}'::jsonb) || ${JSON.stringify(reported)}::jsonb`,
+              }
+            : {}),
           ipAddress: payload.network.ip ?? device.ipAddress,
           softwareVersion: payload.appVersion,
           contentVersion: payload.contentVersion,
@@ -1969,6 +2370,10 @@ export class DeviceFleetService {
     const received = ack.phase === 'received' || ack.phase === 'progress'
     return withTenant(this.#db, tenantId, async (tx) => {
       const allowed = received ? ['queued', 'delivered'] : [...OPEN_STATUSES]
+      const [command] = await tx
+        .select({ kind: deviceCommands.kind, params: deviceCommands.params })
+        .from(deviceCommands)
+        .where(and(eq(deviceCommands.id, ack.commandId), eq(deviceCommands.deviceId, deviceId)))
       const [updated] = await tx
         .update(deviceCommands)
         .set(
@@ -1995,6 +2400,32 @@ export class DeviceFleetService {
         )
         .returning({ id: deviceCommands.id, status: deviceCommands.status })
       if (!updated) return false
+      // 配置类指令成功回执 → 把实际值回写设备（0029）。此前 result 只存指令行，
+      // devices.telemetry 要等下一次心跳才刷新——后台看到的音量长期停在旧值。
+      // 回写两处：applied_config（实际配置底账）与已有 telemetry 的音量/亮度键（现读口径立即对齐）。
+      if (!received && ack.phase === 'succeeded' && command && isConfigCommandKind(command.kind)) {
+        const applied = appliedFromAck(
+          command.kind,
+          (command.params ?? {}) as Record<string, unknown>,
+          ack.result,
+        )
+        if (applied) {
+          const telemetryPatch: Record<string, unknown> = {}
+          if (typeof applied.volume === 'number') telemetryPatch.volume = applied.volume
+          if (typeof applied.brightness === 'number') telemetryPatch.brightness = applied.brightness
+          await tx
+            .update(devices)
+            .set({
+              appliedConfig: sql`coalesce(${devices.appliedConfig}, '{}'::jsonb) || ${JSON.stringify(applied)}::jsonb`,
+              ...(Object.keys(telemetryPatch).length
+                ? {
+                    telemetry: sql`case when ${devices.telemetry} is null then null else ${devices.telemetry} || ${JSON.stringify(telemetryPatch)}::jsonb end`,
+                  }
+                : {}),
+            })
+            .where(eq(devices.id, deviceId))
+        }
+      }
       await appendToOutbox(tx, [
         this.#event('device.command.updated', tenantId, undefined, {
           commandId: updated.id,

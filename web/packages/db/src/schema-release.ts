@@ -194,6 +194,8 @@ export const rolloutTargets = pgTable(
     errorCode: text('error_code'),
     errorMessage: text('error_message'),
     attempts: integer('attempts').notNull().default(0),
+    /** 本次失败链已自动重发次数（I1，迁移 0031）：只记失败回执触发的重发，生效/改位重下/刷新重下清零 */
+    retryCount: integer('retry_count').notNull().default(0),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
     finishedAt: timestamptz('finished_at'),
   },

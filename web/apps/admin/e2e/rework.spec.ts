@@ -1011,6 +1011,13 @@ test.describe('第四轮返工 @rework', () => {
     ).toBeVisible()
     // 按钮：新建 1 个点位、新增 1 条（与五格、完成页同源）
     await expect(importButton(page)).toHaveText(/新建 1 个点位，新增 1 条/)
+    // R15：预览步底部按钮行在 390 下不许横向溢出（修复前实测溢出 37px）
+    if (width <= 400) {
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth)
+      expect(scrollWidth, `390 下预览步横向溢出：scrollWidth=${scrollWidth}`).toBeLessThanOrEqual(
+        390,
+      )
+    }
     // 落位列表同口径：歧义新建行在待落位列表里
     await expect(page.getByText('同心亭', { exact: false }).first()).toBeVisible()
     await page.screenshot({ path: `${SHOTS3}/r4-c06-preview-${shotTag}.png`, fullPage: true })

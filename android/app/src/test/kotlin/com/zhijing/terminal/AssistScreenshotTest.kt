@@ -3,6 +3,10 @@ package com.zhijing.terminal
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +30,7 @@ import com.zhijing.core.generated.protocol.AssistHandling
 import com.zhijing.core.generated.protocol.AssistReason
 import com.zhijing.core.generated.protocol.AssistReplyPayload
 import com.zhijing.core.generated.protocol.AssistStatus
+import com.zhijing.terminal.assist.AssistBarButton
 import com.zhijing.terminal.assist.AssistLayer
 import com.zhijing.terminal.guide.GuideScreen
 import com.zhijing.terminal.guide.GuideSession
@@ -43,7 +48,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * 现场求助（CI 产物文件名 android-assist-*）：首页底部求助按钮、选原因、已通知（语音档 · 身体不适显示 120）、
+ * 现场求助（CI 产物文件名 android-assist-*）：首页顶栏求助按钮（第七件·6 起嵌入顶栏工具区）、选原因、已通知（语音档 · 身体不适显示 120）、
  * 断网排队（仅报警 · 显示救援电话）、文字档管理员回复。夹具 fixture-v12（有路网，没有 assist 时急救电话按 120）。
  * aarch64 沙箱跑不了 Robolectric 截图，交 CI。
  */
@@ -88,8 +93,10 @@ class AssistScreenshotTest {
             TerminalTheme {
                 CompositionLocalProvider(LocalNarration provides StaticNarration()) {
                     Box(Modifier.fillMaxSize()) {
-                        GuideScreen(content, session, camera, now)
-                        AssistLayer(content, session, center)
+                        // 与 GuideHost 相同的接线：选原因页状态上提，顶栏按钮与求助层共用
+                        var choosing by remember { mutableStateOf(false) }
+                        GuideScreen(content, session, camera, now, topBarAssist = { AssistBarButton(session) { choosing = true } })
+                        AssistLayer(content, session, center, choosing, { choosing = it }, embeddedButton = true)
                     }
                 }
             }

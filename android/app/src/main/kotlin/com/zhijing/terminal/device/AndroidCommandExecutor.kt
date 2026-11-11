@@ -233,11 +233,13 @@ class AndroidCommandExecutor(
         }
         if (method != null) {
             ScreenControl.windowBrightness.value = null
-            return CommandOutcome.ok(buildJsonObject { put("brightness", level.coerceIn(0, 100)); put("method", method) })
+            // 回执带实际生效值（与 setVolume 同规矩，第七件·11）：系统亮度读回，读不到才报目标值
+            val actual = displayAudio.brightness()?.let { (it * 100).roundToInt() } ?: level.coerceIn(0, 100).toInt()
+            return CommandOutcome.ok(buildJsonObject { put("brightness", actual); put("method", method) })
         }
         // 没有系统亮度权限：只调导览窗口自身的亮度（导览界面常驻前台，效果相同；退出导览后不保留）
         ScreenControl.windowBrightness.value = fraction
-        return CommandOutcome.ok(buildJsonObject { put("brightness", level.coerceIn(0, 100)); put("method", "window") })
+        return CommandOutcome.ok(buildJsonObject { put("brightness", (fraction * 100).roundToInt()); put("method", "window") })
     }
 
     private fun setByDeviceOwner(fraction: Float): Boolean = runCatching {
@@ -250,7 +252,8 @@ class AndroidCommandExecutor(
 
     private fun screen(off: Boolean): CommandOutcome {
         ScreenControl.screenOff.value = off
-        return CommandOutcome.ok(buildJsonObject { put("screenOn", !off); put("method", "overlay") })
+        // 回执读回状态源的实际值（与 setVolume 同规矩，第七件·11）
+        return CommandOutcome.ok(buildJsonObject { put("screenOn", !ScreenControl.screenOff.value); put("method", "overlay") })
     }
 
     private fun setPowerSchedule(p: SetPowerScheduleParams): CommandOutcome {

@@ -223,9 +223,12 @@ fun Pressable(
 fun clock(nowMs: Long, zone: String): String =
     runCatching { DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(nowMs).atZone(ZoneId.of(zone))) }.getOrDefault("")
 
-/** 顶栏 112：径印 + 项目名 + 「导览」；右侧语言切换、大字开关与时间（时间是可开关模块） */
+/**
+ * 顶栏 112：径印 + 项目名 + 「导览」；右侧是工具区——语言按钮（第七件·5 方案一，显示当前语言名）、
+ * 常用语、大字、求助（第七件·6 嵌入顶栏，由宿主经 [assistButton] 槽位传入）、时间（可开关模块）。
+ */
 @Composable
-fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modifier: Modifier = Modifier) {
+fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modifier: Modifier = Modifier, assistButton: (@Composable () -> Unit)? = null) {
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang)
     Row(
@@ -245,8 +248,9 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
             }
         }
         Spacer(Modifier.weight(1f))
-        if (content.languages.size > 1) {
-            LangSwitch(content.languages, session.lang) { session.lang = it }
+        // 方案二（主页大按钮）时顶栏不放语言入口，避免同屏两个入口
+        if (content.languages.size > 1 && LanguageUiConfig.variant == LanguagePanelLogic.Variant.TOP_BUTTON) {
+            LanguageButton(session)
             Spacer(Modifier.width(24.dp))
         }
         // 常用语（「对话」最小版）：内容包带了短语库才出现
@@ -255,33 +259,13 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
             Spacer(Modifier.width(16.dp))
         }
         LargeTextToggle(session)
+        if (assistButton != null) {
+            Spacer(Modifier.width(16.dp))
+            assistButton()
+        }
         Spacer(Modifier.width(32.dp))
         if (content.custom.has(PackageModuleKey.TIME)) {
             Txt(clock(nowMs, content.manifest.timeZone), TerminalType.item.copy(fontFamily = ZjMono), c.textSecondary)
-        }
-    }
-}
-
-@Composable
-fun LangSwitch(languages: List<String>, current: String, onPick: (String) -> Unit) {
-    val c = LocalTerminalColors.current
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(TerminalTokens.Radius.control))
-            .background(c.surfacePanel)
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (lang in languages) {
-            val on = lang == current
-            Pressable(
-                onClick = { onPick(lang) },
-                modifier = Modifier.size(width = 88.dp, height = 68.dp),
-                fill = if (on) c.surfaceRaised else Color.Transparent,
-                radius = 16.dp,
-                border = false,
-                description = GuideStrings.languageName(lang, lang),
-            ) { Txt(GuideStrings.switchLabel(lang), TerminalType.item, if (on) c.textPrimary else c.textMuted, maxLines = 1) }
         }
     }
 }

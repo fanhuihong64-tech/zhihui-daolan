@@ -112,7 +112,15 @@ export async function writeText(
     userId: string | null
     existing?: PoiTextRow | null
   },
-): Promise<{ row: PoiTextRow; changed: boolean; created: boolean; scriptChanged: boolean }> {
+): Promise<{
+  row: PoiTextRow
+  changed: boolean
+  created: boolean
+  scriptChanged: boolean
+  /** 本次写入确实新摘出了简介：写入前（含既有行）简介为空、正文非空，简介由正文自动摘取生成。
+   * 既有简介被保留/覆盖、或简介是显式给的，都为 false（导入统计「自动摘了简介」按此计数）。 */
+  summaryDerived: boolean
+}> {
   const existing =
     args.existing !== undefined
       ? args.existing
@@ -130,13 +138,28 @@ export async function writeText(
             .for('update')
         )[0] ?? null)
   const merged = normalizeFields({ ...(existing ?? {}), ...args.fields })
+  // 简介是否由本次写入自动摘出：合并前的简介输入为空、正文非空时 normalizeFields 才会摘。
+  // 既有行已有简介时合并简介就是既有值（保留），不算新摘——导入侧曾按行原文误计。
+  const summaryInput = normalizeContent(
+    (args.fields.summary !== undefined ? args.fields.summary : existing?.summary) ?? '',
+  )
+  const bodyInput = normalizeContent(
+    (args.fields.body !== undefined ? args.fields.body : existing?.body) ?? '',
+  )
+  const summaryDerived = summaryInput === '' && bodyInput !== '' && merged.summary !== ''
   const { contentHash, scriptHash } = hashesOf(merged)
   if (
     existing &&
     existing.contentHash === contentHash &&
     (!args.status || args.status === existing.status)
   )
-    return { row: existing, changed: false, created: false, scriptChanged: false }
+    return {
+      row: existing,
+      changed: false,
+      created: false,
+      scriptChanged: false,
+      summaryDerived: false,
+    }
   if (!existing) {
     const [row] = await tx
       .insert(poiTexts)
@@ -175,7 +198,7 @@ export async function writeText(
       importBatchId: args.importBatchId ?? null,
       createdBy: args.userId,
     })
-    return { row: created, changed: true, created: true, scriptChanged: true }
+    return { row: created, changed: true, created: true, scriptChanged: true, summaryDerived }
   }
   const contentChanged = existing.contentHash !== contentHash
   if (contentChanged)
@@ -218,6 +241,7 @@ export async function writeText(
     changed: true,
     created: false,
     scriptChanged: existing.scriptHash !== scriptHash,
+    summaryDerived,
   }
 }
 

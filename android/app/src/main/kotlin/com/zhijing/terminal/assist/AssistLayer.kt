@@ -26,7 +26,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,37 +65,69 @@ import com.zhijing.terminal.ui.theme.ZjMono
 import kotlinx.coroutines.delay
 
 /**
- * 导览上的求助层（GuideHost 里只加这一处接线）：底部常驻「求助」按钮 + 选原因 + 已通知 / 排队页。
- * 屏保时不显示按钮；求助页盖在导览（含屏保）之上，直到游客关掉、后台标为已解决 / 误报，或超时无人理会。
+ * 导览上的求助层（GuideHost 里只加这一处接线）：求助入口 + 选原因 + 已通知 / 排队页。
+ *
+ * 入口位置（第七件·6）：导览界面在场时入口嵌在顶栏工具区（[AssistBarButton]，全应用一处、不浮动、不挡内容），
+ * 本层不再画悬浮按钮；导览界面不在场（待机播放画面）时退回旧的左下常驻按钮（[embeddedButton] = false）。
+ * 求助页盖在导览（含屏保）之上，直到游客关掉、后台标为已解决 / 误报，或超时无人理会。
  * 朱砂（keyFigure）只用在求助按钮、选中的原因与紧急电话上。
+ * 「选原因页开着」的状态由宿主持有：顶栏按钮与本层要共用它。
  */
 @Composable
-fun BoxScope.AssistLayer(content: GuideContent, session: GuideSession, center: AssistCenter) {
+fun BoxScope.AssistLayer(
+    content: GuideContent,
+    session: GuideSession,
+    center: AssistCenter,
+    choosing: Boolean,
+    onChoosingChange: (Boolean) -> Unit,
+    embeddedButton: Boolean = false,
+) {
     val view by center.view.collectAsState()
     val online by center.online.collectAsState()
-    var choosing by rememberSaveable { mutableStateOf(false) }
     val s = AssistStrings.of(session.lang)
-    if (session.mode != GuideMode.ATTRACT && view == null && !choosing) {
-        AssistButton(s.button, content, Modifier.align(Alignment.BottomStart)) { choosing = true }
+    if (!embeddedButton && session.mode != GuideMode.ATTRACT && view == null && !choosing) {
+        AssistButton(s.button, content, Modifier.align(Alignment.BottomStart)) { onChoosingChange(true) }
     }
     when {
         view != null -> AssistStatusPage(content, session, view!!, online, s, onClose = { center.dismiss() }, onGo = { poi ->
             center.dismiss()
             session.startNav(listOf(poi.id), tour = false)
         })
-        choosing -> AssistReasonPage(s, onCancel = { choosing = false }) { reason ->
-            choosing = false
+        choosing -> AssistReasonPage(s, onCancel = { onChoosingChange(false) }) { reason ->
+            onChoosingChange(false)
             center.raise(reason, session.lang)
         }
     }
     // 关掉选原因页：游客走开（导览闲置回首页）时一并收起
     LaunchedEffect(session.mode, session.isClean) {
-        if (session.mode == GuideMode.ATTRACT) choosing = false
+        if (session.mode == GuideMode.ATTRACT) onChoosingChange(false)
     }
     // 通话：右上角「通话中」标识与管理员画面；求助页关掉或单子已解决 / 误报时挂断
     AssistCallHub.current?.let { call ->
         AssistCallOverlay(call, session.lang)
         AssistCallCloser(call, view)
+    }
+}
+
+/**
+ * 顶栏工具区里的求助按钮（第七件·6）：与语言、常用语、大字同高（Touch.min）、同区，
+ * 在导览的每个模式下都长在顶栏里，不浮动、不遮挡任何页面内容。
+ */
+@Composable
+fun AssistBarButton(session: GuideSession, onClick: () -> Unit) {
+    val c = LocalTerminalColors.current
+    val s = AssistStrings.of(session.lang)
+    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
+    Pressable(
+        onClick = onClick,
+        modifier = Modifier
+            .height(TerminalTokens.Touch.min)
+            .border(2.dp, c.keyFigure, shape),
+        fill = c.surfacePanel,
+        border = false,
+        description = s.button,
+    ) {
+        Txt(s.button, TerminalType.label, c.keyFigure, Modifier.padding(horizontal = 24.dp), maxLines = 1)
     }
 }
 
