@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Permission, Session } from '@zhijing/contract'
-import { toUserFacingError } from '@zhijing/sdk'
 import { Skeleton } from '@zhijing/ui'
 import { createContext, type ReactNode, useContext, useEffect } from 'react'
+import { toUserFacingError } from '@zhijing/sdk'
 import { api } from '../api/client.ts'
 import { applySession, sessionKey } from './apply-session.ts'
 
@@ -39,6 +39,16 @@ export function can(session: Session, permission: Permission): boolean {
   return session.permissions.includes(permission)
 }
 
+/** 会话确认中的整页骨架（外壳包还没下载时也用它，见 shell/session-gate）。 */
+export function SessionSkeleton() {
+  return (
+    <div aria-busy className="flex h-dvh flex-col gap-3 p-6">
+      <Skeleton className="w-1/3" />
+      <Skeleton className="w-1/2" />
+    </div>
+  )
+}
+
 /** 需要登录的页面：未登录跳到登录页，登录后回到原页面。 */
 export function RequireSession({ children }: { children: ReactNode }) {
   const { data, isPending, isError } = useSessionQuery()
@@ -51,14 +61,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
     }
   }, [signedOut])
 
-  if (!data) {
-    return (
-      <div aria-busy className="flex h-dvh flex-col gap-3 p-6">
-        <Skeleton className="w-1/3" />
-        <Skeleton className="w-1/2" />
-      </div>
-    )
-  }
+  if (!data) return <SessionSkeleton />
   return <SessionContext.Provider value={data}>{children}</SessionContext.Provider>
 }
 

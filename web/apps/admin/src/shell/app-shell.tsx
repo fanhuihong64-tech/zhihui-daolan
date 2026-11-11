@@ -34,7 +34,7 @@ import {
 import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
-import { RequireSession, useLogout, usePreview, useSession } from '../auth/session.tsx'
+import { useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
 import { AssistAlert } from './assist-alert.tsx'
 import { BUILD, buildLabel } from './build-info.ts'
@@ -853,11 +853,7 @@ function Shell() {
   )
 }
 
-/** 已登录的后台外壳（路由布局）：未登录跳登录页 */
+/** 已登录的后台外壳（路由布局）：会话门在 shell/session-gate，会话上下文已就绪 */
 export function AppShell() {
-  return (
-    <RequireSession>
-      <Shell />
-    </RequireSession>
-  )
+  return <Shell />
 }

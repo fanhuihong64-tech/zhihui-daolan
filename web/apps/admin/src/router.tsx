@@ -63,7 +63,7 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
   validateSearch: (s: Record<string, unknown>) => pick(s, ['p'] as const),
-  component: lazyRouteComponent(() => import('./shell/app-shell.tsx'), 'AppShell'),
+  component: lazyRouteComponent(() => import('./shell/session-gate.tsx'), 'SessionGate'),
 })
 
 const page = <const P extends string>(
