@@ -43,6 +43,7 @@ import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
 import {
   BasemapPanel,
   MultiPanel,
+  NewRootSpace,
   PoiBlocksBar,
   PoiDisplayPanel,
   PoiForm,
@@ -830,11 +831,29 @@ function SpacePage() {
       </div>
     )
   } else if (!current.project || !space) {
+    const project = current.project
     body = (
       <EmptyState
         icon={<MapPinned {...icon} aria-hidden />}
         title="还没有空间"
-        description="在「空间」里新建一个区域，再上传底图。"
+        description={
+          project
+            ? '先建一个根空间（一片区域），再上传导览底图、落点位。'
+            : '先在「项目」里建一个项目。'
+        }
+        action={
+          project ? (
+            <div className="w-full max-w-(--zj-layout-dialog) text-left">
+              <NewRootSpace
+                projectId={project.id}
+                onCreated={(created) => {
+                  void spaces.refetch()
+                  setSpaceId(created.id)
+                }}
+              />
+            </div>
+          ) : undefined
+        }
       />
     )
   } else if (!basemap) {

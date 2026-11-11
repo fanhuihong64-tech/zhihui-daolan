@@ -1150,6 +1150,70 @@ export function BasemapPanel({ space, onReady }: { space: Space; onReady: () => 
   )
 }
 
+/**
+ * 新建根空间（项目最上层的区域，下面再建楼栋、楼层）：先填名称再建，建好交给 [onCreated]（一般是选中它）。
+ * 项目一个空间都没有时，这是空间页唯一的起点；有空间时放在空间树下面，用来再加一片区域。
+ */
+export function NewRootSpace({
+  projectId,
+  onCreated,
+}: {
+  projectId: string
+  onCreated: (space: Space) => void
+}) {
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const zh = name.trim()
+  const submit = async () => {
+    if (!zh || busy) return
+    setBusy(true)
+    try {
+      const created = await api.space.create({
+        projectId,
+        parentId: null,
+        kind: 'area',
+        name: { zh },
+      })
+      setName('')
+      toast.toast({ title: `已新建「${zh}」`, tone: 'success' })
+      onCreated(created)
+    } catch (e) {
+      toast.toast({ title: toUserMessage(e), tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form
+      aria-label="新建根空间"
+      className="flex items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <Field label="新建根空间" className="min-w-0 flex-1">
+        <Input
+          placeholder="区域名称，如 北区、主馆"
+          value={name}
+          maxLength={100}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </Field>
+      <Button
+        type="submit"
+        variant="secondary"
+        loading={busy}
+        disabled={!zh}
+        leading={<Plus {...icon} aria-hidden />}
+      >
+        新建
+      </Button>
+    </form>
+  )
+}
+
 /** 空间树：层级缩进，上下移动（同级排序）、新建子空间、删除空空间。拖拽排序走 space.move */
 export function SpaceTree({
   spaces,
@@ -1255,6 +1319,17 @@ export function SpaceTree({
       <p className="text-caption text-text-muted">
         拖动一行放到另一行上即排到它的位置；有点位或下级的空间不能删除。
       </p>
+      {spaces[0] && (
+        <div className="border-t border-line-hairline pt-3">
+          <NewRootSpace
+            projectId={spaces[0].projectId}
+            onCreated={(created) => {
+              onChanged()
+              onPick(created.id)
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }
