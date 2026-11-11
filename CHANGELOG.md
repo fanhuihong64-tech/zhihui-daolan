@@ -25,6 +25,7 @@
 
 - 安卓版本号与签名（A5）：versionName 规范为 0.8.0 系（debug 加 `-dev`），versionCode 按「主 × 10,000,000 + 次 × 100,000 + git 提交数」自动递增、只增不减，浅克隆拿不到提交数时构建失败；release 签名四项只从环境变量或 `-P` 属性读，不写任何文件，`.gitignore` 忽略 `*.jks`、`*.keystore`、`*.p12`。
 - release 构建守门（A6）：没传 `-Pzhijing.packageKeys`、公钥里含开发公钥、或缺正式签名时构建直接失败，不再默认信任开发公钥、不再悄悄用 debug 签名；CI 冒烟包须显式 `-Pzhijing.allowDebugSignedRelease=true`。android.yml 只在仓库变量 `ZJ_PACKAGE_KEYS` 有值时打 release 冒烟包，两个工作流检出完整历史。
+- 定制开关机接到主板（A7）：后台「终端定制」里的开关机计划此前只排闹钟软关屏，现在内容包一换就把此刻生效的计划（指令下发的优先，其次定制）同时交给主板定时开关机适配；指令清空计划时回到定制计划，不再把主板计划一并清掉。标准安卓不能定时真关机，没有主板适配时关机时段仍是软关屏（全黑遮罩吞触摸、亮度最低、长连接保持在线）。`TerminalCustomization.powerPlan()` 改为由 `powerParams()` 换算，两条路径不再各算各的。
 
 ### 修复（第七件返工第四轮，J1/J2/N1/N2）
 

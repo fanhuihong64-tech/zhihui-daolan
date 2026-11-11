@@ -33,7 +33,6 @@ import com.zhijing.core.power.PowerPlans
 import com.zhijing.core.protocol.DeviceProtocol
 import com.zhijing.hal.DisplayAudioController
 import com.zhijing.hal.PowerScheduler
-import com.zhijing.hal.WeeklyPowerRule
 import com.zhijing.terminal.kiosk.KioskPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -264,11 +263,8 @@ class AndroidCommandExecutor(
         }
         PowerAlarms.save(context, p)
         val scheduled = PowerAlarms.reschedule(context)
-        val hardware = if (plan.rules.isEmpty()) {
-            powerScheduler.clear()
-        } else {
-            powerScheduler.apply(plan.zone, plan.rules.map { WeeklyPowerRule(it.days, it.on, it.off) })
-        }
+        // 交给主板的是此刻生效的那份：指令清空计划时回到内容包定制里的计划，而不是把主板计划一并清掉
+        val hardware = PowerAlarms.syncHardware(context, powerScheduler)
         return CommandOutcome.ok(
             buildJsonObject {
                 put("rules", plan.rules.size)

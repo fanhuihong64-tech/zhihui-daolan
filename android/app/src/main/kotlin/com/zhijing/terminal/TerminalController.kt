@@ -262,7 +262,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
 
     /**
      * 终端定制里不在界面上的部分（终端体验设计 §12.3，按项目时区本地执行、不依赖网络）：
-     * - 开关机计划：内容包换了就存下来并重排闹钟（指令下发的计划优先）；
+     * - 开关机计划：内容包换了就存下来并重排闹钟、交给主板（指令下发的计划优先；标准安卓不能真关机，关机时段软关屏）；
      * - 时段音量：每 [VOLUME_TICK_MS] 算一次，变了才设系统媒体音量，所以后台临时调的音量保持到下一个时段边界。
      * 内容包没给声音设置时不碰音量。新内容包到了（热更新）就按新配置重来。
      */
@@ -270,7 +270,12 @@ class TerminalController(private val context: Context, private val graph: AppGra
         graph.contentSync.content.collectLatest { content ->
             val custom = content?.custom
             runCatching {
-                if (PowerAlarms.savePackage(context, custom?.powerParams())) PowerAlarms.reschedule(context)
+                if (PowerAlarms.savePackage(context, custom?.powerParams())) {
+                    PowerAlarms.reschedule(context)
+                    // 主板有定时开关机适配时一并下发（指令计划优先）；不支持时只有软关屏，不算失败
+                    PowerAlarms.syncHardware(context, graph.powerScheduler)
+                        .onFailure { Log.i(TAG, "定制开关机计划：主板不支持定时开关机，按时段软关屏") }
+                }
             }
             if (custom?.volume == null) return@collectLatest
             var last: Int? = null
