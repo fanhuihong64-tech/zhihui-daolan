@@ -111,17 +111,6 @@ export interface DeviceFleetOptions {
   /** 截屏签名上传地址；不传时截屏指令 uploadUrl 为 null（终端内联小图） */
   uploads?: UploadSigner
   /**
-   * 设备位位置/朝向保存后的钩子（R2）：发布服务据此重生成设备层覆盖，让终端拉到新「您在这里」。
-   * 由 server.ts 在发布服务构造后回填（发布服务依赖 fleet，构造顺序上只能后挂）；
-   * 钩子在落 refreshContent 指令之前 await，失败只记日志、不回滚改位。
-   */
-  onSlotPositionChanged?: (info: {
-    tenantId: string
-    projectId: string
-    slotId: string
-    deviceId: string
-  }) => Promise<void>
-  /**
    * 任何会改变设备层输入的操作（新建/挪动/删除/退役设备位、绑定/解绑）后的统一钩子：
    * 重建设备层覆盖并对账受影响设备。与具体设备无关，失败只记日志、不回滚操作。
    */
@@ -178,7 +167,6 @@ export class DeviceFleetService {
   readonly #assess: HealthAssessor
   readonly #uploads: UploadSigner | null
   readonly #now: () => Date
-  #onSlotPositionChanged: DeviceFleetOptions['onSlotPositionChanged']
   #onDeviceLayersChanged: DeviceFleetOptions['onDeviceLayersChanged']
 
   constructor(options: DeviceFleetOptions) {
@@ -190,14 +178,8 @@ export class DeviceFleetService {
     this.#adminUrl = options.adminUrl ?? null
     this.#assess = options.health ?? assessHealthByRules
     this.#uploads = options.uploads ?? null
-    this.#onSlotPositionChanged = options.onSlotPositionChanged
     this.#onDeviceLayersChanged = options.onDeviceLayersChanged
     this.#now = options.now ?? (() => new Date())
-  }
-
-  /** 改位钩子后挂（server.ts 在发布服务构造完后调用，见 DeviceFleetOptions 说明） */
-  setSlotPositionChangedHook(hook: NonNullable<DeviceFleetOptions['onSlotPositionChanged']>): void {
-    this.#onSlotPositionChanged = hook
   }
 
   /** 设备层输入变化钩子后挂（server.ts 在发布服务构造完后调用） */
@@ -1301,41 +1283,20 @@ export class DeviceFleetService {
       },
     )
     if (layerChanged) await this.#notifyDeviceLayersChanged(actor, row.projectId)
-    if (layerChanged && boundDeviceId)
-      await this.#notifyPositionChanged(actor, boundDeviceId, {
-        slotId: input.id,
-        projectId: row.projectId,
-      })
+    if (layerChanged && boundDeviceId) await this.#requestContentRefresh(actor, boundDeviceId)
     return (await this.#decorateSlots(actor.tenantId, [row]))[0] as DeviceSlot
   }
 
   /**
-   * 改位后通知终端（R2）：先让发布服务按新位置重生成设备层覆盖——该设备的期望
-   * 内容哈希随之变化，refreshContent 对账才会判 update；再落 refreshContent 指令
-   * （在线立即下发、离线排队补发），终端重查期望、只下覆盖差分即刷新「您在这里」。
-   * 钩子与通知失败都不回滚改位本身（发布服务内部已吞错记日志，这里再兜一层）。
+   * 设备层变了之后提醒这台终端重查期望内容（refreshContent，在线立即下发、离线排队补发）。
+   * 覆盖重建与对账已由 #notifyDeviceLayersChanged 做完；这里只是让终端尽快来对一次账。
+   * 失败不回滚改位（设备刚退役等竞态：终端下次上线/刷新时自然拿到新设备层）。
    */
-  async #notifyPositionChanged(
-    actor: Actor,
-    deviceId: string,
-    slot: { slotId: string; projectId: string },
-  ) {
-    if (this.#onSlotPositionChanged) {
-      try {
-        await this.#onSlotPositionChanged({
-          tenantId: actor.tenantId,
-          projectId: slot.projectId,
-          slotId: slot.slotId,
-          deviceId,
-        })
-      } catch {
-        /* 覆盖生成失败只影响即时生效，下次发布/重连对账仍会收敛 */
-      }
-    }
+  async #requestContentRefresh(actor: Actor, deviceId: string) {
     try {
       await this.createCommand(actor, { deviceId, kind: 'refreshContent', params: {} })
     } catch {
-      /* 设备刚退役等竞态：位置已保存，终端下次上线/刷新时自然拿到新设备层 */
+      /* 见上 */
     }
   }
 
@@ -1350,9 +1311,12 @@ export class DeviceFleetService {
       floor: number
     }[],
   ) {
-    const { rows, changed } = await withTenant(this.#db, actor.tenantId, async (tx) => {
+    const { rows, changed, projects } = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const out: (typeof deviceSlots.$inferSelect)[] = []
-      const changed: { deviceId: string; slotId: string; projectId: string }[] = []
+      const changed: string[] = []
+      // 位置变了的设备位所在项目（绑没绑设备都算）：合并覆盖里有全部设备位的层，
+      // 挪未绑定的位也会改别的设备的期望哈希（R2）
+      const projects = new Set<string>()
       for (const item of items) {
         const current = await this.#slotRow(tx, actor, item.id)
         await this.#assertProjectAndSpace(tx, actor, current.projectId, item.spaceId)
@@ -1385,14 +1349,13 @@ export class DeviceFleetService {
             ),
           )
           .returning({ id: devices.id })
-        if (
-          bound &&
-          (current.spaceId !== updated.spaceId ||
-            current.x !== updated.x ||
-            current.y !== updated.y ||
-            current.floor !== updated.floor)
-        )
-          changed.push({ deviceId: bound.id, slotId: item.id, projectId: updated.projectId })
+        const moved =
+          current.spaceId !== updated.spaceId ||
+          current.x !== updated.x ||
+          current.y !== updated.y ||
+          current.floor !== updated.floor
+        if (moved) projects.add(updated.projectId)
+        if (bound && moved) changed.push(bound.id)
         await appendAudit(tx, {
           tenantId: actor.tenantId,
           actorUserId: actor.userId,
@@ -1417,13 +1380,12 @@ export class DeviceFleetService {
           }),
         ),
       )
-      return { rows: out, changed }
+      return { rows: out, changed, projects }
     })
-    for (const c of changed)
-      await this.#notifyPositionChanged(actor, c.deviceId, {
-        slotId: c.slotId,
-        projectId: c.projectId,
-      })
+    // 事务提交后按项目各走一次统一入口（整批一次，不按设备位逐个刷新）：重建覆盖、
+    // 对账受影响设备并在锁外重下；再提醒被挪的终端来对一次账。
+    for (const projectId of projects) await this.#notifyDeviceLayersChanged(actor, projectId)
+    for (const deviceId of changed) await this.#requestContentRefresh(actor, deviceId)
     return this.#decorateSlots(actor.tenantId, rows)
   }
 
