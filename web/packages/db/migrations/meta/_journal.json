@@ -197,6 +197,13 @@
       "when": 1795400000000,
       "tag": "0030_device_list_index",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795500000000,
+      "tag": "0031_rollout_target_retry_count",
+      "breakpoints": true
     }
   ]
 }
