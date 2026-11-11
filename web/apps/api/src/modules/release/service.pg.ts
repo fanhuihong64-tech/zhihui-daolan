@@ -1158,10 +1158,13 @@ export class ReleaseService {
    * 只有让下发单回到 running，tick/advance 才会把 pending 目标重新派出去。幂等。
    */
   async #reopenCompletedRollout(tx: Tx, rolloutId: string): Promise<void> {
-    await tx
+    const [row] = await tx
       .update(rollouts)
       .set({ status: 'running', completedAt: null, updatedAt: this.#now() })
       .where(and(eq(rollouts.id, rolloutId), eq(rollouts.status, 'completed')))
+      .returning()
+    // 下发列表靠这个事件实时刷新；不补事件后台会一直停在「已完成」（J1 收口）
+    if (row) await appendToOutbox(tx, [this.#rolloutEvent(row, null, null, null)])
   }
 
   /** 推进一次下发：派发本批未发的设备；本批全部完结后按失败率进入下一批、暂停或完成。幂等，可随时调用。 */
@@ -1369,22 +1372,72 @@ export class ReleaseService {
     // 读期望前先补建（H1）：发布后改位、下发前覆盖被跳过/清掉的版本，在这里按当前
     // 设备层补齐——建下发（普通/回滚/排程）、对账、回执判收敛都经这一口，期望哈希
     // 永远是含当前坐标的合并目标，不会再把旧坐标的版本哈希当期望发出去。
-    await this.#ensureLayerOverlay(tenantId, release).catch((error) => {
+    let rebuilt = false
+    let reconcileScheduled = false
+    try {
+      rebuilt = await this.#ensureLayerOverlay(tenantId, release)
+    } catch (error) {
       this.#log.warn({ err: error, releaseId: release.id }, '设备层覆盖补建失败')
-    })
-    return this.#peekLayerOverlay(tenantId, release, deviceId)
+    }
+    let overlay = await this.#peekLayerOverlay(tenantId, release, deviceId)
+    if (overlay) {
+      if (rebuilt) {
+        this.#reconcileAfterOverlayRebuild(tenantId, release.projectId)
+        reconcileScheduled = true
+      }
+      return overlay
+    }
+    // 本机有设备位、覆盖里却没有它的层：可能是设备层收集缓存还热着（刚建位/刚绑定时
+    // 3 秒内被别的读取算过一份不含新位的），绕过缓存现算并补建，首条指令就带本机层（P3）。
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx.select({ slotId: devices.slotId }).from(devices).where(eq(devices.id, deviceId)),
+    )
+    if (!row?.slotId) return null
+    try {
+      rebuilt = (await this.#ensureLayerOverlay(tenantId, release, true)) || rebuilt
+    } catch (error) {
+      this.#log.warn({ err: error, releaseId: release.id }, '设备层覆盖强制补建失败')
+      return null
+    }
+    overlay = await this.#peekLayerOverlay(tenantId, release, deviceId)
+    if (rebuilt && !reconcileScheduled)
+      this.#reconcileAfterOverlayRebuild(tenantId, release.projectId)
+    return overlay
+  }
+
+  /** 覆盖因本机期望变化而重建后，后台读/对账路径也要把其他受影响设备重下（P2 兜底），锁外推进 */
+  #reconcileAfterOverlayRebuild(tenantId: string, projectId: string): void {
+    setTimeout(() => {
+      void (async () => {
+        try {
+          const rearmed = await this.#reconcileLayerCommands(tenantId, projectId)
+          for (const rolloutId of rearmed) await this.advance(tenantId, rolloutId)
+        } catch (error) {
+          this.#log.warn({ err: error, projectId }, '覆盖重建后对账失败')
+        }
+      })()
+    }, 0)
   }
 
   /**
    * 补建单个版本的设备层覆盖：现算目标与已存覆盖不一致（缺失、或目标哈希对不上）
    * 才重建；一致什么都不做。与改位刷新共用项目锁串行（H6）。
    */
-  async #ensureLayerOverlay(tenantId: string, release: ReleaseRow): Promise<void> {
-    if (!this.#key || !release.contentHash || !release.manifest) return
+  async #ensureLayerOverlay(
+    tenantId: string,
+    release: ReleaseRow,
+    forceFresh = false,
+  ): Promise<boolean> {
+    if (!this.#key || !release.contentHash || !release.manifest) return false
     // 版本包里可能没有 devices/（发布时还没有设备位）：新建设备位后仍要按现算设备层
     // 补建覆盖，不能因为基线没有设备层就直接返回（N2）。
-    await this.#serialized(`overlay:${tenantId}:${release.projectId}`, async () => {
-      const { fresh, freshLayers } = await this.#collectFreshLayers(tenantId, release.projectId)
+    return await this.#serialized(`overlay:${tenantId}:${release.projectId}`, async () => {
+      // forceFresh：新设备位刚建、缓存可能还是不含它的那版，必须现算（P3）。
+      const { fresh, freshLayers } = await this.#collectFreshLayers(
+        tenantId,
+        release.projectId,
+        !forceFresh,
+      )
       const { target } = this.#overlayTarget(release, fresh, freshLayers)
       const [existing] = await withTenant(this.#db, tenantId, (tx) =>
         tx
@@ -1400,11 +1453,12 @@ export class ReleaseService {
       )
       if (existing) {
         const generation = await this.#overlayGeneration(existing.storageKey)
-        if (generation?.targetHash === target.contentHash) return
+        if (generation?.targetHash === target.contentHash) return false
       } else if (target.contentHash === release.contentHash) {
-        return // 设备层与版本一致且从没挂过覆盖：期望就是版本本身
+        return false // 设备层与版本一致且从没挂过覆盖：期望就是版本本身
       }
       await this.#rebuildLayerOverlay(tenantId, release, fresh, freshLayers)
+      return true
     })
   }
 
@@ -1622,7 +1676,7 @@ export class ReleaseService {
    * 返回被回滚到 pending 的下发 id 列表，由调用方在锁外 advance 推进重下。
    */
   async #reconcileLayerCommands(tenantId: string, projectId: string): Promise<string[]> {
-    const open = await withTenant(this.#db, tenantId, async (tx) =>
+    const candidates = await withTenant(this.#db, tenantId, async (tx) =>
       tx
         .select({ target: rolloutTargets, rollout: rollouts })
         .from(rolloutTargets)
@@ -1634,27 +1688,45 @@ export class ReleaseService {
             inArray(rollouts.status, ['running', 'paused', 'completed']),
             eq(devices.lifecycle, 'active'),
             isNull(devices.deletedAt),
-            // 已生效的目标也要对账：改的是别的设备位时，本机期望哈希同样会变（N1）。
+            // 在途与已生效目标都可能是当前目标；旧下发上的 active 目标不算（P1）。
             inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT, 'active']),
           ),
-        ),
+        )
+        .orderBy(desc(rollouts.createdAt), desc(rollouts.id)),
     )
+    // 与 #latestTarget 同口径：每台设备只认最近一次下发上的那条目标。
+    // 旧下发里的 active 目标不会因为设备已升到新版本而被翻出来重下（否则会降级）。
+    const current = new Map<string, (typeof candidates)[number]>()
+    for (const row of candidates) {
+      if (!current.has(row.target.deviceId)) current.set(row.target.deviceId, row)
+    }
+    const rows = [...current.values()]
+    // release/command 批量取，避免按目标逐条查（N+1）
+    const releaseIds = [...new Set(rows.map((row) => row.rollout.releaseId))]
+    const commandIds = rows
+      .map((row) => row.target.commandId)
+      .filter((id): id is string => id !== null)
+    const [releaseRows, commandRows] = await withTenant(this.#db, tenantId, (tx) =>
+      Promise.all([
+        releaseIds.length
+          ? tx.select().from(releases).where(inArray(releases.id, releaseIds))
+          : Promise.resolve([]),
+        commandIds.length
+          ? tx.select().from(deviceCommands).where(inArray(deviceCommands.id, commandIds))
+          : Promise.resolve([]),
+      ]),
+    )
+    const releaseById = new Map(releaseRows.map((row) => [row.id, row]))
+    const commandById = new Map(commandRows.map((row) => [row.id, row]))
     const rearmed: string[] = []
-    for (const { target, rollout } of open) {
+    for (const { target, rollout } of rows) {
       if (!target.commandId) continue
       try {
-        const [release] = await withTenant(this.#db, tenantId, (tx) =>
-          tx.select().from(releases).where(eq(releases.id, rollout.releaseId)),
-        )
+        const release = releaseById.get(rollout.releaseId)
         if (!release?.contentHash) continue
         const overlay = await this.#peekLayerOverlay(tenantId, release, target.deviceId)
         const desiredHash = overlay?.targetHash ?? release.contentHash
-        const [command] = await withTenant(this.#db, tenantId, (tx) =>
-          tx
-            .select()
-            .from(deviceCommands)
-            .where(eq(deviceCommands.id, target.commandId as string)),
-        )
+        const command = commandById.get(target.commandId)
         if (command?.kind !== 'updateContent') continue
         const wasActive = target.status === 'active'
         const commandOpen = ['queued', 'delivered', 'acknowledged'].includes(command.status)
@@ -2165,7 +2237,19 @@ export class ReleaseService {
       })
       .onConflictDoNothing()
       .returning()
-    return target ? { rollout, target } : this.#latestTarget(tx, deviceId)
+    if (!target) {
+      // 并发/重连时目标已经在：若是老代码留下的 pending，也要把 completed 翻回 running
+      const existing = await this.#latestTarget(tx, deviceId)
+      if (existing?.target.status === 'pending') {
+        await this.#reopenCompletedRollout(tx, existing.rollout.id)
+        return { ...existing, joined: true as const }
+      }
+      return existing
+    }
+    // 下发单可能已经 completed（0018 起的老问题）：新加入的 pending 目标必须让下发单
+    // 回 running，desiredFor 才能在锁外 advance 把它立刻派出去（P4）。
+    await this.#reopenCompletedRollout(tx, rollout.id)
+    return { rollout, target, joined: true as const }
   }
 
   /**
@@ -2191,12 +2275,19 @@ export class ReleaseService {
       commandId: null,
       params: null,
     }
-    const latest = await withTenant(
+    let latest = await withTenant(
       this.#db,
       tenantId,
       async (tx) => (await this.#latestTarget(tx, deviceId)) ?? this.#joinProjectWide(tx, deviceId),
     )
     if (!latest) return none
+    // 新加入「全部设备」下发的目标：completed 已被翻回 running，这里在锁外立刻推进派发；
+    // 再读一次最新目标，把刚发出的指令与参数一并回给终端（P4）。
+    if ('joined' in latest && latest.joined) {
+      await this.advance(tenantId, latest.rollout.id)
+      latest = await withTenant(this.#db, tenantId, (tx) => this.#latestTarget(tx, deviceId))
+      if (!latest) return none
+    }
     const [release] = await withTenant(this.#db, tenantId, (tx) =>
       tx.select().from(releases).where(eq(releases.id, latest.rollout.releaseId)),
     )

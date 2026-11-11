@@ -291,8 +291,9 @@ const releaseService = new ReleaseService({
   },
   log: logger,
 })
-// R2：改位后先重生成设备层覆盖，fleet 落 refreshContent 时终端对账才会判 update
-deviceFleet.setSlotPositionChangedHook((info) =>
+// R2：设备层输入一变（新建/挪动/删除/退役设备位、绑定/解绑）先重生成覆盖并对账，
+// 其他设备的期望哈希变化时由 refreshDeviceLayers 统一重下
+deviceFleet.setDeviceLayersChangedHook((info) =>
   releaseService.refreshDeviceLayers(info.tenantId, info.projectId),
 )
 const noticeService = new NoticeService({ db: infra.db })

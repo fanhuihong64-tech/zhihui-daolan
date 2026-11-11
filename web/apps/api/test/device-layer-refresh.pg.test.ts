@@ -239,8 +239,8 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     fleet = new DeviceFleetService({
       db,
       signer: DeviceTokenSigner.ephemeral('d2'),
-      // 与 server.ts 同款接线：改位 → 发布服务重生成设备层覆盖
-      onSlotPositionChanged: (info) => service.refreshDeviceLayers(info.tenantId, info.projectId),
+      // 与 server.ts 同款接线：设备层输入变化 → 发布服务重生成覆盖并对账
+      onDeviceLayersChanged: (info) => service.refreshDeviceLayers(info.tenantId, info.projectId),
     })
     const downloads = new DownloadSigner('test-secret', 'http://placeholder')
     service = new ReleaseService({
@@ -1584,6 +1584,296 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     }
     expect(delta.targetContentHash).toBe(cmd?.params.contentHash)
   })
+
+  async function seedProject(label: string, code: string) {
+    const one = async (text: string, params: unknown[]) =>
+      (await admin.query<{ id: string }>(text, params)).rows[0]?.id as string
+    const project = await one(
+      `insert into projects (tenant_id, name, code, status, kind, languages) values ($1, $2, $3, 'active', 'park', '{zh}') returning id`,
+      [TENANT, label, code],
+    )
+    const space = await one(
+      `insert into spaces (tenant_id, project_id, kind, name) values ($1, $2, 'area', '{"zh":"园区"}') returning id`,
+      [TENANT, project],
+    )
+    await one(
+      `insert into pois (tenant_id, project_id, space_id, name, x, y, status) values ($1, $2, $3, '{"zh":"大门"}', 100, 100, 'active') returning id`,
+      [TENANT, project, space],
+    )
+    const tiles = Buffer.from(`${code} layer test bytes`)
+    const sha = sha256Hex(tiles)
+    const keyPath = `t/${TENANT}/sha256/${sha.slice(0, 2)}/${sha}`
+    await storage.put(keyPath, tiles, { contentType: 'application/vnd.pmtiles' })
+    const asset = await one(
+      `insert into assets (tenant_id, sha256, storage_key, content_type, byte_size) values ($1, $2, $3, 'application/vnd.pmtiles', $4) returning id`,
+      [TENANT, sha, keyPath, tiles.length],
+    )
+    const bm = await one(
+      `insert into basemap_versions (tenant_id, project_id, space_id, seq, source_asset_id, archive_asset_id, width, height, max_level, zoom_offset, status)
+       values ($1, $2, $3, 1, $4, $4, 2000, 1000, 3, 10, 'ready') returning id`,
+      [TENANT, project, space, asset],
+    )
+    await admin.query('update spaces set basemap_version_id = $1 where id = $2', [bm, space])
+    return { project, space }
+  }
+
+  async function addSlotAndDevice(
+    project: string,
+    space: string,
+    name: string,
+    x: number,
+    y: number,
+  ): Promise<{ slot: string; device: string }> {
+    const one = async (text: string, params: unknown[]) =>
+      (await admin.query<{ id: string }>(text, params)).rows[0]?.id as string
+    const slot = await one(
+      `insert into device_slots (tenant_id, project_id, name, space_id, x, y, floor, heading, status)
+       values ($1, $2, $3, $4, $5, $6, 0, 0, 'active') returning id`,
+      [TENANT, project, name, space, x, y],
+    )
+    const device = await one(
+      `insert into devices (tenant_id, project_id, name, lifecycle, slot_id, space_id, x, y, floor)
+       values ($1, $2, $3, 'active', $4, $5, $6, $7, 0) returning id`,
+      [TENANT, project, name, slot, space, x, y],
+    )
+    return { slot, device }
+  }
+
+  async function ackRollout(rolloutId: string, releaseSeq = 0) {
+    const rows = (
+      await admin.query<{ device_id: string; command_id: string }>(
+        'select device_id, command_id from rollout_targets where rollout_id = $1 and command_id is not null',
+        [rolloutId],
+      )
+    ).rows
+    for (const row of rows) {
+      const command = (
+        await admin.query<{ params: { contentHash: string; releaseSeq?: number } }>(
+          'select params from device_commands where id = $1',
+          [row.command_id],
+        )
+      ).rows[0]
+      await service.onCommandAck(TENANT, row.device_id, {
+        commandId: row.command_id,
+        phase: 'succeeded',
+        error: null,
+        result: {
+          contentHash: command?.params.contentHash as string,
+          releaseSeq: command?.params.releaseSeq ?? releaseSeq,
+          via: 'full',
+        },
+      })
+    }
+  }
+
+  async function ackLatest(deviceId: string, releaseSeq = 0, via = 'full') {
+    const target = await targetOf(deviceId)
+    const command = (
+      await admin.query<{ params: { contentHash: string; releaseSeq?: number } }>(
+        'select params from device_commands where id = $1',
+        [target.command_id],
+      )
+    ).rows[0]
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: target.command_id,
+      phase: 'succeeded',
+      error: null,
+      result: {
+        contentHash: command?.params.contentHash as string,
+        releaseSeq: command?.params.releaseSeq ?? releaseSeq,
+        via,
+      },
+    })
+  }
+
+  it('P1：分批升级后挪已升级设备，只重下当前版本，旧下发不被翻回 running', async () => {
+    const one = async (text: string, params: unknown[]) =>
+      (await admin.query<{ id: string }>(text, params)).rows[0]?.id as string
+    const g = await activeDeviceId()
+    const zSlot = await one(
+      `insert into device_slots (tenant_id, project_id, name, space_id, x, y, floor, heading, status)
+       values ($1, $2, 'P1-Z', $3, 500, 500, 0, 0, 'active') returning id`,
+      [TENANT, ids.project, ids.space],
+    )
+    await one(
+      `insert into devices (tenant_id, project_id, name, lifecycle, slot_id, space_id, x, y, floor)
+       values ($1, $2, 'P1-Z', 'active', $3, $4, 500, 500, 0) returning id`,
+      [TENANT, ids.project, zSlot, ids.space],
+    )
+    const v2 = await service.create(actor, { projectId: ids.project, notes: 'P1 v2' })
+    const r2 = await service.createRollout(actor, {
+      releaseId: v2.id,
+      targetKind: 'all',
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    await ackRollout(r2.id)
+    const r2status = (
+      await admin.query<{ status: string }>('select status from rollouts where id = $1', [r2.id])
+    ).rows[0]?.status
+    expect(r2status).toBe('completed')
+
+    const v3 = await service.create(actor, { projectId: ids.project, notes: 'P1 v3' })
+    const r3 = await service.createRollout(actor, {
+      releaseId: v3.id,
+      targetKind: 'device',
+      targetDeviceId: g,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    await ackLatest(g, v3.seq)
+    const beforeIds = new Set(
+      (
+        await admin.query<{ id: string }>('select id from device_commands where device_id = $1', [
+          g,
+        ])
+      ).rows.map((r) => r.id),
+    )
+    await moveSlot(720, 720, 0)
+
+    const fresh = (
+      await admin.query<{ id: string; kind: string; params: { releaseId?: string } }>(
+        'select id, kind, params from device_commands where device_id = $1',
+        [g],
+      )
+    ).rows.filter((r) => !beforeIds.has(r.id))
+    const freshUpdates = fresh.filter((r) => r.kind === 'updateContent')
+    expect(freshUpdates.length).toBeGreaterThan(0)
+    // v2 的旧 active 目标不能再被翻出来给已经升到 v3 的设备
+    expect(freshUpdates.every((r) => r.params.releaseId === v3.id)).toBe(true)
+    expect(freshUpdates.some((r) => r.params.releaseId === v2.id)).toBe(false)
+    const [oldRollout, currentRollout] = (
+      await admin.query<{ id: string; status: string }>(
+        'select id, status from rollouts where id = any($1::uuid[])',
+        [[r2.id, r3.id]],
+      )
+    ).rows
+    expect(oldRollout?.id).toBe(r2.id)
+    expect(oldRollout?.status).toBe('completed')
+    expect(currentRollout?.status).toBe('running')
+  })
+
+  it('P2：新建、挪动未绑定设备位、删除设备位，已生效设备都收到重下', async () => {
+    const g = await activeDeviceId()
+    const first = await targetOf(g)
+    const created = await fleet.createSlot(actor, {
+      projectId: ids.project,
+      name: 'P2 空位',
+      spaceId: ids.space,
+      position: { pixel: { x: 410, y: 410 }, floor: 0 },
+    })
+    const afterCreate = await targetOf(g)
+    expect(afterCreate.command_id).not.toBe(first.command_id)
+    expect(afterCreate.status).toBe('queued')
+    await ackLatest(g, 0)
+
+    const slotRow = (
+      await admin.query<{ version: number }>('select version from device_slots where id = $1', [
+        created.slot.id,
+      ])
+    ).rows[0]
+    const afterCreateCmd = afterCreate.command_id
+    await fleet.updateSlot(actor, {
+      id: created.slot.id,
+      expectedVersion: slotRow?.version as number,
+      position: { pixel: { x: 430, y: 430 }, floor: 0 },
+    })
+    const afterMove = await targetOf(g)
+    expect(afterMove.command_id).not.toBe(afterCreateCmd)
+    expect(afterMove.status).toBe('queued')
+    await ackLatest(g, 0)
+
+    const afterMoveCmd = afterMove.command_id
+    await fleet.deleteSlot(actor, created.slot.id)
+    const afterDelete = await targetOf(g)
+    expect(afterDelete.command_id).not.toBe(afterMoveCmd)
+    expect(afterDelete.status).toBe('queued')
+    await ackLatest(g)
+    expect((await targetOf(g)).status).toBe('active')
+  })
+
+  it('P3：设备层缓存已热时新建设备位，首条下发就含本机层', async () => {
+    const { project, space } = await seedProject('P3 缓存园区', 'P3')
+    const release = await service.create(actor, { projectId: project, notes: 'P3 无设备位' })
+    expect(release.status).toBe('ready')
+    // 预热 3 秒缓存：此时的设备层还不含即将新建的设备位
+    await service.refreshDeviceLayers(TENANT, project)
+    const { slot, device } = await addSlotAndDevice(project, space, 'P3 屏', 260, 260)
+    const rollout = await service.createRollout(actor, {
+      releaseId: release.id,
+      targetKind: 'device',
+      targetDeviceId: device,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const target = (
+      await admin.query<{ command_id: string }>(
+        'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout.id, device],
+      )
+    ).rows[0]
+    const cmd = (
+      await admin.query<{ params: { contentHash: string } }>(
+        'select params from device_commands where id = $1',
+        [target?.command_id],
+      )
+    ).rows[0]
+    expect(cmd?.params.contentHash).not.toBe(release.contentHash)
+    const artifact = (
+      await admin.query<{ storage_key: string }>(
+        `select storage_key from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [release.id],
+      )
+    ).rows[0]
+    const stored = await storage.get(artifact?.storage_key as string)
+    const files = new Map(
+      readZip(Buffer.from(stored?.body as Uint8Array)).map((e) => [e.path, e.data]),
+    )
+    expect(files.has(`devices/${slot}.json`)).toBe(true)
+  })
+
+  it('P4：全部设备下发 completed 后新设备开机对账，立即拿到指令并回 completed', async () => {
+    const { project, space } = await seedProject('P4 新设备园区', 'P4')
+    const a = await addSlotAndDevice(project, space, 'P4-A', 100, 100)
+    const release = await service.create(actor, { projectId: project, notes: 'P4 全部设备' })
+    const rollout = await service.createRollout(actor, {
+      releaseId: release.id,
+      targetKind: 'all',
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    await ackLatest(a.device, release.seq)
+    const completed = (
+      await admin.query<{ status: string }>('select status from rollouts where id = $1', [
+        rollout.id,
+      ])
+    ).rows[0]?.status
+    expect(completed).toBe('completed')
+
+    const b = await addSlotAndDevice(project, space, 'P4-B', 300, 300)
+    const desired = await service.desiredFor(TENANT, b.device, null, 'boot')
+    expect(desired.state).toBe('update')
+    expect(desired.commandId).toBeTruthy()
+    expect(desired.params).toBeTruthy()
+    const running = (
+      await admin.query<{ status: string }>('select status from rollouts where id = $1', [
+        rollout.id,
+      ])
+    ).rows[0]?.status
+    expect(running).toBe('running')
+    await ackLatest(b.device, release.seq)
+    const done = (
+      await admin.query<{ status: string }>('select status from rollouts where id = $1', [
+        rollout.id,
+      ])
+    ).rows[0]?.status
+    expect(done).toBe('completed')
+  })
 })
 
 describe.skipIf(!hasTestDatabase())('H2 覆盖重建流式拼装（PostgreSQL）', () => {
@@ -1657,7 +1947,7 @@ describe.skipIf(!hasTestDatabase())('H2 覆盖重建流式拼装（PostgreSQL）
     fleet2 = new DeviceFleetService({
       db,
       signer: DeviceTokenSigner.ephemeral('d2s'),
-      onSlotPositionChanged: (info) => service2.refreshDeviceLayers(info.tenantId, info.projectId),
+      onDeviceLayersChanged: (info) => service2.refreshDeviceLayers(info.tenantId, info.projectId),
     })
     service2 = new ReleaseService({
       db,
