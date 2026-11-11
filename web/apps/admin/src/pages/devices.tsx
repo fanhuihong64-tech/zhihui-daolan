@@ -214,6 +214,8 @@ function makeColumns(
       // 终端实际装的（心跳上报），不是后台期望下发的
       header: '实际版本',
       grow: 1.3,
+      // B1-1d：「App 0.8.0 · 内容 v3」一行放得下，不再被压成「App 0.2.…」
+      minWidth: '176px',
       mono: true,
       // 手机卡片放次行（一行排开），现场拿手机也能核对终端装的是哪一版
       mobile: 'meta',
@@ -730,24 +732,22 @@ function Devices() {
 
 export { Devices as DevicesPage }
 
-/** 设备实际版本两行：App 版本、内容版本（心跳上报；旧终端没报内容版本时只显示 App） */
+/** 设备实际版本一行：App 版本 · 内容版本（心跳上报；完整串与内容哈希在悬停提示里，B1-1d） */
 function ActualVersion({ device }: { device: Device | null | undefined }) {
   if (!device) return <span className="text-text-muted">—</span>
   const app = device.softwareVersion ?? device.telemetry?.appVersion ?? null
   const content = splitContentVersion(device.contentVersion ?? device.telemetry?.contentVersion)
   if (!app && !content) return <span className="text-text-muted">未上报</span>
+  const full = [
+    app ? `App ${app}` : null,
+    content ? `内容 ${content.label}${content.hash ? ` · 哈希 ${content.hash}` : ''}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   return (
-    <span className="flex min-w-0 flex-row gap-2 tablet:flex-col tablet:gap-0">
-      {/* 窄列只放 versionName，「0.8.0 (80000187)」整串在悬停提示里 */}
-      <span className="truncate" title={app ? `App ${app}` : undefined}>
-        {app ? `App ${shortAppVersion(app)}` : 'App —'}
-      </span>
-      <span
-        className="truncate text-text-secondary"
-        title={content?.hash ? `内容哈希 ${content.hash}` : undefined}
-      >
-        {content ? `内容 ${content.label}` : '内容 —'}
-      </span>
+    <span className="block min-w-0 truncate" title={full}>
+      {app ? `App ${shortAppVersion(app)}` : 'App —'} ·{' '}
+      {content ? `内容 ${content.label}` : '内容 —'}
     </span>
   )
 }
