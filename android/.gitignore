@@ -5,3 +5,7 @@ local.properties
 *.iml
 .kotlin/
 captures/
+*.jks
+*.keystore
+*.p12
+keystore.properties
