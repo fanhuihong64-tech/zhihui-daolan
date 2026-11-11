@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # 首次安装（也可重复执行，幂等）：
-#   scripts/install.sh [--build] [--dataset <import 目录下的数据集子目录>]
+#   scripts/install.sh [--build] [--dataset <import 目录下的数据集子目录>] [--new-seed]
+#   --new-seed：.env 缺内容包签名种子时生成新种子；只有全新平台才用，已有平台必须沿用已有种子（见 common.sh）。
 # 步骤：生成缺失的密钥 → 校验许可证（私有化）→ 拉取镜像 → 起数据库/缓存/对象存储 → 建桶 →
 #       迁移 → 建首个客户与管理员 → （可选）导入数据集 → 起全部服务并等待就绪。
 source "$(dirname "$0")/common.sh"
 
 BUILD=0
 DATASET=""
+ALLOW_NEW_PACKAGE_SEED=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build) BUILD=1 ;;
     --dataset) DATASET="${2:?--dataset 需要目录名}"; shift ;;
+    --new-seed) ALLOW_NEW_PACKAGE_SEED=1 ;;
     *) die "未知参数 $1" ;;
   esac
   shift
 done
+export ALLOW_NEW_PACKAGE_SEED
 
 if [[ ! -f .env ]]; then
   cp .env.example .env
