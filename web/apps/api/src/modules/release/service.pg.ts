@@ -957,6 +957,7 @@ export class ReleaseService {
         errorCode: t.errorCode,
         errorMessage: t.errorMessage,
         attempts: t.attempts,
+        retryCount: t.retryCount,
         updatedAt: t.updatedAt.toISOString(),
       })),
     }

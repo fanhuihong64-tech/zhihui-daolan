@@ -205,6 +205,10 @@ export const rolloutTargetSchema = z
     errorCode: z.string().nullable(),
     errorMessage: z.string().nullable(),
     attempts: z.int(),
+    retryCount: z.int().min(0).optional().meta({
+      description:
+        '本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段',
+    }),
     updatedAt: timestampSchema,
   })
   .meta({ id: 'RolloutTarget', title: '下发目标设备' })
