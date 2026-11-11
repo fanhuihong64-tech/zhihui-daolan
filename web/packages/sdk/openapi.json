@@ -61064,6 +61064,34 @@
                             },
                             "targetStatus": {
                               "type": "string"
+                            },
+                            "targetErrorCode": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "最新下发目标的错误码；没失败过为 null"
+                            },
+                            "targetErrorMessage": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "最新下发目标的失败原因（含已自动重发次数）；没失败过为 null"
+                            },
+                            "targetRetryCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "最新下发目标在本次失败链已自动重发的次数"
                             }
                           },
                           "required": [
@@ -61072,7 +61100,10 @@
                             "contentHash",
                             "rolloutId",
                             "rolloutStatus",
-                            "targetStatus"
+                            "targetStatus",
+                            "targetErrorCode",
+                            "targetErrorMessage",
+                            "targetRetryCount"
                           ]
                         },
                         {

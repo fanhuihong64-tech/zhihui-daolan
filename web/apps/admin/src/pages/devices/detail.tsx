@@ -721,6 +721,7 @@ const STATE_TONE: Record<ContentState, string> = {
   update: 'text-status-info',
   waiting: 'text-text-secondary',
   none: 'text-text-muted',
+  failed: 'text-status-danger',
 }
 
 type UpkeepKind = 'refreshContent' | 'rotateCredentials'
@@ -811,19 +812,37 @@ export function Upkeep({ device, now }: { device: Device; now: Date }) {
               {status.desired && ` · 应为 v${status.desired.releaseSeq}`}
             </span>
           )}
+          {state === 'failed' && status?.desired && (
+            <span className="text-caption text-status-danger" data-testid="content-failure-reason">
+              {status.desired.targetErrorMessage ??
+                status.desired.targetErrorCode ??
+                '自动重发已用尽，请重新下发'}
+            </span>
+          )}
           {running('refreshContent')}
         </div>
-        {canSend && (
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={busy === 'refreshContent'}
-            leading={<RefreshCw {...icon} aria-hidden />}
-            onClick={() => void send('refreshContent')}
-          >
-            刷新内容
-          </Button>
-        )}
+        {canSend &&
+          (state === 'failed' ? (
+            <Button
+              size="sm"
+              variant="primary"
+              loading={busy === 'refreshContent'}
+              leading={<RefreshCw {...icon} aria-hidden />}
+              onClick={() => void send('refreshContent')}
+            >
+              重新下发
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={busy === 'refreshContent'}
+              leading={<RefreshCw {...icon} aria-hidden />}
+              onClick={() => void send('refreshContent')}
+            >
+              刷新内容
+            </Button>
+          ))}
       </div>
       <div className="flex items-start justify-between gap-3 p-4" data-testid="credential-state">
         <div className="flex min-w-0 flex-col gap-1">
