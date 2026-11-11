@@ -7,8 +7,8 @@ name: zhijing
 x-logging: &zj-logging
   driver: json-file
   options:
-    max-size: '10m'
-    max-file: '3'
+    max-size: "10m"
+    max-file: "3"
 
 services:
   # 入口：后台静态站点 + 反向代理（Caddy 自动 HTTPS）
@@ -30,7 +30,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '0.5'
+          cpus: "0.5"
           memory: 256M
     logging: *zj-logging
     ports:
@@ -60,7 +60,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '0.5'
+          cpus: "0.5"
           memory: 256M
     logging: *zj-logging
 
@@ -131,7 +131,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '2.0'
+          cpus: "2.0"
           memory: 1536M
     logging: *zj-logging
     ports:
@@ -154,7 +154,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '1.0'
+          cpus: "1.0"
           memory: 512M
     logging: *zj-logging
     # 每条设备长连接占一个文件描述符：放宽到 65536，单节点万级连接不被默认 1024 / 4096 卡住（docs/性能基线.md）
@@ -182,7 +182,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '1.0'
+          cpus: "1.0"
           memory: 512M
     logging: *zj-logging
     # 只在 compose 内网里给 api 用，不发布端口
@@ -208,7 +208,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '0.5'
+          cpus: "0.5"
           memory: 256M
     logging: *zj-logging
     volumes:
@@ -228,7 +228,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '2.0'
+          cpus: "2.0"
           memory: 2048M
     logging: *zj-logging
     # WAL 归档到备份卷：配合每日全量备份可做时间点恢复（PITR）
@@ -268,7 +268,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '0.5'
+          cpus: "0.5"
           memory: 512M
     logging: *zj-logging
     healthcheck:
@@ -292,7 +292,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '1.0'
+          cpus: "1.0"
           memory: 1024M
     logging: *zj-logging
     ports:

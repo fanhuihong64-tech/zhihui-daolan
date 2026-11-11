@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import compress from '@fastify/compress'
 import { trace } from '@opentelemetry/api'
 import { AUTH_POLICY, SESSION_COOKIE } from '@zhijing/contract'
 import { IDEMPOTENCY_HEADER } from '@zhijing/core'
@@ -46,7 +47,6 @@ import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { registerTakeawayFiles } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import type { SpeechTranslateService } from './modules/translate/service.pg.js'
-import compress from '@fastify/compress'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
 import {
