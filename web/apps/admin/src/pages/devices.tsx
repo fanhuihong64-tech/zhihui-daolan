@@ -131,18 +131,14 @@ function makeColumns(
       key: 'name',
       header: '设备位',
       grow: 2,
+      // B1-1c：详情抽屉打开时列表变窄，名称列保底宽度，名字单行省略（悬停看全名），不再折成两三行
+      minWidth: '224px',
       mobile: 'title',
       cell: (r) => (
-        // G2（改 R11 的上下两行）：虚拟列表行高固定 44px，名称折两行时标签掉到第三行、
-        // 溢出行高覆到下一行文字上。改为名称与标签同行：名称最多两行（行高 22px×2 正好
-        // 满行高）超出省略号、悬停看全名；标签不收缩不换行，永远在一行高内。
         <span className="flex min-w-0 items-center gap-2">
           <span
             title={r.name}
-            className={cx(
-              'line-clamp-2 min-w-0',
-              r.id === openId && 'font-medium text-accent-primary',
-            )}
+            className={cx('min-w-0 truncate', r.id === openId && 'font-medium text-accent-primary')}
           >
             {r.name}
           </span>
@@ -225,7 +221,10 @@ function makeColumns(
     },
   ]
   // 空间列只在宽屏且项目有多个空间时有信息量
-  return withSpace ? cols : cols.filter((c) => c.key !== 'space')
+  let out = withSpace ? cols : cols.filter((c) => c.key !== 'space')
+  // B1-1c：详情抽屉打开时列表只剩一半宽，次要列（健康、类型）先让位，名称与版本保底
+  if (openId) out = out.filter((c) => c.key !== 'health' && c.key !== 'type')
+  return out
 }
 
 function Devices() {

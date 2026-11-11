@@ -20,6 +20,8 @@ export interface Column<T> {
   cell: (row: T) => ReactNode
   /** 列宽份数（fr），默认 1 */
   grow?: number
+  /** 列最小宽度（CSS 长度）：容器再窄也不压到这个宽度以下，超了整表横向滚动（B1-1c） */
+  minWidth?: string
   align?: 'start' | 'end'
   /** 等宽数字（编号、IP、版本、计数） */
   mono?: boolean
@@ -99,7 +101,7 @@ export function DataTable<T>({
   const rowId = (i: number) => `${baseId}-row-${i}`
   const visibleCols = columns
   const template = useMemo(() => {
-    const parts = visibleCols.map((c) => `minmax(0, ${c.grow ?? 1}fr)`)
+    const parts = visibleCols.map((c) => `minmax(${c.minWidth ?? '0'}, ${c.grow ?? 1}fr)`)
     if (selectable) parts.unshift('var(--zj-control-lg)')
     return parts.join(' ')
   }, [visibleCols, selectable])
