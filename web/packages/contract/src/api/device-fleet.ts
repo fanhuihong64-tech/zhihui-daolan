@@ -667,12 +667,9 @@ export const deviceOps = {
                 .string()
                 .nullable()
                 .meta({ description: '最新下发目标的错误码；没失败过为 null' }),
-              targetErrorMessage: z
-                .string()
-                .nullable()
-                .meta({
-                  description: '最新下发目标的失败原因（含已自动重发次数）；没失败过为 null',
-                }),
+              targetErrorMessage: z.string().nullable().meta({
+                description: '最新下发目标的失败原因（含已自动重发次数）；没失败过为 null',
+              }),
               targetRetryCount: z
                 .int()
                 .nonnegative()
