@@ -26,6 +26,16 @@ export interface ObjectStorage {
    */
   getRange(key: string, offset: number, length: number): Promise<Uint8Array | null>
   delete(key: string): Promise<void>
+  /**
+   * 流式写入（可选能力）：调用方逐块给数据，驱动边收边落盘，峰值内存与块大小同阶，
+   * 不随对象大小涨。fs 驱动真流式；s3 驱动受单次 PutObject 需要完整长度所限，
+   * 内部仍拼整包（语义一致、内存不降）。大对象生产者应优先用它，驱动不支持时自行回退 put。
+   */
+  putStream?(
+    key: string,
+    source: AsyncIterable<Uint8Array>,
+    options: { contentType: string },
+  ): Promise<StoredObjectInfo>
 }
 
 const KEY_PATTERN = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9!_.*'()\-/]{1,1024}$/
