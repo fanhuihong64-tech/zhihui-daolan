@@ -1414,8 +1414,20 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
       [TENANT, ids.project, hSlot, ids.space],
     )
     expect(hDevice).toBeTruthy()
-    // 新版本包同时含 G/H 两层；G 先收敛，改 H 后 G 的期望哈希也会变
+    // 新版本包同时含 G/H 两层；先挪 G 让覆盖差分里带 G 层，再收敛。之后改 H 时，
+    // G 的覆盖目标哈希会跟着变（合并包口径），但 G 自己的设备层没有变。
     const release = await service.create(actor, { projectId: ids.project, notes: 'N1 双设备' })
+    const gSlotRow = (
+      await admin.query<{ version: number }>('select version from device_slots where id = $1', [
+        ids.slot,
+      ])
+    ).rows[0]
+    await fleet.updateSlot(actor, {
+      id: ids.slot,
+      expectedVersion: gSlotRow?.version as number,
+      position: { pixel: { x: 120, y: 220 }, floor: 0 },
+      heading: 0,
+    })
     const rollout = await service.createRollout(actor, {
       releaseId: release.id,
       targetKind: 'device',
@@ -1510,7 +1522,14 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     await admin.query('update spaces set basemap_version_id = $1 where id = $2', [bm, space])
     const release = await service.create(actor, { projectId: project, notes: 'N2 无设备层' })
     expect(release.status).toBe('ready')
-    const base = release.manifest as { files: { path: string }[] }
+    const manifestRow = (
+      await admin.query<{ manifest: { files: { path: string }[] } }>(
+        'select manifest from releases where id = $1',
+        [release.id],
+      )
+    ).rows[0]
+    expect(manifestRow?.manifest).toBeTruthy()
+    const base = manifestRow?.manifest as { files: { path: string }[] }
     expect(base.files.some((f) => f.path.startsWith('devices/'))).toBe(false)
 
     const slot = await one(
