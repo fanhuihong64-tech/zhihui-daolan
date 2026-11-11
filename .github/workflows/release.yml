@@ -126,6 +126,9 @@ jobs:
       VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # versionCode 按 git 提交数算，要完整历史
+          fetch-depth: 0
 
       - uses: actions/setup-java@v5
         with:
@@ -134,8 +137,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: 构建 APK（release 暂用 debug 签名）
-        run: ./gradlew --stacktrace assembleDebug assembleRelease
+      # 正式签名钥匙不放 CI（docs/版本与发布规范.md §6），这里只出 debug 签名的冒烟包；现场用的正式签名包在本地构建。
+      # release 必须带平台发布公钥（仓库变量 ZJ_PACKAGE_KEYS），没有就失败。
+      - name: 构建 APK（release 为 debug 签名冒烟包）
+        env:
+          ZJ_PACKAGE_KEYS: ${{ vars.ZJ_PACKAGE_KEYS }}
+        run: ./gradlew --stacktrace assembleDebug assembleRelease -Pzhijing.versionName="${VERSION#v}" -Pzhijing.allowDebugSignedRelease=true
 
       - name: 按版本重命名
         run: |

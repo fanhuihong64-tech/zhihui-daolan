@@ -12,6 +12,8 @@ services:
       dockerfile: infra/docker/admin/Dockerfile
       args:
         APP_VERSION: ${ZJ_VERSION}
+        # 后台左下角显示的构建提交；不填时从 ZJ_VERSION 的 dev-<提交> 里取
+        GIT_SHA: ${ZJ_GIT_SHA:-unknown}
     restart: unless-stopped
     environment:
       ZJ_SITE_ADDRESS: ${ZJ_SITE_ADDRESS:-:80}

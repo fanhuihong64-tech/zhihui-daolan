@@ -37,6 +37,7 @@ import { api } from '../api/client.ts'
 import { RequireSession, useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
 import { AssistAlert } from './assist-alert.tsx'
+import { BUILD, buildLabel } from './build-info.ts'
 import {
   type Access,
   accessOf,
@@ -279,6 +280,7 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
             </p>
           </div>
         )}
+        <BuildStamp rail={rail} />
       </div>
     </nav>
   )
@@ -339,6 +341,25 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
   )
 }
 
+/**
+ * 左下角的后台版本与构建提交（发版后核对线上是不是这一次构建）。窄栏只放短提交，悬停看全。
+ */
+function BuildStamp({ rail }: { rail: boolean }) {
+  const label = buildLabel(BUILD)
+  return (
+    <p
+      data-testid="zj-build-stamp"
+      title={label}
+      className={cx(
+        'truncate font-mono text-caption text-text-muted tabular-nums',
+        rail ? 'pt-2 text-center' : 'px-3 pt-1',
+      )}
+    >
+      {rail ? (BUILD.commit ?? BUILD.version) : label}
+    </p>
+  )
+}
+
 function MoreSheet({
   open,
   onOpenChange,
@@ -393,6 +414,12 @@ function MoreSheet({
           {settings.theme === 'dark' ? '浅色主题' : '深色主题'}
         </Button>
       </div>
+      <p
+        data-testid="zj-build-stamp"
+        className="mt-4 font-mono text-caption text-text-muted tabular-nums"
+      >
+        {buildLabel(BUILD)}
+      </p>
     </Sheet>
   )
 }

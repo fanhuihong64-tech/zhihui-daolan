@@ -3,6 +3,9 @@ package com.zhijing.terminal.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,21 +13,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.CharKeypad
 import com.zhijing.terminal.ui.components.CodeSlots
+import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
 import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 
 class MaintenanceActions(
@@ -53,45 +60,83 @@ fun MaintenanceScreen(
     actions: MaintenanceActions,
 ) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     Column(
         Modifier
             .fillMaxSize()
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
-        Spacer(Modifier.weight(1f))
-        Txt(stringResource(R.string.mt_title), TerminalType.title, c.textPrimary)
-        Spacer(Modifier.height(40.dp))
-        Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            when {
-                !pinConfigured -> {
-                    ToneLine(stringResource(R.string.mt_no_pin), LineTone.WARNING)
-                    TerminalButton(stringResource(R.string.mt_close), ButtonKind.SECONDARY, actions.onClose, Modifier.fillMaxWidth())
-                }
-                !unlocked -> {
-                    CodeSlots(pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp, slotHeight = 104.dp)
-                    ToneLine(stringResource(if (wrongPin) R.string.mt_wrong_pin else R.string.mt_enter_pin), if (wrongPin) LineTone.DANGER else LineTone.NEUTRAL)
-                    CharKeypad(listOf("123", "456", "789"), actions.onDigit, Modifier.fillMaxWidth())
-                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TerminalButton(stringResource(R.string.mt_close), ButtonKind.QUIET, actions.onClose, Modifier.weight(1f), TerminalTokens.Touch.primary)
-                        TerminalButton("0", ButtonKind.SECONDARY, { actions.onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
-                        TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, actions.onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
+        if (m.layout.isPortraitFamily) {
+            Spacer(Modifier.weight(1f))
+            Txt(stringResource(R.string.mt_title), TerminalType.title, c.textPrimary)
+            Spacer(Modifier.height(40.dp))
+            Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Status(pinConfigured, unlocked, wrongPin, deviceOwner)
+                Controls(pinConfigured, pin, unlocked, actions)
+            }
+            Spacer(Modifier.weight(1f))
+        } else {
+            // 横屏：左边标题、状态与本机版本，右边密码键盘或维护操作，键盘不挤出屏幕
+            Row(Modifier.weight(1f).padding(top = 40.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    Txt(stringResource(R.string.mt_title), TerminalType.title, c.textPrimary)
+                    Spacer(Modifier.height(24.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Status(pinConfigured, unlocked, wrongPin, deviceOwner)
                     }
-                    TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (pin.length >= 4) actions.onUnlock else null, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(48.dp))
+                    InfoLine(stringResource(R.string.info_version), info.versionLine())
                 }
-                else -> {
-                    actions.onRefreshContent?.let {
-                        TerminalButton(stringResource(R.string.mt_refresh_content), ButtonKind.SECONDARY, it, Modifier.fillMaxWidth())
-                    }
-                    TerminalButton(stringResource(R.string.wifi_title), ButtonKind.SECONDARY, actions.onWifi, Modifier.fillMaxWidth())
-                    TerminalButton(stringResource(R.string.mt_system_settings), ButtonKind.SECONDARY, actions.onSystemSettings, Modifier.fillMaxWidth())
-                    TerminalButton(stringResource(R.string.mt_exit_kiosk), ButtonKind.SECONDARY, actions.onExitKiosk, Modifier.fillMaxWidth())
-                    if (!deviceOwner) ToneLine(stringResource(R.string.mt_not_owner), LineTone.WARNING)
-                    TerminalButton(stringResource(R.string.mt_close), ButtonKind.PRIMARY, actions.onClose, Modifier.fillMaxWidth())
+                Spacer(Modifier.width(64.dp))
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                ) {
+                    Controls(pinConfigured, pin, unlocked, actions)
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
+    }
+}
+
+/** 状态说明：没设密码、输密码、密码不对、不是 Device Owner */
+@Composable
+private fun Status(pinConfigured: Boolean, unlocked: Boolean, wrongPin: Boolean, deviceOwner: Boolean) {
+    when {
+        !pinConfigured -> ToneLine(stringResource(R.string.mt_no_pin), LineTone.WARNING)
+        !unlocked -> ToneLine(
+            stringResource(if (wrongPin) R.string.mt_wrong_pin else R.string.mt_enter_pin),
+            if (wrongPin) LineTone.DANGER else LineTone.NEUTRAL,
+        )
+        !deviceOwner -> ToneLine(stringResource(R.string.mt_not_owner), LineTone.WARNING)
+    }
+}
+
+/** 密码键盘（未解锁）或维护操作（已解锁）；调用方给出纵向间距 */
+@Composable
+private fun Controls(pinConfigured: Boolean, pin: String, unlocked: Boolean, actions: MaintenanceActions) {
+    when {
+        !pinConfigured -> TerminalButton(stringResource(R.string.mt_close), ButtonKind.SECONDARY, actions.onClose, Modifier.fillMaxWidth())
+        !unlocked -> {
+            CodeSlots(pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp, slotHeight = 104.dp)
+            CharKeypad(listOf("123", "456", "789"), actions.onDigit, Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TerminalButton(stringResource(R.string.mt_close), ButtonKind.QUIET, actions.onClose, Modifier.weight(1f), TerminalTokens.Touch.primary)
+                TerminalButton("0", ButtonKind.SECONDARY, { actions.onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
+                TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, actions.onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
+            }
+            TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (pin.length >= 4) actions.onUnlock else null, Modifier.fillMaxWidth())
+        }
+        else -> {
+            actions.onRefreshContent?.let {
+                TerminalButton(stringResource(R.string.mt_refresh_content), ButtonKind.SECONDARY, it, Modifier.fillMaxWidth())
+            }
+            TerminalButton(stringResource(R.string.wifi_title), ButtonKind.SECONDARY, actions.onWifi, Modifier.fillMaxWidth())
+            TerminalButton(stringResource(R.string.mt_system_settings), ButtonKind.SECONDARY, actions.onSystemSettings, Modifier.fillMaxWidth())
+            TerminalButton(stringResource(R.string.mt_exit_kiosk), ButtonKind.SECONDARY, actions.onExitKiosk, Modifier.fillMaxWidth())
+            TerminalButton(stringResource(R.string.mt_close), ButtonKind.PRIMARY, actions.onClose, Modifier.fillMaxWidth())
+        }
     }
 }

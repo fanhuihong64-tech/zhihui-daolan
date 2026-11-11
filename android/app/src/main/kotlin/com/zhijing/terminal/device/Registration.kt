@@ -11,7 +11,6 @@ import com.zhijing.core.generated.protocol.DevicePublicKeyAlgorithm
 import com.zhijing.core.generated.protocol.DeviceRegisterRequest
 import com.zhijing.core.generated.protocol.DeviceScreen
 import com.zhijing.hal.ScreenInfoProvider
-import com.zhijing.terminal.BuildConfig
 import com.zhijing.terminal.kiosk.KioskPolicy
 import java.security.MessageDigest
 import java.util.Base64
@@ -42,7 +41,7 @@ class RegistrationBuilder(
                 serialNumber = serial,
                 macAddress = mac,
                 osVersion = "Android ${Build.VERSION.RELEASE}" + if (board.isNotBlank()) " / $board" else "",
-                appVersion = BuildConfig.VERSION_NAME,
+                appVersion = com.zhijing.terminal.AppVersion.label,
                 screen = DeviceScreen(
                     widthPx = s.widthPx.toLong(),
                     heightPx = s.heightPx.toLong(),

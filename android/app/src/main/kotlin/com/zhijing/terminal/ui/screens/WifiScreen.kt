@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.provisioning.WifiNetwork
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.CharKeypad
@@ -88,7 +89,7 @@ fun WifiScreen(ui: WifiUi, info: TerminalInfo, actions: WifiActions) {
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
             Spacer(Modifier.height(56.dp))
             Txt(stringResource(R.string.wifi_title), TerminalType.title, c.textPrimary)

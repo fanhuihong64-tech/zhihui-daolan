@@ -27,6 +27,7 @@ import com.zhijing.core.content.RefreshResult
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
@@ -66,7 +67,7 @@ fun ContentProgressScreen(
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
             Spacer(Modifier.weight(1f))
             Headline(p, hasContent)
@@ -170,7 +171,7 @@ private fun Details(p: ContentSyncProgress) {
     val none = stringResource(R.string.info_none)
     val estimating = stringResource(R.string.cs_estimating)
     val downloading = p.phase == ContentSyncPhase.DOWNLOADING
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         InfoLine(stringResource(R.string.cs_label_file), p.currentFile ?: none)
         InfoLine(stringResource(R.string.cs_label_bytes), if (p.total > 0) "${mb(p.bytes)} / ${mb(p.total)}" else none)
         InfoLine(

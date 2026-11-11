@@ -57,13 +57,17 @@ cd android
 ./gradlew lint                                            # 静态检查
 ./gradlew testDebugUnitTest                               # 单元测试（含截图测试的执行）
 ./gradlew testDebugUnitTest -Proborazzi.test.record=true  # 生成竖横屏截图到 app/build/outputs/roborazzi/
-./gradlew assembleDebug assembleRelease                   # APK 到 app/build/outputs/apk/
+./gradlew assembleDebug                                   # debug APK 到 app/build/outputs/apk/
+# release 必须给内容包公钥与正式签名（见下方「签名」），否则构建失败：
+ZJ_ANDROID_KEYSTORE=… ZJ_ANDROID_KEYSTORE_PASSWORD=… ZJ_ANDROID_KEY_ALIAS=… ZJ_ANDROID_KEY_PASSWORD=… \
+  ./gradlew assembleRelease -Pzhijing.packageKeys=<平台发布公钥 base64>
 ```
 
-CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变更时触发，跑 lint、单测与截图、debug 与 release 构建，
+CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（workflow_dispatch），跑 lint、单测与截图、debug 构建；仓库变量 `ZJ_PACKAGE_KEYS` 有值时再打 release 冒烟包（debug 签名），
 产物 `android-apk`（APK）与 `android-screens`（竖横屏截图）。开发沙箱是 aarch64，本地不保证能跑 Android 构建。
 
-**签名**：release 包暂用 debug 签名，只用于装机验证，不能上架或给客户。正式签名（密钥库放 CI 机密）随发布流程补上，见 [版本与发布规范](../docs/版本与发布规范.md)。
+**版本号与签名**：versionCode 按 git 提交数自动递增，versionName 规范为 `主.次.修订`（debug 加 `-dev`）。release 签名的四个值只从环境变量或 `-P` 属性读，
+钥匙文件不进仓库；缺签名或缺内容包公钥时 release 构建直接失败。细则见 [版本与发布规范 §6](../docs/版本与发布规范.md)。
 
 ## 服务器地址
 
@@ -137,7 +141,7 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 
 格式见 [内容包格式](../docs/内容包格式.md)。
 
-- **信任的签名公钥**：`-Pzhijing.packageKeys=<base64>[,<base64>]`；不给时默认信任开发密钥（keyId `ef2bfba6b870c56f`，私钥只在开发机 `web/.env`）。**正式交付前必须换成平台发布密钥。**
+- **信任的签名公钥**：`-Pzhijing.packageKeys=<base64>[,<base64>]`；debug 不给时信任开发密钥（keyId `ef2bfba6b870c56f`，私钥只在开发机 `web/.env`）。**release 不给、或含开发公钥时构建失败。**
 - **装内容**：U 盘根目录放 `zhijing-content.zip`（完整包）或 `zhijing-content-delta.zip`（差分包），插上 5 秒内导入；校验全过才切换，失败保持当前版本（`adb logcat -s ContentSync` 看原因）。Android 11+ 读 U 盘同样需要 `MANAGE_EXTERNAL_STORAGE`（见上）。
 - **存储**：`files/content/slots/{a,b}` 双槽 + `files/content/blobs` 内容寻址共享 + `state.json`（临时文件 + fsync + rename）。
 - **底图渲染**：正式用 MapLibre Native，栅格源 `pmtiles://file://<绝对路径>` 直接读包里的 PMTiles（不复制、不联网）；MapLibre 初始化失败时退到 Compose 后备渲染器（`TileMapEngine`，自己读 PMTiles 解码瓦片）。点位、「您在这里」由 Compose 叠加层按同一相机画（中文名称牌进 symbol 层要等 glyph PBF，见 M3 计划 §3.4）。

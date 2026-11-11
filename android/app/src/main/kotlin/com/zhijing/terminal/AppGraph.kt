@@ -162,5 +162,5 @@ class AppGraph(context: Context) {
         contentReconciler,
     )
 
-    fun terminalInfo(): TerminalInfo = TerminalInfo.from(DeviceHardware.current(), screenInfo.current(), BuildConfig.VERSION_NAME)
+    fun terminalInfo(): TerminalInfo = TerminalInfo.from(DeviceHardware.current(), screenInfo.current(), AppVersion.label)
 }

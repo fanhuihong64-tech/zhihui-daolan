@@ -60,7 +60,7 @@ import {
 } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
-import { formatMoment } from '../format.ts'
+import { formatMoment, splitContentVersion } from '../format.ts'
 import { AssistCapability, capabilityDetail } from './assist-capability.tsx'
 import {
   CONFIG_SYNC_LABEL,
@@ -1138,11 +1138,12 @@ function Overview({
         <Prop label="序列号" mono>
           {device.serialNumber ?? '—'}
         </Prop>
-        <Prop label="软件版本" mono>
-          {device.softwareVersion ?? t?.appVersion ?? '—'}
+        {/* 终端实际装的版本（心跳上报），与下方「应为」的期望版本分开看 */}
+        <Prop label="实际 App 版本" mono>
+          {device.softwareVersion ?? t?.appVersion ?? '未上报'}
         </Prop>
-        <Prop label="内容版本" mono>
-          {device.contentVersion ?? '—'}
+        <Prop label="实际内容版本" mono>
+          {contentVersionText(device.contentVersion ?? t?.contentVersion)}
         </Prop>
         <Prop label="IP / MAC" mono>
           {[device.ipAddress, device.macAddress].filter(Boolean).join(' · ') || '—'}
@@ -1691,4 +1692,11 @@ export function rowSubtitle(projectName: string | undefined, space: Space | unde
   if (!s) return projectName ?? ''
   if (!projectName || projectName === s) return s
   return `${projectName} · ${s}`
+}
+
+/** 「v3 608a2806ea2e」→「v3 · 608a2806ea2e」；没报为「未上报」 */
+function contentVersionText(v: string | null | undefined): string {
+  const c = splitContentVersion(v)
+  if (!c) return '未上报'
+  return c.hash ? `${c.label} · ${c.hash}` : c.label
 }

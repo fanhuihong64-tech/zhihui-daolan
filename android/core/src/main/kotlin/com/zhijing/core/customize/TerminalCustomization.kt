@@ -16,9 +16,8 @@ import com.zhijing.core.generated.protocol.PowerScheduleRule
 import com.zhijing.core.generated.protocol.SetPowerScheduleParams
 import com.zhijing.core.map.MapViewport
 import com.zhijing.core.power.PowerPlan
-import com.zhijing.core.power.PowerRule
+import com.zhijing.core.power.PowerPlans
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.pow
@@ -108,14 +107,11 @@ data class TerminalCustomization(
         return plan.periods.firstOrNull { TerminalCustomizations.inWindow(m, it.from, it.to) }?.percent ?: plan.otherPercent
     }
 
-    /** 开关机计划换成 [PowerPlan]（与指令下发的计划同一套执行：闹钟、关屏遮罩） */
-    fun powerPlan(): PowerPlan? {
-        val p = power ?: return null
-        val zone = zone() ?: return null
-        val days = (1..7).filter { it !in p.offWeekdays }.toSet()
-        if (days.isEmpty()) return null
-        return PowerPlan(zone, listOf(PowerRule(days, LocalTime.parse(p.on), LocalTime.parse(p.off))))
-    }
+    /**
+     * 开关机计划换成 [PowerPlan]。终端实际执行走 [powerParams]：存本地后与指令下发的计划按 [PowerPlans.effective] 取舍，
+     * 再由同一套逻辑排闹钟、关屏遮罩、交给主板定时开关机（:app 的 PowerAlarms）。这里从 [powerParams] 换算，两边不会各算各的。
+     */
+    fun powerPlan(): PowerPlan? = powerParams()?.let { runCatching { PowerPlans.from(it) }.getOrNull() }
 
     /** 开关机计划换成指令同形的参数（存本地、与指令下发的计划按 [com.zhijing.core.power.PowerPlans.effective] 取舍） */
     fun powerParams(): SetPowerScheduleParams? {

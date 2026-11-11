@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.provisioning.HotspotState
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.LineTone
@@ -40,7 +41,7 @@ fun ProvisionScreen(state: HotspotState, info: TerminalInfo, onRetry: () -> Unit
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         Spacer(Modifier.weight(1f))
         Txt(stringResource(R.string.net_scan_title), TerminalType.title, c.textPrimary)
         Spacer(Modifier.height(20.dp))

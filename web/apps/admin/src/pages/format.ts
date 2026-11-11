@@ -132,3 +132,26 @@ export function formatContentVersion(v: string): string {
   const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(v)
   return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : v
 }
+
+/**
+ * 终端心跳上报的内容版本拆成显示用的两段：「v3 608a2806ea2e」→ 序号 v3 + 内容哈希前缀。
+ * 不是这个形状的（旧终端、其他写法）整串放在 label，hash 为 null。
+ */
+export function splitContentVersion(v: string | null | undefined): {
+  label: string
+  hash: string | null
+} | null {
+  if (!v) return null
+  const m = /^(v\d+)\s+([0-9a-f]{6,64})$/i.exec(v.trim())
+  return m ? { label: m[1] ?? v, hash: m[2] ?? null } : { label: v, hash: null }
+}
+
+/**
+ * 终端上报的 App 版本「0.8.0 (80000187)」在窄列里只留 versionName（「0.8.0」）；
+ * 不是这个格式的原样返回，空值返回 null。完整串放悬停提示。
+ */
+export function shortAppVersion(v: string | null | undefined): string | null {
+  if (!v) return null
+  const m = /^(\S+)\s+\(\d+\)$/.exec(v.trim())
+  return m?.[1] ?? v.trim()
+}

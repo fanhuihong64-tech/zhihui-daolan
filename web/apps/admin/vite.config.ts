@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, readFileSync } from 'node:fs'
 import { join, normalize, resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
@@ -45,9 +46,29 @@ function glyphs(): Plugin {
   }
 }
 
+/**
+ * 构建提交（后台左下角显示，src/shell/build-info.ts）：镜像构建传 VITE_BUILD_COMMIT（GIT_SHA）；
+ * 本地或 CI 没传时读 git；源码包里没有 .git 就留空，由版本号里的 dev-<提交> 兜底。
+ */
+function buildCommit(): string {
+  const given = process.env.VITE_BUILD_COMMIT?.trim()
+  if (given && given !== 'unknown') return given
+  try {
+    return execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], {
+      cwd: import.meta.dirname,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim()
+  } catch {
+    return ''
+  }
+}
+
 // /_design 与 /_preview 只在开发环境（vite dev）与 --mode design 的预览构建里存在（见 src/router.tsx 与 .env.design）
 export default defineConfig({
   plugins: [react(), tailwindcss(), glyphs()],
+  define: { 'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit()) },
   server: { port: 5173, proxy: api },
   preview: { port: 4173, host: '127.0.0.1', proxy: api },
 })
