@@ -17,7 +17,18 @@ import {
   Tooltip,
   useToast,
 } from '@zhijing/ui'
-import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Plus, Trash2, Upload } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  GripVertical,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { keys, usePoiTypes } from '../../api/queries.ts'
@@ -28,6 +39,7 @@ import { moveBy, moveItem } from './drag-sort.ts'
 import type { Pixel } from './editor-map.tsx'
 import { IconGlyph } from './icon-glyph.tsx'
 import { POI_ICON_LABELS } from './markers.ts'
+import { RENAME_REASON, renameSpaceInput, SPACE_NAME_MAX } from './space-tree-logic.ts'
 import { type EditorActions, type PoiPatch, uploadBasemap, useBasemaps } from './use-editor.ts'
 
 type PoiConflicts = Awaited<ReturnType<typeof api.poi.check>>
@@ -1214,7 +1226,10 @@ export function NewRootSpace({
   )
 }
 
-/** 空间树：层级缩进，上下移动（同级排序）、新建子空间、删除空空间。拖拽排序走 space.move */
+/**
+ * 空间树：层级缩进，就地改名（铅笔或双击名称，回车保存、Esc 取消，走 space.update）、上下移动（同级排序）、
+ * 新建子空间、删除空空间。拖拽排序走 space.move
+ */
 export function SpaceTree({
   spaces,
   currentId,
@@ -1228,11 +1243,33 @@ export function SpaceTree({
 }) {
   const toast = useToast()
   const [dragId, setDragId] = useState<string | null>(null)
+  const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null)
+  const [saving, setSaving] = useState(false)
   const children = (parentId: string | null) =>
     spaces.filter((s) => s.parentId === parentId).sort((a, b) => a.sort - b.sort)
   const act = (p: Promise<unknown>) =>
     p.then(onChanged).catch((e) => toast.toast({ title: toUserMessage(e), tone: 'danger' }))
   const KIND = { area: '区域', building: '楼栋', floor: '楼层' } as const
+  const saveName = async (s: Space, draft: string) => {
+    if (saving) return
+    const r = renameSpaceInput(s, draft)
+    if (!r.ok) {
+      if (r.reason === 'unchanged') setEditing(null)
+      else toast.toast({ title: RENAME_REASON[r.reason], tone: 'danger' })
+      return
+    }
+    setSaving(true)
+    try {
+      await api.space.update(r.input)
+      setEditing(null)
+      toast.toast({ title: `已改名为「${r.input.name.zh}」`, tone: 'success' })
+      onChanged()
+    } catch (e) {
+      toast.toast({ title: toUserMessage(e), tone: 'danger' })
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const rows: ReactNode[] = []
   const walk = (parentId: string | null, depth: number) => {
@@ -1241,7 +1278,7 @@ export function SpaceTree({
       rows.push(
         <li
           key={s.id}
-          draggable
+          draggable={editing?.id !== s.id}
           onDragStart={() => setDragId(s.id)}
           onDragOver={(e) => e.preventDefault()}
           onDrop={() => {
@@ -1252,59 +1289,100 @@ export function SpaceTree({
           className="flex items-center gap-1"
           style={{ paddingLeft: depth * 16 }}
         >
-          <button
-            type="button"
-            onClick={() => onPick(s.id)}
-            aria-current={s.id === currentId ? 'true' : undefined}
-            className={cx(
-              focusRing,
-              'flex min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-2 text-left hover:bg-surface-hover',
-              s.id === currentId ? 'text-accent-secondary' : 'text-text-primary',
-            )}
-          >
-            <span className="truncate text-body">{s.name.zh}</span>
-            <span className="shrink-0 text-caption text-text-muted">{KIND[s.kind]}</span>
-          </button>
-          <IconAction
-            label="上移"
-            disabled={i === 0}
-            onClick={() =>
-              void act(api.space.move({ id: s.id, parentId: s.parentId, index: i - 1 }))
-            }
-          >
-            <ArrowUp {...icon} aria-hidden />
-          </IconAction>
-          <IconAction
-            label="下移"
-            disabled={i === list.length - 1}
-            onClick={() =>
-              void act(api.space.move({ id: s.id, parentId: s.parentId, index: i + 1 }))
-            }
-          >
-            <ArrowDown {...icon} aria-hidden />
-          </IconAction>
-          <IconAction
-            label="新建下级"
-            onClick={() =>
-              void act(
-                api.space.create({
-                  projectId: s.projectId,
-                  parentId: s.id,
-                  kind: s.kind === 'area' ? 'building' : 'floor',
-                  name: { zh: s.kind === 'area' ? '新楼栋' : `${children(s.id).length + 1} 层` },
-                }),
-              )
-            }
-          >
-            <Plus {...icon} aria-hidden />
-          </IconAction>
-          <IconAction
-            label="删除"
-            disabled={s.poiCount > 0 || children(s.id).length > 0}
-            onClick={() => void act(api.space.delete({ id: s.id, expectedVersion: s.version }))}
-          >
-            <Trash2 {...icon} aria-hidden />
-          </IconAction>
+          {editing?.id === s.id ? (
+            <form
+              aria-label={`给「${s.name.zh}」改名`}
+              className="flex min-w-0 flex-1 items-center gap-1"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void saveName(s, editing.draft)
+              }}
+            >
+              <Input
+                aria-label="空间名称"
+                size="sm"
+                className="min-w-0 flex-1"
+                value={editing.draft}
+                maxLength={SPACE_NAME_MAX}
+                autoFocus
+                onChange={(e) => setEditing({ id: s.id, draft: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    setEditing(null)
+                  }
+                }}
+              />
+              <IconAction label="保存名称" disabled={saving} submit>
+                <Check {...icon} aria-hidden />
+              </IconAction>
+              <IconAction label="取消改名" onClick={() => setEditing(null)}>
+                <X {...icon} aria-hidden />
+              </IconAction>
+            </form>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => onPick(s.id)}
+                onDoubleClick={() => setEditing({ id: s.id, draft: s.name.zh })}
+                aria-current={s.id === currentId ? 'true' : undefined}
+                className={cx(
+                  focusRing,
+                  'flex min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-2 text-left hover:bg-surface-hover',
+                  s.id === currentId ? 'text-accent-secondary' : 'text-text-primary',
+                )}
+              >
+                <span className="truncate text-body">{s.name.zh}</span>
+                <span className="shrink-0 text-caption text-text-muted">{KIND[s.kind]}</span>
+              </button>
+              <IconAction label="改名" onClick={() => setEditing({ id: s.id, draft: s.name.zh })}>
+                <Pencil {...icon} aria-hidden />
+              </IconAction>
+              <IconAction
+                label="上移"
+                disabled={i === 0}
+                onClick={() =>
+                  void act(api.space.move({ id: s.id, parentId: s.parentId, index: i - 1 }))
+                }
+              >
+                <ArrowUp {...icon} aria-hidden />
+              </IconAction>
+              <IconAction
+                label="下移"
+                disabled={i === list.length - 1}
+                onClick={() =>
+                  void act(api.space.move({ id: s.id, parentId: s.parentId, index: i + 1 }))
+                }
+              >
+                <ArrowDown {...icon} aria-hidden />
+              </IconAction>
+              <IconAction
+                label="新建下级"
+                onClick={() =>
+                  void act(
+                    api.space.create({
+                      projectId: s.projectId,
+                      parentId: s.id,
+                      kind: s.kind === 'area' ? 'building' : 'floor',
+                      name: {
+                        zh: s.kind === 'area' ? '新楼栋' : `${children(s.id).length + 1} 层`,
+                      },
+                    }),
+                  )
+                }
+              >
+                <Plus {...icon} aria-hidden />
+              </IconAction>
+              <IconAction
+                label="删除"
+                disabled={s.poiCount > 0 || children(s.id).length > 0}
+                onClick={() => void act(api.space.delete({ id: s.id, expectedVersion: s.version }))}
+              >
+                <Trash2 {...icon} aria-hidden />
+              </IconAction>
+            </>
+          )}
         </li>,
       )
       walk(s.id, depth + 1)
@@ -1317,7 +1395,7 @@ export function SpaceTree({
         {rows}
       </ul>
       <p className="text-caption text-text-muted">
-        拖动一行放到另一行上即排到它的位置；有点位或下级的空间不能删除。
+        点铅笔或双击名称改名；拖动一行放到另一行上即排到它的位置；有点位或下级的空间不能删除。
       </p>
       {spaces[0] && (
         <div className="border-t border-line-hairline pt-3">
@@ -1338,17 +1416,20 @@ function IconAction({
   label,
   disabled,
   onClick,
+  submit,
   children,
 }: {
   label: string
   disabled?: boolean
-  onClick: () => void
+  onClick?: () => void
+  /** 作为所在表单的提交按钮 */
+  submit?: boolean
   children: ReactNode
 }) {
   return (
     <Tooltip content={label}>
       <button
-        type="button"
+        type={submit ? 'submit' : 'button'}
         aria-label={label}
         disabled={disabled}
         onClick={onClick}
