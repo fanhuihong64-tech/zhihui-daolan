@@ -1387,12 +1387,22 @@ export class ReleaseService {
       }
       return overlay
     }
-    // 本机有设备位、覆盖里却没有它的层：可能是设备层收集缓存还热着（刚建位/刚绑定时
-    // 3 秒内被别的读取算过一份不含新位的），绕过缓存现算并补建，首条指令就带本机层（P3）。
+    // 覆盖里没有本机层，绝大多数是正常情况：本机层与版本一致（没挪过位），或版本根本
+    // 没有覆盖——期望就是版本自身哈希，直接回 null，不再现算（R1）。
+    // 只有一种要现算：上面补建用的设备层缓存（3 秒）是在本设备位出现/本机绑定之前算的，
+    // 里面根本没有这台的层（P3：刚建位、刚激活就下发）。用缓存条目本身判断，不额外读整包。
+    // 只对在役设备现算：退役/已删设备的历史 slot_id 可能指向已退役的位（不出层），
+    // 后台翻看它们的详情不该每次都整包现算。
     const [row] = await withTenant(this.#db, tenantId, (tx) =>
-      tx.select({ slotId: devices.slotId }).from(devices).where(eq(devices.id, deviceId)),
+      tx
+        .select({ slotId: devices.slotId })
+        .from(devices)
+        .where(
+          and(eq(devices.id, deviceId), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
+        ),
     )
     if (!row?.slotId) return null
+    if (!this.#freshLayersMissing(tenantId, release.projectId, row.slotId, deviceId)) return null
     try {
       rebuilt = (await this.#ensureLayerOverlay(tenantId, release, true)) || rebuilt
     } catch (error) {
@@ -1403,6 +1413,17 @@ export class ReleaseService {
     if (rebuilt && !reconcileScheduled)
       this.#reconcileAfterOverlayRebuild(tenantId, release.projectId)
     return overlay
+  }
+
+  /**
+   * 设备层缓存是否缺这台设备（R1）：没有缓存条目、条目里没有这个设备位的层、或这个位的层
+   * 还没记上这台设备（缓存算在绑定之前）。只读内存，不查库、不读对象存储。
+   */
+  #freshLayersMissing(tenantId: string, projectId: string, slotId: string, deviceId: string) {
+    const hit = this.#freshLayersCache.get(`${tenantId}:${projectId}`)
+    if (!hit?.fresh.has(deviceLayerPath(slotId))) return true
+    const layer = hit.freshLayers?.find((l) => l.slotId === slotId)
+    return !layer?.deviceIds.includes(deviceId)
   }
 
   /** 覆盖因本机期望变化而重建后，后台读/对账路径也要把其他受影响设备重下（P2 兜底），锁外推进 */
