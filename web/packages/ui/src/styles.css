@@ -60,7 +60,7 @@
  * 于是点一下就出现整圈黑框。Tabs 组件在根上标 data-pointer-modality（指针按下置位、按键清除），
  * 指针模态下不画环；键盘模态（Tab 进入、方向键切换）仍走上面的基线与 focusRing。
  */
-[data-zj-tabs][data-pointer-modality] :is([role='tab'], [role='tabpanel']):focus-visible {
+[data-zj-tabs][data-pointer-modality] :is([role="tab"], [role="tabpanel"]):focus-visible {
   outline: none;
 }
 
