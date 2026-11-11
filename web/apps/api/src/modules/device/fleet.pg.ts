@@ -1466,7 +1466,8 @@ export class DeviceFleetService {
         )
       return row?.id ?? null
     })
-    if (active) await this.retireDevice(actor, active)
+    // 设备与设备位一起退役：设备层只在最后刷新一次（N-c）
+    if (active) await this.revokeDevice(actor, active, true, { notifyLayers: false })
     const projectId = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const slot = await this.#slotRow(tx, actor, id)
       await tx
@@ -1585,7 +1586,16 @@ export class DeviceFleetService {
     return device as Device
   }
 
-  async revokeDevice(actor: Actor, id: string, retire = false): Promise<Device> {
+  /**
+   * 吊销/退役设备。opts.notifyLayers=false 只给 retireSlot 用：它在把设备位也退役之后
+   * 自己统一刷新一次设备层，内层不再刷第二次（N-c）。
+   */
+  async revokeDevice(
+    actor: Actor,
+    id: string,
+    retire = false,
+    opts: { notifyLayers?: boolean } = {},
+  ): Promise<Device> {
     const now = this.#now()
     const { row, credentialIds, projectId } = await withTenant(
       this.#db,
@@ -1662,7 +1672,8 @@ export class DeviceFleetService {
     )
     await this.#afterRevoke(credentialIds, [id], retire ? 'retired' : 'revoked')
     // 退役会解开设备位并把它从设备层 deviceIds 里移除（P2）
-    if (retire) await this.#notifyDeviceLayersChanged(actor, projectId)
+    if (retire && opts.notifyLayers !== false)
+      await this.#notifyDeviceLayersChanged(actor, projectId)
     return toDevice(row, now)
   }
 
