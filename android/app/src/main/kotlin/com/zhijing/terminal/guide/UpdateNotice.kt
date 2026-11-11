@@ -52,7 +52,7 @@ fun UpdateNotice(text: String?) {
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .clip(RoundedCornerShape(TerminalTokens.Radius.control))
                     .background(c.surfaceRaised)
-                    .padding(horizontal = 28.dp, vertical = 14.dp),
+                    .padding(horizontal = 28.dp, vertical = 16.dp),
             )
         }
     }
