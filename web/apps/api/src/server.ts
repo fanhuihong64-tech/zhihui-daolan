@@ -378,9 +378,24 @@ const uplink = new UplinkConsumer(
   logger,
 )
 let maintenanceTimer: NodeJS.Timeout | undefined
+let tickTimer: NodeJS.Timeout | undefined
+let tickRunning = false
 async function startDeviceWorkers() {
   await uplinkRedis.connect()
   await uplink.start()
+  // 精确推进节拍（I2）：排程下发到点开跑、自动重发退避到点派发，只走 release 的
+  // 轻量 tick；60 秒维护循环做全量清扫。两者都有状态守卫，并发安全。
+  tickTimer = setInterval(() => {
+    if (tickRunning) return
+    tickRunning = true
+    deviceFleet
+      .tenantsWithDevices()
+      .then((tenants) => releaseService.tick(tenants))
+      .catch((error: unknown) => logger.warn({ err: error }, '精确推进失败'))
+      .finally(() => {
+        tickRunning = false
+      })
+  }, 1_000)
   maintenanceTimer = setInterval(() => {
     deviceFleet
       .tenantsWithDevices()
@@ -402,6 +417,7 @@ async function startDeviceWorkers() {
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, '收到退出信号，正在关闭')
   if (maintenanceTimer) clearInterval(maintenanceTimer)
+  if (tickTimer) clearInterval(tickTimer)
   await uplink.stop()
   if (uplinkRedis.isOpen) await uplinkRedis.close()
   await app.close()

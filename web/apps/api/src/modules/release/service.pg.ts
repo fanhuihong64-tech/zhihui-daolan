@@ -181,13 +181,13 @@ interface StoredStats {
 const FINAL_TARGET: readonly RolloutTargetStatus[] = ['active', 'failed', 'cancelled', 'superseded']
 /** 覆盖旧代保留宽限（H3）：被新代取代后至少再留这么久，且有未完结指令引用时不删 */
 const OVERLAY_RETAIN_MS = 30 * 60 * 1000
-/** 自动重发上限（H4）：一条目标含首次下发在内最多下发这么多次，超限标失败可见 */
-const MAX_DISPATCH_ATTEMPTS = 5
+/** 自动重发上限（I1）：一条失败链最多自动重发这么多次，超限标失败可见 */
+const MAX_RESENDS = 5
 /** 自动重发标记：目标 error_code 记它 + updated_at 记上次失败时刻，退避到点前 advance 不派发 */
 const AUTO_RESEND_CODE = 'AUTO_RESEND'
-/** 自动重发退避：5s 起、翻倍、封顶 60s（按已下发次数算） */
-const resendBackoffMs = (attempts: number) =>
-  Math.min(5_000 * 2 ** Math.max(0, attempts - 1), 60_000)
+/** 自动重发退避：5s 起、翻倍、封顶 60s（按本次失败链已重发次数算） */
+const resendBackoffMs = (retryCount: number) =>
+  Math.min(5_000 * 2 ** Math.max(0, retryCount - 1), 60_000)
 const STAGE_STATUS = {
   downloading: 'downloading',
   verifying: 'verifying',
@@ -1165,6 +1165,7 @@ export class ReleaseService {
           status: rolloutTargets.status,
           errorCode: rolloutTargets.errorCode,
           attempts: rolloutTargets.attempts,
+          retryCount: rolloutTargets.retryCount,
           updatedAt: rolloutTargets.updatedAt,
         })
         .from(rolloutTargets)
@@ -1175,11 +1176,11 @@ export class ReleaseService {
         const current = targets.filter((t) => t.batch === batch && t.status !== 'superseded')
         const pendingAll = current.filter((t) => t.status === 'pending')
         // 自动重发退避未到的先不派（H4）：整批只有待重发的目标时本批仍算未完结，
-        // 等维护循环下一分钟到点再推进，不提前结批、也不提前判失败。
+        // 等 tick 到点再推进，不提前结批、也不提前判失败。退避按失败链重发次数算（I1）。
         const pending = pendingAll.filter(
           (t) =>
             t.errorCode !== AUTO_RESEND_CODE ||
-            t.updatedAt.getTime() + resendBackoffMs(t.attempts) <= this.#now().getTime(),
+            t.updatedAt.getTime() + resendBackoffMs(t.retryCount) <= this.#now().getTime(),
         )
         if (pendingAll.length > 0 && pending.length === 0) return []
         if (pending.length > 0) {
@@ -1646,6 +1647,8 @@ export class ReleaseService {
               progress: 0,
               errorCode: null,
               errorMessage: null,
+              // 改位作废重下是新目标的新链，不是失败重发（I1）：失败链计数清零
+              retryCount: 0,
               finishedAt: null,
               updatedAt: this.#now(),
             })
@@ -2256,6 +2259,11 @@ export class ReleaseService {
           errorMessage: null,
           progress: 0,
           finishedAt: null,
+          // 失败链计数（I1）：改位/刷新触发的重下是新链，清零；唯独自动重发待派发被
+          // 提前补发时不清——那次派发本身就是失败链里的一次重发，计数已在回执时记过。
+          ...(status === 'pending' && target.errorCode === AUTO_RESEND_CODE
+            ? {}
+            : { retryCount: 0 }),
           updatedAt: this.#now(),
         })
         .where(and(eq(rolloutTargets.id, target.id), eq(rolloutTargets.status, status)))
@@ -2298,6 +2306,7 @@ export class ReleaseService {
           via: 'none',
           errorCode: null,
           errorMessage: null,
+          retryCount: 0,
           updatedAt: this.#now(),
           finishedAt: this.#now(),
         })
@@ -2338,6 +2347,11 @@ export class ReleaseService {
             rolloutId: latest.rollout.id,
             rolloutStatus: latest.rollout.status,
             targetStatus: latest.target.status,
+            // 失败态可见（I4）：目标失败时带真实错误与已重发次数，详情页据此显示
+            // 「下发失败＋原因＋重新下发」，不再与「等待下发」混成一谈
+            targetErrorCode: latest.target.errorCode,
+            targetErrorMessage: latest.target.errorMessage,
+            targetRetryCount: latest.target.retryCount,
           }
         : null
     const upToDate = desired && m ? desired.contentHash.startsWith(m[2] as string) : null
@@ -2395,7 +2409,7 @@ export class ReleaseService {
         .update(rolloutTargets)
         .set({
           status,
-          ...(status === 'active' ? { progress: 100 } : {}),
+          ...(status === 'active' ? { progress: 100, retryCount: 0 } : {}),
           errorCode: fields.errorCode ?? null,
           errorMessage: fields.errorMessage ?? null,
           ...(fields.via ? { via: fields.via } : {}),
@@ -2440,7 +2454,16 @@ export class ReleaseService {
           and(eq(rolloutTargets.commandId, ack.commandId), eq(rolloutTargets.deviceId, deviceId)),
         ),
     )
-    if (!target || FINAL_TARGET.includes(target.status as RolloutTargetStatus)) return
+    if (!target) return
+    if (FINAL_TARGET.includes(target.status as RolloutTargetStatus)) {
+      // I1：目标已被判失败后，同一条指令的真回执（成功且哈希与当前期望一致）才迟到——
+      // 先到的伪造/错误回执把目标判了失败，终端其实装对了。重新判为已收敛，
+      // 不当重复回执丢弃。已取消/被接替的目标不复活（那是明确的人工/系统决定）。
+      if (target.status === 'failed' && ack.phase === 'succeeded') {
+        await this.#reviveIfConverged(tenantId, deviceId, target, ack)
+      }
+      return
+    }
     if (ack.phase === 'progress') {
       const parsed = updateContentProgressSchema.safeParse(ack.result)
       if (!parsed.success) return
@@ -2521,40 +2544,76 @@ export class ReleaseService {
       return
     }
     if (ack.phase === 'failed' || ack.phase === 'rejected') {
-      // 自动重发只限改位覆盖在场的情形（H4 的不自愈场景）：期望是会随改位变的目标时，
-      // 一次失败多半是新旧代交替中的过渡失败，服务端自动重发跟随最新目标收敛。
-      // 静态下发（无覆盖）的失败是真故障——维持既有口径：标失败、原因可见，
-      // 人工「刷新内容」/重试才重下，分批下发的失败率自动暂停也靠这个计数。
-      const [rollout] = await withTenant(this.#db, tenantId, (tx) =>
-        tx.select().from(rollouts).where(eq(rollouts.id, target.rolloutId)),
-      )
-      const [release] = rollout
-        ? await withTenant(this.#db, tenantId, (tx) =>
-            tx.select().from(releases).where(eq(releases.id, rollout.releaseId)),
-          )
-        : []
-      const overlay =
-        release?.contentHash && rollout
-          ? await this.#peekLayerOverlay(tenantId, release, deviceId)
-          : null
-      if (overlay) {
-        await this.#resendOrFail(tenantId, target, {
-          code: ack.error?.code ?? 'UNKNOWN',
-          message: ack.error?.message ?? '终端没有给出原因',
-        })
-        return
-      }
-      await this.#finishTarget(tenantId, target.id, 'failed', {
-        errorCode: ack.error?.code ?? 'UNKNOWN',
-        errorMessage: ack.error?.message ?? '终端没有给出原因',
+      // I3（取代 H4 的覆盖门）：静态下发与改位覆盖一视同仁——失败先进自动重发链，
+      // 链走完（5 次重发仍失败）才标 failed。分批下发的失败率自动暂停数的是
+      // 最终失败（advance 里只统计 active/failed），口径不变、只是时点后移。
+      await this.#resendOrFail(tenantId, target, {
+        code: ack.error?.code ?? 'UNKNOWN',
+        message: ack.error?.message ?? '终端没有给出原因',
       })
     }
   }
 
   /**
-   * 失败/未收敛后的自愈（H4）：下发次数未到上限 → 目标回 pending 并打自动重发标记，
-   * advance 按退避（5s 起翻倍、封顶 60s）到点派发，维护循环每分钟兜底推进；
-   * 终端先来对账（desiredFor）则立即补发，不让它停在旧位置干等。
+   * 判失败后同指令真回执复活（I1）：目标已 failed，但这条指令的成功回执报的哈希
+   * 与当前期望一致——终端装对了，先前判失败的依据（伪造哈希回执/误报失败）作废。
+   * 只认目标当前指令号对应的回执；哈希仍对不上的一律维持失败。
+   */
+  async #reviveIfConverged(
+    tenantId: string,
+    deviceId: string,
+    target: RolloutTargetRow,
+    ack: { result: Record<string, unknown> | null },
+  ) {
+    const parsed = updateContentResultSchema.safeParse(ack.result)
+    if (!parsed.success) return
+    const [rollout] = await withTenant(this.#db, tenantId, (tx) =>
+      tx.select().from(rollouts).where(eq(rollouts.id, target.rolloutId)),
+    )
+    const [release] = rollout
+      ? await withTenant(this.#db, tenantId, (tx) =>
+          tx.select().from(releases).where(eq(releases.id, rollout.releaseId)),
+        )
+      : []
+    if (!rollout || !release?.contentHash) return
+    const overlay = await this.#layerOverlay(tenantId, release, deviceId)
+    const desiredHash = overlay?.targetHash ?? release.contentHash
+    if (parsed.data.contentHash !== desiredHash) return
+    const changed = await withTenant(this.#db, tenantId, async (tx) => {
+      const [t] = await tx
+        .update(rolloutTargets)
+        .set({
+          status: 'active',
+          progress: 100,
+          via: parsed.data.via,
+          errorCode: null,
+          errorMessage: null,
+          retryCount: 0,
+          updatedAt: this.#now(),
+          finishedAt: this.#now(),
+        })
+        .where(and(eq(rolloutTargets.id, target.id), eq(rolloutTargets.status, 'failed')))
+        .returning()
+      if (!t) return false
+      const [r] = await tx.select().from(rollouts).where(eq(rollouts.id, t.rolloutId))
+      if (r) await appendToOutbox(tx, [this.#rolloutEvent(r, deviceId, 'active', 100)])
+      return true
+    })
+    if (changed) {
+      this.#log.info(
+        { deviceId, targetId: target.id },
+        '失败目标收到同指令真回执且哈希一致，重新判为已收敛',
+      )
+      await this.advance(tenantId, target.rolloutId)
+    }
+  }
+
+  /**
+   * 失败/未收敛后的自愈（H4 机制 + I1 计数口径）：计数只认本次失败链（retry_count）——
+   * 改位作废重下、刷新/重试重下、生效都清零，attempts 是总派发数、不参与判断（此前
+   * 误用 attempts，改位几次就把重发额度耗光、失败链没开始先超限）。未到上限 → 目标回
+   * pending 并打自动重发标记、retry_count +1，advance 按退避（5s 起翻倍、封顶 60s）
+   * 到点派发，tick 每秒精确推进；终端先来对账（desiredFor）则立即补发。
    * 到上限 → 标 failed 并带真实错误码与已重发次数，后台可见、可手动重试。
    */
   async #resendOrFail(
@@ -2562,10 +2621,10 @@ export class ReleaseService {
     target: RolloutTargetRow,
     failure: { code: string; message: string },
   ) {
-    if (target.attempts >= MAX_DISPATCH_ATTEMPTS) {
+    if (target.retryCount >= MAX_RESENDS) {
       await this.#finishTarget(tenantId, target.id, 'failed', {
         errorCode: failure.code,
-        errorMessage: `${failure.message}（已自动重发 ${MAX_DISPATCH_ATTEMPTS - 1} 次仍未成功）`,
+        errorMessage: `${failure.message}（已自动重发 ${MAX_RESENDS} 次仍未成功）`,
       })
       return
     }
@@ -2576,6 +2635,7 @@ export class ReleaseService {
           status: 'pending',
           errorCode: AUTO_RESEND_CODE,
           errorMessage: `上次未成功（${failure.code}：${failure.message}），到点自动重发`,
+          retryCount: sql`${rolloutTargets.retryCount} + 1`,
           progress: 0,
           finishedAt: null,
           updatedAt: this.#now(),
@@ -2725,6 +2785,8 @@ export class ReleaseService {
           errorCode: null,
           errorMessage: null,
           progress: 0,
+          // 人工重试是新链（I1）：失败链计数清零
+          retryCount: 0,
           finishedAt: null,
           updatedAt: this.#now(),
         })
@@ -3225,6 +3287,65 @@ export class ReleaseService {
   }
 
   /** 每分钟（worker）：到点的定时发布执行、到点的定时下发开跑、过期指令的目标标失败、补推进行中的下发。 */
+  /**
+   * 精确推进（I2）：只做与时间点强相关的事——到点的排程下发开跑、退避到点的自动
+   * 重发派发、到点的定时发布执行。此前这些全靠 60 秒维护循环兜底：退避设计
+   * 5/10/20/40 秒，实测却拖成 14/61/59/60 秒，排程下发也晚约 59 秒。
+   * 由 server 以 1 秒节拍调用（到点误差 ≤ 节拍）；全量清扫（过期回收等）仍归 maintain。
+   * advance/claim 都有状态守卫，与 maintain 并发调用不重复派发。
+   */
+  async tick(tenantIds: readonly string[]) {
+    const now = this.#now()
+    for (const tenantId of tenantIds) {
+      const dueRolloutIds = await withTenant(this.#db, tenantId, async (tx) => {
+        const started = await tx
+          .update(rollouts)
+          .set({ status: 'running' })
+          .where(and(eq(rollouts.status, 'scheduled'), lte(rollouts.scheduledAt, now)))
+          .returning({ id: rollouts.id })
+        const pendingResends = await tx
+          .select({
+            rolloutId: rolloutTargets.rolloutId,
+            retryCount: rolloutTargets.retryCount,
+            updatedAt: rolloutTargets.updatedAt,
+          })
+          .from(rolloutTargets)
+          .innerJoin(rollouts, eq(rollouts.id, rolloutTargets.rolloutId))
+          .where(
+            and(
+              eq(rollouts.status, 'running'),
+              eq(rolloutTargets.status, 'pending'),
+              eq(rolloutTargets.errorCode, AUTO_RESEND_CODE),
+            ),
+          )
+        const ids = new Set(started.map((r) => r.id))
+        for (const p of pendingResends) {
+          if (p.updatedAt.getTime() + resendBackoffMs(p.retryCount) <= now.getTime())
+            ids.add(p.rolloutId)
+        }
+        return [...ids]
+      })
+      for (const id of dueRolloutIds) await this.advance(tenantId, id)
+      const duePublishes = await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .select({ id: scheduledPublishes.id })
+          .from(scheduledPublishes)
+          .where(
+            and(eq(scheduledPublishes.status, 'pending'), lte(scheduledPublishes.scheduledAt, now)),
+          )
+          .orderBy(scheduledPublishes.scheduledAt)
+          .limit(20),
+      )
+      for (const d of duePublishes) {
+        try {
+          await this.executeDueSchedule(tenantId, d.id)
+        } catch (error) {
+          this.#log.warn({ err: error, scheduleId: d.id }, '定时发布执行出错')
+        }
+      }
+    }
+  }
+
   async maintain(tenantIds: readonly string[]) {
     const now = this.#now()
     for (const tenantId of tenantIds) {
