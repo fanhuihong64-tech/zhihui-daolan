@@ -1,0 +1,16 @@
+{
+  "name": "@zhijing/device-sim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "设备协议测试客户端：模拟一台终端走完注册 → 激活 → 换令牌 → 连网关 → 心跳 → 收指令 → 回执，用来验收 api + 网关的设备闭环（见 README）",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env main.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}
