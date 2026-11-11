@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, normalize, resolve } from 'node:path'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
@@ -47,6 +48,33 @@ function glyphs(): Plugin {
 }
 
 /**
+ * 构建期预压缩（B2-3）：给 .js/.css/.html/.svg 旁置 .gz 与 .br，
+ * Caddy 以 file_server precompressed 直接发送（见 infra/docker/admin/Caddyfile），
+ * 正式环境不再运行时现压，主脚本走 brotli 比 gzip 再小约 16%。
+ */
+function precompress(): Plugin {
+  return {
+    name: 'zj-precompress',
+    apply: 'build',
+    writeBundle: (options) => {
+      if (!options.dir) return
+      const walk = (dir: string): void => {
+        for (const name of readdirSync(dir)) {
+          const file = join(dir, name)
+          if (statSync(file).isDirectory()) walk(file)
+          else if (/\.(js|css|html|svg)$/.test(name) && statSync(file).size > 1_024) {
+            const raw = readFileSync(file)
+            writeFileSync(`${file}.gz`, gzipSync(raw, { level: 9 }))
+            writeFileSync(`${file}.br`, brotliCompressSync(raw))
+          }
+        }
+      }
+      walk(options.dir)
+    },
+  }
+}
+
+/**
  * 构建提交（后台左下角显示，src/shell/build-info.ts）：镜像构建传 VITE_BUILD_COMMIT（GIT_SHA）；
  * 本地或 CI 没传时读 git；源码包里没有 .git 就留空，由版本号里的 dev-<提交> 兜底。
  */
@@ -67,7 +95,7 @@ function buildCommit(): string {
 
 // /_design 与 /_preview 只在开发环境（vite dev）与 --mode design 的预览构建里存在（见 src/router.tsx 与 .env.design）
 export default defineConfig({
-  plugins: [react(), tailwindcss(), glyphs()],
+  plugins: [react(), tailwindcss(), glyphs(), precompress()],
   define: {
     'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit()),
     // 版本号唯一来源：部署构建由镜像参数 VITE_APP_VERSION 注入；本地/设计构建没传时
