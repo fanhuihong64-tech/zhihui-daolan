@@ -1,0 +1,396 @@
+/**
+ * 后台性能测速（B2-3）：在受限环境里量改前/改后，数字进回报，不许靠感觉。
+ *
+ * 环境口径（与任务书一致，模拟正式机的小盒子 + 跨境线路）：
+ * - API 单独起一个实例（构建产物 dist/server.js），taskset 绑 1 核，NODE_ENV=production；
+ * - 后台用生产构建（apps/admin/dist）单独起 preview，/v1 代理到上面这个 API；
+ * - 浏览器侧 CDP 限速：下行 4 Mbps、上行 3 Mbps、附加延迟 150 ms（Fast 4G + 跨境），CPU 4 倍降速。
+ *
+ * 量什么：登录页首屏（TTFB/FCP/LCP/可交互/下载量/请求数）、登录后概览首屏、
+ * 五个主页面之间的切页耗时、常用接口的服务端耗时（直连 API 多跑取中位数 + Server-Timing 解析）。
+ *
+ * 用法：先 `pnpm --filter @zhijing/admin build && pnpm --filter @zhijing/api build`
+ *       再 `node measure.ts <标签>`（如 before / after-xxx），结果写 results/<标签>.json 并打印表格。
+ * 凭据：环境变量 PERF_ADMIN_IDENTIFIER / PERF_ADMIN_PASSWORD，未给则读 web/.env 的 DEV_ADMIN_*。
+ */
+import { type ChildProcess, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { type CDPSession, chromium, type Page } from '@playwright/test'
+
+const HERE = dirname(new URL(import.meta.url).pathname)
+const WEB = join(HERE, '..', '..')
+const label = process.argv[2] ?? 'run'
+const API_PORT = 3100
+const ADMIN_PORT = 4174
+const ADMIN_ORIGIN = `http://127.0.0.1:${ADMIN_PORT}`
+const API_ORIGIN = `http://127.0.0.1:${API_PORT}`
+
+function readDotEnv(): Record<string, string> {
+  const out: Record<string, string> = {}
+  try {
+    for (const line of readFileSync(join(WEB, '.env'), 'utf8').split('\n')) {
+      const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim())
+      if (m?.[1]) out[m[1]] = (m[2] ?? '').trim()
+    }
+  } catch {
+    /* 没有 .env 就只认环境变量 */
+  }
+  return out
+}
+const fileEnv = readDotEnv()
+const env = { ...fileEnv, ...process.env }
+const identifier = env.PERF_ADMIN_IDENTIFIER ?? env.DEV_ADMIN_IDENTIFIER ?? ''
+const password = env.PERF_ADMIN_PASSWORD ?? env.DEV_ADMIN_PASSWORD ?? ''
+if (!identifier || !password) {
+  console.error(
+    '缺管理员凭据：设 PERF_ADMIN_IDENTIFIER/PERF_ADMIN_PASSWORD 或在 web/.env 里配 DEV_ADMIN_*',
+  )
+  process.exit(2)
+}
+
+const children: ChildProcess[] = []
+function start(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  extraEnv: Record<string, string>,
+): ChildProcess {
+  const child = spawn(cmd, args, {
+    cwd,
+    env: { ...env, ...extraEnv } as NodeJS.ProcessEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  child.stderr?.on('data', (d: Buffer) =>
+    process.stderr.write(`[child] ${d.toString().slice(0, 300)}`),
+  )
+  child.on('exit', (code, signal) => {
+    if (code !== 0) console.error(`[child] ${cmd} 退出 code=${code} signal=${signal ?? ''}`)
+  })
+  children.push(child)
+  return child
+}
+async function waitHttp(url: string, timeoutMs: number): Promise<void> {
+  const until = Date.now() + timeoutMs
+  while (Date.now() < until) {
+    try {
+      const r = await fetch(url)
+      if (r.ok) return
+    } catch {
+      /* 还没起来 */
+    }
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  throw new Error(`等待 ${url} 超时`)
+}
+function stopChildren(): void {
+  for (const c of children) c.kill('SIGTERM')
+}
+
+/** CDP 侧的字节与请求统计（按 resourceType 分组，用线上实际传输量） */
+interface NetStats {
+  requests: number
+  bytes: number
+  byType: Record<string, { requests: number; bytes: number }>
+  api: Array<{ url: string; ms: number; serverTiming: string | null }>
+  urls: Array<{ url: string; type: string; bytes: number }>
+}
+function newNetStats(): NetStats {
+  return { requests: 0, bytes: 0, byType: {}, api: [], urls: [] }
+}
+function resetStats(stats: NetStats): void {
+  stats.requests = 0
+  stats.bytes = 0
+  stats.byType = {}
+  stats.api = []
+  stats.urls = []
+}
+async function watchNetwork(page: Page, stats: NetStats): Promise<CDPSession> {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Network.enable')
+  const types = new Map<string, string>()
+  const urls = new Map<string, string>()
+  const started = new Map<string, number>()
+  cdp.on('Network.requestWillBeSent', (e) => {
+    types.set(e.requestId, e.type ?? 'Other')
+    urls.set(e.requestId, e.request.url)
+    started.set(e.requestId, Date.now())
+    if (e.request.url.includes('/v1/')) started.set(`api:${e.requestId}`, Date.now())
+  })
+  cdp.on('Network.responseReceived', (e) => {
+    if (!e.response.url.includes('/v1/')) return
+    const st: string | null =
+      e.response.headers['server-timing'] ?? e.response.headers['Server-Timing'] ?? null
+    const t0 = started.get(`api:${e.requestId}`)
+    stats.api.push({
+      url: e.response.url.replace(API_ORIGIN, '').replace(ADMIN_ORIGIN, ''),
+      ms: t0 ? Date.now() - t0 : -1,
+      serverTiming: st,
+    })
+  })
+  cdp.on('Network.loadingFinished', (e) => {
+    const type = types.get(e.requestId) ?? 'Other'
+    let bucket = stats.byType[type]
+    if (!bucket) {
+      bucket = { requests: 0, bytes: 0 }
+      stats.byType[type] = bucket
+    }
+    bucket.requests += 1
+    bucket.bytes += e.encodedDataLength
+    stats.requests += 1
+    stats.bytes += e.encodedDataLength
+    stats.urls.push({
+      url: (urls.get(e.requestId) ?? '').replace(ADMIN_ORIGIN, '').replace(API_ORIGIN, ''),
+      type,
+      bytes: e.encodedDataLength,
+    })
+  })
+  return cdp
+}
+
+/** 在页面里装 FCP/LCP 观察器（导航前注入） */
+async function installPaintObserver(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __paints: { fcp: number; lcp: number } }
+    w.__paints = { fcp: 0, lcp: 0 }
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries())
+        if (e.name === 'first-contentful-paint') w.__paints.fcp = e.startTime
+    }).observe({ type: 'paint', buffered: true } as PerformanceObserverInit)
+    new PerformanceObserver((list) => {
+      const entries = list.getEntries()
+      const last = entries[entries.length - 1]
+      if (last) w.__paints.lcp = last.startTime
+    }).observe({ type: 'largest-contentful-paint', buffered: true } as PerformanceObserverInit)
+  })
+}
+async function paints(page: Page): Promise<{ fcp: number; lcp: number }> {
+  return page.evaluate(
+    () => (window as unknown as { __paints: { fcp: number; lcp: number } }).__paints,
+  )
+}
+const settle = async (page: Page): Promise<void> => {
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  )
+  await page.waitForTimeout(300)
+}
+const round = (n: number): number => Math.round(n)
+const kb = (n: number): number => Math.round(n / 102.4) / 10
+
+interface ApiTiming {
+  path: string
+  medianMs: number
+  maxMs: number
+  bytes: number
+  serverTiming: string | null
+}
+async function timeApis(cookieHeader: string, projectId: string): Promise<ApiTiming[]> {
+  const paths = [
+    '/v1/auth/session',
+    '/v1/projects',
+    `/v1/projects/${projectId}`,
+    `/v1/devices?projectId=${projectId}&limit=100`,
+    `/v1/device-slots?projectId=${projectId}&limit=100`,
+    `/v1/spaces?projectId=${projectId}`,
+    `/v1/releases?projectId=${projectId}&limit=20`,
+  ]
+  const out: ApiTiming[] = []
+  for (const path of paths) {
+    const times: number[] = []
+    let bytes = 0
+    let serverTiming: string | null = null
+    for (let i = 0; i < 7; i++) {
+      const t0 = performance.now()
+      const r = await fetch(`${API_ORIGIN}${path}`, { headers: { cookie: cookieHeader } })
+      const buf = await r.arrayBuffer()
+      times.push(performance.now() - t0)
+      bytes = buf.byteLength
+      serverTiming = r.headers.get('server-timing') ?? serverTiming
+      if (!r.ok) {
+        times.length = 0
+        break
+      }
+    }
+    times.sort((a, b) => a - b)
+    out.push({
+      path,
+      medianMs: times.length ? round(times[Math.floor(times.length / 2)] ?? 0) : -1,
+      maxMs: times.length ? round(times[times.length - 1] ?? 0) : -1,
+      bytes,
+      serverTiming,
+    })
+  }
+  return out
+}
+
+async function main(): Promise<void> {
+  console.log('起受限 API（taskset 1 核，:3100）与后台预览（:4174）…')
+  start('taskset', ['-c', '0', 'node', 'dist/server.js'], join(WEB, 'apps/api'), {
+    PORT: String(API_PORT),
+    HOST: '127.0.0.1',
+    NODE_ENV: 'production',
+    // 本地 .env 的 AUTH_SECRET 留空（开发模式进程内随机）；测速实例以 production 起，
+    // 缺了会被 config 拒绝——这里现生成一个一次性的，不落盘不打印
+    ...(env.AUTH_SECRET ? {} : { AUTH_SECRET: randomBytes(32).toString('base64') }),
+  })
+  start(
+    'npx',
+    ['vite', 'preview', '--port', String(ADMIN_PORT), '--strictPort'],
+    join(WEB, 'apps/admin'),
+    {
+      ZJ_API_URL: API_ORIGIN,
+    },
+  )
+  await waitHttp(`${API_ORIGIN}/healthz`, 60_000)
+  await waitHttp(`${ADMIN_ORIGIN}/`, 60_000)
+  console.log('服务就绪，开始测速（Fast 4G 150ms + CPU 4x）')
+
+  const browser = await chromium.launch()
+  process.on('exit', () => {
+    void browser.close().catch(() => {})
+  })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const page = await context.newPage()
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Network.enable')
+  await cdp.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 150,
+    downloadThroughput: (4 * 1024 * 1024) / 8,
+    uploadThroughput: (3 * 1024 * 1024) / 8,
+  })
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+
+  // ── 1. 登录页首屏（冷） ──
+  const stats = newNetStats()
+  await watchNetwork(page, stats)
+  await installPaintObserver(page)
+  const nav0 = Date.now()
+  const docResponse = await page.goto(`${ADMIN_ORIGIN}/`)
+  const docTiming = docResponse?.request().timing()
+  await page.waitForSelector('button[type="submit"], form button', { timeout: 30_000 })
+  await settle(page)
+  const loginPaints = await paints(page)
+  const loginTop = [...stats.urls].sort((a, b) => b.bytes - a.bytes).slice(0, 25)
+  const loginPage = {
+    ttfbMs: docTiming ? round(docTiming.responseStart) : -1,
+    fcpMs: round(loginPaints.fcp),
+    lcpMs: round(loginPaints.lcp),
+    interactiveMs: Date.now() - nav0,
+    requests: stats.requests,
+    totalKB: kb(stats.bytes),
+    jsKB: kb(stats.byType.Script?.bytes ?? 0),
+    cssKB: kb(stats.byType.Stylesheet?.bytes ?? 0),
+    fontKB: kb(stats.byType.Font?.bytes ?? 0),
+  }
+
+  // ── 2. 登录 → 概览首屏 ──（复用同一 CDP 会话，只清零计数；新建会话会漏事件）
+  resetStats(stats)
+  await page
+    .getByLabel(/账号|邮箱|手机号/)
+    .first()
+    .fill(identifier)
+    .catch(async () => {
+      await page.locator('input').first().fill(identifier)
+    })
+  await page.locator('input[type="password"]').fill(password)
+  const loginClickAt = Date.now()
+  await page.locator('button[type="submit"], form button').first().click()
+  await page.getByRole('link', { name: '设备' }).first().waitFor({ timeout: 60_000 })
+  await page.waitForSelector('h1', { timeout: 30_000 })
+  await settle(page)
+  const overviewPaints = await paints(page)
+  const overview = {
+    totalMs: Date.now() - loginClickAt,
+    lcpMs: round(overviewPaints.lcp),
+    requests: stats.requests,
+    totalKB: kb(stats.bytes),
+    apiCalls: stats.api.length,
+  }
+  // 取会话 cookie 与项目 id（给接口直连计时用）
+  const cookies = await context.cookies()
+  const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
+  const projectsRes = await fetch(`${API_ORIGIN}/v1/projects`, {
+    headers: { cookie: cookieHeader },
+  })
+  const projectsRaw = (await projectsRes.json().catch(() => null)) as
+    | { items?: Array<{ id: string }> }
+    | Array<{ id: string }>
+    | null
+  const projects = Array.isArray(projectsRaw) ? { items: projectsRaw } : projectsRaw
+  const projectId = projects?.items?.[0]?.id ?? ''
+  if (!projectId)
+    console.error(
+      `项目列表异常：status=${projectsRes.status} body=${JSON.stringify(projectsRaw)?.slice(0, 200)}`,
+    )
+
+  // ── 3. 切页 ──
+  const switches: Array<{ to: string; ms: number }> = []
+  const navTargets: Array<{ name: string; heading: string }> = [
+    { name: '设备', heading: '设备' },
+    { name: '空间与点位', heading: '空间与点位' },
+    { name: '内容与讲解', heading: '内容' },
+    { name: '发布', heading: '发布' },
+    { name: '概览', heading: '概览' },
+  ]
+  for (const t of navTargets) {
+    const t0 = Date.now()
+    try {
+      await page
+        .getByRole('link', { name: t.name })
+        .first()
+        .click()
+        .catch(async () => {
+          await page.getByText(t.name, { exact: true }).first().click()
+        })
+      await page.waitForFunction(
+        (h) => [...document.querySelectorAll('h1')].some((e) => e.textContent?.includes(h)),
+        t.heading,
+        { timeout: 45_000 },
+      )
+      await settle(page)
+      switches.push({ to: t.name, ms: Date.now() - t0 })
+    } catch {
+      // 测速工具不因单页失败整轮作废：记 -1 继续，其余数据照常产出
+      switches.push({ to: t.name, ms: -1 })
+    }
+    console.log(`切页 → ${t.name}：${switches[switches.length - 1]?.ms}ms`)
+  }
+
+  // ── 4. 接口直连计时（1 核 API 本机直连，服务端耗时近似） ──
+  const apis = projectId ? await timeApis(cookieHeader, projectId) : []
+
+  await browser.close()
+  const result = {
+    label,
+    at: new Date().toISOString(),
+    env: { latencyMs: 150, downMbps: 4, cpuThrottle: 4, apiCores: 1 },
+    loginPage: { ...loginPage, top: loginTop },
+    overview,
+    switches,
+    apis,
+  }
+  mkdirSync(join(HERE, 'results'), { recursive: true })
+  writeFileSync(join(HERE, 'results', `${label}.json`), JSON.stringify(result, null, 2))
+  console.log(`\n=== 结果（${label}）===`)
+  console.log(
+    `登录页：TTFB ${loginPage.ttfbMs}ms · FCP ${loginPage.fcpMs}ms · LCP ${loginPage.lcpMs}ms · 可交互 ${loginPage.interactiveMs}ms · ${loginPage.requests} 请求 · 共 ${loginPage.totalKB}KB（JS ${loginPage.jsKB}KB）`,
+  )
+  console.log(
+    `概览：  登录后 ${overview.totalMs}ms · ${overview.requests} 请求 · 共 ${overview.totalKB}KB · 接口 ${overview.apiCalls} 个`,
+  )
+  for (const s of switches) console.log(`切页 → ${s.to}：${s.ms}ms`)
+  for (const a of apis)
+    console.log(
+      `接口 ${a.path}：中位 ${a.medianMs}ms · 最大 ${a.maxMs}ms · ${a.bytes}B${a.serverTiming ? ` · Server-Timing: ${a.serverTiming}` : ''}`,
+    )
+}
+
+main()
+  .catch((e: unknown) => {
+    console.error(e)
+    process.exitCode = 1
+  })
+  .finally(() => stopChildren())
