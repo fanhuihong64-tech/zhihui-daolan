@@ -180,7 +180,10 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
             connecting = false
         }
     }
-    val info = remember { graph.terminalInfo() }
+    val baseInfo = remember { graph.terminalInfo() }
+    // 角落版本行带上当前内容版本（装了内容才有）：维护、激活、进度页都能一眼看出终端跑的是哪一版
+    val contentLabel = guideContent?.manifest?.let { "v${it.releaseSeq}" }
+    val info = remember(baseInfo, contentLabel) { baseInfo.copy(contentVersion = contentLabel) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     if (stage == Stage.Wifi) {

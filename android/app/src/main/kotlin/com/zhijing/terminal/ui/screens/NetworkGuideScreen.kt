@@ -19,6 +19,7 @@ import com.zhijing.hal.NetworkStatus
 import com.zhijing.hal.Transport
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.EntryRow
 import com.zhijing.terminal.ui.components.StatusTone
 import com.zhijing.terminal.ui.components.TerminalHeader
@@ -61,7 +62,7 @@ fun NetworkGuideScreen(
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(brand, info.appVersion)
+        TerminalHeader(brand, info.versionLine())
         if (m.layout.isPortraitFamily) {
             Spacer(Modifier.weight(1f))
             Heading()

@@ -17,7 +17,6 @@ import com.zhijing.core.generated.protocol.DeviceNetworkType
 import com.zhijing.hal.DisplayAudioController
 import com.zhijing.hal.NetworkStatus
 import com.zhijing.hal.Transport
-import com.zhijing.terminal.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -53,7 +52,7 @@ class AndroidTelemetry(
             volume = (displayAudio.volume() * 100).roundToLong(),
             brightness = (ScreenControl.windowBrightness.value ?: displayAudio.brightness())?.let { (it * 100).roundToLong() },
             screenOn = interactive && !ScreenControl.screenOff.value,
-            appVersion = BuildConfig.VERSION_NAME,
+            appVersion = com.zhijing.terminal.AppVersion.label,
             contentVersion = runCatching { contentVersion() }.getOrNull()?.take(64),
             clockSkewMs = clockSkewMs,
             capabilities = capabilities(),

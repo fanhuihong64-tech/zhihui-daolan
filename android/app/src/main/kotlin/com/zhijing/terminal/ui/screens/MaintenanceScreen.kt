@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.CharKeypad
 import com.zhijing.terminal.ui.components.CodeSlots
@@ -59,7 +60,7 @@ fun MaintenanceScreen(
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         Spacer(Modifier.weight(1f))
         Txt(stringResource(R.string.mt_title), TerminalType.title, c.textPrimary)
         Spacer(Modifier.height(40.dp))

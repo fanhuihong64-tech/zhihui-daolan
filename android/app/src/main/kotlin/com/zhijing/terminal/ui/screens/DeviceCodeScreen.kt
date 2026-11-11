@@ -24,6 +24,7 @@ import com.zhijing.core.design.TerminalTokens
 import com.zhijing.hal.NetworkStatus
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
@@ -63,7 +64,7 @@ fun DeviceCodeScreen(
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
             Spacer(Modifier.weight(1f))
             Txt(stringResource(R.string.code_title), TerminalType.title, c.textPrimary)
@@ -158,6 +159,6 @@ private fun InfoBlock(network: NetworkStatus, info: TerminalInfo, modifier: Modi
         InfoLine(stringResource(R.string.info_resolution), info.resolution)
         InfoLine(stringResource(R.string.info_ip), network.ipv4 ?: none)
         InfoLine(stringResource(R.string.info_android), info.androidRelease)
-        InfoLine(stringResource(R.string.info_version), info.appVersion)
+        InfoLine(stringResource(R.string.info_version), info.versionLine())
     }
 }
