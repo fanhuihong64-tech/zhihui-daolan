@@ -1483,12 +1483,14 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     ).rows
     expect(running?.status).toBe('running')
     const afterCmd = (
-      await admin.query<{ params: { contentHash: string } }>(
-        'select params from device_commands where id = $1',
-        [after.command_id],
-      )
+      await admin.query<{
+        params: { contentHash: string; deltas: { baseContentHash: string }[] }
+      }>('select params from device_commands where id = $1', [after.command_id])
     ).rows[0]
     expect(afterCmd?.params.contentHash).not.toBe(beforeCmd?.params.contentHash)
+    // 覆盖存在时只下覆盖自差分，普通版差分不能混进来（否则终端会装错目标）
+    expect(afterCmd?.params.deltas).toHaveLength(1)
+    expect(afterCmd?.params.deltas[0]?.baseContentHash).toBe(release.contentHash)
   })
 
   it('N2：发布后新建设备位，单台下发前补建覆盖，不拿版本自身哈希', async () => {

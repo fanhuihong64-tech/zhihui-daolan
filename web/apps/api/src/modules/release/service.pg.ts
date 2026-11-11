@@ -1302,30 +1302,34 @@ export class ReleaseService {
             size: full.size,
             sha256: full.sha256,
           }
+    // 有覆盖时只给覆盖自差分：普通版本的差分目标是「版本自身哈希」，不是覆盖目标；
+    // 终端当前内容若刚好是普通差分的基线，会优先选它，装完报 HASH_MISMATCH（N1/F2 补洞）。
+    // 不在覆盖基线上的终端走合并整包（fullRef 已指向覆盖目标）。
+    const deltas = overlay
+      ? artifacts.filter((a) => a.kind === 'delta' && a.id === overlay.artifactId)
+      : artifacts.filter(
+          (a) => a.kind === 'delta' && a.baseReleaseId && baseHashes.get(a.baseReleaseId),
+        )
     const params: UpdateContentParams = {
       releaseId: release.id,
       rolloutId: rollout.id,
       releaseSeq: release.seq,
       contentHash: overlay?.targetHash ?? release.contentHash,
       full: fullRef,
-      deltas: artifacts
-        .filter((a) => a.kind === 'delta' && a.baseReleaseId && baseHashes.get(a.baseReleaseId))
-        .map((a) => ({
-          url: this.#downloads.url(
-            tenantId,
-            a.id,
-            deviceId,
-            expiresAt,
-            undefined,
-            // 覆盖自差分同样绑定代号（H3）：行指针切走后按代取旧差分本体
-            overlay && a.id === overlay.artifactId
-              ? layerOverlayGen(overlay.targetHash)
-              : undefined,
-          ),
-          size: a.size,
-          sha256: a.sha256,
-          baseContentHash: baseHashes.get(a.baseReleaseId as string) as string,
-        })),
+      deltas: deltas.map((a) => ({
+        url: this.#downloads.url(
+          tenantId,
+          a.id,
+          deviceId,
+          expiresAt,
+          undefined,
+          // 覆盖自差分同样绑定代号（H3）：行指针切走后按代取旧差分本体
+          overlay && a.id === overlay.artifactId ? layerOverlayGen(overlay.targetHash) : undefined,
+        ),
+        size: a.size,
+        sha256: a.sha256,
+        baseContentHash: baseHashes.get(a.baseReleaseId as string) as string,
+      })),
       switchWhen: rollout.switchWhen as 'immediate' | 'idle',
       maxBytesPerSecond: rollout.maxBytesPerSecond,
       slotId,
