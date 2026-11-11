@@ -119,6 +119,17 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
             narrationTracker.onState(st.key, st.playing, st.positionMs, st.ended, System.currentTimeMillis())
         }
     }
+    // 装好新内容版本后屏上轻提示「已更新到 vN」（几秒自动消失、不挡操作）：内容哈希变了才算，第一次进导览不提示；
+    // 改位覆盖只换设备层时序号不变、哈希变，同样提示当前序号
+    var shownHash by remember { mutableStateOf(content.manifest.contentHash) }
+    var updatedSeq by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(content.manifest.contentHash) {
+        if (content.manifest.contentHash == shownHash) return@LaunchedEffect
+        shownHash = content.manifest.contentHash
+        updatedSeq = content.manifest.releaseSeq.toLong()
+        delay(UpdateNoticeTiming.SHOW_MS)
+        updatedSeq = null
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // 求助「选原因页」的状态：顶栏里的求助按钮（GuideScreen 槽位）与求助层（AssistLayer）共用一份
     var assistChoosing by remember { mutableStateOf(false) }
@@ -226,6 +237,7 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
                     AssistLayer(content, session, assist, assistChoosing, { assistChoosing = it }, embeddedButton = guideSurface)
                 }
             }
+            UpdateNotice(updatedSeq?.let { GuideStrings.of(session.lang).updatedTo(it) })
         }
     }
 }
