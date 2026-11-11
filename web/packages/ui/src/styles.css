@@ -43,6 +43,27 @@
   animation: zj-pop-out var(--zj-duration-exit) var(--zj-ease-standard) forwards;
 }
 
+/*
+ * 全局焦点基线（B1-1a）：没有自带焦点样式的可聚焦元素，键盘导航时统一用令牌焦点环
+ * （2px 墨色、外扩 2px，与 @zhijing/ui 的 focusRing 同值），不再落到浏览器默认的粗 auto 描边。
+ * 放在 base 层：组件的 utilities（outline-hidden、focus-visible:outline-*）优先级更高，照常覆盖。
+ */
+@layer base {
+  :focus-visible {
+    outline: var(--zj-focus-ring-width) solid var(--zj-focus-ring);
+    outline-offset: var(--zj-focus-ring-offset);
+  }
+}
+
+/*
+ * 页签的指针模态（B1-1a）：Radix 页签激活时编程式聚焦触发器，鼠标点击也会命中 :focus-visible，
+ * 于是点一下就出现整圈黑框。Tabs 组件在根上标 data-pointer-modality（指针按下置位、按键清除），
+ * 指针模态下不画环；键盘模态（Tab 进入、方向键切换）仍走上面的基线与 focusRing。
+ */
+[data-zj-tabs][data-pointer-modality] :is([role='tab'], [role='tabpanel']):focus-visible {
+  outline: none;
+}
+
 /* 加载转圈：唯一允许的循环动画（它本身就表示"正在进行"）；减弱动效时停住 */
 @keyframes zj-spin {
   to {
