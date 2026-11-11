@@ -61,7 +61,7 @@ import {
 } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
-import { formatMoment, splitContentVersion } from '../format.ts'
+import { appVersionLabel, formatMoment, splitContentVersion } from '../format.ts'
 import { AssistCapability, capabilityDetail } from './assist-capability.tsx'
 import {
   CONFIG_SYNC_LABEL,
@@ -1151,9 +1151,9 @@ function Overview({
         <Prop label="序列号" mono>
           {device.serialNumber ?? '—'}
         </Prop>
-        {/* 终端实际装的版本（心跳上报），与下方「应为」的期望版本分开看 */}
+        {/* 终端实际装的版本（心跳上报），与下方「应为」的期望版本分开看；显示走 ZJ 口径（B2-2） */}
         <Prop label="实际 App 版本" mono>
-          {device.softwareVersion ?? t?.appVersion ?? '未上报'}
+          {appVersionLabel(device.softwareVersion ?? t?.appVersion) ?? '未上报'}
         </Prop>
         <Prop label="实际内容版本" mono>
           {contentVersionText(device.contentVersion ?? t?.contentVersion)}

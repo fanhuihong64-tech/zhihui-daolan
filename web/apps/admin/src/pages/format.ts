@@ -1,4 +1,5 @@
 import type { Device, DeviceStatus, GeoPoint } from '@zhijing/contract'
+import { formatZjVersion } from '@zhijing/core'
 import type { StatusKind } from '@zhijing/ui'
 
 /** 后台展示统一按项目时区；目前只有一个时区，取 Asia/Shanghai */
@@ -154,4 +155,17 @@ export function shortAppVersion(v: string | null | undefined): string | null {
   if (!v) return null
   const m = /^(\S+)\s+\(\d+\)$/.exec(v.trim())
   return m?.[1] ?? v.trim()
+}
+
+/**
+ * 详情面用的 App 版本显示（B2-2）：版本名走 ZJ 口径（1.0.0 → ZJ1.0、0.8.0 原样），
+ * 括号里的构建号保留为「· 构建 N」；解析不了的原样返回，空值返回 null。
+ */
+export function appVersionLabel(v: string | null | undefined): string | null {
+  if (!v) return null
+  const short = shortAppVersion(v)
+  if (!short) return null
+  const main = formatZjVersion(short) ?? short
+  const build = /\(\d+\)$/.exec(v.trim())?.[0].slice(1, -1)
+  return build && v.trim() !== short ? `${main} · 构建 ${build}` : main
 }

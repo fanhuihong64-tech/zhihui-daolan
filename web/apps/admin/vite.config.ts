@@ -68,7 +68,19 @@ function buildCommit(): string {
 // /_design 与 /_preview 只在开发环境（vite dev）与 --mode design 的预览构建里存在（见 src/router.tsx 与 .env.design）
 export default defineConfig({
   plugins: [react(), tailwindcss(), glyphs()],
-  define: { 'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit()) },
+  define: {
+    'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit()),
+    // 版本号唯一来源：部署构建由镜像参数 VITE_APP_VERSION 注入；本地/设计构建没传时
+    // 回退到仓库根 package.json 的 version（发版时改这一处，见 docs/版本与发布规范.md）
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(
+      process.env.VITE_APP_VERSION?.trim() ||
+        (
+          JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
+            version: string
+          }
+        ).version,
+    ),
+  },
   server: { port: 5173, proxy: api },
   preview: { port: 4173, host: '127.0.0.1', proxy: api },
 })

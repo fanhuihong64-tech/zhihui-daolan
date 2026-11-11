@@ -1,11 +1,15 @@
 /**
  * 后台自己的版本与构建提交（左下角显示，发版后一眼看出线上跑的是哪一次构建）。
- * 构建时由 vite.config.ts 注入：版本取 VITE_APP_VERSION（镜像构建参数 APP_VERSION = ZJ_VERSION），
+ * 构建时由 vite.config.ts 注入：版本取 VITE_APP_VERSION（镜像构建参数 APP_VERSION = ZJ_VERSION；
+ * 没注入时 vite.config.ts 回退到仓库根 package.json 的 version，即版本号的唯一来源），
  * 提交取 VITE_BUILD_COMMIT（镜像构建参数 GIT_SHA），没给时 vite.config.ts 自己读 git；都拿不到为空。
+ * 显示口径走 ZJ 系列（@zhijing/core 的 formatZjVersion）：1.0.0 起显示 ZJ1.0，
+ * 0.x 老版本照原样（0.8.0），开发构建显示 dev。
  */
+import { formatZjVersion } from '@zhijing/core'
 
 export interface BuildInfo {
-  /** 显示用版本：发版标签去掉前缀 v（0.8.0）；开发构建为 dev */
+  /** 显示用版本：ZJ 系列（ZJ1.0）/ 老版本原样（0.8.0）；开发构建为 dev */
   version: string
   /** 7 位短提交；拿不到为 null */
   commit: string | null
@@ -29,6 +33,7 @@ export function describeBuild(rawVersion?: string | null, rawCommit?: string | n
   }
   if (!version || version === '0.0.0-dev') version = 'dev'
   version = version.replace(/^v(?=\d)/, '')
+  if (version !== 'dev') version = formatZjVersion(version) ?? version
   return { version, commit: SHA.test(commit) ? commit.slice(0, 7).toLowerCase() : null }
 }
 

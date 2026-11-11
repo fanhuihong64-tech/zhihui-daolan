@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import type { Device, DeviceSlot, IssuedActivationCode, Space } from '@zhijing/contract'
+import { formatZjVersion } from '@zhijing/core'
 import {
   Badge,
   Button,
@@ -732,7 +733,8 @@ function Devices() {
 
 export { Devices as DevicesPage }
 
-/** 设备实际版本一行：App 版本 · 内容版本（心跳上报；完整串与内容哈希在悬停提示里，B1-1d） */
+/** 设备实际版本一行：App 版本 · 内容版本（心跳上报；完整串与内容哈希在悬停提示里，B1-1d）。
+ * App 版本走 ZJ 显示口径（B2-2）：新终端 1.0.0 → ZJ1.0，老终端 0.8.0 照原样 */
 function ActualVersion({ device }: { device: Device | null | undefined }) {
   if (!device) return <span className="text-text-muted">—</span>
   const app = device.softwareVersion ?? device.telemetry?.appVersion ?? null
@@ -744,10 +746,11 @@ function ActualVersion({ device }: { device: Device | null | undefined }) {
   ]
     .filter(Boolean)
     .join(' · ')
+  const short = app ? shortAppVersion(app) : null
+  const appDisplay = short ? (formatZjVersion(short) ?? short) : null
   return (
     <span className="block min-w-0 truncate" title={full}>
-      {app ? `App ${shortAppVersion(app)}` : 'App —'} ·{' '}
-      {content ? `内容 ${content.label}` : '内容 —'}
+      {appDisplay ? `App ${appDisplay}` : 'App —'} · {content ? `内容 ${content.label}` : '内容 —'}
     </span>
   )
 }
