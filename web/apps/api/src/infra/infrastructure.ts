@@ -21,6 +21,7 @@ import type { ApiConfig } from '../config.js'
 import { validateEvent } from '../events.js'
 import { DomainEventBus } from '../jobs/domain-events.js'
 import type { MetricsSources } from '../observability/metrics.js'
+import { instrumentPool } from '../observability/request-timing.js'
 import type { ReadinessCheck } from '../plugins/health.js'
 import { RedisRealtimeHub, realtimeChannel } from '../realtime/hub.js'
 
@@ -92,6 +93,9 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
     connectionTimeoutMillis: 15_000,
   })
   const db = createDatabase(appPool)
+  // Server-Timing 的 DB 耗时归集（B2-3）：两个池的新连接都包一层查询计时
+  instrumentPool(appPool)
+  instrumentPool(relayPool)
 
   const redis: RedisClient = createClient({
     url: config.redisUrl,

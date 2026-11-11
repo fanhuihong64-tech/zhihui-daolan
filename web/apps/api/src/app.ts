@@ -48,6 +48,11 @@ import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import type { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
+import {
+  currentRequestTiming,
+  enterRequestTiming,
+  serverTimingHeader,
+} from './observability/request-timing.js'
 import { createOpenApiHandler } from './orpc/handler.js'
 import { healthRoutes, type ReadinessCheck } from './plugins/health.js'
 import type { RealtimeHub } from './realtime/hub.js'
@@ -173,6 +178,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header(TRACE_HEADER, request.id)
+    // Server-Timing 的计时上下文（B2-3）：探针路径不计时
+    if (!PROBE_PATHS.has(request.url.split('?')[0] ?? '')) enterRequestTiming()
     // 开启追踪时给 HTTP span 补上路由（ID 段归一成 :id），便于在追踪后台按接口聚合
     const span = trace.getActiveSpan()
     if (span && !PROBE_PATHS.has(request.url.split('?')[0] ?? '')) {
@@ -185,10 +192,16 @@ export async function buildApp(options: BuildAppOptions = {}) {
     if (PROBE_PATHS.has(request.url.split('?')[0] ?? '')) return
     metrics.observeRequest(request.method, request.url, reply.statusCode, reply.elapsedTime / 1000)
   })
-  // auth 接口写的 Cookie 在发送响应前统一加到 Set-Cookie
+  // auth 接口写的 Cookie 在发送响应前统一加到 Set-Cookie；顺带补 Server-Timing
   app.addHook('onSend', async (request, reply, payload) => {
     const list = outgoingCookies.get(request)
     if (list?.length) reply.header('set-cookie', list)
+    const timing = currentRequestTiming()
+    if (timing)
+      reply.header(
+        'server-timing',
+        serverTimingHeader(timing, performance.now() - timing.startedAt),
+      )
     return payload
   })
 
