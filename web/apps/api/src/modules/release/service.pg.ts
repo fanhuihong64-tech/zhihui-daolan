@@ -1733,16 +1733,16 @@ export class ReleaseService {
     const commandIds = rows
       .map((row) => row.target.commandId)
       .filter((id): id is string => id !== null)
-    const [releaseRows, commandRows] = await withTenant(this.#db, tenantId, (tx) =>
-      Promise.all([
-        releaseIds.length
-          ? tx.select().from(releases).where(inArray(releases.id, releaseIds))
-          : Promise.resolve([]),
-        commandIds.length
-          ? tx.select().from(deviceCommands).where(inArray(deviceCommands.id, commandIds))
-          : Promise.resolve([]),
-      ]),
-    )
+    // 同一事务连接上顺序查：并发 query 会触发 pg 的「同一连接上重叠查询」弃用告警
+    const [releaseRows, commandRows] = await withTenant(this.#db, tenantId, async (tx) => {
+      const releaseRows = releaseIds.length
+        ? await tx.select().from(releases).where(inArray(releases.id, releaseIds))
+        : []
+      const commandRows = commandIds.length
+        ? await tx.select().from(deviceCommands).where(inArray(deviceCommands.id, commandIds))
+        : []
+      return [releaseRows, commandRows] as const
+    })
     const releaseById = new Map(releaseRows.map((row) => [row.id, row]))
     const commandById = new Map(commandRows.map((row) => [row.id, row]))
     const rearmed: string[] = []
