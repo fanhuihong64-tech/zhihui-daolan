@@ -58,6 +58,18 @@ export function deleteSlotCopy(slot: Pick<DeviceSlot, 'name'>): DangerCopy {
   }
 }
 
+/** 删除还绑着设备的设备位（B2-1）：一步完成——先退役设备，再删设备位，弹窗里写清后果 */
+export function deleteSlotBoundCopy(
+  slot: Pick<DeviceSlot, 'name'>,
+  deviceName: string,
+): DangerCopy {
+  return {
+    title: `删除设备位「${slot.name}」？`,
+    body: `这个设备位还绑着设备「${deviceName}」。删除会先把它退役：吊销凭据、立即断开连接、未完成的指令作废，设备记录转为已退役保留（之后可在设备页彻底删除）；随后设备位连同位置、朝向一起删除，未用过的激活码一并作废，不可恢复。`,
+    action: '退役并删除',
+  }
+}
+
 // ── 配置期望 / 实际对账 ──
 
 /** 后台设定的期望配置（目前对账音量与亮度两项） */
