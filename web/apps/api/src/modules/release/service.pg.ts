@@ -1697,31 +1697,36 @@ export class ReleaseService {
    * 返回被回滚到 pending 的下发 id 列表，由调用方在锁外 advance 推进重下。
    */
   async #reconcileLayerCommands(tenantId: string, projectId: string): Promise<string[]> {
-    const candidates = await withTenant(this.#db, tenantId, async (tx) =>
-      tx
+    // 与 #latestTarget 完全同口径（N-a）：每台在役设备取最近一次 running/paused/completed
+    // 下发上、非 cancelled/superseded 的那条目标——先取「最新」，再看它是不是在途/已生效。
+    // 最新那条是 failed（或还在 pending 排队）就整台跳过，不会退回更早下发单上的 active
+    // 目标重下旧版本（迟到成功回执复活目标的窗口里，设备可能其实已在新版本上）。
+    const rows = await withTenant(this.#db, tenantId, async (tx) => {
+      const result = await tx.execute(sql`
+        select distinct on (t.device_id) t.id as target_id, t.status as status
+          from rollout_targets t
+          join rollouts r on r.id = t.rollout_id
+          join devices d on d.id = t.device_id
+           and d.lifecycle = 'active' and d.deleted_at is null
+         where r.project_id = ${projectId}
+           and r.status in ('running', 'paused', 'completed')
+           and t.status not in ('cancelled', 'superseded')
+         order by t.device_id, r.created_at desc, r.id desc`)
+      const latest = (result as unknown as { rows: Array<{ target_id: string; status: string }> })
+        .rows
+      const ids = latest
+        .filter((row) =>
+          [...ROLLOUT_IN_FLIGHT, 'active'].includes(row.status as RolloutTargetStatus),
+        )
+        .map((row) => row.target_id)
+      if (ids.length === 0) return []
+      return tx
         .select({ target: rolloutTargets, rollout: rollouts })
         .from(rolloutTargets)
         .innerJoin(rollouts, eq(rollouts.id, rolloutTargets.rolloutId))
-        .innerJoin(devices, eq(devices.id, rolloutTargets.deviceId))
-        .where(
-          and(
-            eq(rollouts.projectId, projectId),
-            inArray(rollouts.status, ['running', 'paused', 'completed']),
-            eq(devices.lifecycle, 'active'),
-            isNull(devices.deletedAt),
-            // 在途与已生效目标都可能是当前目标；旧下发上的 active 目标不算（P1）。
-            inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT, 'active']),
-          ),
-        )
-        .orderBy(desc(rollouts.createdAt), desc(rollouts.id)),
-    )
-    // 与 #latestTarget 同口径：每台设备只认最近一次下发上的那条目标。
-    // 旧下发里的 active 目标不会因为设备已升到新版本而被翻出来重下（否则会降级）。
-    const current = new Map<string, (typeof candidates)[number]>()
-    for (const row of candidates) {
-      if (!current.has(row.target.deviceId)) current.set(row.target.deviceId, row)
-    }
-    const rows = [...current.values()]
+        .where(inArray(rolloutTargets.id, ids))
+        .orderBy(desc(rollouts.createdAt), desc(rollouts.id))
+    })
     // release/command 批量取，避免按目标逐条查（N+1）
     const releaseIds = [...new Set(rows.map((row) => row.rollout.releaseId))]
     const commandIds = rows
@@ -1769,10 +1774,14 @@ export class ReleaseService {
               finishedAt: null,
               updatedAt: this.#now(),
             })
+            // 乐观锁同时比状态与指令号（N-b）：锁外对账拿的可能是旧快照 queued(A)，
+            // 而目标此时已被别的路径重派成 queued(B)——只比状态会命中 B 却作废 A，
+            // 接着再派一条 C，B 成了没人管的孤儿指令。
             .where(
               and(
                 eq(rolloutTargets.id, target.id),
                 eq(rolloutTargets.status, target.status as RolloutTargetStatus),
+                eq(rolloutTargets.commandId, target.commandId as string),
               ),
             )
             .returning({ id: rolloutTargets.id })
