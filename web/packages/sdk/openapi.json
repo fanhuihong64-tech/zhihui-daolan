@@ -135804,7 +135804,8 @@
                                     "poi_missing_default_text",
                                     "poi_missing_language",
                                     "poi_missing_script",
-                                    "audio_stale"
+                                    "audio_stale",
+                                    "terminal_first_space_only"
                                   ],
                                   "type": "string",
                                   "title": "发布前检查项"
@@ -136965,7 +136966,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -138265,7 +138267,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -139014,7 +139017,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -173153,7 +173157,8 @@
                                       "poi_missing_default_text",
                                       "poi_missing_language",
                                       "poi_missing_script",
-                                      "audio_stale"
+                                      "audio_stale",
+                                      "terminal_first_space_only"
                                     ],
                                     "type": "string",
                                     "title": "发布前检查项"
@@ -175789,7 +175794,8 @@
                                       "poi_missing_default_text",
                                       "poi_missing_language",
                                       "poi_missing_script",
-                                      "audio_stale"
+                                      "audio_stale",
+                                      "terminal_first_space_only"
                                     ],
                                     "type": "string",
                                     "title": "发布前检查项"
