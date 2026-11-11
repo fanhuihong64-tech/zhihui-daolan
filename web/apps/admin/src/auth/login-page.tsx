@@ -1,10 +1,11 @@
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
-import { AUTH_POLICY, checkPasswordStrength, type Session } from '@zhijing/contract'
+import type { Session } from '@zhijing/contract'
+import { AUTH_POLICY, checkPasswordStrength } from '@zhijing/contract/auth'
 import { Logo } from '@zhijing/icons'
-import { toUserFacingError } from '@zhijing/sdk'
 import { Button, cx, Field, Input, textLink as uiTextLink } from '@zhijing/ui'
 import { type FormEvent, type ReactNode, useState } from 'react'
-import { api, queryClient } from '../api/client.ts'
+import { authApi, toFacingError } from '../api/auth-client.ts'
+import { queryClient } from '../api/query-client.ts'
 import { sessionKey } from './session.tsx'
 
 /** 只允许站内相对路径作为登录后的去处，防止被拿来做开放重定向 */
@@ -14,7 +15,7 @@ function safeNext(next: string | undefined): string {
 }
 
 function describe(error: unknown): string {
-  const e = toUserFacingError(error)
+  const e = toFacingError(error)
   if (e.status === 0) return '连不上知径 API，确认服务已启动后重试'
   if (e.key === 'ACCOUNT_LOCKED') {
     const seconds = Number(
@@ -88,7 +89,7 @@ function Login({ next }: { next: string | undefined }) {
     setBusy(true)
     setError(null)
     try {
-      const result = await api.auth.login({ identifier, password })
+      const result = await authApi.login({ identifier, password })
       if (result.status === 'signed_in') done(result.session)
       else {
         setPassword('')
@@ -106,7 +107,7 @@ function Login({ next }: { next: string | undefined }) {
     setBusy(true)
     setError(null)
     try {
-      const result = await api.auth.verifyTwoFactor(
+      const result = await authApi.verifyTwoFactor(
         recovery ? { recoveryCode: code.trim() } : { code: code.trim() },
       )
       if (result.status === 'signed_in') done(result.session)
@@ -230,14 +231,14 @@ function ResetPassword({ token }: { token: string | undefined }) {
     setError(null)
     try {
       if (token) {
-        await api.auth.resetPassword({ token, newPassword: password })
+        await authApi.resetPassword({ token, newPassword: password })
         setState('done')
       } else {
-        await api.auth.requestPasswordReset({ identifier })
+        await authApi.requestPasswordReset({ identifier })
         setState('sent')
       }
     } catch (e) {
-      const err = toUserFacingError(e)
+      const err = toFacingError(e)
       const detail = (err.data as { rules?: string[] } | undefined)?.rules
       setError(detail?.length ? `密码需要：${detail.join('、')}` : describe(e))
     } finally {

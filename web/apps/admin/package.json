@@ -15,6 +15,7 @@
     "test:e2e:update": "playwright test --update-snapshots=all"
   },
   "dependencies": {
+    "@orpc/client": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@zhijing/contract": "workspace:*",

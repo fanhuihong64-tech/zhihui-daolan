@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Permission, Session } from '@zhijing/contract'
 import { Skeleton } from '@zhijing/ui'
 import { createContext, type ReactNode, useContext, useEffect } from 'react'
-import { toUserFacingError } from '@zhijing/sdk'
-import { api } from '../api/client.ts'
+import { authApi, toFacingError } from '../api/auth-client.ts'
 import { applySession, sessionKey } from './apply-session.ts'
 
 export { sessionKey }
@@ -14,9 +13,9 @@ export function useSessionQuery() {
     queryKey: sessionKey,
     queryFn: async (): Promise<Session | null> => {
       try {
-        return await api.auth.session()
+        return await authApi.session()
       } catch (error) {
-        if (toUserFacingError(error).key === 'UNAUTHENTICATED') return null
+        if (toFacingError(error).key === 'UNAUTHENTICATED') return null
         throw error
       }
     },
@@ -74,7 +73,7 @@ function useApplySession() {
 export function useSwitchTenant() {
   const apply = useApplySession()
   return useMutation({
-    mutationFn: (tenantId: string) => api.auth.switchTenant({ tenantId }),
+    mutationFn: (tenantId: string) => authApi.switchTenant({ tenantId }),
     onSuccess: apply,
   })
 }
@@ -82,17 +81,17 @@ export function useSwitchTenant() {
 export function usePreview() {
   const apply = useApplySession()
   const start = useMutation({
-    mutationFn: (roleKey: string) => api.auth.preview.start({ roleKey }),
+    mutationFn: (roleKey: string) => authApi.preview.start({ roleKey }),
     onSuccess: apply,
   })
-  const stop = useMutation({ mutationFn: () => api.auth.preview.stop(), onSuccess: apply })
+  const stop = useMutation({ mutationFn: () => authApi.preview.stop(), onSuccess: apply })
   return { start, stop }
 }
 
 export function useLogout() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () => api.auth.logout({}),
+    mutationFn: () => authApi.logout(),
     onSettled: () => {
       client.clear()
       window.location.assign('/login')

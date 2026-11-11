@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Outlet } from '@tanstack/react-router'
 import { ZjProvider } from '@zhijing/ui'
-import { queryClient } from './api/client.ts'
+import { queryClient } from './api/query-client.ts'
 import { useSettings } from './settings.ts'
 
 /**

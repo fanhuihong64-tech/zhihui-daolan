@@ -316,6 +316,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@orpc/client':
+        specifier: 'catalog:'
+        version: 1.16.2(@opentelemetry/api@1.10.0)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.106.1(@types/react@19.3.0)(react@19.3.1)

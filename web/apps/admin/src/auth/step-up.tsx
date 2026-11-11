@@ -1,8 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { toUserFacingError } from '@zhijing/sdk'
 import { Button, Dialog, Field, Input } from '@zhijing/ui'
 import { type FormEvent, useCallback, useRef, useState } from 'react'
-import { api } from '../api/client.ts'
+import { authApi, toFacingError } from '../api/auth-client.ts'
 import { sessionKey, useSession } from './session.tsx'
 
 /**
@@ -19,7 +18,7 @@ export function useStepUp(reason = '这项操作会改变成员的权限') {
     try {
       return await fn()
     } catch (error) {
-      if (toUserFacingError(error).key !== 'STEP_UP_REQUIRED') throw error
+      if (toFacingError(error).key !== 'STEP_UP_REQUIRED') throw error
       await new Promise<void>((resolve, reject) => {
         pending.current = { resolve, reject }
         setOpen(true)
@@ -71,11 +70,11 @@ function StepUpDialog({
     setBusy(true)
     setError(null)
     try {
-      await api.auth.stepUp(useCode ? { code: value } : { password: value })
+      await authApi.stepUp(useCode ? { code: value } : { password: value })
       setValue('')
       onVerified()
     } catch (e) {
-      const err = toUserFacingError(e)
+      const err = toFacingError(e)
       setError(`${err.reason}。${err.action}`)
     } finally {
       setBusy(false)
