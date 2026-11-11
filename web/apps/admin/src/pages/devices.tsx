@@ -66,7 +66,7 @@ import {
   type RowState,
 } from './devices/fleet.ts'
 import { SlotPositionDialog } from './devices/slot-position.tsx'
-import { DISPLAY_TIME_ZONE, formatMoment, splitContentVersion } from './format.ts'
+import { DISPLAY_TIME_ZONE, formatMoment, shortAppVersion, splitContentVersion } from './format.ts'
 import { LoadError, RowsSkeleton } from './states.tsx'
 import { deviceStateMatchesTodo, parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
@@ -219,7 +219,8 @@ function makeColumns(
       header: '实际版本',
       grow: 1.3,
       mono: true,
-      mobile: 'hidden',
+      // 手机卡片放次行（一行排开），现场拿手机也能核对终端装的是哪一版
+      mobile: 'meta',
       cell: (r) => <ActualVersion device={r.device} />,
     },
   ]
@@ -737,9 +738,10 @@ function ActualVersion({ device }: { device: Device | null | undefined }) {
   const content = splitContentVersion(device.contentVersion ?? device.telemetry?.contentVersion)
   if (!app && !content) return <span className="text-text-muted">未上报</span>
   return (
-    <span className="flex min-w-0 flex-col">
-      <span className="truncate" title={app ?? undefined}>
-        {app ? `App ${app}` : 'App —'}
+    <span className="flex min-w-0 flex-row gap-2 tablet:flex-col tablet:gap-0">
+      {/* 窄列只放 versionName，「0.8.0 (80000187)」整串在悬停提示里 */}
+      <span className="truncate" title={app ? `App ${app}` : undefined}>
+        {app ? `App ${shortAppVersion(app)}` : 'App —'}
       </span>
       <span
         className="truncate text-text-secondary"

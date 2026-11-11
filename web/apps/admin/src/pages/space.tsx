@@ -1024,6 +1024,32 @@ function SpacePage() {
         ]}
       />
     )
+    // 手机：点位列表与空间树两个页签（切换空间、改名、新建根空间也能在手机上做；路网与底图仍在电脑或平板上）
+    const mobileTabs = (
+      <Tabs
+        aria-label="浏览面板"
+        value={tab === 'spaces' ? 'spaces' : 'pois'}
+        onValueChange={setTab}
+        items={[
+          { value: 'pois', label: '点位', count: spacePois.length, content: list },
+          {
+            value: 'spaces',
+            label: '空间',
+            content: (
+              <SpaceTree
+                spaces={spaces.data ?? []}
+                currentId={space.id}
+                onPick={(id) => {
+                  setSpaceId(id)
+                  setSelected(new Set())
+                }}
+                onChanged={() => void spaces.refetch()}
+              />
+            ),
+          },
+        ]}
+      />
+    )
     body = desktop ? (
       <div className="flex min-h-0 flex-1 items-stretch gap-6">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -1053,7 +1079,7 @@ function SpacePage() {
             手机上可以浏览和改点位的名称、图标、可见层级；落点、拖动与框选请在电脑或平板上进行
           </Notice>
         )}
-        {mobile ? list : tabs}
+        {mobile ? mobileTabs : tabs}
         <Sheet
           open={panel !== null}
           onOpenChange={(open) => {

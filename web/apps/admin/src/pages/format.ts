@@ -145,3 +145,13 @@ export function splitContentVersion(v: string | null | undefined): {
   const m = /^(v\d+)\s+([0-9a-f]{6,64})$/i.exec(v.trim())
   return m ? { label: m[1] ?? v, hash: m[2] ?? null } : { label: v, hash: null }
 }
+
+/**
+ * 终端上报的 App 版本「0.8.0 (80000187)」在窄列里只留 versionName（「0.8.0」）；
+ * 不是这个格式的原样返回，空值返回 null。完整串放悬停提示。
+ */
+export function shortAppVersion(v: string | null | undefined): string | null {
+  if (!v) return null
+  const m = /^(\S+)\s+\(\d+\)$/.exec(v.trim())
+  return m?.[1] ?? v.trim()
+}
