@@ -27,7 +27,7 @@ import {
 } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { LAYER_LABEL, sourceText, valueText } from '../customize/model.ts'
-import { formatMoment, statusLabel } from '../format.ts'
+import { formatMoment, splitContentVersion, statusLabel } from '../format.ts'
 import { screenText } from '../platform/shared.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
@@ -395,8 +395,12 @@ function Hardware({ device }: { device: Device }) {
         {device.macAddress ?? h?.macAddress ?? missing}
       </Fact>
       <Fact label="系统">{device.os ?? h?.osVersion ?? missing}</Fact>
-      <Fact label="APP 版本" mono>
+      <Fact label="实际 App 版本" mono>
         {device.softwareVersion ?? device.telemetry?.appVersion ?? h?.appVersion ?? missing}
+      </Fact>
+      <Fact label="实际内容版本" mono>
+        {splitContentVersion(device.contentVersion ?? device.telemetry?.contentVersion)?.label ??
+          missing}
       </Fact>
       <Fact label="屏幕" mono>
         {h?.screen

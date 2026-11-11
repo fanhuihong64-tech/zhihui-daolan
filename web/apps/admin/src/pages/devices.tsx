@@ -66,7 +66,7 @@ import {
   type RowState,
 } from './devices/fleet.ts'
 import { SlotPositionDialog } from './devices/slot-position.tsx'
-import { DISPLAY_TIME_ZONE, formatMoment } from './format.ts'
+import { DISPLAY_TIME_ZONE, formatMoment, splitContentVersion } from './format.ts'
 import { LoadError, RowsSkeleton } from './states.tsx'
 import { deviceStateMatchesTodo, parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
@@ -215,11 +215,12 @@ function makeColumns(
     },
     {
       key: 'version',
-      header: '软件版本',
-      grow: 1.1,
+      // 终端实际装的（心跳上报），不是后台期望下发的
+      header: '实际版本',
+      grow: 1.3,
       mono: true,
       mobile: 'hidden',
-      cell: (r) => r.device?.softwareVersion ?? r.device?.telemetry?.appVersion ?? '—',
+      cell: (r) => <ActualVersion device={r.device} />,
     },
   ]
   // 空间列只在宽屏且项目有多个空间时有信息量
@@ -728,3 +729,24 @@ function Devices() {
 }
 
 export { Devices as DevicesPage }
+
+/** 设备实际版本两行：App 版本、内容版本（心跳上报；旧终端没报内容版本时只显示 App） */
+function ActualVersion({ device }: { device: Device | null | undefined }) {
+  if (!device) return <span className="text-text-muted">—</span>
+  const app = device.softwareVersion ?? device.telemetry?.appVersion ?? null
+  const content = splitContentVersion(device.contentVersion ?? device.telemetry?.contentVersion)
+  if (!app && !content) return <span className="text-text-muted">未上报</span>
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate" title={app ?? undefined}>
+        {app ? `App ${app}` : 'App —'}
+      </span>
+      <span
+        className="truncate text-text-secondary"
+        title={content?.hash ? `内容哈希 ${content.hash}` : undefined}
+      >
+        {content ? `内容 ${content.label}` : '内容 —'}
+      </span>
+    </span>
+  )
+}
