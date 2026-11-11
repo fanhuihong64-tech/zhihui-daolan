@@ -2502,27 +2502,48 @@ export class ReleaseService {
     return { current, currentSeq, desired, upToDate }
   }
 
+  /**
+   * 派发一个 pending 目标：建 updateContent 指令、目标转 queued。
+   * 认领在前、建指令在后（N-d/N3）：同一目标可能被 tick、desiredFor 的锁外 advance、
+   * 改位对账后的 advance 同时拿到——以前先建指令、后守 pending，输的一方已经把指令
+   * 发到终端，成了没人管的孤儿。现在在一个事务里 FOR UPDATE SKIP LOCKED 锁住仍是
+   * pending 的目标行，锁住期间建指令并写回；别的派发者跳过被锁行或看到已不是 pending。
+   * 参数（可能要补建覆盖）在锁外先算好，锁内只做建指令与写回。
+   */
   async #dispatch(tenantId: string, rollout: RolloutRow, targetId: string, deviceId: string) {
     const ttlSeconds = 7 * 86_400
     const expiresAt = new Date(this.#now().getTime() + ttlSeconds * 1000)
+    const isPending = async () => {
+      const [row] = await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .select({ status: rolloutTargets.status })
+          .from(rolloutTargets)
+          .where(eq(rolloutTargets.id, targetId)),
+      )
+      return row?.status === 'pending'
+    }
+    // 已经被别人派走的就不必再算参数
+    if (!(await isPending())) return
     const built = await this.#paramsFor(tenantId, rollout, deviceId, expiresAt)
     if (!built) return
     const { params } = built
-    let commandId: string
-    try {
-      const command = await this.#fleet.createCommand(
-        { tenantId, userId: rollout.createdBy, scope: undefined },
-        { deviceId, kind: 'updateContent', params, ttlSeconds },
-      )
-      commandId = command.id
-    } catch (error) {
-      await this.#finishTarget(tenantId, targetId, 'failed', {
-        errorCode: 'DISPATCH_FAILED',
-        errorMessage: error instanceof Error ? error.message : '指令没能创建',
-      })
-      return
-    }
-    await withTenant(this.#db, tenantId, async (tx) => {
+    const outcome = await withTenant(this.#db, tenantId, async (tx) => {
+      const [claimed] = await tx
+        .select({ id: rolloutTargets.id })
+        .from(rolloutTargets)
+        .where(and(eq(rolloutTargets.id, targetId), eq(rolloutTargets.status, 'pending')))
+        .for('update', { skipLocked: true })
+      if (!claimed) return { kind: 'skipped' as const }
+      let commandId: string
+      try {
+        const command = await this.#fleet.createCommand(
+          { tenantId, userId: rollout.createdBy, scope: undefined },
+          { deviceId, kind: 'updateContent', params, ttlSeconds },
+        )
+        commandId = command.id
+      } catch (error) {
+        return { kind: 'failed' as const, error }
+      }
       const [t] = await tx
         .update(rolloutTargets)
         .set({
@@ -2539,7 +2560,14 @@ export class ReleaseService {
         .where(and(eq(rolloutTargets.id, targetId), eq(rolloutTargets.status, 'pending')))
         .returning()
       if (t) await appendToOutbox(tx, [this.#rolloutEvent(rollout, deviceId, 'queued', 0)])
+      return { kind: 'queued' as const }
     })
+    if (outcome.kind === 'failed')
+      // 行锁已随事务释放，失败落账走常规口（它自己再推进下发）
+      await this.#finishTarget(tenantId, targetId, 'failed', {
+        errorCode: 'DISPATCH_FAILED',
+        errorMessage: outcome.error instanceof Error ? outcome.error.message : '指令没能创建',
+      })
   }
 
   async #finishTarget(
