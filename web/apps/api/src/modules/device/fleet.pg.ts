@@ -60,10 +60,13 @@ import {
   type OutboxEvent,
   platformSettings,
   projects,
+  rollouts,
+  rolloutTargets,
   type SQL,
   spaces,
   sql,
   type Transaction,
+  terminalCustomizations,
   withTenant,
 } from '@zhijing/db'
 import { appendAudit } from '../../auth/access.js'
@@ -673,6 +676,71 @@ export class DeviceFleetService {
           publicKey: registration.publicKey,
         })
         .returning({ id: deviceCredentials.id })
+      // B1-2d 换机继承：按设备位走的（名称、坐标、期望配置、槽位层定制）天然跟着设备位；
+      // 按设备 id 记的两样必须在同一事务里过户，否则新机悄悄丢内容：
+      // ① 单台定制旧写法层（scope_kind='device'，0012）改挂新设备；
+      // ② 单台下发（target_kind='device'）改指新设备并补一条待发目标，已完成的下发单
+      //    翻回进行中——新机首次对账（desiredFor）就会把那一版内容派下来。
+      if (onSlot) {
+        await tx
+          .update(terminalCustomizations)
+          .set({
+            scopeDeviceId: row.id,
+            version: sql`${terminalCustomizations.version} + 1`,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(terminalCustomizations.scopeDeviceId, onSlot.id),
+              eq(terminalCustomizations.scopeKind, 'device'),
+            ),
+          )
+        const singles = await tx
+          .select()
+          .from(rollouts)
+          .where(
+            and(
+              eq(rollouts.targetKind, 'device'),
+              eq(rollouts.targetDeviceId, onSlot.id),
+              inArray(rollouts.status, ['running', 'paused', 'completed']),
+            ),
+          )
+        for (const r of singles) {
+          await tx
+            .update(rollouts)
+            .set({ targetDeviceId: row.id, updatedAt: now })
+            .where(eq(rollouts.id, r.id))
+          await tx
+            .insert(rolloutTargets)
+            .values({
+              tenantId,
+              rolloutId: r.id,
+              deviceId: row.id,
+              batch: r.currentBatch,
+              status: 'pending',
+            })
+            .onConflictDoNothing()
+          if (r.status === 'completed') {
+            const [reopened] = await tx
+              .update(rollouts)
+              .set({ status: 'running', completedAt: null, updatedAt: now })
+              .where(and(eq(rollouts.id, r.id), eq(rollouts.status, 'completed')))
+              .returning()
+            if (reopened)
+              await appendToOutbox(tx, [
+                this.#event('release.rollout.updated', tenantId, actor.traceId, {
+                  rolloutId: reopened.id,
+                  projectId: reopened.projectId,
+                  releaseId: reopened.releaseId,
+                  status: reopened.status,
+                  deviceId: row.id,
+                  targetStatus: 'pending',
+                  progress: null,
+                }),
+              ])
+          }
+        }
+      }
       await tx
         .update(deviceSlots)
         .set({ status: 'active', version: sql`${deviceSlots.version} + 1` })

@@ -464,6 +464,67 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       expect(reused.body.code).toBe('ACTIVATION_CODE_INVALID')
     })
 
+    it('换机继承：旧机的单台定制与单台下发过户到新机（B1-2d）', async () => {
+      const first = await activateNew('SN-INH-1')
+      // 旧写法单台定制层（scope_kind='device'，0012 时代按设备 id 挂）落在旧设备上
+      await admin.query(
+        `insert into terminal_customizations (tenant_id, project_id, scope_kind, scope_device_id, draft, published, published_version, published_at)
+         values ($1, $2, 'device', $3, '{"screensaver":"old"}', '{"screensaver":"old"}', 1, now())`,
+        [TENANT, ids.project, first.deviceId],
+      )
+      // 单台下发：单独给旧设备下发过一版，下发单已完成、旧机已生效
+      const rel = await admin.query<{ id: string }>(
+        `insert into releases (tenant_id, project_id, seq, status, content_hash, signature, manifest)
+         values ($1, $2, 900, 'ready', 'hash-inh', 'sig', '{}') returning id`,
+        [TENANT, ids.project],
+      )
+      const rollout = await admin.query<{ id: string }>(
+        `insert into rollouts (tenant_id, project_id, release_id, target_kind, target_device_id, target_label, status, completed_at)
+         values ($1, $2, $3, 'device', $4, '位-SN-INH-1', 'completed', now()) returning id`,
+        [TENANT, ids.project, rel.rows[0]?.id, first.deviceId],
+      )
+      const rolloutId = rollout.rows[0]?.id as string
+      await admin.query(
+        `insert into rollout_targets (tenant_id, rollout_id, device_id, batch, status, finished_at)
+         values ($1, $2, $3, 0, 'active', now())`,
+        [TENANT, rolloutId, first.deviceId],
+      )
+
+      // 换机：重发激活码，新终端绑回原设备位
+      const reissued = await call('POST', `/v1/device-slots/${first.slotId}/activation-code`, {})
+      expect(reissued.status).toBe(200)
+      const t = new Terminal('SN-INH-2')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT)
+      Object.assign(t, reg.body)
+      const activated = await call('POST', '/v1/device-auth/activate', {
+        registrationId: t.registrationId,
+        pollToken: t.pollToken,
+        activationCode: reissued.body.code,
+      })
+      expect(activated.status).toBe(200)
+      const newDeviceId = activated.body.activation.deviceId as string
+      expect(newDeviceId).not.toBe(first.deviceId)
+
+      // 单台定制层改挂新机
+      const cust = await admin.query<{ scope_device_id: string }>(
+        `select scope_device_id from terminal_customizations where project_id = $1 and scope_kind = 'device'`,
+        [ids.project],
+      )
+      expect(cust.rows).toEqual([{ scope_device_id: newDeviceId }])
+      // 单台下发单改指新机，已完成翻回进行中；新机有一条待发目标，旧机目标保留为已生效历史
+      const ro = await admin.query<{ target_device_id: string; status: string }>(
+        'select target_device_id, status from rollouts where id = $1',
+        [rolloutId],
+      )
+      expect(ro.rows[0]).toEqual({ target_device_id: newDeviceId, status: 'running' })
+      const targets = await admin.query<{ device_id: string; status: string }>(
+        'select device_id, status from rollout_targets where rollout_id = $1',
+        [rolloutId],
+      )
+      expect(targets.rows).toContainEqual({ device_id: newDeviceId, status: 'pending' })
+      expect(targets.rows).toContainEqual({ device_id: first.deviceId, status: 'active' })
+    })
+
     it('删设备：在线设备先吊销再物理删除，凭据/指令/心跳级联清除，设备位回到待安装，审计落库', async () => {
       const { slotId, deviceId, credentialId } = await activateNew('SN-DEL-1')
       await heartbeat(deviceId, 45)
