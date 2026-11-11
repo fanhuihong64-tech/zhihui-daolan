@@ -857,7 +857,7 @@
   background: var(--term-panel);
   border-bottom: 1px solid var(--term-line);
   font-size: calc(32 * var(--u) * var(--fs));
-  z-index: 5;
+  z-index: var(--zj-z-raised);
 }
 
 .zj-dp-countdown b {
