@@ -1298,6 +1298,271 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     })
     expect((await byRollout(rollout.id))?.status).toBe('active')
   })
+
+  it('J1：completed 下发单经 desiredFor 重下后失败，只靠 tick 走满 5 次重发并标 failed', async () => {
+    const deviceId = await activeDeviceId()
+    const byRollout = async (rolloutId: string) =>
+      (
+        await admin.query<{ status: string; command_id: string | null }>(
+          'select status, command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+          [rolloutId, deviceId],
+        )
+      ).rows[0]
+    const rolloutStatus = async (rolloutId: string) =>
+      (
+        await admin.query<{ status: string }>('select status from rollouts where id = $1', [
+          rolloutId,
+        ])
+      ).rows[0]?.status
+    const rollout = await service.createRollout(actor, {
+      releaseId: state.v4Id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    let current = await byRollout(rollout.id)
+    expect(current?.command_id).toBeTruthy()
+    const firstCmd = (
+      await admin.query<{ params: { contentHash: string } }>(
+        'select params from device_commands where id = $1',
+        [current?.command_id],
+      )
+    ).rows[0]
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: current?.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: {
+        contentHash: firstCmd?.params.contentHash as string,
+        releaseSeq: state.v4Seq,
+        via: 'full',
+      },
+    })
+    expect(await rolloutStatus(rollout.id)).toBe('completed')
+
+    // completed 下发单上的 active 目标经 desiredFor 重下；修复后应同事务翻回 running
+    const rearmed = await service.desiredFor(TENANT, deviceId, null)
+    expect(rearmed.state).toBe('update')
+    const afterRearm = await byRollout(rollout.id)
+    expect(afterRearm?.command_id).not.toBe(current?.command_id)
+    expect(afterRearm?.status).toBe('queued')
+    expect(await rolloutStatus(rollout.id)).toBe('running')
+
+    const clockService = (offsetMs: number) =>
+      new ReleaseService({
+        db,
+        storage,
+        fleet,
+        downloads: new DownloadSigner('test-secret', 'http://placeholder'),
+        signingKey: key,
+        enqueueBuild: (job) => service.build(job.tenantId, job.releaseId),
+        now: () => new Date(Date.now() + offsetMs),
+      })
+    const backoffs = [5_000, 10_000, 20_000, 40_000, 60_000]
+    current = afterRearm
+    for (let round = 1; round <= 5; round++) {
+      await service.onCommandAck(TENANT, deviceId, {
+        commandId: current?.command_id as string,
+        phase: 'failed',
+        error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+        result: null,
+      })
+      const pending = await byRollout(rollout.id)
+      expect(pending?.status).toBe('pending')
+      expect(await rolloutStatus(rollout.id)).toBe('running')
+      // 退避未到：只 tick 不派
+      await service.tick([TENANT])
+      expect((await byRollout(rollout.id))?.command_id).toBe(pending?.command_id)
+      // 退避到点：只靠 tick 补发，不手动调 desiredFor
+      await clockService((backoffs[round - 1] as number) + 5_000).tick([TENANT])
+      const next = await byRollout(rollout.id)
+      expect(next?.command_id).not.toBe(pending?.command_id)
+      expect(next?.status).toBe('queued')
+      current = next
+    }
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: current?.command_id as string,
+      phase: 'failed',
+      error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+      result: null,
+    })
+    const final = (
+      await admin.query<{ status: string; retry_count: number; error_code: string }>(
+        'select status, retry_count, error_code from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout.id, deviceId],
+      )
+    ).rows[0]
+    expect(final?.status).toBe('failed')
+    expect(final?.retry_count).toBe(5)
+    expect(final?.error_code).toBe('DOWNLOAD_FAILED')
+  })
+
+  it('N1：改另一台设备位后，已生效的 G 也收到重下指令', async () => {
+    const deviceId = await activeDeviceId()
+    const one = async (text: string, params: unknown[]) =>
+      (await admin.query<{ id: string }>(text, params)).rows[0]?.id as string
+    const hSlot = await one(
+      `insert into device_slots (tenant_id, project_id, name, space_id, x, y, floor, heading, status)
+       values ($1, $2, '另一台', $3, 200, 200, 0, 0, 'active') returning id`,
+      [TENANT, ids.project, ids.space],
+    )
+    const hDevice = await one(
+      `insert into devices (tenant_id, project_id, name, lifecycle, slot_id, space_id, x, y, floor)
+       values ($1, $2, '另一台', 'active', $3, $4, 200, 200, 0) returning id`,
+      [TENANT, ids.project, hSlot, ids.space],
+    )
+    expect(hDevice).toBeTruthy()
+    // 新版本包同时含 G/H 两层；G 先收敛，改 H 后 G 的期望哈希也会变
+    const release = await service.create(actor, { projectId: ids.project, notes: 'N1 双设备' })
+    const rollout = await service.createRollout(actor, {
+      releaseId: release.id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const before = await targetOf(deviceId)
+    const beforeCmd = (
+      await admin.query<{ params: { contentHash: string } }>(
+        'select params from device_commands where id = $1',
+        [before.command_id],
+      )
+    ).rows[0]
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: before.command_id,
+      phase: 'succeeded',
+      error: null,
+      result: {
+        contentHash: beforeCmd?.params.contentHash as string,
+        releaseSeq: release.seq,
+        via: 'full',
+      },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+    const [done] = (
+      await admin.query<{ status: string }>('select status from rollouts where id = $1', [
+        rollout.id,
+      ])
+    ).rows
+    expect(done?.status).toBe('completed')
+
+    const slotRow = (
+      await admin.query<{ version: number }>('select version from device_slots where id = $1', [
+        hSlot,
+      ])
+    ).rows[0]
+    await fleet.updateSlot(actor, {
+      id: hSlot,
+      expectedVersion: slotRow?.version as number,
+      position: { pixel: { x: 320, y: 260 }, floor: 0 },
+      heading: 0,
+    })
+
+    const after = await targetOf(deviceId)
+    expect(after.command_id).not.toBe(before.command_id)
+    expect(after.status).toBe('queued')
+    const [running] = (
+      await admin.query<{ status: string }>('select status from rollouts where id = $1', [
+        rollout.id,
+      ])
+    ).rows
+    expect(running?.status).toBe('running')
+    const afterCmd = (
+      await admin.query<{ params: { contentHash: string } }>(
+        'select params from device_commands where id = $1',
+        [after.command_id],
+      )
+    ).rows[0]
+    expect(afterCmd?.params.contentHash).not.toBe(beforeCmd?.params.contentHash)
+  })
+
+  it('N2：发布后新建设备位，单台下发前补建覆盖，不拿版本自身哈希', async () => {
+    const one = async (text: string, params: unknown[]) =>
+      (await admin.query<{ id: string }>(text, params)).rows[0]?.id as string
+    const project = await one(
+      `insert into projects (tenant_id, name, code, status, kind, languages) values ($1, 'N2 园区', 'N2', 'active', 'park', '{zh}') returning id`,
+      [TENANT],
+    )
+    const space = await one(
+      `insert into spaces (tenant_id, project_id, kind, name) values ($1, $2, 'area', '{"zh":"园区"}') returning id`,
+      [TENANT, project],
+    )
+    await one(
+      `insert into pois (tenant_id, project_id, space_id, name, x, y, status) values ($1, $2, $3, '{"zh":"大门"}', 100, 100, 'active') returning id`,
+      [TENANT, project, space],
+    )
+    const tiles = Buffer.from('N2 layer test bytes')
+    const sha = sha256Hex(tiles)
+    const keyPath = `t/${TENANT}/sha256/${sha.slice(0, 2)}/${sha}`
+    await storage.put(keyPath, tiles, { contentType: 'application/vnd.pmtiles' })
+    const asset = await one(
+      `insert into assets (tenant_id, sha256, storage_key, content_type, byte_size) values ($1, $2, $3, 'application/vnd.pmtiles', $4) returning id`,
+      [TENANT, sha, keyPath, tiles.length],
+    )
+    const bm = await one(
+      `insert into basemap_versions (tenant_id, project_id, space_id, seq, source_asset_id, archive_asset_id, width, height, max_level, zoom_offset, status)
+       values ($1, $2, $3, 1, $4, $4, 2000, 1000, 3, 10, 'ready') returning id`,
+      [TENANT, project, space, asset],
+    )
+    await admin.query('update spaces set basemap_version_id = $1 where id = $2', [bm, space])
+    const release = await service.create(actor, { projectId: project, notes: 'N2 无设备层' })
+    expect(release.status).toBe('ready')
+    const base = release.manifest as { files: { path: string }[] }
+    expect(base.files.some((f) => f.path.startsWith('devices/'))).toBe(false)
+
+    const slot = await one(
+      `insert into device_slots (tenant_id, project_id, name, space_id, x, y, floor, heading, status)
+       values ($1, $2, 'N2 屏', $3, 300, 300, 0, 0, 'active') returning id`,
+      [TENANT, project, space],
+    )
+    const device = await one(
+      `insert into devices (tenant_id, project_id, name, lifecycle, slot_id, space_id, x, y, floor)
+       values ($1, $2, 'N2 屏', 'active', $3, $4, 300, 300, 0) returning id`,
+      [TENANT, project, slot, space],
+    )
+    const rollout = await service.createRollout(actor, {
+      releaseId: release.id,
+      targetKind: 'device',
+      targetDeviceId: device,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    expect(rollout.id).toBeTruthy()
+    const target = (
+      await admin.query<{ command_id: string | null }>(
+        'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout.id, device],
+      )
+    ).rows[0]
+    const cmd = (
+      await admin.query<{ params: { contentHash: string } }>(
+        'select params from device_commands where id = $1',
+        [target?.command_id],
+      )
+    ).rows[0]
+    expect(cmd?.params.contentHash).not.toBe(release.contentHash)
+    const artifact = (
+      await admin.query<{ storage_key: string }>(
+        `select storage_key from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [release.id],
+      )
+    ).rows[0]
+    expect(artifact).toBeDefined()
+    const stored = await storage.get(artifact?.storage_key as string)
+    const files = new Map(
+      readZip(Buffer.from(stored?.body as Uint8Array)).map((e) => [e.path, e.data]),
+    )
+    expect(files.has(`devices/${slot}.json`)).toBe(true)
+    const delta = JSON.parse(Buffer.from(files.get('delta.json') as Uint8Array).toString()) as {
+      targetContentHash: string
+    }
+    expect(delta.targetContentHash).toBe(cmd?.params.contentHash)
+  })
 })
 
 describe.skipIf(!hasTestDatabase())('H2 覆盖重建流式拼装（PostgreSQL）', () => {

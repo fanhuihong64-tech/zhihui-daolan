@@ -1152,6 +1152,18 @@ export class ReleaseService {
     })
   }
 
+  /**
+   * 目标被重新置为 pending 时，把已经 completed 的下发单翻回 running（J1）。
+   * 单台下发派完即 completed；之后改位/刷新/重试经 desiredFor 重下、或失败回执触发自动重发，
+   * 只有让下发单回到 running，tick/advance 才会把 pending 目标重新派出去。幂等。
+   */
+  async #reopenCompletedRollout(tx: Tx, rolloutId: string): Promise<void> {
+    await tx
+      .update(rollouts)
+      .set({ status: 'running', completedAt: null, updatedAt: this.#now() })
+      .where(and(eq(rollouts.id, rolloutId), eq(rollouts.status, 'completed')))
+  }
+
   /** 推进一次下发：派发本批未发的设备；本批全部完结后按失败率进入下一批、暂停或完成。幂等，可随时调用。 */
   async advance(tenantId: string, rolloutId: string): Promise<void> {
     const toDispatch = await withTenant(this.#db, tenantId, async (tx) => {
@@ -1365,8 +1377,8 @@ export class ReleaseService {
    */
   async #ensureLayerOverlay(tenantId: string, release: ReleaseRow): Promise<void> {
     if (!this.#key || !release.contentHash || !release.manifest) return
-    const base = release.manifest as unknown as PackageManifest
-    if (!base.files.some((f) => f.path.startsWith('devices/'))) return
+    // 版本包里可能没有 devices/（发布时还没有设备位）：新建设备位后仍要按现算设备层
+    // 补建覆盖，不能因为基线没有设备层就直接返回（N2）。
     await this.#serialized(`overlay:${tenantId}:${release.projectId}`, async () => {
       const { fresh, freshLayers } = await this.#collectFreshLayers(tenantId, release.projectId)
       const { target } = this.#overlayTarget(release, fresh, freshLayers)
@@ -1611,11 +1623,15 @@ export class ReleaseService {
         .select({ target: rolloutTargets, rollout: rollouts })
         .from(rolloutTargets)
         .innerJoin(rollouts, eq(rollouts.id, rolloutTargets.rolloutId))
+        .innerJoin(devices, eq(devices.id, rolloutTargets.deviceId))
         .where(
           and(
             eq(rollouts.projectId, projectId),
             inArray(rollouts.status, ['running', 'paused', 'completed']),
-            inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT]),
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
+            // 已生效的目标也要对账：改的是别的设备位时，本机期望哈希同样会变（N1）。
+            inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT, 'active']),
           ),
         ),
     )
@@ -1636,7 +1652,11 @@ export class ReleaseService {
             .where(eq(deviceCommands.id, target.commandId as string)),
         )
         if (command?.kind !== 'updateContent') continue
-        if (!['queued', 'delivered', 'acknowledged'].includes(command.status)) continue
+        const wasActive = target.status === 'active'
+        const commandOpen = ['queued', 'delivered', 'acknowledged'].includes(command.status)
+        // 在途目标按旧参数发出去的要作废重下；已生效目标只在命令确实成功过时重下（N1），
+        // 否则交给在途分支按原状态处理。
+        if (!commandOpen && !(wasActive && command.status === 'succeeded')) continue
         const params = command.params as UpdateContentParams | null
         if (typeof params?.contentHash !== 'string' || params.contentHash === desiredHash) continue
         const cancelled = await withTenant(this.#db, tenantId, async (tx) => {
@@ -1671,12 +1691,7 @@ export class ReleaseService {
             )
           // 单台下发派完即 completed：目标被退回 pending 后，把下发单翻回 running，
           // 锁外 advance 才肯重新派发（目标生效后 ack 链会再把它推进到 completed）
-          if (rollout.status === 'completed') {
-            await tx
-              .update(rollouts)
-              .set({ status: 'running', completedAt: null, updatedAt: this.#now() })
-              .where(and(eq(rollouts.id, rollout.id), eq(rollouts.status, 'completed')))
-          }
+          await this.#reopenCompletedRollout(tx, rollout.id)
           return true
         })
         if (cancelled) rearmed.push(rollout.id)
@@ -2268,7 +2283,11 @@ export class ReleaseService {
         })
         .where(and(eq(rolloutTargets.id, target.id), eq(rolloutTargets.status, status)))
         .returning({ id: rolloutTargets.id })
-      return !!t
+      if (!t) return false
+      // J1：completed 下发单上的目标被重新置为 pending 时，同事务把下发单翻回 running，
+      // 否则 tick/advance 只推进 running 的下发单，重下会永远停在 pending。
+      await this.#reopenCompletedRollout(tx, rollout.id)
+      return true
     })
     // 并发的另一次对账已经重下：按它的结果回
     if (!armed) return waiting
@@ -2648,6 +2667,8 @@ export class ReleaseService {
         )
         .returning()
       if (t) {
+        // J1：completed 下发单上的目标回 pending 后同样翻回 running，tick 才能到点重发。
+        await this.#reopenCompletedRollout(tx, t.rolloutId)
         const [r] = await tx.select().from(rollouts).where(eq(rollouts.id, t.rolloutId))
         if (r) await appendToOutbox(tx, [this.#rolloutEvent(r, t.deviceId, 'pending', 0)])
       }

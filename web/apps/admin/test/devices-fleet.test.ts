@@ -228,7 +228,7 @@ describe('内容版本对账状态', () => {
       contentState({ current: 'v3 abcdef012345', desired: desired('active'), upToDate: true }),
     ).toBe('current')
   })
-  it('本批未到、暂停、失败为 waiting，其余未到期望版本为 update', () => {
+  it('本批未到、暂停为 waiting，失败单独成态，其余未到期望版本为 update', () => {
     expect(contentState({ current: null, desired: desired('pending'), upToDate: null })).toBe(
       'waiting',
     )
@@ -237,7 +237,11 @@ describe('内容版本对账状态', () => {
     ).toBe('waiting')
     expect(
       contentState({ current: 'v2 aaaaaaaaaaaa', desired: desired('failed'), upToDate: false }),
-    ).toBe('waiting')
+    ).toBe('failed')
+    // 终端已报告与期望一致（回执丢了等场景）时，失败态不能盖过 current
+    expect(
+      contentState({ current: 'v3 abcdef012345', desired: desired('failed'), upToDate: true }),
+    ).toBe('current')
     expect(
       contentState({
         current: 'v2 aaaaaaaaaaaa',
