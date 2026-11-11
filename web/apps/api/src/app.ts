@@ -46,6 +46,7 @@ import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
 import { registerTakeawayFiles } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import type { SpeechTranslateService } from './modules/translate/service.pg.js'
+import compress from '@fastify/compress'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
 import {
@@ -170,6 +171,16 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   const secureCookies = config.env === 'production'
   const outgoingCookies = new WeakMap<object, string[]>()
+
+  // JSON 响应压缩（B2-3）：只压 application/json 且 >1KB 才压（小包压了不划算）；
+  // SSE（text/event-stream）与文件下载不在类型内，天然不受影响。经 Caddy 时
+  // Caddy 见已有 Content-Encoding 不会二次压缩；直连 API 的客户端同样受益。
+  // 终端（OkHttp）默认带 gzip 解压；brotli 是否启用看 App 适配清单的确认项。
+  await app.register(compress, {
+    threshold: 1_024,
+    encodings: ['br', 'gzip', 'deflate'],
+    customTypes: /^application\/json/,
+  })
 
   // 正在推送的 SSE 连接：关闭进程前先结束它们，否则长连接会让 app.close() 一直等
   const openStreams = new Set<() => void>()
