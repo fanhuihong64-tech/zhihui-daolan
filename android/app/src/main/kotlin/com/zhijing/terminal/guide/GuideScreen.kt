@@ -657,6 +657,21 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
                 MarkerLayer(content, camera, ui, GuideStrings.of(ui).youAreHere, null, null, {}, showPois = false)
             }
         }
+        // 品牌 Logo（屏保大版）：项目设了才出现，与待机播放同一位置
+        val dark = isDarkSurface()
+        remember(content, dark) { content.brandLogoFile(dark, topbar = false) }?.let { logo ->
+            BrandLogo(
+                logo,
+                maxWidth = 420.dp,
+                maxHeight = 96.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(TerminalTokens.Safe.edge)
+                    .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
+                    .background(c.surfacePage.copy(alpha = 0.88f))
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+            )
+        }
         Txt(
             clock(nowMs, content.manifest.timeZone),
             TerminalType.display.copy(fontFamily = ZjMono),
@@ -679,6 +694,8 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
             if (content.custom.attract.highlights) AttractHighlights(content, content.custom.attract.carouselMs, ui)
             StandbyNoticeBanner(content, nowMs, ui)
             Txt(content.projectName(ui), TerminalType.display, c.textPrimary, maxLines = 1)
+            // 品牌欢迎语：没填就不占位
+            content.welcome(ui)?.let { Txt(it, TerminalType.title, c.textSecondary, maxLines = 2) }
             Txt(GuideStrings.of(ui).touchToStart, TerminalType.body, c.textSecondary)
             Txt(
                 content.languages.filter { it != ui }.joinToString("  ·  ") { GuideStrings.of(it).touchToStart },

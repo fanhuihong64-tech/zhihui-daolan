@@ -50,7 +50,6 @@ import com.zhijing.core.generated.ZjTokens
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.MapInk
 import com.zhijing.terminal.guide.map.MarkerPlate
-import com.zhijing.terminal.ui.components.BrandMark
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
@@ -240,7 +239,10 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
     ) {
         Pressable(onClick = { session.resetToHome() }, fill = Color.Transparent, border = false, description = s.home) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BrandMark(markSize = LocalTerminalMetrics.current.icon(48.dp))
+                // 项目设了品牌 Logo 就用顶栏版 Logo，没设用知径径印
+                val dark = isDarkSurface()
+                val logo = remember(content, dark) { content.brandLogoFile(dark, topbar = true) }
+                TopBarMark(logo, markSize = LocalTerminalMetrics.current.icon(48.dp), description = null)
                 Spacer(Modifier.width(20.dp))
                 Txt(content.projectName(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
                 Spacer(Modifier.width(16.dp))

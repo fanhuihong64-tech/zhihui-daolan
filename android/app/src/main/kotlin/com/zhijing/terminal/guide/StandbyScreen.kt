@@ -1,7 +1,6 @@
 package com.zhijing.terminal.guide
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -29,7 +28,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -37,8 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -49,7 +45,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import com.zhijing.core.content.GuideContent
-import com.zhijing.core.customize.Brands
 import com.zhijing.core.customize.StandbyPlan
 import com.zhijing.core.customize.StandbySlide
 import com.zhijing.core.design.TerminalTokens
@@ -57,9 +52,7 @@ import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 待机画面之间的交叉淡入（比界面动效慢，远看不跳） */
@@ -129,9 +122,9 @@ fun StandbyScreen(content: GuideContent, plan: StandbyPlan, nowMs: Long, dark: B
                 null -> Unit
             }
         }
-        Brands.logoFor(content.manifest.brand, dark)?.let { logo ->
+        content.brandLogoFile(dark, topbar = false)?.let { logo ->
             StandbyLogo(
-                content.pkg.file(logo.screensaverFile),
+                logo,
                 Modifier
                     .align(Alignment.TopStart)
                     .padding(TerminalTokens.Safe.edge)
@@ -161,31 +154,23 @@ fun StandbyScreen(content: GuideContent, plan: StandbyPlan, nowMs: Long, dark: B
         ) {
             StandbyNoticeBanner(content, nowMs, ui)
             Txt(plan.caption ?: content.projectName(ui), TerminalType.title, c.textPrimary, maxLines = 2)
-            Txt(GuideStrings.of(ui).touchToStart, TerminalType.body, c.textSecondary)
+            // 品牌欢迎语（后台「项目品牌」里填的）：没填就不占位
+            content.welcome(ui)?.let { Txt(it, TerminalType.body, c.textSecondary, maxLines = 2) }
+            Txt(GuideStrings.of(ui).touchToStart, TerminalType.label, c.textMuted)
         }
     }
-}
-
-@Composable
-private fun rememberBitmap(file: File?): ImageBitmap? {
-    val bitmap by produceState<ImageBitmap?>(null, file) {
-        value = file?.let { f ->
-            withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(f.path)?.asImageBitmap() }.getOrNull() }
-        }
-    }
-    return bitmap
 }
 
 /** 整屏图片（裁切填满）；解不开时只留黑底 */
 @Composable
 private fun StandbyImage(file: File) {
-    val bitmap = rememberBitmap(file)
+    val bitmap = rememberImageFile(file)
     if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
 }
 
 @Composable
 private fun StandbyLogo(file: File, modifier: Modifier) {
-    val bitmap = rememberBitmap(file) ?: return
+    val bitmap = rememberImageFile(file) ?: return
     Box(modifier) {
         Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.heightIn(max = 96.dp).widthIn(max = 420.dp))
     }

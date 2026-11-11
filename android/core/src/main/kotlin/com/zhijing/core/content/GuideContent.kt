@@ -1,5 +1,6 @@
 package com.zhijing.core.content
 
+import com.zhijing.core.customize.Brands
 import com.zhijing.core.customize.TerminalCustomization
 import com.zhijing.core.customize.TerminalCustomizations
 import com.zhijing.core.generated.pkg.PackageBasemap
@@ -344,6 +345,18 @@ class GuideContent(val pkg: LoadedPackage) {
     }
 
     fun projectName(lang: String): String = pick(manifest.projectNames, lang)?.text ?: ""
+
+    /** 品牌欢迎语（清单 brand.welcome，按 [chain] 语言回退链取）；品牌没设或没写返回 null，界面留空不占位 */
+    fun welcome(lang: String): String? = Brands.welcome(manifest.brand, chain(lang))
+
+    /**
+     * 品牌 Logo 的本地文件：深色主题取深底版、浅色取浅底版（缺了退另一种，规则见 [Brands.logoFor]）；
+     * [topbar] 取顶栏尺寸版，否则取屏保大版。品牌没设或文件不在包里返回 null。
+     */
+    fun brandLogoFile(dark: Boolean, topbar: Boolean): File? {
+        val logo = Brands.logoFor(manifest.brand, dark) ?: return null
+        return pkg.file(if (topbar) logo.topbarFile else logo.screensaverFile).takeIf { it.isFile }
+    }
 
     fun categoryOf(poi: PackagePoi): PackageCategory? = categories.firstOrNull { poi.iconKey in it.poiIconKeys }
 
