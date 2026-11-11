@@ -920,7 +920,7 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     state.v4Hash = cmd?.params.contentHash as string
   })
 
-  it('H4：失败回执自动重发——退避内不派、到点补发、超限标失败可见', async () => {
+  it('H4/I1/I2：失败回执自动重发——退避 5/10/20/40/60 按失败链计、到点补发、超限标失败可见', async () => {
     const deviceId = await activeDeviceId()
     const rollout = await service.createRollout(actor, {
       releaseId: state.v4Id,
@@ -930,52 +930,69 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
       failureThreshold: 20,
       switchWhen: 'idle',
     })
-    const fakeNow = new ReleaseService({
+    // 可调假时钟：退避到期以失败盖戳（真实时钟）为基准，偏移越过本轮退避即到期
+    let offsetMs = 0
+    const clock = new ReleaseService({
       db,
       storage,
       fleet,
       downloads: new DownloadSigner('test-secret', 'http://placeholder'),
       signingKey: key,
       enqueueBuild: (job) => service.build(job.tenantId, job.releaseId),
-      now: () => new Date(Date.now() + 10 * 60_000),
+      now: () => new Date(Date.now() + offsetMs),
     })
+    const full = async () =>
+      (
+        await admin.query<{
+          status: string
+          retry_count: number
+          attempts: number
+          error_code: string
+          error_message: string
+        }>(
+          'select status, retry_count, attempts, error_code, error_message from rollout_targets where rollout_id = $1 and device_id = $2',
+          [rollout.id, deviceId],
+        )
+      ).rows[0]
+    const backoffs = [5_000, 10_000, 20_000, 40_000, 60_000]
     let t = await targetOf(deviceId)
     expect(t.command_id).toBeTruthy()
-    for (let round = 1; round <= 4; round++) {
+    for (let round = 1; round <= 5; round++) {
       await service.onCommandAck(TENANT, deviceId, {
         commandId: t.command_id,
         phase: 'failed',
         error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
         result: null,
       })
-      const marked = await targetOf(deviceId)
-      expect(marked.status).toBe('pending')
-      // 退避没到：真实时钟推进不派新指令，指令号不变
+      const marked = await full()
+      expect(marked?.status).toBe('pending')
+      // 失败链计数随重发递增（I1）：第 round 次失败记 round
+      expect(marked?.retry_count).toBe(round)
+      // 退避没到（真实时钟）：推进不派新指令，指令号不变
       await service.advance(TENANT, rollout.id)
       expect((await targetOf(deviceId)).command_id).toBe(t.command_id)
-      // 退避到点（假时钟 +10 分钟）：补发新指令
-      await fakeNow.advance(TENANT, rollout.id)
+      // 退避到点（假时钟越过本轮退避）：补发新指令
+      offsetMs = (backoffs[round - 1] as number) + 5_000
+      await clock.advance(TENANT, rollout.id)
       const next = await targetOf(deviceId)
       expect(next.command_id).not.toBe(t.command_id)
       expect(next.status).toBe('queued')
       t = next
     }
-    // 第 5 次下发再失败：到上限（共 5 次），标失败且原因可见
+    // 第 6 次失败：失败链 5 次重发已用尽 → 标失败且原因可见；
+    // attempts 是总派发数（首发 + 5 次重发 = 6），不参与超限判断（I1）
     await service.onCommandAck(TENANT, deviceId, {
       commandId: t.command_id,
       phase: 'failed',
       error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
       result: null,
     })
-    const final = (
-      await admin.query<{ status: string; error_code: string; error_message: string }>(
-        'select status, error_code, error_message from rollout_targets where device_id = $1 order by updated_at desc limit 1',
-        [deviceId],
-      )
-    ).rows[0]
+    const final = await full()
     expect(final?.status).toBe('failed')
+    expect(final?.retry_count).toBe(5)
+    expect(final?.attempts).toBe(6)
     expect(final?.error_code).toBe('DOWNLOAD_FAILED')
-    expect(final?.error_message).toContain('自动重发 4 次')
+    expect(final?.error_message).toContain('已自动重发 5 次')
   })
 
   it('H3：分段下载中途改位——旧链接按代读完旧包校验通过，随后新指令更新到新坐标', async () => {
@@ -1080,6 +1097,206 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     } finally {
       await app.close()
     }
+  })
+
+  it('I1：多次改位重下不吃失败链额度——改位后再失败仍有完整 5 次重发', async () => {
+    const deviceId = await activeDeviceId()
+    const rollout = await service.createRollout(actor, {
+      releaseId: state.v4Id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const full = async () =>
+      (
+        await admin.query<{
+          status: string
+          command_id: string
+          retry_count: number
+          attempts: number
+        }>(
+          'select status, command_id, retry_count, attempts from rollout_targets where rollout_id = $1 and device_id = $2',
+          [rollout.id, deviceId],
+        )
+      ).rows[0]
+    // 连改三次位：每次服务端作废重下（attempts 累加到 4），失败链计数始终清零
+    for (const [x, y] of [
+      [680, 240],
+      [700, 260],
+      [720, 280],
+    ] as const) {
+      const before = await full()
+      await moveSlot(x, y, 100)
+      const after = await full()
+      expect(after?.command_id).not.toBe(before?.command_id)
+      expect(after?.status).toBe('queued')
+      expect(after?.retry_count).toBe(0)
+    }
+    expect((await full())?.attempts).toBe(4)
+    // 改位后再失败：仍从第 1 次重发算起（I1 的实测场景：此前 attempts=6 就误判超限）
+    let t = await full()
+    for (let round = 1; round <= 5; round++) {
+      await service.onCommandAck(TENANT, deviceId, {
+        commandId: t?.command_id as string,
+        phase: 'failed',
+        error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+        result: null,
+      })
+      const marked = await full()
+      expect(marked?.status).toBe('pending')
+      expect(marked?.retry_count).toBe(round)
+      const res = await service.desiredFor(TENANT, deviceId, null)
+      expect(res.state).toBe('update')
+      t = await full()
+      expect(t?.status).toBe('queued')
+    }
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t?.command_id as string,
+      phase: 'failed',
+      error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+      result: null,
+    })
+    const final = await full()
+    expect(final?.status).toBe('failed')
+    expect(final?.retry_count).toBe(5)
+  })
+
+  it('I1：判失败后同指令真回执到达——哈希一致重新判为已收敛', async () => {
+    const deviceId = await activeDeviceId()
+    const rollout = await service.createRollout(actor, {
+      releaseId: state.v4Id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const full = async () =>
+      (
+        await admin.query<{ status: string; command_id: string; retry_count: number }>(
+          'select status, command_id, retry_count from rollout_targets where rollout_id = $1 and device_id = $2',
+          [rollout.id, deviceId],
+        )
+      ).rows[0]
+    // 把失败链走完：第 6 次失败标 failed
+    let t = await full()
+    for (let round = 1; round <= 5; round++) {
+      await service.onCommandAck(TENANT, deviceId, {
+        commandId: t?.command_id as string,
+        phase: 'failed',
+        error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+        result: null,
+      })
+      await service.desiredFor(TENANT, deviceId, null)
+      t = await full()
+    }
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t?.command_id as string,
+      phase: 'failed',
+      error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+      result: null,
+    })
+    expect((await full())?.status).toBe('failed')
+    const lastCommandId = (await full())?.command_id as string
+    const cmd = (
+      await admin.query<{ params: { contentHash: string } }>(
+        'select params from device_commands where id = $1',
+        [lastCommandId],
+      )
+    ).rows[0]
+    // 哈希对不上的迟到成功回执：不复活
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: lastCommandId,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: '0'.repeat(64), releaseSeq: state.v4Seq, via: 'full' },
+    })
+    expect((await full())?.status).toBe('failed')
+    // 同一指令的真回执（哈希与期望一致）：重新判为已收敛，失败链清零
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: lastCommandId,
+      phase: 'succeeded',
+      error: null,
+      result: {
+        contentHash: cmd?.params.contentHash as string,
+        releaseSeq: state.v4Seq,
+        via: 'full',
+      },
+    })
+    const revived = await full()
+    expect(revived?.status).toBe('active')
+    expect(revived?.retry_count).toBe(0)
+  })
+
+  it('I2：tick 精确推进——排程到点开跑、退避未到不派到点派', async () => {
+    const deviceId = await activeDeviceId()
+    const byRollout = async (rolloutId: string) =>
+      (
+        await admin.query<{ status: string; command_id: string | null }>(
+          'select status, command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+          [rolloutId, deviceId],
+        )
+      ).rows[0]
+    const clockService = (offsetMs: number) =>
+      new ReleaseService({
+        db,
+        storage,
+        fleet,
+        downloads: new DownloadSigner('test-secret', 'http://placeholder'),
+        signingKey: key,
+        enqueueBuild: (job) => service.build(job.tenantId, job.releaseId),
+        now: () => new Date(Date.now() + offsetMs),
+      })
+    // 排程下发：到点前 tick 不动；假时钟到点后 tick 开跑并派发
+    const rollout = await service.createRollout(actor, {
+      releaseId: state.v4Id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'scheduled',
+      scheduledAt: new Date(Date.now() + 60_000).toISOString(),
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    await service.tick([TENANT])
+    expect((await byRollout(rollout.id))?.command_id).toBeNull()
+    await clockService(61_000).tick([TENANT])
+    const started = await byRollout(rollout.id)
+    expect(started?.command_id).toBeTruthy()
+    expect(started?.status).toBe('queued')
+    // 退避：失败后真实时钟 tick 不派（5 秒未到）；假时钟越过 5 秒 tick 补发
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: started?.command_id as string,
+      phase: 'failed',
+      error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+      result: null,
+    })
+    expect((await byRollout(rollout.id))?.status).toBe('pending')
+    await service.tick([TENANT])
+    expect((await byRollout(rollout.id))?.command_id).toBe(started?.command_id)
+    await clockService(6_000).tick([TENANT])
+    const resent = await byRollout(rollout.id)
+    expect(resent?.command_id).not.toBe(started?.command_id)
+    expect(resent?.status).toBe('queued')
+    // 收尾：报对生效
+    const cmd = (
+      await admin.query<{ params: { contentHash: string } }>(
+        'select params from device_commands where id = $1',
+        [resent?.command_id],
+      )
+    ).rows[0]
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: resent?.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: {
+        contentHash: cmd?.params.contentHash as string,
+        releaseSeq: state.v4Seq,
+        via: 'full',
+      },
+    })
+    expect((await byRollout(rollout.id))?.status).toBe('active')
   })
 })
 
