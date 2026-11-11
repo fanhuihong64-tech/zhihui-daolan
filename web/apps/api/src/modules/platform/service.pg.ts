@@ -343,10 +343,14 @@ export class PlatformService {
 
   async templates(actor: PlatformActor): Promise<{ items: PlatformTemplate[] }> {
     return this.#asPlatform(actor, async (tx) => {
-      const [own, types] = await Promise.all([
-        tx.select().from(platformTemplates).orderBy(asc(platformTemplates.createdAt)),
-        tx.select({ name: deviceTypes.name, templateId: deviceTypes.templateId }).from(deviceTypes),
-      ])
+      // B1-2a：同一事务连接上顺序执行，不并发查询（pg@9 会报错）
+      const own = await tx
+        .select()
+        .from(platformTemplates)
+        .orderBy(asc(platformTemplates.createdAt))
+      const types = await tx
+        .select({ name: deviceTypes.name, templateId: deviceTypes.templateId })
+        .from(deviceTypes)
       const usedBy = (id: string) => types.filter((t) => t.templateId === id).map((t) => t.name)
       return {
         items: [

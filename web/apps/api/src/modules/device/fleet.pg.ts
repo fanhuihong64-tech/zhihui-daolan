@@ -1065,28 +1065,29 @@ export class DeviceFleetService {
   async #decorateSlots(tenantId: string, rows: DeviceSlotRow[]): Promise<DeviceSlot[]> {
     if (!rows.length) return []
     const ids = rows.map((r) => r.id)
-    const [codes, active, types] = await withTenant(this.#db, tenantId, (tx) =>
-      Promise.all([
-        tx
-          .select()
-          .from(activationCodes)
-          .where(and(inArray(activationCodes.slotId, ids), isNull(activationCodes.voidedAt)))
-          .orderBy(desc(activationCodes.createdAt)),
-        tx
-          .select({ id: devices.id, slotId: devices.slotId })
-          .from(devices)
-          .where(
-            and(
-              inArray(devices.slotId, ids),
-              eq(devices.lifecycle, 'active'),
-              isNull(devices.deletedAt),
-            ),
+    // B1-2a：同一个事务（同一连接）上不许并发查询——pg 已报弃用警告，pg@9 会直接报错。
+    // 三条读查询顺序执行；结果口径不变。
+    const [codes, active, types] = await withTenant(this.#db, tenantId, async (tx) => {
+      const codes = await tx
+        .select()
+        .from(activationCodes)
+        .where(and(inArray(activationCodes.slotId, ids), isNull(activationCodes.voidedAt)))
+        .orderBy(desc(activationCodes.createdAt))
+      const active = await tx
+        .select({ id: devices.id, slotId: devices.slotId })
+        .from(devices)
+        .where(
+          and(
+            inArray(devices.slotId, ids),
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
           ),
-        tx
-          .select({ id: deviceTypes.id, key: deviceTypes.key, name: deviceTypes.name })
-          .from(deviceTypes),
-      ]),
-    )
+        )
+      const types = await tx
+        .select({ id: deviceTypes.id, key: deviceTypes.key, name: deviceTypes.name })
+        .from(deviceTypes)
+      return [codes, active, types] as const
+    })
     const typeOf = new Map(types.map((t) => [t.id, t]))
     const fallbackType = types.find((t) => t.key === 'guide') ?? {
       id: '',
