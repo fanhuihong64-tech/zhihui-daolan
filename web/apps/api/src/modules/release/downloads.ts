@@ -24,6 +24,12 @@ const CHUNK = 4 * 1024 * 1024
  * 再由侧车找到整包——任何中间窗口读到的要么是完整旧代、要么是完整新代，
  * 不会拼出混合字节，也不会出现「差分已是新代、侧车还是旧代」的错代整包
  * （侧车与差分的目标哈希还要再对一次，对不上当作没有整包）。
+ *
+ * 链接绑定代号（H3）：覆盖相关的下载链接在签名里带 g=代号，服务端按代号取对象，
+ * 不再经产物行现推——终端限速分段下载期间又改位，行指针切到新一代，本次下载仍
+ * 把旧代完整读完、校验通过，装完旧坐标后由新指令再更新。旧代被取代后进保留期
+ * （代际登记 layer-overlay-index.json 记到期时间），到期且无未完结指令引用才删；
+ * 无代号的旧链接维持按行推代的老口径。
  */
 export const layerOverlayGen = (targetContentHash: string) => targetContentHash.slice(0, 16)
 export const layerOverlayKey = (tenantId: string, releaseId: string, gen: string) =>
@@ -32,6 +38,23 @@ export const layerOverlayFullKey = (tenantId: string, releaseId: string, gen: st
   `t/${tenantId}/releases/${releaseId}/layer-overlay-full-${gen}.zip`
 export const layerOverlayFullMetaKey = (tenantId: string, releaseId: string, gen: string) =>
   `t/${tenantId}/releases/${releaseId}/layer-overlay-full-${gen}.json`
+/**
+ * 覆盖代际登记（H3）：一个版本一份，记当前代与每一代的差分大小/哈希、保留到期时间。
+ * 下载按代寻址要查旧代差分的元信息（产物行只存当前代），旧代保留与回收也以它为准。
+ */
+export const layerOverlayIndexKey = (tenantId: string, releaseId: string) =>
+  `t/${tenantId}/releases/${releaseId}/layer-overlay-index.json`
+export interface LayerOverlayGeneration {
+  targetContentHash: string
+  deltaSize: number
+  deltaSha256: string
+  /** 保留到期（ISO）；null = 当前代，常驻不删 */
+  retainUntil: string | null
+}
+export interface LayerOverlayIndex {
+  current: string | null
+  generations: Record<string, LayerOverlayGeneration>
+}
 /** F2 时期的固定键（无代号）：重建/清理时顺手删掉，免得旧数据残留 */
 export const layerOverlayLegacyKeys = (tenantId: string, releaseId: string) => [
   `t/${tenantId}/releases/${releaseId}/layer-overlay.zip`,
@@ -52,20 +75,37 @@ export class DownloadSigner {
     this.#baseUrl = baseUrl.replace(/\/$/, '')
   }
 
-  #mac(tenantId: string, artifactId: string, deviceId: string, exp: number, variant?: 'full') {
+  #mac(
+    tenantId: string,
+    artifactId: string,
+    deviceId: string,
+    exp: number,
+    variant?: 'full',
+    gen?: string,
+  ) {
     return createHmac('sha256', this.#key)
-      .update(`${tenantId}.${artifactId}.${deviceId}.${exp}${variant ? `.${variant}` : ''}`)
+      .update(
+        `${tenantId}.${artifactId}.${deviceId}.${exp}${variant ? `.${variant}` : ''}${gen ? `.${gen}` : ''}`,
+      )
       .digest('base64url')
   }
 
-  url(tenantId: string, artifactId: string, deviceId: string, expiresAt: Date, variant?: 'full') {
+  url(
+    tenantId: string,
+    artifactId: string,
+    deviceId: string,
+    expiresAt: Date,
+    variant?: 'full',
+    gen?: string,
+  ) {
     const exp = Math.floor(expiresAt.getTime() / 1000)
     const q = new URLSearchParams({
       t: tenantId,
       d: deviceId,
       e: String(exp),
-      s: this.#mac(tenantId, artifactId, deviceId, exp, variant),
+      s: this.#mac(tenantId, artifactId, deviceId, exp, variant, gen),
       ...(variant ? { v: variant } : {}),
+      ...(gen ? { g: gen } : {}),
     })
     return `${this.#baseUrl}${ARTIFACT_DOWNLOAD_PATH.replace(':id', artifactId)}?${q}`
   }
@@ -74,17 +114,19 @@ export class DownloadSigner {
     artifactId: string,
     q: Record<string, string | undefined>,
     now = Date.now(),
-  ): { tenantId: string; deviceId: string; variant: 'full' | null } | null {
+  ): { tenantId: string; deviceId: string; variant: 'full' | null; gen: string | null } | null {
     const { t, d, e, s } = q
     if (!t || !d || !e || !s || !isUuidV7(t) || !isUuidV7(d) || !isUuidV7(artifactId)) return null
     const variant = q.v === undefined ? null : q.v === 'full' ? 'full' : undefined
     if (variant === undefined) return null
+    const gen = q.g
+    if (gen !== undefined && !/^[0-9a-f]{16}$/.test(gen)) return null
     const exp = Number(e)
     if (!Number.isInteger(exp) || exp * 1000 < now) return null
-    const expected = Buffer.from(this.#mac(t, artifactId, d, exp, variant ?? undefined))
+    const expected = Buffer.from(this.#mac(t, artifactId, d, exp, variant ?? undefined, gen))
     const given = Buffer.from(s)
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
-    return { tenantId: t, deviceId: d, variant }
+    return { tenantId: t, deviceId: d, variant, gen: gen ?? null }
   }
 }
 
@@ -148,40 +190,79 @@ export function registerArtifactDownloads(
       )
       if (!artifact) return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
       let serving = artifact
+      const isOverlayDelta =
+        artifact.kind === 'delta' &&
+        !!artifact.baseReleaseId &&
+        artifact.baseReleaseId === artifact.releaseId
       if (ok.variant === 'full') {
         // 变体只对覆盖差分产物（kind=delta 且基线是版本自身）成立：给的是同版本的合并整包。
-        // 整包按代寻址：先读差分里的目标哈希推出侧车键，侧车的目标哈希与差分对上才供包。
-        if (
-          artifact.kind !== 'delta' ||
-          !artifact.baseReleaseId ||
-          artifact.baseReleaseId !== artifact.releaseId
-        )
+        if (!isOverlayDelta)
           return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
-        const deltaStored = await deps.storage.get(artifact.storageKey)
-        if (!deltaStored) return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
         try {
-          const entry = readZip(Buffer.from(deltaStored.body)).find((e) => e.path === 'delta.json')
-          if (!entry) throw new Error('差分缺 delta.json')
-          const delta = JSON.parse(new TextDecoder().decode(entry.data)) as {
-            targetContentHash: string
+          if (ok.gen) {
+            // 按代寻址（H3）：链接里就带着代号，直接取这一代的侧车——产物行后来切到
+            // 新一代也不影响本次下载，分段续传拿到的始终是同一代的字节。
+            const metaStored = await deps.storage.get(
+              layerOverlayFullMetaKey(ok.tenantId, artifact.releaseId, ok.gen),
+            )
+            if (!metaStored) throw new Error('侧车不存在')
+            const meta = JSON.parse(new TextDecoder().decode(metaStored.body)) as {
+              targetContentHash: string
+              key: string
+              size: number
+              sha256: string
+            }
+            if (layerOverlayGen(meta.targetContentHash) !== ok.gen)
+              throw new Error('侧车与链接不同代')
+            serving = { ...artifact, storageKey: meta.key, size: meta.size, sha256: meta.sha256 }
+          } else {
+            // 无代号的旧链接：按产物行现指的差分推代（差分与侧车目标哈希对上才供包）
+            const deltaStored = await deps.storage.get(artifact.storageKey)
+            if (!deltaStored) throw new Error('差分不存在')
+            const entry = readZip(Buffer.from(deltaStored.body)).find(
+              (e) => e.path === 'delta.json',
+            )
+            if (!entry) throw new Error('差分缺 delta.json')
+            const delta = JSON.parse(new TextDecoder().decode(entry.data)) as {
+              targetContentHash: string
+            }
+            const metaStored = await deps.storage.get(
+              layerOverlayFullMetaKey(
+                ok.tenantId,
+                artifact.releaseId,
+                layerOverlayGen(delta.targetContentHash),
+              ),
+            )
+            if (!metaStored) throw new Error('侧车不存在')
+            const meta = JSON.parse(new TextDecoder().decode(metaStored.body)) as {
+              targetContentHash: string
+              key: string
+              size: number
+              sha256: string
+            }
+            if (meta.targetContentHash !== delta.targetContentHash)
+              throw new Error('侧车与差分不同代')
+            serving = { ...artifact, storageKey: meta.key, size: meta.size, sha256: meta.sha256 }
           }
-          const metaStored = await deps.storage.get(
-            layerOverlayFullMetaKey(
-              ok.tenantId,
-              artifact.releaseId,
-              layerOverlayGen(delta.targetContentHash),
-            ),
+        } catch {
+          return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
+        }
+      } else if (ok.gen && isOverlayDelta) {
+        // 覆盖差分本体也按代供（H3）：产物行只存当前代，旧代差分的键与元信息查代际登记
+        try {
+          const indexStored = await deps.storage.get(
+            layerOverlayIndexKey(ok.tenantId, artifact.releaseId),
           )
-          if (!metaStored) throw new Error('侧车不存在')
-          const meta = JSON.parse(new TextDecoder().decode(metaStored.body)) as {
-            targetContentHash: string
-            key: string
-            size: number
-            sha256: string
+          if (!indexStored) throw new Error('代际登记不存在')
+          const index = JSON.parse(new TextDecoder().decode(indexStored.body)) as LayerOverlayIndex
+          const generation = index.generations[ok.gen]
+          if (!generation) throw new Error('这一代已回收')
+          serving = {
+            ...artifact,
+            storageKey: layerOverlayKey(ok.tenantId, artifact.releaseId, ok.gen),
+            size: generation.deltaSize,
+            sha256: generation.deltaSha256,
           }
-          if (meta.targetContentHash !== delta.targetContentHash)
-            throw new Error('侧车与差分不同代')
-          serving = { ...artifact, storageKey: meta.key, size: meta.size, sha256: meta.sha256 }
         } catch {
           return reply.code(404).send({ code: 'NOT_FOUND', message: '产物不存在' })
         }
