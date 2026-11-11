@@ -2,12 +2,59 @@ import { createDatabase, createPool } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
 import { privateKeyFromSeed, readZip, sha256Hex } from '@zhijing/pack'
 import { MemoryObjectStorage } from '@zhijing/storage'
+import Fastify from 'fastify'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DeviceFleetService } from '../src/modules/device/fleet.pg.js'
 import { DeviceTokenSigner } from '../src/modules/device/tokens.js'
-import { DownloadSigner } from '../src/modules/release/downloads.js'
+import { DownloadSigner, registerArtifactDownloads } from '../src/modules/release/downloads.js'
 import { ReleaseService } from '../src/modules/release/service.pg.js'
+
+/** 记录每次对象读写的存储替身：H2 流式断言用（数整包有没有被整读、分段多大、走没走流式写） */
+class RecordingStorage extends MemoryObjectStorage {
+  calls: Array<{ op: string; key: string; length?: number; chunks?: number }> = []
+  #inRange = 0
+
+  reset(): void {
+    this.calls = []
+  }
+
+  override async get(key: string) {
+    const found = await super.get(key)
+    // 内存驱动的 getRange 内部借道 get（真实驱动是磁盘/对象存储的真分段读）：
+    // 分段读期间的整读是驱动实现细节，不记作服务层的整包读
+    if (this.#inRange === 0) this.calls.push({ op: 'get', key, length: found?.byteSize })
+    return found
+  }
+
+  override async getRange(key: string, offset: number, length: number) {
+    this.#inRange += 1
+    try {
+      const found = await super.getRange(key, offset, length)
+      this.calls.push({ op: 'getRange', key, length })
+      return found
+    } finally {
+      this.#inRange -= 1
+    }
+  }
+
+  override async putStream(
+    key: string,
+    source: AsyncIterable<Uint8Array>,
+    opts: { contentType: string },
+  ) {
+    let chunks = 0
+    const counted = (async function* () {
+      for await (const chunk of source) {
+        chunks += 1
+        yield chunk
+      }
+    })()
+    const written = await super.putStream(key, counted, opts)
+    this.calls.push({ op: 'putStream', key, chunks })
+    return written
+  }
+}
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000d2'
 const USER = '019a5d00-0000-7000-8000-0000000000d9'
@@ -32,7 +79,19 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
   const key = privateKeyFromSeed(SEED)
   const ids = {} as Record<'project' | 'space' | 'poi' | 'slot' | 'device', string>
   const actor = { tenantId: TENANT, userId: USER, scope: undefined }
-  const state = { releaseId: '', releaseHash: '', overlay1Hash: '', overlay2Hash: '' }
+  const state = {
+    releaseId: '',
+    releaseHash: '',
+    overlay1Hash: '',
+    overlay2Hash: '',
+    v2Id: '',
+    v2Hash: '',
+    v3Id: '',
+    v3Hash: '',
+    v4Id: '',
+    v4Hash: '',
+    v4Seq: 0,
+  }
 
   type UpdateParams = {
     contentHash: string
@@ -394,7 +453,24 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
   }
   const g3 = { h3: '', h4: '', h5: '' }
 
-  it('G3d：succeeded 回执报旧哈希不判收敛——目标不置 active 并重发，报对才生效', async () => {
+  /** 读某版本当前覆盖差分里的设备层文件（按产物行现指的代） */
+  async function servedLayerOf(releaseId: string, slotId: string): Promise<Buffer> {
+    const artifact = (
+      await admin.query<{ storage_key: string }>(
+        `select storage_key from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [releaseId],
+      )
+    ).rows[0]
+    const stored = await storage.get(artifact?.storage_key as string)
+    expect(stored, '覆盖差分应存在').toBeTruthy()
+    const files = new Map(
+      readZip(Buffer.from(stored?.body as Uint8Array)).map((e) => [e.path, e.data]),
+    )
+    return Buffer.from(files.get(`devices/${slotId}.json`) as Uint8Array)
+  }
+
+  it('G3d：succeeded 回执报旧哈希不判收敛——目标不置 active，对账补发新指令，报对才生效', async () => {
     const deviceId = await activeDeviceId()
     await moveSlot(700, 300, 90)
     const res = await service.desiredFor(TENANT, deviceId, state.overlay2Hash)
@@ -410,12 +486,25 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
       error: null,
       result: { contentHash: state.overlay2Hash, releaseSeq: 1, via: 'full' },
     })
+    // H4 语义：不判收敛、也不立即判失败——目标回 pending 打自动重发标记，等退避/对账补发
     const t2 = await targetOf(deviceId)
-    expect(t2.status).not.toBe('active')
-    expect(t2.command_id).not.toBe(t1.command_id)
+    expect(t2.status).toBe('pending')
+    expect(t2.command_id).toBe(t1.command_id)
+    const marked = (
+      await admin.query<{ error_code: string }>(
+        'select error_code from rollout_targets where device_id = $1 order by updated_at desc limit 1',
+        [deviceId],
+      )
+    ).rows[0]
+    expect(marked?.error_code).toBe('AUTO_RESEND')
+    // 终端来对账（在线）→ 不等退避，立即补发一条新指令
+    const again = await service.desiredFor(TENANT, deviceId, state.overlay2Hash)
+    expect(again.state).toBe('update')
+    expect(again.commandId).toBeTruthy()
+    expect(again.commandId).not.toBe(t1.command_id)
     // 重发的指令报对哈希才置 active
     await service.onCommandAck(TENANT, deviceId, {
-      commandId: t2.command_id,
+      commandId: again.commandId as string,
       phase: 'succeeded',
       error: null,
       result: { contentHash: h3, releaseSeq: 1, via: 'delta' },
@@ -461,7 +550,7 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     expect((await targetOf(deviceId)).status).toBe('active')
   })
 
-  it('G3b：覆盖三件按代写键，上一代在指针切换后被回收', async () => {
+  it('G3b/H3：覆盖三件按代写键；上一代不立即删，进保留期（代际登记可查）', async () => {
     const prefix = `t/${TENANT}/releases/${state.releaseId}`
     const gen = (h: string) => h.slice(0, 16)
     const artifact = (
@@ -475,18 +564,29 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     expect(artifact?.storage_key).toBe(`${prefix}/layer-overlay-${gen(g3.h5)}.zip`)
     expect(await storage.get(`${prefix}/layer-overlay-full-${gen(g3.h5)}.zip`)).toBeTruthy()
     expect(await storage.get(`${prefix}/layer-overlay-full-${gen(g3.h5)}.json`)).toBeTruthy()
-    // 上几代与 F2 时期固定键：都应已被回收
+    // 上几代（H3 前是立即回收）：下载可能还在分段读它们，改判保留——三件都还在
     for (const h of [g3.h4, g3.h3, state.overlay2Hash]) {
-      expect(await storage.get(`${prefix}/layer-overlay-${gen(h)}.zip`)).toBeNull()
-      expect(await storage.get(`${prefix}/layer-overlay-full-${gen(h)}.zip`)).toBeNull()
-      expect(await storage.get(`${prefix}/layer-overlay-full-${gen(h)}.json`)).toBeNull()
+      expect(await storage.get(`${prefix}/layer-overlay-${gen(h)}.zip`)).toBeTruthy()
+      expect(await storage.get(`${prefix}/layer-overlay-full-${gen(h)}.zip`)).toBeTruthy()
+      expect(await storage.get(`${prefix}/layer-overlay-full-${gen(h)}.json`)).toBeTruthy()
     }
+    // 代际登记：当前代 = h5；被取代的代都打了保留到期时间
+    const indexStored = await storage.get(`${prefix}/layer-overlay-index.json`)
+    expect(indexStored).toBeTruthy()
+    const index = JSON.parse(Buffer.from(indexStored?.body as Uint8Array).toString()) as {
+      current: string
+      generations: Record<string, { retainUntil: string | null }>
+    }
+    expect(index.current).toBe(gen(g3.h5))
+    expect(index.generations[gen(g3.h5)]?.retainUntil).toBeNull()
+    expect(index.generations[gen(g3.h4)]?.retainUntil).toBeTruthy()
+    // F2 时期固定键仍是立即回收的历史残留
     expect(await storage.get(`${prefix}/layer-overlay.zip`)).toBeNull()
     expect(await storage.get(`${prefix}/layer-overlay-full.zip`)).toBeNull()
     expect(await storage.get(`${prefix}/layer-overlay-full.json`)).toBeNull()
   })
 
-  it('G3a：只给在用版本重建覆盖；不再被使用的版本覆盖对象被清理', async () => {
+  it('G3a：只给在用版本重建覆盖；不再被使用的版本停建并转入保留期', async () => {
     const deviceId = await activeDeviceId()
     // 第二个 ready 版本：从没下发给任何设备，不在用
     const release2 = await service.create(actor, { projectId: ids.project, notes: '无人用版' })
@@ -511,21 +611,653 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
       `t/${TENANT}/releases/${state.releaseId}/layer-overlay-${h6.slice(0, 16)}.zip`,
     )
     expect(await storage.get(artifact?.storage_key as string)).toBeTruthy()
-    // 让在用版本「不再被使用」：目标作废后再次改位，覆盖对象应被清理
+    // 让在用版本「不再被使用」：目标作废后再次改位，不再重建（行指针不动），
+    // 对象转入保留期（H3）——可能还有终端在分段读这一代，不能立即删
     await admin.query(`update rollout_targets set status = 'superseded' where device_id = $1`, [
       deviceId,
     ])
     await moveSlot(620, 640, 220)
-    expect(await storage.get(artifact?.storage_key as string)).toBeNull()
+    expect(await storage.get(artifact?.storage_key as string)).toBeTruthy()
     expect(
       await storage.get(
         `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full-${h6.slice(0, 16)}.zip`,
       ),
-    ).toBeNull()
-    expect(
-      await storage.get(
-        `t/${TENANT}/releases/${state.releaseId}/layer-overlay-full-${h6.slice(0, 16)}.json`,
-      ),
-    ).toBeNull()
+    ).toBeTruthy()
+    const indexStored = await storage.get(
+      `t/${TENANT}/releases/${state.releaseId}/layer-overlay-index.json`,
+    )
+    const index = JSON.parse(Buffer.from(indexStored?.body as Uint8Array).toString()) as {
+      current: string | null
+      generations: Record<string, { retainUntil: string | null }>
+    }
+    expect(index.current).toBeNull()
+    expect(index.generations[h6.slice(0, 16)]?.retainUntil).toBeTruthy()
+  })
+
+  // ── H（第四轮返工）：下发时补建、真在用判定、按代下载、服务端自愈 ──────────
+
+  it('H2：设备换版后旧版不再重建——改位只重建当前装着的版本', async () => {
+    const deviceId = await activeDeviceId()
+    // 当前装着的版本（release1）：记下它的覆盖行
+    const before = (
+      await admin.query<{ storage_key: string; sha256: string }>(
+        `select storage_key, sha256 from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [state.releaseId],
+      )
+    ).rows[0]
+    // 发布新版并下发装上（真实流程：建下发 → 回执生效）
+    const v2 = await service.create(actor, { projectId: ids.project, notes: '换版目标' })
+    expect(v2.status).toBe('ready')
+    const rollout2 = await service.createRollout(actor, {
+      releaseId: v2.id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const t2 = (
+      await admin.query<{ command_id: string }>(
+        'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout2.id, deviceId],
+      )
+    ).rows[0]
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t2?.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: v2.contentHash as string, releaseSeq: v2.seq, via: 'full' },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+    // 改位：v2（装着）应重建覆盖；release1（已换下）不应重建——产物行逐字不变
+    await moveSlot(300, 320, 60)
+    const v2Overlay = (
+      await admin.query<{ storage_key: string }>(
+        `select storage_key from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [v2.id],
+      )
+    ).rows[0]
+    expect(v2Overlay?.storage_key).toContain('layer-overlay-')
+    expect(await storage.get(v2Overlay?.storage_key as string)).toBeTruthy()
+    const afterOld = (
+      await admin.query<{ storage_key: string; sha256: string }>(
+        `select storage_key, sha256 from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [state.releaseId],
+      )
+    ).rows[0]
+    expect(afterOld?.storage_key).toBe(before?.storage_key)
+    expect(afterOld?.sha256).toBe(before?.sha256)
+    // 设备对账收敛到 v2 的覆盖目标
+    const res = await service.desiredFor(TENANT, deviceId, v2.contentHash as string)
+    expect(res.state).toBe('update')
+    const layer = JSON.parse((await servedLayerOf(v2.id, ids.slot)).toString()) as {
+      hereX: number
+      hereY: number
+    }
+    expect(layer.hereX).toBe(300)
+    expect(layer.hereY).toBe(320)
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: res.commandId as string,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: res.contentHash as string, releaseSeq: v2.seq, via: 'delta' },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+    state.v2Id = v2.id
+    state.v2Hash = res.contentHash as string
+  })
+
+  it('H1-a：先发布、后改位、再下发——下发时补建覆盖，期望是新坐标的合并包', async () => {
+    const deviceId = await activeDeviceId()
+    // 发布 v3（此刻槽位停在 H2 末尾的 300,320）
+    const v3 = await service.create(actor, { projectId: ids.project, notes: '先发布后改位' })
+    expect(v3.status).toBe('ready')
+    // 改位到 640,360：v3 没下发给任何设备，刷新不会为它建覆盖
+    await moveSlot(640, 360, 120)
+    const overlayRow = (
+      await admin.query(
+        `select 1 from release_artifacts
+          where release_id = $1 and base_release_id = $1 and kind = 'delta'`,
+        [v3.id],
+      )
+    ).rows[0]
+    expect(overlayRow).toBeUndefined()
+    // 下发：建指令时必须先补建覆盖，参数哈希 = 含新坐标的覆盖目标，不是版本哈希本身
+    const rollout = await service.createRollout(actor, {
+      releaseId: v3.id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const t = (
+      await admin.query<{ command_id: string }>(
+        'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout.id, deviceId],
+      )
+    ).rows[0]
+    const cmd = (
+      await admin.query<{ params: UpdateParams }>(
+        'select params from device_commands where id = $1',
+        [t?.command_id],
+      )
+    ).rows[0]
+    expect(cmd?.params.contentHash).not.toBe(v3.contentHash)
+    // 参数指向的合并整包里，设备层就是改位后的 640/360（不是发布时的旧坐标）
+    const body = await servedObject(cmd?.params.full.url as string)
+    const files = new Map(readZip(body).map((e) => [e.path, e.data]))
+    const layer = JSON.parse(
+      Buffer.from(files.get(`devices/${ids.slot}.json`) as Uint8Array).toString(),
+    ) as { hereX: number; hereY: number }
+    expect(layer.hereX).toBe(640)
+    expect(layer.hereY).toBe(360)
+    const via = await expectTerminalConverges(cmd?.params as unknown as UpdateParams, state.v2Hash)
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t?.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: cmd?.params.contentHash as string, releaseSeq: v3.seq, via },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+    state.v3Id = v3.id
+    state.v3Hash = cmd?.params.contentHash as string
+  })
+
+  it('H1-b：回滚到旧版（覆盖已停建）——下发时补建，期望含当前坐标', async () => {
+    const deviceId = await activeDeviceId()
+    // 再改位：当前装着的 v3 重建覆盖；v2 已换下、覆盖停在旧坐标
+    await moveSlot(200, 240, 30)
+    const v2Row = (
+      await admin.query<{ content_hash: string }>(
+        'select content_hash from releases where id = $1',
+        [state.v2Id],
+      )
+    ).rows[0]
+    const rollout = await service.rollback(actor, {
+      projectId: ids.project,
+      toReleaseId: state.v2Id,
+    })
+    const t = (
+      await admin.query<{ command_id: string }>(
+        'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout.id, deviceId],
+      )
+    ).rows[0]
+    const cmd = (
+      await admin.query<{ params: UpdateParams }>(
+        'select params from device_commands where id = $1',
+        [t?.command_id],
+      )
+    ).rows[0]
+    // 期望哈希是含当前坐标（200,240）的合并目标，不是 v2 版本哈希、也不是旧覆盖哈希
+    expect(cmd?.params.contentHash).not.toBe(v2Row?.content_hash)
+    expect(cmd?.params.contentHash).not.toBe(state.v2Hash)
+    const layer = JSON.parse((await servedLayerOf(state.v2Id, ids.slot)).toString()) as {
+      hereX: number
+      hereY: number
+    }
+    expect(layer.hereX).toBe(200)
+    expect(layer.hereY).toBe(240)
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t?.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: {
+        contentHash: cmd?.params.contentHash as string,
+        releaseSeq: 2,
+        via: 'full',
+      },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+    state.v2Hash = cmd?.params.contentHash as string
+  })
+
+  it('H1-c：排程下发——排程后改位，到点触发时补建，期望含触发时坐标', async () => {
+    const deviceId = await activeDeviceId()
+    const v4 = await service.create(actor, { projectId: ids.project, notes: '排程版' })
+    expect(v4.status).toBe('ready')
+    const rollout = await service.createRollout(actor, {
+      releaseId: v4.id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'scheduled',
+      scheduledAt: new Date(Date.now() + 1500).toISOString(),
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    // 排程后、触发前改位
+    await moveSlot(480, 260, 75)
+    // 等到点并跑维护循环（线上由 server 每分钟调同一入口）
+    await new Promise((r) => setTimeout(r, 1800))
+    await service.maintain([TENANT])
+    const t = (
+      await admin.query<{ command_id: string | null }>(
+        'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout.id, deviceId],
+      )
+    ).rows[0]
+    expect(t?.command_id).toBeTruthy()
+    const cmd = (
+      await admin.query<{ params: UpdateParams }>(
+        'select params from device_commands where id = $1',
+        [t?.command_id],
+      )
+    ).rows[0]
+    expect(cmd?.params.contentHash).not.toBe(v4.contentHash)
+    const layer = JSON.parse((await servedLayerOf(v4.id, ids.slot)).toString()) as {
+      hereX: number
+      hereY: number
+    }
+    expect(layer.hereX).toBe(480)
+    expect(layer.hereY).toBe(260)
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t?.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: cmd?.params.contentHash as string, releaseSeq: v4.seq, via: 'full' },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+    state.v4Id = v4.id
+    state.v4Hash = cmd?.params.contentHash as string
+    state.v4Seq = v4.seq
+  })
+
+  it('H4：改位时服务端直接作废在途旧指令并重下——不依赖终端来查', async () => {
+    const deviceId = await activeDeviceId()
+    // 改位并对账，拿到一条在途指令（终端正在下载这一代）
+    await moveSlot(520, 300, 10)
+    const res = await service.desiredFor(TENANT, deviceId, state.v4Hash)
+    expect(res.state).toBe('update')
+    const staleCommandId = res.commandId as string
+    const staleHash = res.contentHash as string
+    // 终端下载中（不来对账）又改位——服务端在改位时就该作废旧指令、换上新指令
+    await moveSlot(560, 340, 20)
+    const old = (
+      await admin.query<{ status: string }>('select status from device_commands where id = $1', [
+        staleCommandId,
+      ])
+    ).rows[0]
+    expect(old?.status).toBe('cancelled')
+    const t = await targetOf(deviceId)
+    expect(t.command_id).not.toBe(staleCommandId)
+    const cmd = (
+      await admin.query<{ params: UpdateParams }>(
+        'select params from device_commands where id = $1',
+        [t.command_id],
+      )
+    ).rows[0]
+    expect(cmd?.params.contentHash).not.toBe(staleHash)
+    const layer = JSON.parse((await servedLayerOf(state.v4Id, ids.slot)).toString()) as {
+      hereX: number
+      hereY: number
+    }
+    expect(layer.hereX).toBe(560)
+    expect(layer.hereY).toBe(340)
+    // 旧指令迟到的成功回执（装完旧坐标报旧哈希）：目标已指向新指令，不能被旧回执置 active
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: staleCommandId,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: staleHash, releaseSeq: state.v4Seq, via: 'full' },
+    })
+    expect((await targetOf(deviceId)).status).not.toBe('active')
+    // 新指令报对才生效
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t.command_id,
+      phase: 'succeeded',
+      error: null,
+      result: {
+        contentHash: cmd?.params.contentHash as string,
+        releaseSeq: state.v4Seq,
+        via: 'delta',
+      },
+    })
+    expect((await targetOf(deviceId)).status).toBe('active')
+    state.v4Hash = cmd?.params.contentHash as string
+  })
+
+  it('H4：失败回执自动重发——退避内不派、到点补发、超限标失败可见', async () => {
+    const deviceId = await activeDeviceId()
+    const rollout = await service.createRollout(actor, {
+      releaseId: state.v4Id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const fakeNow = new ReleaseService({
+      db,
+      storage,
+      fleet,
+      downloads: new DownloadSigner('test-secret', 'http://placeholder'),
+      signingKey: key,
+      enqueueBuild: (job) => service.build(job.tenantId, job.releaseId),
+      now: () => new Date(Date.now() + 10 * 60_000),
+    })
+    let t = await targetOf(deviceId)
+    expect(t.command_id).toBeTruthy()
+    for (let round = 1; round <= 4; round++) {
+      await service.onCommandAck(TENANT, deviceId, {
+        commandId: t.command_id,
+        phase: 'failed',
+        error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+        result: null,
+      })
+      const marked = await targetOf(deviceId)
+      expect(marked.status).toBe('pending')
+      // 退避没到：真实时钟推进不派新指令，指令号不变
+      await service.advance(TENANT, rollout.id)
+      expect((await targetOf(deviceId)).command_id).toBe(t.command_id)
+      // 退避到点（假时钟 +10 分钟）：补发新指令
+      await fakeNow.advance(TENANT, rollout.id)
+      const next = await targetOf(deviceId)
+      expect(next.command_id).not.toBe(t.command_id)
+      expect(next.status).toBe('queued')
+      t = next
+    }
+    // 第 5 次下发再失败：到上限（共 5 次），标失败且原因可见
+    await service.onCommandAck(TENANT, deviceId, {
+      commandId: t.command_id,
+      phase: 'failed',
+      error: { code: 'DOWNLOAD_FAILED', message: '网络中断' },
+      result: null,
+    })
+    const final = (
+      await admin.query<{ status: string; error_code: string; error_message: string }>(
+        'select status, error_code, error_message from rollout_targets where device_id = $1 order by updated_at desc limit 1',
+        [deviceId],
+      )
+    ).rows[0]
+    expect(final?.status).toBe('failed')
+    expect(final?.error_code).toBe('DOWNLOAD_FAILED')
+    expect(final?.error_message).toContain('自动重发 4 次')
+  })
+
+  it('H3：分段下载中途改位——旧链接按代读完旧包校验通过，随后新指令更新到新坐标', async () => {
+    const deviceId = await activeDeviceId()
+    const app = Fastify()
+    registerArtifactDownloads(app, {
+      db,
+      storage,
+      signer: new DownloadSigner('test-secret', 'http://placeholder'),
+    })
+    try {
+      // 前置：上一条（H4 上限测试）把 v4 目标打到 failed——运维重新下发一次 v4，
+      // 设备按当前覆盖哈希回执生效，回到健康的在役状态
+      const reRollout = await service.createRollout(actor, {
+        releaseId: state.v4Id,
+        targetKind: 'device',
+        targetDeviceId: deviceId,
+        strategy: 'immediate',
+        failureThreshold: 20,
+        switchWhen: 'idle',
+      })
+      const t0 = (
+        await admin.query<{ command_id: string }>(
+          'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+          [reRollout.id, deviceId],
+        )
+      ).rows[0]
+      await service.onCommandAck(TENANT, deviceId, {
+        commandId: t0?.command_id as string,
+        phase: 'succeeded',
+        error: null,
+        result: { contentHash: state.v4Hash, releaseSeq: state.v4Seq, via: 'none' },
+      })
+      expect((await targetOf(deviceId)).status).toBe('active')
+      // 改位生成新一代 A，对账拿到带代号的参数
+      await moveSlot(600, 200, 140)
+      const resA = await service.desiredFor(TENANT, deviceId, state.v4Hash)
+      expect(resA.state).toBe('update')
+      const paramsA = resA.params as unknown as UpdateParams
+      const genA = (paramsA.contentHash as string).slice(0, 16)
+      expect(paramsA.full.url).toContain(`g=${genA}`)
+      const size = paramsA.full.size
+      const third = Math.floor(size / 3)
+      const get = async (url: string, range: string) => {
+        const u = new URL(url)
+        return app.inject({ url: `${u.pathname}${u.search}`, headers: { range } })
+      }
+      // 限速终端的样子：先读第一段
+      const head = await get(paramsA.full.url, `bytes=0-${third - 1}`)
+      expect(head.statusCode).toBe(206)
+      // 下载中途又改位 → 新一代 B 建成，产物行指针切走
+      await moveSlot(660, 220, 160)
+      // 旧链接继续读完剩余两段：必须仍是 A 代字节，拼起来整包哈希与要约一致
+      const mid = await get(paramsA.full.url, `bytes=${third}-${third * 2 - 1}`)
+      const tail = await get(paramsA.full.url, `bytes=${third * 2}-`)
+      expect(mid.statusCode).toBe(206)
+      expect(tail.statusCode).toBe(206)
+      const assembled = Buffer.concat([head.rawPayload, mid.rawPayload, tail.rawPayload])
+      expect(assembled.length).toBe(size)
+      expect(sha256Hex(assembled)).toBe(paramsA.full.sha256)
+      const filesA = new Map(readZip(assembled).map((e) => [e.path, e.data]))
+      const layerA = JSON.parse(
+        Buffer.from(filesA.get(`devices/${ids.slot}.json`) as Uint8Array).toString(),
+      ) as { hereX: number; hereY: number }
+      expect(layerA.hereX).toBe(600)
+      expect(layerA.hereY).toBe(200)
+      // 旧差分链接同样按代取：改位后仍能取到 A 代差分且哈希对得上
+      const v4Row = (
+        await admin.query<{ content_hash: string }>(
+          'select content_hash from releases where id = $1',
+          [state.v4Id],
+        )
+      ).rows[0]
+      const selfDelta = paramsA.deltas.find((d) => d.baseContentHash === v4Row?.content_hash)
+      expect(selfDelta).toBeTruthy()
+      const deltaRes = await get(selfDelta?.url as string, `bytes=0-`)
+      expect(deltaRes.statusCode).toBe(206)
+      expect(sha256Hex(deltaRes.rawPayload)).toBe(selfDelta?.sha256)
+      // 终端装完 A 并回执：期望已是 B → 不判收敛；对账补发 B
+      await service.onCommandAck(TENANT, deviceId, {
+        commandId: resA.commandId as string,
+        phase: 'succeeded',
+        error: null,
+        result: { contentHash: paramsA.contentHash, releaseSeq: state.v4Seq, via: 'full' },
+      })
+      const resB = await service.desiredFor(TENANT, deviceId, paramsA.contentHash)
+      expect(resB.state).toBe('update')
+      const layerB = JSON.parse((await servedLayerOf(state.v4Id, ids.slot)).toString()) as {
+        hereX: number
+        hereY: number
+      }
+      expect(layerB.hereX).toBe(660)
+      expect(layerB.hereY).toBe(220)
+      await service.onCommandAck(TENANT, deviceId, {
+        commandId: resB.commandId as string,
+        phase: 'succeeded',
+        error: null,
+        result: { contentHash: resB.contentHash as string, releaseSeq: state.v4Seq, via: 'delta' },
+      })
+      expect((await targetOf(deviceId)).status).toBe('active')
+      state.v4Hash = resB.contentHash as string
+    } finally {
+      await app.close()
+    }
+  })
+})
+
+describe.skipIf(!hasTestDatabase())('H2 覆盖重建流式拼装（PostgreSQL）', () => {
+  let database: TestDatabase
+  let admin: pg.Client
+  let pool: ReturnType<typeof createPool>
+  let db: ReturnType<typeof createDatabase>
+  let rec: RecordingStorage
+  let fleet2: DeviceFleetService
+  let service2: ReleaseService
+  const key = privateKeyFromSeed(SEED)
+  const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+  const p: Record<string, string> = {}
+
+  beforeAll(async () => {
+    database = await createTestDatabase()
+    admin = new pg.Client({ connectionString: database.adminUrl })
+    await admin.connect()
+    await admin.query('insert into tenants (id, name, slug, features) values ($1, $2, $3, $4)', [
+      TENANT,
+      'd2s',
+      'd2s',
+      ['release'],
+    ])
+    await admin.query(
+      `insert into users (id, display_name, email) values ($1, '发布员', 'd2s@example.test')`,
+      [USER],
+    )
+    rec = new RecordingStorage()
+    const one = async (text: string, params: unknown[]) =>
+      (await admin.query<{ id: string }>(text, params)).rows[0]?.id as string
+    p.project = await one(
+      `insert into projects (tenant_id, name, code, status, kind, languages) values ($1, '流式测试园区', 'ST', 'active', 'park', '{zh}') returning id`,
+      [TENANT],
+    )
+    p.space = await one(
+      `insert into spaces (tenant_id, project_id, kind, name) values ($1, $2, 'area', '{"zh":"园区"}') returning id`,
+      [TENANT, p.project],
+    )
+    p.poi = await one(
+      `insert into pois (tenant_id, project_id, space_id, name, x, y, status) values ($1, $2, $3, '{"zh":"大门"}', 100, 100, 'active') returning id`,
+      [TENANT, p.project, p.space],
+    )
+    // 大底图归档（~5MB 测试字节）：让版本整包里有一个明显的大文件条目
+    const tiles = Buffer.alloc(5 * 1024 * 1024, 7)
+    const sha = sha256Hex(tiles)
+    const keyPath = `t/${TENANT}/sha256/${sha.slice(0, 2)}/${sha}`
+    await rec.put(keyPath, tiles, { contentType: 'application/vnd.pmtiles' })
+    const asset = await one(
+      `insert into assets (tenant_id, sha256, storage_key, content_type, byte_size) values ($1, $2, $3, 'application/vnd.pmtiles', $4) returning id`,
+      [TENANT, sha, keyPath, tiles.length],
+    )
+    const bm = await one(
+      `insert into basemap_versions (tenant_id, project_id, space_id, seq, source_asset_id, archive_asset_id, width, height, max_level, zoom_offset, status)
+       values ($1, $2, $3, 1, $4, $4, 2000, 1000, 3, 10, 'ready') returning id`,
+      [TENANT, p.project, p.space, asset],
+    )
+    await admin.query('update spaces set basemap_version_id = $1 where id = $2', [bm, p.space])
+    p.slot = await one(
+      `insert into device_slots (tenant_id, project_id, name, space_id, x, y, floor, heading, status)
+       values ($1, $2, '流式屏', $3, 100, 200, 0, 90, 'active') returning id`,
+      [TENANT, p.project, p.space],
+    )
+    p.device = await one(
+      `insert into devices (tenant_id, project_id, name, lifecycle, slot_id, space_id, x, y, floor)
+       values ($1, $2, '流式屏', 'active', $3, $4, 100, 200, 0) returning id`,
+      [TENANT, p.project, p.slot, p.space],
+    )
+    pool = createPool({ url: database.appUrl })
+    db = createDatabase(pool)
+    fleet2 = new DeviceFleetService({
+      db,
+      signer: DeviceTokenSigner.ephemeral('d2s'),
+      onSlotPositionChanged: (info) => service2.refreshDeviceLayers(info.tenantId, info.projectId),
+    })
+    service2 = new ReleaseService({
+      db,
+      storage: rec,
+      fleet: fleet2,
+      downloads: new DownloadSigner('test-secret', 'http://placeholder'),
+      signingKey: key,
+      enqueueBuild: (job) => service2.build(job.tenantId, job.releaseId),
+    })
+  })
+
+  afterAll(async () => {
+    await pool?.end()
+    await admin?.end()
+    await database?.drop()
+  })
+
+  it('改位重建：基线整包只分段读（≤2MB）、合并整包流式写，不整包进内存', async () => {
+    const release = await service2.create(actor, {
+      projectId: p.project as string,
+      notes: '流式版',
+    })
+    expect(release.status).toBe('ready')
+    const rollout = await service2.createRollout(actor, {
+      releaseId: release.id,
+      targetKind: 'device',
+      targetDeviceId: p.device as string,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+    const t = (
+      await admin.query<{ command_id: string }>(
+        'select command_id from rollout_targets where rollout_id = $1 and device_id = $2',
+        [rollout.id, p.device],
+      )
+    ).rows[0]
+    await service2.onCommandAck(TENANT, p.device as string, {
+      commandId: t?.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: release.contentHash as string, releaseSeq: release.seq, via: 'full' },
+    })
+    const baseFullKey = (
+      await admin.query<{ storage_key: string }>(
+        `select storage_key from release_artifacts where release_id = $1 and kind = 'full'`,
+        [release.id],
+      )
+    ).rows[0]?.storage_key as string
+    expect(baseFullKey).toBeTruthy()
+
+    rec.reset()
+    const slotRow = (
+      await admin.query<{ version: number }>('select version from device_slots where id = $1', [
+        p.slot,
+      ])
+    ).rows[0]
+    await fleet2.updateSlot(actor, {
+      id: p.slot as string,
+      expectedVersion: slotRow?.version as number,
+      position: { pixel: { x: 700, y: 400 }, floor: 0 },
+      heading: 90,
+    })
+
+    // 基线整包没有被整包 get 过；对它的读全是分段 getRange 且每段 ≤ 2MB
+    expect(rec.calls.filter((c) => c.op === 'get' && c.key === baseFullKey)).toEqual([])
+    const ranges = rec.calls.filter((c) => c.op === 'getRange' && c.key === baseFullKey)
+    expect(ranges.length).toBeGreaterThan(1)
+    expect(Math.max(...ranges.map((c) => c.length ?? 0))).toBeLessThanOrEqual(2 * 1024 * 1024)
+    // 合并整包走流式写，且至少分了 2 块（大底图条目被切段）
+    const streams = rec.calls.filter(
+      (c) => c.op === 'putStream' && c.key.includes('layer-overlay-full-'),
+    )
+    expect(streams.length).toBe(1)
+    expect(streams[0]?.chunks ?? 0).toBeGreaterThan(1)
+    // 结果正确性：对账给出 update；覆盖整包对象哈希与侧车一致，清单哈希 == 期望哈希
+    const res = await service2.desiredFor(TENANT, p.device as string, release.contentHash as string)
+    expect(res.state).toBe('update')
+    const gen = (res.contentHash as string).slice(0, 16)
+    const metaStored = await rec.get(
+      `t/${TENANT}/releases/${release.id}/layer-overlay-full-${gen}.json`,
+    )
+    expect(metaStored).toBeTruthy()
+    const meta = JSON.parse(Buffer.from(metaStored?.body as Uint8Array).toString()) as {
+      key: string
+      sha256: string
+      targetContentHash: string
+    }
+    expect(meta.targetContentHash).toBe(res.contentHash)
+    const body = await rec.get(meta.key)
+    expect(body).toBeTruthy()
+    expect(sha256Hex(Buffer.from(body?.body as Uint8Array))).toBe(meta.sha256)
+    const files = new Map(
+      readZip(Buffer.from(body?.body as Uint8Array)).map((e) => [e.path, e.data]),
+    )
+    const manifest = JSON.parse(
+      Buffer.from(files.get('manifest.json') as Uint8Array).toString(),
+    ) as { contentHash: string }
+    expect(manifest.contentHash).toBe(res.contentHash)
+    const layer = JSON.parse(
+      Buffer.from(files.get(`devices/${p.slot}.json`) as Uint8Array).toString(),
+    ) as { hereX: number; hereY: number }
+    expect(layer.hereX).toBe(700)
+    expect(layer.hereY).toBe(400)
   })
 })
