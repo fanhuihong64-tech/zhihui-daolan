@@ -44,6 +44,7 @@ import {
   desc,
   deviceCommands,
   deviceCredentials,
+  deviceGroups,
   deviceHeartbeats,
   deviceRegistrations,
   deviceSlots,
@@ -1581,52 +1582,113 @@ export class DeviceFleetService {
    * 有在役设备绑定时拒绝 DEVICE_SLOT_OCCUPIED——先删设备或走退役/换机；只剩退役历史时可删，
    * 历史设备行的 slot_id 保留指向（软删行仍在，展示不受影响）。未用激活码一并作废。
    */
-  async deleteSlot(actor: Actor, id: string): Promise<{ id: string }> {
-    const projectId = await withTenant(this.#db, actor.tenantId, async (tx) => {
-      const slot = await this.#slotRow(tx, actor, id)
-      const [bound] = await tx
-        .select({ id: devices.id })
-        .from(devices)
-        .where(
-          and(eq(devices.slotId, id), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
-        )
-      if (bound) throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: id, deviceId: bound.id })
-      const now = this.#now()
-      await tx
-        .update(activationCodes)
-        .set({ voidedAt: now })
-        .where(
-          and(
-            eq(activationCodes.slotId, id),
-            isNull(activationCodes.usedAt),
-            isNull(activationCodes.voidedAt),
-          ),
-        )
-      await tx
-        .update(deviceSlots)
-        .set({ deletedAt: now, version: sql`${deviceSlots.version} + 1` })
-        .where(eq(deviceSlots.id, id))
-      await appendAudit(tx, {
-        tenantId: actor.tenantId,
-        actorUserId: actor.userId,
-        action: 'device.slot.deleted',
-        targetType: 'device_slot',
-        targetId: id,
-        targetLabel: slot.name,
-        before: { name: slot.name, status: slot.status, projectId: slot.projectId },
-        ...(actor.ip ? { ip: actor.ip } : {}),
-        userAgent: actor.userAgent,
-        ...(actor.traceId ? { traceId: actor.traceId } : {}),
-      })
-      await appendToOutbox(tx, [
-        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
-          slotId: id,
-          projectId: slot.projectId,
-          change: 'deleted',
-        }),
-      ])
-      return slot.projectId
-    })
+  async deleteSlot(
+    actor: Actor,
+    id: string,
+    opts: { retireBoundDevice?: boolean } = {},
+  ): Promise<{ id: string }> {
+    const now = this.#now()
+    const { projectId, credentialIds, retiredDeviceId } = await withTenant(
+      this.#db,
+      actor.tenantId,
+      async (tx) => {
+        const slot = await this.#slotRow(tx, actor, id)
+        const [bound] = await tx
+          .select({ id: devices.id, name: devices.name })
+          .from(devices)
+          .where(
+            and(eq(devices.slotId, id), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
+          )
+        let credentialIds: string[] = []
+        let retiredDeviceId: string | null = null
+        if (bound) {
+          if (!opts.retireBoundDevice)
+            throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: id, deviceId: bound.id })
+          // 一步完成（B2-1）：同一事务里先退役绑定设备——吊销凭据、置退役、
+          // 未执行指令作废，口径与 revokeDevice(retire) 一致——再删设备位。
+          const creds = await tx
+            .update(deviceCredentials)
+            .set({ status: 'revoked', revokedAt: now })
+            .where(
+              and(eq(deviceCredentials.deviceId, bound.id), eq(deviceCredentials.status, 'active')),
+            )
+            .returning({ id: deviceCredentials.id })
+          credentialIds = creds.map((c) => c.id)
+          await tx
+            .update(devices)
+            .set({ lifecycle: 'retired', retiredAt: now, version: sql`${devices.version} + 1` })
+            .where(eq(devices.id, bound.id))
+          await tx
+            .update(deviceCommands)
+            .set({ status: 'cancelled', completedAt: now })
+            .where(
+              and(
+                eq(deviceCommands.deviceId, bound.id),
+                inArray(deviceCommands.status, [...OPEN_STATUSES]),
+              ),
+            )
+          retiredDeviceId = bound.id
+          await appendAudit(tx, {
+            tenantId: actor.tenantId,
+            actorUserId: actor.userId,
+            action: 'device.retired',
+            targetType: 'device',
+            targetId: bound.id,
+            targetLabel: bound.name,
+            after: { credentials: credentialIds, via: 'slot_delete' },
+            ...(actor.ip ? { ip: actor.ip } : {}),
+            userAgent: actor.userAgent,
+            ...(actor.traceId ? { traceId: actor.traceId } : {}),
+          })
+          await appendToOutbox(tx, [
+            this.#event('device.unit.retired', actor.tenantId, actor.traceId, {
+              deviceId: bound.id,
+              projectId: slot.projectId,
+              slotId: id,
+              name: bound.name,
+              actorUserId: actor.userId,
+            }),
+          ])
+        }
+        await tx
+          .update(activationCodes)
+          .set({ voidedAt: now })
+          .where(
+            and(
+              eq(activationCodes.slotId, id),
+              isNull(activationCodes.usedAt),
+              isNull(activationCodes.voidedAt),
+            ),
+          )
+        await tx
+          .update(deviceSlots)
+          .set({ deletedAt: now, version: sql`${deviceSlots.version} + 1` })
+          .where(eq(deviceSlots.id, id))
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'device.slot.deleted',
+          targetType: 'device_slot',
+          targetId: id,
+          targetLabel: slot.name,
+          before: { name: slot.name, status: slot.status, projectId: slot.projectId },
+          ...(retiredDeviceId ? { after: { retiredDeviceId } } : {}),
+          ...(actor.ip ? { ip: actor.ip } : {}),
+          userAgent: actor.userAgent,
+          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+        })
+        await appendToOutbox(tx, [
+          this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+            slotId: id,
+            projectId: slot.projectId,
+            change: 'deleted',
+          }),
+        ])
+        return { projectId: slot.projectId, credentialIds, retiredDeviceId }
+      },
+    )
+    // 退役的网关侧动作在事务提交后做（写吊销表、踢下线），与单独退役一致
+    if (retiredDeviceId) await this.#afterRevoke(credentialIds, [retiredDeviceId], 'retired')
     await this.#notifyDeviceLayersChanged(actor, projectId)
     return { id }
   }
@@ -1798,6 +1860,20 @@ export class DeviceFleetService {
             change: 'unbound',
           }),
         ])
+      // 设备组名单是 id 数组（无外键）：删设备时把死 id 从名单里摘掉，
+      // 否则组页成员数与按组下发会一直对着不存在的设备（B2-1）
+      await tx
+        .update(deviceGroups)
+        .set({
+          deviceIds: sql`array_remove(${deviceGroups.deviceIds}, ${id}::uuid)`,
+          version: sql`${deviceGroups.version} + 1`,
+        })
+        .where(
+          and(
+            eq(deviceGroups.tenantId, actor.tenantId),
+            sql`${id}::uuid = ANY(${deviceGroups.deviceIds})`,
+          ),
+        )
       await tx.delete(devices).where(eq(devices.id, id))
       return {
         credentialIds: creds.map((c) => c.id),

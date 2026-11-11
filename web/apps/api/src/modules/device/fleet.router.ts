@@ -97,7 +97,9 @@ export function createDeviceFleetRouters(
       need(fleet).retireSlot(actorOf(context), input.id),
     ),
     delete: guarded.deviceSlot.delete.handler(({ input, context }) =>
-      need(fleet).deleteSlot(actorOf(context), input.id),
+      need(fleet).deleteSlot(actorOf(context), input.id, {
+        retireBoundDevice: input.retireBoundDevice ?? false,
+      }),
     ),
   }
 

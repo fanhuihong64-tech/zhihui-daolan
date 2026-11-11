@@ -1,0 +1,446 @@
+import { createHash, generateKeyPairSync, type KeyObject, randomBytes } from 'node:crypto'
+import { DEVICE_REDIS_KEYS, PERMISSIONS } from '@zhijing/contract'
+import { createDatabase, createPool } from '@zhijing/db'
+import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
+import { MemoryObjectStorage } from '@zhijing/storage'
+import type { FastifyInstance } from 'fastify'
+import pg from 'pg'
+import { createClient } from 'redis'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { buildApp } from '../src/app.js'
+import { createPrincipal } from '../src/context.js'
+import { RedisDeviceBus } from '../src/modules/device/bus.js'
+import { DeviceFleetService } from '../src/modules/device/fleet.pg.js'
+import { RedisDeviceGuards } from '../src/modules/device/limits.js'
+import { PgDeviceRepository } from '../src/modules/device/repository.pg.js'
+import { DeviceTokenSigner } from '../src/modules/device/tokens.js'
+import { UplinkProcessor } from '../src/modules/device/uplink.js'
+import { UploadSigner } from '../src/modules/device/uploads.js'
+
+const TENANT = '019a5d00-0000-7000-8000-0000000000d1'
+const OTHER = '019a5d00-0000-7000-8000-0000000000d2'
+const USER = '019a5d00-0000-7000-8000-0000000000d3'
+const redisUrl = process.env.TEST_REDIS_URL
+
+/** 测试终端（同 device-lifecycle 的最小实现） */
+class Terminal {
+  key: KeyObject
+  readonly spki: string
+  readonly fingerprint: string
+  registrationId = ''
+  pollToken = ''
+  deviceCode = ''
+  constructor(readonly serial: string) {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    this.key = pair.privateKey
+    this.spki = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
+    this.fingerprint = createHash('sha256')
+      .update(`${serial}|android-id|02:00:00:00:00:01`)
+      .digest('hex')
+  }
+  registerBody() {
+    return {
+      hardware: {
+        fingerprint: this.fingerprint,
+        model: 'RK3568 一体机',
+        manufacturer: 'Rockchip',
+        serialNumber: this.serial,
+        macAddress: '02:00:00:00:00:01',
+        osVersion: 'Android 11',
+        appVersion: '0.3.0',
+        screen: { widthPx: 1080, heightPx: 1920, densityDpi: 160, diagonalInches: 43 },
+      },
+      publicKey: { algorithm: 'ES256', spki: this.spki },
+    }
+  }
+}
+
+describe.skipIf(!hasTestDatabase() || !redisUrl)(
+  'B2-1 删除矩阵：各种设备状态逐个删（PostgreSQL + Redis）',
+  () => {
+    let database: TestDatabase
+    let admin: pg.Client
+    let pool: pg.Pool
+    let app: FastifyInstance
+    let redis: ReturnType<typeof createClient>
+    let uplink: UplinkProcessor
+    const signer = DeviceTokenSigner.ephemeral('tmx')
+    const storage = new MemoryObjectStorage()
+    const ids: Record<string, string> = {}
+    const permissions = new Set(PERMISSIONS)
+
+    let ipCounter = 0
+    const call = async (method: string, url: string, body?: unknown, tenant = TENANT) => {
+      ipCounter += 1
+      const res = await app.inject({
+        method: method as 'POST',
+        url,
+        headers: {
+          'x-test-tenant': tenant,
+          'content-type': 'application/json',
+          'x-forwarded-for': `${ids.ipBase}.${ipCounter}`,
+        },
+        ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+      })
+      return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : null }
+    }
+
+    beforeAll(async () => {
+      database = await createTestDatabase()
+      admin = new pg.Client({ connectionString: database.adminUrl })
+      await admin.connect()
+      await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+        TENANT,
+        'mx',
+        'mx',
+      ])
+      await admin.query(
+        `insert into users (id, display_name, email) values ($1, '设备管理员', 'mx-admin@example.test')`,
+        [USER],
+      )
+      const project = await admin.query<{ id: string }>(
+        `insert into projects (tenant_id, name, code, status, kind, address, languages, center)
+       values ($1, '删除矩阵项目', 'MX', 'active', 'scenic', '湖南省', '{zh}', 'SRID=4326;POINT(112.52 27.9)') returning id`,
+        [TENANT],
+      )
+      ids.project = project.rows[0]?.id as string
+      const space = await admin.query<{ id: string }>(
+        `insert into spaces (tenant_id, project_id, name) values ($1, $2, '{"zh":"大厅"}') returning id`,
+        [TENANT, ids.project],
+      )
+      ids.space = space.rows[0]?.id as string
+
+      redis = createClient({ url: redisUrl })
+      await redis.connect()
+      pool = createPool({ url: database.appUrl })
+      const db = createDatabase(pool)
+      const fleet = new DeviceFleetService({
+        db,
+        signer,
+        bus: new RedisDeviceBus(redis),
+        gatewayUrl: 'ws://127.0.0.1:8080/v1/device/connect',
+        adminUrl: 'http://localhost:5173',
+        uploads: new UploadSigner('test-upload-secret', 'http://api.test'),
+      })
+      const guards = new RedisDeviceGuards(redis)
+      const runId = randomBytes(4).toString('hex')
+      uplink = new UplinkProcessor(fleet, { info() {}, warn() {}, error() {} })
+      app = await buildApp({
+        logger: false,
+        devices: new PgDeviceRepository(db),
+        deviceFleet: fleet,
+        storage,
+        deviceGuards: {
+          hit: (key, limit, window) => guards.hit(`${runId}:${key}`, limit, window),
+          claimNonce: (nonce, ttl) => guards.claimNonce(nonce, ttl),
+        },
+        resolvePrincipal: (request) =>
+          createPrincipal({
+            userId: USER,
+            tenantId: String(request.headers['x-test-tenant'] ?? TENANT),
+            permissions,
+            stepUpAt: new Date(),
+          }),
+      })
+      ids.ipBase = `10.${Math.floor(Math.random() * 200) + 10}.${Math.floor(Math.random() * 200)}`
+    }, 60_000)
+
+    afterAll(async () => {
+      await app?.close()
+      await pool?.end()
+      await admin?.end()
+      if (redis?.isOpen) await redis.close()
+      await database?.drop()
+    })
+
+    const activateNew = async (
+      serial: string,
+    ): Promise<{ slotId: string; deviceId: string; credentialId: string; code: string }> => {
+      const created = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: `位-${serial}`,
+      })
+      expect(created.status).toBe(200)
+      const t = new Terminal(serial)
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT)
+      expect(reg.status).toBe(200)
+      Object.assign(t, reg.body)
+      const activated = await call('POST', '/v1/device-auth/activate', {
+        registrationId: t.registrationId,
+        pollToken: t.pollToken,
+        activationCode: created.body.activationCode.code,
+      })
+      expect(activated.status).toBe(200)
+      return {
+        slotId: created.body.slot.id,
+        deviceId: activated.body.activation.deviceId,
+        credentialId: activated.body.activation.credentialId,
+        code: created.body.activationCode.code,
+      }
+    }
+
+    const heartbeat = (deviceId: string) =>
+      uplink.handle({
+        id: `u-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        kind: 'heartbeat' as never,
+        deviceId,
+        tenantId: TENANT,
+        node: 'test-node',
+        at: new Date().toISOString(),
+        data: JSON.stringify({
+          seq: 1,
+          uptimeSeconds: 3600,
+          network: { type: 'wifi', signal: 80, ip: '192.168.1.30' },
+          storageTotalMb: 32_000,
+          storageFreeMb: 12_000,
+          memoryTotalMb: 4096,
+          memoryFreeMb: 2048,
+          cpuPercent: 20,
+          temperatureC: 50,
+          volume: 45,
+          brightness: 80,
+          screenOn: true,
+          appVersion: '0.8.0',
+          contentVersion: 'v3',
+          clockSkewMs: 0,
+        }),
+      })
+
+    const deviceGone = async (deviceId: string) => {
+      const r = await admin.query(`select count(*) as n from devices where id = $1`, [deviceId])
+      expect(Number(r.rows[0]?.n ?? 0)).toBe(0)
+      const a = await admin.query(
+        `select count(*) as n from audit_events where action = 'device.deleted' and target_id = $1`,
+        [deviceId],
+      )
+      expect(Number(a.rows[0]?.n ?? 0)).toBe(1)
+    }
+
+    it('在线设备：删成功（基线）', async () => {
+      const { deviceId } = await activateNew('SN-MX-ONLINE')
+      await heartbeat(deviceId)
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+    })
+
+    it('离线设备（从未上报心跳）：删成功', async () => {
+      const { deviceId } = await activateNew('SN-MX-OFFLINE')
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+    })
+
+    it('待激活：终端已注册未激活时删设备位成功', async () => {
+      const created = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '位-待激活',
+      })
+      expect(created.status).toBe(200)
+      const t = new Terminal('SN-MX-PENDING')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT)
+      expect(reg.status).toBe(200)
+      const del = await call('DELETE', `/v1/device-slots/${created.body.slot.id}`)
+      expect(del.status).toBe(200)
+    })
+
+    it('已吊销凭据的设备：删成功', async () => {
+      const { deviceId } = await activateNew('SN-MX-REVOKED')
+      const revoked = await call('POST', `/v1/devices/${deviceId}/revoke`)
+      expect(revoked.status).toBe(200)
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+    })
+
+    it('已退役设备：接口删成功', async () => {
+      const { deviceId } = await activateNew('SN-MX-RETIRED')
+      const retired = await call('POST', `/v1/devices/${deviceId}/retire`)
+      expect(retired.status).toBe(200)
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+    })
+
+    it('带单台下发目标：删成功，下发目标级联清、下发单目标置空', async () => {
+      const { deviceId } = await activateNew('SN-MX-ROLLOUT')
+      const rel = await admin.query<{ id: string }>(
+        `insert into releases (tenant_id, project_id, seq, status, stage, content_hash, key_id, signature, manifest, created_by)
+         values ($1, $2, 991, 'ready', 'done', 'hash-mx', 'k1', 'sig', '{}'::jsonb, $3) returning id`,
+        [TENANT, ids.project, USER],
+      )
+      const ro = await admin.query<{ id: string }>(
+        `insert into rollouts (tenant_id, project_id, release_id, kind, target_kind, target_device_id, target_label, strategy, status)
+         values ($1, $2, $3, 'deploy', 'device', $4, '矩阵机', 'immediate', 'running') returning id`,
+        [TENANT, ids.project, rel.rows[0]?.id, deviceId],
+      )
+      await admin.query(
+        `insert into rollout_targets (tenant_id, rollout_id, device_id, status) values ($1, $2, $3, 'pending')`,
+        [TENANT, ro.rows[0]?.id, deviceId],
+      )
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+      const t = await admin.query(
+        `select count(*) as n from rollout_targets where device_id = $1`,
+        [deviceId],
+      )
+      expect(Number(t.rows[0]?.n ?? 0)).toBe(0)
+      const r2 = await admin.query<{ target_device_id: string | null }>(
+        `select target_device_id from rollouts where id = $1`,
+        [ro.rows[0]?.id],
+      )
+      expect(r2.rows[0]?.target_device_id).toBeNull()
+    })
+
+    it('带单台定制（按设备层）：删成功，定制行级联清', async () => {
+      const { deviceId } = await activateNew('SN-MX-CUSTOM')
+      await admin.query(
+        `insert into terminal_customizations (tenant_id, project_id, scope_kind, scope_device_id, draft, published_version)
+         values ($1, $2, 'device', $3, '{}'::jsonb, 0)`,
+        [TENANT, ids.project, deviceId],
+      )
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+      const c = await admin.query(
+        `select count(*) as n from terminal_customizations where scope_device_id = $1`,
+        [deviceId],
+      )
+      expect(Number(c.rows[0]?.n ?? 0)).toBe(0)
+    })
+
+    it('在设备组名单里：删设备（观察组名单残留）', async () => {
+      const { deviceId } = await activateNew('SN-MX-GROUP')
+      const g = await admin.query<{ id: string }>(
+        `insert into device_groups (tenant_id, project_id, name, device_ids) values ($1, $2, '矩阵组', ARRAY[$3]::uuid[]) returning id`,
+        [TENANT, ids.project, deviceId],
+      )
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+      const after = await admin.query<{ device_ids: string[] }>(
+        `select device_ids from device_groups where id = $1`,
+        [g.rows[0]?.id],
+      )
+      // 期望：名单里不再有已删设备（修复前会残留死 id）
+      expect(after.rows[0]?.device_ids ?? []).not.toContain(deviceId)
+    })
+
+    it('有未完成指令：删成功，指令级联清', async () => {
+      const { deviceId } = await activateNew('SN-MX-CMD')
+      const cmd = await call('POST', `/v1/devices/${deviceId}/commands`, { kind: 'reboot' })
+      expect(cmd.status).toBe(200)
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+      const c = await admin.query(
+        `select count(*) as n from device_commands where device_id = $1`,
+        [deviceId],
+      )
+      expect(Number(c.rows[0]?.n ?? 0)).toBe(0)
+    })
+
+    it('有求助记录：删成功，求助行级联清', async () => {
+      const { slotId, deviceId } = await activateNew('SN-MX-ASSIST')
+      await admin.query(
+        `insert into assist_requests (tenant_id, project_id, device_id, slot_id, space_id, device_name, slot_name, reason, tier, status, local_id, raised_at, last_press_at)
+         values ($1, $2, $3, $4, $5, '矩阵机', '位', 'other', 'alarm', 'pending', 'loc-0001', now(), now())`,
+        [TENANT, ids.project, deviceId, slotId, ids.space],
+      )
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+      const a = await admin.query(
+        `select count(*) as n from assist_requests where device_id = $1`,
+        [deviceId],
+      )
+      expect(Number(a.rows[0]?.n ?? 0)).toBe(0)
+    })
+
+    it('有用量记录：删成功，用量行级联清', async () => {
+      const { slotId, deviceId } = await activateNew('SN-MX-USAGE')
+      await heartbeat(deviceId)
+      await admin.query(
+        `insert into insight_events (id, tenant_id, project_id, device_id, slot_id, session_id, type, lang, occurred_at, received_at, eff_at, day)
+         values (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), 'tap', 'zh', now(), now(), now(), current_date)`,
+        [TENANT, ids.project, deviceId, slotId],
+      )
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+      const u = await admin.query(`select count(*) as n from insight_events where device_id = $1`, [
+        deviceId,
+      ])
+      expect(Number(u.rows[0]?.n ?? 0)).toBe(0)
+    })
+
+    it('删设备位一步完成：不带标记被拒；带 retireBoundDevice 同事务退役设备再删位', async () => {
+      const { slotId, deviceId, credentialId } = await activateNew('SN-MX-SLOTDEL')
+      await heartbeat(deviceId)
+      const cmd = await call('POST', `/v1/devices/${deviceId}/commands`, { kind: 'reboot' })
+      expect(cmd.status).toBe(200)
+
+      const blocked = await call('DELETE', `/v1/device-slots/${slotId}`)
+      expect(blocked.status).toBe(409)
+      expect(blocked.body.code).toBe('DEVICE_SLOT_OCCUPIED')
+
+      const del = await call('DELETE', `/v1/device-slots/${slotId}`, { retireBoundDevice: true })
+      expect(del.status).toBe(200)
+      // 设备位已软删
+      expect((await call('GET', `/v1/device-slots/${slotId}`)).body.code).toBe(
+        'DEVICE_SLOT_NOT_FOUND',
+      )
+      // 设备转已退役（记录保留）、凭据吊销落网关表、未完成指令作废
+      const dev = await admin.query<{ lifecycle: string }>(
+        `select lifecycle from devices where id = $1`,
+        [deviceId],
+      )
+      expect(dev.rows[0]?.lifecycle).toBe('retired')
+      expect(await redis.get(DEVICE_REDIS_KEYS.revoked(credentialId))).toBe('1')
+      const cmds = await admin.query<{ status: string }>(
+        `select status from device_commands where id = $1`,
+        [cmd.body.id],
+      )
+      expect(cmds.rows[0]?.status).toBe('cancelled')
+      // 两条审计都在
+      const audits = await admin.query<{ action: string }>(
+        `select action from audit_events where target_id in ($1, $2) and action in ('device.retired', 'device.slot.deleted')`,
+        [deviceId, slotId],
+      )
+      expect(audits.rows.map((r) => r.action).sort()).toEqual([
+        'device.retired',
+        'device.slot.deleted',
+      ])
+      // 退役后的设备仍可从接口删除（界面入口见 B2-1 修复）
+      const delDev = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(delDev.status).toBe(200)
+      await deviceGone(deviceId)
+    })
+
+    it('换过机：旧机（已退役）与新机都能删', async () => {
+      const first = await activateNew('SN-MX-SWAP-A')
+      const t2 = new Terminal('SN-MX-SWAP-B')
+      const reg = await call('POST', '/v1/device-auth/register', t2.registerBody(), TENANT)
+      expect(reg.status).toBe(200)
+      Object.assign(t2, reg.body)
+      // 同一设备位重新出码并激活新机（换机路径与 B1-2d 同口径：走 claim/再激活）
+      const reissue = await call('POST', `/v1/device-slots/${first.slotId}/activation-code`, {})
+      expect(reissue.status).toBe(200)
+      const act = await call('POST', '/v1/device-auth/activate', {
+        registrationId: t2.registrationId,
+        pollToken: t2.pollToken,
+        activationCode: reissue.body.code,
+      })
+      expect(act.status).toBe(200)
+      const newDeviceId = act.body.activation.deviceId as string
+      expect(newDeviceId).not.toBe(first.deviceId)
+      const delOld = await call('DELETE', `/v1/devices/${first.deviceId}`)
+      expect(delOld.status).toBe(200)
+      await deviceGone(first.deviceId)
+      const delNew = await call('DELETE', `/v1/devices/${newDeviceId}`)
+      expect(delNew.status).toBe(200)
+      await deviceGone(newDeviceId)
+    })
+  },
+)
