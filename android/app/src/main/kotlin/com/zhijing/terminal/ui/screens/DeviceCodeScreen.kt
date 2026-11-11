@@ -154,7 +154,7 @@ private fun ClaimQr(url: String?, size: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun InfoBlock(network: NetworkStatus, info: TerminalInfo, modifier: Modifier = Modifier) {
     val none = stringResource(R.string.info_none)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         InfoLine(stringResource(R.string.info_model), info.model)
         InfoLine(stringResource(R.string.info_resolution), info.resolution)
         InfoLine(stringResource(R.string.info_ip), network.ipv4 ?: none)

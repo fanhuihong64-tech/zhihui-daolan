@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,12 +69,21 @@ fun Txt(
     )
 }
 
-/** 品牌标「径印」：splash_mark 的印面占画布一半，这里按印面尺寸取画布。 */
+/**
+ * 品牌标「径印」：印面占画布一半，这里按印面尺寸取画布。
+ * 朱砂印只给启动页（[seal] = true）；其他页面按底色取墨色印（浅底，墨印白字）或反白印（深底，浅印黛蓝字），
+ * 朱砂留给关键数字与选中态。
+ */
 @Composable
-fun BrandMark(markSize: Dp, modifier: Modifier = Modifier, description: String? = null) {
+fun BrandMark(markSize: Dp, modifier: Modifier = Modifier, description: String? = null, seal: Boolean = false) {
+    val res = when {
+        seal -> R.drawable.splash_mark
+        LocalTerminalColors.current.surfacePage.luminance() < 0.5f -> R.drawable.splash_mark_inverse
+        else -> R.drawable.splash_mark_ink
+    }
     Box(modifier = modifier.size(markSize), contentAlignment = Alignment.Center) {
         Image(
-            painter = painterResource(R.drawable.splash_mark),
+            painter = painterResource(res),
             contentDescription = description,
             modifier = Modifier.requiredSize(markSize * 2),
         )

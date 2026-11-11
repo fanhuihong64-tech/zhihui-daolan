@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,6 +32,7 @@ import com.zhijing.core.activation.ActivationCodes
 import com.zhijing.core.activation.ActivationUi
 import com.zhijing.core.activation.CodeAttempt
 import com.zhijing.core.activation.CodeCheck
+import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.ZjTokens
 import com.zhijing.core.server.WifiCredentials
 import com.zhijing.core.server.WifiSecurity
@@ -49,9 +51,9 @@ import com.zhijing.terminal.provisioning.WifiNetwork
 import com.zhijing.terminal.ui.components.LineTone
 import com.zhijing.terminal.ui.components.StatusTone
 import com.zhijing.terminal.ui.screens.ActivatedScreen
-import com.zhijing.terminal.ui.screens.ContentProgressScreen
 import com.zhijing.terminal.ui.screens.ActivationCodeScreen
 import com.zhijing.terminal.ui.screens.CodeFeedback
+import com.zhijing.terminal.ui.screens.ContentProgressScreen
 import com.zhijing.terminal.ui.screens.DeviceCodeScreen
 import com.zhijing.terminal.ui.screens.MaintenanceActions
 import com.zhijing.terminal.ui.screens.MaintenanceScreen
@@ -63,6 +65,7 @@ import com.zhijing.terminal.ui.screens.UsbLine
 import com.zhijing.terminal.ui.screens.WifiActions
 import com.zhijing.terminal.ui.screens.WifiScreen
 import com.zhijing.terminal.ui.screens.WifiUi
+import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.ZjEase
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -239,198 +242,208 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
             },
     ) {
         Crossfade(targetState = stage, animationSpec = tween(ZjTokens.Motion.durationEnterMs, easing = ZjEase), label = "stage") { s ->
-            when (s) {
-                Stage.Splash -> SplashScreen(info.appVersion)
-                Stage.NeedNetwork -> NetworkGuideScreen(
-                    network,
-                    info,
-                    NetworkGuideActions(
-                        openWifi = { netPage = NetPage.WIFI },
-                        openEthernet = host.openEthernetSettings,
-                        openCellular = host.openCellularSettings,
-                        openScan = { netPage = NetPage.SCAN },
-                        checkUsb = { controller.checkUsbNow() },
-                    ),
-                    usbLine,
-                )
-                Stage.Scan -> {
-                    DisposableEffect(Unit) {
-                        controller.hotspot.start()
-                        onDispose { controller.hotspot.stop() }
+            // 安装、联网、激活、维护各页用墨白（浅色）主题：白天室内装机看得清，朱砂只留给设备码这类关键数字；
+            // 启动页保持黛蓝（与系统启动画面衔接），进导览后由 GuideHost 按终端定制换配色
+            CompositionLocalProvider(LocalTerminalColors provides if (s == Stage.Splash) LocalTerminalColors.current else TerminalTokens.Light) {
+                when (s) {
+                    Stage.Splash -> SplashScreen(info.appVersion)
+                    Stage.NeedNetwork -> NetworkGuideScreen(
+                        network,
+                        info,
+                        NetworkGuideActions(
+                            openWifi = { netPage = NetPage.WIFI },
+                            openEthernet = host.openEthernetSettings,
+                            openCellular = host.openCellularSettings,
+                            openScan = { netPage = NetPage.SCAN },
+                            checkUsb = { controller.checkUsbNow() },
+                        ),
+                        usbLine,
+                    )
+                    Stage.Scan -> {
+                        DisposableEffect(Unit) {
+                            controller.hotspot.start()
+                            onDispose { controller.hotspot.stop() }
+                        }
+                        ProvisionScreen(hotspot, info, onRetry = {
+                            controller.hotspot.stop()
+                            controller.hotspot.start()
+                        }, onBack = { netPage = NetPage.GUIDE })
                     }
-                    ProvisionScreen(hotspot, info, onRetry = {
-                        controller.hotspot.stop()
-                        controller.hotspot.start()
-                    }, onBack = { netPage = NetPage.GUIDE })
-                }
-                Stage.Wifi -> WifiScreen(
-                    WifiUi(
-                        networks = networks,
-                        scanNote = scanNote,
-                        selected = selected,
-                        password = password,
-                        showPassword = showPassword,
-                        upper = upper,
-                        symbols = symbols,
-                        connecting = connecting,
-                        status = wifiStatus ?: suggestionNote?.let { it to LineTone.NEUTRAL },
-                    ),
-                    info,
-                    WifiActions(
-                        onSelect = {
-                            if (selected != it) password = ""
-                            selected = it
-                            wifiStatus = null
+                    Stage.Wifi -> WifiScreen(
+                        WifiUi(
+                            networks = networks,
+                            scanNote = scanNote,
+                            selected = selected,
+                            password = password,
+                            showPassword = showPassword,
+                            upper = upper,
+                            symbols = symbols,
+                            connecting = connecting,
+                            status = wifiStatus ?: suggestionNote?.let { it to LineTone.NEUTRAL },
+                        ),
+                        info,
+                        WifiActions(
+                            onSelect = {
+                                if (selected != it) password = ""
+                                selected = it
+                                wifiStatus = null
+                            },
+                            onKey = { ch -> if (password.length < 63) password += ch },
+                            onDelete = { password = password.dropLast(1) },
+                            onToggleCase = { upper = !upper },
+                            onToggleSymbols = { symbols = !symbols },
+                            onToggleShow = { showPassword = !showPassword },
+                            onConnect = connect@{
+                                val ssid = selected ?: return@connect
+                                val secured = networks.firstOrNull { it.ssid == ssid }?.secured ?: password.isNotEmpty()
+                                if (secured && password.length < 8) {
+                                    wifiStatus = "Wi‑Fi 密码至少 8 位" to LineTone.WARNING
+                                    return@connect
+                                }
+                                connecting = true
+                                val result = controller.wifi.connect(
+                                    WifiCredentials(ssid, password, if (secured) WifiSecurity.WPA2 else WifiSecurity.OPEN),
+                                )
+                                wifiStatus = when (result) {
+                                    WifiConnectResult.Connecting -> statusConnecting to LineTone.NEUTRAL
+                                    WifiConnectResult.NeedsApproval -> statusApproval to LineTone.WARNING
+                                    is WifiConnectResult.Failed -> result.reason to LineTone.DANGER
+                                }
+                                scope.launch {
+                                    delay(if (result == WifiConnectResult.Connecting) 20_000 else 1_000)
+                                    connecting = false
+                                }
+                            },
+                            onOpenSystem = host.openWifiSettings,
+                            onBack = {
+                                netPage = NetPage.GUIDE
+                                wifiFromMaintenance = false
+                            },
+                        ),
+                    )
+                    Stage.DeviceCode -> DeviceCodeScreen(activation, network, info, now) {
+                        feedback = activationFlow?.codeCooldownUntil()?.let { CodeFeedback.Cooling(it) }
+                        codeEntry = true
+                    }
+                    Stage.ActivationCode -> ActivationCodeScreen(
+                        input = input,
+                        feedback = feedback,
+                        submitting = submitting,
+                        nowMs = now,
+                        info = info,
+                        onKey = { ch ->
+                            if (ActivationCodes.normalize(input).length < ActivationCodes.LENGTH) input += ch
+                            if (feedback !is CodeFeedback.Cooling) feedback = null
                         },
-                        onKey = { ch -> if (password.length < 63) password += ch },
-                        onDelete = { password = password.dropLast(1) },
-                        onToggleCase = { upper = !upper },
-                        onToggleSymbols = { symbols = !symbols },
-                        onToggleShow = { showPassword = !showPassword },
-                        onConnect = connect@{
-                            val ssid = selected ?: return@connect
-                            val secured = networks.firstOrNull { it.ssid == ssid }?.secured ?: password.isNotEmpty()
-                            if (secured && password.length < 8) {
-                                wifiStatus = "Wi‑Fi 密码至少 8 位" to LineTone.WARNING
-                                return@connect
-                            }
-                            connecting = true
-                            val result = controller.wifi.connect(
-                                WifiCredentials(ssid, password, if (secured) WifiSecurity.WPA2 else WifiSecurity.OPEN),
-                            )
-                            wifiStatus = when (result) {
-                                WifiConnectResult.Connecting -> statusConnecting to LineTone.NEUTRAL
-                                WifiConnectResult.NeedsApproval -> statusApproval to LineTone.WARNING
-                                is WifiConnectResult.Failed -> result.reason to LineTone.DANGER
-                            }
+                        onDelete = { input = input.dropLast(1) },
+                        onClear = { input = "" },
+                        onSubmit = submit@{
+                            val flow = activationFlow ?: return@submit
+                            submitting = true
                             scope.launch {
-                                delay(if (result == WifiConnectResult.Connecting) 20_000 else 1_000)
-                                connecting = false
-                            }
-                        },
-                        onOpenSystem = host.openWifiSettings,
-                        onBack = {
-                            netPage = NetPage.GUIDE
-                            wifiFromMaintenance = false
-                        },
-                    ),
-                )
-                Stage.DeviceCode -> DeviceCodeScreen(activation, network, info, now) {
-                    feedback = activationFlow?.codeCooldownUntil()?.let { CodeFeedback.Cooling(it) }
-                    codeEntry = true
-                }
-                Stage.ActivationCode -> ActivationCodeScreen(
-                    input = input,
-                    feedback = feedback,
-                    submitting = submitting,
-                    nowMs = now,
-                    info = info,
-                    onKey = { ch ->
-                        if (ActivationCodes.normalize(input).length < ActivationCodes.LENGTH) input += ch
-                        if (feedback !is CodeFeedback.Cooling) feedback = null
-                    },
-                    onDelete = { input = input.dropLast(1) },
-                    onClear = { input = "" },
-                    onSubmit = submit@{
-                        val flow = activationFlow ?: return@submit
-                        submitting = true
-                        scope.launch {
-                            val result = flow.activateWithCode(input)
-                            submitting = false
-                            feedback = when (result) {
-                                is CodeAttempt.Success -> null
-                                is CodeAttempt.Invalid -> CodeFeedback.Invalid(result.remaining)
-                                is CodeAttempt.CoolingDown -> CodeFeedback.Cooling(result.untilMs)
-                                is CodeAttempt.Failed -> CodeFeedback.Failed(result.reason)
-                                is CodeAttempt.Malformed -> when (result.check) {
-                                    is CodeCheck.Confusable -> CodeFeedback.Confusable
-                                    is CodeCheck.TooLong -> CodeFeedback.TooLong
-                                    else -> CodeFeedback.BadChars
+                                val result = flow.activateWithCode(input)
+                                submitting = false
+                                feedback = when (result) {
+                                    is CodeAttempt.Success -> null
+                                    is CodeAttempt.Invalid -> CodeFeedback.Invalid(result.remaining)
+                                    is CodeAttempt.CoolingDown -> CodeFeedback.Cooling(result.untilMs)
+                                    is CodeAttempt.Failed -> CodeFeedback.Failed(result.reason)
+                                    is CodeAttempt.Malformed -> when (result.check) {
+                                        is CodeCheck.Confusable -> CodeFeedback.Confusable
+                                        is CodeCheck.TooLong -> CodeFeedback.TooLong
+                                        else -> CodeFeedback.BadChars
+                                    }
+                                }
+                                if (result is CodeAttempt.Success) {
+                                    input = ""
+                                    codeEntry = false
                                 }
                             }
-                            if (result is CodeAttempt.Success) {
-                                input = ""
-                                codeEntry = false
-                            }
+                        },
+                        onBack = {
+                            codeEntry = false
+                            if (feedback !is CodeFeedback.Cooling) feedback = null
+                        },
+                    )
+                    Stage.Activated -> (creds as? CredentialsState.Active)?.credentials?.let {
+                        // 有已校验的内容包就进导览；没有就停在「已激活，等待后台发布导览内容」
+                        val content = guideContent
+                        val closeContentPage = {
+                            contentPage = false
+                            graph.contentMonitor.clear()
                         }
-                    },
-                    onBack = {
-                        codeEntry = false
-                        if (feedback !is CodeFeedback.Cooling) feedback = null
-                    },
-                )
-                Stage.Activated -> (creds as? CredentialsState.Active)?.credentials?.let {
-                    // 有已校验的内容包就进导览；没有就停在「已激活，等待后台发布导览内容」
-                    val content = guideContent
-                    val closeContentPage = {
-                        contentPage = false
-                        graph.contentMonitor.clear()
-                    }
-                    if (contentPage) {
-                        // 维护页打开：结束（成功或失败）10 秒后自动回导览
-                        ContentProgressScreen(syncProgress, content != null, info, onClose = closeContentPage)
-                        if (syncProgress?.finished == true) {
-                            LaunchedEffect(syncProgress) {
-                                delay(CONTENT_PAGE_LINGER_MS)
-                                closeContentPage()
+                        if (contentPage) {
+                            // 维护页打开：结束（成功或失败）10 秒后自动回导览
+                            ContentProgressScreen(syncProgress, content != null, info, onClose = closeContentPage)
+                            if (syncProgress?.finished == true) {
+                                LaunchedEffect(syncProgress) {
+                                    delay(CONTENT_PAGE_LINGER_MS)
+                                    closeContentPage()
+                                }
                             }
+                        } else if (content != null && !justActivated) {
+                            GuideHost(content, graph.takeawayLinks, graph.assist, graph.usageRecorder)
+                        } else if (content == null && !justActivated && syncProgress != null) {
+                            // 还没有内容、首个版本正在下载：进度页代替「等待后台发布」
+                            ContentProgressScreen(syncProgress, hasContent = false, info = info, onClose = null)
+                        } else {
+                            // 激活后内容已经到了（停留看动效那几秒）：并入项目品牌 Logo 与欢迎语；还没有内容时留空
+                            ActivatedScreen(
+                                it.projectName, it.slotName, gateway, justActivated, network, info, now,
+                                brandLogo = content?.brandLogoFile(dark = false, topbar = false),
+                                welcome = content?.let { c -> c.welcome(c.uiDefaultLanguage) },
+                                contentReady = content != null,
+                            )
                         }
-                    } else if (content != null && !justActivated) {
-                        GuideHost(content, graph.takeawayLinks, graph.assist, graph.usageRecorder)
-                    } else if (content == null && !justActivated && syncProgress != null) {
-                        // 还没有内容、首个版本正在下载：进度页代替「等待后台发布」
-                        ContentProgressScreen(syncProgress, hasContent = false, info = info, onClose = null)
-                    } else {
-                        ActivatedScreen(it.projectName, it.slotName, gateway, justActivated, network, info, now)
                     }
-                }
-                Stage.Maintenance -> MaintenanceScreen(
-                    pinConfigured = pinStore.isConfigured,
-                    pin = pin,
-                    unlocked = unlocked,
-                    wrongPin = wrongPin,
-                    deviceOwner = KioskPolicy.isDeviceOwner(context),
-                    info = info,
-                    actions = MaintenanceActions(
-                        onDigit = { d ->
-                            if (pin.length < 6) pin += d
-                            wrongPin = false
-                        },
-                        onDelete = { pin = pin.dropLast(1) },
-                        onUnlock = {
-                            if (pinStore.verify(pin)) unlocked = true else wrongPin = true
-                            pin = ""
-                        },
-                        onWifi = {
-                            maintenance = false
-                            wifiFromMaintenance = true
-                        },
-                        onSystemSettings = {
-                            host.exitKiosk()
-                            host.openSystemSettings()
-                        },
-                        onExitKiosk = host.exitKiosk,
-                        onClose = {
-                            maintenance = false
-                            unlocked = false
-                            pin = ""
-                        },
-                        onRefreshContent = if (creds is CredentialsState.Active) {
-                            {
+                    Stage.Maintenance -> MaintenanceScreen(
+                        pinConfigured = pinStore.isConfigured,
+                        pin = pin,
+                        unlocked = unlocked,
+                        wrongPin = wrongPin,
+                        deviceOwner = KioskPolicy.isDeviceOwner(context),
+                        info = info,
+                        actions = MaintenanceActions(
+                            onDigit = { d ->
+                                if (pin.length < 6) pin += d
+                                wrongPin = false
+                            },
+                            onDelete = { pin = pin.dropLast(1) },
+                            onUnlock = {
+                                if (pinStore.verify(pin)) unlocked = true else wrongPin = true
+                                pin = ""
+                            },
+                            onWifi = {
+                                maintenance = false
+                                wifiFromMaintenance = true
+                            },
+                            onSystemSettings = {
+                                host.exitKiosk()
+                                host.openSystemSettings()
+                            },
+                            onExitKiosk = host.exitKiosk,
+                            onClose = {
                                 maintenance = false
                                 unlocked = false
                                 pin = ""
-                                contentPage = true
-                                scope.launch {
-                                    // 失败已由 refresh 报给进度页（reconcile_failed）
-                                    runCatching { graph.contentReconciler.refresh(graph.contentMonitor) }
+                            },
+                            onRefreshContent = if (creds is CredentialsState.Active) {
+                                {
+                                    maintenance = false
+                                    unlocked = false
+                                    pin = ""
+                                    contentPage = true
+                                    scope.launch {
+                                        // 失败已由 refresh 报给进度页（reconcile_failed）
+                                        runCatching { graph.contentReconciler.refresh(graph.contentMonitor) }
+                                    }
                                 }
-                            }
-                        } else {
-                            null
-                        },
-                    ),
-                )
+                            } else {
+                                null
+                            },
+                        ),
+                    )
+                }
             }
         }
         if (screenOff) {

@@ -171,7 +171,7 @@ private fun Details(p: ContentSyncProgress) {
     val none = stringResource(R.string.info_none)
     val estimating = stringResource(R.string.cs_estimating)
     val downloading = p.phase == ContentSyncPhase.DOWNLOADING
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         InfoLine(stringResource(R.string.cs_label_file), p.currentFile ?: none)
         InfoLine(stringResource(R.string.cs_label_bytes), if (p.total > 0) "${mb(p.bytes)} / ${mb(p.total)}" else none)
         InfoLine(

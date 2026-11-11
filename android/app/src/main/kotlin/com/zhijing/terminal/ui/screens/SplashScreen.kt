@@ -52,6 +52,7 @@ fun SplashScreen(appVersion: String, animate: Boolean = true) {
             markSize = m.icon(192.dp),
             modifier = Modifier.align(Alignment.Center),
             description = stringResource(R.string.brand_mark_desc),
+            seal = true,
         )
         Column(
             modifier = Modifier.align(Alignment.Center).offset(y = m.icon(192.dp) / 2 + 48.dp + 53.dp),
