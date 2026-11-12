@@ -161,16 +161,32 @@ function makeColumns(
           >
             {r.name}
           </span>
-          {rowUnplaced(r) && (
-            <Badge
-              // T2 返工三：已退役的行不再用红色危险徽标——机器已经退役，
-              // 没标位置不是待办警报，与状态列的中性灰口径一致
-              tone={r.device && r.device.lifecycle !== 'active' ? 'neutral' : 'danger'}
-              className="shrink-0"
-            >
-              未标位置
-            </Badge>
-          )}
+          {rowUnplaced(r) &&
+            (openId ? (
+              // T4 返工三：抽屉打开时列表变窄，整块徽标会把设备位名挤到只剩
+              // 约 4 个字——缩成一个小圆点，含义靠 title/aria-label 说清，
+              // 颜色仍跟 T2 口径（在役红、退役中性灰）
+              <span
+                role="img"
+                aria-label="未标位置"
+                title="未标位置"
+                className={cx(
+                  'size-2 shrink-0 rounded-full',
+                  r.device && r.device.lifecycle !== 'active'
+                    ? 'bg-text-muted'
+                    : 'bg-status-danger',
+                )}
+              />
+            ) : (
+              <Badge
+                // T2 返工三：已退役的行不再用红色危险徽标——机器已经退役，
+                // 没标位置不是待办警报，与状态列的中性灰口径一致
+                tone={r.device && r.device.lifecycle !== 'active' ? 'neutral' : 'danger'}
+                className="shrink-0"
+              >
+                未标位置
+              </Badge>
+            ))}
         </span>
       ),
     },
