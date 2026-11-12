@@ -83,7 +83,10 @@ object TerminalTokens {
         qrForeground = ZjTokens.Light.textPrimary,
     )
 
-    /** 字号（设计单位，按 sp 使用，字号系数经 fontScale 生效）。终端上不出现小于 22 的文字。 */
+    /**
+     * 字号阶梯（设计单位，按 sp 使用）。实际显示字号 = 基准字号 × uiScale，并夹在 14–160 sp 等效
+     * （见 [TerminalTextBounds]）；再乘物理尺寸字号系数与系统字体缩放。
+     */
     object FontSize {
         const val caption = 22f
         const val label = 24f
