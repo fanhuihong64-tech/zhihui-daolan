@@ -38,6 +38,8 @@
           "level": "warn",
           "options": {
             "allowedEnvVars": [
+              "ADMIN_ORIGIN",
+              "API_ORIGIN",
               "API_URL",
               "BOOTSTRAP_ADMIN_PASSWORD",
               "DEV",
@@ -50,6 +52,7 @@
               "GATEWAY_URL",
               "INIT_CWD",
               "MODE",
+              "PW_CHROMIUM",
               "PW_CHROMIUM_PATH",
               "PW_PORT",
               "SCREENS_DIR",

@@ -12,20 +12,35 @@
  * 用法：先 `pnpm --filter @zhijing/admin build && pnpm --filter @zhijing/api build`
  *       再 `node measure.ts <标签>`（如 before / after-xxx），结果写 results/<标签>.json 并打印表格。
  * 凭据：环境变量 PERF_ADMIN_IDENTIFIER / PERF_ADMIN_PASSWORD，未给则读 web/.env 的 DEV_ADMIN_*。
+ *
+ * R9 返工（2026-11-12）：三处量错/残留的坑已修——
+ * - 子进程一律 detached 起、结束时按进程组整组杀（旧版只杀 npx，真正的 vite 留下来
+ *   占着 4174，下一轮会悄悄量到上一版的构建）；退出前关浏览器并显式 process.exit；
+ * - 可用 ADMIN_ORIGIN / API_ORIGIN 环境变量＋ --no-spawn 指向已在跑的服务（含正式机
+ *   的 https 地址，此时不自己起服务、不限核）；HTTPS 忽略自签证书，浏览器带
+ *   --no-proxy-server，可用 PW_CHROMIUM 指定 Chromium 路径；
+ * - 防量错：量之前把服务实际吐出的 index.html 资源名与本地 dist/index.html 对一遍，
+ *   对不上直接报错退出（本地没有 dist 时跳过这一项）。
  */
 import { type ChildProcess, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { get as httpGet } from 'node:http'
+import { get as httpsGet } from 'node:https'
 import { dirname, join } from 'node:path'
 import { type CDPSession, chromium, type Page } from '@playwright/test'
 
 const HERE = dirname(new URL(import.meta.url).pathname)
 const WEB = join(HERE, '..', '..')
-const label = process.argv[2] ?? 'run'
+const args = process.argv.slice(2)
+const label = args.find((a) => !a.startsWith('--')) ?? 'run'
+const NO_SPAWN = args.includes('--no-spawn') || !!process.env.ADMIN_ORIGIN
 const API_PORT = 3100
 const ADMIN_PORT = 4174
-const ADMIN_ORIGIN = `http://127.0.0.1:${ADMIN_PORT}`
-const API_ORIGIN = `http://127.0.0.1:${API_PORT}`
+const ADMIN_ORIGIN = process.env.ADMIN_ORIGIN ?? `http://127.0.0.1:${ADMIN_PORT}`
+// 没单独给 API 地址时走后台同源（正式机是 Caddy 把 /v1 反代到 API，同源即可直连计时）
+const API_ORIGIN =
+  process.env.API_ORIGIN ?? (NO_SPAWN ? ADMIN_ORIGIN : `http://127.0.0.1:${API_PORT}`)
 
 function readDotEnv(): Record<string, string> {
   const out: Record<string, string> = {}
@@ -61,6 +76,9 @@ function start(
     cwd,
     env: { ...env, ...extraEnv } as NodeJS.ProcessEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
+    // 独立进程组：结束时整组杀。npx 只是个壳，真正的 vite 是它的子进程，
+    // 只杀 npx 会把 vite 留下来继续占端口（R9 返工的根源）
+    detached: true,
   })
   child.stderr?.on('data', (d: Buffer) =>
     process.stderr.write(`[child] ${d.toString().slice(0, 300)}`),
@@ -75,8 +93,7 @@ async function waitHttp(url: string, timeoutMs: number): Promise<void> {
   const until = Date.now() + timeoutMs
   while (Date.now() < until) {
     try {
-      const r = await fetch(url)
-      if (r.ok) return
+      if (await probe(url)) return
     } catch {
       /* 还没起来 */
     }
@@ -84,8 +101,130 @@ async function waitHttp(url: string, timeoutMs: number): Promise<void> {
   }
   throw new Error(`等待 ${url} 超时`)
 }
-function stopChildren(): void {
-  for (const c of children) c.kill('SIGTERM')
+
+/** 就绪探针：任意 HTTP 响应都算起好了；https 放行自签证书（量自家正式机/本地 h2 台子） */
+function probe(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const u = new URL(url)
+    const lib = u.protocol === 'https:' ? httpsGet : httpGet
+    const req = lib(
+      u,
+      { rejectUnauthorized: false, timeout: 3000 } as Record<string, unknown>,
+      (res: { statusCode?: number; resume: () => void }) => {
+        res.resume()
+        resolve((res.statusCode ?? 500) < 500)
+      },
+    )
+    req.on('error', () => resolve(false))
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(false)
+    })
+  })
+}
+async function stopChildren(): Promise<void> {
+  for (const c of children) {
+    if (c.pid === undefined) continue
+    try {
+      process.kill(-c.pid, 'SIGTERM')
+    } catch {
+      c.kill('SIGTERM')
+    }
+  }
+  // 等整组死透（最多 3 秒），不然端口还占着、下一轮又量到旧进程
+  const until = Date.now() + 3000
+  while (Date.now() < until) {
+    const alive = children.some((c) => {
+      if (c.pid === undefined) return false
+      try {
+        process.kill(-c.pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    })
+    if (!alive) return
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  for (const c of children) {
+    if (c.pid === undefined) continue
+    try {
+      process.kill(-c.pid, 'SIGKILL')
+    } catch {
+      /* 已经死了 */
+    }
+  }
+}
+
+/** 防量错：服务吐出的 index.html 首屏资源名必须与本地 dist 一致，对不上报错退出 */
+interface RawResponse {
+  status: number
+  headers: Record<string, string | string[] | undefined>
+  body: Buffer
+}
+/** 裸请求（https 放行自签）：给接口直连计时与项目列表用——量正式机（自签 https）时
+ * 全局 fetch 会因证书失败，这里与 probe 同口径走 node:http/https */
+function rawRequest(url: string, headers: Record<string, string> = {}): Promise<RawResponse> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url)
+    const lib = u.protocol === 'https:' ? httpsGet : httpGet
+    const req = lib(u, { rejectUnauthorized: false, headers } as Record<string, unknown>, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c: Buffer) => chunks.push(c))
+      res.on('end', () =>
+        resolve({
+          status: res.statusCode ?? 0,
+          headers: res.headers as Record<string, string | string[] | undefined>,
+          body: Buffer.concat(chunks),
+        }),
+      )
+    })
+    req.on('error', reject)
+  })
+}
+const headerOf = (r: RawResponse, name: string): string | null => {
+  const v = r.headers[name]
+  return Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
+}
+
+/** 取文本（https 放行自签，与 probe 同口径） */
+function fetchText(url: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url)
+    const lib = u.protocol === 'https:' ? httpsGet : httpGet
+    const req = lib(u, { rejectUnauthorized: false } as Record<string, unknown>, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c: Buffer) => chunks.push(c))
+      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    })
+    req.on('error', reject)
+  })
+}
+
+async function assertServedMatchesLocalDist(): Promise<void> {
+  let localHtml: string
+  try {
+    localHtml = readFileSync(join(WEB, 'apps/admin/dist/index.html'), 'utf8')
+  } catch {
+    console.log('本地没有 apps/admin/dist/index.html，跳过防量错校验')
+    return
+  }
+  const names = (html: string): Set<string> =>
+    new Set(
+      [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)]
+        .map((m) => (m[1] ?? '').split('/').pop() ?? '')
+        .filter(Boolean),
+    )
+  const served = await fetchText(`${ADMIN_ORIGIN}/`)
+  const a = names(localHtml)
+  const b = names(served)
+  const onlyLocal = [...a].filter((x) => !b.has(x))
+  const onlyServed = [...b].filter((x) => !a.has(x))
+  if (onlyLocal.length || onlyServed.length) {
+    throw new Error(
+      `防量错校验失败：服务吐出的资源与本地 dist 对不上（只在本地：${onlyLocal.join(', ')}；只在服务：${onlyServed.join(', ')}）。多半是旧进程还占着端口，先清掉再量。`,
+    )
+  }
 }
 
 /** CDP 侧的字节与请求统计（按 resourceType 分组，用线上实际传输量） */
@@ -203,12 +342,11 @@ async function timeApis(cookieHeader: string, projectId: string): Promise<ApiTim
     let serverTiming: string | null = null
     for (let i = 0; i < 7; i++) {
       const t0 = performance.now()
-      const r = await fetch(`${API_ORIGIN}${path}`, { headers: { cookie: cookieHeader } })
-      const buf = await r.arrayBuffer()
+      const r = await rawRequest(`${API_ORIGIN}${path}`, { cookie: cookieHeader })
       times.push(performance.now() - t0)
-      bytes = buf.byteLength
-      serverTiming = r.headers.get('server-timing') ?? serverTiming
-      if (!r.ok) {
+      bytes = r.body.byteLength
+      serverTiming = headerOf(r, 'server-timing') ?? serverTiming
+      if (r.status < 200 || r.status >= 300) {
         times.length = 0
         break
       }
@@ -226,32 +364,42 @@ async function timeApis(cookieHeader: string, projectId: string): Promise<ApiTim
 }
 
 async function main(): Promise<void> {
-  console.log('起受限 API（taskset 1 核，:3100）与后台预览（:4174）…')
-  start('taskset', ['-c', '0', 'node', 'dist/server.js'], join(WEB, 'apps/api'), {
-    PORT: String(API_PORT),
-    HOST: '127.0.0.1',
-    NODE_ENV: 'production',
-    // 本地 .env 的 AUTH_SECRET 留空（开发模式进程内随机）；测速实例以 production 起，
-    // 缺了会被 config 拒绝——这里现生成一个一次性的，不落盘不打印
-    ...(env.AUTH_SECRET ? {} : { AUTH_SECRET: randomBytes(32).toString('base64') }),
-  })
-  start(
-    'npx',
-    ['vite', 'preview', '--port', String(ADMIN_PORT), '--strictPort'],
-    join(WEB, 'apps/admin'),
-    {
-      ZJ_API_URL: API_ORIGIN,
-    },
-  )
-  await waitHttp(`${API_ORIGIN}/healthz`, 60_000)
-  await waitHttp(`${ADMIN_ORIGIN}/`, 60_000)
+  if (NO_SPAWN) {
+    console.log(`不自己起服务，直接量 ${ADMIN_ORIGIN}（API ${API_ORIGIN}）…`)
+    await waitHttp(`${ADMIN_ORIGIN}/`, 30_000)
+  } else {
+    console.log('起受限 API（taskset 1 核，:3100）与后台预览（:4174）…')
+    start('taskset', ['-c', '0', 'node', 'dist/server.js'], join(WEB, 'apps/api'), {
+      PORT: String(API_PORT),
+      HOST: '127.0.0.1',
+      NODE_ENV: 'production',
+      // 本地 .env 的 AUTH_SECRET 留空（开发模式进程内随机）；测速实例以 production 起，
+      // 缺了会被 config 拒绝——这里现生成一个一次性的，不落盘不打印
+      ...(env.AUTH_SECRET ? {} : { AUTH_SECRET: randomBytes(32).toString('base64') }),
+    })
+    start(
+      'npx',
+      ['vite', 'preview', '--port', String(ADMIN_PORT), '--strictPort'],
+      join(WEB, 'apps/admin'),
+      {
+        ZJ_API_URL: API_ORIGIN,
+      },
+    )
+    await waitHttp(`${API_ORIGIN}/healthz`, 60_000)
+    await waitHttp(`${ADMIN_ORIGIN}/`, 60_000)
+  }
+  await assertServedMatchesLocalDist()
   console.log('服务就绪，开始测速（Fast 4G 150ms + CPU 4x）')
 
-  const browser = await chromium.launch()
-  process.on('exit', () => {
-    void browser.close().catch(() => {})
+  const browser = await chromium.launch({
+    args: ['--no-proxy-server'],
+    ...(env.PW_CHROMIUM ? { executablePath: env.PW_CHROMIUM } : {}),
   })
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    // 正式机可能是自签 https；量的是自家服务，放行证书错误
+    ignoreHTTPSErrors: true,
+  })
   const page = await context.newPage()
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Network.enable')
@@ -312,13 +460,18 @@ async function main(): Promise<void> {
   // 取会话 cookie 与项目 id（给接口直连计时用）
   const cookies = await context.cookies()
   const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
-  const projectsRes = await fetch(`${API_ORIGIN}/v1/projects`, {
-    headers: { cookie: cookieHeader },
+  const projectsRes = await rawRequest(`${API_ORIGIN}/v1/projects`, {
+    cookie: cookieHeader,
   })
-  const projectsRaw = (await projectsRes.json().catch(() => null)) as
-    | { items?: Array<{ id: string }> }
-    | Array<{ id: string }>
-    | null
+  const projectsRaw = (() => {
+    try {
+      return JSON.parse(projectsRes.body.toString('utf8')) as
+        | { items?: Array<{ id: string }> }
+        | Array<{ id: string }>
+    } catch {
+      return null
+    }
+  })()
   const projects = Array.isArray(projectsRaw) ? { items: projectsRaw } : projectsRaw
   const projectId = projects?.items?.[0]?.id ?? ''
   if (!projectId)
@@ -366,7 +519,15 @@ async function main(): Promise<void> {
   const result = {
     label,
     at: new Date().toISOString(),
-    env: { latencyMs: 150, downMbps: 4, cpuThrottle: 4, apiCores: 1 },
+    env: {
+      latencyMs: 150,
+      downMbps: 4,
+      cpuThrottle: 4,
+      apiCores: NO_SPAWN ? null : 1,
+      spawned: !NO_SPAWN,
+      adminOrigin: ADMIN_ORIGIN,
+      apiOrigin: API_ORIGIN,
+    },
     loginPage: { ...loginPage, top: loginTop },
     overview,
     switches,
@@ -389,8 +550,15 @@ async function main(): Promise<void> {
 }
 
 main()
-  .catch((e: unknown) => {
-    console.error(e)
-    process.exitCode = 1
+  .then(
+    () => 0,
+    (e: unknown) => {
+      console.error(e)
+      return 1
+    },
+  )
+  .then(async (code) => {
+    await stopChildren()
+    // 显式退出：不靠事件循环自然排空（旧版量完不退、进程悬着）
+    process.exit(code)
   })
-  .finally(() => stopChildren())
