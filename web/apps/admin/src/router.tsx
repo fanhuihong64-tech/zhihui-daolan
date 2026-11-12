@@ -9,6 +9,7 @@ import { queryClient } from './api/query-client.ts'
 import { sessionKey } from './auth/apply-session.ts'
 import { pageLoaders, warmLoginChunk, warmRouteChunks } from './auth/route-warm.ts'
 import { checkSession, hasSignInTrace } from './auth/session-check.ts'
+import { BootSkeleton } from './shell/boot-skeleton.tsx'
 import { RouteError } from './shell/route-error.tsx'
 
 /**
@@ -38,6 +39,11 @@ const notFound = lazyRouteComponent(() => import('./pages/not-found.tsx'), 'NotF
 
 const rootRoute = createRootRoute({
   component: lazyRouteComponent(() => import('./providers.tsx'), 'Providers'),
+  // R3 返工四：根布局分包没回来之前渲染启动骨架（与 index.html 静态骨架
+  // 同一套样子），不等 300ms——静态骨架被 React 换掉的那一刻它就得接上，
+  // 否则中间约 0.5s 整屏空白。
+  pendingComponent: BootSkeleton,
+  pendingMs: 0,
   notFoundComponent: notFound,
 })
 
@@ -344,6 +350,9 @@ export const router = createRouter({
   defaultErrorComponent: RouteError,
   // 页面包加载超过 300ms 才显示骨架，避免快速切换时闪一下
   defaultPendingMs: 300,
+  // R3 返工四：默认 pending 组件与启动骨架同一套样子（根路由另有自己的
+  // pendingMs: 0，见 rootRoute）——等会话检查/页面分包时不再整屏空白
+  defaultPendingComponent: BootSkeleton,
 })
 
 declare module '@tanstack/react-router' {

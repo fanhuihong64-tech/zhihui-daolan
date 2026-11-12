@@ -58,11 +58,19 @@
       }
       /* T1 返工三：品牌块直接内联真 Logo 的标记（朱砂底＋白色路径，与 favicon
          同几何），不再用近黑方块——旧骨架加载完会从黑方块跳成红 Logo、
-         很扎眼；现在骨架与登录页/外壳的品牌标记同色同形，只余尺寸近似。 */
+         很扎眼；现在骨架与登录页/外壳的品牌标记同色同形。
+         R3 返工四：尺寸与位置对齐登录页——标记 48px（与登录页 Logo 等高），
+         偏移窄屏 24px、桌面（≥1280px）32px，与 AuthLayout 的
+         px-6 pt-6 / desktop:px-8 pt-8 一致，不再一律 24px、40px。 */
       .zj-boot svg {
         display: block;
-        width: 40px;
-        height: 40px;
+        width: 48px;
+        height: 48px;
+      }
+      @media (min-width: 1280px) {
+        .zj-boot {
+          padding: 32px;
+        }
       }
       .zj-boot i:nth-child(3) {
         width: 33%;
