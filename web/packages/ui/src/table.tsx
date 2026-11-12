@@ -258,6 +258,7 @@ export function DataTable<T>({
             <div
               key={c.key}
               role="columnheader"
+              title={c.header}
               className={cx('truncate px-2', c.align === 'end' && 'text-right')}
             >
               {c.header}
