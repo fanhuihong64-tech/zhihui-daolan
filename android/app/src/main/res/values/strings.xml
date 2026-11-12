@@ -151,4 +151,23 @@
     <string name="cs_err_superseded">有更新的下发，本次已停止</string>
     <string name="cs_close">返回</string>
     <string name="mt_refresh_content">刷新内容</string>
+
+    <string name="ss_title">服务器地址</string>
+    <string name="ss_subtitle">换服务器时在这里改，不用重装。改完要先连上新服务器，通过检查才能保存</string>
+    <string name="ss_label">服务器地址</string>
+    <string name="ss_hint">例如 zhijing.example.com 或 10.0.0.5</string>
+    <string name="ss_current">当前地址</string>
+    <string name="ss_no_address">还没有（要填一个）</string>
+    <string name="ss_test">测试连接</string>
+    <string name="ss_save">保存</string>
+    <string name="ss_restore">恢复默认</string>
+    <string name="ss_close">返回</string>
+    <string name="ss_reactivate">保存新地址后，这台设备要重新激活：会回到设备码页，需要重新在后台认领</string>
+    <string name="ss_pin_setup">先设一个 4–6 位维护密码，进服务器设置、维护都要用</string>
+    <string name="ss_pin_confirm">再输一遍</string>
+    <string name="ss_pin_next">下一步</string>
+    <string name="ss_pin_save">保存密码</string>
+    <string name="ss_pin_note">密码只存在这台终端里，忘了要找现场管理员</string>
+    <string name="ss_saved">已保存</string>
+    <string name="ss_restored">已恢复默认地址</string>
 </resources>
