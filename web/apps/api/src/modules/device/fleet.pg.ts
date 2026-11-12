@@ -598,6 +598,25 @@ export class DeviceFleetService {
     const revoked: string[] = []
     const kicked: string[] = []
     const device = await withTenant(this.#db, tenantId, async (tx) => {
+      // T2 返工五：要动的设备位一次按 id 排序锁齐——先预读 occupying 定出
+      // 锁集合（目标位＋旧设备所在的旧位），排序后一趟锁完，再读权威数据。
+      // 返工四是「目标位先锁、旧位排序后补」，两台硬件同时对调位置时两个
+      // #bind 仍能各持一个目标位、互等对方的旧位（同类死锁，40P01）。
+      // 预读只用来定锁集合、不作任何判断依据；锁齐后的复读才是权威。
+      const occupyingPre = await tx
+        .select({ slotId: devices.slotId })
+        .from(devices)
+        .where(
+          and(
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
+            sql`(${devices.slotId} = ${args.slotId} or ${devices.hardwareFingerprint} = ${hw.fingerprint})`,
+          ),
+        )
+      const lockSet = new Set<string>([args.slotId])
+      for (const d of occupyingPre) if (d.slotId) lockSet.add(d.slotId)
+      for (const slotId of [...lockSet].sort()) await this.#lockSlot(tx, slotId)
+
       const slotRows = await tx
         .select({ slot: deviceSlots, projectName: projects.name })
         .from(deviceSlots)
@@ -632,6 +651,7 @@ export class DeviceFleetService {
         )
 
       // 要退役的旧设备：设备位上的在役设备（换机），以及同一硬件在本租户别处的在役记录（硬件挪位）
+      // 锁齐后的复读才是权威（预读只用来定锁集合）
       const occupying = await tx
         .select()
         .from(devices)
@@ -642,6 +662,14 @@ export class DeviceFleetService {
             sql`(${devices.slotId} = ${slot.id} or ${devices.hardwareFingerprint} = ${hw.fingerprint})`,
           ),
         )
+      // 预读与锁齐之间新激活进来、复读才出现的设备位：增量补锁（极小概率；
+      // 补完以复读结果为准）。正常路径下集合不变，这一段不执行。
+      const extraSlotIds = [
+        ...new Set(
+          occupying.map((d) => d.slotId).filter((s): s is string => s !== null && !lockSet.has(s)),
+        ),
+      ].sort()
+      for (const extraSlotId of extraSlotIds) await this.#lockSlot(tx, extraSlotId)
       const onSlot = occupying.find((d) => d.slotId === slot.id)
       if (onSlot && !args.replace)
         throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: slot.id, deviceId: onSlot.id })
@@ -652,17 +680,6 @@ export class DeviceFleetService {
         const active = Number(rows[0]?.n ?? 0) - occupying.length
         if (active >= quota) throw contractError('DEVICE_QUOTA_EXCEEDED', { limit: quota })
       }
-
-      // R1 返工四：统一加锁顺序——退役旧设备、吊销凭据之前，先把本事务要动的
-      // 其余设备位（旧设备所在的旧位）按 id 排序锁齐；目标位已在事务开头锁住。
-      // 旧顺序最后才改旧位状态，与 deleteSlot(旧位) 的「先锁位后动凭据」互等成
-      // 死锁（40P01）。
-      const oldSlotIds = [
-        ...new Set(
-          occupying.map((d) => d.slotId).filter((s): s is string => s !== null && s !== slot.id),
-        ),
-      ].sort()
-      for (const oldSlotId of oldSlotIds) await this.#lockSlot(tx, oldSlotId)
 
       for (const old of occupying) {
         await tx
