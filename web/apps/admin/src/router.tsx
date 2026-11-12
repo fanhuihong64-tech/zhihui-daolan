@@ -42,8 +42,13 @@ const rootRoute = createRootRoute({
   // R3 返工四：根布局分包没回来之前渲染启动骨架（与 index.html 静态骨架
   // 同一套样子），不等 300ms——静态骨架被 React 换掉的那一刻它就得接上，
   // 否则中间约 0.5s 整屏空白。
+  // P1 返工五：pendingMinMs 必须同时设 0。路由器默认下限 500ms——pending
+  // 组件一旦显示至少挂 500ms 才许撤，骨架一出来登录表单就被硬拖后约
+  // 0.5s（复验逐帧实测：骨架与表单出现时刻正好差约 560ms，可交互反而
+  // 比没有骨架时更慢）。这里只要接续、不防闪，下限归零。
   pendingComponent: BootSkeleton,
   pendingMs: 0,
+  pendingMinMs: 0,
   notFoundComponent: notFound,
 })
 
