@@ -11,7 +11,9 @@ import { describeError } from '@zhijing/contract/errors'
  * ORPCError，toFacingError 的映射与 @zhijing/sdk 的
  * toUserFacingError 逐字段一致，界面文案不变。
  */
-const baseUrl = import.meta.env.VITE_API_URL || window.location.origin
+// typeof 守卫：让本模块在非浏览器环境（单测 Node 进程）导入时不因 window 缺失而崩
+const baseUrl =
+  import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '')
 
 async function call<T>(
   method: 'GET' | 'POST' | 'DELETE',

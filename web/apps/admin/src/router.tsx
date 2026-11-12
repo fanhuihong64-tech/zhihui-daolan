@@ -5,6 +5,7 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
+import { hasSession } from './auth/session-check.ts'
 import { RouteError } from './shell/route-error.tsx'
 
 /**
@@ -63,6 +64,16 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
   validateSearch: (s: Record<string, unknown>) => pick(s, ['p'] as const),
+  // R10-1：路由层先验会话，未登录直接跳登录页——确认登录前不触发外壳与
+  // 受保护页面分包的加载（概览分包及其静态依赖 client-*.js 不再白下）
+  beforeLoad: async ({ location }) => {
+    if (!(await hasSession())) {
+      throw redirect({
+        to: '/login',
+        search: { next: `${location.pathname}${location.searchStr}` },
+      })
+    }
+  },
   component: lazyRouteComponent(() => import('./shell/session-gate.tsx'), 'SessionGate'),
 })
 
