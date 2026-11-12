@@ -10,6 +10,10 @@
 - **终端可自己设置服务器地址（t1-server-setting）**：激活页长按品牌 Logo 5 秒、或维护页解锁后点「服务器地址」，先过维护密码（没设过先现场设 4–6 位，只存 SHA-256 摘要），填地址后必须先通过 `<地址>/healthz`（200 且返回知径的 `{"status":"ok"}`）才能保存；失败给大白话原因（找不到地址 / 连不上 / 证书不对 / 不是知径服务器），不保存。「恢复默认」先测构建默认地址再清覆盖地址；已激活设备保存新地址后清掉旧凭据、回到设备码页重新认领（页面上已明示）。地址整理（`core/server/ServerUrls.complete`）：没写协议时私网 IP 补 `http`、其余补 `https`；没写端口补默认 `8443`；去首尾空格、结尾斜杠与误粘的 `/v1` 等路径；公网地址必须是 https（http 只允许私网，局域网私有化部署用）。已存的覆盖地址（U 盘 / 扫码配网写入）升级后照常工作。
 - 安卓终端屏幕自适应底层（t3）：在短边 1080 归一之外增加尺寸基准 `uiScale`（短边 dp / 1080，钳制 0.75–1.6），基准屏 1920×1080@160 与 3840×2160@320 的 `uiScale` 都为 1，旧设备升级外观不变；所有文字按「基准 sp × uiScale」缩放并夹在 14–160 sp 等效，系统字体缩放尊重但钳在 0.9–1.3；公共壳（`Txt`、按钮、顶栏、状态小签、列表行、码位、页面安全边距）统一接入。布局断点整理为紧凑竖屏 / 普通竖屏 / 方屏 / 紧凑横屏 / 普通横屏 / 宽横屏六档，边界集中到 `TerminalBreakpoints`，新增多分辨率单测与表格测试。协议、内容包格式与后台均未改动。
 
+### 移除
+
+- **安卓清理无人引用的代码与资源（t6）**：清掉一轮审查确认无人引用的代码与资源。代码：`VGap`、`TerminalType.codeMedium`、`AssistWire.encodeRaise`、`BoardCatalog.byKey`、`GuideContent.zoomForScale` / `latFromMercatorY`、`PackageStore.previousSlot()`、`UsbObservation.isAudio`、`ScreenInfo.shortEdgePx` / `longEdgePx`、`ContentSync.lastImport`、`ContentFormat.DELTA_FORMAT`、`TerminalCustomizations.DEFAULT_LIGHT_FROM` / `DEFAULT_DARK_FROM`。资源：未被任何字体引用指向的 Geist 正体 400 / 500（APK 小约 88 KB）、`done_project` / `done_slot` 字符串、`zj_brand_night_raised` 颜色。行为无变化。
+
 ## [0.8.0] - 2026-11-11 · M3 收成 + 第七件真机反馈 + 终端与后台版本展示
 
 **迭代目标**：把 0.4.0 之后 M3 阶段的功能（原计划 0.5.0 草稿，未单独发版）、第七件「真机反馈修复」及其各轮返工与 Hark 收尾（fix/v07-hark）、v0.8 终端与后台版本展示（fix/v08-app）合成一版，部署正式机并发出第一个正式签名 APK（0.8.0）。0.5–0.7 未单独发版。

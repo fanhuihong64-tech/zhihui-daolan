@@ -1,7 +1,6 @@
 package com.zhijing.core.assist
 
 import com.zhijing.core.generated.protocol.AssistAckPayload
-import com.zhijing.core.generated.protocol.AssistRaisePayload
 import com.zhijing.core.generated.protocol.AssistReplyPayload
 import com.zhijing.core.generated.protocol.AssistSignalPayload
 import com.zhijing.core.generated.protocol.DeviceMessageType
@@ -33,6 +32,4 @@ object AssistWire {
         }
         true
     }.getOrDefault(false)
-
-    fun encodeRaise(p: AssistRaisePayload): JsonObject = DeviceProtocol.payload(p)
 }

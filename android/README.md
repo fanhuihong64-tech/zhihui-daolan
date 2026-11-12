@@ -29,7 +29,7 @@
 
 ### 字体
 
-`app/src/main/res/font/` 的 TTF 由 `web/packages/fonts/files/` 的 WOFF2 转出（fontTools；Geist / Geist Mono 可变字体取 400 与 500 两个静态实例，
+`app/src/main/res/font/` 的 TTF 由 `web/packages/fonts/files/` 的 WOFF2 转出（fontTools；Geist Mono 可变字体取 400 与 500 两个静态实例，
 思源黑体为项目常用字子集）。许可证见 `web/packages/fonts/licenses/`（OFL）。字体子集更新后需重新转换。
 
 ## 版本（`gradle/libs.versions.toml`，2026-11 稳定版）

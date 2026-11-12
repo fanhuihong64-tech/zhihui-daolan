@@ -21,7 +21,6 @@ import java.util.Base64
  */
 object ContentFormat {
     const val FORMAT = "zhijing.package"
-    const val DELTA_FORMAT = "zhijing.package.delta"
     const val FORMAT_VERSION = 1L
     const val SIGNING_PREFIX = "zhijing-package-v1"
     const val MANIFEST = "manifest.json"

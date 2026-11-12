@@ -102,9 +102,6 @@ class PackageStore(private val root: File, private val trust: PackageTrust) {
     @Synchronized
     fun active(): LoadedPackage? = state().active?.let { load(it) }
 
-    @Synchronized
-    fun previousSlot(): String? = state().previous
-
     /** 当前槽的内容哈希（只读清单，不加载整包）；没有内容时为 null */
     @Synchronized
     fun activeContentHash(): String? = state().active?.let(::slotHash)

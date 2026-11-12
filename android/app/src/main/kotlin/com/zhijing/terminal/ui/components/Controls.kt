@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -210,7 +209,3 @@ fun ToneLine(text: String, tone: LineTone, modifier: Modifier = Modifier) {
         Txt(text, TerminalType.body, c.textSecondary, maxLines = 2)
     }
 }
-
-/** 竖向小间距 */
-@Composable
-fun VGap(size: Dp) = Spacer(Modifier.height(size))
