@@ -653,6 +653,17 @@ export class DeviceFleetService {
         if (active >= quota) throw contractError('DEVICE_QUOTA_EXCEEDED', { limit: quota })
       }
 
+      // R1 返工四：统一加锁顺序——退役旧设备、吊销凭据之前，先把本事务要动的
+      // 其余设备位（旧设备所在的旧位）按 id 排序锁齐；目标位已在事务开头锁住。
+      // 旧顺序最后才改旧位状态，与 deleteSlot(旧位) 的「先锁位后动凭据」互等成
+      // 死锁（40P01）。
+      const oldSlotIds = [
+        ...new Set(
+          occupying.map((d) => d.slotId).filter((s): s is string => s !== null && s !== slot.id),
+        ),
+      ].sort()
+      for (const oldSlotId of oldSlotIds) await this.#lockSlot(tx, oldSlotId)
+
       for (const old of occupying) {
         await tx
           .update(devices)
@@ -1295,6 +1306,20 @@ export class DeviceFleetService {
     return row
   }
 
+  /**
+   * 只锁设备位行、不读数据（R1 返工四）：统一加锁顺序的第一步（见 deleteSlot
+   * 的注释）。与 #slotRow 不同，这里不带 deletedAt/可见范围过滤、查不到不抛错
+   * ——退役/删设备路径里设备还指着一位已软删的设备位是存量事实，锁不到就按
+   * 旧流程继续走（后面的状态更新本来就只命中 status='active' 的行）。
+   */
+  async #lockSlot(tx: Tx, slotId: string): Promise<void> {
+    await tx
+      .select({ id: deviceSlots.id })
+      .from(deviceSlots)
+      .where(eq(deviceSlots.id, slotId))
+      .for('update')
+  }
+
   async getSlot(actor: Actor, id: string) {
     const row = await withTenant(this.#db, actor.tenantId, (tx) => this.#slotRow(tx, actor, id))
     return (await this.#decorateSlots(actor.tenantId, [row]))[0] as DeviceSlot
@@ -1648,6 +1673,14 @@ export class DeviceFleetService {
         // 它，比对会放行，随后删位写操作等锁结束又照删，留下在役设备挂在已删位上。
         // 先拿锁再查绑定：等锁期间对方要么提交（复核读得到新绑定，拦下）、
         // 要么回滚（绑定确实没变，放行），两种结局都一致。
+        //
+        // 【全仓统一的加锁顺序：先设备位，后设备与凭据】（R1 返工四）
+        // 本事务先锁位、后动凭据/设备；revokeDevice、deleteDevice、#bind 原先
+        // 是凭据/设备在前、设备位在后，两边并发时互等成死锁（40P01，实测并发
+        // 20 轮 19 轮中招）。三条路径已按本顺序对齐（revokeDevice/deleteDevice
+        // 读出设备后先 #lockSlot；#bind 在退役旧设备前按 id 排序锁齐所有要动的
+        // 设备位）。今后新增会同时动「设备位」与「设备/凭据」的事务，一律照
+        // 这个顺序，不许反着来；矩阵 R1 三条用例守着这条规矩。
         const slot = await this.#slotRow(tx, actor, id, { lock: true })
         const [bound] = await tx
           .select({ id: devices.id, name: devices.name })
@@ -1800,6 +1833,10 @@ export class DeviceFleetService {
       actor.tenantId,
       async (tx) => {
         const current = await this.#deviceRow(tx, actor, id)
+        // R1 返工四：统一加锁顺序——先锁设备位，再动凭据与设备（见 deleteSlot
+        // 注释）。旧顺序先改凭据、再改设备、最后才改设备位，与 deleteSlot 的
+        // 「先锁位」正好相反，两条路径并发时互等成死锁（40P01）。
+        if (current.slotId) await this.#lockSlot(tx, current.slotId)
         const creds = await tx
           .update(deviceCredentials)
           .set({ status: 'revoked', revokedAt: now })
@@ -1889,6 +1926,8 @@ export class DeviceFleetService {
     const now = this.#now()
     const { credentialIds, projectId } = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const current = await this.#deviceRow(tx, actor, id)
+      // R1 返工四：统一加锁顺序——先锁设备位，再动凭据（见 deleteSlot 注释）
+      if (current.slotId) await this.#lockSlot(tx, current.slotId)
       const creds = await tx
         .update(deviceCredentials)
         .set({ status: 'revoked', revokedAt: now })

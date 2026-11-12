@@ -648,6 +648,134 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       expect((await call('GET', `/v1/device-slots/${slotId}`)).status).toBe(200)
     })
 
+    // ── R1 返工四：Q3 给 deleteSlot 加的「先锁设备位」与其余路径的加锁顺序相反，
+    // 并发时 PostgreSQL 判死锁（40P01）。三条用例：两条按对方路径的语句顺序
+    // 手工复现（语句顺序随被模拟路径的修复同步改），第三条走真服务并发，是硬证据。
+    const codeOf = (e: unknown): string | undefined => {
+      const err = e as { code?: string; cause?: { code?: string } }
+      return err.code ?? err.cause?.code
+    }
+    const settleCode = (p: Promise<unknown>): Promise<string> =>
+      p.then(
+        () => 'OK',
+        (e: unknown) => codeOf(e) ?? 'UNKNOWN',
+      )
+
+    it('R1 死锁一：退役设备与删位（连带退役）并发，无 40P01', async () => {
+      const { slotId, deviceId } = await activateNew('SN-R1-DL1')
+      // 连接 A 按 revokeDevice 的语句顺序手工复现（本轮修复后的新顺序，与
+      // fleet.pg 的实现同步维护）：先锁设备位、再改凭据、再改设备、最后改
+      // 设备位状态，先不提交
+      const connA = new pg.Client({ connectionString: database.adminUrl })
+      await connA.connect()
+      let codeA: string | undefined
+      try {
+        await connA.query('begin')
+        await connA.query('select id from device_slots where id = $1 for update', [slotId])
+        await connA.query(
+          `update device_credentials set status = 'revoked', revoked_at = now() where device_id = $1 and status = 'active'`,
+          [deviceId],
+        )
+        await connA.query(
+          `update devices set lifecycle = 'retired', retired_at = now() where id = $1`,
+          [deviceId],
+        )
+        // 连接 B：deleteSlot 同样先锁设备位——只能等 A 提交，不会互等成死锁；
+        // A 提交后设备已退役，B 的复核会以 BINDING_CHANGED 收场（不是 40P01）
+        const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+        const codeB = settleCode(
+          fleet.deleteSlot(actor, slotId, {
+            retireBoundDevice: true,
+            expectedBoundDeviceId: deviceId,
+          }),
+        )
+        await new Promise((r) => setTimeout(r, 800))
+        // A 改设备位状态：锁在自己手里，直接过
+        await connA.query(`update device_slots set status = 'pending' where id = $1`, [slotId])
+        await connA.query('commit')
+        expect(await codeB).not.toBe('40P01')
+      } catch (e) {
+        codeA = codeOf(e)
+        throw e
+      } finally {
+        await connA.end().catch(() => {})
+        expect(codeA).not.toBe('40P01')
+      }
+    }, 30_000)
+
+    it('R1 死锁二：硬件挪位与删旧位（连带退役）并发，无 40P01', async () => {
+      const old = await activateNew('SN-R1-DL2')
+      const created = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '位-R1-DL2-NEW',
+      })
+      expect(created.status).toBe(200)
+      const newSlotId = created.body.slot.id as string
+      // 连接 A 按 #bind 硬件挪位分支的语句顺序手工复现（本轮修复后的新顺序，
+      // 与 fleet.pg 的实现同步维护）：要动的设备位（新位＋旧位）按 id 排序一次
+      // 锁齐 → 退役旧设备 → 吊销旧凭据 → 最后把旧位改成 pending，先不提交
+      const connA = new pg.Client({ connectionString: database.adminUrl })
+      await connA.connect()
+      let codeA: string | undefined
+      try {
+        await connA.query('begin')
+        for (const sid of [newSlotId, old.slotId].sort())
+          await connA.query('select id from device_slots where id = $1 for update', [sid])
+        await connA.query(
+          `update devices set lifecycle = 'retired', retired_at = now() where id = $1`,
+          [old.deviceId],
+        )
+        await connA.query(
+          `update device_credentials set status = 'revoked', revoked_at = now() where device_id = $1 and status = 'active'`,
+          [old.deviceId],
+        )
+        // 连接 B：deleteSlot(旧位) 先锁旧位——旧位锁在 A 手里，只能等 A 提交；
+        // A 提交后旧设备已退役，B 以 BINDING_CHANGED 收场（不是 40P01）
+        const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+        const codeB = settleCode(
+          fleet.deleteSlot(actor, old.slotId, {
+            retireBoundDevice: true,
+            expectedBoundDeviceId: old.deviceId,
+          }),
+        )
+        await new Promise((r) => setTimeout(r, 800))
+        // A 最后把旧位改 pending：锁在自己手里，直接过
+        await connA.query(`update device_slots set status = 'pending' where id = $1`, [old.slotId])
+        await connA.query('commit')
+        expect(await codeB).not.toBe('40P01')
+      } catch (e) {
+        codeA = codeOf(e)
+        throw e
+      } finally {
+        await connA.end().catch(() => {})
+        expect(codeA).not.toBe('40P01')
+      }
+    }, 30_000)
+
+    it('R1 死锁三：真服务并发 20 轮（退役 vs 删位连带退役），40P01 出现 0 次', async () => {
+      const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+      const tally = new Map<string, number>()
+      const bump = (k: string) => tally.set(k, (tally.get(k) ?? 0) + 1)
+      let deadlocks = 0
+      for (let i = 0; i < 20; i += 1) {
+        const { slotId, deviceId } = await activateNew(`SN-R1-CC-${i}`)
+        const [rev, del] = await Promise.all([
+          settleCode(fleet.revokeDevice(actor, deviceId, true)),
+          settleCode(
+            fleet.deleteSlot(actor, slotId, {
+              retireBoundDevice: true,
+              expectedBoundDeviceId: deviceId,
+            }),
+          ),
+        ])
+        bump(`revoke:${rev}`)
+        bump(`delete:${del}`)
+        if (rev === '40P01' || del === '40P01') deadlocks += 1
+      }
+      console.log(`R1 并发 20 轮结果分布: ${JSON.stringify(Object.fromEntries(tally))}`)
+      expect(deadlocks).toBe(0)
+    }, 180_000)
+
     it('R3 删设备后：原私钥换令牌得 REVOKED、伪造私钥仍 AUTH_FAILED、轮换同口径', async () => {
       // 激活一台并保留终端私钥（activateNew 不回传 Terminal，这里单独走一遍）
       const created = await call('POST', '/v1/device-slots', {
