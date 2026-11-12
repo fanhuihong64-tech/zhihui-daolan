@@ -1285,11 +1285,12 @@ export class DeviceFleetService {
     }
   }
 
-  async #slotRow(tx: Tx, actor: Actor, id: string) {
-    const [row] = await tx
+  async #slotRow(tx: Tx, actor: Actor, id: string, opts: { lock?: boolean } = {}) {
+    const query = tx
       .select()
       .from(deviceSlots)
       .where(and(eq(deviceSlots.id, id), isNull(deviceSlots.deletedAt), this.#scoped(actor.scope)))
+    const [row] = await (opts.lock ? query.for('update') : query)
     if (!row) throw contractError('DEVICE_SLOT_NOT_FOUND', { slotId: id })
     return row
   }
@@ -1642,7 +1643,12 @@ export class DeviceFleetService {
       this.#db,
       actor.tenantId,
       async (tx) => {
-        const slot = await this.#slotRow(tx, actor, id)
+        // Q3 返工三：事务一开始就锁住设备位行（与 #bind 激活路径同一把锁）。
+        // 只读复核挡不住竞态——激活事务先锁位、插入新设备未提交时，普通读看不见
+        // 它，比对会放行，随后删位写操作等锁结束又照删，留下在役设备挂在已删位上。
+        // 先拿锁再查绑定：等锁期间对方要么提交（复核读得到新绑定，拦下）、
+        // 要么回滚（绑定确实没变，放行），两种结局都一致。
+        const slot = await this.#slotRow(tx, actor, id, { lock: true })
         const [bound] = await tx
           .select({ id: devices.id, name: devices.name })
           .from(devices)

@@ -606,6 +606,48 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       )
     })
 
+    it('Q3 竞态：激活事务锁位并插入新设备未提交时，删位等锁后复核必须拦下', async () => {
+      const created = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '位-Q3-RACE',
+      })
+      expect(created.status).toBe(200)
+      const slotId = created.body.slot.id as string
+      // 连接 A：模拟激活事务（#bind 的真实做法）——先 FOR UPDATE 锁住设备位，
+      // 再插入一台在役设备绑定上去，先不提交
+      const connA = new pg.Client({ connectionString: database.adminUrl })
+      await connA.connect()
+      await connA.query('begin')
+      await connA.query('select id from device_slots where id = $1 for update', [slotId])
+      const inserted = await connA.query<{ id: string }>(
+        `insert into devices (tenant_id, project_id, slot_id, name)
+         values ($1, $2, $3, '竞态新机') returning id`,
+        [TENANT, ids.project, slotId],
+      )
+      const deviceId = inserted.rows[0]?.id as string
+      // 连接 B（服务自己的连接池）：预检时设备位是空的，带期望绑定 null 发起删位
+      const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+      const outcome = fleet
+        .deleteSlot(actor, slotId, { retireBoundDevice: true, expectedBoundDeviceId: null })
+        .then(
+          () => ({ code: 'DELETED' }),
+          (e: { code?: string }) => ({ code: e.code ?? 'UNKNOWN' }),
+        )
+      // 让 B 先进入事务：旧实现此时读到的是空绑定（A 未提交），会一路删到底；
+      // 正确实现会等在设备位行锁上，A 提交后才复核
+      await new Promise((r) => setTimeout(r, 800))
+      await connA.query('commit')
+      await connA.end()
+      // A 提交后绑定与预检不符：必须冲突，且设备与设备位都完好
+      expect((await outcome).code).toBe('DEVICE_SLOT_BINDING_CHANGED')
+      const dev = await admin.query<{ lifecycle: string }>(
+        'select lifecycle from devices where id = $1',
+        [deviceId],
+      )
+      expect(dev.rows[0]?.lifecycle).toBe('active')
+      expect((await call('GET', `/v1/device-slots/${slotId}`)).status).toBe(200)
+    })
+
     it('R3 删设备后：原私钥换令牌得 REVOKED、伪造私钥仍 AUTH_FAILED、轮换同口径', async () => {
       // 激活一台并保留终端私钥（activateNew 不回传 Terminal，这里单独走一遍）
       const created = await call('POST', '/v1/device-slots', {
