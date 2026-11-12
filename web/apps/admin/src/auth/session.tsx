@@ -4,6 +4,7 @@ import { Skeleton } from '@zhijing/ui'
 import { createContext, type ReactNode, useContext, useEffect } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
 import { applySession, sessionKey } from './apply-session.ts'
+import { noteSession } from './session-check.ts'
 
 export { sessionKey }
 
@@ -53,6 +54,13 @@ export function RequireSession({ children }: { children: ReactNode }) {
   const { data, isPending, isError } = useSessionQuery()
   const signedOut = !isPending && !isError && data === null
 
+  // 冷开确认到的会话同步给路由门与登录痕迹（返工二 P2-2）：下次冷开时门
+  // 能据痕迹并行预热分包；确认未登录则同步清痕。
+  useEffect(() => {
+    if (data) noteSession(data)
+    else if (signedOut) noteSession(null)
+  }, [data, signedOut])
+
   useEffect(() => {
     if (signedOut) {
       const next = `${window.location.pathname}${window.location.search}`
@@ -93,6 +101,7 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => authApi.logout(),
     onSettled: () => {
+      noteSession(null) // 门的结论与登录痕迹一并清掉，下次打开回到保守路径
       client.clear()
       window.location.assign('/login')
     },

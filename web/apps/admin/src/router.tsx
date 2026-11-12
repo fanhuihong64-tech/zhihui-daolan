@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-router'
 import { queryClient } from './api/query-client.ts'
 import { sessionKey } from './auth/apply-session.ts'
-import { checkSession } from './auth/session-check.ts'
+import { checkSession, hasSignInTrace } from './auth/session-check.ts'
 import { RouteError } from './shell/route-error.tsx'
 
 /**
@@ -70,8 +70,12 @@ const appRoute = createRoute({
   // 受保护页面分包的加载（概览分包及其静态依赖 client-*.js 不再白下）
   // 返工二 P2-1：门问到的会话对象直接写进 react-query 会话缓存，外壳的
   // useSessionQuery 在 staleTime 内用这份缓存，不再重复请求 /v1/auth/session
+  // 返工二 P2-2：有登录痕迹时不等会话结论——先并行把外壳与当前页分包下起来，
+  // 结论回来照旧放行/跳转；没有痕迹（首次访问、已登出）不预热，登录页下载不回涨
   beforeLoad: async ({ location }) => {
-    const session = await checkSession()
+    const pending = checkSession()
+    if (hasSignInTrace()) warmRouteChunks(location.pathname)
+    const session = await pending
     if (session === null) {
       throw redirect({
         to: '/login',
@@ -83,6 +87,22 @@ const appRoute = createRoute({
   component: lazyRouteComponent(() => import('./shell/session-gate.tsx'), 'SessionGate'),
 })
 
+/** 各页面的分包加载函数（page() 登记）：给 P2-2 的并行预热按路径取用。 */
+const pageLoaders = new Map<string, () => Promise<unknown>>()
+
+/**
+ * 有登录痕迹时，在等会话结论的往返里先把外壳与当前页分包下起来（P2-2）。
+ * 只发起不等待：下没下完不影响门的结论；失败静默——正式导航时会再加载，
+ * 发版后旧分包 404 有 stale-build 的整页刷新兜底。
+ */
+function warmRouteChunks(pathname: string): void {
+  const warm = (load: (() => Promise<unknown>) | undefined) => {
+    if (load) void load().catch(() => {})
+  }
+  warm(() => import('./shell/session-gate.tsx'))
+  warm(pageLoaders.get(pathname))
+}
+
 const page = <const P extends string>(
   path: P,
   load: () => Promise<Record<string, unknown>>,
@@ -92,14 +112,16 @@ const page = <const P extends string>(
     crumbs: readonly string[]
   },
   searchKeys: readonly string[] = [],
-) =>
-  createRoute({
+) => {
+  pageLoaders.set(path, load)
+  return createRoute({
     getParentRoute: () => appRoute,
     path,
     staticData: meta,
     validateSearch: (s: Record<string, unknown>) => pick(s, searchKeys),
     component: lazyRouteComponent(load as never, name as never),
   })
+}
 
 const RANGE = ['range', 'from', 'to'] as const
 

@@ -19,10 +19,36 @@ import { authApi, toFacingError } from '../api/auth-client.ts'
 let cachedAt = 0
 let cached: Promise<Session | null | undefined> | null = null
 
+/**
+ * 登录痕迹（返工二 P2-2）：localStorage 里一个不含任何敏感信息的标记，
+ * 只说明「这台设备近期成功登录过」。noteSession 随会话变化同步它：
+ * 确认已登录就写、确认登出就清。路由门据此决定要不要在等会话结论时
+ * 并行预热外壳与当前页分包（见 router 的 beforeLoad）。
+ */
+const TRACE_KEY = 'zj.signed-in'
+
+export function hasSignInTrace(): boolean {
+  try {
+    return localStorage.getItem(TRACE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function syncSignInTrace(session: Session | null): void {
+  try {
+    if (session) localStorage.setItem(TRACE_KEY, '1')
+    else localStorage.removeItem(TRACE_KEY)
+  } catch {
+    // 隐私模式等存不下时忽略：没有痕迹只是回到「先等会话」的保守路径
+  }
+}
+
 /** applySession 在每次会话变化时调用：把路由门的结论与最新会话对齐。 */
 export function noteSession(session: Session | null): void {
   cachedAt = Date.now()
   cached = Promise.resolve(session)
+  syncSignInTrace(session)
 }
 
 export function checkSession(): Promise<Session | null | undefined> {
