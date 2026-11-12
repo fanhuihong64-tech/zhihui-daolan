@@ -33,9 +33,9 @@
          data-theme / 系统偏好走（此时还没有任何样式表）。
          色值与 token 的对应（T5 返工三注：骨架跑在样式表加载前，只能写字面值，
          换主题时按这张表同步）：#B4412A＝accent.fill（brand.seal，本值）；
-         灰条 #e7e5e4（浅）/ #292524（深）≈ surface.raised（#F0F0EE / #242422）
-         的近似；文字 #57534e（浅）/ #a8a29e（深）≈ text.secondary
-         （#52524F / #A1A1A0）的近似。
+         灰条与文字 P1 返工五起直接写 token 本值（T1：与 React 骨架逐像素
+         一致，切换不再有一丝色差）：灰条＝surface.raised（#F0F0EE 浅 /
+         #242422 深）；文字＝text.secondary（#52524F 浅 / #A1A1A0 深）。
          品牌行是真实文字不是色块：只有色块时浏览器只记 first-paint 不记
          first-contentful-paint，测速里 FCP 会一直等到登录表单真文字出现
          （实测 FP 636ms 而 FCP 1656ms），骨架等于白搭。 */
@@ -54,7 +54,7 @@
         display: block;
         height: 16px;
         border-radius: 6px;
-        background: #e7e5e4;
+        background: #F0F0EE;
       }
       /* T1 返工三：品牌块直接内联真 Logo 的标记（朱砂底＋白色路径，与 favicon
          同几何），不再用近黑方块——旧骨架加载完会从黑方块跳成红 Logo、
@@ -82,27 +82,27 @@
         font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
         font-size: 14px;
         line-height: 1.5;
-        color: #57534e;
+        color: #52524F;
       }
       @media (prefers-color-scheme: dark) {
         .zj-boot i {
-          background: #292524;
+          background: #242422;
         }
         .zj-boot span {
-          color: #a8a29e;
+          color: #A1A1A0;
         }
       }
       html[data-theme='dark'] .zj-boot i {
-        background: #292524;
+        background: #242422;
       }
       html[data-theme='dark'] .zj-boot span {
-        color: #a8a29e;
+        color: #A1A1A0;
       }
       html[data-theme='light'] .zj-boot i {
-        background: #e7e5e4;
+        background: #F0F0EE;
       }
       html[data-theme='light'] .zj-boot span {
-        color: #57534e;
+        color: #52524F;
       }
     </style>
   </head>

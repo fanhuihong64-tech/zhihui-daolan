@@ -13,7 +13,19 @@ export function BootSkeleton() {
   return (
     <div aria-busy className="flex h-dvh flex-col gap-3 p-6 desktop:p-8">
       <LogoMark aria-hidden className="h-12 w-12 shrink-0" />
-      <span className="text-body text-text-secondary">知径 Zhijing · 导览系统后台</span>
+      {/* P1/T1 返工五：这句文字与 index.html 静态骨架一样用系统字体。
+          用站点字体时，骨架一渲染就会提前触发 635KB 的中文 Web 字体
+          下载（实测请求时点从表单渲染的约 1.6s 提前到约 1.3s），和登录
+          分包抢带宽；系统字体同时消除静态/React 两副骨架的字体差（宽度
+          差约 10px 的跳动感）。字体栈与静态骨架 .zj-boot span 逐字一致。 */}
+      <span
+        className="text-body text-text-secondary"
+        style={{
+          fontFamily: "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif",
+        }}
+      >
+        知径 Zhijing · 导览系统后台
+      </span>
       <span aria-hidden className="block h-4 w-1/3 rounded-tag bg-surface-raised" />
       <span aria-hidden className="block h-4 w-1/2 rounded-tag bg-surface-raised" />
     </div>
