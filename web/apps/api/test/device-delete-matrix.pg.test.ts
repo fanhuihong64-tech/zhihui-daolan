@@ -1,5 +1,10 @@
-import { createHash, generateKeyPairSync, type KeyObject, randomBytes } from 'node:crypto'
-import { DEVICE_REDIS_KEYS, PERMISSIONS } from '@zhijing/contract'
+import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from 'node:crypto'
+import {
+  DEVICE_REDIS_KEYS,
+  deviceRotateSigningInput,
+  deviceTokenSigningInput,
+  PERMISSIONS,
+} from '@zhijing/contract'
 import { createDatabase, createPool } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
 import { MemoryObjectStorage } from '@zhijing/storage'
@@ -37,6 +42,35 @@ class Terminal {
     this.fingerprint = createHash('sha256')
       .update(`${serial}|android-id|02:00:00:00:00:01`)
       .digest('hex')
+  }
+  tokenBody(deviceId: string, credentialId: string, key: KeyObject = this.key) {
+    const timestamp = new Date().toISOString()
+    const nonce = randomBytes(16).toString('base64url')
+    const signature = sign(
+      'sha256',
+      Buffer.from(deviceTokenSigningInput({ deviceId, credentialId, timestamp, nonce })),
+      { key, dsaEncoding: 'der' },
+    ).toString('base64')
+    return { deviceId, credentialId, timestamp, nonce, signature }
+  }
+  rotateBody(deviceId: string, credentialId: string, next: Terminal) {
+    const timestamp = new Date().toISOString()
+    const nonce = randomBytes(16).toString('base64url')
+    const input = {
+      deviceId,
+      credentialId,
+      timestamp,
+      nonce,
+      newPublicKey: { algorithm: 'ES256', spki: next.spki },
+    }
+    const message = Buffer.from(deviceRotateSigningInput(input))
+    const signature = sign('sha256', message, { key: this.key, dsaEncoding: 'der' }).toString(
+      'base64',
+    )
+    const newSignature = sign('sha256', message, { key: next.key, dsaEncoding: 'der' }).toString(
+      'base64',
+    )
+    return { ...input, signature, newSignature }
   }
   registerBody() {
     return {
@@ -519,6 +553,66 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       expect((await call('GET', `/v1/device-slots/${slotId}`)).body.code).toBe(
         'DEVICE_SLOT_NOT_FOUND',
       )
+    })
+
+    it('R3 删设备后：原私钥换令牌得 REVOKED、伪造私钥仍 AUTH_FAILED、轮换同口径', async () => {
+      // 激活一台并保留终端私钥（activateNew 不回传 Terminal，这里单独走一遍）
+      const created = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '位-R3',
+      })
+      expect(created.status).toBe(200)
+      const t = new Terminal('SN-R3')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody())
+      expect(reg.status).toBe(200)
+      Object.assign(t, reg.body)
+      const act = await call('POST', '/v1/device-auth/activate', {
+        registrationId: t.registrationId,
+        pollToken: t.pollToken,
+        activationCode: created.body.activationCode.code,
+      })
+      expect(act.status).toBe(200)
+      const deviceId = act.body.activation.deviceId as string
+      const credentialId = act.body.activation.credentialId as string
+
+      // 基线：删之前换令牌 200
+      const ok = await call('POST', '/v1/device-auth/token', t.tokenBody(deviceId, credentialId))
+      expect(ok.status).toBe(200)
+
+      const del = await call('DELETE', `/v1/devices/${deviceId}`)
+      expect(del.status).toBe(200)
+      await deviceGone(deviceId)
+      // 墓碑已写入（同事务）
+      const tomb = await admin.query(
+        `select count(*) as n from device_credential_tombstones where credential_id = $1`,
+        [credentialId],
+      )
+      expect(Number(tomb.rows[0]?.n ?? 0)).toBe(1)
+
+      // 原私钥 + 新 nonce 再换令牌 → DEVICE_CREDENTIAL_REVOKED（不是 AUTH_FAILED）
+      const after = await call('POST', '/v1/device-auth/token', t.tokenBody(deviceId, credentialId))
+      expect(after.status).toBe(401)
+      expect(after.body.code).toBe('DEVICE_CREDENTIAL_REVOKED')
+
+      // 伪造私钥签同一请求 → 照旧 DEVICE_AUTH_FAILED（不成枚举入口）
+      const fake = new Terminal('SN-R3-FAKE')
+      const forged = await call(
+        'POST',
+        '/v1/device-auth/token',
+        t.tokenBody(deviceId, credentialId, fake.key),
+      )
+      expect(forged.status).toBe(401)
+      expect(forged.body.code).toBe('DEVICE_AUTH_FAILED')
+
+      // 轮换接口同口径：原私钥签名 → REVOKED
+      const next = new Terminal('SN-R3-NEXT')
+      const rotate = await call(
+        'POST',
+        '/v1/device-auth/rotate',
+        t.rotateBody(deviceId, credentialId, next),
+      )
+      expect(rotate.status).toBe(401)
+      expect(rotate.body.code).toBe('DEVICE_CREDENTIAL_REVOKED')
     })
   },
 )

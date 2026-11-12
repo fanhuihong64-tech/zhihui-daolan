@@ -44,6 +44,7 @@ import {
   desc,
   deviceCommands,
   deviceCredentials,
+  deviceCredentialTombstones,
   deviceGroups,
   deviceHeartbeats,
   deviceRegistrations,
@@ -421,7 +422,23 @@ export class DeviceFleetService {
       lifecycle: string
     }>(sql`select * from app_device_credential(${input.credentialId}::uuid)`)
     const cred = found.rows[0]
-    if (!cred || cred.device_id !== input.deviceId) throw contractError('DEVICE_AUTH_FAILED')
+    if (!cred) {
+      // R3 返工：凭据行不存在（设备多半已被删除）——查墓碑（0032）。墓碑公钥验签
+      // 通过（确是原终端）才回 DEVICE_CREDENTIAL_REVOKED，让它清凭据回激活页；
+      // 验签不过照旧 AUTH_FAILED，避免凭 credentialId 枚举设备存亡。
+      const tomb = await this.#db.execute<{ device_id: string; public_key: string }>(
+        sql`select * from app_device_credential_tombstone(${input.credentialId}::uuid)`,
+      )
+      const t = tomb.rows[0]
+      if (
+        t &&
+        t.device_id === input.deviceId &&
+        verifyDeviceSignature(t.public_key, message, signature)
+      )
+        throw contractError('DEVICE_CREDENTIAL_REVOKED')
+      throw contractError('DEVICE_AUTH_FAILED')
+    }
+    if (cred.device_id !== input.deviceId) throw contractError('DEVICE_AUTH_FAILED')
     if (!verifyDeviceSignature(cred.public_key, message, signature))
       throw contractError('DEVICE_AUTH_FAILED')
     if (cred.lifecycle !== 'active') throw contractError('DEVICE_RETIRED')
@@ -1891,6 +1908,31 @@ export class DeviceFleetService {
             sql`${id}::uuid = ANY(${deviceGroups.deviceIds})`,
           ),
         )
+      // R3 返工：凭据行会被级联物理删掉，先把全部凭据（在役/已轮换/已吊销）
+      // 写进墓碑表（0032），离线终端之后换令牌才能得到 REVOKED 而非 AUTH_FAILED。
+      const allCreds = await tx
+        .select({
+          id: deviceCredentials.id,
+          algorithm: deviceCredentials.algorithm,
+          publicKey: deviceCredentials.publicKey,
+        })
+        .from(deviceCredentials)
+        .where(eq(deviceCredentials.deviceId, id))
+      if (allCreds.length > 0) {
+        await tx
+          .insert(deviceCredentialTombstones)
+          .values(
+            allCreds.map((c) => ({
+              credentialId: c.id,
+              deviceId: id,
+              tenantId: actor.tenantId,
+              algorithm: c.algorithm,
+              publicKey: c.publicKey,
+              deletedAt: now,
+            })),
+          )
+          .onConflictDoNothing()
+      }
       await tx.delete(devices).where(eq(devices.id, id))
       return {
         credentialIds: creds.map((c) => c.id),

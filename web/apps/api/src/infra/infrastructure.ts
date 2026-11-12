@@ -10,6 +10,7 @@ import {
   PgIdempotencyStore,
   pgBossSink,
   pingDatabase,
+  purgeExpiredCredentialTombstones,
   purgeExpiredIdempotencyKeys,
   purgePublishedOutbox,
   QUEUES,
@@ -173,7 +174,8 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
       await boss.work(QUEUES.maintenance, async () => {
         const outbox = await purgePublishedOutbox(relayPool)
         const keys = await purgeExpiredIdempotencyKeys(relayPool)
-        workerLogger.info({ outbox, idempotencyKeys: keys }, '定时清理完成')
+        const tombstones = await purgeExpiredCredentialTombstones(relayPool)
+        workerLogger.info({ outbox, idempotencyKeys: keys, tombstones }, '定时清理完成')
       })
       relay.start()
       workersStarted = true
