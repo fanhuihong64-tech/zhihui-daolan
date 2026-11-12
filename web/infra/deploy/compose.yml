@@ -262,8 +262,7 @@ services:
   redis:
     image: redis:8.6-trixie
     restart: unless-stopped
-    command:
-      [
+    command: [
         "redis-server",
         "--appendonly",
         "yes",
