@@ -218,27 +218,31 @@
 
 分支 `muse/backend`，基线 `5b8c2a1c3c`，追加提交、不改写历史、只快进。前置说明：B1 的返工要点其实就写在 B2 任务书里（首行即「先把 B1 返工做完」），我开工时误报「返工单未收到」，已向 Zaaaki 更正——本轮 R1 正是那条 B2-1 现场问题。逐条如下（文件:行号以提交时为准，验证命令与结果并列）。
 
-## 提交一览（17 个，顺序即推送顺序）
+## 提交一览（19 个，顺序即推送顺序）
 
-| # | 提交 | 内容 |
-|---|---|---|
-| 1 | 90d233d7ae | fix(api)：R1 删槽「退役并删除」补双闸 |
-| 2 | 9afd209889 | feat(api)：R3 凭据墓碑（迁移 0032） |
-| 3 | fdacdd9185 | fix(api)：R4+R5 换机继承当前生效目标＋组名单跟位过户 |
-| 4 | 16cc0305bd | test(api)：删除矩阵夹具来源 IP 改走 inject remoteAddress |
-| 5 | f4e0f4a846 | fix(admin)：R2 抽屉删槽入口＋已退役页签，S4 退役页收口 |
-| 6 | 3393de7329 | fix(admin)：R7 抽屉开时列压字＋390 卡片标题两行 |
-| 7 | e1d93bc0ab | fix(admin)：R8 ZJ 三处补显示＋-dev 回退 |
-| 8 | 05a23ba039 | test(admin)：S5 auth-client 与 openapi 对照 |
-| 9 | d04c702249 | fix(admin)：R9 测速脚本进程组/参数化/防量错 |
-| 10 | a56904a1e9 | perf(admin)：R10-1 路由层会话门 |
-| 11 | 718b9cbcd5 | perf(admin)：R10-4 登录页拆净 motion |
-| 12 | b2c325bedb | perf(admin)：R10-2 登录页空闲预取 |
-| 13 | 0bf46ff9e0 | perf(admin)：R10-3 外壳空闲预取＋瀑布结论 |
-| 14 | e554289c53 | fix(docs)：R6 脚本可执行位＋种子口径 |
-| 15 | b43678dc08 | fix(api)：S2 auth 前缀不发 Server-Timing |
-| 16 | b9ce897a27 | chore(docs)：S1 限额修订＋S3 结论（数据在提交说明内） |
-| 17 | 2dcb7ae54e | fix(docs)：compose 格式过 biome |
+| #   | 提交       | 内容                                                     |
+| --- | ---------- | -------------------------------------------------------- |
+| 1   | 90d233d7ae | fix(api)：R1 删槽「退役并删除」补双闸                    |
+| 2   | 9afd209889 | feat(api)：R3 凭据墓碑（迁移 0032）                      |
+| 3   | fdacdd9185 | fix(api)：R4+R5 换机继承当前生效目标＋组名单跟位过户     |
+| 4   | 16cc0305bd | test(api)：删除矩阵夹具来源 IP 改走 inject remoteAddress |
+| 5   | f4e0f4a846 | fix(admin)：R2 抽屉删槽入口＋已退役页签，S4 退役页收口   |
+| 6   | 3393de7329 | fix(admin)：R7 抽屉开时列压字＋390 卡片标题两行          |
+| 7   | e1d93bc0ab | fix(admin)：R8 ZJ 三处补显示＋-dev 回退                  |
+| 8   | 05a23ba039 | test(admin)：S5 auth-client 与 openapi 对照              |
+| 9   | d04c702249 | fix(admin)：R9 测速脚本进程组/参数化/防量错              |
+| 10  | a56904a1e9 | perf(admin)：R10-1 路由层会话门                          |
+| 11  | 718b9cbcd5 | perf(admin)：R10-4 登录页拆净 motion                     |
+| 12  | b2c325bedb | perf(admin)：R10-2 登录页空闲预取                        |
+| 13  | 0bf46ff9e0 | perf(admin)：R10-3 外壳空闲预取＋瀑布结论                |
+| 14  | e554289c53 | fix(docs)：R6 脚本可执行位＋种子口径                     |
+| 15  | b43678dc08 | fix(api)：S2 auth 前缀不发 Server-Timing                 |
+| 16  | b9ce897a27 | chore(docs)：S1 限额修订＋S3 结论（数据在提交说明内）    |
+| 17  | 2dcb7ae54e | fix(docs)：compose 格式过 biome                          |
+| 18  | c9b6f05b2a | docs(docs)：R11 适配清单按返工后口径改写                 |
+| 19  | e07563a83f | docs(docs)：回报补「B1+B2 返工」节并订正两处旧误         |
+
+> 订正（返工二 S10，本节初稿的两处账面错误）：初稿表只列 17 个，漏了最后两个 docs 提交（上表 18、19 号）；另外 R7「抽屉打开时隐藏次要列」的代码实际落在第 5 号提交 f4e0f4a846（R2，devices.tsx）内，第 6 号 3393de7329 只动了 @zhijing/ui 的 table.tsx 与截图。均已按远端实际历史订正。
 
 ## R1 删槽双闸（安全）
 
@@ -327,3 +331,113 @@
 ## App 适配
 
 汇总见 `docs/App适配清单.md` 本轮改写各条：**终端 App 无需任何改动**——R3 的 REVOKED、退役并删除的 DEVICE_RETIRED 都被现行 App 的令牌失败策略覆盖（清凭据、回激活页）；其余为后台界面、服务端行为与运维口径，协议、内容包、心跳、命令格式均未动。
+
+# B1+B2 返工二（复验单 P1–P4 必改、S4续/S6–S10 建议项）
+
+分支 `muse/backend`，基线 `e07563a83f`，追加提交、不改写历史、只快进。本轮只处理复验单，B4 未动（仍等开工指令）。逐条如下（文件:行号以提交时为准，验证命令与结果并列）。
+
+## 提交一览（顺序即推送顺序）
+
+| #   | 提交       | 内容                                                          |
+| --- | ---------- | ------------------------------------------------------------- |
+| 1   | 34c869805a | fix(db)：P1 墓碑清理补 relay 授权（迁移 0033）＋正式回归测试  |
+| 2   | 2dc89416d4 | test(admin)：P2 前置——measure.ts 增 --dwell 停留口径          |
+| 3   | 843615fbf1 | docs(docs)：S8 部署文档 install 两行口径                      |
+| 4   | 2f073212af | perf(admin)：P2-1 会话只查一次并直写查询缓存                  |
+| 5   | be03fc56de | perf(admin)：P2-2 登录痕迹驱动会话与分包并行预热              |
+| 6   | 16d32dc986 | perf(admin)：P2-3 index.html 静态骨架                         |
+| 7   | f3851d5bf7 | perf(admin)：P2-3 补强——骨架加真实文字，FCP 才认              |
+| 8   | 476979c2e7 | perf(admin)：P2 收口——登录后路由内跳转，不再整页刷新          |
+| 9   | 5171b4e43e | fix(api)：S7 删设备位事务内复核绑定                           |
+| 10  | 534451d07a | fix(admin)：S6 删除设备位危险色变体＋弹窗分行                 |
+| 11  | e3cf9a348b | fix(admin)：P3 设备表抽屉态列宽收口                           |
+| 12  | 5c4c7cfa37 | fix(admin)：S4续 退役设备收起无意义项＋灰色虚线圈             |
+| 13  | ee49da360c | perf(admin)：P2-4 外壳预取等首屏数据完成＋逐个＋空间最后      |
+| 14  | c354fb53c8 | fix(repo)：返工二 lint 尾巴两处（P4 自查抓到，单独成 commit） |
+| 15  | （本提交） | docs(docs)：本节回报＋S10 订正＋rework2 截图                  |
+
+## P1 墓碑清理在 relay 池下权限不足（迁移 0033）
+
+- 根因（两条叠加）：迁移 0032 只给 relay 角色 DELETE 权，但带 WHERE 的 DELETE 还要读 `deleted_at` 列（缺 SELECT 列权）；且该表开了 FORCE RLS、只有租户隔离策略，relay 是 NOBYPASSRLS 且不设租户上下文，行级也过不去。`purgeExpiredCredentialTombstones` 挂在维护任务里（infrastructure.ts:177），每轮必炸且把后面的「定时清理完成」日志一起吞掉。
+- 改法：**不动已发布的 0032**（只增不改），新迁移 **0033_tombstone_purge_grant** 照 0001 里 idempotency_keys 的成法：`GRANT SELECT ("deleted_at")` 给 relay，另建策略 `relay_purge_expired USING (deleted_at < now() - interval '90 days')`——relay 只能看见过期行，租户隔离不放宽。B3 的迁移号因此顺延自 0034 起（0033 已被本迁移占用）。
+- 验证：正式测试 `web/apps/api/test/credential-tombstone-purge.pg.test.ts`（真库）——admin 池种 100/120/1 天三条墓碑，relay 池调真实 `purgeExpiredCredentialTombstones`：在 e07563a83f 口径下实测以 `permission denied for table device_credential_tombstones` 失败（证据留档），加 0033 后删 2 留 1 通过。迁移升-回-升含 0033（全量 31 条，见验收节）。
+- 文档：`docs/App适配清单.md` B2 条目 1 按复验口径补「墓碑保留 90 天，离线超过 90 天的终端会退回 DEVICE_AUTH_FAILED」，并把「网关改查墓碑」订正为「令牌接口（/v1/device-auth/token、rotate）改查墓碑」。
+
+## P2 性能复测（两版交替、同口径内比改前改后）
+
+- **口径先说清**：总控口径是真 Caddy 2.11.9＋e07563a 构建、API 钉 1 核；我这边的口径是本地自签 h2+br 静态服务器（代 Caddy）＋各版本在自己树里跑自己的 measure.ts（防量错校验）、两版交替各 3 跑取中位，节流同为 150ms/4Mbps/CPU 4×。两套口径的绝对值不可直接比（例：bac95f5 的登录 JS 在我口径下读 1131.8KB、总控口径约 405KB），只看各自口径内的改前→改后。下表「改前」一律指 **bac95f5e89**（dev 头），不是我上一轮回报里那个来历不明的 4783ms——那是更早的本地未交替测法，已作废。
+- **P2-1 会话只查一次**：原会话门 `hasSession` 与外壳会话查询串行各发一次请求，业务接口最晚 3187ms 才动。改：`checkSession()` 直接返回会话对象（packages 之外的 admin auth/session-check.ts），路由 beforeLoad 拿到会话后 `setQueryData(sessionKey, session)` 直写 react-query 缓存，外壳挂载不再重查；只有明确 UNAUTHENTICATED 才算未登录，网络/服务错误不写缓存不误判。探针实测：已登录冷开「/」全程恰好 1 次 GET /v1/auth/session。
+- **P2-2 痕迹驱动并行**：登录成功后在 localStorage 留痕迹键 `zj.signed-in`（只存 '1'，无敏感数据；登出与会话失效即清）。有痕迹时 beforeLoad 在等会话的同时并行 `import()` 外壳与当前页分包；无痕迹（首访/已登出）维持原行为，登录页分包不因此变大。探针实测：会话请求、外壳分包、概览分包在同一毫秒（272ms）发出。
+- **P2-3 静态骨架＋FCP 订正**：index.html 预置骨架后又发现一层：纯色块只触发 first-paint、不触发 first-contentful-paint（探针 paint entries 实证 FP 636ms 而无 FCP），FCP 仍等登录表单真文字。补一行真实品牌文字后 FP/FCP 同刻（808ms）。这一条单独立提交（f3851d5bf7），不与 P2-3 首版混账。
+- **P2 收口（本轮复测挖出的总根源，476979c2e7）**：总控给的四味药之外还有一层不在单子上的：登录成功后 `done()` 先 setQueryData、紧接着 `window.location.assign` 整页跳走——会话缓存随页面作废，外壳与各页分包在新页面里全量重下＋重解析。逐请求诊断实证：概览窗口 163 个请求中 142 个是脚本、且同名分包出现两遍（登录页预取下了一遍、整页刷新后又下了一遍）。旧版 bac95f5 是单包构建，整页跳只多一个文件，这条老写法在拆包之后才成为头号浪费。改：done() 走 applySession（写缓存＋同步路由门结论与痕迹）＋ useNavigate 路由内跳转（replace；safeNext 防开放重定向口径不变）；登出/失效方向的整页跳保留（清状态的正道，不在测速路径上）。改后同探针：概览窗口请求 163→74（脚本 142→61，只剩一遍加载），设备链接出现 3178→2679ms、概览标题 3787→2998ms。
+- **P2-4 预取收口**：外壳原预取在挂载 1.5s 后一拥而上（143 请求、119 个 JS，与首屏抢带宽）。改：订阅查询缓存，必须先观察到首屏在取数（isFetching>0）、再等它归零并持续静默 800ms、且浏览器空闲（requestIdleCallback）才开始；逐个预取（设备→内容→发布），空间页（maplibre）放最后。第一版没等「先观察到取数」就触发、等于没改，复测请求数仍约 160——已订正为现版并重测。
+- **结果（我的 h2 口径，bac95f5 → 本轮最终版，各 3 跑中位）**：
+
+| 指标            | dwell 0（点开就登）  | dwell 4000（停留 4 秒再登） |
+| --------------- | -------------------- | --------------------------- |
+| 登录 FCP        | 1112 → **720ms**     | 1136 → **760ms**            |
+| 登录可交互      | 6147 → 2601ms        | 6003 → 2519ms               |
+| 登录 JS         | 1131.8 → **167.4KB** | 同左                        |
+| 概览用时        | 3323 → **2880ms**    | 3305 → **2259ms**           |
+| 概览请求数      | 86 → **66**          | 92 → **75**                 |
+| 切页·设备       | 2998 → 2185ms        | 1814 → **775ms**            |
+| 切页·空间与点位 | 4670 → 2601ms        | 4321 → 1811ms               |
+| 切页·内容与讲解 | 1704 → 1155ms        | 1501 → **965ms**            |
+| 切页·发布       | 935 → 780ms          | 917 → 709ms                 |
+| 切页·概览       | 807 → 624ms          | 705 → 650ms                 |
+
+- 对照总控目标逐项交代（以总控 Caddy 口径复跑为准，我口径同向结论如下）：登录 JS ≤205KB ✓（167.4）；登录 FCP ≤1000ms ✓（720/760）；概览两口径不慢于 bac95f5 ✓（2880<3323、2259<3305——注意旧版基线自身在两轮交替跑里有 ±300ms 抖动，3025 与 3323 都是它）；概览请求数回到 ~90 ✓（66/75，已低于旧版）；dwell 后切设备 ≤1s ✓（775ms）。**未达的一项：登录可交互 ≤2000ms**——我口径 2601/2519ms，仍差约 500ms；余量在限速下登录接口往返（150ms 往返×数次）与 4 倍 CPU 节流下入口包解析执行，登录 JS 已从 1131.8KB 压到 167.4KB、再往下要动入口包结构（超出本单范围），如实列为未达，请总控在其口径下复核（其口径对 e07563a 读到 2271ms，与我口径同量级）。**空间切页 1811ms（dwell 口径）未达 1s**：瀑布账目——空间页分包已预取到位（P2-4 放在最后预取、dwell 后早已下完），余下是 maplibre 引擎启动、瓦片与字形请求、限速 CPU 下的首帧渲染，与第一轮返工 R10 的结论一致，非分包串行问题。
+
+## P3 「实际版本」列溢出（几何断言六态）
+
+- 改法（pages/devices.tsx 的 makeColumns，只作用于抽屉打开态）：让位列再加「求助能力」（此前已让健康/类型/空间）；最小宽名称 224→160、状态 152→136、实际版本 176→140（版本/名称单元格都是 truncate＋title 全串，收窄只多省略）。账要算全：列最小宽之和之外还有表格行内边距 px-2（16px）与边框——只降到 176/152 的中间版在 1280 宽仍溢出 6px，实测坐实后才收到现值。
+- 验证：几何断言脚本（每单元格右缘 ≤ grid 可见右缘 且 scrollWidth ≤ clientWidth）在 1280/1366/1440 × 抽屉开/关六态：改前开态溢出 **182/96/22px**（1440 的 22px 与总控实测分毫不差，探针口径互证），改后六态全部 0px、余量 9px。截图 `docs/muse-shots/b1/rework2/table-{before,after}-{1280,1366,1440}-{open,closed}.png` 共 12 张。
+
+## P4 每提交独立过 lint
+
+- 纪律执行：本轮每个新提交推送前先对其文件跑 `biome check --write`。交付时另做逐提交回放——本机没有 git 传输通道（推送走 Git 数据接口），故用等价法：从接口逐个取回 14 个提交各自的文件版本，逐个按真实根 lint 的口径查（biome 全规则＋样式检查器同一套规则 checkSource）。基线 e07563a83f 的全量 lint 已经总控验绿，归纳成立。
+- 回放结论：**两个提交当时不干净，都已用追加提交 c354fb53c8 修正、未改写历史**——① 34c869805a（P1）：墓碑回归测试一处 biome 格式问题（回放复现）；② 534451d07a（S6）：弹窗分行容器用了 gap-1.5，不在间距 token 阶梯上（样式检查判违规、类名静默失效），改 gap-2；该违规随 detail.tsx 被 5c4c7cfa37 继承、同样由 c354fb53c8 收口。其余 12 个提交逐个干净。
+- 回放中排除的三个假象（逐一核实过）：docs 在 web/ 之外、本就不进根 lint（S8 的 md 表格对齐提示与 lint 无关）；packages/sdk/openapi.json 被 biome.json 显式排除（且大文件经接口取回为 0 字节，是抓取假象）；删除矩阵里既存的未用常量 OTHER 在 e07563a83f 时已是警告级存在、不判失败，本轮未动它。
+- 修正后当前头全量 `pnpm lint`（biome＋样式检查 234 文件）通过（见验收节）。
+
+## S4续 退役抽屉与设备页状态口径
+
+- 改法：healthSummary（fleet.ts）对 lifecycle≠active 直接给「已退役，不再体检」（tone=unknown，抽屉与设备页健康区共用一处收口）；Upkeep 下次轮换只对在用设备算（detail.tsx）；Overview 位置区对退役设备只留「未标位置」、不给去标注/调整位置；设备列表抽屉对退役设备不渲染「预览这台设备」（devices.tsx）；设备页新增 DeviceStatus（device-page.tsx），页头与事实区两处状态统一：已退役一律 text-text-muted＋CircleDashed＋data-status="retired"，与列表 RowStatus 同口径，不再按 last_seen 顶绿勾。
+- 验证：Playwright 五项断言全过（预览/自动轮换/心跳文案/调整位置不存在、健康口径正确），设备页页头 data-status="retired"。截图 rework2/s4-retired-drawer-1440.png、s4-retired-page-1440.png。
+
+## S6 删除设备位按钮颜色与弹窗分行
+
+- 根因：组件库 cx 只拼接不做冲突合并，ghost 变体的 text-text-secondary 与调用方的 text-status-danger 谁生效由样式表顺序决定，className 补色盖不住——不是漏写，是机制问题。
+- 改法：@zhijing/ui 的 Button 新增 `dangerGhost` 变体（packages/ui/src/button.tsx），DeleteSlotButton 改用之（detail.tsx）；DangerCopy 增加可选 `lines`（field.ts），删设备位两种文案（未绑定两句/绑设备三句）逐条成行渲染，body 整串保持不变。
+- 验证：按钮 computed color = rgb(186, 42, 82) 与 text-status-danger 一致；390 宽弹窗截图分行（rework2/s6-dialog-390.png、s6-dialog-1440.png）。
+
+## S7 删设备位事务内复核绑定
+
+- 改法：契约新增错误码 `DEVICE_SLOT_BINDING_CHANGED`（409，只增不改；packages/contract/src/errors/index.ts、api/device-fleet.ts，openapi 已重生成）；删除路由把预检绑定 id 作 expectedBoundDeviceId 传入，deleteSlot 在事务内查到当前绑定后先比对、不一致立即抛错且零写入（fleet.router.ts、fleet.pg.ts）。双闸仍在事务外先行（R1 口径不动），本条只堵确认→落库之间的换机竞态。
+- 验证：device-delete-matrix 新增 2 例（期望随机 id、期望为空而实际有绑定）都回新错误码且设备仍在用、设备位仍在；期望一致正常删。矩阵 19/19 串行通过。
+
+## S8 部署文档 install 两行（已随 843615fbf1 先行交付）
+
+- `docs/部署与运维.md` 安装示例改两行口径：全新平台 `scripts/install.sh --new-seed`；已有平台先回填原种子再 `scripts/install.sh`，照旧版单行在新平台上会直接报错退出的问题消除。
+
+## S9 内存上限未覆盖（如实标注）
+
+- S1 的 api 内存实测只做到 192MP 级别（16000×12000 底图切片峰值 RSS 298MB），**没有覆盖 500MP 上限**；512MB 文件全量进内存的上传路径同样未实测。结论：**未覆盖上限，待正式机验证**——本轮不拿未测的数字充数。
+
+## S10 上一轮回报表账面订正
+
+- 已订正回本节上文「B1+B2 返工」节的提交表：总数 17→**19**，补上漏列的 c9b6f05b2a（R11 适配清单改写）与 e07563a83f（返工节回报本身）；并加注 R7 的抽屉列让位代码实际落在第 5 号提交 f4e0f4a846（R2）内、3393de7329 只动了 ui table.tsx。核对方法：远端 compare 5b8c2a1c3c...e07563a83f 实际 19 个提交，逐号对齐。
+
+## 验收（本轮口径）
+
+- `pnpm lint`（根：biome＋样式检查 234 文件）：**通过**（修正 c354fb53c8 之后）。
+- `pnpm typecheck`：**34/34 通过**。
+- `pnpm gen` 后与远端逐文件比对：**零差异**（openapi 的 S7 新错误码已随 5171b4e43e 入库）。
+- api 全量（REQUIRE_DB_TESTS=1、TEST_REDIS_URL 在位、串行，两跑）：**测试 404 过＋3 跳、0 断言失败**（上轮 401＋3；新增＝P1 墓碑清理 1 例、S7 矩阵 2 例）。一个文件级例外如实交代：test/device-layer-refresh.pg.test.ts 两跑都在 afterAll 收尾钩子超 10s（pool.end() 在全量负载下排空慢），其 35 个测试本体全过、单跑该文件 35/35 全绿——是这台共享小机器（1.5 核）上的环境性收尾超时，该文件本轮未动。
+- 单测：admin **532**、core **190**、ui **62**，与上轮同数全过（本轮无新增前端用例，新增用例都在 api 侧）。
+- 迁移 `pnpm db:check-rollback`：**31 条升 → 回 → 升通过**（含新迁移 0033）。
+- 禁用词：python 全仓扫描（伟达 / Verde / hnverde）**0**。
+
+## App 适配
+
+**终端 App 无需改动**。本轮唯一契约变化是新增管理台错误码 DEVICE_SLOT_BINDING_CHANGED（终端不消费设备位删除接口）；P1 的墓碑保留期口径已同步进 `docs/App适配清单.md`（90 天后退回 DEVICE_AUTH_FAILED，现行 App 的令牌失败策略本就覆盖）。其余皆为后台界面、测速工具与文档。
