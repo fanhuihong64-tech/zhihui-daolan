@@ -1582,6 +1582,23 @@ export class DeviceFleetService {
    * 有在役设备绑定时拒绝 DEVICE_SLOT_OCCUPIED——先删设备或走退役/换机；只剩退役历史时可删，
    * 历史设备行的 slot_id 保留指向（软删行仍在，展示不受影响）。未用激活码一并作废。
    */
+  /** 槽上绑着的在役设备 id（没有返回 null）。删位带标记时的权限预检用，只读。 */
+  async boundActiveDeviceId(actor: Actor, slotId: string): Promise<string | null> {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [bound] = await tx
+        .select({ id: devices.id })
+        .from(devices)
+        .where(
+          and(
+            eq(devices.slotId, slotId),
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
+          ),
+        )
+      return bound?.id ?? null
+    })
+  }
+
   async deleteSlot(
     actor: Actor,
     id: string,

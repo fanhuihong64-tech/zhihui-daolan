@@ -70,7 +70,13 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     const permissions = new Set(PERMISSIONS)
 
     let ipCounter = 0
-    const call = async (method: string, url: string, body?: unknown, tenant = TENANT) => {
+    const call = async (
+      method: string,
+      url: string,
+      body?: unknown,
+      tenant = TENANT,
+      extraHeaders: Record<string, string> = {},
+    ) => {
       ipCounter += 1
       const res = await app.inject({
         method: method as 'POST',
@@ -79,6 +85,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
           'x-test-tenant': tenant,
           'content-type': 'application/json',
           'x-forwarded-for': `${ids.ipBase}.${ipCounter}`,
+          ...extraHeaders,
         },
         ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
       })
@@ -134,13 +141,19 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
           hit: (key, limit, window) => guards.hit(`${runId}:${key}`, limit, window),
           claimNonce: (nonce, ttl) => guards.claimNonce(nonce, ttl),
         },
-        resolvePrincipal: (request) =>
-          createPrincipal({
+        resolvePrincipal: (request) => {
+          // R1 返工用例按头切换身份：x-test-perms 逗号分隔权限集；x-test-stepup=none 表示未做二次验证
+          const permsHeader = request.headers['x-test-perms']
+          const stepHeader = request.headers['x-test-stepup']
+          return createPrincipal({
             userId: USER,
             tenantId: String(request.headers['x-test-tenant'] ?? TENANT),
-            permissions,
-            stepUpAt: new Date(),
-          }),
+            permissions: permsHeader
+              ? new Set(String(permsHeader).split(',') as never)
+              : permissions,
+            stepUpAt: stepHeader === 'none' ? null : new Date(),
+          })
+        },
       })
       ids.ipBase = `10.${Math.floor(Math.random() * 200) + 10}.${Math.floor(Math.random() * 200)}`
     }, 60_000)
@@ -441,6 +454,71 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       const delNew = await call('DELETE', `/v1/devices/${newDeviceId}`)
       expect(delNew.status).toBe(200)
       await deviceGone(newDeviceId)
+    })
+
+    it('R1-a 全权限但未二次验证：带标记删位被 STEP_UP_REQUIRED 拦下且零写入', async () => {
+      const { slotId, deviceId } = await activateNew('SN-R1-A')
+      const noStep = { 'x-test-stepup': 'none' }
+      // 对照：单独退役同样被拦
+      const control = await call('POST', `/v1/devices/${deviceId}/retire`, {}, TENANT, noStep)
+      expect(control.status).toBe(403)
+      expect(control.body.code).toBe('STEP_UP_REQUIRED')
+      const del = await call(
+        'DELETE',
+        `/v1/device-slots/${slotId}`,
+        { retireBoundDevice: true },
+        TENANT,
+        noStep,
+      )
+      expect(del.status).toBe(403)
+      expect(del.body.code).toBe('STEP_UP_REQUIRED')
+      // 零写入：设备仍在役、设备位还在
+      const dev = await admin.query<{ lifecycle: string }>(
+        `select lifecycle from devices where id = $1`,
+        [deviceId],
+      )
+      expect(dev.rows[0]?.lifecycle).toBe('active')
+      expect((await call('GET', `/v1/device-slots/${slotId}`)).status).toBe(200)
+    })
+
+    it('R1-b 只有槽权限、没有退役权限：带标记删位被 PERMISSION_DENIED 拦下且零写入', async () => {
+      const { slotId, deviceId } = await activateNew('SN-R1-B')
+      const limited = {
+        'x-test-perms': 'device.slot.manage,device.slot.read,device.unit.read',
+      }
+      // 对照：单独退役同样被拦
+      const control = await call('POST', `/v1/devices/${deviceId}/retire`, {}, TENANT, limited)
+      expect(control.status).toBe(403)
+      expect(control.body.code).toBe('PERMISSION_DENIED')
+      const del = await call(
+        'DELETE',
+        `/v1/device-slots/${slotId}`,
+        { retireBoundDevice: true },
+        TENANT,
+        limited,
+      )
+      expect(del.status).toBe(403)
+      expect(del.body.code).toBe('PERMISSION_DENIED')
+      const dev = await admin.query<{ lifecycle: string }>(
+        `select lifecycle from devices where id = $1`,
+        [deviceId],
+      )
+      expect(dev.rows[0]?.lifecycle).toBe('active')
+      expect((await call('GET', `/v1/device-slots/${slotId}`)).status).toBe(200)
+    })
+
+    it('R1-c 权限与二次验证都满足：带标记删位 200，设备转退役（正向）', async () => {
+      const { slotId, deviceId } = await activateNew('SN-R1-C')
+      const del = await call('DELETE', `/v1/device-slots/${slotId}`, { retireBoundDevice: true })
+      expect(del.status).toBe(200)
+      const dev = await admin.query<{ lifecycle: string }>(
+        `select lifecycle from devices where id = $1`,
+        [deviceId],
+      )
+      expect(dev.rows[0]?.lifecycle).toBe('retired')
+      expect((await call('GET', `/v1/device-slots/${slotId}`)).body.code).toBe(
+        'DEVICE_SLOT_NOT_FOUND',
+      )
     })
   },
 )
