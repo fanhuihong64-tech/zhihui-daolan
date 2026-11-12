@@ -47,15 +47,31 @@ class TerminalScaleTest {
 
     @Test
     fun `布局按宽高比划分`() {
-        assertEquals(TerminalLayout.TALL_PORTRAIT, TerminalScale.layoutFor(1080, 2560))
+        assertEquals(TerminalLayout.COMPACT_PORTRAIT, TerminalScale.layoutFor(1080, 2560))
         assertEquals(TerminalLayout.PORTRAIT, TerminalScale.layoutFor(1080, 1920))
         assertEquals(TerminalLayout.PORTRAIT, TerminalScale.layoutFor(2160, 3840))
         assertEquals(TerminalLayout.SQUARE, TerminalScale.layoutFor(1200, 1080))
-        // 4:3 = 1.33，按 §2.3 的数值划在横屏（文档示例把 4:3 写进方屏，与数值不符，以数值为准）
-        assertEquals(TerminalLayout.LANDSCAPE, TerminalScale.layoutFor(1024, 768))
+        // 4:3 = 1.33，落在紧凑横屏
+        assertEquals(TerminalLayout.COMPACT_LANDSCAPE, TerminalScale.layoutFor(1024, 768))
         assertEquals(TerminalLayout.SQUARE, TerminalScale.layoutFor(1080, 1080))
         assertEquals(TerminalLayout.LANDSCAPE, TerminalScale.layoutFor(1920, 1080))
         assertEquals(TerminalLayout.ULTRA_WIDE, TerminalScale.layoutFor(3840, 1080))
         assertTrue(TerminalScale.layoutFor(1080, 1920).isPortraitFamily)
+        assertTrue(TerminalScale.layoutFor(1920, 1080).isLandscapeFamily)
+    }
+
+    @Test
+    fun `布局断点边界`() {
+        val b = TerminalBreakpoints
+        assertEquals(TerminalLayout.COMPACT_PORTRAIT, TerminalScale.layoutForAspect(0.49f))
+        assertEquals(TerminalLayout.PORTRAIT, TerminalScale.layoutForAspect(b.COMPACT_PORTRAIT_MAX_ASPECT))
+        assertEquals(TerminalLayout.PORTRAIT, TerminalScale.layoutForAspect(0.799f))
+        assertEquals(TerminalLayout.SQUARE, TerminalScale.layoutForAspect(b.PORTRAIT_MAX_ASPECT))
+        assertEquals(TerminalLayout.SQUARE, TerminalScale.layoutForAspect(b.SQUARE_MAX_ASPECT))
+        assertEquals(TerminalLayout.COMPACT_LANDSCAPE, TerminalScale.layoutForAspect(b.SQUARE_MAX_ASPECT + 0.001f))
+        assertEquals(TerminalLayout.COMPACT_LANDSCAPE, TerminalScale.layoutForAspect(b.COMPACT_LANDSCAPE_MAX_ASPECT))
+        assertEquals(TerminalLayout.LANDSCAPE, TerminalScale.layoutForAspect(b.COMPACT_LANDSCAPE_MAX_ASPECT + 0.001f))
+        assertEquals(TerminalLayout.LANDSCAPE, TerminalScale.layoutForAspect(b.LANDSCAPE_MAX_ASPECT))
+        assertEquals(TerminalLayout.ULTRA_WIDE, TerminalScale.layoutForAspect(b.LANDSCAPE_MAX_ASPECT + 0.001f))
     }
 }

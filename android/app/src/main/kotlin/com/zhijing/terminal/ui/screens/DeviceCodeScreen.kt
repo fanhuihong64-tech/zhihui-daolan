@@ -66,7 +66,7 @@ fun DeviceCodeScreen(
         Modifier
             .fillMaxSize()
             .background(c.surfacePage)
-            .padding(TerminalTokens.Safe.edge),
+            .padding(LocalTerminalMetrics.current.edge),
     ) {
         // 隐藏入口：按住品牌 Logo 5 秒进服务器设置（游客误触几乎不可能）
         TerminalHeader(

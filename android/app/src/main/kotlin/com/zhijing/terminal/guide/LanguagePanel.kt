@@ -133,7 +133,7 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                 .background(c.surfacePanel)
                 // 面板自身吃掉点击，不穿透到遮罩（不会误关）
                 .clickable(remember { MutableInteractionSource() }, null) {}
-                .padding(TerminalTokens.Safe.edge),
+                .padding(LocalTerminalMetrics.current.edge),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(s.language, TerminalType.title, c.textPrimary, maxLines = 1)

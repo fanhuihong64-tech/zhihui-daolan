@@ -53,6 +53,7 @@ import com.zhijing.terminal.guide.map.MarkerPlate
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
+import com.zhijing.terminal.ui.theme.scaledForUi
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
 import java.time.Instant
@@ -234,7 +235,7 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
         modifier
             .fillMaxWidth()
             .height(112.dp)
-            .padding(horizontal = TerminalTokens.Safe.edge),
+            .padding(horizontal = LocalTerminalMetrics.current.edge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Pressable(onClick = { session.resetToHome() }, fill = Color.Transparent, border = false, description = s.home) {
@@ -357,7 +358,8 @@ fun PoiRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText(
                     text = highlighted(title.text, highlight, if (closed) c.textMuted else c.textPrimary, c.textSecondary),
-                    style = TerminalType.item.copy(color = if (closed) c.textMuted else c.textPrimary),
+                    style = TerminalType.item.scaledForUi(LocalTerminalMetrics.current.uiScale)
+                        .copy(color = if (closed) c.textMuted else c.textPrimary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

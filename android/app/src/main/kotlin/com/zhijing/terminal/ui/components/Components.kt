@@ -51,6 +51,7 @@ import com.zhijing.terminal.R
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
+import com.zhijing.terminal.ui.theme.scaledForUi
 
 @Composable
 fun Txt(
@@ -60,10 +61,11 @@ fun Txt(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
 ) {
+    val uiScale = LocalTerminalMetrics.current.uiScale
     BasicText(
         text = text,
         modifier = modifier,
-        style = style.copy(color = color),
+        style = style.scaledForUi(uiScale).copy(color = color),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
@@ -97,7 +99,7 @@ fun TerminalHeader(brand: String, trailing: String, modifier: Modifier = Modifie
     val m = LocalTerminalMetrics.current
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         BrandMark(markSize = m.icon(40.dp))
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(m.scaled(16.dp)))
         Txt(brand, TerminalType.item, c.textPrimary)
         Spacer(Modifier.weight(1f))
         Txt(trailing, TerminalType.monoCaption, c.textMuted)
@@ -110,6 +112,7 @@ enum class StatusTone { POSITIVE, NEUTRAL, MUTED }
 @Composable
 fun StatusTag(text: String, tone: StatusTone, modifier: Modifier = Modifier, onPanel: Boolean = true) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     val dot = when (tone) {
         StatusTone.POSITIVE -> c.statusSuccess
         StatusTone.NEUTRAL -> c.textSecondary
@@ -117,13 +120,13 @@ fun StatusTag(text: String, tone: StatusTone, modifier: Modifier = Modifier, onP
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(TerminalTokens.Radius.tag))
+            .clip(RoundedCornerShape(m.scaled(TerminalTokens.Radius.tag)))
             .background(if (onPanel) c.surfacePage else c.surfacePanel)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = m.scaled(16.dp), vertical = m.scaled(8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(12.dp)) { drawCircle(dot) }
-        Spacer(Modifier.width(12.dp))
+        Canvas(Modifier.size(m.scaled(12.dp))) { drawCircle(dot) }
+        Spacer(Modifier.width(m.scaled(12.dp)))
         Txt(text, TerminalType.label, if (tone == StatusTone.MUTED) c.textMuted else c.textSecondary, maxLines = 1)
     }
 }
@@ -148,15 +151,15 @@ fun EntryRow(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val enabled = onClick != null
-    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
+    val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.control))
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = TerminalTokens.Touch.primary)
+            .heightIn(min = m.scaled(TerminalTokens.Touch.primary))
             .scale(if (pressed) ZjTokens.Motion.scalePress else 1f)
             .clip(shape)
             .background(c.surfacePanel)
-            .border(1.dp, c.lineHairline, shape)
+            .border(m.scaled(1.dp), c.lineHairline, shape)
             .then(
                 if (enabled) {
                     Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClick?.invoke() }
@@ -164,7 +167,7 @@ fun EntryRow(
                     Modifier
                 },
             )
-            .padding(horizontal = 32.dp, vertical = 24.dp),
+            .padding(horizontal = m.scaled(32.dp), vertical = m.scaled(24.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
@@ -173,13 +176,13 @@ fun EntryRow(
             colorFilter = ColorFilter.tint(if (enabled) c.textPrimary else c.textMuted),
             modifier = Modifier.size(m.icon(48.dp)),
         )
-        Spacer(Modifier.width(28.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.width(m.scaled(28.dp)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(m.scaled(4.dp))) {
             Txt(title, TerminalType.item, if (enabled) c.textPrimary else c.textSecondary, maxLines = 1)
             Txt(description, TerminalType.label, c.textMuted, maxLines = 2)
         }
-        Spacer(Modifier.width(24.dp))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.width(m.scaled(24.dp)))
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(m.scaled(8.dp))) {
             StatusTag(status, tone)
             if (actionLabel != null && enabled) {
                 Txt(actionLabel + "  ›", TerminalType.label, c.textSecondary, maxLines = 1)
@@ -236,8 +239,9 @@ private fun encodeQr(content: String): BitMatrix =
 @Composable
 fun InfoLine(label: String, value: String, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Txt(label, TerminalType.label, c.textMuted, modifier = Modifier.width(160.dp), maxLines = 1)
+        Txt(label, TerminalType.label, c.textMuted, modifier = Modifier.width(m.scaled(160.dp)), maxLines = 1)
         Txt(value, TerminalType.monoLabel, c.textSecondary, maxLines = 1)
     }
 }
