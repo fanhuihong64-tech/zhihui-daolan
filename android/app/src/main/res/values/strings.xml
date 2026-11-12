@@ -115,7 +115,6 @@
     <string name="info_version">版本</string>
     <!-- 页面角落版本行：App 版本 · 内容版本 -->
     <string name="info_version_line">%1$s · 内容 %2$s</string>
-    <string name="info_device_id">设备 ID</string>
     <string name="info_none">—</string>
     <!-- 下载 / 刷新内容进度页 -->
     <string name="cs_title">更新导览内容</string>
