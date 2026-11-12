@@ -53,10 +53,13 @@ const keepP = ((prev: Record<string, unknown>) => ({ p: prev.p })) as never
 function DeviceStatus({
   device,
   now,
+  size = 'small',
   className,
 }: {
   device: Device
   now: Date
+  /** 字号档（T3 返工三）：透传给 Status；退役分支同样按档走，不再各自写死 */
+  size?: 'small' | 'body'
   className?: string
 }) {
   if (device.lifecycle !== 'active')
@@ -64,7 +67,8 @@ function DeviceStatus({
       <span
         data-status="retired"
         className={cx(
-          'inline-flex items-center gap-1 text-small whitespace-nowrap text-text-muted',
+          'inline-flex items-center gap-1 whitespace-nowrap text-text-muted',
+          size === 'body' ? 'text-body' : 'text-small',
           className,
         )}
       >
@@ -76,6 +80,7 @@ function DeviceStatus({
     <Status
       kind={device.status === 'online' ? 'online' : 'offline'}
       label={statusLabel(device, now)}
+      size={size}
       className={className}
     />
   )
@@ -601,7 +606,7 @@ export function DevicePage() {
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="flex min-w-0 items-center gap-3 text-headline text-text-primary">
               <span className="truncate">{d.name}</span>
-              <DeviceStatus device={d} now={now} className="shrink-0 text-body" />
+              <DeviceStatus device={d} now={now} size="body" className="shrink-0" />
             </h1>
             <p className="text-small text-text-muted tablet:truncate">
               {[slot?.deviceType.name, space?.name.zh, d.model].filter(Boolean).join(' · ') ||
