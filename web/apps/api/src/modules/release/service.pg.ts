@@ -1168,6 +1168,62 @@ export class ReleaseService {
     if (row) await appendToOutbox(tx, [this.#rolloutEvent(row, null, null, null)])
   }
 
+  /**
+   * R4 返工：换机（同一设备位重新激活）时，把旧机的「当前生效」下发过户给新机。
+   * 只继承一个目标，口径与 #latestTarget 完全一致（最新一张下发单上、状态不是
+   * cancelled/superseded 的目标）；历史上更早的下发单一律不动——旧实现把旧机所有
+   * 单台下发都过户并翻回 running，新机会被 #latestTarget 带回旧版本。
+   * - 旧机在这张单上没完成的目标（pending/在途）置 superseded，排队指令一并撤回，
+   *   不再往退役设备派；
+   * - 单台下发：下发单改指新机（target_device_id，下发列表显示随之说得通），给新机
+   *   补一条 pending；组下发：同样给新机补 pending（组名单过户由 fleet 在同一事务
+   *   里完成）；已完成的单翻回 running（#reopenCompletedRollout，带事件）；
+   * - 全部下发：不补目标——新机首次 desiredFor 时 #joinProjectWide 会自动加入
+   *   项目最新全部下发。
+   * 由 fleet 的激活事务经钩子调用（同一事务，见 server.ts 接线）。
+   */
+  async inheritOnReplace(tx: Tx, oldDeviceId: string, newDeviceId: string): Promise<void> {
+    const latest = await this.#latestTarget(tx, oldDeviceId)
+    if (!latest) return
+    const { rollout } = latest
+    const now = this.#now()
+    const old = await tx
+      .update(rolloutTargets)
+      .set({ status: 'superseded', updatedAt: now, finishedAt: now })
+      .where(
+        and(
+          eq(rolloutTargets.rolloutId, rollout.id),
+          eq(rolloutTargets.deviceId, oldDeviceId),
+          inArray(rolloutTargets.status, ['pending', ...ROLLOUT_IN_FLIGHT]),
+        ),
+      )
+      .returning({ commandId: rolloutTargets.commandId })
+    const oldCommands = old.map((o) => o.commandId).filter((x): x is string => !!x)
+    if (oldCommands.length)
+      await tx
+        .update(deviceCommands)
+        .set({ status: 'cancelled', completedAt: now })
+        .where(and(inArray(deviceCommands.id, oldCommands), eq(deviceCommands.status, 'queued')))
+    if (rollout.targetKind === 'all') return
+    if (rollout.targetKind === 'device') {
+      await tx
+        .update(rollouts)
+        .set({ targetDeviceId: newDeviceId, updatedAt: now })
+        .where(eq(rollouts.id, rollout.id))
+    }
+    await tx
+      .insert(rolloutTargets)
+      .values({
+        tenantId: rollout.tenantId,
+        rolloutId: rollout.id,
+        deviceId: newDeviceId,
+        batch: rollout.currentBatch,
+        status: 'pending',
+      })
+      .onConflictDoNothing()
+    await this.#reopenCompletedRollout(tx, rollout.id)
+  }
+
   /** 推进一次下发：派发本批未发的设备；本批全部完结后按失败率进入下一批、暂停或完成。幂等，可随时调用。 */
   async advance(tenantId: string, rolloutId: string): Promise<void> {
     const toDispatch = await withTenant(this.#db, tenantId, async (tx) => {

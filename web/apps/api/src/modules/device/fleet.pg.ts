@@ -62,8 +62,6 @@ import {
   type OutboxEvent,
   platformSettings,
   projects,
-  rollouts,
-  rolloutTargets,
   type SQL,
   spaces,
   sql,
@@ -120,6 +118,14 @@ export interface DeviceFleetOptions {
    * 重建设备层覆盖并对账受影响设备。与具体设备无关，失败只记日志、不回滚操作。
    */
   onDeviceLayersChanged?: (info: { tenantId: string; projectId: string }) => Promise<void>
+  /**
+   * 换机（同设备位重新激活）时在激活事务内调用：把旧机当前生效的下发过户给新机。
+   * 实现在 ReleaseService.inheritOnReplace（R4 返工）；钩子未挂时不做下发过户。
+   */
+  onDeviceReplaced?: (
+    tx: Tx,
+    info: { tenantId: string; oldDeviceId: string; newDeviceId: string },
+  ) => Promise<void>
   now?: () => Date
 }
 
@@ -173,6 +179,7 @@ export class DeviceFleetService {
   readonly #uploads: UploadSigner | null
   readonly #now: () => Date
   #onDeviceLayersChanged: DeviceFleetOptions['onDeviceLayersChanged']
+  #onDeviceReplaced: DeviceFleetOptions['onDeviceReplaced']
 
   constructor(options: DeviceFleetOptions) {
     this.#db = options.db
@@ -184,12 +191,18 @@ export class DeviceFleetService {
     this.#assess = options.health ?? assessHealthByRules
     this.#uploads = options.uploads ?? null
     this.#onDeviceLayersChanged = options.onDeviceLayersChanged
+    this.#onDeviceReplaced = options.onDeviceReplaced
     this.#now = options.now ?? (() => new Date())
   }
 
   /** 设备层输入变化钩子后挂（server.ts 在发布服务构造完后调用） */
   setDeviceLayersChangedHook(hook: NonNullable<DeviceFleetOptions['onDeviceLayersChanged']>): void {
     this.#onDeviceLayersChanged = hook
+  }
+
+  /** 换机下发过户钩子后挂（server.ts 在发布服务构造完后调用） */
+  setDeviceReplacedHook(hook: NonNullable<DeviceFleetOptions['onDeviceReplaced']>): void {
+    this.#onDeviceReplaced = hook
   }
 
   /** 设备位/绑定变化后统一入口：重建覆盖 + 对账受影响设备；失败不影响已落库的操作 */
@@ -694,11 +707,12 @@ export class DeviceFleetService {
           publicKey: registration.publicKey,
         })
         .returning({ id: deviceCredentials.id })
-      // B1-2d 换机继承：按设备位走的（名称、坐标、期望配置、槽位层定制）天然跟着设备位；
-      // 按设备 id 记的两样必须在同一事务里过户，否则新机悄悄丢内容：
-      // ① 单台定制旧写法层（scope_kind='device'，0012）改挂新设备；
-      // ② 单台下发（target_kind='device'）改指新设备并补一条待发目标，已完成的下发单
-      //    翻回进行中——新机首次对账（desiredFor）就会把那一版内容派下来。
+      // 换机继承：按设备位走的（名称、坐标、期望配置、槽位层定制）天然跟着设备位；
+      // 按设备 id 记的三样必须在同一事务里过户，否则新机悄悄丢内容：
+      // ① 单台定制旧写法层（scope_kind='device'，0012）改挂新设备（B1-2d，保留）；
+      // ② 设备组名单里的旧机 id 换成新机（R5，名单跟设备位走）；
+      // ③ 下发只继承旧机当前生效的那一个目标（R4，ReleaseService.inheritOnReplace）——
+      //    B1-2d 的旧实现把旧机历史上所有单台下发都过户，新机会装回旧版本，已废。
       if (onSlot) {
         await tx
           .update(terminalCustomizations)
@@ -713,51 +727,53 @@ export class DeviceFleetService {
               eq(terminalCustomizations.scopeKind, 'device'),
             ),
           )
-        const singles = await tx
+        // ② 设备组名单跟设备位走（R5，总控已定）：名单里的旧机 id 换成新机，
+        //    去重、组 version+1、写审计（口径同 release.group.updated）；组下发由
+        //    ③ 的 inheritOnReplace 按「当前生效」口径给新机补目标。
+        const groups = await tx
           .select()
-          .from(rollouts)
+          .from(deviceGroups)
           .where(
             and(
-              eq(rollouts.targetKind, 'device'),
-              eq(rollouts.targetDeviceId, onSlot.id),
-              inArray(rollouts.status, ['running', 'paused', 'completed']),
+              eq(deviceGroups.tenantId, tenantId),
+              sql`${onSlot.id}::uuid = ANY(${deviceGroups.deviceIds})`,
             ),
           )
-        for (const r of singles) {
+        for (const g of groups) {
+          const nextIds = [...new Set(g.deviceIds.map((x) => (x === onSlot.id ? row.id : x)))]
           await tx
-            .update(rollouts)
-            .set({ targetDeviceId: row.id, updatedAt: now })
-            .where(eq(rollouts.id, r.id))
-          await tx
-            .insert(rolloutTargets)
-            .values({
-              tenantId,
-              rolloutId: r.id,
-              deviceId: row.id,
-              batch: r.currentBatch,
-              status: 'pending',
+            .update(deviceGroups)
+            .set({
+              deviceIds: nextIds,
+              version: sql`${deviceGroups.version} + 1`,
+              updatedAt: now,
             })
-            .onConflictDoNothing()
-          if (r.status === 'completed') {
-            const [reopened] = await tx
-              .update(rollouts)
-              .set({ status: 'running', completedAt: null, updatedAt: now })
-              .where(and(eq(rollouts.id, r.id), eq(rollouts.status, 'completed')))
-              .returning()
-            if (reopened)
-              await appendToOutbox(tx, [
-                this.#event('release.rollout.updated', tenantId, actor.traceId, {
-                  rolloutId: reopened.id,
-                  projectId: reopened.projectId,
-                  releaseId: reopened.releaseId,
-                  status: reopened.status,
-                  deviceId: row.id,
-                  targetStatus: 'pending',
-                  progress: null,
-                }),
-              ])
-          }
+            .where(eq(deviceGroups.id, g.id))
+          await appendAudit(tx, {
+            tenantId,
+            actorUserId: actor.userId,
+            action: 'release.group.updated',
+            targetType: 'project',
+            targetId: g.projectId,
+            targetLabel: g.name,
+            after: {
+              groupId: g.id,
+              memberReplaced: { from: onSlot.id, to: row.id },
+              via: 'device_replace',
+            },
+            ...(actor.ip ? { ip: actor.ip } : {}),
+            userAgent: actor.userAgent,
+            ...(actor.traceId ? { traceId: actor.traceId } : {}),
+          })
         }
+        // ③ 下发过户（R4）：只继承旧机当前生效的那一个目标，逻辑在
+        //    ReleaseService.inheritOnReplace，经钩子在同一事务里执行。
+        if (this.#onDeviceReplaced)
+          await this.#onDeviceReplaced(tx, {
+            tenantId,
+            oldDeviceId: onSlot.id,
+            newDeviceId: row.id,
+          })
       }
       await tx
         .update(deviceSlots)

@@ -296,6 +296,10 @@ const releaseService = new ReleaseService({
 deviceFleet.setDeviceLayersChangedHook((info) =>
   releaseService.refreshDeviceLayers(info.tenantId, info.projectId),
 )
+// R4：换机时下发过户（激活事务内调用，只继承旧机当前生效的那一个目标）
+deviceFleet.setDeviceReplacedHook((tx, info) =>
+  releaseService.inheritOnReplace(tx, info.oldDeviceId, info.newDeviceId),
+)
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
 
