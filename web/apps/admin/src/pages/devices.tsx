@@ -145,7 +145,9 @@ function makeColumns(
       header: '设备位',
       grow: 2,
       // B1-1c：详情抽屉打开时列表变窄，名称列保底宽度，名字单行省略（悬停看全名），不再折成两三行
-      minWidth: '224px',
+      // 返工二 P3：抽屉打开时降到 160——各列最小宽之和还要算上表格行内边距
+      // （px-2 共 16px）与边框，176 时 1280 宽下仍溢出 6px（实测坐实）
+      minWidth: openId ? '160px' : '224px',
       mobile: 'title',
       cell: (r) => (
         <span className="flex min-w-0 items-center gap-2">
@@ -172,7 +174,8 @@ function makeColumns(
       header: '状态',
       grow: 2,
       // R7 返工：「离线 · 11月9日 08:36」整串放得下，不再溢出压到求助列
-      minWidth: '152px',
+      // 返工二 P3：抽屉打开时降到 136（状态串本体约 110px，够用），给总宽松绑
+      minWidth: openId ? '136px' : '152px',
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
@@ -236,7 +239,8 @@ function makeColumns(
       header: '实际版本',
       grow: 1.3,
       // B1-1d：「App 0.8.0 · 内容 v3」一行放得下，不再被压成「App 0.2.…」
-      minWidth: '176px',
+      // 返工二 P3：抽屉打开时降到 140（单元格本身 truncate＋title 全串，见 ActualVersion）
+      minWidth: openId ? '140px' : '176px',
       mono: true,
       // 手机卡片放次行（一行排开），现场拿手机也能核对终端装的是哪一版
       mobile: 'meta',
@@ -247,7 +251,12 @@ function makeColumns(
   let out = withSpace ? cols : cols.filter((c) => c.key !== 'space')
   // B1-1c：详情抽屉打开时列表只剩一半宽，次要列（健康、类型）先让位，名称与版本保底
   // R7 返工：空间列也算次要列，一起隐藏——此前它留下把求助能力列挤到约 50px 压字
-  if (openId) out = out.filter((c) => c.key !== 'health' && c.key !== 'type' && c.key !== 'space')
+  // 返工二 P3：求助能力同样让位——四列最小宽之和（224+152+104+176）加勾选列
+  // 与内边距超过抽屉态表格宽，「实际版本」整列被边框切掉（1440 实测超 22px）
+  if (openId)
+    out = out.filter(
+      (c) => c.key !== 'health' && c.key !== 'type' && c.key !== 'space' && c.key !== 'assist',
+    )
   return out
 }
 
