@@ -30,7 +30,10 @@
       /* 静态骨架（返工二 P2-3）：JS 分包与会话检查回来之前先出画，不再整页空白。
          纯内联 CSS、无 JS；React 挂载时 createRoot 会整段换掉 #root 的内容。
          形状与 SessionSkeleton 对齐（品牌方块＋两条灰条），颜色按墨白字面值写，
-         主题跟 data-theme / 系统偏好走（此时还没有任何样式表）。 */
+         主题跟 data-theme / 系统偏好走（此时还没有任何样式表）。
+         品牌行是真实文字不是色块：只有色块时浏览器只记 first-paint 不记
+         first-contentful-paint，测速里 FCP 会一直等到登录表单真文字出现
+         （实测 FP 636ms 而 FCP 1656ms），骨架等于白搭。 */
       body {
         margin: 0;
       }
@@ -54,11 +57,17 @@
         border-radius: 10px;
         background: #1c1917;
       }
-      .zj-boot i:nth-child(2) {
+      .zj-boot i:nth-child(3) {
         width: 33%;
       }
-      .zj-boot i:nth-child(3) {
+      .zj-boot i:nth-child(4) {
         width: 50%;
+      }
+      .zj-boot span {
+        font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #57534e;
       }
       @media (prefers-color-scheme: dark) {
         .zj-boot i {
@@ -67,6 +76,9 @@
         .zj-boot i:first-child {
           background: #fafaf9;
         }
+        .zj-boot span {
+          color: #a8a29e;
+        }
       }
       html[data-theme='dark'] .zj-boot i {
         background: #292524;
@@ -74,17 +86,25 @@
       html[data-theme='dark'] .zj-boot i:first-child {
         background: #fafaf9;
       }
+      html[data-theme='dark'] .zj-boot span {
+        color: #a8a29e;
+      }
       html[data-theme='light'] .zj-boot i {
         background: #e7e5e4;
       }
       html[data-theme='light'] .zj-boot i:first-child {
         background: #1c1917;
       }
+      html[data-theme='light'] .zj-boot span {
+        color: #57534e;
+      }
     </style>
   </head>
   <body>
     <div id="root">
-      <div class="zj-boot" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="zj-boot" aria-hidden="true">
+        <i></i><span>知径 Zhijing · 导览系统后台</span><i></i><i></i>
+      </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
