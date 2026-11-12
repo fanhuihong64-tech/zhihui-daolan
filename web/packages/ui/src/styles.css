@@ -5,6 +5,19 @@
  * 入口顺序：tailwindcss → @zhijing/tokens/tokens.css → @zhijing/tokens/tailwind.css → @zhijing/fonts/fonts.css → 本文件。
  */
 
+@keyframes zj-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--zj-distance-enter));
+  }
+}
+
+/* 页面进场（外壳切页用，替代 motion 的 rise 预设，R10-4）：淡入 + 上移；
+ * 减弱动效时 tokens.css 把位移归零，只剩淡入，与预设的 reduce 口径一致。 */
+.zj-rise {
+  animation: zj-rise-in var(--zj-duration-enter) var(--zj-ease-standard);
+}
+
 @keyframes zj-pop-in {
   from {
     opacity: 0;

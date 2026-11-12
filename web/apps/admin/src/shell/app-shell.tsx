@@ -693,7 +693,6 @@ function Shell() {
   setProjectScope(scope)
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
-  const p = usePresets()
   const navigate = useNavigate()
   const { toast } = useToast()
   const { module, crumbs } = useRouteMeta()
@@ -822,16 +821,12 @@ function Shell() {
         </header>
         <PreviewBanner />
         <div className="relative min-h-0 flex-1 overflow-auto" data-testid="zj-main">
-          {/* 页面切换：新页面淡入并上移几像素（token 曲线，减弱动效时只淡入）；不做退场，避免两段等待 */}
-          <motion.div
-            key={path}
-            variants={p.rise}
-            initial="hidden"
-            animate="visible"
-            className="h-full"
-          >
+          {/* 页面切换：新页面淡入并上移几像素（CSS zj-rise，与 motion rise 预设同口径，
+              减弱动效时只淡入）；不做退场，避免两段等待。R10-4 起不用 motion 组件，
+              首屏少一个 motion 依赖点（导航选中滑块仍用 layoutId，见 NavItem） */}
+          <div key={path} className="zj-rise h-full">
             <Outlet />
-          </motion.div>
+          </div>
         </div>
         {mobile && <BottomNav module={module} onMore={() => setMore(true)} />}
       </div>

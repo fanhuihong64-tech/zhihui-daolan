@@ -1,13 +1,19 @@
-import { type MotionPresets, motionConfig, presets } from '@zhijing/motion'
-import { MotionConfig, useReducedMotion } from 'motion/react'
+import { motionConfig } from '@zhijing/motion'
+import { MotionConfig } from 'motion/react'
 import { Tooltip } from 'radix-ui'
-import { createContext, type ReactNode, useContext } from 'react'
+import type { ReactNode } from 'react'
 import { ToastProvider } from '../toast.tsx'
+import { type MotionPreference, MotionPreferenceContext } from './provider-base.tsx'
 
-/** 应用内动效设置：system 跟随系统，reduce 强制减弱，full 强制完整 */
-export type MotionPreference = 'system' | 'reduce' | 'full'
-
-const MotionPreferenceContext = createContext<MotionPreference>('system')
+export {
+  type MotionPreference,
+  MotionPreferenceContext,
+  usePresets,
+  useReduceMotion,
+  useSystemReducedMotion,
+  ZjLightProvider,
+  type ZjLightProviderProps,
+} from './provider-base.tsx'
 
 export interface ZjProviderProps {
   /** 应用内动效设置，默认跟随系统 */
@@ -16,7 +22,10 @@ export interface ZjProviderProps {
 }
 
 /**
- * 组件库根：MotionConfig（{...motionConfig}，应用设置覆盖系统）、Tooltip 延迟、Toast 队列。
+ * 组件库根（完整版）：MotionConfig（{...motionConfig}，应用设置覆盖系统）、
+ * Tooltip 延迟、Toast 队列。MotionConfig 与 Toast 都依赖 motion/react，
+ * 只在登录后的外壳里用；登录/找回密码页用 ZjLightProvider（R10-4），
+ * 免得整包 motion 进登录首屏。
  * <html data-motion> 由应用负责写，组件里的 CSS 动效（styles.css）随它降级。
  */
 export function ZjProvider({ motion = 'system', children }: ZjProviderProps) {
@@ -30,18 +39,4 @@ export function ZjProvider({ motion = 'system', children }: ZjProviderProps) {
       </MotionConfig>
     </MotionPreferenceContext.Provider>
   )
-}
-
-/** 当前是否减弱动效 = 应用设置 reduce，或跟随系统且系统开启了"减弱动效" */
-export function useReduceMotion(): boolean {
-  const preference = useContext(MotionPreferenceContext)
-  const system = useReducedMotion()
-  if (preference === 'reduce') return true
-  if (preference === 'full') return false
-  return Boolean(system)
-}
-
-/** 按当前动效设置取预设：presets(useReducedMotion() || 设置) */
-export function usePresets(): MotionPresets {
-  return presets(useReduceMotion())
 }
