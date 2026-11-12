@@ -1,4 +1,11 @@
-import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from 'node:crypto'
+import {
+  createHash,
+  generateKeyPairSync,
+  type KeyObject,
+  randomBytes,
+  randomUUID,
+  sign,
+} from 'node:crypto'
 import {
   DEVICE_REDIS_KEYS,
   deviceRotateSigningInput,
@@ -96,6 +103,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     let admin: pg.Client
     let pool: pg.Pool
     let app: FastifyInstance
+    let fleet: DeviceFleetService
     let redis: ReturnType<typeof createClient>
     let uplink: UplinkProcessor
     const signer = DeviceTokenSigner.ephemeral('tmx')
@@ -158,7 +166,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       await redis.connect()
       pool = createPool({ url: database.appUrl })
       const db = createDatabase(pool)
-      const fleet = new DeviceFleetService({
+      fleet = new DeviceFleetService({
         db,
         signer,
         bus: new RedisDeviceBus(redis),
@@ -550,6 +558,46 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       expect(del.status).toBe(200)
       const dev = await admin.query<{ lifecycle: string }>(
         `select lifecycle from devices where id = $1`,
+        [deviceId],
+      )
+      expect(dev.rows[0]?.lifecycle).toBe('retired')
+      expect((await call('GET', `/v1/device-slots/${slotId}`)).body.code).toBe(
+        'DEVICE_SLOT_NOT_FOUND',
+      )
+    })
+
+    it('S7 期望绑定不一致：删除事务内复核拦下且零写入（模拟预检后绑定变化）', async () => {
+      const { slotId, deviceId } = await activateNew('SN-S7-MISMATCH')
+      const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+      // 预检看到的是别的设备（绑定已变）：不许拿旧预检的结果退役现在这台
+      await expect(
+        fleet.deleteSlot(actor, slotId, {
+          retireBoundDevice: true,
+          expectedBoundDeviceId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'DEVICE_SLOT_BINDING_CHANGED' })
+      // 预检时没绑设备、事务时绑着：同样拦
+      await expect(
+        fleet.deleteSlot(actor, slotId, { retireBoundDevice: true, expectedBoundDeviceId: null }),
+      ).rejects.toMatchObject({ code: 'DEVICE_SLOT_BINDING_CHANGED' })
+      // 零写入：设备还在役、设备位还在
+      const dev = await admin.query<{ lifecycle: string }>(
+        'select lifecycle from devices where id = $1',
+        [deviceId],
+      )
+      expect(dev.rows[0]?.lifecycle).toBe('active')
+      expect((await call('GET', `/v1/device-slots/${slotId}`)).status).toBe(200)
+    })
+
+    it('S7 期望绑定一致：照常一步删位＋退役', async () => {
+      const { slotId, deviceId } = await activateNew('SN-S7-MATCH')
+      const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+      await fleet.deleteSlot(actor, slotId, {
+        retireBoundDevice: true,
+        expectedBoundDeviceId: deviceId,
+      })
+      const dev = await admin.query<{ lifecycle: string }>(
+        'select lifecycle from devices where id = $1',
         [deviceId],
       )
       expect(dev.rows[0]?.lifecycle).toBe('retired')

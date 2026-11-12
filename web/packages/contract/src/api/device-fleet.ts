@@ -340,13 +340,14 @@ export const deviceSlot = {
       path: `${API_PREFIX}/device-slots/{id}`,
       summary: '删除设备位',
       description:
-        '软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时默认拒绝（DEVICE_SLOT_OCCUPIED）。传 retireBoundDevice=true 时同事务先退役绑定设备（吊销凭据、未执行指令作废）再删设备位，一步完成；带标记且确实绑着在役设备时，额外要求 device.unit.retire 权限与有效期内二次验证（与单独退役同口径），不满足分别返回 PERMISSION_DENIED / STEP_UP_REQUIRED 且零写入。未用激活码一并作废。',
+        '软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时默认拒绝（DEVICE_SLOT_OCCUPIED）。传 retireBoundDevice=true 时同事务先退役绑定设备（吊销凭据、未执行指令作废）再删设备位，一步完成；带标记且确实绑着在役设备时，额外要求 device.unit.retire 权限与有效期内二次验证（与单独退役同口径），不满足分别返回 PERMISSION_DENIED / STEP_UP_REQUIRED 且零写入。删除事务内会复核绑定设备与权限预检时一致，不一致返回 DEVICE_SLOT_BINDING_CHANGED 且零写入。未用激活码一并作废。',
       tags: ['device'],
     })
     .errors(
       errorsFor(
         'DEVICE_SLOT_NOT_FOUND',
         'DEVICE_SLOT_OCCUPIED',
+        'DEVICE_SLOT_BINDING_CHANGED',
         'PERMISSION_DENIED',
         'STEP_UP_REQUIRED',
       ),

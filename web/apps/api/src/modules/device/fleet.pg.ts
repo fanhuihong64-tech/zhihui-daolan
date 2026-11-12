@@ -1635,7 +1635,7 @@ export class DeviceFleetService {
   async deleteSlot(
     actor: Actor,
     id: string,
-    opts: { retireBoundDevice?: boolean } = {},
+    opts: { retireBoundDevice?: boolean; expectedBoundDeviceId?: string | null } = {},
   ): Promise<{ id: string }> {
     const now = this.#now()
     const { projectId, credentialIds, retiredDeviceId } = await withTenant(
@@ -1649,6 +1649,17 @@ export class DeviceFleetService {
           .where(
             and(eq(devices.slotId, id), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
           )
+        // S7 返工二：带期望绑定时先复核——预检之后绑定变了（新设备激活进来、
+        // 或原设备已不在）就不许继续，抛冲突且零写入，由前端重新确认。
+        if (
+          opts.expectedBoundDeviceId !== undefined &&
+          (bound?.id ?? null) !== opts.expectedBoundDeviceId
+        ) {
+          throw contractError('DEVICE_SLOT_BINDING_CHANGED', {
+            slotId: id,
+            deviceId: bound?.id ?? null,
+          })
+        }
         let credentialIds: string[] = []
         let retiredDeviceId: string | null = null
         if (bound) {
