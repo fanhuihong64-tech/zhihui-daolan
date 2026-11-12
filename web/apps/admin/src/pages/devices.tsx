@@ -162,7 +162,12 @@ function makeColumns(
             {r.name}
           </span>
           {rowUnplaced(r) && (
-            <Badge tone="danger" className="shrink-0">
+            <Badge
+              // T2 返工三：已退役的行不再用红色危险徽标——机器已经退役，
+              // 没标位置不是待办警报，与状态列的中性灰口径一致
+              tone={r.device && r.device.lifecycle !== 'active' ? 'neutral' : 'danger'}
+              className="shrink-0"
+            >
               未标位置
             </Badge>
           )}

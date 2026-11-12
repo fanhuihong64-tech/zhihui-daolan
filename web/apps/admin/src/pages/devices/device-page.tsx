@@ -513,7 +513,7 @@ function SlotConfig({
         <p className="text-small text-text-muted">位置（终端上「您在这里」标在这）</p>
         <MiniMap slot={slot} space={space} />
         <div className="flex flex-wrap items-center gap-2">
-          {!slot.position && <Badge tone="danger">未标位置</Badge>}
+          {!slot.position && <Badge tone={deviceRetired ? 'neutral' : 'danger'}>未标位置</Badge>}
           {canManage && !deviceRetired && (
             <Button size="sm" variant="secondary" onClick={() => setPositionOpen(true)}>
               调整位置
@@ -665,22 +665,25 @@ export function DevicePage() {
             title="生效的定制"
             hint="终端外观与行为的每一项，用的是哪一层的设置"
             action={
-              <Link
-                to="/customize"
-                search={
-                  ((prev: Record<string, unknown>) => ({
-                    p: prev.p,
-                    scope: 'device',
-                    id: d.id,
-                  })) as never
-                }
-                className={cx(
-                  focusRing,
-                  'shrink-0 rounded-tag text-small whitespace-nowrap text-(--zj-link-fg) hover:text-(--zj-link-hover-fg)',
-                )}
-              >
-                改这台的定制
-              </Link>
+              // T2 返工三：已退役的机器不再给「改这台的定制」入口（改了也不会再下发到它）
+              d.lifecycle === 'active' ? (
+                <Link
+                  to="/customize"
+                  search={
+                    ((prev: Record<string, unknown>) => ({
+                      p: prev.p,
+                      scope: 'device',
+                      id: d.id,
+                    })) as never
+                  }
+                  className={cx(
+                    focusRing,
+                    'shrink-0 rounded-tag text-small whitespace-nowrap text-(--zj-link-fg) hover:text-(--zj-link-hover-fg)',
+                  )}
+                >
+                  改这台的定制
+                </Link>
+              ) : undefined
             }
           >
             <EffectiveCustomization device={d} projectId={d.projectId} />
