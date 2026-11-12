@@ -42,6 +42,8 @@ class MaintenanceActions(
     val onSystemSettings: () -> Unit,
     val onExitKiosk: () -> Unit,
     val onClose: () -> Unit,
+    /** 进服务器设置（隐藏入口：长按标题 5 秒；过维护密码后在本页可点） */
+    val onServerSettings: () -> Unit,
     /** 刷新内容：按后台期望版本对账，打开下载 / 刷新进度页；没有激活（不能对账）时为 null */
     val onRefreshContent: (() -> Unit)? = null,
 )
@@ -130,6 +132,7 @@ private fun Controls(pinConfigured: Boolean, pin: String, unlocked: Boolean, act
             TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (pin.length >= 4) actions.onUnlock else null, Modifier.fillMaxWidth())
         }
         else -> {
+            TerminalButton(stringResource(R.string.ss_title), ButtonKind.SECONDARY, actions.onServerSettings, Modifier.fillMaxWidth())
             actions.onRefreshContent?.let {
                 TerminalButton(stringResource(R.string.mt_refresh_content), ButtonKind.SECONDARY, it, Modifier.fillMaxWidth())
             }

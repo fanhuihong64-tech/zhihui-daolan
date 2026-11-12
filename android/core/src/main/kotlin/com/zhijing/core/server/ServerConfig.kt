@@ -12,11 +12,57 @@ import kotlinx.serialization.json.Json
 import java.net.URI
 
 /** 服务器地址从哪来。 */
-enum class ServerSource { BUILD, USB, QR, NONE }
+enum class ServerSource { BUILD, USB, QR, MANUAL, NONE }
 
 data class ServerConfig(val apiBase: String?, val source: ServerSource)
 
 object ServerUrls {
+    /** 服务器地址里没写端口时补的默认端口 */
+    const val DEFAULT_PORT = 8443
+
+    /** 主机是不是私网（本机回环、内网 IPv4、localhost）；没写协议的地址用它决定默认协议 */
+    fun isPrivateHost(host: String): Boolean {
+        val h = host.trim().lowercase()
+        if (h == "localhost" || h == "::1" || h.startsWith("127.")) return true
+        val m = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$").matchEntire(h) ?: return false
+        val octets = m.groupValues.drop(1).map { it.toInt() }
+        if (octets.any { it > 255 }) return false
+        val (a, b) = octets
+        return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
+    }
+
+    /**
+     * 「服务器设置」页的地址整理（放宽输入，收严结果）：
+     * - 没写协议：私网 IP 补 http，其余补 https；
+     * - 没写端口：补 [DEFAULT_PORT]；
+     * - 去掉首尾空格、结尾斜杠与误粘的 `/v1` 等路径；
+     * - 公网地址必须是 https（http 只允许私网，局域网私有化部署用）。
+     * 返回 null 表示地址不合法。
+     */
+    fun complete(raw: String?): String? {
+        val trimmed = raw?.trim().takeUnless { it.isNullOrEmpty() } ?: return null
+        // 显式带了别的协议头（ftp://、ws:// 等）不收
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd > 0 && trimmed.substring(0, schemeEnd).lowercase() !in setOf("http", "https")) return null
+        val withScheme = when {
+            trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
+            else -> {
+                // 没写协议：看斜杠或端口前的主机部分（IPv6 字面量带方括号）
+                val authority = trimmed.substringBefore('/')
+                val host = if (authority.startsWith("[")) authority.substringBefore(']').removePrefix("[") else authority.substringBefore(':')
+                (if (isPrivateHost(host)) "http" else "https") + "://" + trimmed
+            }
+        }
+        val uri = runCatching { URI(withScheme) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase()?.takeIf { it == "http" || it == "https" } ?: return null
+        val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+        if (uri.userInfo != null) return null
+        if (scheme == "http" && !isPrivateHost(host)) return null
+        val port = if (uri.port != -1) uri.port else DEFAULT_PORT
+        if (port !in 1..65535) return null
+        return "$scheme://$host:$port"
+    }
+
     /** 只接受 http / https 的绝对地址；去掉结尾的 `/` 与 `/v1` */
     fun normalize(raw: String?): String? {
         val trimmed = raw?.trim()?.trimEnd('/')?.removeSuffix("/v1")?.trimEnd('/') ?: return null
@@ -68,6 +114,15 @@ class ServerConfigStore(private val store: DataStore<Preferences>, private val b
         }
         current = ServerConfig(url, source)
         return true
+    }
+
+    /** 恢复默认：清掉覆盖地址，回到构建默认（没有默认地址则回到 NONE） */
+    suspend fun clearOverride() {
+        store.edit {
+            it.remove(KEY_URL)
+            it.remove(KEY_SOURCE)
+        }
+        current = initial()
     }
 
     companion object {

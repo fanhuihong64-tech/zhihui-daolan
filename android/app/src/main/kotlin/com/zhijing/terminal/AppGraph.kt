@@ -27,6 +27,7 @@ import com.zhijing.core.gateway.DeviceTokenProvider
 import com.zhijing.core.network.HttpClients
 import com.zhijing.core.protocol.ServerClock
 import com.zhijing.core.server.ServerConfigStore
+import com.zhijing.core.server.ServerHealthProbe
 import com.zhijing.hal.DefaultDisplayAudioController
 import com.zhijing.hal.DefaultNetworkMonitor
 import com.zhijing.hal.DefaultScreenInfoProvider
@@ -72,6 +73,9 @@ class AppGraph(context: Context) {
         PreferenceDataStoreFactory.create { app.preferencesDataStoreFile(ServerConfigStore.STORE_NAME) },
         BuildConfig.ZJ_SERVER_URL,
     )
+
+    /** 服务器设置页的健康检查（请求 `<地址>/healthz`，测试连接与保存前各跑一次） */
+    val serverProbe = ServerHealthProbe()
 
     val clock = ServerClock()
     /** 设备密钥：别名跟着凭据走（轮换后换新别名） */

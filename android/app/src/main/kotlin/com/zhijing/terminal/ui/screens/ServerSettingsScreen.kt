@@ -1,0 +1,246 @@
+package com.zhijing.terminal.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.zhijing.core.design.TerminalTokens
+import com.zhijing.terminal.R
+import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
+import com.zhijing.terminal.ui.components.ButtonKind
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.BasicTextField
+import com.zhijing.terminal.ui.components.CharKeypad
+import com.zhijing.terminal.ui.components.CodeSlots
+import com.zhijing.terminal.ui.components.InfoLine
+import com.zhijing.terminal.ui.components.KeyCap
+import com.zhijing.terminal.ui.components.LineTone
+import com.zhijing.terminal.ui.components.TerminalButton
+import com.zhijing.terminal.ui.components.TerminalHeader
+import com.zhijing.terminal.ui.components.ToneLine
+import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.theme.LocalTerminalColors
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
+import com.zhijing.terminal.ui.theme.TerminalType
+import kotlinx.coroutines.launch
+
+/** 地址键盘：字母页（含数字行）与符号页（地址用得到的字符） */
+private val URL_LETTERS = listOf("1234567890", "qwertyuiop", "asdfghjkl")
+private const val URL_LETTERS_LAST = "zxcvbnm"
+private val URL_SYMBOLS = listOf("1234567890", ".:/-")
+private const val URL_SYMBOLS_LAST = "_~"
+
+/**
+ * 服务器设置（隐藏入口：激活页长按 Logo 5 秒、维护页长按标题 5 秒）。
+ * 先过维护密码闸（没设过先现场设 4–6 位），然后是地址、「测试连接」「保存」「恢复默认」。
+ * 保存前必须通过 `<地址>/healthz`；已激活设备改地址后由宿主清旧凭据、回设备码页重新激活。
+ */
+@Composable
+fun ServerSettingsScreen(
+    state: ServerSettingsState,
+    currentUrl: String?,
+    activated: Boolean,
+    info: TerminalInfo,
+    onClose: () -> Unit,
+) {
+    val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(c.surfacePage)
+            .padding(TerminalTokens.Safe.edge),
+    ) {
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
+        if (m.layout.isPortraitFamily) {
+            Spacer(Modifier.weight(1f))
+            Column(Modifier.widthIn(max = 880.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Body(state, currentUrl, activated, onClose)
+            }
+            Spacer(Modifier.weight(1f))
+        } else {
+            // 横屏：左边说明与当前地址，右边密码键盘或地址表单，键盘不挤出屏幕
+            Row(Modifier.weight(1f).padding(top = 40.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    Txt(stringResource(R.string.ss_title), TerminalType.title, c.textPrimary)
+                    Spacer(Modifier.height(24.dp))
+                    Txt(stringResource(R.string.ss_subtitle), TerminalType.body, c.textSecondary)
+                    Spacer(Modifier.height(48.dp))
+                    InfoLine(stringResource(R.string.ss_current), currentUrl ?: stringResource(R.string.ss_no_address))
+                    Spacer(Modifier.height(24.dp))
+                    InfoLine(stringResource(R.string.info_version), info.versionLine())
+                }
+                Spacer(Modifier.width(64.dp))
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                ) {
+                    Body(state, currentUrl, activated, onClose)
+                }
+            }
+        }
+    }
+}
+
+/** 竖屏主体；横屏放右栏 */
+@Composable
+private fun Body(state: ServerSettingsState, currentUrl: String?, activated: Boolean, onClose: () -> Unit) {
+    when {
+        !state.pinConfigured -> PinSetup(state, onClose)
+        !state.unlocked -> PinGate(state, onClose)
+        else -> AddressForm(state, currentUrl, activated, onClose)
+    }
+}
+
+/** 首次进入：设 4–6 位维护密码（两遍一致才存，只存 SHA-256 摘要） */
+@Composable
+private fun PinSetup(state: ServerSettingsState, onClose: () -> Unit) {
+    val c = LocalTerminalColors.current
+    val scope = rememberCoroutineScope()
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    var stage by remember { mutableStateOf(0) }
+    var mismatch by remember { mutableStateOf(false) }
+    val value = if (stage == 0) first else second
+    val onDigit: (Char) -> Unit = { d ->
+        mismatch = false
+        if (value.length < 6) {
+            if (stage == 0) first += d else second += d
+        }
+    }
+    val onDelete: () -> Unit = {
+        if (stage == 0) first = first.dropLast(1) else second = second.dropLast(1)
+    }
+    ToneLine(
+        stringResource(if (stage == 0) R.string.ss_pin_setup else R.string.ss_pin_confirm),
+        if (mismatch) LineTone.DANGER else LineTone.NEUTRAL,
+    )
+    CodeSlots(value.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp, slotHeight = 104.dp)
+    CharKeypad(listOf("123", "456", "789"), onDigit, Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TerminalButton(stringResource(R.string.ss_close), ButtonKind.QUIET, onClose, Modifier.weight(1f), TerminalTokens.Touch.primary)
+        TerminalButton("0", ButtonKind.SECONDARY, { onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
+        TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
+    }
+    TerminalButton(
+        stringResource(if (stage == 0) R.string.ss_pin_next else R.string.ss_pin_save),
+        ButtonKind.PRIMARY,
+        when {
+            stage == 0 && first.length in 4..6 -> ({ stage = 1 })
+            stage == 1 && second.length in 4..6 -> {
+                {
+                    if (first == second) {
+                        state.pinStore.save(first)
+                        state.onUnlock()
+                    } else {
+                        mismatch = true
+                        first = ""
+                        second = ""
+                        stage = 0
+                    }
+                }
+            }
+            else -> null
+        },
+        Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    Txt(stringResource(R.string.ss_pin_note), TerminalType.caption, c.textMuted)
+}
+
+/** 输维护密码 */
+@Composable
+private fun PinGate(state: ServerSettingsState, onClose: () -> Unit) {
+    ToneLine(
+        stringResource(if (state.wrongPin) R.string.mt_wrong_pin else R.string.mt_enter_pin),
+        if (state.wrongPin) LineTone.DANGER else LineTone.NEUTRAL,
+    )
+    CodeSlots(state.pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp, slotHeight = 104.dp)
+    CharKeypad(listOf("123", "456", "789"), state::onDigit, Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TerminalButton(stringResource(R.string.ss_close), ButtonKind.QUIET, onClose, Modifier.weight(1f), TerminalTokens.Touch.primary)
+        TerminalButton("0", ButtonKind.SECONDARY, { state.onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
+        TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, state::onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
+    }
+    TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (state.pin.length >= 4) state::onUnlock else null, Modifier.fillMaxWidth())
+}
+
+/** 地址表单：输入框 + 键盘 + 测试连接 / 恢复默认 / 保存 */
+@Composable
+private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activated: Boolean, onClose: () -> Unit) {
+    val c = LocalTerminalColors.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf(currentUrl.orEmpty()) }
+    var symbols by remember { mutableStateOf(false) }
+    val editable = !state.busy
+
+    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
+    Txt(stringResource(R.string.ss_label), TerminalType.label, c.textMuted)
+    Spacer(Modifier.height(12.dp))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = TerminalTokens.Touch.regular)
+            .clip(shape)
+            .background(c.surfacePanel)
+            .border(1.dp, c.lineHairline, shape)
+            .padding(horizontal = 28.dp, vertical = 20.dp),
+    ) {
+        Txt(
+            address.ifEmpty { stringResource(R.string.ss_hint) },
+            TerminalType.slotSmall,
+            if (address.isEmpty()) c.textMuted else c.textPrimary,
+            maxLines = 1,
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+    CharKeypad(if (symbols) URL_SYMBOLS else URL_LETTERS, { ch -> if (editable && address.length < 120) address += ch }, Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TerminalButton(
+            stringResource(if (symbols) R.string.wifi_letters else R.string.wifi_symbols),
+            ButtonKind.SECONDARY,
+            { symbols = !symbols },
+            Modifier.weight(1.2f),
+            TerminalTokens.Touch.primary,
+        )
+        (if (symbols) URL_SYMBOLS_LAST else URL_LETTERS_LAST).forEach { ch ->
+            KeyCap(ch.toString(), if (editable) ({ address += ch }) else null, Modifier.weight(1f))
+        }
+        TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, { address = address.dropLast(1) }, Modifier.weight(1.2f), TerminalTokens.Touch.primary)
+    }
+    state.status?.let { (text, tone) -> ToneLine(text, tone) }
+    if (activated) {
+        ToneLine(stringResource(R.string.ss_reactivate), LineTone.WARNING)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TerminalButton(stringResource(R.string.ss_test), ButtonKind.SECONDARY, if (editable) ({ scope.launch { state.test(address) } }) else null, Modifier.weight(1f))
+        TerminalButton(stringResource(R.string.ss_restore), ButtonKind.SECONDARY, if (editable) ({ scope.launch { state.restoreDefault() } }) else null, Modifier.weight(1f))
+        TerminalButton(stringResource(R.string.ss_save), ButtonKind.PRIMARY, if (editable) ({ scope.launch { state.save(address) } }) else null, Modifier.weight(1f))
+    }
+    TerminalButton(stringResource(R.string.ss_close), ButtonKind.QUIET, onClose, Modifier.fillMaxWidth(), TerminalTokens.Touch.primary)
+}

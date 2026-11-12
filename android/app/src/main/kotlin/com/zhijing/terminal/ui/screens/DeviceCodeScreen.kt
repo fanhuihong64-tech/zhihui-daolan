@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withTimeoutOrNull
 import com.zhijing.core.activation.ActivationUi
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.hal.NetworkStatus
@@ -53,6 +56,7 @@ fun DeviceCodeScreen(
     network: NetworkStatus,
     info: TerminalInfo,
     nowMs: Long,
+    onServerSettings: () -> Unit,
     onUseActivationCode: () -> Unit,
 ) {
     val c = LocalTerminalColors.current
@@ -64,7 +68,17 @@ fun DeviceCodeScreen(
             .background(c.surfacePage)
             .padding(TerminalTokens.Safe.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
+        // 隐藏入口：按住品牌 Logo 5 秒进服务器设置（游客误触几乎不可能）
+        TerminalHeader(
+            stringResource(R.string.brand_name),
+            info.versionLine(),
+            modifier = Modifier.pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    // 按住满 5 秒（超时未松手）才触发；提前松手或移出都不算
+                    if (withTimeoutOrNull(SERVER_SETTINGS_HOLD_MS) { tryAwaitRelease() } == null) onServerSettings()
+                })
+            },
+        )
         if (m.layout.isPortraitFamily) {
             Spacer(Modifier.weight(1f))
             Txt(stringResource(R.string.code_title), TerminalType.title, c.textPrimary)
@@ -162,3 +176,6 @@ private fun InfoBlock(network: NetworkStatus, info: TerminalInfo, modifier: Modi
         InfoLine(stringResource(R.string.info_version), info.versionLine())
     }
 }
+
+/** 隐藏入口：按住品牌 Logo 满 5 秒进服务器设置 */
+private const val SERVER_SETTINGS_HOLD_MS = 5_000L
