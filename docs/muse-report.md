@@ -436,8 +436,96 @@
 - api 全量（REQUIRE_DB_TESTS=1、TEST_REDIS_URL 在位、串行，两跑）：**测试 404 过＋3 跳、0 断言失败**（上轮 401＋3；新增＝P1 墓碑清理 1 例、S7 矩阵 2 例）。一个文件级例外如实交代：test/device-layer-refresh.pg.test.ts 两跑都在 afterAll 收尾钩子超 10s（pool.end() 在全量负载下排空慢），其 35 个测试本体全过、单跑该文件 35/35 全绿——是这台共享小机器（1.5 核）上的环境性收尾超时，该文件本轮未动。
 - 单测：admin **532**、core **190**、ui **62**，与上轮同数全过（本轮无新增前端用例，新增用例都在 api 侧）。
 - 迁移 `pnpm db:check-rollback`：**31 条升 → 回 → 升通过**（含新迁移 0033）。
-- 禁用词：python 全仓扫描（伟达 / Verde / hnverde）**0**。
+- 禁用词扫描：**0**（返工三 Q5 订正：本行原文曾把三个禁用词原样列出，使全仓扫描实际为 1；已改掉，详见「B1+B2 返工三」Q5）。
 
 ## App 适配
 
 **终端 App 无需改动**。本轮唯一契约变化是新增管理台错误码 DEVICE_SLOT_BINDING_CHANGED（终端不消费设备位删除接口）；P1 的墓碑保留期口径已同步进 `docs/App适配清单.md`（90 天后退回 DEVICE_AUTH_FAILED，现行 App 的令牌失败策略本就覆盖）。其余皆为后台界面、测速工具与文档。
+
+# B1+B2 返工三
+
+基线仍是返工二的 `70904e532b`，本轮在其上追加 12 个提交、只快进、不改写历史（提交链：Q3 `fd7fd2bd9f`、Q1 `26aac945b5`、Q2 四项 `0c59a10d8a` / `3545d1c618` / `1c8c98b1f6` / `3331da0645`、T1 `8960de4346`、T5 `267dbd580d`、T2 `8330ff4044`、T3 `f2cea54590`、T4 `e454fdc52d`，及本文档提交）。逐条如下，文件:行号以本轮交付树为准。
+
+## Q1换人登录短暂看到上一个客户的数据（`26aac945b5`）
+
+根因坐实：`476979c` 把登录改成站内跳转后页面不再重载，react-query 的数据缓存跨账号保留；路由门在页内跳回 /login 时缓存原样还在，乙登录后、乙的请求回来之前，界面拿甲的缓存渲染。
+
+改了两处（任务书指定两处都改）：
+- `web/apps/admin/src/auth/login-page.tsx:94`（done()）：applySession 之前先 `client.removeQueries({ predicate: (q) => q.queryKey[0]!== 'auth'})`——只清数据缓存，已下载的 JS 分包不受影响，P2 的性能收益保留。
+- `web/apps/admin/src/router.tsx:89`（beforeLoad）：checkSession 得到 null、throw redirect('/login') 之前先 `queryClient.clear()`。
+
+验证：新增 Playwright 用例 `web/tools/perf/cross-account-cache.ts`（验收工具，非产品代码）。本地库里按幂等 SQL 播种了第二个客户「乙验收客户」及其管理员与项目「乙客户导览项目」（本地验收虚构数据，不进任何提交）。按任务书四步走：甲登录进概览 → 页内 fetch POST /v1/auth/logout 令会话失效 → 点侧栏概览（页内跳登录页，window.__noReload 全程 =1，证明没有整页刷新）→ 乙登录并用 page.route 把 /v1/projects 等接口延迟 4 秒，断言延迟窗口内页面上没有甲的项目名。
+- 改前（红）：`[4] 延迟窗口内页面出现甲项目名「端到端测试项目」: true`，泄漏上下文＝顶栏「正在管理 乙验收客户 端到端测试项目 E2E」；RESULT: FAIL。
+- 改后（绿）：`[4] …: false`；落定后乙项目名可见、甲项目名不可见；RESULT: PASS。__noReload 仍为 1，站内跳转保留。
+
+## Q2立即登录进概览与登录可交互（四项，逐项一提交）
+
+我方口径与返工二相同：本地 h2 服务器分别挂 bac95f5 与本轮的 dist、API 共用同一构建、本机共享小机器（1.5 核），两版交替各跑 3 次取中位；绝对值有 ±400ms 级噪声，以下以「两版同场对比」为准，最终口径以总控的真 Caddy 复测为准。
+
+### Q2-1 同波预热外壳＋按路由模板匹配（`0c59a10d8a`）
+- 预热逻辑从 router 抽到新文件 `web/apps/admin/src/auth/route-warm.ts`（只放加载器注册表与动态 import，不静态引页面/外壳，登录页可安全引用）：`warmRouteChunks`（route-warm.ts:41）现在把 session-gate、app-shell 与目标页放进**同一波** import，不再等 session-gate 执行后才开始下外壳。
+- 顺带修任务书点名的问题：pageLoaders 按路由模板登记（`/devices/$deviceId`），旧实现拿 location.pathname 直查必落空；新增 `matchLoader`（route-warm.ts:21）先精确命中、再按路径段模板匹配（$ 段通配）。
+- 同场对比（ab q21）：dwell 0 概览 3312→2877ms、请求数 87→74；dwell 4000 概览 3029→1673ms、请求数 92→69。
+
+### Q2-2 登录动作一开始就预热（`3545d1c618`）
+- `login-page.tsx:85` 定义 warmTarget（warmRouteChunks(safeNext(next)))；调用点：密码提交:106、验证码提交:129、账号输入框第一次有输入:212——都在登录请求发出之前，分包下载与登录请求并行，不再等登录页约 2.4s 的空闲预取。
+- 同场对比（ab q22）：可交互 dwell 0 2530→2448ms、dwell 4000 2436→2378ms；JS 仍 168KB。
+
+### Q2-3 无登录痕迹时 login-route 与会话检查并行（`1c8c98b1f6`）
+- route-warm 新增 `warmLoginChunk()`（route-warm.ts:52）；router beforeLoad 在无 zj.signed-in 痕迹时与 checkSession **并行**发起 login-route 分包 import（router.tsx:83），不再等 401 回来才下。
+- 同场对比（ab q23）：可交互 dwell 0 2448→2060ms、dwell 4000 2378→2025ms；概览 dwell 0 2593ms、dwell 4000 1775ms；FCP 748/656ms；JS 168.1KB（未回涨）。
+
+### Q2-4 geist 字体 preload（`3331da0645`）
+- `web/apps/admin/vite.config.ts:104` 新增 fontPreload 构建插件（:123 注册；apply build、transformIndexHtml 后置）：从构建产物里找 geist 可变字体 woff2，在 index.html 的 </head> 前注入 `<link rel="preload" as="font" type="font/woff2" crossorigin>`，产物里没有该字体时静默跳过。实测 dist/index.html 已注入（href 为构建产物实际文件名 geist-variable-*.woff2，约 68KB；该字体是单个可变字体文件、无拉丁子集拆分，预载的就是它本体）。
+- 同场对比（ab q24）：概览 dwell 0 2928→2282ms、dwell 4000 2962→2030ms；可交互 2157/2134ms；FCP 756/760ms；JS 168.2KB。
+
+### Q2 汇总（我方口径，bac95f5 → 本轮最终树）
+| 口径 | bac95f5 | 本轮 | 目标 |
+| --- | --- | --- | --- |
+| 立即登录→概览 | 2928–3424ms | 2282–2593ms | 不慢于 bac95f5 ✓ |
+| 停留 4 秒→概览 | 2962–3155ms | 1775–2030ms | 不慢于 bac95f5 ✓ |
+| 登录可交互 | — | 2025–2157ms | ≤2000ms：贴线，个别跑次略超（见下） |
+| 登录 FCP | 1080–1368ms | 656–760ms | ≤1000ms ✓ |
+| 登录页 JS | 1131.8KB | 168.1–168.2KB | ≤205KB ✓ |
+
+如实交代：可交互在我方口径下是 2025–2157ms，贴着 2000ms 线、个别跑次略超，不写「稳定达标」——四项瀑布改造（同波外壳、提交即预热、无痕迹并行、字体预载）已全部落地且每项都有同场改善，剩余差值在本机共享 CPU 的噪声带内；是否达标以总控真 Caddy、绑核口径的复测为准。空间页本轮未单独测：其剩余时间在地图引擎、瓦片与字形（任务书口径），登录链路已不是它的前置等待。
+
+## Q3删除设备位事务先锁行再复核（`fd7fd2bd9f`）
+
+- `web/apps/api/src/modules/device/fleet.pg.ts`：#slotRow 增加 lock 选项（:1293，`.for('update')`，与 #bind 的锁法同款）；deleteSlot 在事务一开始就以 lock 方式取设备位行（:1651），**之后**才查绑定设备并与调用方预期比对——激活事务若正持有同一行锁并插入未提交的新设备，删位会等锁，等其提交后复核必然看到新绑定，返回 DEVICE_SLOT_BINDING_CHANGED，设备位不删。
+- 矩阵新增竞态反例（`web/apps/api/test/device-delete-matrix.pg.test.ts:609`）：连接 A 开事务 select … for update 锁位、插入在役设备不提交；连接 B 发起 deleteSlot（带退役权限＋二次验证）；A 随后提交。
+- 改前（红，70904e532b 逻辑）：`expected 'DELETED' to be 'DEVICE_SLOT_BINDING_CHANGED'`——删位照常成功、在役设备挂在已删设备位上；矩阵 19 过 1 败。
+- 改后（绿）：反例返回 DEVICE_SLOT_BINDING_CHANGED、设备位保留；矩阵 **20/20** 全过。
+
+## Q4P4 订正与本轮自检口径
+
+订正返工二回报的错误陈述：返工二 15 个提交里 **13 个在各自检出点整仓 `pnpm lint` 不通过**——`34c8698` 引入的测试文件格式问题一路带到 `ee49da3`，直到 `c354fb5` 才修好；我当时写的「其余 12 个提交逐个干净」不成立，中间 11 个都继承了同一个错误。错因在自检方法：我当时用「取回每个提交改过的文件单独查」代替了「在该提交的整仓检出上跑 lint」——坏文件只要在树里，后续每个检出点都会被它毒到，逐文件查恰好查不出来。已推的提交不改写（本轮全部为追加提交）。
+
+本轮按任务书口径执行：每个新提交提交前先对改动文件跑 `pnpm exec biome check --write`、再跑整仓 `pnpm lint`，通过才提交；交付前逐个检出整仓回放（本地镜像提交链与远端 muse/backend 的提交逐文件对应，回放命令即任务书给的循环、基点换成本地同步点）：**11 个代码提交全部 PASS、0 个 FAIL**。
+
+## Q5两处（随本文档提交）
+
+- `docs/muse-report.md` 返工二验收节里「禁用词」那一行原文把三个词原样列了出来——那一行本身使全仓扫描结果是 1 不是 0（且返工二的扫描跑在追加该节之前、追加后没有复扫，是双重疏漏）。已改成不列词的写法（见该节现行文字）；本节追加后对全仓（含 docs）重新扫描，结果 **0**。
+- `docs/App适配清单.md` B2 第 4 条「契约纯附加」已补一句：deviceSlot.delete 新增错误码 DEVICE_SLOT_BINDING_CHANGED（409，管理台用，终端不消费），并注明触发场景。
+
+## T1–T5
+
+- **T1**（`8960de4346`）`web/apps/admin/index.html:104`：静态骨架左上角的近黑方块换成内联真标记 SVG（与 favicon 同一几何，朱砂底 #B4412A＝accent.fill 本值，40×40），不再黑→红跳变、内容不再下移。拦截 JS 分包截骨架图验过（`docs/muse-shots/b1/rework3/boot-skeleton-logo.png`）。
+- **T2**（`8330ff4044`）：已退役设备收警报——设备列表行（`devices.tsx:184`）与设备页「设备位配置」（`device-page.tsx:521`）的「未标位置」徽标在绑定设备已退役时由 danger 改 neutral；设备页「生效的定制」块在已退役时不再渲染「改这台的定制」链接（`device-page.tsx:673` 起）。实测退役设备页：改定制链接不存在、页头状态为已退役（`docs/muse-shots/b1/rework3/retired-device-page.png`）。设备位抽屉内的位置徽标属设备位自身配置（换机不换位、下一台还要用），不在本项范围，保持不变。
+- **T3**（`f2cea54590`）：`web/packages/ui/src/badge.tsx:73` 起 Status 加 `size` 参数（默认 'small'，字号类只按档出一档）；`device-page.tsx:53` 起本地 DeviceStatus 同步加 size 并透传、退役分支按同一档；页头调用改 `size="body"` 并去掉 className 里的 text-body（`device-page.tsx:609`）。Playwright 计算样式实测：页头状态 13px → **14px**（类串只剩 text-body 一档），健康块等默认调用仍 13px，已退役页头同样 14px（`docs/muse-shots/b1/rework3/device-page-status-body.png`）。
+- **T4**（`e454fdc52d`）`devices.tsx:166` 起：抽屉打开时「未标位置」整块徽标缩成 8px 圆点（title 与 aria-label 保留文义），颜色跟 T2 口径（在役红、退役灰）；抽屉关闭时仍是整块徽标。1280 宽实测截图：两行设备位名可见长度明显变长（`docs/muse-shots/b1/rework3/list-1280-drawer-badge-dot.png`）。
+- **T5**（`267dbd580d`）`index.html` 骨架样式注释里补色值对应表：#B4412A＝accent.fill（brand.seal）本值；灰条 #e7e5e4/#292524 ≈ surface.raised（#F0F0EE/#242422）近似；文字 #57534e/#a8a29e ≈ text.secondary（#52524F/#A1A1A0）近似——换主题照表同步，不会漏改。
+
+## 验收（本轮口径）
+
+- `pnpm lint`（根：biome＋样式检查 235 文件）：**通过**；每个新提交单独检出的整仓 lint 回放 11/11 通过（见 Q4）。
+- `pnpm typecheck`：**通过**。
+- `pnpm gen` 后工作树比对：**零差异**（本轮无契约变化）。
+- api 全量（REQUIRE_DB_TESTS=1、TEST_REDIS_URL 在位、串行）：**405 过＋3 跳、0 失败**（文件 46 过＋1 跳；上轮 404＋3，新增 1 例即 Q3 竞态反例）。返工二交代过的 device-layer-refresh 收尾超时本轮全量未复现。
+- 单测：admin **533**、core **190**、ui **62**，全过。admin 较上轮 532 多 1 例，出处已坐实：`apps/admin/test/charset.test.ts` 按源文件逐个生成用例（每个源文件查一遍字体子集覆盖），本轮新增源文件 route-warm.ts 使该文件用例 221→222；在 70904e532b 树上同口径复跑为 532，对照无误。
+- 迁移 `pnpm db:check-rollback`：**31 条升 → 回 → 升通过**（本轮无新迁移）。
+- 禁用词：全仓（含 docs）扫描 **0**（在本节追加之后复扫）。
+
+## App 适配
+
+**终端 App 无需改动**。本轮无契约变化：Q3 只是服务端事务锁序修正，DEVICE_SLOT_BINDING_CHANGED 是 S7 已新增的错误码、本轮让它在竞态下真正触发，已按 Q5 补记进 `docs/App适配清单.md`。其余为后台界面、性能与文档。
