@@ -264,7 +264,7 @@ fun NavPanel(content: GuideContent, session: GuideSession, nav: NavView, modifie
     val s = GuideStrings.of(lang)
     val n = s.nav
     val plan = nav.reachable
-    Column(modifier.padding(TerminalTokens.Safe.edge)) {
+    Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Pressable({ session.exitNav() }, Modifier.height(TerminalTokens.Touch.regular), description = n.exit) {
                 Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -487,7 +487,7 @@ fun TakeawayOverlay(content: GuideContent, session: GuideSession, nav: NavView?,
         Column(
             Modifier
                 .widthIn(max = 760.dp)
-                .padding(TerminalTokens.Safe.edge)
+                .padding(LocalTerminalMetrics.current.edge)
                 .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
                 .background(c.surfacePanel)
                 .clickable(remember { MutableInteractionSource() }, null) {}

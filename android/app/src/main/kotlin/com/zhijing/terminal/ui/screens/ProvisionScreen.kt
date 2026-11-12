@@ -39,7 +39,7 @@ fun ProvisionScreen(state: HotspotState, info: TerminalInfo, onRetry: () -> Unit
         Modifier
             .fillMaxSize()
             .background(c.surfacePage)
-            .padding(TerminalTokens.Safe.edge),
+            .padding(LocalTerminalMetrics.current.edge),
     ) {
         TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         Spacer(Modifier.weight(1f))

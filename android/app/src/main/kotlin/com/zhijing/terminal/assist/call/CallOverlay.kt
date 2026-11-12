@@ -35,6 +35,7 @@ import com.zhijing.core.assist.call.CallEndReason
 import com.zhijing.core.assist.call.CallPhase
 import com.zhijing.core.assist.call.CallState
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.Txt
@@ -79,7 +80,7 @@ fun AssistCallBadge(
     val shape = RoundedCornerShape(TerminalTokens.Radius.panel)
     Column(
         modifier
-            .padding(TerminalTokens.Safe.edge)
+            .padding(LocalTerminalMetrics.current.edge)
             .widthIn(min = 320.dp, max = 560.dp)
             .background(c.surfacePanel, shape)
             .border(if (live) 2.dp else 1.dp, if (live) c.keyFigure else c.lineHairline, shape)

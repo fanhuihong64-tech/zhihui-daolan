@@ -190,7 +190,7 @@ class InkWhiteScreenshotTest {
     }
 
     private companion object {
-        const val PORTRAIT = "w360dp-h640dp-port-xxhdpi"
-        const val LANDSCAPE = "w640dp-h360dp-land-xxhdpi"
+        const val PORTRAIT = "w1080dp-h1920dp-port-mdpi"
+        const val LANDSCAPE = "w1920dp-h1080dp-land-mdpi"
     }
 }

@@ -136,7 +136,7 @@ fun AssistBarButton(session: GuideSession, onClick: () -> Unit) {
 private fun reachBottomPadding(content: GuideContent): Dp {
     val m = LocalTerminalMetrics.current
     val band = if (content.custom.a11y.reachBand) TerminalScale.reachBand(m.widthPx, m.heightPx, content.diagonalInches, content.bottomHeightMm) else null
-    val edge = TerminalTokens.Safe.edge
+    val edge = LocalTerminalMetrics.current.edge
     val low = band?.second ?: return edge
     val px = m.heightPx * (1f - low)
     val dp = with(LocalDensity.current) { px.toDp() }
@@ -150,7 +150,7 @@ private fun AssistButton(label: String, content: GuideContent, modifier: Modifie
     Pressable(
         onClick = onClick,
         modifier = modifier
-            .padding(start = TerminalTokens.Safe.edge, bottom = reachBottomPadding(content))
+            .padding(start = LocalTerminalMetrics.current.edge, bottom = reachBottomPadding(content))
             .heightIn(min = TerminalTokens.Touch.primary)
             .widthIn(min = 220.dp)
             .border(2.dp, c.keyFigure, shape),
@@ -178,7 +178,7 @@ private fun AssistScaffold(body: @Composable () -> Unit) {
                 .widthIn(max = 1200.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(TerminalTokens.Safe.edge),
+                .padding(LocalTerminalMetrics.current.edge),
         ) { body() }
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.ZjTokens
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjEase
 
@@ -63,10 +64,11 @@ fun TerminalButton(
     horizontalPadding: Dp = 32.dp,
 ) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val enabled = onClick != null
-    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
+    val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.control))
     val fill = when {
         !enabled -> c.surfacePanel
         kind == ButtonKind.PRIMARY -> c.inverseFill
@@ -81,11 +83,17 @@ fun TerminalButton(
     val animatedFill by animateColorAsState(fill, tween(ZjTokens.Motion.durationMenuMs, easing = ZjEase), label = "fill")
     Box(
         modifier = modifier
-            .heightIn(min = height)
+            .heightIn(min = m.scaled(height))
             .scale(if (pressed) ZjTokens.Motion.scalePress else 1f)
             .clip(shape)
             .background(animatedFill)
-            .then(if (kind == ButtonKind.SECONDARY || !enabled) Modifier.border(1.dp, c.lineHairline, shape) else Modifier)
+            .then(
+                if (kind == ButtonKind.SECONDARY || !enabled) {
+                    Modifier.border(m.scaled(1.dp), c.lineHairline, shape)
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (enabled) {
                     Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClick?.invoke() }
@@ -93,7 +101,7 @@ fun TerminalButton(
                     Modifier
                 },
             )
-            .padding(horizontal = horizontalPadding),
+            .padding(horizontal = m.scaled(horizontalPadding)),
         contentAlignment = Alignment.Center,
     ) {
         Txt(text, style, content, maxLines = 1)
@@ -110,9 +118,10 @@ fun CharKeypad(
     gap: Dp = 12.dp,
     enabled: Boolean = true,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+    val m = LocalTerminalMetrics.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(m.scaled(gap))) {
         rows.forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(m.scaled(gap))) {
                 row.forEach { ch ->
                     KeyCap(ch.toString(), if (enabled) ({ onKey(ch) }) else null, Modifier.weight(1f), keyHeight)
                 }
@@ -153,18 +162,27 @@ fun CodeSlots(
     slotHeight: Dp = 104.dp,
 ) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         for (i in 0 until length) {
-            if (i > 0 && i % group == 0) Spacer(Modifier.width(32.dp)) else if (i > 0) Spacer(Modifier.width(8.dp))
+            if (i > 0 && i % group == 0) {
+                Spacer(Modifier.width(m.scaled(32.dp)))
+            } else if (i > 0) {
+                Spacer(Modifier.width(m.scaled(8.dp)))
+            }
             val ch = value.getOrNull(i)
             val active = i == value.length
-            val shape = RoundedCornerShape(TerminalTokens.Radius.tag)
+            val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.tag))
             Box(
                 Modifier
-                    .size(slotWidth, slotHeight)
+                    .size(m.scaled(slotWidth), m.scaled(slotHeight))
                     .clip(shape)
                     .background(c.surfacePanel)
-                    .border(if (active) 2.dp else 1.dp, if (active) c.textSecondary else c.lineHairline, shape),
+                    .border(
+                        m.scaled(if (active) 2.dp else 1.dp),
+                        if (active) c.textSecondary else c.lineHairline,
+                        shape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (ch != null) Txt(ch.toString(), TerminalType.slot, c.keyFigure, maxLines = 1)
@@ -185,9 +203,10 @@ fun ToneLine(text: String, tone: LineTone, modifier: Modifier = Modifier) {
         LineTone.WARNING -> c.statusWarning
         LineTone.DANGER -> c.statusDanger
     }
-    Row(modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(14.dp)) { drawCircle(dot) }
-        Spacer(Modifier.width(16.dp))
+    val m = LocalTerminalMetrics.current
+    Row(modifier.heightIn(min = m.scaled(48.dp)), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(m.scaled(14.dp))) { drawCircle(dot) }
+        Spacer(Modifier.width(m.scaled(16.dp)))
         Txt(text, TerminalType.body, c.textSecondary, maxLines = 2)
     }
 }

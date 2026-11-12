@@ -215,7 +215,7 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
     val here = content.here
     val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
     val audio = content.audio(poi, lang)
-    Column(modifier.padding(TerminalTokens.Safe.edge)) {
+    Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Pressable({ session.select(null) }, Modifier.height(TerminalTokens.Touch.regular), description = s.back) {
                 Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -527,7 +527,7 @@ fun SearchPanel(content: GuideContent, session: GuideSession, keyWidth: Dp, keyH
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang)
     val hits = content.search(session.query, session.lang, session.category)
-    Column(modifier.padding(TerminalTokens.Safe.edge)) {
+    Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
@@ -608,7 +608,7 @@ fun CountdownStrip(text: String, seconds: Int, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .background(c.surfaceRaised)
-            .padding(horizontal = TerminalTokens.Safe.edge, vertical = 20.dp),
+            .padding(horizontal = LocalTerminalMetrics.current.edge, vertical = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Txt(text, TerminalType.body, c.textPrimary)
@@ -666,7 +666,7 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
                 maxHeight = 96.dp,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(TerminalTokens.Safe.edge)
+                    .padding(LocalTerminalMetrics.current.edge)
                     .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
                     .background(c.surfacePage.copy(alpha = 0.88f))
                     .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -678,7 +678,7 @@ fun AttractScreen(content: GuideContent, nowMs: Long, driftPhase: Float? = null)
             c.textPrimary,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(TerminalTokens.Safe.edge)
+                .padding(LocalTerminalMetrics.current.edge)
                 .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
                 .background(c.surfacePage.copy(alpha = 0.88f))
                 .padding(horizontal = 32.dp, vertical = 12.dp),

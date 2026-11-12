@@ -177,7 +177,7 @@ class ScreenshotTest {
 
     private companion object {
         // xxhdpi（×3）：360×640 dp = 1080×1920 px；终端主题再按短边 1080 把 1 设计单位归一为 1 px
-        const val PORTRAIT = "w360dp-h640dp-port-xxhdpi"
-        const val LANDSCAPE = "w640dp-h360dp-land-xxhdpi"
+        const val PORTRAIT = "w1080dp-h1920dp-port-mdpi"
+        const val LANDSCAPE = "w1920dp-h1080dp-land-mdpi"
     }
 }

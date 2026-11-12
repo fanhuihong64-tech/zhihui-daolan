@@ -69,7 +69,7 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
     }
     // 列表为主与横屏：附近吃掉剩余高度；其余模块按定制顺序排在它前后
     val nearbyFills = list || !portrait
-    Column(modifier.padding(TerminalTokens.Safe.edge)) {
+    Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         // 品牌欢迎语（后台「项目品牌」里填的，按游客语言回退）：首页最上方一行，没填就不占位
         content.welcome(session.lang)?.let { text ->
             Txt(
@@ -314,7 +314,7 @@ private fun NoticesModule(content: GuideContent, session: GuideSession, items: L
             Column(
                 Modifier
                     .widthIn(max = 760.dp)
-                    .padding(TerminalTokens.Safe.edge)
+                    .padding(LocalTerminalMetrics.current.edge)
                     .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
                     .background(c.surfacePanel)
                     .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}

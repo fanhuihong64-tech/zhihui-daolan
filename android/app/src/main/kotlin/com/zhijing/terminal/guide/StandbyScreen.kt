@@ -48,6 +48,7 @@ import com.zhijing.core.content.GuideContent
 import com.zhijing.core.customize.StandbyPlan
 import com.zhijing.core.customize.StandbySlide
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -127,7 +128,7 @@ fun StandbyScreen(content: GuideContent, plan: StandbyPlan, nowMs: Long, dark: B
                 logo,
                 Modifier
                     .align(Alignment.TopStart)
-                    .padding(TerminalTokens.Safe.edge)
+                    .padding(LocalTerminalMetrics.current.edge)
                     .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
                     .background(c.surfacePage.copy(alpha = 0.88f))
                     .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -139,7 +140,7 @@ fun StandbyScreen(content: GuideContent, plan: StandbyPlan, nowMs: Long, dark: B
             c.textPrimary,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(TerminalTokens.Safe.edge)
+                .padding(LocalTerminalMetrics.current.edge)
                 .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
                 .background(c.surfacePage.copy(alpha = 0.88f))
                 .padding(horizontal = 32.dp, vertical = 12.dp),
