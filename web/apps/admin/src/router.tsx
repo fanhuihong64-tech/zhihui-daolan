@@ -355,9 +355,12 @@ export const router = createRouter({
   defaultErrorComponent: RouteError,
   // 页面包加载超过 300ms 才显示骨架，避免快速切换时闪一下
   defaultPendingMs: 300,
-  // R3 返工四：默认 pending 组件与启动骨架同一套样子（根路由另有自己的
-  // pendingMs: 0，见 rootRoute）——等会话检查/页面分包时不再整屏空白
-  defaultPendingComponent: BootSkeleton,
+  // P2 返工五：不设 defaultPendingComponent。返工四曾把 BootSkeleton 设为
+  // 默认 pending 组件，所有页面路由都继承——登录后冷切页时内容区会冒出
+  // 整屏启动骨架（第二个朱砂 Logo＋品牌文字，还带 500ms 下限），切页总
+  // 耗时被拖长约 800ms，390 宽下更是整屏盖住、外壳消失。启动骨架的职责
+  // 只是接住 index.html 的静态骨架，只有根路由用（见 rootRoute）；应用内
+  // 切页保持不设 pending 组件的旧行为（等新页时保留当前页、外壳不动）。
 })
 
 declare module '@tanstack/react-router' {
