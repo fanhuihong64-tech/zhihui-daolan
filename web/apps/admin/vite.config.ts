@@ -119,8 +119,56 @@ function fontPreload(): Plugin {
   }
 }
 
+/**
+ * 登录首屏分包预载（R2 返工四）：Vite 默认只给入口脚本的静态依赖注入
+ * modulepreload；login-route 与根布局 providers 是懒分包，原先要等路由
+ * 走到那一步（会话检查回来、根组件开始加载）才发起请求，白等一个往返。
+ * 构建时从产物里找到这两批分包及其静态依赖（imports 展开两层：providers
+ * 的直接依赖 provider-base 还带着 tokens 与几个 dist 小包，它们不回来
+ * providers 同样执行不了），给 index.html 注入 modulepreload，让它们与
+ * 入口脚本同波下载、会话一回来就能渲染。只跟静态 imports，不跟
+ * dynamicImports——providers 动态引的 motion 分包是登录后完整版
+ * Provider 才用的，登录页用轻量版，预载它会把登录 JS 撑大。这些文件
+ * 登录本来就要下，只是提前，总量不变；入口脚本本体已由 script 标签
+ * 加载，不重复注入。
+ */
+function loginChunkPreload(): Plugin {
+  return {
+    name: 'zj-login-chunk-preload',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html, ctx) => {
+        const chunks = Object.values(ctx.bundle ?? {}).filter((b) => b.type === 'chunk')
+        const byFile = new Map(chunks.map((c) => [c.fileName, c]))
+        const wanted = new Set<string>()
+        let frontier = chunks
+          .filter((c) => /(^|\/)(login-route|providers)-[^/]+\.js$/.test(c.fileName))
+          .map((c) => c.fileName)
+        for (let depth = 0; depth <= 2 && frontier.length > 0; depth += 1) {
+          const next: string[] = []
+          for (const f of frontier) {
+            if (wanted.has(f)) continue
+            wanted.add(f)
+            next.push(...(byFile.get(f)?.imports ?? []))
+          }
+          frontier = next
+        }
+        const entry = chunks.find((c) => c.isEntry)
+        if (entry) wanted.delete(entry.fileName)
+        if (wanted.size === 0) return html
+        const links = [...wanted]
+          .sort()
+          .map((f) => `<link rel="modulepreload" crossorigin href="/${f}">`)
+          .join('\n    ')
+        return html.replace('</head>', `    ${links}\n  </head>`)
+      },
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), glyphs(), precompress(), fontPreload()],
+  plugins: [react(), tailwindcss(), glyphs(), precompress(), fontPreload(), loginChunkPreload()],
   define: {
     'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit()),
     // 版本号唯一来源：部署构建由镜像参数 VITE_APP_VERSION 注入；本地/设计构建没传时
