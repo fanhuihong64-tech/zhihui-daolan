@@ -31,7 +31,7 @@ data class TerminalMetrics(
     val layout: TerminalLayout,
     /** 字号系数（按后台填的物理尺寸；只作用于文字与图标） */
     val fontCoefficient: Float,
-    /** 尺寸基准缩放：短边 dp / 1080，钳制 0.75–1.6；基准屏为 1 */
+    /** 尺寸基准缩放：短边 dp / 1080 钳制 0.75–1.6 后再取 ≥1；基准屏为 1，小屏不再二次缩小 */
     val uiScale: Float = 1f,
     /** 已钳制的系统字体缩放（0.9–1.3），再乘到 fontCoefficient 上 */
     val systemFontScale: Float = 1f,
@@ -110,8 +110,9 @@ object TerminalType {
 val ZjEase = com.zhijing.core.generated.ZjTokens.Motion.easing
 
 /**
- * 终端主题：按短边 1080 重设密度（1 设计单位 = 1 dp），按物理尺寸与屏幕短边 dp 设字号系数和 uiScale，
- * 提供终端语义色。基准屏（1920×1080@160、3840×2160@320）的 uiScale = 1、系统字体缩放 1 时，外观与旧版一致。
+ * 终端主题：按短边 1080 重设密度（1 设计单位 = 1 dp），按物理尺寸设字号系数，提供终端语义色。
+ * 密度归一眼看屏幕像素，uiScale 不再参与缩小（见 [TerminalViewport.effectiveUiScale]），只用于大屏放大；
+ * 基准屏（1920×1080@160、3840×2160@320）的 uiScale = 1、系统字体缩放 1 时，外观与旧版一致。
  *
  * @param diagonalInches 屏幕对角线英寸，来自后台设备位；未知传 null（系数 1.0）。不用系统报告的 xdpi/ydpi；
  *   只把 densityDpi 用于估算屏幕短边 dp（uiScale 有 0.75–1.6 钳制兜底）。
@@ -135,7 +136,7 @@ fun TerminalTheme(
             heightPx = heightPx,
             layout = TerminalScale.layoutFor(widthPx, heightPx),
             fontCoefficient = coefficient,
-            uiScale = TerminalViewport.uiScale(widthPx, heightPx, densityDpi),
+            uiScale = TerminalViewport.effectiveUiScale(TerminalViewport.uiScale(widthPx, heightPx, densityDpi)),
             systemFontScale = systemFontScale,
         )
         val density = Density(

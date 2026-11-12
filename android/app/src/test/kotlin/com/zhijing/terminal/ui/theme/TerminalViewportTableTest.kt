@@ -63,6 +63,44 @@ class TerminalViewportTableTest {
         assertEquals(52f, TerminalType.title.fontSize.value, eps)
     }
 
+    /**
+     * 亮度归一（旧行为）已在主题里按短边像素重设密度，1 sp 的物理像素 = 短边像素 / 1080 × uiScale（字号系数取 1）。
+     * 这里锁住四种目标屏：小屏不能被 uiScale 二次缩小，基准屏必须与旧版一致。
+     */
+    @Test
+    fun `小屏不再被 uiScale 二次缩小且基准屏不变`() {
+        data class Screen(
+            val name: String,
+            val widthPx: Int,
+            val heightPx: Int,
+            val densityDpi: Int,
+            val oldPxPerSp: Float,
+            val rawUiScale: Float,
+            val finalPxPerSp: Float,
+        )
+
+        val screens = listOf(
+            Screen("1080p@160", 1920, 1080, 160, 1f, 1f, 1f),
+            Screen("1080p@320", 1920, 1080, 320, 1f, 0.75f, 1f),
+            Screen("720p@240", 1280, 720, 240, 2f / 3f, 0.75f, 2f / 3f),
+            Screen("4K@320", 3840, 2160, 320, 2f, 1f, 2f),
+            Screen("4K@160（大屏放大保留）", 3840, 2160, 160, 2f, 1.6f, 3.2f),
+        )
+
+        screens.forEach { s ->
+            val density = TerminalScale.density(s.widthPx, s.heightPx)
+            val raw = TerminalViewport.uiScale(s.widthPx, s.heightPx, s.densityDpi)
+            assertEquals("${s.name} 原始 uiScale", s.rawUiScale, raw, eps)
+            assertEquals("${s.name} 旧版每 sp 像素", s.oldPxPerSp, density, eps)
+            assertEquals(
+                "${s.name} 最终每 sp 像素",
+                s.finalPxPerSp,
+                density * TerminalViewport.effectiveUiScale(raw),
+                eps,
+            )
+        }
+    }
+
     @Test
     fun `系统字体缩放被钳制`() {
         assertEquals(0.9f, TerminalViewport.clampSystemFontScale(0.7f), eps)

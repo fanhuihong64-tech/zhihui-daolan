@@ -48,6 +48,19 @@ object TerminalViewport {
     fun uiScale(widthPx: Int, heightPx: Int, densityDpi: Int): Float =
         uiScale(shortSideDp(widthPx, heightPx, densityDpi))
 
+    /**
+     * 实际参与排版的缩放系数。
+     *
+     * 终端主题已按短边像素重设密度（1 设计单位 = 短边像素 / 1080），小屏本身就会等比缩小；
+     * uiScale 若再小于 1，同一块屏会被缩两次（例如 1080p@320、720p@240 文字比旧版小 25%）。
+     * 所以小于 1 一律按 1 处理：缩小只由密度归一负责，uiScale 只保留大于 1 的大屏放大。
+     * 基准屏 1920×1080@160、3840×2160@320 的 uiScale 本来就是 1，外观不变。
+     */
+    fun effectiveUiScale(uiScale: Float): Float {
+        require(uiScale > 0f) { "缩放必须为正：$uiScale" }
+        return uiScale.coerceAtLeast(1f)
+    }
+
     /** 系统字体缩放钳制在 [MIN_SYSTEM_FONT_SCALE, MAX_SYSTEM_FONT_SCALE]。 */
     fun clampSystemFontScale(fontScale: Float): Float =
         fontScale.coerceIn(MIN_SYSTEM_FONT_SCALE, MAX_SYSTEM_FONT_SCALE)
