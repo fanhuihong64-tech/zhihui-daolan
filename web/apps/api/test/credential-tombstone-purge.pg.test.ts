@@ -18,11 +18,7 @@ describe.skipIf(!hasTestDatabase())('凭据墓碑过期清理（relay 角色）'
     database = await createTestDatabase({ seed: true })
     adminPool = createPool({ url: database.adminUrl, applicationName: 'test-admin', max: 2 })
     relayPool = createPool({ url: database.relayUrl, applicationName: 'test-relay', max: 2 })
-    const rows = [
-      { days: 100 },
-      { days: 120 },
-      { days: 1 },
-    ]
+    const rows = [{ days: 100 }, { days: 120 }, { days: 1 }]
     for (const { days } of rows) {
       await adminPool.query(
         `insert into device_credential_tombstones

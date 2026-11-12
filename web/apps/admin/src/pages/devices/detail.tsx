@@ -370,7 +370,7 @@ export function DeleteSlotButton({
         title={copy.title}
         description={
           copy.lines ? (
-            <span className="flex flex-col gap-1.5">
+            <span className="flex flex-col gap-2">
               {copy.lines.map((line) => (
                 <span key={line}>{line}</span>
               ))}
