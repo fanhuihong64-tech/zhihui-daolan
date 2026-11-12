@@ -10,6 +10,10 @@
 - **终端可自己设置服务器地址（t1-server-setting）**：激活页长按品牌 Logo 5 秒、或维护页解锁后点「服务器地址」，先过维护密码（没设过先现场设 4–6 位，只存 SHA-256 摘要），填地址后必须先通过 `<地址>/healthz`（200 且返回知径的 `{"status":"ok"}`）才能保存；失败给大白话原因（找不到地址 / 连不上 / 证书不对 / 不是知径服务器），不保存。「恢复默认」先测构建默认地址再清覆盖地址；已激活设备保存新地址后清掉旧凭据、回到设备码页重新认领（页面上已明示）。地址整理（`core/server/ServerUrls.complete`）：没写协议时私网 IP 补 `http`、其余补 `https`；没写端口补默认 `8443`；去首尾空格、结尾斜杠与误粘的 `/v1` 等路径；公网地址必须是 https（http 只允许私网，局域网私有化部署用）。已存的覆盖地址（U 盘 / 扫码配网写入）升级后照常工作。
 - 安卓终端屏幕自适应底层（t3）：在短边 1080 归一之外增加尺寸基准 `uiScale`（短边 dp / 1080，钳制 0.75–1.6），基准屏 1920×1080@160 与 3840×2160@320 的 `uiScale` 都为 1，旧设备升级外观不变；所有文字按「基准 sp × uiScale」缩放并夹在 14–160 sp 等效，系统字体缩放尊重但钳在 0.9–1.3；公共壳（`Txt`、按钮、顶栏、状态小签、列表行、码位、页面安全边距）统一接入。布局断点整理为紧凑竖屏 / 普通竖屏 / 方屏 / 紧凑横屏 / 普通横屏 / 宽横屏六档，边界集中到 `TerminalBreakpoints`，新增多分辨率单测与表格测试。协议、内容包格式与后台均未改动。
 
+### 变更
+
+- **安卓自适应图标目录整理（t9）**：`app/src/main/res/mipmap-anydpi-v26/` 改名为 `mipmap-anydpi/`。minSdk 已是 28，`-v26` 限定不再必要；图标 XML 内容与 `AndroidManifest.xml` 的 `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round` 引用均未变。
+
 ### 修复
 
 - **安卓截图测试恢复全绿（t9）**：`:app:testDebugUnitTest` 里 `GuideScreenshotTest.languageScheme2Portrait` / `languageScheme2Landscape` 一直失败。原夹具每个测试类共用一个 `TemporaryFolder` 和同一个 `PackageStore` 路径，方案二要连拍两张，第二次导入 `fixture-v1.zip` 返回 `Unchanged`，而断言只接受 `Activated`；修掉导入后又暴露出 Compose 测试规则一个用例只能 `setContent` 一次。现在每次导入用自己的临时目录与内容库；方案二改为在同一组合里先截主页大按钮、再打开语言面板截第二张。断言、界面与截图规格未变，测试仍为 17 个方法，全部通过。
