@@ -22,7 +22,7 @@ scripts/
 ```bash
 cp .env.example .env            # 填 ZJ_VERSION、ADMIN_URL、BOOTSTRAP_*；私有化再填 LICENSE_PUBLIC_KEY
 mkdir -p license && cp /path/to/license.json license/   # 私有化
-scripts/install.sh              # 留空的密钥会自动生成
+scripts/install.sh --new-seed  # 全新平台：生成内容包签名种子；其他留空密钥自动生成。已有平台去掉 --new-seed 并沿用原种子（脚本缺种子会报错退出）
 ```
 
 ## 讲解音频：Edge 朗读边车（可选）

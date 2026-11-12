@@ -94,7 +94,7 @@ services:
       # 设备令牌签名私钥（Ed25519，PKCS#8 PEM 的 base64）；生成：node tools/device-sim/keys.ts
       DEVICE_TOKEN_PRIVATE_KEY: ${DEVICE_TOKEN_PRIVATE_KEY:-}
       DEVICE_TOKEN_KID: ${DEVICE_TOKEN_KID:-k1}
-      # 内容包签名种子（Ed25519 32 字节 base64）；留空则「发布」不可用。install.sh / upgrade.sh 缺了会自动生成
+      # 内容包签名种子（Ed25519 32 字节 base64）；留空则「发布」不可用。缺失时 install.sh / upgrade.sh 报错退出、不自动生成：已有平台必须沿用原种子（换种子已装终端全部验签失败），只有全新平台显式加 --new-seed 才生成
       ZJ_PACKAGE_SIGNING_SEED: ${ZJ_PACKAGE_SIGNING_SEED:-}
       DEVICE_GATEWAY_URL: ${DEVICE_GATEWAY_URL:-}
       STORAGE_DRIVER: s3
