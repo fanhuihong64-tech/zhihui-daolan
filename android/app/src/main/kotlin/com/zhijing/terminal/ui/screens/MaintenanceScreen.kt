@@ -42,7 +42,7 @@ class MaintenanceActions(
     val onSystemSettings: () -> Unit,
     val onExitKiosk: () -> Unit,
     val onClose: () -> Unit,
-    /** 进服务器设置（隐藏入口：长按标题 5 秒；过维护密码后在本页可点） */
+    /** 进服务器设置（隐藏入口：维护页解锁后点「服务器地址」按钮；先过维护密码） */
     val onServerSettings: () -> Unit,
     /** 刷新内容：按后台期望版本对账，打开下载 / 刷新进度页；没有激活（不能对账）时为 null */
     val onRefreshContent: (() -> Unit)? = null,

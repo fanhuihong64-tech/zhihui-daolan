@@ -56,7 +56,7 @@ private val URL_SYMBOLS = listOf("1234567890", ".:/-")
 private const val URL_SYMBOLS_LAST = "_~"
 
 /**
- * 服务器设置（隐藏入口：激活页长按 Logo 5 秒、维护页长按标题 5 秒）。
+ * 服务器设置（隐藏入口：激活页长按 Logo 5 秒、维护页解锁后点「服务器地址」按钮）。
  * 先过维护密码闸（没设过先现场设 4–6 位），然后是地址、「测试连接」「保存」「恢复默认」。
  * 保存前必须通过 `<地址>/healthz`；已激活设备改地址后由宿主清旧凭据、回设备码页重新激活。
  */
@@ -233,7 +233,15 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
         }
         TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, { address = address.dropLast(1) }, Modifier.weight(1.2f), TerminalTokens.Touch.primary)
     }
-    state.status?.let { (text, tone) -> ToneLine(text, tone) }
+    state.status?.let { (notice, tone) ->
+        ToneLine(
+            when (notice) {
+                is SettingsNotice.Res -> stringResource(notice.id)
+                is SettingsNotice.Reason -> notice.text
+            },
+            tone,
+        )
+    }
     if (activated) {
         ToneLine(stringResource(R.string.ss_reactivate), LineTone.WARNING)
     }

@@ -1,13 +1,24 @@
 package com.zhijing.terminal.ui.screens
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.zhijing.core.server.ServerHealthProbe
 import com.zhijing.core.server.ServerHealthResult
 import com.zhijing.core.server.ServerUrls
+import com.zhijing.terminal.R
 import com.zhijing.terminal.ui.components.LineTone
 import com.zhijing.terminal.kiosk.MaintenancePin
+
+/**
+ * 状态栏提示。[Res] 是本页固定文案（只存资源 id，由界面用 stringResource 取）；
+ * [Reason] 是 core 健康检查给的大白话原因（core 是纯 Kotlin，不依赖 Android 资源）。
+ */
+sealed interface SettingsNotice {
+    data class Res(@StringRes val id: Int) : SettingsNotice
+    data class Reason(val text: String) : SettingsNotice
+}
 
 /**
  * 服务器设置页的状态（PIN 闸、地址输入、测试 / 保存 / 恢复默认）。
@@ -19,8 +30,8 @@ import com.zhijing.terminal.kiosk.MaintenancePin
 class ServerSettingsState(
     val pinStore: MaintenancePin,
     private val probe: ServerHealthProbe,
-    private val applyAddress: suspend (String) -> String?,
-    private val restoreDefaultAddress: suspend () -> String?,
+    private val applyAddress: suspend (String) -> SettingsNotice?,
+    private val restoreDefaultAddress: suspend () -> SettingsNotice?,
     private val onSaved: () -> Unit,
 ) {
     var pin by mutableStateOf("")
@@ -31,7 +42,7 @@ class ServerSettingsState(
         private set
     var busy by mutableStateOf(false)
         private set
-    var status by mutableStateOf<Pair<String, LineTone>?>(null)
+    var status by mutableStateOf<Pair<SettingsNotice, LineTone>?>(null)
         private set
 
     val pinConfigured: Boolean get() = pinStore.isConfigured
@@ -56,16 +67,18 @@ class ServerSettingsState(
         status = null
     }
 
-    private fun badAddress() = "地址不对：填域名或 IP 就行，例如 zhijing.example.com 或 10.0.0.5"
+    private val badAddress = SettingsNotice.Res(R.string.ss_bad_address)
+
+    private fun fail(reason: String) = SettingsNotice.Reason(reason)
 
     /** 测试连接：先整理地址，再请求 `<地址>/healthz`；不保存 */
     suspend fun test(address: String) {
         busy = true
         status = when (val url = ServerUrls.complete(address)) {
-            null -> badAddress() to LineTone.DANGER
+            null -> badAddress to LineTone.DANGER
             else -> when (val r = probe.check(url)) {
-                is ServerHealthResult.Fail -> r.reason to LineTone.DANGER
-                ServerHealthResult.Ok -> "连接成功，这是知径服务器" to LineTone.POSITIVE
+                is ServerHealthResult.Fail -> fail(r.reason) to LineTone.DANGER
+                ServerHealthResult.Ok -> SettingsNotice.Res(R.string.ss_test_ok) to LineTone.POSITIVE
             }
         }
         busy = false
@@ -75,10 +88,11 @@ class ServerSettingsState(
     suspend fun save(address: String) {
         busy = true
         status = when (val url = ServerUrls.complete(address)) {
-            null -> badAddress() to LineTone.DANGER
+            null -> badAddress to LineTone.DANGER
             else -> when (val r = probe.check(url)) {
-                is ServerHealthResult.Fail -> r.reason to LineTone.DANGER
-                ServerHealthResult.Ok -> applyAddress(url)?.let { it to LineTone.DANGER } ?: ("已保存" to LineTone.POSITIVE)
+                is ServerHealthResult.Fail -> fail(r.reason) to LineTone.DANGER
+                ServerHealthResult.Ok -> applyAddress(url)?.let { it to LineTone.DANGER }
+                    ?: (SettingsNotice.Res(R.string.ss_saved) to LineTone.POSITIVE)
             }
         }
         busy = false
@@ -88,7 +102,8 @@ class ServerSettingsState(
     /** 恢复默认：先测构建默认地址再清覆盖地址 */
     suspend fun restoreDefault() {
         busy = true
-        status = restoreDefaultAddress()?.let { it to LineTone.DANGER } ?: ("已恢复默认地址" to LineTone.POSITIVE)
+        status = restoreDefaultAddress()?.let { it to LineTone.DANGER }
+            ?: (SettingsNotice.Res(R.string.ss_restored) to LineTone.POSITIVE)
         busy = false
     }
 }

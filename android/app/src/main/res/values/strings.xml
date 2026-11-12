@@ -166,6 +166,10 @@
     <string name="ss_pin_next">下一步</string>
     <string name="ss_pin_save">保存密码</string>
     <string name="ss_pin_note">密码只存在这台终端里，忘了要找现场管理员</string>
+    <string name="ss_bad_address">地址不对：填域名或 IP 就行，例如 zhijing.example.com 或 10.0.0.5</string>
+    <string name="ss_test_ok">连接成功，这是知径服务器</string>
     <string name="ss_saved">已保存</string>
     <string name="ss_restored">已恢复默认地址</string>
+    <string name="ss_save_failed">地址没存上，请再试一次</string>
+    <string name="ss_no_default">这台终端没有内置默认地址</string>
 </resources>
