@@ -60,6 +60,29 @@ export interface Infrastructure {
 }
 
 /**
+ * 给 Redis 客户端挂 error 监听（限频 warn，30 秒最多一条）并原样返回。
+ * 这不是可选装饰：node-redis 是 EventEmitter，没有 error 监听时 emit('error')
+ * 会直接抛成未捕获异常、整个进程退出。主客户端一直挂着（见下），但
+ * duplicate() 出来的新客户端不继承任何监听——P3 返工五的正式机事故正是
+ * 如此：重建 Redis 容器时两个 duplicate 客户端先后无监听报错，进程退出、
+ * 接口 502、上行消费中断，靠 restart 策略才恢复。凡是新建/复制客户端，
+ * 一律先过这里再用。
+ */
+export function logRedisErrors(client: RedisClient, logger: FastifyBaseLogger): RedisClient {
+  let last = 0
+  client.on('error', (error: unknown) => {
+    if (Date.now() - last > 30_000) logger.warn({ err: error }, 'Redis 连接异常')
+    last = Date.now()
+  })
+  return client
+}
+
+/** 复制一个带 error 监听的 Redis 客户端（duplicate 不继承监听，见 logRedisErrors）。 */
+export function duplicateRedisClient(source: RedisClient, logger: FastifyBaseLogger): RedisClient {
+  return logRedisErrors(source.duplicate(), logger)
+}
+
+/**
  * 进程级基础设施：应用连接池（zhijing_app，RLS 生效）、投递连接池（zhijing_relay）、Redis、pg-boss、Outbox 投递器。
  * 创建时不阻塞等待 Redis：连不上时 /readyz 报未就绪，连上后自动恢复。
  */
@@ -107,11 +130,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
       reconnectStrategy: (retries) => Math.min(200 * 2 ** retries, 10_000),
     },
   })
-  let lastRedisError = 0
-  redis.on('error', (error: unknown) => {
-    if (Date.now() - lastRedisError > 30_000) logger.warn({ err: error }, 'Redis 连接异常')
-    lastRedisError = Date.now()
-  })
+  logRedisErrors(redis, logger)
   redis
     .connect()
     .catch((error: unknown) => logger.warn({ err: error }, 'Redis 首次连接失败，后台重试'))
@@ -120,7 +139,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
   logger.info({ driver: storage.driver }, '对象存储已就绪')
 
   const events = new DomainEventBus()
-  const realtime = new RedisRealtimeHub(redis.duplicate())
+  const realtime = new RedisRealtimeHub(duplicateRedisClient(redis, logger))
   const boss = createBoss({
     url: config.database.relayUrl,
     applicationName: `${config.serviceName}-boss`,

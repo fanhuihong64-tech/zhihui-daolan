@@ -1,0 +1,81 @@
+import { createClient } from 'redis'
+import { describe, expect, it } from 'vitest'
+import { duplicateRedisClient, logRedisErrors } from '../src/infra/infrastructure.js'
+import { type HubMessage, RedisRealtimeHub, realtimeChannel } from '../src/realtime/hub.js'
+
+const redisUrl = process.env.TEST_REDIS_URL
+const TENANT = '019a5d00-0000-7000-8000-0000000000e1'
+const DUP_NAME = 'zj-resilience-dup'
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * P3 返工五：Redis 断线时 api 进程崩溃的回归测试。
+ * 正式机事故：duplicate() 复制出的客户端不继承主客户端的 error 监听，
+ * node-redis 在没有监听时 emit('error') 直接抛成未捕获异常、进程退出。
+ * 本用例用生产同一条构造路径（duplicateRedisClient）建订阅客户端，
+ * 从服务端 CLIENT KILL 精确杀掉这条连接（按连接名定位，不误伤别的
+ * 客户端），断言：无未捕获异常、自动重连、订阅恢复投递。
+ */
+describe.skipIf(!redisUrl)('P3 Redis 断线韧性（duplicate 客户端）', () => {
+  it('杀掉订阅连接：不崩、自动重连、重连后照常收到事件', async () => {
+    const logger = { warn() {}, info() {}, error() {} }
+    const uncaught: unknown[] = []
+    const onUncaught = (e: unknown) => uncaught.push(e)
+    process.on('uncaughtException', onUncaught)
+
+    const main = logRedisErrors(
+      createClient({
+        url: redisUrl,
+        disableOfflineQueue: true,
+        socket: { reconnectStrategy: (r: number) => Math.min(100 * 2 ** r, 2_000) },
+      }),
+      logger as never,
+    )
+    await main.connect()
+    const dup = duplicateRedisClient(main, logger as never)
+    // 修复的直接证据：duplicate 出来的客户端身上有 error 监听
+    expect(dup.listenerCount('error')).toBeGreaterThan(0)
+    await dup.connect()
+    await dup.sendCommand(['CLIENT', 'SETNAME', DUP_NAME])
+
+    const hub = new RedisRealtimeHub(dup)
+    const received: HubMessage[] = []
+    const killDup = async () => {
+      const list = String(await main.sendCommand(['CLIENT', 'LIST']))
+      const line = list.split('\n').find((l) => l.includes(`name=${DUP_NAME}`))
+      const id = line?.match(/id=(\d+)/)?.[1]
+      expect(id, '应能按连接名找到 duplicate 连接').toBeTruthy()
+      await main.sendCommand(['CLIENT', 'KILL', 'ID', String(id)])
+    }
+    const waitFor = async (ok: () => boolean, what: string) => {
+      for (let i = 0; i < 100 && !ok(); i += 1) await sleep(100)
+      expect(ok(), what).toBe(true)
+    }
+    const publish = (n: number) =>
+      main.publish(
+        realtimeChannel(TENANT),
+        JSON.stringify({ type: 'test.ping', id: `e${n}`, payload: { n } }),
+      )
+
+    try {
+      const unsub = await hub.subscribe(TENANT, (m) => received.push(m))
+      await publish(1)
+      await waitFor(() => received.length === 1, '基线投递应到达')
+
+      // 从服务端杀掉这条订阅连接：socket 意外关闭 → error 事件。
+      // 没有监听时这一下就是未捕获异常（正式机就是这样退出的）。
+      await killDup()
+      await waitFor(() => dup.isReady, '断线后应自动重连')
+      // 重连后订阅应被客户端自动恢复，事件照常到达
+      await publish(2)
+      await waitFor(() => received.length === 2, '重连后投递应恢复')
+      expect(uncaught).toEqual([])
+      await unsub()
+    } finally {
+      process.off('uncaughtException', onUncaught)
+      await dup.quit().catch(() => {})
+      await main.quit().catch(() => {})
+    }
+  }, 60_000)
+})

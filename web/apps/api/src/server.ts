@@ -7,7 +7,11 @@ import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js
 import { Directory } from './auth/directory.js'
 import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
-import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
+import {
+  createInfrastructure,
+  duplicateRedisClient,
+  realtimeChannel,
+} from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
 import { InAppAssistChannel, UnconfiguredAssistChannel } from './modules/assist/channels.js'
 import { loadIceConfig } from './modules/assist/ice.js'
@@ -358,8 +362,9 @@ const app = await buildApp({
 })
 
 // 上行消费（网关 → Redis 流）与设备定时维护：只在跑 worker 的实例上
-// XREADGROUP 会阻塞，用独占连接
-const uplinkRedis = infra.redis.duplicate()
+// XREADGROUP 会阻塞，用独占连接（duplicate 必须带 error 监听，见 infra 的
+// logRedisErrors——P3 返工五：无监听时 Redis 断线会把进程打崩）
+const uplinkRedis = duplicateRedisClient(infra.redis, logger)
 const uplink = new UplinkConsumer(
   uplinkRedis,
   new UplinkProcessor(
