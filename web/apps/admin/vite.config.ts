@@ -94,8 +94,33 @@ function buildCommit(): string {
 }
 
 // /_design 与 /_preview 只在开发环境（vite dev）与 --mode design 的预览构建里存在（见 src/router.tsx 与 .env.design）
+/**
+ * 登录首屏字体预载（返工三 Q2-4）：Geist 可变字体（拉丁字形，约 68KB）原本要等
+ * 登录页渲染、CSS 解析出 @font-face 后才开始下载（实测晚到约 1.5s 才发起），
+ * 字体到达前登录表单要么用后备字体渲染要么等它。构建时从产物里找到实际文件名
+ * （带哈希、每版不同），在 index.html 的 </head> 前注入 preload，让它与入口脚本
+ * 同波下载。文件名以 geist-variable-*.woff2 匹配，找不到就不注入（不阻塞构建）。
+ */
+function fontPreload(): Plugin {
+  return {
+    name: 'zj-font-preload',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html, ctx) => {
+        const font = Object.values(ctx.bundle ?? {}).find(
+          (b) => b.type === 'asset' && /(^|\/)geist-variable-[^/]+\.woff2$/.test(b.fileName),
+        )
+        if (!font) return html
+        const link = `<link rel="preload" as="font" type="font/woff2" crossorigin href="/${font.fileName}">`
+        return html.replace('</head>', `    ${link}\n  </head>`)
+      },
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), glyphs(), precompress()],
+  plugins: [react(), tailwindcss(), glyphs(), precompress(), fontPreload()],
   define: {
     'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit()),
     // 版本号唯一来源：部署构建由镜像参数 VITE_APP_VERSION 注入；本地/设计构建没传时
