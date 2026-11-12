@@ -17,6 +17,12 @@ describe('formatZjVersion', () => {
     expect(formatZjVersion('0.7.2')).toBe('0.7.2')
     expect(formatZjVersion('v0.8.0')).toBe('0.8.0')
   })
+  it('未发版构建（-dev 后缀）保留后缀，不冒充正式版', () => {
+    expect(formatZjVersion('1.0.0-dev')).toBe('ZJ1.0-dev')
+    expect(formatZjVersion('1.0.1-dev')).toBe('ZJ1.0.1-dev')
+    expect(formatZjVersion('0.8.0-dev')).toBe('0.8.0-dev')
+    expect(formatZjVersion('dev')).toBeNull()
+  })
   it('空值与非法串返回 null', () => {
     expect(formatZjVersion('')).toBeNull()
     expect(formatZjVersion(null)).toBeNull()

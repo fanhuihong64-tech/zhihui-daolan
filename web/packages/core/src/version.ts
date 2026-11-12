@@ -23,12 +23,22 @@ export function parseSemver(raw: string | null | undefined): ParsedSemver | null
 /**
  * 显示用版本：新号（主版本 ≥ 1）→ ZJ 格式（修补为 0 时省略第三位）；
  * 老号（0.x）→ 补齐三位的原样语义化串；空值 / 非法串 → null（调用方兜底）。
+ * 带 -dev 后缀的是未发版构建（构建未注入版本时的回退值），后缀原样保留：
+ * 1.0.0-dev → ZJ1.0-dev，免得本地/CI 构建被误认成正式版（R8 返工）。
  */
 export function formatZjVersion(raw: string | null | undefined): string | null {
-  const v = parseSemver(raw)
+  if (!raw) return null
+  const trimmed = raw.trim()
+  const dev = trimmed.endsWith('-dev')
+  const v = parseSemver(dev ? trimmed.slice(0, -'-dev'.length) : trimmed)
   if (!v) return null
-  if (v.major === 0) return `${v.major}.${v.minor}.${v.patch}`
-  return v.patch > 0 ? `ZJ${v.major}.${v.minor}.${v.patch}` : `ZJ${v.major}.${v.minor}`
+  const base =
+    v.major === 0
+      ? `${v.major}.${v.minor}.${v.patch}`
+      : v.patch > 0
+        ? `ZJ${v.major}.${v.minor}.${v.patch}`
+        : `ZJ${v.major}.${v.minor}`
+  return dev ? `${base}-dev` : base
 }
 
 /**

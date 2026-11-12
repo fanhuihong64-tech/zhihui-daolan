@@ -99,14 +99,17 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit()),
     // 版本号唯一来源：部署构建由镜像参数 VITE_APP_VERSION 注入；本地/设计构建没传时
-    // 回退到仓库根 package.json 的 version（发版时改这一处，见 docs/版本与发布规范.md）
+    // 回退到仓库根 package.json 的 version 并加 -dev 后缀（R8 返工：未发版构建显示
+    // ZJ1.0-dev，不许冒充正式版；发版口径见 docs/版本与发布规范.md）
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(
       process.env.VITE_APP_VERSION?.trim() ||
-        (
-          JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
-            version: string
-          }
-        ).version,
+        `${
+          (
+            JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
+              version: string
+            }
+          ).version
+        }-dev`,
     ),
   },
   server: { port: 5173, proxy: api },

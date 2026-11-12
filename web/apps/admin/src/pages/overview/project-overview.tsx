@@ -16,7 +16,13 @@ import {
 import { can, useSession } from '../../auth/session.tsx'
 import { useCurrentProject } from '../../shell/project.ts'
 import { Count } from '../count.tsx'
-import { formatClock, formatMoment, statusLabel } from '../format.ts'
+import {
+  formatClock,
+  formatMoment,
+  platformVersionLabel,
+  shortAppVersion,
+  statusLabel,
+} from '../format.ts'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
 import { TodoBar } from '../todo-bar.tsx'
@@ -383,8 +389,17 @@ function DeviceList({ devices, now }: { devices: readonly Device[]; now: Date })
             >
               <div className="flex min-w-0 flex-1 flex-col">
                 <p className="truncate text-body text-text-primary">{d.name}</p>
-                <p className="truncate text-small text-text-muted">
-                  {[d.model, d.softwareVersion ? `APP ${d.softwareVersion}` : null]
+                <p
+                  className="truncate text-small text-text-muted"
+                  title={d.softwareVersion ?? undefined}
+                >
+                  {[
+                    d.model,
+                    // R8 返工：概览用短格式（App ZJ1.0 / App 0.8.0），完整原始串在悬停里
+                    d.softwareVersion
+                      ? `App ${platformVersionLabel(shortAppVersion(d.softwareVersion))}`
+                      : null,
+                  ]
                     .filter(Boolean)
                     .join(' · ') || '未上报型号'}
                 </p>

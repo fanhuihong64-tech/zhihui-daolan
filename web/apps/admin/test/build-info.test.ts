@@ -16,6 +16,13 @@ describe('describeBuild', () => {
       commit: 'abcdef1',
     })
   })
+  it('未注入版本的回退值（版本号-dev）显示为 ZJ 格式带 -dev', () => {
+    expect(describeBuild('1.0.0-dev', '8925401abc')).toEqual({
+      version: 'ZJ1.0-dev',
+      commit: '8925401',
+    })
+    expect(describeBuild('1.0.0', '8925401abc').version).toBe('ZJ1.0')
+  })
   it('非十六进制的提交不显示', () => {
     expect(describeBuild('0.8.1', 'main')).toEqual({ version: '0.8.1', commit: null })
   })

@@ -1,5 +1,23 @@
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { type DatabaseEnv, loadDatabaseEnv } from '@zhijing/db'
+
+/**
+ * 服务版本默认值（R8 返工）：版本号唯一来源是仓库根 package.json（与后台构建回退
+ * 同一处，见 docs/版本与发布规范.md）。生产由 compose 注入 APP_VERSION；没注入时
+ * 读 package.json 并加 -dev 后缀，免得未发版构建冒充正式版。src 与 dist 里的
+ * 本文件都在 apps/api 下一层，相对路径一致；读不到（镜像里没带）退回 'dev'。
+ */
+export function defaultServiceVersion(): string {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),
+    ) as { version?: string }
+    return pkg.version ? `${pkg.version}-dev` : 'dev'
+  } catch {
+    return 'dev'
+  }
+}
 
 /** 运行配置，全部来自环境变量（十二要素）。 */
 export interface ApiConfig {
@@ -69,7 +87,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     logLevel: env.LOG_LEVEL ?? (nodeEnv === 'production' ? 'info' : 'debug'),
     env: nodeEnv,
     serviceName: 'zhijing-api',
-    version: env.APP_VERSION ?? '0.1.0',
+    version: env.APP_VERSION ?? defaultServiceVersion(),
     database: loadDatabaseEnv(env),
     redisUrl: env.REDIS_URL || 'redis://localhost:6379',
     storageEnv: Object.fromEntries(

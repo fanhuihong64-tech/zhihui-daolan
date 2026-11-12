@@ -159,6 +159,16 @@ export function shortAppVersion(v: string | null | undefined): string | null {
 }
 
 /**
+ * 服务端（后台）版本显示（R8 返工）：与终端版本分开——服务版本不带构建号括号，
+ * 直接走 ZJ 口径（1.0.0 → ZJ1.0、1.0.0-dev → ZJ1.0-dev、0.8.0 原样）；
+ * 解析不了的原样返回，空值返回 '—'。
+ */
+export function platformVersionLabel(v: string | null | undefined): string {
+  if (!v) return '—'
+  return formatZjVersion(v) ?? v
+}
+
+/**
  * 详情面用的 App 版本显示（B2-2）：版本名走 ZJ 口径（1.0.0 → ZJ1.0、0.8.0 原样），
  * 括号里的构建号保留为「· 构建 N」；解析不了的原样返回，空值返回 null。
  */
