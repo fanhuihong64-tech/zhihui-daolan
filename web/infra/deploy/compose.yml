@@ -30,7 +30,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "0.5"
+          # 0.5 核在多人同时打开后台时会被预压缩静态资源打满排队（B2-3 实测），给到 1.5 核
+          cpus: "1.5"
           memory: 256M
     logging: *zj-logging
     ports:
@@ -86,6 +87,9 @@ services:
       API_PUBLIC_URL: ${API_PUBLIC_URL:-${ADMIN_URL}}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       RUN_WORKERS: "true"
+      # V8 老年代上限压在容器限额（1536M）的约 2/3：堆先到顶会触发 GC/报错，
+      # 而不是让原生内存（sharp/libvips 在堆外）把进程顶到被内核 OOM 杀掉才反应
+      NODE_OPTIONS: --max-old-space-size=1024
       # 管理账号只给一次性任务（迁移、首次安装）用；api 进程本身只用 DATABASE_URL / DATABASE_RELAY_URL
       DATABASE_ADMIN_URL: postgres://${PG_SUPERUSER:-zhijing}:${PG_SUPERUSER_PASSWORD:?}@postgres:5432/${PG_DATABASE:-zhijing}
       DATABASE_URL: postgres://zhijing_app:${PG_APP_PASSWORD:?请在 .env 设置 PG_APP_PASSWORD}@postgres:5432/${PG_DATABASE:-zhijing}
@@ -132,6 +136,9 @@ services:
       resources:
         limits:
           cpus: "2.0"
+          # 1536M 的来历（S1 实测，2026-11-12）：16000x12000（1.92 亿像素）大底图走
+          # 真实切片管线，进程峰值 RSS 298MB；api 常态 RSS 约 140-290MB，再叠上传
+          # 文件整包驻留（约 2 倍文件大小），峰值×1.3 仍远低于 1536M，故限额不下调
           memory: 1536M
     logging: *zj-logging
     ports:
@@ -260,6 +267,12 @@ services:
         "redis-server",
         "--appendonly",
         "yes",
+        # 内存硬顶 384MB（容器限额 512M 之内）：缓存/会话类数据撑满时按 noeviction 报错，
+        # 不许把 AOF 与系统页缓存一起挤爆；本实例同时扛幂等键与队列，逐出会丢正确性
+        "--maxmemory",
+        "384mb",
+        "--maxmemory-policy",
+        "noeviction",
         "--requirepass",
         "${REDIS_PASSWORD:?请在 .env 设置 REDIS_PASSWORD}",
       ]
