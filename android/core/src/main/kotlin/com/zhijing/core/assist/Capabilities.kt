@@ -33,7 +33,6 @@ enum class AudioPort {
 /** 一个 USB 设备的接口类（只看描述符，不申请权限）：0x0E 视频（UVC），0x01 音频（USB 声卡） */
 data class UsbObservation(val vendorId: Int, val productId: Int, val interfaceClasses: Set<Int>) {
     val isVideo get() = USB_CLASS_VIDEO in interfaceClasses
-    val isAudio get() = USB_CLASS_AUDIO in interfaceClasses
 
     companion object {
         const val USB_CLASS_AUDIO = 0x01

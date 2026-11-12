@@ -206,8 +206,6 @@ object BoardCatalog {
         }
     }
 
-    fun byKey(key: String): Entry? = entries.firstOrNull { it.key == key }
-
     /**
      * 每个候选值按「等于 / 以别名开头（别名至少 4 个字符，免得 h6 吃掉 h616 以外的杂词）/ 按 _ - 空格切开后某段等于别名」比对。
      * 长别名优先（rk3588s 先于 rk3588、a311d 先于 g12b、s905x3 先于 s905x），免得短词抢先。

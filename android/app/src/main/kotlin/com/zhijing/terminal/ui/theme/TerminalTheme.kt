@@ -80,9 +80,6 @@ object TerminalType {
 
     /** 密码框里的字 */
     val slotSmall = style(40f, 48f, FontWeight.Normal, family = ZjMono)
-
-    /** 激活码 / 设备码的中号显示 */
-    val codeMedium = style(72f, 80f, FontWeight.Medium, family = ZjMono, tracking = -0.01f)
 }
 
 /** 全局曲线 cubic-bezier(0.22, 1, 0.36, 1)（终端体验设计 §10.5） */
