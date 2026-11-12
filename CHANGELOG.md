@@ -12,6 +12,7 @@
 
 ### 修复
 
+- **安卓截图测试恢复全绿（t9）**：`:app:testDebugUnitTest` 里 `GuideScreenshotTest.languageScheme2Portrait` / `languageScheme2Landscape` 一直失败。原夹具每个测试类共用一个 `TemporaryFolder` 和同一个 `PackageStore` 路径，方案二要连拍两张，第二次导入 `fixture-v1.zip` 返回 `Unchanged`，而断言只接受 `Activated`；修掉导入后又暴露出 Compose 测试规则一个用例只能 `setContent` 一次。现在每次导入用自己的临时目录与内容库；方案二改为在同一组合里先截主页大按钮、再打开语言面板截第二张。断言、界面与截图规格未变，测试仍为 17 个方法，全部通过。
 - **安卓小屏不再被尺寸基准二次缩小（t7）**：终端主题原本已按短边像素重设密度（1 设计单位 = 短边像素 / 1080），T3 的 `uiScale` 又按系统 `densityDpi` 叠了一层，导致 1080p@320、720p@240 这类高报 dpi 的屏上文字比旧版小 25%。现在 `TerminalViewport.effectiveUiScale` 把小于 1 的 `uiScale` 按 1 处理：缩小只由短边密度负责，`uiScale` 只保留大于 1 的大屏放大；基准屏（1920×1080@160、3840×2160@320）外观不变。`TerminalViewportTableTest` 补了四种目标屏的每 sp 物理像素数值。
 
 ### 移除
