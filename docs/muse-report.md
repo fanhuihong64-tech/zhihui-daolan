@@ -578,3 +578,50 @@
 ## App 适配（返工四）
 
 **终端 App 无需改动**。本轮无契约变化：R1 是服务端事务内部锁顺序，R2/R3 是后台首屏加载与骨架呈现；无新增错误码、无字段增减。
+
+---
+
+## B1+B2 返工五
+
+分支 `muse/backend`，在返工四头 `adc93ae3e9` 上追加提交（只快进）。必改 3 项（P1、P2、P3）＋建议 2 项（T1 随 P1、T2）全部完成。
+
+### P1【必改】根路由 pendingMinMs 归零（500ms 下限拖慢登录）
+
+复验判得对：返工四只设了 `pendingMs: 0`，漏了 `pendingMinMs`——路由器默认下限 500ms，React 骨架一显示就至少挂 500ms，登录表单被硬拖后约 0.5s。
+
+- 改动：`web/apps/admin/src/router.tsx:51` 根路由补 `pendingMinMs: 0`，注释（:45 起）写明根因与复验的逐帧证据（骨架与表单出现时刻差约 560ms）。
+- 第 2 项（可选，做了）：BootSkeleton 说明文字改系统字体（见 T1），量出来的数在 T1 项下。
+- 验证（本地 h2 口径，旧腿以 0761cbf 内容重建 dist 并先验可正常打开登录页，交替 3 次取中位）：第一场（提交 P1 时）立即登录可交互 2487→2142（同场降约 345ms，与总控对照构建的约 400ms 同量级）、停留 4 秒 2195→2171；终版全量复测第二场：立即 2178→2156、停留 4 秒 2180→2026。本机今晚负载波动大（同一旧腿两场基线 2487↔2178，相差约 300ms），我这边口径只能确认机制与方向，绝对值仍以总控绑核真 Caddy 为准（他对照构建 1882/1960）。空白帧复测（限速 150ms/4Mbps/CPU 4x、每 40ms 采样）：60 帧、空白帧 **0**，表单约 1780ms 出现。
+
+### P2【必改】去掉 defaultPendingComponent（冷切页冒整屏启动骨架）
+
+- 改动：`web/apps/admin/src/router.tsx:358` 起注释说明，删掉 `defaultPendingComponent: BootSkeleton`。启动骨架只留在根路由接静态骨架；应用内切页不设 pending 组件，保持 0761cbf 的旧行为（等新页时保留当前页），appRoute 重查会话走同一条路、外壳不被替换。未另做轻骨架：旧行为本身就没有回退，加骨架反而要再证明不拖慢，没必要。
+- 验证（Playwright 本地口径，CDP 限速同上，每 40ms 采样查 `main [aria-busy] svg` 与外壳在否）：1440 登录后点侧栏「设置」——112 帧，main 内骨架 svg **0** 帧、全页骨架 svg 0 帧、外壳缺失 0 帧，落点 /settings/members；390 用 history.pushState＋popstate 切「空间与点位」——65 帧同样全 0，落点 /space。截图 `docs/muse-shots/b1/rework5/`。
+
+### P3【必改】Redis 断线时 api 进程崩溃（duplicate 客户端无 error 监听）
+
+- grep 全仓确认生产代码只有两处 duplicate：`web/apps/api/src/infra/infrastructure.ts`（Hub 订阅客户端）与 `web/apps/api/src/server.ts`（上行独占连接）。
+- 改动：`infrastructure.ts:71` 新增 `logRedisErrors`（限频 warn，30 秒一条，与主客户端原口径一致）、`:81` 新增 `duplicateRedisClient`（复制＋挂监听）；主客户端原内联监听改走同一函数；Hub 改用 duplicateRedisClient（infrastructure.ts 内）；`server.ts:367` uplinkRedis 改用 duplicateRedisClient。注释把事故原理写在 logRedisErrors 上：无监听时 emit('error') 直接抛、进程退出。
+- 验证：先在本地复现事故构造（裸 duplicate、无监听，CLIENT KILL 杀其连接）——进程打出 `Unhandled 'error' event` / `SocketClosedUnexpectedlyError` 并以 exit 1 退出，与正式机日志逐字一致。新增集成测试 `web/apps/api/test/redis-resilience.test.ts`（全文）：用生产同一构造路径（duplicateRedisClient）建 RedisRealtimeHub 订阅客户端，按连接名从服务端精确 CLIENT KILL 杀掉订阅连接，断言无未捕获异常、自动重连、重连后订阅恢复投递（基线与恢复后各收到一条事件），并直接断言 duplicate 客户端身上有 error 监听——绿（377ms）。SSE /v1/realtime/stream 消费的正是该 Hub；上行连接共用同一构造助手、同源崩溃模式已堵（上行消费的恢复靠客户端重连＋消费者原有循环，本次未单独造上行杀连接用例，如实说明）。
+
+### T1【建议】两副骨架观感统一（随 P1 第 2 项一起做）
+
+- `web/apps/admin/src/shell/boot-skeleton.tsx:24`：BootSkeleton 说明文字的字体栈改与静态骨架 .zj-boot span 逐字一致的系统字体（inline style；字体栈不是设计 token）。效果量得出：限速口径下，改前中文 Web 字体（zj-noto-sans-sc-400，635KB）请求在 **1324ms** 发起（骨架窗口内，和登录分包抢带宽，与总控观察的约 1.22s 同位）；改后整个登录加载过程无该字体请求（表单自身渲染才按需触发）。
+- `web/apps/admin/index.html`：静态骨架灰条/文字字面值从石色近似改为 token 本值（灰条 surface.raised #F0F0EE/#242422，文字 text.secondary #52524F/#A1A1A0），T5 对应表注释同步由「近似」改为「本值」。至此两副骨架字体、颜色逐像素一致。
+
+### T2【建议】#bind 目标位与旧位一次排序锁齐
+
+- 改动：`web/apps/api/src/modules/device/fleet.pg.ts:601` 起。事务开头先预读 occupying（只查 slotId）定出锁集合＝{目标位}∪{旧设备所在旧位}，`:618` 去重排序后一趟 #lockSlot 锁完；目标位整行随后带锁复读（自有锁重入无碍），注册认领、occupying 复读都排在锁齐之后，onSlot 判定/配额/退役名单以复读为准（语义与改前一致）；预读与锁齐之间新激活进来、复读才出现的设备位走增量补锁（:669 起，极小概率、代码注明）。返工四的「旧位后补」代码块删除。矩阵「R1 死锁二」用例与注释本来就写的是「新位加旧位一起排序」，本次实现与之对齐，未改测试。
+- 验证：device-delete-matrix 23 例全过（含 R1 真并发 20 轮：revoke OK 20、delete OK 18、BINDING_CHANGED 2、40P01 零）；device-fleet、device-lifecycle 一并复跑，三文件共 55 例全过，激活/认领/换机/挪位主流程无回退。
+
+### 验收（交付树全量）
+
+- 构建 `pnpm build` 过；`pnpm lint` 过（样式检查 236 个文件）；`pnpm typecheck` 过；`pnpm gen` 零差异。
+- 测试：api 全量串行（REQUIRE_DB_TESTS=1 + TEST_REDIS_URL）**409 通过＋3 跳过、0 失败**（47 文件过/1 跳过；较返工四 408 多的 1 例即 P3 韧性测试）；admin **534**；core **190**；ui **62**；迁移 `pnpm db:check-rollback` 31 条升-回-升过（本轮无新迁移）。
+- 逐提交 lint 回放（Q4 口径，临时 worktree 逐个检出整仓跑）：本轮 6 个提交（含本回报提交）**6/6 全部通过**，跑完树恢复到 HEAD。
+- Q1 回归：`web/tools/perf/cross-account-cache.ts` 在交付树上复跑 **PASS**（延迟窗口内无甲数据，__noReload=1）。
+- 禁用词：全仓（含 docs）扫描 **0**（在本节追加之后复扫）。
+
+## App 适配（返工五）
+
+**终端 App 无需改动**。本轮无契约变化：P1/P2 是后台首屏与切页的 pending 行为，P3 是服务端进程韧性（`docs/App适配清单.md` 已按要求补记：P3 不影响 App 协议、无需适配），T2 是服务端事务内部锁策略，激活协议不变。
