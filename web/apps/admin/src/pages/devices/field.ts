@@ -31,15 +31,21 @@ export interface DangerCopy {
   action: string
 }
 
-/** 删除设备：在线的先吊销再删；删除的是设备记录，设备位与它的位置、配置保留下来回到待安装 */
-export function deleteDeviceCopy(device: Pick<Device, 'name' | 'status' | 'slotId'>): DangerCopy {
-  const online = device.status === 'online'
+/** 删除设备：在线的先吊销再删；删除的是设备记录，设备位与它的位置、配置保留下来回到待安装。
+ * 已退役的设备不再说「正在线 / 断开连接」（R2 返工：status 按 last_seen 算，退役机也可能被算成在线） */
+export function deleteDeviceCopy(
+  device: Pick<Device, 'name' | 'status' | 'slotId' | 'lifecycle'>,
+): DangerCopy {
+  const retired = device.lifecycle !== 'active'
+  const online = !retired && device.status === 'online'
   return {
     title: `删除设备「${device.name}」？`,
     body: [
-      online
-        ? '这台设备正在线：删除会先吊销它的凭据、立即断开连接，再删除设备记录。'
-        : '设备记录会被删除。',
+      retired
+        ? '这台设备已退役：删除会彻底删除它的设备记录。'
+        : online
+          ? '这台设备正在线：删除会先吊销它的凭据、立即断开连接，再删除设备记录。'
+          : '设备记录会被删除。',
       '删除后不可恢复，终端要再用必须重新激活。',
       device.slotId ? '它绑定的设备位会回到待安装，位置与配置保留。' : '',
     ]
@@ -65,7 +71,11 @@ export function deleteSlotBoundCopy(
 ): DangerCopy {
   return {
     title: `删除设备位「${slot.name}」？`,
-    body: `这个设备位还绑着设备「${deviceName}」。删除会先把它退役：吊销凭据、立即断开连接、未完成的指令作废，设备记录转为已退役保留（之后可在设备页彻底删除）；随后设备位连同位置、朝向一起删除，未用过的激活码一并作废，不可恢复。`,
+    // R2 返工：正文拆成三条短句——退役什么、记录保留、位与码删掉
+    body:
+      `删除会先退役设备「${deviceName}」：吊销凭据、断开连接、未完成的指令作废。` +
+      '设备记录保留为已退役，之后可以在设备页彻底删除。' +
+      '设备位连同位置、朝向和未用过的激活码一起删除，不可恢复。',
     action: '退役并删除',
   }
 }

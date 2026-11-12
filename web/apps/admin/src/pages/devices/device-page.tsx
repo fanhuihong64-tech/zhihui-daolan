@@ -427,10 +427,13 @@ function SlotConfig({
   slot,
   space,
   spaces,
+  deviceRetired = false,
 }: {
   slot: DeviceSlot | undefined
   space: Space | undefined
   spaces: readonly Space[]
+  /** S4 返工：退役设备的页面不再给「调整位置 / 去标注」（位置属于设备位，退役机不该再动） */
+  deviceRetired?: boolean
 }) {
   const session = useSession()
   const [positionOpen, setPositionOpen] = useState(false)
@@ -479,12 +482,14 @@ function SlotConfig({
         <MiniMap slot={slot} space={space} />
         <div className="flex flex-wrap items-center gap-2">
           {!slot.position && <Badge tone="danger">未标位置</Badge>}
-          {canManage && (
+          {canManage && !deviceRetired && (
             <Button size="sm" variant="secondary" onClick={() => setPositionOpen(true)}>
               调整位置
             </Button>
           )}
-          {!slot.position && <GoLocateButton slot={slot} projectSpaceCount={spaces.length} />}
+          {!slot.position && !deviceRetired && (
+            <GoLocateButton slot={slot} projectSpaceCount={spaces.length} />
+          )}
         </div>
         <SlotPositionDialog
           slot={slot}
@@ -619,7 +624,12 @@ export function DevicePage() {
             {slots.isPending && d.slotId ? (
               <RowsSkeleton rows={4} />
             ) : (
-              <SlotConfig slot={slot} space={space} spaces={spaces.data ?? []} />
+              <SlotConfig
+                slot={slot}
+                space={space}
+                spaces={spaces.data ?? []}
+                deviceRetired={d.lifecycle !== 'active'}
+              />
             )}
           </Block>
           <Block

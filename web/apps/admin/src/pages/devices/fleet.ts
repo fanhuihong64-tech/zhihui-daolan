@@ -62,7 +62,7 @@ export function mergeFleet(slots: readonly DeviceSlot[], devices: readonly Devic
   return rows
 }
 
-export type FleetFilter = 'all' | 'pending' | 'online' | 'offline' | 'alert'
+export type FleetFilter = 'all' | 'pending' | 'online' | 'offline' | 'alert' | 'retired'
 
 export const FILTER_LABEL: Record<FleetFilter, string> = {
   all: '全部',
@@ -70,6 +70,7 @@ export const FILTER_LABEL: Record<FleetFilter, string> = {
   online: '在线',
   offline: '离线',
   alert: '告警',
+  retired: '已退役',
 }
 
 export function matchesFilter(row: FleetRow, filter: FleetFilter): boolean {
@@ -84,11 +85,21 @@ export function matchesFilter(row: FleetRow, filter: FleetFilter): boolean {
       return row.state === 'offline' || row.state === 'never'
     case 'alert':
       return row.state === 'warning' || row.state === 'fault'
+    case 'retired':
+      // 已退役行不进主表（mergeFleet 本就不列），由页面用退役设备单独成行
+      return false
   }
 }
 
 export function countByFilter(rows: readonly FleetRow[]): Record<FleetFilter, number> {
-  const out: Record<FleetFilter, number> = { all: 0, pending: 0, online: 0, offline: 0, alert: 0 }
+  const out: Record<FleetFilter, number> = {
+    all: 0,
+    pending: 0,
+    online: 0,
+    offline: 0,
+    alert: 0,
+    retired: 0,
+  }
   for (const r of rows)
     for (const f of Object.keys(out) as FleetFilter[]) if (matchesFilter(r, f)) out[f] += 1
   return out

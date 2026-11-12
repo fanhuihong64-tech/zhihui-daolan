@@ -116,11 +116,12 @@ export const statusKind: Record<DeviceStatus, StatusKind> = {
   never: 'offline',
 }
 
-/** 状态文字：在线 · 离线 179 天 · 从未上线 */
+/** 状态文字：在线 · 离线 179 天 · 从未上线；已退役只说已退役（S4 返工，不再报离线天数） */
 export function statusLabel(
-  device: Pick<Device, 'status' | 'lastSeenAt'>,
+  device: Pick<Device, 'status' | 'lastSeenAt' | 'lifecycle'>,
   now = new Date(),
 ): string {
+  if (device.lifecycle !== 'active') return '已退役'
   if (device.status === 'online') return '在线'
   if (device.status === 'never' || !device.lastSeenAt) return '从未上线'
   return `离线 ${formatDuration(now.getTime() - new Date(device.lastSeenAt).getTime())}`

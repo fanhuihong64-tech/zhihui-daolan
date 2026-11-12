@@ -334,6 +334,90 @@ export function SlotDetail({
   )
 }
 
+/** 删除设备位（按钮＋确认弹窗）：未绑定直接删；绑着在役设备走「退役并删除」一步完成。
+ * 绑定时与服务端 R1 同口径：device.slot.manage 与 device.unit.retire 两项权限都有才
+ * 显示，且确认后走二次验证。设备抽屉（在役设备行）与设备位操作区共用这一个入口。 */
+export function DeleteSlotButton({
+  slot,
+  boundDeviceName,
+  onDeleted,
+}: {
+  slot: DeviceSlot
+  boundDeviceName?: string | null
+  onDeleted?: () => void
+}) {
+  const has = useHasAll()
+  const client = useQueryClient()
+  const { toast } = useToast()
+  const stepUpDelete = useStepUp('这项操作会让终端断开连接')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const bound = !!slot.currentDeviceId
+  const manage = has(['device.slot.manage'])
+  const canRetire = has(['device.unit.retire'])
+  if (!manage || (bound && !canRetire)) return null
+  const copy = bound
+    ? deleteSlotBoundCopy(slot, boundDeviceName ?? '当前绑定的设备')
+    : deleteSlotCopy(slot)
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-status-danger"
+        onClick={() => setConfirmDelete(true)}
+      >
+        删除设备位
+      </Button>
+      <Dialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={copy.title}
+        description={copy.body}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              onClick={() => {
+                setConfirmDelete(false)
+                void (async () => {
+                  setBusy(true)
+                  try {
+                    if (bound) {
+                      // 绑着设备：退役是敏感动作，走二次验证；服务端同事务退役＋删位
+                      await stepUpDelete.run(() => deleteSlot(slot.id, { retireBoundDevice: true }))
+                      toast({ title: '设备已退役，设备位已删除', tone: 'success' })
+                    } else {
+                      await deleteSlot(slot.id)
+                      toast({ title: '设备位已删除', tone: 'success' })
+                    }
+                    void client.invalidateQueries({ queryKey: ['deviceSlot'] })
+                    void client.invalidateQueries({ queryKey: ['device'] })
+                    onDeleted?.()
+                  } catch (e) {
+                    if (e instanceof Error && e.message === '已取消二次验证') return
+                    const u = toUserFacingError(e)
+                    toast({ title: u.reason, description: u.action, tone: 'danger' })
+                  } finally {
+                    setBusy(false)
+                  }
+                })()
+              }}
+            >
+              {copy.action}
+            </Button>
+          </>
+        }
+      />
+      {stepUpDelete.dialog}
+    </>
+  )
+}
+
 export function SlotActions({
   slot,
   onIssued,
@@ -349,9 +433,7 @@ export function SlotActions({
   const client = useQueryClient()
   const { toast } = useToast()
   const stepUp = useStepUp('停用设备位会作废激活码')
-  const stepUpDelete = useStepUp('这项操作会让终端断开连接')
   const [confirmRetire, setConfirmRetire] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const manage = has(['device.slot.manage'])
   const activate = has(['device.unit.activate'])
@@ -360,9 +442,6 @@ export function SlotActions({
   const boundDevice = slot.currentDeviceId
     ? boundDevices.data?.find((d) => d.id === slot.currentDeviceId)
     : undefined
-  const slotDeleteCopy = slot.currentDeviceId
-    ? deleteSlotBoundCopy(slot, boundDevice?.name ?? '当前绑定的设备')
-    : deleteSlotCopy(slot)
   if (!manage && !activate) return null
 
   const run = async (key: string, fn: () => Promise<unknown>, done: string) => {
@@ -422,14 +501,11 @@ export function SlotActions({
           <Button variant="ghost" size="sm" onClick={() => setConfirmRetire(true)}>
             停用设备位
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-status-danger"
-            onClick={() => setConfirmDelete(true)}
-          >
-            删除设备位
-          </Button>
+          <DeleteSlotButton
+            slot={slot}
+            boundDeviceName={boundDevice?.name ?? null}
+            onDeleted={onDeleted}
+          />
         </div>
       )}
       <Dialog
@@ -459,52 +535,7 @@ export function SlotActions({
           </>
         }
       />
-      <Dialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={slotDeleteCopy.title}
-        description={slotDeleteCopy.body}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              取消
-            </Button>
-            <Button
-              variant="danger"
-              loading={busy === 'delete'}
-              onClick={() => {
-                setConfirmDelete(false)
-                void (async () => {
-                  setBusy('delete')
-                  try {
-                    if (slot.currentDeviceId) {
-                      // 绑着设备：退役是敏感动作，走二次验证；服务端同事务退役＋删位
-                      await stepUpDelete.run(() => deleteSlot(slot.id, { retireBoundDevice: true }))
-                      toast({ title: '设备已退役，设备位已删除', tone: 'success' })
-                    } else {
-                      await deleteSlot(slot.id)
-                      toast({ title: '设备位已删除', tone: 'success' })
-                    }
-                    void client.invalidateQueries({ queryKey: ['deviceSlot'] })
-                    void client.invalidateQueries({ queryKey: ['device'] })
-                    onDeleted?.()
-                  } catch (e) {
-                    if (e instanceof Error && e.message === '已取消二次验证') return
-                    const u = toUserFacingError(e)
-                    toast({ title: u.reason, description: u.action, tone: 'danger' })
-                  } finally {
-                    setBusy(null)
-                  }
-                })()
-              }}
-            >
-              {slotDeleteCopy.action}
-            </Button>
-          </>
-        }
-      />
       {stepUp.dialog}
-      {stepUpDelete.dialog}
     </div>
   )
 }

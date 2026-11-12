@@ -44,6 +44,7 @@ import { BatchCommandDialog } from './devices/batch.tsx'
 import { ClaimDialog } from './devices/claim-dialog.tsx'
 import { CreateSlotsDialog, IssuedCodesDialog } from './devices/create-slots.tsx'
 import {
+  DeleteSlotButton,
   DeviceActions,
   DeviceDetail,
   rowSubtitle,
@@ -65,6 +66,7 @@ import {
   matchesQuery,
   mergeFleet,
   type RowState,
+  rowState,
 } from './devices/fleet.ts'
 import { SlotPositionDialog } from './devices/slot-position.tsx'
 import { DISPLAY_TIME_ZONE, formatMoment, shortAppVersion, splitContentVersion } from './format.ts'
@@ -78,7 +80,7 @@ const BATCH_ICON: Record<BatchKind, typeof RotateCw> = {
   rotateCredentials: KeyRound,
 }
 
-const FILTERS: FleetFilter[] = ['all', 'pending', 'online', 'offline', 'alert']
+const FILTERS: FleetFilter[] = ['all', 'pending', 'online', 'offline', 'alert', 'retired']
 
 const dateFmt = new Intl.DateTimeFormat('zh-CN', {
   timeZone: DISPLAY_TIME_ZONE,
@@ -95,6 +97,16 @@ const clean = (v: string | null) => (v ? v.replace(/^"|"$/g, '') : null)
 
 function RowStatus({ row, now }: { row: FleetRow; now: Date }) {
   const d = row.device
+  if (d && d.lifecycle !== 'active')
+    return (
+      <span
+        data-status="retired"
+        className="inline-flex items-center gap-1 text-small whitespace-nowrap text-text-muted"
+      >
+        <CircleDashed {...icon} aria-hidden />
+        已退役
+      </span>
+    )
   if (row.state === 'pending' || !d)
     return (
       <span
@@ -139,7 +151,11 @@ function makeColumns(
         <span className="flex min-w-0 items-center gap-2">
           <span
             title={r.name}
-            className={cx('min-w-0 truncate', r.id === openId && 'font-medium text-accent-primary')}
+            className={cx(
+              // R7 返工：手机卡片标题最多两行（line-clamp-2），单行省略只用在 ≥tablet 的表格
+              'min-w-0 max-tablet:line-clamp-2 tablet:truncate',
+              r.id === openId && 'font-medium text-accent-primary',
+            )}
           >
             {r.name}
           </span>
@@ -155,6 +171,8 @@ function makeColumns(
       key: 'status',
       header: '状态',
       grow: 2,
+      // R7 返工：「离线 · 11月9日 08:36」整串放得下，不再溢出压到求助列
+      minWidth: '152px',
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
@@ -193,6 +211,8 @@ function makeColumns(
       key: 'assist',
       header: '求助能力',
       grow: 1,
+      // R7 返工：图标＋文案（仅求助/语音/视频）整串放得下
+      minWidth: '104px',
       mobile: 'meta',
       cell: (r) => (r.device ? <AssistCapability tier={r.device.assistTier} /> : '—'),
     },
@@ -226,7 +246,8 @@ function makeColumns(
   // 空间列只在宽屏且项目有多个空间时有信息量
   let out = withSpace ? cols : cols.filter((c) => c.key !== 'space')
   // B1-1c：详情抽屉打开时列表只剩一半宽，次要列（健康、类型）先让位，名称与版本保底
-  if (openId) out = out.filter((c) => c.key !== 'health' && c.key !== 'type')
+  // R7 返工：空间列也算次要列，一起隐藏——此前它留下把求助能力列挤到约 50px 压字
+  if (openId) out = out.filter((c) => c.key !== 'health' && c.key !== 'type' && c.key !== 'space')
   return out
 }
 
@@ -299,7 +320,24 @@ function Devices() {
     () => mergeFleet(slots.data ?? [], devices.data ?? []),
     [slots.data, devices.data],
   )
-  const counts = useMemo(() => countByFilter(all), [all])
+  // R2 返工：已退役设备单独成行（主表 mergeFleet 不列），「已退役」页签里能找到并删掉
+  const retiredRows = useMemo<FleetRow[]>(
+    () =>
+      (devices.data ?? [])
+        .filter((d) => d.lifecycle === 'retired')
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          slot: (slots.data ?? []).find((x) => x.id === d.slotId) ?? null,
+          device: d,
+          state: rowState(d),
+        })),
+    [devices.data, slots.data],
+  )
+  const counts = useMemo(
+    () => ({ ...countByFilter(all), retired: retiredRows.length }),
+    [all, retiredRows],
+  )
   const spaceById = useMemo(
     () => new Map((spaces.data ?? []).map((s) => [s.id, s] as const)),
     [spaces.data],
@@ -307,19 +345,24 @@ function Devices() {
   const spaceName = (id: string | null) => (id ? (spaceById.get(id)?.name.zh ?? '—') : '—')
   const rows = useMemo(
     () =>
-      all.filter(
-        (r) =>
-          matchesFilter(r, filter) &&
-          deviceStateMatchesTodo(r.state, todo) &&
-          matchesQuery(r, query) &&
-          (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
-      ),
-    [all, filter, query, typeFilter, todo],
+      filter === 'retired'
+        ? retiredRows.filter((r) => matchesQuery(r, query))
+        : all.filter(
+            (r) =>
+              matchesFilter(r, filter) &&
+              deviceStateMatchesTodo(r.state, todo) &&
+              matchesQuery(r, query) &&
+              (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
+          ),
+    [all, retiredRows, filter, query, typeFilter, todo],
   )
 
   // 打开的行：按行 ID，或按设备 ID（⌘K、通知带来的是设备 ID）
   const effectiveOpenId = openId === undefined ? (desktop ? (rows[0]?.id ?? null) : null) : openId
-  const open = all.find((r) => r.id === effectiveOpenId || r.device?.id === effectiveOpenId) ?? null
+  const open =
+    [...all, ...retiredRows].find(
+      (r) => r.id === effectiveOpenId || r.device?.id === effectiveOpenId,
+    ) ?? null
   const openSpace = (() => {
     const sid = open?.slot?.spaceId ?? open?.device?.spaceId
     return sid ? spaceById.get(sid) : undefined
@@ -447,6 +490,15 @@ function Devices() {
         <div className="flex w-full flex-col gap-3">
           {previewLink}
           <DeviceActions device={open.device} onDeleted={() => setOpenId(null)} />
+          {open.slot && open.device.lifecycle === 'active' && (
+            <div className="flex justify-end">
+              <DeleteSlotButton
+                slot={open.slot}
+                boundDeviceName={open.device.name}
+                onDeleted={() => setOpenId(null)}
+              />
+            </div>
+          )}
         </div>
       ) : open.slot ? (
         <div className="flex w-full flex-col gap-3">
@@ -509,7 +561,7 @@ function Devices() {
             rows={rows}
             columns={columns}
             getRowId={(r) => r.id}
-            selectable
+            selectable={filter !== 'retired'}
             selected={selected}
             onSelectedChange={setSelected}
             onRowOpen={(r) => setOpenId(r.id)}

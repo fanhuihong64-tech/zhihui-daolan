@@ -98,7 +98,14 @@ describe('设备位 + 设备合表', () => {
     expect(rows.map((r) => r.state)).toEqual(['pending', 'online', 'warning', 'offline'])
   })
   it('计数：告警也算在线', () => {
-    expect(countByFilter(rows)).toEqual({ all: 4, pending: 1, online: 2, offline: 1, alert: 1 })
+    expect(countByFilter(rows)).toEqual({
+      all: 4,
+      pending: 1,
+      online: 2,
+      offline: 1,
+      alert: 1,
+      retired: 0,
+    })
   })
   it('搜索名称、序列号、IP、激活码末 4 位', () => {
     expect(rows.filter((r) => matchesQuery(r, 'sn-d9')).map((r) => r.id)).toEqual(['d9'])
