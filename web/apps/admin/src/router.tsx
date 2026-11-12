@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-router'
 import { queryClient } from './api/query-client.ts'
 import { sessionKey } from './auth/apply-session.ts'
-import { pageLoaders, warmRouteChunks } from './auth/route-warm.ts'
+import { pageLoaders, warmLoginChunk, warmRouteChunks } from './auth/route-warm.ts'
 import { checkSession, hasSignInTrace } from './auth/session-check.ts'
 import { RouteError } from './shell/route-error.tsx'
 
@@ -72,10 +72,15 @@ const appRoute = createRoute({
   // 返工二 P2-1：门问到的会话对象直接写进 react-query 会话缓存，外壳的
   // useSessionQuery 在 staleTime 内用这份缓存，不再重复请求 /v1/auth/session
   // 返工二 P2-2：有登录痕迹时不等会话结论——先并行把外壳与当前页分包下起来，
-  // 结论回来照旧放行/跳转；没有痕迹（首次访问、已登出）不预热，登录页下载不回涨
+  // 结论回来照旧放行/跳转
+  // 返工三 Q2-3：没有痕迹时改为并行预热登录页分包（大概率正要去登录页，
+  // 分包小；只是已登录但痕迹丢失时白下一次），不再等未登录结论回来才下
   beforeLoad: async ({ location }) => {
     const pending = checkSession()
+    // 有痕迹：并行预热外壳与当前页（P2-2）；没痕迹：大概率去登录页，
+    // 让登录分包与会话检查并行（Q2-3），不要等未登录结论回来才下
     if (hasSignInTrace()) warmRouteChunks(location.pathname)
+    else warmLoginChunk()
     const session = await pending
     if (session === null) {
       // Q1 返工三：页面内跳登录页之前先整表清缓存。会话在服务端失效后，

@@ -43,3 +43,12 @@ export function warmRouteChunks(pathname: string): void {
   warm(() => import('../shell/app-shell.tsx'))
   warm(matchLoader(pathname))
 }
+
+/**
+ * 预热登录页分包（Q2-3）：没有登录痕迹时大概率要去登录页，让它与会话
+ * 检查并行下载，不要等未登录结论回来（实测约 1s）才开始下登录分包。
+ * 登录分包本就不大，且已登录只是痕迹丢失时白下一次，不影响正确性。
+ */
+export function warmLoginChunk(): void {
+  warm(() => import('./login-route.tsx'))
+}
