@@ -5,7 +5,7 @@
 
 ## [未发布]
 
-（暂无）
+- 移除（安卓）：清掉一轮审查确认无人引用的代码与资源。代码：`VGap`、`TerminalType.codeMedium`、`AssistWire.encodeRaise`、`BoardCatalog.byKey`、`GuideContent.zoomForScale` / `latFromMercatorY`、`PackageStore.previousSlot()`、`UsbObservation.isAudio`、`ScreenInfo.shortEdgePx` / `longEdgePx`、`ContentSync.lastImport`、`ContentFormat.DELTA_FORMAT`、`TerminalCustomizations.DEFAULT_LIGHT_FROM` / `DEFAULT_DARK_FROM`。资源：未被任何字体引用指向的 Geist 正体 400 / 500（APK 小约 88 KB）、`done_project` / `done_slot` 字符串、`zj_brand_night_raised` 颜色。行为无变化。
 
 ## [0.8.0] - 2026-11-11 · M3 收成 + 第七件真机反馈 + 终端与后台版本展示
 
