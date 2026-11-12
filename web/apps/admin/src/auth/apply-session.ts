@@ -15,7 +15,7 @@ const isPlatformQuery = (key: readonly unknown[]) => key[0] === 'platform'
  */
 export function applySession(client: QueryClient, session: Session | null) {
   // 路由层会话门（session-check）的结论跟着会话一起更新，登录/登出不吃旧缓存
-  noteSession(session !== null)
+  noteSession(session)
   const previous = client.getQueryData<Session | null>(sessionKey)
   if (previous?.tenant.id !== session?.tenant.id) {
     void client.cancelQueries({ predicate: (q) => isPlatformQuery(q.queryKey) })

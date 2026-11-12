@@ -1,3 +1,4 @@
+import type { Session } from '@zhijing/contract'
 import { authApi, toFacingError } from '../api/auth-client.ts'
 
 /**
@@ -7,27 +8,31 @@ import { authApi, toFacingError } from '../api/auth-client.ts'
  * 未登录打开「/」白白多下上百 KB。
  * 结论缓存 30 秒（与会话查询的 staleTime 同量级，连续切页不重复问）；
  * 会话一有变化，applySession 会调 noteSession 同步，登录/登出不吃旧结论。
+ *
+ * 返工二 P2-1：checkSession 返回会话对象本身，不再只回 true/false。路由层
+ * 拿到后直接写进 react-query 的会话缓存，外壳的 useSessionQuery 在
+ * staleTime 内用这份缓存、不再发第二次 /v1/auth/session（此前冷开已登录「/」
+ * 时会话被串行问两遍，进概览白白多一个往返）。
+ * 三种结论：Session＝已登录；null＝明确未登录（UNAUTHENTICATED）；
+ * undefined＝网络/服务端异常、结论未知——放行且不缓存，交给外壳查询的错误态。
  */
 let cachedAt = 0
-let cached: Promise<boolean> | null = null
+let cached: Promise<Session | null | undefined> | null = null
 
 /** applySession 在每次会话变化时调用：把路由门的结论与最新会话对齐。 */
-export function noteSession(known: boolean): void {
+export function noteSession(session: Session | null): void {
   cachedAt = Date.now()
-  cached = Promise.resolve(known)
+  cached = Promise.resolve(session)
 }
 
-export function hasSession(): Promise<boolean> {
+export function checkSession(): Promise<Session | null | undefined> {
   if (cached && Date.now() - cachedAt < 30_000) return cached
   cachedAt = Date.now()
-  cached = authApi
-    .session()
-    .then(() => true)
-    .catch((e: unknown) => {
-      // 只有明确的未登录才拦；网络/服务端异常放行，交给 RequireSession 的错误态
-      if (toFacingError(e).key === 'UNAUTHENTICATED') return false
-      cached = null // 异常结论不缓存，下次导航重新问
-      return true
-    })
+  cached = authApi.session().catch((e: unknown) => {
+    // 只有明确的未登录才拦；网络/服务端异常放行，交给 RequireSession 的错误态
+    if (toFacingError(e).key === 'UNAUTHENTICATED') return null
+    cached = null // 异常结论不缓存，下次导航重新问
+    return undefined
+  })
   return cached
 }

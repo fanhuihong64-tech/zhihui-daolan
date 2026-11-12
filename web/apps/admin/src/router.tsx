@@ -5,7 +5,9 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
-import { hasSession } from './auth/session-check.ts'
+import { queryClient } from './api/query-client.ts'
+import { sessionKey } from './auth/apply-session.ts'
+import { checkSession } from './auth/session-check.ts'
 import { RouteError } from './shell/route-error.tsx'
 
 /**
@@ -66,13 +68,17 @@ const appRoute = createRoute({
   validateSearch: (s: Record<string, unknown>) => pick(s, ['p'] as const),
   // R10-1：路由层先验会话，未登录直接跳登录页——确认登录前不触发外壳与
   // 受保护页面分包的加载（概览分包及其静态依赖 client-*.js 不再白下）
+  // 返工二 P2-1：门问到的会话对象直接写进 react-query 会话缓存，外壳的
+  // useSessionQuery 在 staleTime 内用这份缓存，不再重复请求 /v1/auth/session
   beforeLoad: async ({ location }) => {
-    if (!(await hasSession())) {
+    const session = await checkSession()
+    if (session === null) {
       throw redirect({
         to: '/login',
         search: { next: `${location.pathname}${location.searchStr}` },
       })
     }
+    if (session) queryClient.setQueryData(sessionKey, session)
   },
   component: lazyRouteComponent(() => import('./shell/session-gate.tsx'), 'SessionGate'),
 })
