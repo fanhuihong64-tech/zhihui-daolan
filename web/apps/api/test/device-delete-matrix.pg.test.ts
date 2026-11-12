@@ -112,13 +112,16 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       extraHeaders: Record<string, string> = {},
     ) => {
       ipCounter += 1
+      // 来源 IP 按次轮换（inject 的 remoteAddress 才是 request.ip 的来源）
+      const sourceIp = `${ids.ipBase}.${Math.floor(ipCounter / 250) % 250}.${ipCounter % 250}`
       const res = await app.inject({
         method: method as 'POST',
         url,
+        remoteAddress: sourceIp,
         headers: {
           'x-test-tenant': tenant,
           'content-type': 'application/json',
-          'x-forwarded-for': `${ids.ipBase}.${ipCounter}`,
+          'x-forwarded-for': sourceIp,
           ...extraHeaders,
         },
         ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
@@ -189,7 +192,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
           })
         },
       })
-      ids.ipBase = `10.${Math.floor(Math.random() * 200) + 10}.${Math.floor(Math.random() * 200)}`
+      ids.ipBase = `10.${Math.floor(Math.random() * 200) + 10}`
     }, 60_000)
 
     afterAll(async () => {
