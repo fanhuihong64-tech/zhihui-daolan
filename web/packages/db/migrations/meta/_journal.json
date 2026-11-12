@@ -211,6 +211,13 @@
       "when": 1795600000000,
       "tag": "0032_device_credential_tombstones",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0033_tombstone_purge_grant",
+      "breakpoints": true
     }
   ]
 }
