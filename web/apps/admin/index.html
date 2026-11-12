@@ -51,11 +51,13 @@
         border-radius: 6px;
         background: #e7e5e4;
       }
-      .zj-boot i:first-child {
+      /* T1 返工三：品牌块直接内联真 Logo 的标记（朱砂底＋白色路径，与 favicon
+         同几何），不再用近黑方块——旧骨架加载完会从黑方块跳成红 Logo、
+         很扎眼；现在骨架与登录页/外壳的品牌标记同色同形，只余尺寸近似。 */
+      .zj-boot svg {
+        display: block;
         width: 40px;
         height: 40px;
-        border-radius: 10px;
-        background: #1c1917;
       }
       .zj-boot i:nth-child(3) {
         width: 33%;
@@ -73,9 +75,6 @@
         .zj-boot i {
           background: #292524;
         }
-        .zj-boot i:first-child {
-          background: #fafaf9;
-        }
         .zj-boot span {
           color: #a8a29e;
         }
@@ -83,17 +82,11 @@
       html[data-theme='dark'] .zj-boot i {
         background: #292524;
       }
-      html[data-theme='dark'] .zj-boot i:first-child {
-        background: #fafaf9;
-      }
       html[data-theme='dark'] .zj-boot span {
         color: #a8a29e;
       }
       html[data-theme='light'] .zj-boot i {
         background: #e7e5e4;
-      }
-      html[data-theme='light'] .zj-boot i:first-child {
-        background: #1c1917;
       }
       html[data-theme='light'] .zj-boot span {
         color: #57534e;
@@ -103,7 +96,7 @@
   <body>
     <div id="root">
       <div class="zj-boot" aria-hidden="true">
-        <i></i><span>知径 Zhijing · 导览系统后台</span><i></i><i></i>
+        <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect width="48" height="48" rx="11" fill="#B4412A"/><path d="M9 36H21V24H33V18.5" fill="none" stroke="#FFFFFF" stroke-width="5"/><circle cx="33" cy="11.5" r="4.5" fill="#FFFFFF"/></svg><span>知径 Zhijing · 导览系统后台</span><i></i><i></i>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
