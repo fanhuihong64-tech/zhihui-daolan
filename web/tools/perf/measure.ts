@@ -33,7 +33,23 @@ import { type CDPSession, chromium, type Page } from '@playwright/test'
 const HERE = dirname(new URL(import.meta.url).pathname)
 const WEB = join(HERE, '..', '..')
 const args = process.argv.slice(2)
-const label = args.find((a) => !a.startsWith('--')) ?? 'run'
+// --dwell <ms>（或 --dwell=<ms> / 环境 DWELL_MS）：只在「点登录前」与「每次切页前」
+// 各等这么久，模拟真人在页面上停留（空闲预取/hover 预取才有机会生效）；其余流程不变。
+const dwellIdx = args.indexOf('--dwell')
+const dwellEq = args.find((a) => a.startsWith('--dwell='))
+const DWELL_MS = Math.max(
+  0,
+  Number(
+    dwellEq?.split('=')[1] ??
+      (dwellIdx >= 0 ? args[dwellIdx + 1] : undefined) ??
+      process.env.DWELL_MS ??
+      0,
+  ) || 0,
+)
+const label =
+  args.find(
+    (a, i) => !a.startsWith('--') && (dwellIdx < 0 || i !== dwellIdx + 1) && !/^\d+$/.test(a),
+  ) ?? 'run'
 const NO_SPAWN = args.includes('--no-spawn') || !!process.env.ADMIN_ORIGIN
 const API_PORT = 3100
 const ADMIN_PORT = 4174
@@ -444,6 +460,7 @@ async function main(): Promise<void> {
       await page.locator('input').first().fill(identifier)
     })
   await page.locator('input[type="password"]').fill(password)
+  if (DWELL_MS > 0) await page.waitForTimeout(DWELL_MS)
   const loginClickAt = Date.now()
   await page.locator('button[type="submit"], form button').first().click()
   await page.getByRole('link', { name: '设备' }).first().waitFor({ timeout: 60_000 })
@@ -489,6 +506,7 @@ async function main(): Promise<void> {
     { name: '概览', heading: '概览' },
   ]
   for (const t of navTargets) {
+    if (DWELL_MS > 0) await page.waitForTimeout(DWELL_MS)
     const t0 = Date.now()
     try {
       await page
@@ -518,6 +536,7 @@ async function main(): Promise<void> {
   await browser.close()
   const result = {
     label,
+    dwellMs: DWELL_MS,
     at: new Date().toISOString(),
     env: {
       latencyMs: 150,

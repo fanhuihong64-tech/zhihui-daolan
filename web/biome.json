@@ -41,6 +41,7 @@
               "ADMIN_ORIGIN",
               "API_ORIGIN",
               "API_URL",
+              "DWELL_MS",
               "BOOTSTRAP_ADMIN_PASSWORD",
               "DEV",
               "DEV_ADMIN_IDENTIFIER",
