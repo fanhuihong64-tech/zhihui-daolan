@@ -361,19 +361,24 @@ export function DeleteSlotButton({
     : deleteSlotCopy(slot)
   return (
     <>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="text-status-danger"
-        onClick={() => setConfirmDelete(true)}
-      >
+      <Button variant="dangerGhost" size="sm" onClick={() => setConfirmDelete(true)}>
         删除设备位
       </Button>
       <Dialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={copy.title}
-        description={copy.body}
+        description={
+          copy.lines ? (
+            <span className="flex flex-col gap-1.5">
+              {copy.lines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </span>
+          ) : (
+            copy.body
+          )
+        }
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
