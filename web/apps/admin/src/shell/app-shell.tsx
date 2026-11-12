@@ -1,4 +1,11 @@
-import { Link, Outlet, useMatches, useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  Link,
+  Outlet,
+  useMatches,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
 import type { Intent, Session } from '@zhijing/contract'
 import { Logo, LogoMark } from '@zhijing/icons'
 import type { FrecencyStore } from '@zhijing/intent'
@@ -729,6 +736,30 @@ function Shell() {
     const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1500))
     idle(() => void loadIntentEngine())
   }, [])
+
+  // 外壳空闲时预取主要页面分包（R10-3）：设备/空间/内容/发布四页的模块图
+  // 提前下好，切页只剩接口与渲染；框架自带的 intent 预加载（hover/focus）
+  // 也在，二者叠加。平台会话不预取项目页。
+  const router = useRouter()
+  useEffect(() => {
+    if (platform) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      const kick = () => {
+        if (cancelled) return
+        for (const to of ['/devices', '/space', '/content', '/release'] as const) {
+          void router.preloadRoute({ to } as never).catch(() => {})
+        }
+      }
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(kick, { timeout: 3000 })
+      } else kick()
+    }, 1500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [platform, router])
 
   const run = (intent: Intent) =>
     execute(intent, {
