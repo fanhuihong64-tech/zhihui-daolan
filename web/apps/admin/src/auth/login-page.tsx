@@ -8,6 +8,7 @@ import { type FormEvent, type ReactNode, useState } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { applySession } from './apply-session.ts'
+import { warmRouteChunks } from './route-warm.ts'
 
 /** 只允许站内相对路径作为登录后的去处，防止被拿来做开放重定向 */
 function safeNext(next: string | undefined): string {
@@ -77,6 +78,12 @@ function Login({ next }: { next: string | undefined }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Q2-2 返工三：用户一开始输入账号（或提交的那一刻），就把登录成功后要去的
+  // 路由分包并行下起来，分包下载与打字/登录请求往返重叠。此前只有登录页的
+  // 空闲预取（约 2.4s 才轮到）与点击后路由门/外壳的串行两波，立即登录时
+  // 全都挤在点击之后。import 本身有缓存，重复触发只是空转，无需去重状态。
+  const warmTarget = () => warmRouteChunks(safeNext(next))
+
   function done(session: Session) {
     // Q1 返工三：先清掉上一个账号留下的数据缓存（只留 auth 键），再写新会话。
     // P2 收口改站内跳转后页面不再整页刷新，react-query 缓存跨账号保留：
@@ -96,6 +103,7 @@ function Login({ next }: { next: string | undefined }) {
 
   async function submitPassword(event: FormEvent) {
     event.preventDefault()
+    warmTarget() // 提交瞬间先发起预热，与下面的登录请求并行（不等它返回）
     if (!identifier.trim() || !password) {
       setError('请输入手机号或邮箱，以及密码')
       return
@@ -118,6 +126,7 @@ function Login({ next }: { next: string | undefined }) {
 
   async function submitCode(event: FormEvent) {
     event.preventDefault()
+    warmTarget()
     setBusy(true)
     setError(null)
     try {
@@ -199,7 +208,10 @@ function Login({ next }: { next: string | undefined }) {
             <Input
               size="lg"
               value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
+              onChange={(e) => {
+                warmTarget()
+                setIdentifier(e.target.value)
+              }}
               autoComplete="username"
               autoFocus
             />
