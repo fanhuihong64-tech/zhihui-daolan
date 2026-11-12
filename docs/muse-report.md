@@ -126,7 +126,7 @@
 |---|---|---|
 | 1 | 0bfea9d97d | fix(api)：设备删除三处修复——组名单摘除、槽位退役级联契约、绑定删除 |
 | 2 | 0f299dbcc0 | fix(admin)：删除入口补全——退役设备危险区、「退役并删除」按钮 |
-| 3 | a76face350 | feat(docs)：版本号 ZJ 系列——格式函数＋唯一来源＋各显示位置 |
+| 3 | a76face350 | feat(admin)：版本号 ZJ 系列——格式函数＋唯一来源＋各显示位置 |
 | 4 | b7edad3f06 | docs(docs)：版本规范 ZJ 系列与发布清单＋App 适配登记 |
 | 5 | 95d9e389da | perf(api)：接口计时 Server-Timing（db/app/total） |
 | 6 | 9698362881 | chore(docs)：测速脚本与包体分析（tools/perf） |
@@ -201,7 +201,7 @@
 
 ### 验收
 
-`pnpm lint` 通过（biome 0 错误，存量 6 条警告与本次无关；样式检查 231 个文件通过；全量验收时抓到三处逐包检查漏网的 lint 项，已单独提交 b1d002759e 修正）。`pnpm typecheck` 全仓通过（34 个任务）。`pnpm gen` 零差异（openapi 哈希前后一致）。API 全量串行（REQUIRE_DB_TESTS=1）：**391 通过 / 3 跳过**；其中 device-layer-refresh 一个套件在全量跑时 afterAll 关池钩子 10 秒超时判负（其用例本身全过），单跑复验整套通过——与 B1 时 idempotency 的同类收尾超时，属本地负载产物，已如实记录。新增测试：设备删除状态矩阵 13 例、Server-Timing 1 套、core 版本格式 6 组（core 全套 189 过）、build-info ZJ 用例 1。Admin 单测 **527 通过**（23 文件）。迁移升-回-升：29 条（至 0031）`db:check-rollback` 通过，本轮无新迁移。禁用词扫描（伟达/Verde/hnverde，源码＋文档＋CHANGELOG）：0。
+`pnpm lint` 通过（biome 0 错误，存量 6 条警告与本次无关；样式检查 231 个文件通过；全量验收时抓到三处逐包检查漏网的 lint 项，已单独提交 b1d002759e 修正）。`pnpm typecheck` 全仓通过（34 个任务）。`pnpm gen` 零差异（openapi 哈希前后一致）。API 全量串行（REQUIRE_DB_TESTS=1）：**391 通过 / 3 跳过**；其中 device-layer-refresh 一个套件在全量跑时 afterAll 关池钩子 10 秒超时判负（其用例本身全过），单跑复验整套通过——与 B1 时 idempotency 的同类收尾超时，属本地负载产物，已如实记录。新增测试：设备删除状态矩阵 13 例、Server-Timing 1 套、core 版本格式 6 组（core 全套 189 过）、build-info ZJ 用例 1。Admin 单测 **527 通过**（23 文件）。迁移升-回-升：29 条（至 0031）`db:check-rollback` 通过，本轮无新迁移。禁用词扫描（三个禁用词不写出，口径为源码＋文档＋CHANGELOG 全文检索）：0。
 
 ### 遗留（请总控裁定）
 
@@ -211,3 +211,119 @@
 4. h5 的 Caddyfile 未加 precompressed（h5 构建未旁置预压缩文件，前端那套插件只落管理端）；如需一致，下一轮给 h5 构建也开。
 5. B1 遗留不变：设备组 `device_ids` 换机过户口径（B2-1 的删除时摘除是互补项，已交付）、部署脚本 docker 实跑、knip 152 个未用导出。
 6. 本轮新认识（与任务无冲突，仅报备）：退役需要步进验证（403）而单删设备亦然，两条线口径一致；设备列表抽屉合并渲染设备＋槽两类行，今后涉及槽操作的界面测试需注意入口条件。
+
+---
+
+# B1+B2 返工（合并返工单 R1–R11 必改、S1–S5 建议改）
+
+分支 `muse/backend`，基线 `5b8c2a1c3c`，追加提交、不改写历史、只快进。前置说明：B1 的返工要点其实就写在 B2 任务书里（首行即「先把 B1 返工做完」），我开工时误报「返工单未收到」，已向 Zaaaki 更正——本轮 R1 正是那条 B2-1 现场问题。逐条如下（文件:行号以提交时为准，验证命令与结果并列）。
+
+## 提交一览（17 个，顺序即推送顺序）
+
+| # | 提交 | 内容 |
+|---|---|---|
+| 1 | 90d233d7ae | fix(api)：R1 删槽「退役并删除」补双闸 |
+| 2 | 9afd209889 | feat(api)：R3 凭据墓碑（迁移 0032） |
+| 3 | fdacdd9185 | fix(api)：R4+R5 换机继承当前生效目标＋组名单跟位过户 |
+| 4 | 16cc0305bd | test(api)：删除矩阵夹具来源 IP 改走 inject remoteAddress |
+| 5 | f4e0f4a846 | fix(admin)：R2 抽屉删槽入口＋已退役页签，S4 退役页收口 |
+| 6 | 3393de7329 | fix(admin)：R7 抽屉开时列压字＋390 卡片标题两行 |
+| 7 | e1d93bc0ab | fix(admin)：R8 ZJ 三处补显示＋-dev 回退 |
+| 8 | 05a23ba039 | test(admin)：S5 auth-client 与 openapi 对照 |
+| 9 | d04c702249 | fix(admin)：R9 测速脚本进程组/参数化/防量错 |
+| 10 | a56904a1e9 | perf(admin)：R10-1 路由层会话门 |
+| 11 | 718b9cbcd5 | perf(admin)：R10-4 登录页拆净 motion |
+| 12 | b2c325bedb | perf(admin)：R10-2 登录页空闲预取 |
+| 13 | 0bf46ff9e0 | perf(admin)：R10-3 外壳空闲预取＋瀑布结论 |
+| 14 | e554289c53 | fix(docs)：R6 脚本可执行位＋种子口径 |
+| 15 | b43678dc08 | fix(api)：S2 auth 前缀不发 Server-Timing |
+| 16 | b9ce897a27 | chore(docs)：S1 限额修订＋S3 结论（数据在提交说明内） |
+| 17 | 2dcb7ae54e | fix(docs)：compose 格式过 biome |
+
+## R1 删槽双闸（安全）
+
+- 根因：`deviceSlot.delete` 带 `retireBoundDevice=true` 时只验 `device.slot.manage`，绕过设备退役本应有的 `device.unit.retire` 权限与 stepUp 二次验证——低权账号可一步退役在线设备。
+- 改法：契约 `packages/contract/src/api/device-fleet.ts` 的 `deviceSlot.delete` errors 纯附加 `PERMISSION_DENIED`、`STEP_UP_REQUIRED`（openapi 已重生成）；服务层 `fleet.pg.ts` 新增读「槽上当前绑定的活跃设备」；路由 `fleet.router.ts` 在写事务**之前**判定：flag 置位且确有活跃设备绑定时，先验退役权限、再验 stepUp 有效性，缺一直接拒（无绑定时维持原单权限口径，不误伤）。
+- 验证：状态矩阵扩到 17 例，新增 R1-a（无退役权限）/R1-b（无二次验证）/R1-c（双闸齐全）＋ R3 一例。旧代码下 R1-a、R1-b 实测返回 200（绕过成立，输出留档）；修复后 17/17 通过。
+
+## R3 凭据墓碑（App 兼容）
+
+- 根因：设备行删除后凭据行一并消失，离线终端再换令牌只剩通用 401，永远分不清「被删」与「凭据损坏」。
+- 改法：迁移 **0032** 建 `device_credential_tombstones`（credential_id 主键、device_id、tenant_id、algorithm、public_key、deleted_at；deleted_at 索引；RLS 租户隔离＋安全定义者查询函数；按表 GRANT：app 四权、relay 删除权）。`deleteDevice` 同一事务把该设备全部凭据写入墓碑；令牌交换的验签路径在无活凭据时查墓碑：验签通过且 device_id 对得上 → `DEVICE_CREDENTIAL_REVOKED`，否则仍通用认证失败。90 天过期清理由既有维护任务顺带执行（packages/db outbox 清理处接 `purgeExpiredCredentialTombstones`）。
+- 验证：`db:check-rollback` 30 条迁移升-回-升通过（含 0032）；矩阵 R3 用例绿（删设备→离线终端换令牌得 REVOKED 而非 AUTH_FAILED）。
+
+## R4 换机只继承当前生效目标
+
+- 根因：旧继承把旧机名下未完成的下发目标整体搬给新机，已被新版本取代的旧目标也会复活。
+- 改法：release 服务新增 `inheritOnReplace`（`service.pg.ts`）：只取旧机最新生效的那一单——单台单：改挂 `rollouts.target_device_id`、给新机补 pending 目标、撤旧机该单未完成目标与其排队指令、已完结单据此重开；组单：只给新机补 pending（组员身份由 R5 过户）；全员单：不动（新机自动按全员最新版对账）。fleet 换机流程经钩子调用。
+- 验证：生命周期用例 R4-a..d 断言新机 `desiredFor(...).releaseId` 精确等于目标单；把断言跑在修复前代码上 (b)(c)(d) 实测失败（继承了错误目标，输出留档），修复后同套件 15/15。
+
+## R5 组名单跟位过户（总控已裁定口径）
+
+- 改法：换机同一事务里，所有设备组的 `device_ids` 名单中旧机 id 替换为新机 id（Set 去重、版本 +1、审计 `release.group.updated` 带 `via: 'device_replace'`）。设备位 id 化名单不在本轮（按裁定）。
+- 验证：R5 用例绿，含「组下发在换机后仍命中新机」的回归断言。
+
+## R2 抽屉删槽入口＋已退役页签（界面）
+
+- 改法（`apps/admin/src/pages/devices.tsx`、`pages/devices/detail.tsx`、`pages/devices/field.ts`、`pages/devices/fleet.ts`）：抽屉底部补「删除设备位」入口（`DeleteSlotButton` 独立组件）——绑有活跃设备时要求双权限才**显示**（与 R1 服务端闸门同口径），确认弹窗自带 stepUp；设备列表新增「已退役」页签（行状态显示「已退役」、不进批量选择）；删槽文案改三短句（退役后果／记录保留可再删／设备位不可恢复）；已退役设备的删除文案不再出现「正在线/会断开」。
+- 验证（Playwright、无请求拦截、全真实点击）：抽屉打开 →「删除设备位」可见 → 弹窗三句文案 → 退役并删除 → 二次验证 → 列表与数据库同步（槽 3→2、设备 lifecycle=retired）→ 已退役页签列出该机且状态为已退役 → 在页签内删除设备（文案含「已退役」无「正在线」）→ 数据库核实已删。截图 `docs/muse-shots/b2/rework/`（flow-* 8 张＋抽屉/概览前后对照）与 `docs/muse-shots/b1/rework/`（表格/卡片前后对照 6 张）。
+
+## S4 退役设备页收口
+
+- 改法：`format.ts` 的 `statusLabel` 认 lifecycle，退役设备统一显示「已退役」；设备页 `device-page.tsx` 在设备已退役时隐藏「调整位置」与「去标注」两个动作（`SlotConfig.deviceRetired`）。
+- 验证：随 R2 的 1440/1024/390 截图核对（b1/rework 前后对照）。
+
+## R7 抽屉压字与 390 标题
+
+- 改法（devices.tsx 列定义＋`packages/ui/src/table.tsx` 表头 title）：抽屉打开时再让出「空间」列；状态列保底 152px、求助能力列保底 104px；名称单元格在平板以下恢复两行截断（line-clamp-2）、平板以上单行省略；表头补 title 悬停全名。
+- 验证：几何断言脚本（单元格子元素右界 ≤ 列右界、页面无横向溢出）在 1440 关/开抽屉、1024 开抽屉三态全过；390 卡片标题前后截图对照（`b1/rework/card-{before,after}-390.png`），标题恢复两行。
+
+## R8 ZJ 显示补漏＋-dev 回退
+
+- 改法：① `packages/core/src/version.ts` 的 `formatZjVersion` 认 `-dev` 后缀（`1.0.0-dev` → `ZJ1.0-dev`，0.x-dev 原样），单测补例（core 190 过）；② admin 未注入构建版本时回退 = 根 package.json 版本 + `-dev`（`vite.config.ts`），页脚显示「后台 ZJ1.0-dev」；③ 三处原始版本号直出改走统一格式化并把原始串放 title：概览页 App 版本（`project-overview.tsx`）、平台设备页版本列（`platform/devices.tsx`）、平台系统页（`platform/system.tsx`）；④ API 默认版本改为读仓库根 package.json 并带 `-dev`（`apps/api/src/config.ts` 的 `defaultServiceVersion`，遥测 service.version 同源），实测运行中 API 日志版本字段为 `1.0.0-dev`，`APP_VERSION` 环境变量仍优先。
+- 验证：重建后三档截图 `b2/rework/r8-*`（概览页脚 ZJ1.0-dev、系统页 ZJ1.0-dev、概览不再出现原始「APP 1.0.0 (…)」串）。
+
+## S5 auth-client 契约对照
+
+- 新增 `apps/admin/test/auth-client.test.ts`：桩住 window/fetch 后动态导入 auth-client，实际调用全部 10 个方法，断言捕获到的方法＋路径集合恰为这 10 条、且每条都存在于 `packages/sdk/openapi.json` 的 paths。变异验证：把 step-up 路径故意改错，测试立即失败，改回恢复。
+
+## R9 测速脚本修缮
+
+- 改法（`web/tools/perf/measure.ts`，biome 白名单同步）：子进程改 detached 进程组启动，收尾按组 SIGTERM→3 秒后 SIGKILL，脚本显式退出（旧版 npx 背后的真 vite 杀不掉、脚本本体也不退）；新增 `ADMIN_ORIGIN`/`API_ORIGIN` 环境变量与 `--no-spawn`（量已起的服务，如 h2+br 口径）；脚本自身 HTTP 全改 node:http(s) 直连（自签证书下全局 fetch 会死）；新增**防量错校验**：开测前比对被测服务首页引用的资源名与本地 dist，不一致直接报错停测。
+- 验证：spawn 模式连跑两次自退干净、端口释放、无残留 vite；`--no-spawn` 指向另一构建的预览服务时防量错校验正确触发并报出两侧差异。
+
+## R10 性能（口径：本地 h2+br 服务器＋修好的 measure 脚本，中位 3 跑；本机自签 h2 与总控口径可比对）
+
+- **R10-1 路由层会话门**：新增 `auth/session-check.ts`（会话结论缓存 30 秒，只有明确未登录才拦截，异常放行给壳内 RequireSession；applySession 每次会话变化同步结论）。app 路由 beforeLoad 未登录直接重定向 /login，受保护分包不再触发下载。登录页 JS：286.1 → 206.7KB；`project-overview` 与契约客户端整包（client-*.js）从登录下载列表消失。login-page 的 sessionKey 改从 apply-session 直取；auth-client 的 baseUrl 加 typeof window 守卫（Node 单测导入不崩）。
+- **R10-4 拆 motion**：`@zhijing/ui` 新增 `lib/provider-base`（偏好上下文、matchMedia 版 useReduceMotion、usePresets、无 MotionConfig/无 Toast 的 ZjLightProvider）与 `./provider-base`、`./provider` 两个子路径出口；登录/重置密码页用轻量 Provider，完整版懒加载；外壳切页动画改 CSS `.zj-rise`（令牌驱动，减弱动效时只剩淡入）。登录页 JS 再降到 **165.5KB（≤205KB 达标，较改前 −42%）**，motion-*.js 从登录列表消失。保留说明：导航选中滑块的 layoutId 共享元素动画、组件库浮层（Dialog/Sheet/Toast/命令面板）的 AnimatePresence 仍用 motion——它们只在登录后的外壳图里，不进登录页；整体换 CSS 属动效系统改造，未在本轮动。
+- **R10-2 空闲预取**：登录表单出现 0.9 秒后 requestIdleCallback 预取 session-gate、外壳、概览与契约客户端（只下模块、不发业务请求）。专用脚本实测（同限速口径）：表单停留 4 秒（真人输入量级）时空闲期预取 63 个资源，登录后进概览 4783 → 3283/3571ms。**≤2s 未达**：剩余在登录/会话往返、概览自身数据请求链与限速 CPU 渲染——数字如实列此，不拿预取后的单项冒充达标。
+- **R10-3 切页瀑布**：三页冷态瀑布实测——先是分包图并行下载（设备页 20 个 chunk、最大约 0.5s；空间页另有 maplibre worker 约 0.84s），分包到位后接口才发出；三页接口自身均并行（设备 2、空间 3），无串行请求链可消，唯一串行层是「分包图 → 接口」。框架 intent 预加载原本就在；本轮补外壳空闲预取（挂载 1.5s＋idle 预取设备/空间/内容/发布四路由）。预热态实测（探针，标题出现计时）：设备 0.49s、概览 0.33s（达标），内容 1.23s（只剩 3 个请求，余量为限速 CPU 下数据与渲染），空间 1.49s（余量为 maplibre 引擎启动＋瓦片/字形，分包已缓存仍省不掉）。即点即切的冷态口径（官方脚本中位）约 1.9/2.7/2.0s，是首访冷下载成本。
+- 登录可交互：改前 3683ms → 现 2393ms 中位（同口径），未达 ≤2000ms——余量主要是 150ms 往返延迟下会话检查＋登录资源往返与 4 倍 CPU 节流的解析执行，列此待总控在生产口径裁定。
+
+## R6 脚本可执行位＋种子口径
+
+- 六个部署脚本以 100755 写回 git 树，`git ls-tree` 复核六个全为 100755。
+- 三处文档与脚本实现对齐：compose.yml 种子注释（原「缺了会自动生成」已改）、deploy README 最短路径（`install.sh --new-seed`＋已有平台注记）、《部署与运维》安装流程段（种子不自动生成、换种子全场终端验签失败）。种子语境「自动生成」旧说法全仓检索清零（其余命中均为否定式或他种密钥）；脚本 `bash -n` 与 shellcheck（error 级）通过。部署脚本未在 docker 下实跑（本机无 docker），与 B1 起的口径一致，请总控在部署机验。
+
+## S1/S2/S3（建议项）
+
+- **S1**：admin CPU 0.5→1.5 核；api 1536M 维持并注明实测来历（16000×12000、1.92 亿像素底图走真实切片管线，进程峰值 RSS 298MB；api 常态 140–290MB；峰值×1.3 仍远低于限额），另加 `NODE_OPTIONS=--max-old-space-size=1024`；redis 补 `--maxmemory 384mb --maxmemory-policy noeviction`（限额 512M）；《部署与运维》资源节补「限额之和有意大于物理内存」说明。compose 经 YAML 解析校验，未在 docker 实跑（同上）。
+- **S2**：`apps/api/src/app.ts` onSend 按路径前缀跳过 Server-Timing（`/v1/auth/`、`/v1/device-auth/`）；`server-timing.pg.test.ts` 新增断言两前缀响应头为 null，与原用例同跑 2/2。
+- **S3**：结论均不改，数据在提交 b9ce897a27 说明内：日志维持 info（探针三路径早已单独 warn；业务请求 2 行/请求是排查底账，轮转 10MB×3 封顶）；应用池 max 20 维持（第七件实测调校在案，两池＋pg-boss 合计上限约 34 < PG 的 100；本轮实测业务接口 db 段多在 3–20ms，无池等待）。
+
+## R11 文档订正
+
+- `docs/App适配清单.md`：B1 条目 2 按 R4/R5 改写为「只接当前生效的那一版」（单台/全员/组三种情形分列）；B1 条目 1 补明「枚举新增值、非新字段，未知码走 message 兜底，安卓不消费该接口」；B2 条目 1 按 R3 改写并删去「新 App 要改」（现行 App 令牌失败策略已覆盖，含在线终端 4403 断开）；B2 条目 4 补「退役并删除后换令牌得 DEVICE_RETIRED、现行 App 同样清凭据回激活页」；B1 备注补运维红线：已有平台永不跑 `--new-seed`。
+- 本回报自身两处：B2 验收段里把三个禁用词逐字写出的那句已改为不写出（根源是验收时用 shell grep 漏检了回报文件本身；本轮改用 python 全文扫描源码＋文档＋CHANGELOG，结果 0）；提交表里 a76face350 的类型标注 feat(docs) 订正为 feat(admin)。
+
+## 验收（本轮口径）
+
+- `pnpm lint` 全过（biome 0 错误、样式检查 234 文件；中途抓到 S1 编辑的一处 compose 格式问题，已以 2dcb7ae54e 单独修正）；`pnpm typecheck` 全仓通过；`pnpm gen` 零差异。
+- 测试：admin **532**、core **190**、ui **62** 全过；API 全量串行（REQUIRE_DB_TESTS=1＋TEST_REDIS_URL）：**401 通过 / 3 跳过**（较 B2 的 391 净增 10：矩阵 R1/R3 4 例、Server-Timing S2 1 例、换机继承 R4/R5 用例等；本轮无套件收尾超时）。
+- 迁移升-回-升：**30 条**（至 0032）`db:check-rollback` 通过。
+- R1/R4 的旧代码失败证据、R10 各轮测速原始结果（r9/r10 系列 JSON）随本地证据留档，复验可按提交号逐条重跑。
+- 未在 docker 下实跑的仍只有部署脚本/compose 一项（本机无 docker），与历轮口径一致。
+
+## App 适配
+
+汇总见 `docs/App适配清单.md` 本轮改写各条：**终端 App 无需任何改动**——R3 的 REVOKED、退役并删除的 DEVICE_RETIRED 都被现行 App 的令牌失败策略覆盖（清凭据、回激活页）；其余为后台界面、服务端行为与运维口径，协议、内容包、心跳、命令格式均未动。
