@@ -529,3 +529,52 @@
 ## App 适配
 
 **终端 App 无需改动**。本轮无契约变化：Q3 只是服务端事务锁序修正，DEVICE_SLOT_BINDING_CHANGED 是 S7 已新增的错误码、本轮让它在竞态下真正触发，已按 Q5 补记进 `docs/App适配清单.md`。其余为后台界面、性能与文档。
+
+---
+
+## B1+B2 返工四
+
+分支 `muse/backend`，在返工三头 `0761cbfa00` 上追加提交（只快进）。必改 1 项（R1）＋建议 2 项（R2、R3）全部完成。
+
+### R1【必改】Q3 的锁引入死锁：统一加锁顺序「先设备位、后设备与凭据」
+
+按任务书建议做法 a 统一锁顺序（未做兜底重试 b：重试是掩盖，顺序不一致才是根因，总控的变异验证也是只补锁即 0 死锁）。
+
+- 新增 `#lockSlot`（只锁行不读数）：`web/apps/api/src/modules/device/fleet.pg.ts:1315`。不带 deletedAt/可见范围过滤、查不到不抛错——设备指着已软删设备位是存量事实，不能让退役/删设备因此新多一个失败面（与会抛错的 #slotRow 分工不同，注释里写明了）。
+- `revokeDevice`：读出设备行之后、改凭据之前先锁设备位：`fleet.pg.ts:1836-1839`。
+- `deleteDevice`：同一处口径：`fleet.pg.ts:1925` 起、锁在 :1930。
+- `#bind` 硬件挪位分支：退役旧设备之前，把旧设备所在的旧位按 id 排序逐个锁齐（目标位已在事务开头锁住）：`fleet.pg.ts:656-665`。
+- `deleteSlot` 的 Q3 注释里写明全仓统一顺序与三条路径的对齐情况，今后新增路径照此办理：`fleet.pg.ts:1677-1685`。
+
+验证（`web/apps/api/test/device-delete-matrix.pg.test.ts:664/706/755` 新增三条，矩阵 20→23 例）：
+
+- 改前红：模拟一（按 revokeDevice 旧顺序：凭据→设备→设备位）与模拟二（按 #bind 旧顺序）的 deleteSlot 均被 PostgreSQL 判 40P01；真服务并发 20 轮（revokeDevice 与 deleteSlot 连带退役 Promise.all）**19/20 轮死锁**（分布：delete 侧 40P01×18、revoke 侧 40P01×1、干净收尾仅 1 轮），该用例耗时 21.3s（死锁检测等待的信号与任务书一致）。注：两条模拟用例按任务书要求已在改后同步改成新顺序书写，与 fleet.pg 实现互相引用注释、同步维护；硬证据是第三条真并发。
+- 改后绿：真并发 20 轮 **40P01 出现 0 次**，分布 revoke OK 20、delete OK 18、delete DEVICE_SLOT_BINDING_CHANGED 2（输的一方拿到业务冲突码，属预期），耗时降到 2.9s；两条模拟均以 BINDING_CHANGED 收场、无 40P01；返工三的 Q3 竞态反例照样绿（先锁位复核的保护未受影响）；矩阵全量 23/23。
+
+### R2【建议】登录可交互：providers 一批提前（两项分开提交）
+
+我这边是本地 h2 口径、同场交替 3 次取中位，旧腿换成本轮基线 `0761cbf` 的 dist（不是 bac95f5）；绝对值只看同场对比，最终以总控真 Caddy 口径为准。
+
+- 第 1 项（提交 `641d67c86a`）：`web/apps/admin/src/auth/route-warm.ts:41` 新增 `warmProvidersChunk()`，并入 `warmRouteChunks`（:53）与 `warmLoginChunk`（:67）两个预热入口——beforeLoad 两个分支调用预热时，都与 checkSession 同时发起 providers 一批（providers、provider-base、tokens、dist 小包），不再等会话回来（实测旧时序约 1.44s 才发起）。同场对比：立即登录可交互 2237→2062ms（约省 175ms，与预估同量级）；停留 4 秒口径可交互 2070→2142（停留期空闲预取两版都会把这批下完，差异在本机 ±400ms 噪声带内）；进概览 2702→2666、1810→1579 不慢于基线；FCP 780→760、740→752；登录 JS 168KB 不变。
+- 第 2 项（提交 `540ede0d23`）：`web/apps/admin/vite.config.ts:135` 新增 `loginChunkPreload` 构建插件（与字体预载同一思路）：从构建产物找 login-route、providers 两批，沿**静态** imports 展开两层（provider-base 还带着 tokens 与三个 dist 小包，不展开它们同样执行不了），注入 `<link rel="modulepreload">`。只跟静态 imports、不跟 dynamicImports——providers 动态引的 motion 分包是登录后完整版 Provider 才用的，预载它会撑大登录 JS。实测 dist/index.html 的 modulepreload 9→31 条，新增的正是 login-route、providers、provider-base、tokens、dist 小包等登录渲染必需文件，motion 不在其中，入口本体不重复注入。同场对比：立即登录可交互 2247→2011ms，停留 4 秒 2089→1968ms；登录 JS 168KB 不变（这批文件本来就要下，只是提前）；FCP 与进概览在本机噪声带内无方向性变化。
+- 两项合计：可交互从基线约 2237–2247 降到 **2011（立即）/ 1968（停留 4 秒）**，进概览两口径不慢于基线，FCP 同场中位 ≤1000，登录 JS 168KB ≤205KB。诚实口径：立即口径 2011 仍贴 2000 线、本机噪声带 ±400ms，我这边只能说到达目标线附近，不能代替总控绑核 Caddy 的定论。第 3 项（入口约 360ms 解析执行）已查：入口包只含 React、路由与错误页，静态依赖都是运行时小包，没有可再挪进懒加载的大块，未动。
+
+### R3【建议】启动骨架接续＋几何对齐
+
+- 新增 `web/apps/admin/src/shell/boot-skeleton.tsx`（全文 25 行）：BootSkeleton 与 index.html 静态骨架同一套样子（真标记 LogoMark、说明文字、两条灰条），只引图标包与全局样式类，不引任何懒分包。
+- `web/apps/admin/src/router.tsx:45` 根路由 `pendingComponent: BootSkeleton, pendingMs: 0`（静态骨架被 React 换掉的那一刻就接上）；`:355` 路由器 `defaultPendingComponent: BootSkeleton`（其余页面切换仍走原 defaultPendingMs=300，行为不变）。
+- `web/apps/admin/index.html:67` 静态骨架标记 40→48px；`:70` `@media (min-width: 1280px)` 时偏移 32px（窄屏仍 24px），与登录页 AuthLayout 的 px-6 pt-6 / desktop:px-8 pt-8 对齐。
+
+验证（Playwright 本地口径，截图 `docs/muse-shots/b1/rework4/`）：拦 JS 停住静态骨架量几何——1440 宽 padding 32px、标记 48×48 位于 (32,32)；390 宽 padding 24px、标记 48×48 位于 (24,24)，与登录页一致（r3-boot-1440.png、r3-boot-390.png）。空白帧探针：限速 150ms/4Mbps/CPU 4x 下每 40ms 采一帧，从导航到登录表单出现共 41 帧，空白帧（#root 无子元素，或无骨架、无表单）**0 帧**；表单在该口径下约 1907ms 出现（r3-login-1440.png）。
+
+### 验收（交付树全量）
+
+- 构建 `pnpm build` 过；`pnpm lint` 过（样式检查 236 个文件，+1 为新增的 boot-skeleton.tsx）；`pnpm typecheck` 过；`pnpm gen` 零差异。
+- 测试：api 全量串行（REQUIRE_DB_TESTS=1 + TEST_REDIS_URL）**408 通过＋3 跳过、0 失败**（46 文件过/1 跳过；较返工三 405 多的 3 例即 R1 三条死锁用例）；admin **534**（较 533 多 1 例：charset 测试按源文件生成用例，新增 boot-skeleton.tsx 所致，与返工三 route-warm.ts 的 +1 同机制）；core 190；ui 62；迁移 `pnpm db:check-rollback` 31 条升-回-升过（本轮无新迁移）。
+- 逐提交 lint 回放（Q4 口径，临时 worktree 逐个检出整仓跑）：本轮 4 个提交 **4/4 全部通过**，跑完树恢复到 HEAD。
+- Q1 回归：`web/tools/perf/cross-account-cache.ts` 在交付树上复跑 **PASS**（双客户、乙接口延迟 4 秒，延迟窗口内无甲数据，__noReload=1 确认页内跳转）。
+- 禁用词：全仓（含 docs）扫描 **0**（在本节追加之后复扫）。
+
+## App 适配（返工四）
+
+**终端 App 无需改动**。本轮无契约变化：R1 是服务端事务内部锁顺序，R2/R3 是后台首屏加载与骨架呈现；无新增错误码、无字段增减。
