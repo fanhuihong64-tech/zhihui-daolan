@@ -487,13 +487,15 @@ function Devices() {
       ) : null
     ) : null
     const previewSlotId = open ? (open.slot?.id ?? open.device?.slotId ?? null) : null
-    const previewLink = previewSlotId ? (
-      <PreviewDeviceLink
-        projectId={projectId}
-        slotId={previewSlotId}
-        className={cx(buttonClass('secondary', 'md'), 'w-full justify-center')}
-      />
-    ) : null
+    // S4 返工二：已退役的机器没有可预览的画面，抽屉里不给「预览这台设备」
+    const previewLink =
+      previewSlotId && !(open?.device && open.device.lifecycle !== 'active') ? (
+        <PreviewDeviceLink
+          projectId={projectId}
+          slotId={previewSlotId}
+          className={cx(buttonClass('secondary', 'md'), 'w-full justify-center')}
+        />
+      ) : null
     const detailActions = open ? (
       open.device ? (
         <div className="flex w-full flex-col gap-3">

@@ -15,7 +15,7 @@ import {
   type TerminalCustomization,
 } from '@zhijing/contract'
 import { Badge, Button, cx, EmptyState, focusRing, icon, Status, usePresets } from '@zhijing/ui'
-import { ArrowLeft, Cpu, Navigation2 } from 'lucide-react'
+import { ArrowLeft, CircleDashed, Cpu, Navigation2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import { api, thumbUrl } from '../../api/client.ts'
@@ -45,6 +45,41 @@ import { GoLocateButton, SlotPositionDialog } from './slot-position.tsx'
 const ORIENTATION_LABEL = { landscape: '横屏', portrait: '竖屏', auto: '跟随终端' } as const
 
 const keepP = ((prev: Record<string, unknown>) => ({ p: prev.p })) as never
+
+/**
+ * 设备状态（S4 返工二）：已退役一律中性灰＋虚线圈，与设备列表 RowStatus 同口径——
+ * 此前直接按 status 渲染，刚退役还在在线窗口内的机器会顶着绿勾显示「已退役」。
+ */
+function DeviceStatus({
+  device,
+  now,
+  className,
+}: {
+  device: Device
+  now: Date
+  className?: string
+}) {
+  if (device.lifecycle !== 'active')
+    return (
+      <span
+        data-status="retired"
+        className={cx(
+          'inline-flex items-center gap-1 text-small whitespace-nowrap text-text-muted',
+          className,
+        )}
+      >
+        <CircleDashed {...icon} aria-hidden />
+        已退役
+      </span>
+    )
+  return (
+    <Status
+      kind={device.status === 'online' ? 'online' : 'offline'}
+      label={statusLabel(device, now)}
+      className={className}
+    />
+  )
+}
 
 /** 一块：标题写清是什么，副标题一句话 */
 function Block({
@@ -336,10 +371,7 @@ function Health({ device, now }: { device: Device; now: Date }) {
       )}
       <Facts>
         <Fact label="状态">
-          <Status
-            kind={device.status === 'online' ? 'online' : 'offline'}
-            label={statusLabel(device, now)}
-          />
+          <DeviceStatus device={device} now={now} />
         </Fact>
         <Fact label="上次心跳" mono>
           {(lastBeat ?? device.lastSeenAt)
@@ -569,11 +601,7 @@ export function DevicePage() {
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="flex min-w-0 items-center gap-3 text-headline text-text-primary">
               <span className="truncate">{d.name}</span>
-              <Status
-                kind={d.status === 'online' ? 'online' : 'offline'}
-                label={statusLabel(d, now)}
-                className="shrink-0 text-body"
-              />
+              <DeviceStatus device={d} now={now} className="shrink-0 text-body" />
             </h1>
             <p className="text-small text-text-muted tablet:truncate">
               {[slot?.deviceType.name, space?.name.zh, d.model].filter(Boolean).join(' · ') ||

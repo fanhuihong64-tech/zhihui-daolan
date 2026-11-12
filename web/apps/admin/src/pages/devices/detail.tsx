@@ -789,7 +789,11 @@ export function Upkeep({ device, now }: { device: Device; now: Date }) {
     (c) => c.kind === 'rotateCredentials' && c.status === 'succeeded',
   )
   const rotatedAt = lastRotated?.completedAt ?? null
-  const next = nextRotation(rotatedAt ?? device.activatedAt, DEVICE_CREDENTIAL_ROTATE_DAYS)
+  // S4 返工二：已退役的机器不会再自动轮换凭据，不显示「X月X日 自动轮换」
+  const next =
+    device.lifecycle === 'active'
+      ? nextRotation(rotatedAt ?? device.activatedAt, DEVICE_CREDENTIAL_ROTATE_DAYS)
+      : null
 
   const send = async (kind: UpkeepKind) => {
     setBusy(kind)
@@ -1163,6 +1167,9 @@ function Overview({
               <span className="font-mono tabular-nums">
                 底图 {Math.round(slot.position.pixel.x)}, {Math.round(slot.position.pixel.y)}
               </span>
+            ) : device.lifecycle !== 'active' ? (
+              // S4 返工二：已退役的机器不再标注位置，只留事实
+              <span className="text-text-muted">未标位置</span>
             ) : (
               <span className="flex flex-col items-start gap-2">
                 <Badge tone="danger">未标位置</Badge>

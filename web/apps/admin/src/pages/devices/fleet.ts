@@ -349,6 +349,9 @@ export function healthSummary(device: Device): {
   tone: 'ok' | 'warning' | 'critical' | 'unknown'
   text: string
 } {
+  // S4 返工二：已退役的机器不再体检——别再按 last_seen 把刚退役的算成
+  // 「还没收到心跳，上线后自动体检」，一律中性口径（灰色虚线圈）
+  if (device.lifecycle !== 'active') return { tone: 'unknown', text: '已退役，不再体检' }
   if (device.status !== 'online' && device.health === 'unknown')
     return { tone: 'unknown', text: '还没收到心跳，上线后自动体检' }
   switch (device.health) {
