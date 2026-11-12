@@ -77,6 +77,10 @@ const appRoute = createRoute({
     if (hasSignInTrace()) warmRouteChunks(location.pathname)
     const session = await pending
     if (session === null) {
+      // Q1 返工三：页面内跳登录页之前先整表清缓存。会话在服务端失效后，
+      // 门把用户带到登录页但页面不刷新，上一个账号的查询数据还留在缓存里，
+      // 下一个登录的人会先看到它（login-page 的 done 还会再清一次，双保险）。
+      queryClient.clear()
       throw redirect({
         to: '/login',
         search: { next: `${location.pathname}${location.searchStr}` },

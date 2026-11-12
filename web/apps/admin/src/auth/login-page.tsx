@@ -78,6 +78,13 @@ function Login({ next }: { next: string | undefined }) {
   const [busy, setBusy] = useState(false)
 
   function done(session: Session) {
+    // Q1 返工三：先清掉上一个账号留下的数据缓存（只留 auth 键），再写新会话。
+    // P2 收口改站内跳转后页面不再整页刷新，react-query 缓存跨账号保留：
+    // applySession 只把旧查询标失效，数据在新账号的请求回来之前一直渲染，
+    // 换人登录会短暂看到上一个客户的项目与设备（共用电脑的展厅/前台场景
+    // 是真串扰）；整页刷新时代缓存随页面自然清掉，所以这是收口引入的回退。
+    // 清的只是数据缓存，已下载的 JS 分包不受影响，性能收益保留。
+    client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth' })
     // 返工二 P2 收口：登录后走路由内跳转，不再整页 assign。旧写法先
     // setQueryData 又整页刷新——缓存随页面一起扔掉、几百 KB 分包在新页面
     // 里全量重下重解析（概览窗口实测多约百个请求），概览永远追不平旧版。
