@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-router'
 import { queryClient } from './api/query-client.ts'
 import { sessionKey } from './auth/apply-session.ts'
+import { pageLoaders, warmRouteChunks } from './auth/route-warm.ts'
 import { checkSession, hasSignInTrace } from './auth/session-check.ts'
 import { RouteError } from './shell/route-error.tsx'
 
@@ -91,22 +92,7 @@ const appRoute = createRoute({
   component: lazyRouteComponent(() => import('./shell/session-gate.tsx'), 'SessionGate'),
 })
 
-/** 各页面的分包加载函数（page() 登记）：给 P2-2 的并行预热按路径取用。 */
-const pageLoaders = new Map<string, () => Promise<unknown>>()
-
-/**
- * 有登录痕迹时，在等会话结论的往返里先把外壳与当前页分包下起来（P2-2）。
- * 只发起不等待：下没下完不影响门的结论；失败静默——正式导航时会再加载，
- * 发版后旧分包 404 有 stale-build 的整页刷新兜底。
- */
-function warmRouteChunks(pathname: string): void {
-  const warm = (load: (() => Promise<unknown>) | undefined) => {
-    if (load) void load().catch(() => {})
-  }
-  warm(() => import('./shell/session-gate.tsx'))
-  warm(pageLoaders.get(pathname))
-}
-
+/** 各页面的分包加载函数（page() 登记）在 auth/route-warm.ts，预热按路由模板取用。 */
 const page = <const P extends string>(
   path: P,
   load: () => Promise<Record<string, unknown>>,
