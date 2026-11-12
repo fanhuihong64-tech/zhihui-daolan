@@ -1,4 +1,5 @@
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import type { Session } from '@zhijing/contract'
 import { AUTH_POLICY, checkPasswordStrength } from '@zhijing/contract/auth'
 import { Logo } from '@zhijing/icons'
@@ -6,7 +7,7 @@ import { Button, cx, Field, Input, textLink as uiTextLink } from '@zhijing/ui'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
 import { queryClient } from '../api/query-client.ts'
-import { sessionKey } from './apply-session.ts'
+import { applySession } from './apply-session.ts'
 
 /** 只允许站内相对路径作为登录后的去处，防止被拿来做开放重定向 */
 function safeNext(next: string | undefined): string {
@@ -67,6 +68,7 @@ const textLink = cx(uiTextLink, 'text-small')
 
 function Login({ next }: { next: string | undefined }) {
   const client = useQueryClient()
+  const navigate = useNavigate()
   const [step, setStep] = useState<'password' | 'code'>('password')
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
@@ -76,8 +78,13 @@ function Login({ next }: { next: string | undefined }) {
   const [busy, setBusy] = useState(false)
 
   function done(session: Session) {
-    client.setQueryData(sessionKey, session)
-    window.location.assign(safeNext(next))
+    // 返工二 P2 收口：登录后走路由内跳转，不再整页 assign。旧写法先
+    // setQueryData 又整页刷新——缓存随页面一起扔掉、几百 KB 分包在新页面
+    // 里全量重下重解析（概览窗口实测多约百个请求），概览永远追不平旧版。
+    // applySession 一并把会话写进缓存＋同步路由门结论与登录痕迹，
+    // 目标页的 beforeLoad 直接命中，不再多问一次会话。
+    void applySession(client, session)
+    void navigate({ to: safeNext(next), replace: true } as never)
   }
 
   async function submitPassword(event: FormEvent) {
