@@ -67,4 +67,11 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)('Server-Timing 响应头', () =
     expect(parts.app).toBeGreaterThanOrEqual(0)
     expect(parts.total).toBeGreaterThanOrEqual(parts.db ?? 0)
   })
+
+  it('S2：auth 与 device-auth 前缀不发 Server-Timing（防账号枚举弱信号）', async () => {
+    for (const path of ['/v1/auth/session', '/v1/device-auth/token']) {
+      const res = await fetch(`${baseUrl}${path}`)
+      expect(res.headers.get('server-timing')).toBeNull()
+    }
+  })
 })

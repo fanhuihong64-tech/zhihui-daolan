@@ -204,11 +204,16 @@ export async function buildApp(options: BuildAppOptions = {}) {
     metrics.observeRequest(request.method, request.url, reply.statusCode, reply.elapsedTime / 1000)
   })
   // auth 接口写的 Cookie 在发送响应前统一加到 Set-Cookie；顺带补 Server-Timing
+  // 例外（S2）：/v1/auth/* 与 /v1/device-auth/* 不发 Server-Timing——这两类接口
+  // 「账号存在与否」的 db 耗时有系统性差异（多查一行/少查一行），把耗时写进
+  // 响应头等于给账号枚举留了弱信号；排查慢请求用日志与追踪，不靠这两个前缀。
   app.addHook('onSend', async (request, reply, payload) => {
     const list = outgoingCookies.get(request)
     if (list?.length) reply.header('set-cookie', list)
+    const path = request.url.split('?')[0] ?? ''
+    const timingExcluded = path.startsWith('/v1/auth/') || path.startsWith('/v1/device-auth/')
     const timing = currentRequestTiming()
-    if (timing)
+    if (timing && !timingExcluded)
       reply.header(
         'server-timing',
         serverTimingHeader(timing, performance.now() - timing.startedAt),
