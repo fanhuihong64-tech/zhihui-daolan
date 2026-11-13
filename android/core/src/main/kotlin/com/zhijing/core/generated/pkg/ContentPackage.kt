@@ -799,6 +799,35 @@ data class PackageVolumePeriod(
     val percent: Long,
 )
 
+/** 更新提示 */
+@Serializable
+data class UpdateContentNotice(
+    val kind: UpdateContentNoticeKind,
+    /** 给人看的内容版本号（如 ZJ1.1） */
+    val versionLabel: String,
+    /** 这台设备预计要下载的字节数（差分匹配时用差分大小，否则整包） */
+    val estimatedBytes: Long,
+    /** 提示条标题，默认「有新内容正在更新」 */
+    val title: String,
+    /** true 时终端不打扰游客，只在维护页显示（设备层小差分默认 quiet） */
+    val quiet: Boolean,
+)
+
+/** 更新提示种类 */
+@Serializable
+enum class UpdateContentNoticeKind {
+    @SerialName("content")
+    CONTENT,
+    @SerialName("customize")
+    CUSTOMIZE,
+    @SerialName("standby")
+    STANDBY,
+    @SerialName("settings")
+    SETTINGS,
+    @SerialName("device_layer")
+    DEVICE_LAYER,
+}
+
 /** 更新内容 */
 @Serializable
 data class UpdateContentParams(
@@ -815,6 +844,8 @@ data class UpdateContentParams(
     val maxBytesPerSecond: Long? = null,
     /** 内容包 v1.1 设备层：这台设备当前绑定的设备位（终端据此选用 devices/<slotId>.json）；null = 未绑定 */
     val slotId: String? = null,
+    /** B3-5 可选：新 App 收到指令即显示「有新内容正在更新」；旧 App 忽略此字段，行为不变。缺失按 content、非 quiet 处理 */
+    val notice: UpdateContentNotice? = null,
 )
 
 /** 更新进度 */

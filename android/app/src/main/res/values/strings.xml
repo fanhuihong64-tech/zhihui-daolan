@@ -148,6 +148,13 @@
     <string name="cs_err_superseded">有更新的下发，本次已停止</string>
     <string name="cs_close">返回</string>
     <string name="mt_refresh_content">刷新内容</string>
+    <!-- 下发提示（维护页；安静下发只在这里显示） -->
+    <string name="mt_rollout_updating">有新内容正在更新 · %1$s</string>
+    <string name="mt_rollout_updating_plain">有新内容正在更新</string>
+    <string name="mt_rollout_percent">%1$d%%</string>
+    <string name="mt_rollout_ready">新内容已就绪，空闲时自动切换</string>
+    <string name="mt_rollout_done">已更新到 %1$s</string>
+    <string name="mt_rollout_failed">更新没有完成：%1$s</string>
 
     <string name="ss_title">服务器地址</string>
     <string name="ss_subtitle">换服务器时在这里改，不用重装。改完要先连上新服务器，通过检查才能保存</string>

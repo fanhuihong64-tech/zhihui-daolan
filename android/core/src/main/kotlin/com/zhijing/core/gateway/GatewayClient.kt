@@ -17,7 +17,9 @@ import com.zhijing.core.generated.protocol.DeviceHeartbeatPayload
 import com.zhijing.core.generated.protocol.DeviceHello
 import com.zhijing.core.generated.protocol.DeviceMessageType
 import com.zhijing.core.generated.protocol.DeviceOfflineSummary
+import com.zhijing.core.generated.protocol.DeviceRolloutNoticeShown
 import com.zhijing.core.generated.protocol.DeviceUsageBatch
+import com.zhijing.core.generated.protocol.RolloutNoticePayload
 import com.zhijing.core.protocol.DeviceProtocol
 import com.zhijing.core.usage.UsageQueue
 import com.zhijing.core.protocol.ServerClock
@@ -119,6 +121,8 @@ class GatewayClient(
     private val onOnline: suspend (sessionId: String) -> Unit = {},
     /** 现场求助下行（assist.ack / assist.reply / assist.signal），交给求助中心处理 */
     private val onAssist: (DeviceMessageType, JsonObject) -> Unit = { _, _ -> },
+    /** 下发提示（rollout.notice）：新 App 收到即显示；旧 App 解不出类型时按未知消息忽略 */
+    private val onRolloutNotice: (RolloutNoticePayload) -> Unit = {},
     private val usage: UsageQueue? = null,
 ) {
     private val client = http.newBuilder()
@@ -152,6 +156,18 @@ class GatewayClient(
     /** 上报一条终端事件（离线时排队） */
     fun report(event: DeviceEventPayload) {
         send(DeviceMessageType.EVENT, DeviceProtocol.payload(event))
+    }
+
+    /** 下发提示真的显示出来了：后台据此把目标从「已送达」升级为「已通知」（离线排队，重连补发） */
+    fun reportNoticeShown(rolloutId: String) {
+        report(
+            DeviceEventPayload(
+                kind = DeviceEventKind.ROLLOUT_NOTICE_SHOWN,
+                level = DeviceEventPayloadLevel.INFO,
+                message = "已显示下发提示",
+                data = DeviceProtocol.payload(DeviceRolloutNoticeShown(rolloutId)),
+            ),
+        )
     }
 
     /** 立即补发心跳的唤醒口（与周期心跳共用序号，不另起节奏） */
@@ -344,6 +360,15 @@ class GatewayClient(
             }
             DeviceMessageType.ASSIST_ACK, DeviceMessageType.ASSIST_REPLY, DeviceMessageType.ASSIST_SIGNAL ->
                 runCatching { onAssist(env.type, env.payload) }.onFailure { log("求助消息处理失败：${it.javaClass.simpleName}") }
+            DeviceMessageType.ROLLOUT_NOTICE -> {
+                // 新提示；解不出来（旧网关 / 以后新增的类型）按未知消息忽略，不断线
+                val notice = runCatching { DeviceProtocol.json.decodeFromJsonElement(RolloutNoticePayload.serializer(), env.payload) }
+                    .getOrElse {
+                        log("忽略无法解析的下发提示")
+                        return false
+                    }
+                runCatching { onRolloutNotice(notice) }.onFailure { log("下发提示处理失败：${it.javaClass.simpleName}") }
+            }
             else -> Unit
         }
         return false

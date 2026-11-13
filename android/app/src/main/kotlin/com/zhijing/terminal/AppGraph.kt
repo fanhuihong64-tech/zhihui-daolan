@@ -24,6 +24,7 @@ import com.zhijing.core.gateway.CommandLedger
 import com.zhijing.core.content.TakeawayApi
 import com.zhijing.core.gateway.DeviceTokenProvider
 import com.zhijing.core.network.HttpClients
+import com.zhijing.core.notice.RolloutNoticeCenter
 import com.zhijing.core.protocol.ServerClock
 import com.zhijing.core.server.ServerConfigStore
 import com.zhijing.core.server.ServerHealthProbe
@@ -123,6 +124,9 @@ class AppGraph(context: Context) {
     /** 下载 / 刷新内容的进度（进度页订阅；ContentUpdater 与刷新内容对账往里报） */
     val contentMonitor = ContentSyncMonitor()
 
+    /** 下发提示条（B3-5）：网关的 rollout.notice、updateContent 的 notice 与下载进度都汇到这里 */
+    val rolloutNotices = RolloutNoticeCenter()
+
     /** 网络下发：下载区 files/content-download（断点续传的 .part 就在这里），空间按 files 所在分区算 */
     val contentUpdater = ContentUpdater(
         slots = contentSync,
@@ -164,6 +168,7 @@ class AppGraph(context: Context) {
         contentUpdater,
         rotator,
         contentReconciler,
+        rolloutNotices,
     )
 
     fun terminalInfo(): TerminalInfo = TerminalInfo.from(DeviceHardware.current(), screenInfo.current(), AppVersion.label)

@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,10 +30,13 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.core.assist.AssistCenter
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.notice.RolloutNoticeCenter
+import com.zhijing.core.notice.RolloutNoticeView
 import com.zhijing.core.content.NarrationSelect
 import com.zhijing.core.content.PhraseBoard
 import com.zhijing.terminal.assist.AssistLayer
 import com.zhijing.terminal.assist.AssistBarButton
+import com.zhijing.terminal.assist.call.AssistCallHub
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import com.zhijing.core.generated.protocol.DeviceUsageEventType
@@ -40,6 +44,9 @@ import com.zhijing.core.usage.UsageNarrationTracker
 import com.zhijing.core.usage.UsageRecorder
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
+
+/** 内容热更新后，给下发提示条一点时间接手「已更新到」；超过这个时间还没提示才退回旧的轻提示 */
+private const val ROLLOUT_HANDOVER_MS = 700L
 
 /** 互动事件记录入口（数据统计）：GuideHost 提供，首页公告等子组件按需取用；截图测试等场景可为 null */
 val LocalUsage = staticCompositionLocalOf<UsageRecorder?> { null }
@@ -49,7 +56,13 @@ val LocalUsage = staticCompositionLocalOf<UsageRecorder?> { null }
  * 旁听所有按下事件记「有人」；屏保里的第一下只唤醒，不当作点击（终端体验设计 §3.2）。
  */
 @Composable
-fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null, assist: AssistCenter? = null, usage: UsageRecorder? = null) {
+fun GuideHost(
+    content: GuideContent,
+    takeaway: TakeawayLinks? = null,
+    assist: AssistCenter? = null,
+    usage: UsageRecorder? = null,
+    notices: RolloutNoticeCenter? = null,
+) {
     val context = LocalContext.current
     // 讲解播放器跟着导览界面走：离开详情、回首页（闲置清理）、进屏保都停；换语言时在放的那条换成新语种的音轨
     val narration = remember { ExoNarration(context) }
@@ -64,12 +77,18 @@ fun GuideHost(content: GuideContent, takeaway: TakeawayLinks? = null, assist: As
         }
     }
     CompositionLocalProvider(LocalTakeaway provides takeaway, LocalUsage provides usage) {
-        GuideHostBody(content, narration, assist, usage)
+        GuideHostBody(content, narration, assist, usage, notices)
     }
 }
 
 @Composable
-private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, assist: AssistCenter?, usage: UsageRecorder? = null) {
+private fun GuideHostBody(
+    content: GuideContent,
+    narration: NarrationPlayback,
+    assist: AssistCenter?,
+    usage: UsageRecorder? = null,
+    notices: RolloutNoticeCenter? = null,
+) {
     // 会话与相机按「地图身份」（空间 + 底图哈希）保留：新内容包只改了定制、点位或文字时不重建地图，
     // 游客正在看的东西也留着（终端体验设计 §12.3「收到新配置热更新」）；换了底图才整体重来
     val session = remember(content.mapKey) { GuideSession(content, System.currentTimeMillis()) }
@@ -126,7 +145,11 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
     LaunchedEffect(content.manifest.contentHash) {
         if (content.manifest.contentHash == shownHash) return@LaunchedEffect
         shownHash = content.manifest.contentHash
-        updatedSeq = content.manifest.releaseSeq.toLong()
+        val seq = content.manifest.releaseSeq.toLong()
+        // 下发提示条正在报「已更新到 ZJ1.N」时不叠旧的「已更新到 vN」：等一下看提示条有没有接手
+        delay(ROLLOUT_HANDOVER_MS)
+        if (notices?.guest?.value != null) return@LaunchedEffect
+        updatedSeq = seq
         delay(UpdateNoticeTiming.SHOW_MS)
         updatedSeq = null
     }
@@ -237,7 +260,27 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
                     AssistLayer(content, session, assist, assistChoosing, { assistChoosing = it }, embeddedButton = guideSurface)
                 }
             }
-            UpdateNotice(updatedSeq?.let { GuideStrings.of(session.lang).updatedTo(it) })
+            val s = GuideStrings.of(session.lang)
+            // 下发提示条（B3-5）：下载中 / 已就绪 / 已更新。屏保页贴底，通话与讲解播放中缩成小圆点，不遮挡
+            if (notices != null) {
+                val guest by notices.guest.collectAsState()
+                LaunchedEffect(guest) {
+                    if (guest is RolloutNoticeView.Done) {
+                        delay(RolloutNoticeCenter.DONE_HOLD_MS)
+                        notices.tick()
+                    }
+                }
+                val callState = AssistCallHub.current?.state?.collectAsState()?.value
+                val narrationState by narration.state.collectAsState()
+                val inCall = callState?.live == true
+                RolloutNoticeLayer(
+                    guest,
+                    s,
+                    attract = session.mode == GuideMode.ATTRACT,
+                    compact = inCall || narrationState.playing,
+                )
+            }
+            UpdateNotice(updatedSeq?.let { s.updatedTo(it) })
         }
     }
 }

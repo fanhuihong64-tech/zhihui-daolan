@@ -112,6 +112,12 @@ class TerminalController(private val context: Context, private val graph: AppGra
             }
         }
         graph.scope.launch(handler) { applyCustomization() }
+        // 下发提示条跟着内容下载 / 校验 / 切换的进度走（B3-5）：下载百分比、空闲就绪、切完「已更新到」
+        graph.scope.launch(handler) {
+            graph.contentMonitor.state.collect { progress ->
+                if (progress != null) graph.rolloutNotices.onProgress(progress)
+            }
+        }
         graph.scope.launch(handler) {
             runCatching { PowerAlarms.reschedule(context) }
             graph.serverConfig.load()
@@ -211,6 +217,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
             offline = OfflineHeartbeats(),
             onOnline = { reconcileContent(graph.contentReconciler.nextOnlineTrigger()) },
             onAssist = { type, payload -> AssistWire.dispatch(graph.assist, type, payload, graph.assistCall::onSignal) },
+            onRolloutNotice = { notice -> graph.rolloutNotices.onRolloutNotice(notice) },
             usage = graph.usageRecorder.queue,
         )
         currentGateway = client
@@ -218,6 +225,8 @@ class TerminalController(private val context: Context, private val graph: AppGra
         val configWatch = ConfigWatch(context, graph.displayAudio) { client.heartbeatNow() }
         configWatch.start()
         graph.onCredentialsRotated = { client.reauthenticate() }
+        // 提示条真的显示出来时回「已显示」，后台把目标从「已送达」升级为「已通知」
+        graph.rolloutNotices.onShown = { rolloutId -> client.reportNoticeShown(rolloutId) }
         graph.assist.link = AssistWire.link(client::sendLive)
         graph.assistCall.attach(client::sendLive, client::report)
         val mirror = graph.scope.launch {
@@ -234,6 +243,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
             configWatch.stop()
             mirror.cancel()
             graph.assist.link = null
+            graph.rolloutNotices.onShown = null
             graph.assistCall.detach()
             graph.assist.setOnline(false)
             rotation.cancel()

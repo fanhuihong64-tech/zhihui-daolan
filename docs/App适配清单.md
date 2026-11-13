@@ -14,7 +14,7 @@
 
 后台（web/）改动对安卓终端 App 的影响逐条登记在这里：改了什么、旧 App 的表现（必须不崩）、新 App 要改什么才能用上。没有影响的批次不登记，回报里写「本次无 App 影响」。
 
-## 2026-11-13 · B3-5 下发即通知（分支 kimi/t23-backend-b3-5-notice，安卓本次不改）
+## 2026-11-13 · B3-5 下发即通知（后台分支 kimi/t23-backend-b3-5-notice；安卓已适配，分支 kimi/t4-rollout-notice）
 
 ### 1. 新下行消息 `rollout.notice`（网关 → 终端，可选能力）
 
@@ -55,6 +55,14 @@
 - 改了什么：纯后台界面。认领设备码、新建设备位、调整位置、空间页设备位面板四处从静态缩略图点选换成可缩放/平移的 MapLibre 选位地图，能放大到原图 1:1 精确落点，底图叠路网与点位作参照，靠近路网可吸附到路段垂足。坐标仍是**原图像素整数**，走既有的 `deviceSlot.update / create / claim / place`，接口、字段、内容包格式与下发流程都没动；屏幕上看到的地图坐标不会写进库。
 - 旧 App 表现：无影响。终端「您在这里」和单点路线本来就按内容包里的 `hereX / hereY`（原图像素）画，后台落点更准后终端只是位置更准，不崩、行为不变。
 - 新 App 要改：无。若后续在 App 内做「现场标定并回传坐标」，务必同样回传原图像素而非屏幕坐标。
+- Kotlin 协议生成物（`android/core/.../generated/protocol/Protocol.kt` 与 `pkg/ContentPackage.kt`）已由 T4 跑 `pnpm gen` 重新生成并提交：`DeviceMessageType.ROLLOUT_NOTICE`、`RolloutNoticePayload`、`DeviceEventKind.ROLLOUT_NOTICE_SHOWN`、`DeviceRolloutNoticeShown`、`UpdateContentNotice`（及其 kind 枚举）。
+- 生成器在 Kotlin 侧把 `UpdateContentNoticeKind` 生成成了两份（`protocol` 包给 `rollout.notice.kind`，`pkg` 包给 `updateContent.notice.kind`）。两边取值相同但类型不同、不能互相比较；终端按各自类型分别引用，行为正确。根治需要改 `web/packages/codegen`，不在安卓任务范围。
+
+### 6. 安卓侧适配结果（T4，分支 kimi/t4-rollout-notice）
+
+1. 提示条：`android/core` 新增 `RolloutNoticeCenter` 状态机（下载中带百分比 / 空闲就绪 / 已更新到 ZJ1.N / quiet 只进维护页 / 失败不打扰游客 / 设置类指令不弹 / notice 缺失按 content 非 quiet）；`android/app` 顶部细条（屏保页贴底、求助通话与讲解播放时缩成角上小圆点、不接收触摸），文案进多语种导览文案表（`GuideStrings`）与 `strings.xml`（维护页）。
+2. 回执：终端显示提示后回 `event(kind=rollout_notice_shown, data={rolloutId})`，同一 `rolloutId` 只回一次；离线走既有事件队列，重连补发。
+3. 未知类型：`rollout.notice` 解不出来时按既有「忽略无法解析的消息」分支处理，不断线、不影响后续 `updateContent`。
 
 ## 2026-11-12 · B2 后台第二轮（分支 muse/backend）
 
