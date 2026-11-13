@@ -139,7 +139,7 @@ export function ProjectCard({
             {p.lastReleaseAt ? `最近发布 ${formatMoment(p.lastReleaseAt, now)}` : '还没发布过'}
           </p>
           <div className="flex shrink-0 items-center gap-2">
-            {p.pendingPublish && <Badge tone="warning">有改动未发布</Badge>}
+            {p.pendingPublish && <Badge tone="warning">有待发布改动</Badge>}
             {action && <div className="relative z-(--zj-z-raised)">{action}</div>}
           </div>
         </div>
@@ -213,7 +213,7 @@ export function SummaryStrip({
     {
       label: '项目',
       value: <Count value={items.length} />,
-      note: pending ? `${pending} 个有改动未发布` : '都已发布或还没内容',
+      note: pending ? `${pending} 个有待发布改动` : '都已发布',
     },
     {
       label: '设备在线',
