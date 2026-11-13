@@ -1874,6 +1874,87 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
     ).rows[0]?.status
     expect(done).toBe('completed')
   })
+  it('B3-3 C：改草稿路网（不发布）后挪设备位，覆盖里的路线只反映挪位', async () => {
+    // 在编路网 R0：A(0,300)-F(100,300)-B(2000,300)，设备位 S 与点位 P 各用一段短线挂到 F
+    const n = (suffix: string) => `019a5d00-0000-7000-8000-00000000${suffix}`
+    const networkId = n('c001')
+    await admin.query(
+      `insert into route_networks (id, tenant_id, project_id, space_id, walk_speed, accessible_speed, stairs_penalty, node_count, edge_count, version)
+       values ($1,$2,$3,$4,1.1,0.8,3,5,4,1)`,
+      [networkId, TENANT, ids.project, ids.space],
+    )
+    const nodes: Array<[string, number, number, string | null, string | null]> = [
+      [n('c101'), 0, 300, null, null],
+      [n('c102'), 100, 300, null, null],
+      [n('c103'), 2000, 300, null, null],
+      [n('c104'), 100, 200, null, ids.slot],
+      [n('c105'), 100, 100, ids.poi, null],
+    ]
+    for (const [id, x, y, poiId, slotId] of nodes)
+      await admin.query(
+        `insert into route_nodes (id, tenant_id, network_id, x, y, poi_id, slot_id) values ($1,$2,$3,$4,$5,$6,$7)`,
+        [id, TENANT, networkId, x, y, poiId, slotId],
+      )
+    const edges: Array<[string, string, string]> = [
+      [n('c201'), n('c101'), n('c102')],
+      [n('c202'), n('c102'), n('c103')],
+      [n('c203'), n('c104'), n('c102')],
+      [n('c204'), n('c105'), n('c102')],
+    ]
+    for (const [id, from, to] of edges)
+      await admin.query(
+        `insert into route_edges (id, tenant_id, network_id, from_node, to_node, kind, accessible, oneway, length_px, length_m)
+         values ($1,$2,$3,$4,$5,'walkway',true,false,0,null)`,
+        [id, TENANT, networkId, from, to],
+      )
+
+    const release = await service.create(actor, { projectId: ids.project, notes: 'B3-3 C' })
+    expect(release.status).toBe('ready')
+    const deviceId = await activeDeviceId()
+    await service.createRollout(actor, {
+      releaseId: release.id,
+      targetKind: 'device',
+      targetDeviceId: deviceId,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'idle',
+    })
+
+    // 只挪设备位：覆盖里的单点路线从新位置出发
+    await moveSlot(600, 340, 0)
+    const first = await servedLayerOf(release.id, ids.slot)
+    const firstLayer = JSON.parse(Buffer.from(first).toString()) as {
+      routes?: Array<{ path: number[] }>
+      routeOrigin?: { x: number; y: number; anchorNodeId: string | null }
+    }
+    expect(firstLayer.routeOrigin).toMatchObject({ x: 600, y: 340 })
+    expect(firstLayer.routes?.[0]?.path.slice(0, 2)).toEqual([600, 340])
+
+    // 挪位后的期望哈希（覆盖目标）
+    const moved = await service.desiredFor(TENANT, deviceId, release.contentHash as string)
+    expect(moved.state).toBe('update')
+    expect(moved.contentHash).not.toBe(release.contentHash)
+    const movedHash = moved.contentHash as string
+
+    // 改草稿路网（把 B 挪远），不发布，再刷新覆盖：期望哈希必须还是刚才那个
+    // （草稿改动一点都不能进设备层的路线；进一点哈希就会变）
+    await admin.query('update route_nodes set y = 900 where id = $1', [n('c103')])
+    await service.refreshDeviceLayers(TENANT, ids.project)
+    const afterDraft = await service.desiredFor(TENANT, deviceId, release.contentHash as string)
+    expect(afterDraft.state).toBe('update')
+    expect(afterDraft.contentHash).toBe(movedHash)
+
+    // 覆盖里的设备层仍是新位置，路线起点也在新位置
+    const second = await servedLayerOf(release.id, ids.slot)
+    const secondLayer = JSON.parse(Buffer.from(second).toString()) as {
+      hereX: number
+      hereY: number
+      routes?: Array<{ path: number[] }>
+    }
+    expect([secondLayer.hereX, secondLayer.hereY]).toEqual([600, 340])
+    expect(secondLayer.routes?.[0]?.path.slice(0, 2)).toEqual([600, 340])
+    expect(sha256Hex(Buffer.from(second))).toBe(sha256Hex(Buffer.from(first)))
+  })
 })
 
 describe.skipIf(!hasTestDatabase())('H2 覆盖重建流式拼装（PostgreSQL）', () => {

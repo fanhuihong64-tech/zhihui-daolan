@@ -4,6 +4,8 @@ import {
   type DeviceGroup,
   type EventType,
   type PackageManifest,
+  type PackagePoi,
+  type PackageRoutes,
   type Release,
   type ReleaseChanges,
   type ReleaseCheckIssue,
@@ -216,7 +218,7 @@ export class ReleaseService {
   readonly #now: () => Date
   /** 覆盖重建串行化（H6）：同租户同项目一把锁，改位刷新与下发时补建不交错写同一批对象 */
   readonly #overlayLocks = new Map<string, Promise<unknown>>()
-  /** 现算设备层短缓存：一次下发批量派发共用一份；改位刷新回填最新，3 秒过期 */
+  /** 现算设备层短缓存：一次下发批量派发共用一份；改位刷新回填最新，3 秒过期。按版本分开（B3-3：各版本用自己已发布的路网） */
   readonly #freshLayersCache = new Map<
     string,
     {
@@ -224,6 +226,14 @@ export class ReleaseService {
       fresh: Map<string, Uint8Array>
       freshLayers: PackageManifest['deviceLayers']
     }
+  >()
+  /**
+   * 版本包里已发布的路网 / 点位（B3-3 C）：设备层覆盖只认这个版本里那份 routes.json / pois.json，
+   * 不把在编的草稿路网、点位改动带进大屏。内存 LRU，最多留 3 个版本。
+   */
+  readonly #routeSourceCache = new Map<
+    string,
+    { routes: PackageRoutes; pois: { id: string; spaceId: string; x: number; y: number }[] }
   >()
 
   /** 按 key 串行执行：后到者排在前者之后；失败不堵队 */
@@ -1459,7 +1469,8 @@ export class ReleaseService {
         ),
     )
     if (!row?.slotId) return null
-    if (!this.#freshLayersMissing(tenantId, release.projectId, row.slotId, deviceId)) return null
+    if (!this.#freshLayersMissing(tenantId, release.projectId, release.id, row.slotId, deviceId))
+      return null
     try {
       rebuilt = (await this.#ensureLayerOverlay(tenantId, release, true)) || rebuilt
     } catch (error) {
@@ -1476,8 +1487,14 @@ export class ReleaseService {
    * 设备层缓存是否缺这台设备（R1）：没有缓存条目、条目里没有这个设备位的层、或这个位的层
    * 还没记上这台设备（缓存算在绑定之前）。只读内存，不查库、不读对象存储。
    */
-  #freshLayersMissing(tenantId: string, projectId: string, slotId: string, deviceId: string) {
-    const hit = this.#freshLayersCache.get(`${tenantId}:${projectId}`)
+  #freshLayersMissing(
+    tenantId: string,
+    projectId: string,
+    releaseId: string,
+    slotId: string,
+    deviceId: string,
+  ) {
+    const hit = this.#freshLayersCache.get(`${tenantId}:${projectId}:${releaseId}`)
     if (!hit?.fresh.has(deviceLayerPath(slotId))) return true
     const layer = hit.freshLayers?.find((l) => l.slotId === slotId)
     return !layer?.deviceIds.includes(deviceId)
@@ -1511,11 +1528,14 @@ export class ReleaseService {
     // 补建覆盖，不能因为基线没有设备层就直接返回（N2）。
     return await this.#serialized(`overlay:${tenantId}:${release.projectId}`, async () => {
       // forceFresh：新设备位刚建、缓存可能还是不含它的那版，必须现算（P3）。
-      const { fresh, freshLayers } = await this.#collectFreshLayers(
+      const collected = await this.#collectFreshLayers(
         tenantId,
         release.projectId,
+        release,
         !forceFresh,
       )
+      if (!collected) return false
+      const { fresh, freshLayers } = collected
       const { target } = this.#overlayTarget(release, fresh, freshLayers)
       const [existing] = await withTenant(this.#db, tenantId, (tx) =>
         tx
@@ -1619,11 +1639,22 @@ export class ReleaseService {
       : null
   }
 
-  /** 现算项目全部设备层（发布管线同款收集）；短缓存供一次下发的批量派发共用 */
-  async #collectFreshLayers(tenantId: string, projectId: string, useCache = true) {
-    const cacheKey = `${tenantId}:${projectId}`
+  /**
+   * 现算项目全部设备层（发布管线同款收集）；短缓存供一次下发的批量派发共用。
+   * release 给出时，路线只用该版本包里已发布的 routes.json / pois.json（B3-3 C）；
+   * 读不到版本包时返回 null（调用方跳过该版本的覆盖重建，绝不用草稿数据顶替）。
+   */
+  async #collectFreshLayers(
+    tenantId: string,
+    projectId: string,
+    release: ReleaseRow | null = null,
+    useCache = true,
+  ) {
+    const cacheKey = `${tenantId}:${projectId}:${release?.id ?? 'live'}`
     const hit = this.#freshLayersCache.get(cacheKey)
     if (useCache && hit && this.#now().getTime() - hit.at < 3_000) return hit
+    const routeSource = release ? await this.#publishedRouteSource(tenantId, release) : null
+    if (release && !routeSource) return null
     const client = await this.#db.$client.connect()
     try {
       await client.query('begin')
@@ -1636,6 +1667,7 @@ export class ReleaseService {
         releaseSeq: 0,
         labelPrinted: 'all',
         deviceLayers: true,
+        ...(routeSource ? { routeSource } : {}),
         generatedAt: this.#now().toISOString(),
         rasterizeIcon: rasterizePoiIcon,
       })
@@ -1659,6 +1691,78 @@ export class ReleaseService {
     }
   }
 
+  /** 从版本整包里读已发布的 routes.json / pois.json（按版本缓存，LRU 3） */
+  async #publishedRouteSource(
+    tenantId: string,
+    release: ReleaseRow,
+  ): Promise<{
+    routes: PackageRoutes
+    pois: { id: string; spaceId: string; x: number; y: number }[]
+  } | null> {
+    const cached = this.#routeSourceCache.get(release.id)
+    if (cached) {
+      // 命中即挪到队尾（Map 的插入顺序当 LRU）
+      this.#routeSourceCache.delete(release.id)
+      this.#routeSourceCache.set(release.id, cached)
+      return cached
+    }
+    try {
+      const [full] = await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .select({ storageKey: releaseArtifacts.storageKey, size: releaseArtifacts.size })
+          .from(releaseArtifacts)
+          .where(
+            and(
+              eq(releaseArtifacts.releaseId, release.id),
+              eq(releaseArtifacts.kind, 'full'),
+              isNull(releaseArtifacts.baseReleaseId),
+            ),
+          ),
+      )
+      if (!full) return null
+      const routes = await this.#readZipJson<PackageRoutes>(
+        full.storageKey,
+        full.size,
+        'routes.json',
+      )
+      const pois = await this.#readZipJson<{ pois: PackagePoi[] }>(
+        full.storageKey,
+        full.size,
+        'pois.json',
+      )
+      if (!routes || !pois?.pois) return null
+      const source = {
+        routes,
+        pois: pois.pois.flatMap((p) =>
+          p.spaceId && typeof p.x === 'number' && typeof p.y === 'number'
+            ? [{ id: p.id, spaceId: p.spaceId, x: p.x, y: p.y }]
+            : [],
+        ),
+      }
+      this.#routeSourceCache.set(release.id, source)
+      while (this.#routeSourceCache.size > 3) {
+        const oldest = this.#routeSourceCache.keys().next().value
+        if (oldest === undefined) break
+        this.#routeSourceCache.delete(oldest)
+      }
+      return source
+    } catch (error) {
+      this.#log.warn({ err: error, releaseId: release.id }, '读版本包路网失败')
+      return null
+    }
+  }
+
+  /** 按段读版本包里的一个 JSON 文件（不整包进内存） */
+  async #readZipJson<T>(key: string, size: number, path: string): Promise<T | null> {
+    const directory = await this.#zipDirectory(key, size)
+    const entry = directory.get(path)
+    if (!entry) return null
+    const parts: Buffer[] = []
+    for await (const chunk of this.#zipEntryChunks(key, entry.dataOffset, entry.size))
+      parts.push(chunk)
+    return JSON.parse(Buffer.concat(parts).toString('utf8')) as T
+  }
+
   /**
    * 设备位位置/朝向保存后由 fleet 的改位钩子调用：现算项目全部设备层，再逐个 ready
    * 版本重建/清除设备层覆盖；最后把因改位而过期的在途指令在服务端直接作废重下（H4）。
@@ -1669,7 +1773,10 @@ export class ReleaseService {
     if (!this.#key) return
     const rearmed = await this.#serialized(`overlay:${tenantId}:${projectId}`, async () => {
       try {
-        const { fresh, freshLayers } = await this.#collectFreshLayers(tenantId, projectId, false)
+        // B3-3 C：现算缓存按版本分开；这次刷新只重算「在用」版本，其余版本的旧条目
+        // （按旧坐标算的）必须丢掉，否则回滚 / 补建时读到的是上一次的坐标。
+        for (const key of this.#freshLayersCache.keys())
+          if (key.startsWith(`${tenantId}:${projectId}:`)) this.#freshLayersCache.delete(key)
         const ready = await withTenant(this.#db, tenantId, (tx) =>
           tx
             .select()
@@ -1732,7 +1839,15 @@ export class ReleaseService {
           }
           if (!release.manifest || !release.contentHash) continue
           try {
-            await this.#rebuildLayerOverlay(tenantId, release, fresh, freshLayers)
+            // B3-3 C：这个版本的设备层只用它自己包里已发布的路网 / 点位算（读不到就跳过该版本）
+            const collected = await this.#collectFreshLayers(tenantId, projectId, release, false)
+            if (!collected) continue
+            await this.#rebuildLayerOverlay(
+              tenantId,
+              release,
+              collected.fresh,
+              collected.freshLayers,
+            )
           } catch (error) {
             this.#log.warn({ err: error, releaseId: release.id }, '设备层覆盖重建失败')
           }
