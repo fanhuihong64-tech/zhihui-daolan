@@ -39,6 +39,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +68,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.MarkerPlanner
-import com.zhijing.core.design.TerminalLayout
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackageAttractMode
 import com.zhijing.core.generated.pkg.PackagePoi
@@ -754,15 +754,14 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
             GuideTopBar(content, session, nowMs, assistButton = topBarAssist)
             if (portrait) {
                 val screenUnits = (metrics.heightPx / (metrics.widthPx / 1080f)) - 112f
-                val homeFraction = portraitMapFraction(content, layout, metrics.widthPx, metrics.heightPx)
-                // 有定高（详情 / 常用语 / 导航 / 按比例的首页）时套一层 animateContentSize：高度变化平滑过渡；
-                // 地图为主的首页没有定高（吃剩余空间），维持权重布局不变。
+                // 竖屏地图高度：首页按模板取 MapShare 的比例，导航页统一 60%（第 5 条）
+                val homeMapHeight = portraitMapHeight(content, layout, metrics.widthPx, metrics.heightPx, screenUnits)
+                // 有定高（详情 / 常用语 / 导航 / 首页）时套一层 animateContentSize：高度变化平滑过渡。
                 val mapFixedHeight: Dp? = when {
                     session.mode == GuideMode.DETAIL && selected != null -> screenUnits.dp / 3
                     session.mode == GuideMode.PHRASES -> screenUnits.dp / 4
-                    navigating -> (screenUnits * 0.48f).dp
-                    session.mode == GuideMode.HOME && homeFraction != null ->
-                        ((screenUnits + 112f) * homeFraction - 112f).coerceAtLeast(screenUnits * 0.25f).dp
+                    navigating -> (screenUnits * MapShare.PORTRAIT).dp
+                    session.mode == GuideMode.HOME -> homeMapHeight
                     else -> null
                 }
                 if (mapFixedHeight != null) {
@@ -782,25 +781,29 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                     session.mode == GuideMode.SEARCH ->
                         SearchPanel(content, session, 92.dp, 104.dp, 3, Modifier.fillMaxWidth().height(1000.dp))
                     session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxWidth().weight(1f))
-                    else -> HomePanel(content, session, layout, portrait = true, nowMs = nowMs, modifier = if (homeFraction != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
+                    else -> HomePanel(content, session, layout, portrait = true, nowMs = nowMs, modifier = Modifier.fillMaxWidth().weight(1f))
                 }
             } else {
-                Row(Modifier.fillMaxWidth().weight(1f)) {
-                    // 地图裁在自己的格子里：导航时相机缩得小，底图瓦片的越界部分会画到格子上方盖住顶栏
-                    MapPane(content, session, camera, Modifier.weight(1f).fillMaxHeight().clipToBounds(), nav, flowPhase)
-                    val targetPanelWidth = if (session.mode == GuideMode.HOME) landscapePanelWidth(layout, metrics.layout == TerminalLayout.SQUARE) else 840.dp
+                // 横屏右栏占整宽的 30%（第 5 条），地图拿剩下的；搜索页键盘固定键宽，保留最小宽度
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val panelMin = if (session.mode == GuideMode.SEARCH) MapShare.SEARCH_PANEL_MIN else MapShare.LANDSCAPE_PANEL_MIN
+                    val targetPanelWidth = maxOf(maxWidth * MapShare.LANDSCAPE_PANEL, panelMin)
                     val panelWidth by animateDpAsState(targetPanelWidth, layoutSpec, label = "panelWidth")
-                    Box(Modifier.width(panelWidth).fillMaxHeight().background(c.surfacePanel).clipToBounds()) {
-                        when {
-                            navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxSize())
-                            session.mode == GuideMode.DETAIL && selected != null ->
-                                DetailEnter(selected.id, reduced, portrait = false, modifier = Modifier.fillMaxSize()) {
-                                    DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
-                                }
-                            session.mode == GuideMode.SEARCH ->
-                                SearchPanel(content, session, 68.dp, 88.dp, 3, Modifier.fillMaxSize())
-                            session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxSize())
-                            else -> HomePanel(content, session, layout, portrait = false, nowMs = nowMs, modifier = Modifier.fillMaxSize())
+                    Row(Modifier.fillMaxSize()) {
+                        // 地图裁在自己的格子里：导航时相机缩得小，底图瓦片的越界部分会画到格子上方盖住顶栏
+                        MapPane(content, session, camera, Modifier.weight(1f).fillMaxHeight().clipToBounds(), nav, flowPhase)
+                        Box(Modifier.width(panelWidth).fillMaxHeight().background(c.surfacePanel).clipToBounds()) {
+                            when {
+                                navigating -> NavPanel(content, session, nav!!, Modifier.fillMaxSize())
+                                session.mode == GuideMode.DETAIL && selected != null ->
+                                    DetailEnter(selected.id, reduced, portrait = false, modifier = Modifier.fillMaxSize()) {
+                                        DetailPanel(content, session, selected, tiles, Modifier.fillMaxSize())
+                                    }
+                                session.mode == GuideMode.SEARCH ->
+                                    SearchPanel(content, session, 68.dp, 88.dp, 3, Modifier.fillMaxSize())
+                                session.mode == GuideMode.PHRASES -> PhrasePanel(content, session, Modifier.fillMaxSize())
+                                else -> HomePanel(content, session, layout, portrait = false, nowMs = nowMs, modifier = Modifier.fillMaxSize())
+                            }
                         }
                     }
                 }
