@@ -26,6 +26,62 @@ export const TARGET_STATUS_LABEL: Record<RolloutTargetStatus, string> = {
   superseded: '已被接替',
 }
 
+/**
+ * 下发页的统一进度口径（B3-5）：把指令与回执的细状态收成游客和运营都看得懂的四档——
+ * 未轮到 / 待送达 / 已通知 / 下载中 / 待切换 / 已应用。失败与取消照旧单列。
+ */
+export type TargetStage =
+  | 'pending'
+  | 'delivering'
+  | 'notified'
+  | 'downloading'
+  | 'waiting'
+  | 'active'
+  | 'failed'
+  | 'cancelled'
+
+export const TARGET_STAGE_LABEL: Record<TargetStage, string> = {
+  pending: '未轮到',
+  delivering: '待送达',
+  notified: '已通知',
+  downloading: '下载中',
+  waiting: '待切换',
+  active: '已应用',
+  failed: '失败',
+  cancelled: '已取消',
+}
+
+export function targetStage(
+  t: Pick<RolloutTarget, 'status' | 'deliveredAt' | 'notifiedAt' | 'noticeShownAt'>,
+): TargetStage {
+  switch (t.status) {
+    case 'pending':
+      return 'pending'
+    case 'queued':
+      return t.deliveredAt || t.notifiedAt || t.noticeShownAt ? 'notified' : 'delivering'
+    case 'downloading':
+    case 'verifying':
+      return 'downloading'
+    case 'waiting_idle':
+    case 'switching':
+      return 'waiting'
+    case 'active':
+      return 'active'
+    case 'failed':
+      return 'failed'
+    default:
+      return 'cancelled'
+  }
+}
+
+/** 「已通知」的解释：离线设备上线后才会送达，别让人以为点了没反应 */
+export function stageHint(t: RolloutTarget): string | null {
+  const stage = targetStage(t)
+  if (stage === 'delivering' && !t.online) return '设备离线，上线后送达'
+  if (stage === 'notified' && t.noticeShownAt) return '终端已显示更新提示'
+  return null
+}
+
 export const ROLLOUT_STATUS_LABEL: Record<Rollout['status'], string> = {
   scheduled: '等待开始',
   running: '进行中',

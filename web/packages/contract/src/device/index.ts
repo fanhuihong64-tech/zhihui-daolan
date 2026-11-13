@@ -13,7 +13,7 @@
 
 import { z } from 'zod'
 import { idSchema, timestampSchema } from '../conventions/index.js'
-import { updateContentParamsSchema } from '../package/index.js'
+import { updateContentNoticeKindSchema, updateContentParamsSchema } from '../package/index.js'
 
 export const DEVICE_NAMESPACE = 'device' as const
 
@@ -403,12 +403,13 @@ export const deviceMessageTypeSchema = z
     'assist.ack',
     'assist.reply',
     'assist.signal',
+    'rollout.notice',
   ])
   .meta({
     id: 'DeviceMessageType',
     title: '消息类型',
     description:
-      'assist.raise 终端 → 网关：游客求助（含离线补发）；assist.ack 网关 → 终端：已受理与状态变化；assist.reply 网关 → 终端：管理员文字回复；assist.signal 双向：通话信令（WebRTC：响铃、SDP、ICE 候选、降级、挂断；后台浏览器 ↔ api ↔ 网关 ↔ 终端）',
+      'assist.raise 终端 → 网关：游客求助（含离线补发）；assist.ack 网关 → 终端：已受理与状态变化；assist.reply 网关 → 终端：管理员文字回复；assist.signal 双向：通话信令（WebRTC：响铃、SDP、ICE 候选、降级、挂断；后台浏览器 ↔ api ↔ 网关 ↔ 终端）；rollout.notice 网关 → 终端：有新内容正在更新（B3-5，旧 App 按未知类型忽略，不回执）',
   })
 
 export type DeviceMessageType = z.infer<typeof deviceMessageTypeSchema>
@@ -598,8 +599,18 @@ export const deviceAuthRefreshSchema = z
   .meta({ id: 'DeviceAuthRefresh', title: '在线续期令牌' })
 
 export const deviceEventKindSchema = z
-  .enum(['log', 'crash', 'peripheral', 'offlineSummary', 'usageBatch'])
-  .meta({ id: 'DeviceEventKind', title: '终端事件种类' })
+  .enum(['log', 'crash', 'peripheral', 'offlineSummary', 'usageBatch', 'rollout_notice_shown'])
+  .meta({
+    id: 'DeviceEventKind',
+    title: '终端事件种类',
+    description:
+      'rollout_notice_shown：新 App 收到 rollout.notice 后回的「提示已显示」（data.rolloutId）；旧 App 不回，后台据此区分已送达与已显示',
+  })
+
+/** rollout_notice_shown 事件的 data：哪次下发的提示已在终端显示出来 */
+export const deviceRolloutNoticeShownSchema = z
+  .object({ rolloutId: idSchema })
+  .meta({ id: 'DeviceRolloutNoticeShown', title: '更新提示已显示' })
 
 export const deviceEventPayloadSchema = z
   .object({
@@ -851,6 +862,27 @@ export type AssistSignalKind = z.infer<typeof assistSignalKindSchema>
 export type AssistIceServer = z.infer<typeof assistIceServerSchema>
 export type AssistSignalPayload = z.infer<typeof assistSignalPayloadSchema>
 
+/**
+ * 下发开始提示（B3-5）：网关 → 终端，下发一开始就发给全部目标（含还没轮到的后批），
+ * 终端在任何页面先显示「有新内容正在更新」。旧 App 解不出这个 type，按未知消息忽略、不回执。
+ * batch 从 0 起（第 1 批 = 0）；expectedStartAt 只在定时下发时有值。
+ */
+export const rolloutNoticePayloadSchema = z
+  .object({
+    rolloutId: idSchema,
+    releaseSeq: z.int().positive(),
+    versionLabel: z.string().min(1).max(32),
+    kind: updateContentNoticeKindSchema,
+    estimatedBytes: z.int().nonnegative(),
+    batch: z.int().nonnegative(),
+    expectedStartAt: timestampSchema.nullable(),
+    title: z.string().min(1).max(20),
+    quiet: z.boolean(),
+  })
+  .meta({ id: 'RolloutNoticePayload', title: '下发开始提示' })
+
+export type RolloutNoticePayload = z.infer<typeof rolloutNoticePayloadSchema>
+
 /** 一条信令最多多大（SDP 带视频时约 5–10 KB），网关与 api 都按它拦 */
 export const ASSIST_SIGNAL_MAX_BYTES = 32 * 1024
 
@@ -872,6 +904,7 @@ export const deviceSchemas = {
   AuthRefresh: deviceAuthRefreshSchema,
   EventPayload: deviceEventPayloadSchema,
   ErrorPayload: deviceErrorPayloadSchema,
+  RolloutNoticePayload: rolloutNoticePayloadSchema,
   RebootParams: commandParamsSchemas.reboot,
   ScreenshotParams: screenshotParamsSchema,
   SetVolumeParams: setVolumeParamsSchema,
@@ -892,6 +925,7 @@ export const deviceSchemas = {
   ContentTrigger: deviceContentTriggerSchema,
   OfflineSample: deviceOfflineSampleSchema,
   OfflineSummary: deviceOfflineSummarySchema,
+  RolloutNoticeShown: deviceRolloutNoticeShownSchema,
   UsageEventType: deviceUsageEventTypeSchema,
   UsageEvent: deviceUsageEventSchema,
   UsageBatch: deviceUsageBatchSchema,

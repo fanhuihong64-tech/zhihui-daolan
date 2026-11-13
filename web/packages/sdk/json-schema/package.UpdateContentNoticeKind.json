@@ -1,0 +1,12 @@
+{
+  "$id": "https://zhijing.dev/schema/package.UpdateContentNoticeKind.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/UpdateContentNoticeKind",
+  "$defs": {
+    "UpdateContentNoticeKind": {
+      "type": "string",
+      "enum": ["content", "customize", "standby", "settings", "device_layer"],
+      "title": "更新提示种类"
+    }
+  }
+}

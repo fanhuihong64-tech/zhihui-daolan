@@ -45,6 +45,8 @@ export interface ApiConfig {
   licensePublicKey: string | undefined
   /** 是否在本进程运行 Outbox 投递器与 pg-boss 消费者（多实例时可只让部分实例跑） */
   runWorkers: boolean
+  /** 下发开始提示 rollout.notice 开关（ZJ_ROLLOUT_NOTICE，默认开；设 0 时只发 updateContent.notice） */
+  rolloutNotice: boolean
   /** 设备访问令牌签名私钥（Ed25519 PKCS#8 PEM 或其 base64，DEVICE_TOKEN_PRIVATE_KEY）；开发缺省时启动生成临时密钥 */
   deviceTokenPrivateKey: string | undefined
   /** 签名密钥 ID（DEVICE_TOKEN_KID，默认 k1），网关按它选公钥 */
@@ -94,6 +96,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       Object.entries(env).filter(([key]) => key.startsWith('STORAGE_') || key.startsWith('S3_')),
     ),
     runWorkers: env.RUN_WORKERS !== 'false',
+    rolloutNotice: env.ZJ_ROLLOUT_NOTICE !== '0',
     deployMode: env.DEPLOY_MODE === 'private' ? 'private' : 'saas',
     metricsToken: env.METRICS_TOKEN || undefined,
     licenseFile: env.LICENSE_FILE || undefined,

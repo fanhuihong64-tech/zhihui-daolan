@@ -267,18 +267,19 @@ function PublishDialog({
   )
 }
 
+// 与发布页同一口径（B3-5）：已通知 / 待送达 / 还没激活
 const DELIVERY_TEXT: Record<CustomizeDelivery['state'], string> = {
-  pushing: '在线，正在推送',
-  on_reconnect: '离线，上线后自动更新',
+  pushing: '已通知 · 正在推送',
+  on_reconnect: '待送达 · 上线后自动更新',
   on_activate: '还没激活，激活后直接生效',
 }
 
-/** 下发情况的一句话：在线 2 台正在推送 · 离线 1 台上线后更新 · 未激活 1 台激活后生效 */
+/** 下发情况的一句话：已通知 2 台正在推送 · 待送达 1 台上线后更新 · 未激活 1 台激活后生效 */
 function deliverySummary(list: readonly CustomizeDelivery[]) {
   const n = (s: CustomizeDelivery['state']) => list.filter((d) => d.state === s).length
   return [
-    n('pushing') && `在线 ${n('pushing')} 台正在推送`,
-    n('on_reconnect') && `离线 ${n('on_reconnect')} 台上线后自动更新`,
+    n('pushing') && `已通知 ${n('pushing')} 台正在推送`,
+    n('on_reconnect') && `待送达 ${n('on_reconnect')} 台上线后自动更新`,
     n('on_activate') && `未激活 ${n('on_activate')} 台激活后直接生效`,
   ]
     .filter(Boolean)

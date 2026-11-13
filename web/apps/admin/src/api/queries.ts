@@ -104,6 +104,10 @@ export function useRollouts(projectId: string | undefined) {
       (await api.rollout.list({ projectId: projectId as string, limit: 20 })).items,
     enabled: Boolean(projectId),
     placeholderData: keepPreviousData,
+    // 有进行中的下发时列表也跟着刷新（计数行要变）
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((r) => r.status === 'running') ? 2_000 : false,
+    refetchIntervalInBackground: false,
   })
 }
 
@@ -113,6 +117,12 @@ export function useRollout(id: string | undefined) {
     queryFn: () => api.rollout.get({ id: id as string }),
     enabled: Boolean(id),
     placeholderData: keepPreviousData,
+    // 进行中每 2 秒刷新（B3-5：下发页要看「已通知 / 下载中」的变化），完成后停止
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'running' || status === 'scheduled' ? 2_000 : false
+    },
+    refetchIntervalInBackground: false,
   })
 }
 
