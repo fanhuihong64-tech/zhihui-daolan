@@ -7,12 +7,14 @@
   "scripts": {
     "measure": "node measure.ts",
     "bundle": "node bundle-report.ts",
+    "route-bench": "node route-bench.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "@zhijing/config": "workspace:*",
+    "@zhijing/core": "workspace:*",
     "typescript": "catalog:",
     "vite": "catalog:"
   }

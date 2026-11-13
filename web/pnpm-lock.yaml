@@ -1074,6 +1074,9 @@ importers:
       '@zhijing/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@zhijing/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
