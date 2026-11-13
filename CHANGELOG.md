@@ -7,6 +7,20 @@
 
 （本节即下一版的内容，发布时按新规则定为 **ZJ1.0**（内部版本 1.0.0），标题改为 `## [ZJ1.0] - 日期`；规则见 `docs/版本与发布规范.md` §1。）
 
+下发即通知（B3-5，分支 kimi/t23-backend-b3-5-notice）：
+
+### 新增
+
+- 下发一开始就给全部目标（含分批下发里还没轮到的后批）发一条 `rollout.notice`：终端在任何页面先看到「有新内容正在更新 · ZJ1.1」。离线设备上线后补发一次；旧 App 按未知消息类型忽略，不回执、不崩、不影响后续更新。
+- `command(updateContent)` 参数新增可选 `notice`：新 App 收到指令即显示提示，不必等进度页。内容更新、终端定制、屏保分别标 `content` / `customize` / `standby`；改位触发的设备层小差分标 `device_layer` 且 `quiet`（只在维护页显示）。`estimatedBytes` 按这台设备实际要下的差分或整包算。
+- 下发目标记录三个时间（迁移 0036）：`deliveredAt`（指令送进网关会话）、`notifiedAt`（终端确认收到）、`noticeShownAt`（新 App 回「提示已显示」）。
+- 新 App 回执事件 `rollout_notice_shown`；后台据此区分「已送达」与「已通知」。
+
+### 变更
+
+- 下发页每台设备的状态收成四档人话：未轮到 / 待送达 / 已通知 / 下载中 / 待切换 / 已应用；顶部计数改为「已通知 n · 下载中 n · 已应用 n · 失败 n / 共 N」，进行中每 2 秒刷新、完成即停。终端定制页的「下发情况一句话」改用同一口径。
+- 网关下行无需改动：`rollout.notice` 走现有 `command` 通道原样转发。部署可用 `ZJ_ROLLOUT_NOTICE=0` 关掉新消息、只保留 `updateContent.notice`。
+
 后台第二轮（B2，分支 muse/backend）：
 
 ### 修复

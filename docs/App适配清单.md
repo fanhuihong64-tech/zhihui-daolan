@@ -2,6 +2,41 @@
 
 后台（web/）改动对安卓终端 App 的影响逐条登记在这里：改了什么、旧 App 的表现（必须不崩）、新 App 要改什么才能用上。没有影响的批次不登记，回报里写「本次无 App 影响」。
 
+## 2026-11-13 · B3-5 下发即通知（分支 kimi/t23-backend-b3-5-notice，安卓本次不改）
+
+### 1. 新下行消息 `rollout.notice`（网关 → 终端，可选能力）
+
+- 改了什么：契约 `DeviceMessageType` 新增一个取值 `rollout.notice`；下发一开始（含定时到点、含分批下发里还没轮到的后批），api 给全部在线目标各发一条：
+  `{ rolloutId, releaseSeq, versionLabel, kind, estimatedBytes, batch, expectedStartAt|null, title, quiet }`。
+  `kind`：`content` / `customize` / `standby` / `settings` / `device_layer`；`versionLabel` 是给人看的内容版本号（第 1 个内容版本 = `ZJ1.1`，第 2 个 = `ZJ1.2`）；`batch` 从 0 起（第 1 批 = 0）；`quiet` 为 true 表示小更新（设备层覆盖），不打扰游客。网关对下行信封原样转发，未做任何改动。
+- 旧 App 0.8.0 表现：信封里的 `type` 解不出来，按既有的「忽略无法解析的消息」分支处理——**不崩、不回执、不断线，后续的 `command(updateContent)` 照常处理**。因此旧 App 的下发流程与现在完全一致（后台静默更新、首激活/无内容时才出现进度页）。服务端不依赖旧 App 回执，也不会因缺少回执判失败。
+- 新 App 要改：
+  - 收到 `rollout.notice` 后，在导览、点位详情、屏保等页面顶部显示提示条「有新内容正在更新 · ZJ1.1」（`title` / `versionLabel` 用服务端给的）；下载中显示进度百分比；`switchWhen = idle` 且已校验时改为「新内容已就绪，空闲时自动切换」；切换完成显示「已更新到 ZJ1.1」3 秒后消失；失败不打扰游客，只在维护页显示。求助通话、讲解播放中不遮挡，只在角落显示小圆点；屏保页显示在底部，不影响素材播放。
+  - 收到并显示后回一条 `event`：`kind = rollout_notice_shown`，`data = { rolloutId }`（新契约 `DeviceRolloutNoticeShown`）。后台据此把该设备从「已送达」升级为「已通知（终端已显示）」。
+  - `quiet = true` 时只在维护页显示，不弹提示条。
+
+### 2. `command(updateContent)` 参数新增可选字段 `notice`
+
+- 改了什么：`UpdateContentParams` 新增可选 `notice: { kind, versionLabel, estimatedBytes, title, quiet }`，含义同上，`estimatedBytes` 是**这台设备**实际要下载的字节（差分基线对得上用差分大小，否则整包）；改位触发的设备层覆盖小差分 `kind = device_layer`、`quiet = true`。
+- 旧 App 0.8.0 表现：JSON 解析 `ignoreUnknownKeys`，未知字段忽略；不读 `notice` 即行为与现在完全一样。缺失 `notice` 时，新 App 也应按 `kind = content`、`quiet = false` 处理。
+- 新 App 要改：收到指令即显示提示（不必等 `ContentProgressScreen` 的进度页），这样「能立即知道」才真正变成「能立即看到」。设置类指令（音量、亮度、开关机等）不带 `notice`，不应弹「有新内容」。
+
+### 3. 终端事件 `event` 新增 kind `rollout_notice_shown`
+
+- 改了什么：`DeviceEventKind` 新增一个取值，`data` 结构为 `{ rolloutId }`。网关原样上行，api 按 kind 处理并写进下发目标时间。
+- 旧 App 表现：不发这个事件，无影响。
+- 新 App 要改：按第 1 条要求回执。未回执时后台只显示「已通知（已送达）」，不影响下发结果。
+
+### 4. 后台接口新增字段（终端不消费）
+
+- `RolloutTarget` 新增可选 `deliveredAt` / `notifiedAt` / `noticeShownAt`；`RolloutCounts` 新增可选 `notified` / `downloading` / `waiting`。都是后台展示用，安卓不调用。
+- 内容包格式、`routes.json`、设备层 `devices/<slot>.json`、心跳字段均未改动。
+
+### 5. 生成物说明
+
+- Go 协议生成物（网关）已随契约重新生成并提交。
+- Kotlin 协议生成物（`android/core/.../generated/protocol/Protocol.kt` 与 `pkg/ContentPackage.kt`）与本次契约不同步是**故意的**：本任务不改 `android/`，安卓侧在实现第 1–3 条时按 `pnpm gen` 重新生成即可拿到 `DeviceMessageType.ROLLOUT_NOTICE`、`RolloutNoticePayload`、`DeviceEventKind.ROLLOUT_NOTICE_SHOWN`、`UpdateContentNotice`。
+
 ## 2026-11-12 · B2 后台第二轮（分支 muse/backend）
 
 ### 1. 删设备后终端再刷令牌返回 `DEVICE_CREDENTIAL_REVOKED`
