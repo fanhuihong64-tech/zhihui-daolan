@@ -1,11 +1,15 @@
 import { hostname } from 'node:os'
 import { ASSIST_ESCALATE_SECONDS } from '@zhijing/contract'
 import { QUEUES } from '@zhijing/db'
+import { DEFAULT_STORAGE_DIR } from '@zhijing/storage'
 import { pino } from 'pino'
 import { buildApp } from './app.js'
 import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js'
 import { Directory } from './auth/directory.js'
 import { AuthService } from './auth/service.js'
+import { BRAIN_TASK_BY_KEY, type BrainTask } from './brain/registry.js'
+import { BrainService } from './brain/service.pg.js'
+import { type BrainRedis, JobTracker } from './brain/tracking.js'
 import { loadConfig } from './config.js'
 import {
   createInfrastructure,
@@ -60,6 +64,18 @@ import { loggerOptions } from './observability/logging.js'
 const config = loadConfig()
 const logger = pino(loggerOptions(config.logLevel, config.serviceName, config.version))
 const infra = createInfrastructure(config, logger)
+const instanceName = `${hostname()}-${process.pid}`
+const processStartedAt = Date.now()
+const jobTracker = new JobTracker({
+  instance: instanceName,
+  redis: infra.redis as unknown as BrainRedis,
+  log: logger,
+})
+function taskOf(key: string): BrainTask {
+  const task = BRAIN_TASK_BY_KEY.get(key)
+  if (!task) throw new Error(`后台任务没有登记：${key}`)
+  return task
+}
 /** 许可证设备额度（私有化）；SaaS 暂不限（套餐额度随商务模块） */
 let licensedDevices: number | null = null
 
@@ -355,6 +371,27 @@ deviceFleet.setDeviceReplacedHook((tx, info) =>
 )
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
+// 知径智慧导览大脑（B3-4）：任务追踪、健康巡检、死信重投；巡检结果只存平台级
+const brain = new BrainService({
+  db: infra.db,
+  redis: infra.redis as unknown as BrainRedis,
+  storage: infra.storage,
+  boss: infra.boss,
+  tracker: jobTracker,
+  notifications,
+  directory: new PgNotifyDirectory(infra.db),
+  tenants: () => deviceFleet.tenantsWithDevices(),
+  options: {
+    version: config.version,
+    instance: instanceName,
+    gatewayUrl: config.deviceGatewayUrl,
+    signingConfigured: signingKey !== null,
+    storageDir: config.storageEnv.STORAGE_DIR || DEFAULT_STORAGE_DIR,
+    startedAt: processStartedAt,
+  },
+  signal: notifySignal,
+  log: logger,
+})
 
 const app = await buildApp({
   auth,
@@ -408,6 +445,8 @@ const app = await buildApp({
   idempotency: infra.idempotency,
   readinessChecks: infra.readinessChecks,
   metricsSources: infra.metricsSources,
+  brain,
+  onMetrics: (metrics) => jobTracker.setMetrics(metrics.jobs),
 })
 
 // 上行消费（网关 → Redis 流）与设备定时维护：只在跑 worker 的实例上
@@ -438,7 +477,9 @@ const uplink = new UplinkConsumer(
 )
 let maintenanceTimer: NodeJS.Timeout | undefined
 let tickTimer: NodeJS.Timeout | undefined
+let patrolFallbackTimer: NodeJS.Timeout | undefined
 let tickRunning = false
+let lastPatrolAt = 0
 async function startDeviceWorkers() {
   await uplinkRedis.connect()
   await uplink.start()
@@ -447,28 +488,27 @@ async function startDeviceWorkers() {
   tickTimer = setInterval(() => {
     if (tickRunning) return
     tickRunning = true
-    deviceFleet
-      .tenantsWithDevices()
-      .then((tenants) => releaseService.tick(tenants))
-      .catch((error: unknown) => logger.warn({ err: error }, '精确推进失败'))
+    void jobTracker
+      .runSafely(taskOf('release-tick'), async () => {
+        const tenants = await deviceFleet.tenantsWithDevices()
+        await releaseService.tick(tenants)
+      })
       .finally(() => {
         tickRunning = false
       })
   }, 1_000)
   maintenanceTimer = setInterval(() => {
-    deviceFleet
-      .tenantsWithDevices()
-      .then((tenants) => deviceFleet.maintain(tenants))
-      .then(async (r) => {
-        if (r.expired || r.redelivered) logger.info(r, '设备维护完成')
-        const tenants = await deviceFleet.tenantsWithDevices()
-        await releaseService.maintain(tenants)
-        // 求助超时升级的兜底（队列任务丢了、api 重启时）
-        for (const t of tenants) await assist.escalateOverdue(t)
-        const ins = await insightService.maintain(tenants)
-        if (ins.recomputed || ins.cleaned) logger.info(ins, '数据统计汇总完成')
-      })
-      .catch((error: unknown) => logger.warn({ err: error }, '设备维护失败'))
+    void jobTracker.runSafely(taskOf('device-maintenance'), async () => {
+      const first = await deviceFleet.tenantsWithDevices()
+      const r = await deviceFleet.maintain(first)
+      if (r.expired || r.redelivered) logger.info(r, '设备维护完成')
+      const tenants = await deviceFleet.tenantsWithDevices()
+      await releaseService.maintain(tenants)
+      // 求助超时升级的兜底（队列任务丢了、api 重启时）
+      for (const t of tenants) await assist.escalateOverdue(t)
+      const ins = await insightService.maintain(tenants)
+      if (ins.recomputed || ins.cleaned) logger.info(ins, '数据统计汇总完成')
+    })
   }, 60_000)
   logger.info('设备上行消费与维护已启动')
 }
@@ -477,6 +517,8 @@ const shutdown = async (signal: string) => {
   app.log.info({ signal }, '收到退出信号，正在关闭')
   if (maintenanceTimer) clearInterval(maintenanceTimer)
   if (tickTimer) clearInterval(tickTimer)
+  if (patrolFallbackTimer) clearInterval(patrolFallbackTimer)
+  brain.close()
   await uplink.stop()
   if (uplinkRedis.isOpen) await uplinkRedis.close()
   await app.close()
@@ -488,19 +530,23 @@ process.once('SIGTERM', () => void shutdown('SIGTERM'))
 
 try {
   if (config.runWorkers) {
-    await infra.startWorkers(app.log)
+    // Outbox 投递器与领域事件 / 维护队列也纳入运行追踪（B3-4）
+    infra.setTrackRun((key, fn) => jobTracker.run(taskOf(key), fn))
+    await infra.startWorkers(app.log, (key, fn) => jobTracker.run(taskOf(key), fn))
     await startDeviceWorkers()
     await infra.boss.work<{ tenantId: string; basemapId: string }>(
       QUEUES.basemapTiles,
       { batchSize: 1 },
       async ([job]) => {
         if (!job) return
-        const started = Date.now()
-        const result = await spaceEditor.processBasemap(job.data.tenantId, job.data.basemapId)
-        logger.info(
-          { basemapId: job.data.basemapId, result, ms: Date.now() - started },
-          '底图切片完成',
-        )
+        await jobTracker.run(taskOf('basemap-tiles'), async () => {
+          const started = Date.now()
+          const result = await spaceEditor.processBasemap(job.data.tenantId, job.data.basemapId)
+          logger.info(
+            { basemapId: job.data.basemapId, result, ms: Date.now() - started },
+            '底图切片完成',
+          )
+        })
       },
     )
     // 现场求助超时升级：建单 60 秒后检查，仍待接则升级通知（并发安全，重复执行无副作用）
@@ -509,8 +555,11 @@ try {
       { batchSize: 1 },
       async ([job]) => {
         if (!job) return
-        const escalated = await assist.escalate(job.data.tenantId, job.data.requestId)
-        if (escalated) logger.info({ requestId: job.data.requestId }, '求助超时无人接，已升级通知')
+        await jobTracker.run(taskOf('assist-escalate'), async () => {
+          const escalated = await assist.escalate(job.data.tenantId, job.data.requestId)
+          if (escalated)
+            logger.info({ requestId: job.data.requestId }, '求助超时无人接，已升级通知')
+        })
       },
     )
     // 讲解音频合成：一条一个任务；可重试错误抛出由 pg-boss 指数退避（队列配置见 @zhijing/db boss.ts）
@@ -519,8 +568,10 @@ try {
       { batchSize: 1 },
       async ([job]) => {
         if (!job) return
-        const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
-        await voice.processItem(job.data.tenantId, job.data.itemId, attempt)
+        await jobTracker.run(taskOf('tts-synthesize'), async () => {
+          const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
+          await voice.processItem(job.data.tenantId, job.data.itemId, attempt)
+        })
       },
     )
     // 短语音频：同上，一条一个任务；可重试错误由 pg-boss 指数退避
@@ -529,8 +580,10 @@ try {
       { batchSize: 1 },
       async ([job]) => {
         if (!job) return
-        const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
-        await phrasebook.processText(job.data.tenantId, job.data.textId, attempt)
+        await jobTracker.run(taskOf('phrase-synthesize'), async () => {
+          const attempt = ((job as { retryCount?: number }).retryCount ?? 0) + 1
+          await phrasebook.processText(job.data.tenantId, job.data.textId, attempt)
+        })
       },
     )
     await infra.boss.work<{ tenantId: string; mediaId: string }>(
@@ -538,15 +591,20 @@ try {
       { batchSize: 1 },
       async ([job]) => {
         if (!job) return
-        const result = await media.transcode(job.data.tenantId, job.data.mediaId)
-        logger.info({ mediaId: job.data.mediaId, result }, '视频转码结束')
+        await jobTracker.run(taskOf('media-transcode'), async () => {
+          const result = await media.transcode(job.data.tenantId, job.data.mediaId)
+          logger.info({ mediaId: job.data.mediaId, result }, '视频转码结束')
+        })
       },
     )
     await infra.boss.work<{ tenantId: string; releaseId: string }>(
       QUEUES.releaseBuild,
       { batchSize: 1 },
       async ([job]) => {
-        if (job) await releaseService.build(job.data.tenantId, job.data.releaseId)
+        if (!job) return
+        await jobTracker.run(taskOf('release-build'), () =>
+          releaseService.build(job.data.tenantId, job.data.releaseId),
+        )
       },
     )
     // 定时发布：延时任务到点唤醒执行；未到期（改期）时服务会按新时间重新投递，维护循环另有兜底
@@ -554,7 +612,10 @@ try {
       QUEUES.releaseSchedule,
       { batchSize: 1 },
       async ([job]) => {
-        if (job) await releaseService.executeDueSchedule(job.data.tenantId, job.data.scheduleId)
+        if (!job) return
+        await jobTracker.run(taskOf('release-schedule'), () =>
+          releaseService.executeDueSchedule(job.data.tenantId, job.data.scheduleId),
+        )
       },
     )
     // 路网自动重算（B3-3）：CPU 活，单 worker 串行；同空间已去抖（入队时 singletonKey = spaceId）
@@ -562,9 +623,29 @@ try {
       QUEUES.routeRecompute,
       { batchSize: 1 },
       async ([job]) => {
-        if (job) await routeRecompute.run(job.data)
+        if (!job) return
+        await jobTracker.run(taskOf('route-recompute'), () => routeRecompute.run(job.data))
       },
     )
+    // 健康巡检（B3-4）：pg-boss 定时任务，5 分钟一次；多实例下由 schedule 保证单实例执行
+    await infra.boss.schedule(QUEUES.healthPatrol, '*/5 * * * *')
+    await infra.boss.work(QUEUES.healthPatrol, { batchSize: 1 }, async () => {
+      await jobTracker.run(taskOf('health-patrol'), async () => {
+        await brain.patrol()
+        lastPatrolAt = Date.now()
+      })
+    })
+    // 兜底：pg-boss 表丢失 / 队列不可用时，巡检本身也得被发现。
+    // 10 分钟没有成功巡检就由进程直接跑一次（Redis 锁保证不会与定时任务重复）。
+    patrolFallbackTimer = setInterval(() => {
+      if (Date.now() - lastPatrolAt < 10 * 60_000) return
+      void brain
+        .patrol()
+        .then((result) => {
+          if (!result.skipped) lastPatrolAt = Date.now()
+        })
+        .catch((error: unknown) => logger.warn({ err: error }, '兜底巡检失败'))
+    }, 5 * 60_000)
   }
   await app.listen({ host: config.host, port: config.port })
 } catch (error) {

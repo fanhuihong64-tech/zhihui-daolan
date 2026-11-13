@@ -55,7 +55,12 @@ export interface Infrastructure {
   /** /metrics 数据源：连接池与队列积压 */
   metricsSources: MetricsSources
   /** 启动后台工作：Outbox 投递器、pg-boss（领域事件消费、定时维护） */
-  startWorkers(logger: FastifyBaseLogger): Promise<void>
+  startWorkers(
+    logger: FastifyBaseLogger,
+    track?: ((jobKey: string, fn: () => Promise<void>) => Promise<void>) | undefined,
+  ): Promise<void>
+  /** 给 Outbox 投递器套运行追踪（server.ts 建好 JobTracker 后调用） */
+  setTrackRun(track: (<T>(jobKey: string, fn: () => Promise<T>) => Promise<T>) | undefined): void
   close(): Promise<void>
 }
 
@@ -145,11 +150,13 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
     applicationName: `${config.serviceName}-boss`,
   })
   boss.on('error', (error) => logger.error({ err: error }, 'pg-boss 出错'))
+  let trackRun: (<T>(jobKey: string, fn: () => Promise<T>) => Promise<T>) | undefined
   const relay = new OutboxRelay({
     pool: relayPool,
     sinks: [pgBossSink(boss), redisSink(redis)],
     validate: validateEvent,
     logger,
+    trackRun: (fn) => (trackRun ? trackRun('outbox-relay', fn) : fn()),
   })
   let workersStarted = false
 
@@ -183,18 +190,27 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
       },
     },
 
-    async startWorkers(workerLogger) {
+    setTrackRun(track) {
+      trackRun = track
+    },
+
+    async startWorkers(workerLogger, track) {
+      const run = (key: string, fn: () => Promise<void>) => (track ? track(key, fn) : fn())
       await boss.start()
       await ensureQueues(boss)
       await boss.work<OutboxEvent>(QUEUES.domainEvents, { batchSize: 10 }, async (jobs) => {
-        for (const job of jobs) await events.dispatch(job.data)
+        await run('domain-events', async () => {
+          for (const job of jobs) await events.dispatch(job.data)
+        })
       })
       await boss.schedule(QUEUES.maintenance, '*/15 * * * *')
       await boss.work(QUEUES.maintenance, async () => {
-        const outbox = await purgePublishedOutbox(relayPool)
-        const keys = await purgeExpiredIdempotencyKeys(relayPool)
-        const tombstones = await purgeExpiredCredentialTombstones(relayPool)
-        workerLogger.info({ outbox, idempotencyKeys: keys, tombstones }, '定时清理完成')
+        await run('maintenance', async () => {
+          const outbox = await purgePublishedOutbox(relayPool)
+          const keys = await purgeExpiredIdempotencyKeys(relayPool)
+          const tombstones = await purgeExpiredCredentialTombstones(relayPool)
+          workerLogger.info({ outbox, idempotencyKeys: keys, tombstones }, '定时清理完成')
+        })
       })
       relay.start()
       workersStarted = true

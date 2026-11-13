@@ -254,6 +254,7 @@ export const AUDIT_ACTIONS = [
   'assist.request.false_alarm',
   'assist.request.escalated',
   'assist.settings.saved',
+  'brain.dead_letter.redrive',
 ] as const
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS).meta({ description: '审计动作' })
