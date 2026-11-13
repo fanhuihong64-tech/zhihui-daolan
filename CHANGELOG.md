@@ -12,10 +12,12 @@
 
 ### 变更
 
+- **安卓多分辨率截图回归（t10）**：新增 `MultiScreenShotTest`，对 6 档大屏（1080×1920 竖、1920×1080 横、3840×2160 横、2160×3840 竖、1280×800 横、800×1280 竖）各拍激活页、服务器设置（PIN 门与地址表单）、导览主页、导航路线、语言面板 6 个画面，供人工逐张验收。只加测试，不改业务行为。
 - **安卓自适应图标目录整理（t9）**：`app/src/main/res/mipmap-anydpi-v26/` 改名为 `mipmap-anydpi/`。minSdk 已是 28，`-v26` 限定不再必要；图标 XML 内容与 `AndroidManifest.xml` 的 `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round` 引用均未变。
 
 ### 修复
 
+- **安卓横屏导航页顶栏不再被地图盖住（t10）**：大屏横屏进入导航后，底图为平移流畅会画超出地图格子的瓦片，越界像素把顶栏整条盖住（项目名、语言、大字、时间看不见）。横屏地图格子现在与竖屏导航一样裁切在自己的范围内，顶栏恢复正常；16:9、16:10 与 4K 横屏均已实拍确认。
 - **安卓截图测试恢复全绿（t9）**：`:app:testDebugUnitTest` 里 `GuideScreenshotTest.languageScheme2Portrait` / `languageScheme2Landscape` 一直失败。原夹具每个测试类共用一个 `TemporaryFolder` 和同一个 `PackageStore` 路径，方案二要连拍两张，第二次导入 `fixture-v1.zip` 返回 `Unchanged`，而断言只接受 `Activated`；修掉导入后又暴露出 Compose 测试规则一个用例只能 `setContent` 一次。现在每次导入用自己的临时目录与内容库；方案二改为在同一组合里先截主页大按钮、再打开语言面板截第二张。断言、界面与截图规格未变，测试仍为 17 个方法，全部通过。
 - **安卓小屏不再被尺寸基准二次缩小（t7）**：终端主题原本已按短边像素重设密度（1 设计单位 = 短边像素 / 1080），T3 的 `uiScale` 又按系统 `densityDpi` 叠了一层，导致 1080p@320、720p@240 这类高报 dpi 的屏上文字比旧版小 25%。现在 `TerminalViewport.effectiveUiScale` 把小于 1 的 `uiScale` 按 1 处理：缩小只由短边密度负责，`uiScale` 只保留大于 1 的大屏放大；基准屏（1920×1080@160、3840×2160@320）外观不变。`TerminalViewportTableTest` 补了四种目标屏的每 sp 物理像素数值。
 

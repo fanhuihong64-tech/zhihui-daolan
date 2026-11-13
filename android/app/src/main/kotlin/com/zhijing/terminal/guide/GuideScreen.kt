@@ -770,7 +770,8 @@ fun GuideScreen(content: GuideContent, session: GuideSession, camera: MapCamera,
                 }
             } else {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
-                    MapPane(content, session, camera, Modifier.weight(1f).fillMaxHeight(), nav, flowPhase)
+                    // 地图裁在自己的格子里：导航时相机缩得小，底图瓦片的越界部分会画到格子上方盖住顶栏
+                    MapPane(content, session, camera, Modifier.weight(1f).fillMaxHeight().clipToBounds(), nav, flowPhase)
                     val targetPanelWidth = if (session.mode == GuideMode.HOME) landscapePanelWidth(layout, metrics.layout == TerminalLayout.SQUARE) else 840.dp
                     val panelWidth by animateDpAsState(targetPanelWidth, layoutSpec, label = "panelWidth")
                     Box(Modifier.width(panelWidth).fillMaxHeight().background(c.surfacePanel).clipToBounds()) {
