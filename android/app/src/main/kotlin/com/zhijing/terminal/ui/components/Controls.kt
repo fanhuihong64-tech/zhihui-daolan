@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -182,7 +183,8 @@ fun KeyCap(
 
 /**
  * 分组的码位：每组 [group] 位，组间留宽缝。已输入的字用朱砂（本屏唯一关键数字），当前位是 2 号描边。
- * 码位比例固定为「宽 + 16」的竖长矩形：竖屏不会被挤成窄高条，横竖屏、激活码与维护密码是同一个形状。
+ * 码位比例固定为「宽 + 16」的竖长矩形，宽度还会按可用宽度收窄（横屏左栏在 1280 宽的档位上不够放 12 个 60，
+ * 不按可用宽度算会把最后一位挤出栏外——e 档实测）。
  */
 @Composable
 fun CodeSlots(
@@ -191,33 +193,41 @@ fun CodeSlots(
     group: Int,
     modifier: Modifier = Modifier,
     slotWidth: Dp = 72.dp,
-    slotHeight: Dp = slotWidth + 16.dp,
 ) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        for (i in 0 until length) {
-            if (i > 0 && i % group == 0) {
-                Spacer(Modifier.width(m.scaled(TerminalTokens.Space.section)))
-            } else if (i > 0) {
-                Spacer(Modifier.width(m.scaled(TerminalTokens.Space.tight)))
-            }
-            val ch = value.getOrNull(i)
-            val active = i == value.length
-            val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.tag))
-            Box(
-                Modifier
-                    .size(m.scaled(slotWidth), m.scaled(slotHeight))
-                    .clip(shape)
-                    .background(if (active) c.surfaceRaised else c.surfacePanel)
-                    .border(
-                        m.scaled(if (active) TerminalTokens.Stroke.focus else TerminalTokens.Stroke.hairline),
-                        if (active) c.textSecondary else c.lineHairline,
-                        shape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (ch != null) Txt(ch.toString(), TerminalType.slot, c.keyFigure, maxLines = 1)
+    val gapSmall = m.scaled(TerminalTokens.Space.tight)
+    val gapGroup = m.scaled(TerminalTokens.Space.section)
+    BoxWithConstraints(modifier) {
+        val groups = (length + group - 1) / group
+        val gaps = gapSmall * (length - 1) + (gapGroup - gapSmall) * (groups - 1)
+        val fit = ((maxWidth - gaps) / length).coerceAtLeast(m.scaled(32.dp))
+        val width = minOf(m.scaled(slotWidth), fit)
+        val height = width + m.scaled(16.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            for (i in 0 until length) {
+                if (i > 0 && i % group == 0) {
+                    Spacer(Modifier.width(gapGroup))
+                } else if (i > 0) {
+                    Spacer(Modifier.width(gapSmall))
+                }
+                val ch = value.getOrNull(i)
+                val active = i == value.length
+                val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.tag))
+                Box(
+                    Modifier
+                        .size(width, height)
+                        .clip(shape)
+                        .background(if (active) c.surfaceRaised else c.surfacePanel)
+                        .border(
+                            m.scaled(if (active) TerminalTokens.Stroke.focus else TerminalTokens.Stroke.hairline),
+                            if (active) c.textSecondary else c.lineHairline,
+                            shape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (ch != null) Txt(ch.toString(), TerminalType.slot, c.keyFigure, maxLines = 1)
+                }
             }
         }
     }
