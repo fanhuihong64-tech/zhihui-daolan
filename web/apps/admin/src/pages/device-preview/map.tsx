@@ -348,7 +348,7 @@ export function GuideMap(props: GuideMapProps) {
       }`
       const lab = el.querySelector('.zj-dp-marker-label')
       if (lab) lab.textContent = label
-      m.marker.getElement().style.zIndex = selected ? '3' : '1'
+      m.marker.getElement().style.zIndex = selected ? 'var(--zj-z-raised)' : 'var(--zj-z-base)'
     }
     // 「您在这里」
     if (model.here && !hereMarker.current) {

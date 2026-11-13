@@ -721,6 +721,18 @@ export const packageDeviceSchema = z
      */
     routes: z.array(packageDeviceRouteSchema).optional(),
     /**
+     * B3-3：这台设备本地寻路的起点（设备层现算时写入）。x / y 是设备位当前坐标；
+     * anchorNodeId 是它在 routes.json 里的入口节点，null 表示没有入口（终端按 x, y 垂足临时挂接）。
+     * 旧终端忽略本字段；新终端优先用它，routes.json 里与之冲突的 slotId 节点忽略。
+     */
+    routeOrigin: z
+      .object({
+        x: z.number(),
+        y: z.number(),
+        anchorNodeId: z.string().nullable(),
+      })
+      .optional(),
+    /**
      * v1.5：作用到这台设备的公告（发布时按设备位预过滤，含「全部」与它所在设备组的公告），
      * 与 notices.json 同形状；终端优先用这里的，没有才回退 notices.json。没有适用公告时不带这个字段。
      */

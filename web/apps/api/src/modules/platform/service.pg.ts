@@ -300,7 +300,9 @@ export class PlatformService {
             greatest(
               (select max(x.updated_at) from pois x where x.project_id = projects.id),
               (select max(pt.updated_at) from poi_texts pt join pois x on x.id = pt.poi_id
-                 where x.project_id = projects.id)
+                 where x.project_id = projects.id),
+              (select max(rn.updated_at) from route_networks rn
+                 where rn.project_id = projects.id and rn.deleted_at is null)
             ) as content_changed_at
           from projects join tenants t on t.id = projects.tenant_id
           where projects.deleted_at is null ${scoped ? sql`and ${scoped}` : sql``}
@@ -343,10 +345,14 @@ export class PlatformService {
 
   async templates(actor: PlatformActor): Promise<{ items: PlatformTemplate[] }> {
     return this.#asPlatform(actor, async (tx) => {
-      const [own, types] = await Promise.all([
-        tx.select().from(platformTemplates).orderBy(asc(platformTemplates.createdAt)),
-        tx.select({ name: deviceTypes.name, templateId: deviceTypes.templateId }).from(deviceTypes),
-      ])
+      // B1-2a：同一事务连接上顺序执行，不并发查询（pg@9 会报错）
+      const own = await tx
+        .select()
+        .from(platformTemplates)
+        .orderBy(asc(platformTemplates.createdAt))
+      const types = await tx
+        .select({ name: deviceTypes.name, templateId: deviceTypes.templateId })
+        .from(deviceTypes)
       const usedBy = (id: string) => types.filter((t) => t.templateId === id).map((t) => t.name)
       return {
         items: [
@@ -797,7 +803,9 @@ export class PlatformService {
             (select max(r.seq) from releases r where r.project_id = ${projectId} and r.status = 'ready') as last_release_seq,
             greatest(
               (select max(p.updated_at) from pois p where p.project_id = ${projectId}),
-              (select max(t.updated_at) from poi_texts t join pois p on p.id = t.poi_id where p.project_id = ${projectId})
+              (select max(t.updated_at) from poi_texts t join pois p on p.id = t.poi_id where p.project_id = ${projectId}),
+              (select max(rn.updated_at) from route_networks rn
+                 where rn.project_id = ${projectId} and rn.deleted_at is null)
             ) as changed_at`)
       ).rows[0] as Row
       return {

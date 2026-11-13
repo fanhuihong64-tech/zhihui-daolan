@@ -248,6 +248,41 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     expect(v2.changes?.poisAdded).toEqual([])
   })
 
+  it('多空间时发布前检查提醒：终端只认第一个空间（B1-2c）', async () => {
+    // 第二个空间（底图复用第一个空间的测试资产），建好后清理，不影响后面的用例
+    const space2 = (
+      await admin.query<{ id: string }>(
+        `insert into spaces (tenant_id, project_id, kind, name) values ($1, $2, 'area', '{"zh":"二层空间"}') returning id`,
+        [TENANT, ids.project],
+      )
+    ).rows[0]?.id as string
+    const asset = (
+      await admin.query<{ archive_asset_id: string }>(
+        'select archive_asset_id from basemap_versions where space_id = $1',
+        [ids.space],
+      )
+    ).rows[0]?.archive_asset_id
+    const bm2 = (
+      await admin.query<{ id: string }>(
+        `insert into basemap_versions (tenant_id, project_id, space_id, seq, source_asset_id, archive_asset_id, width, height, max_level, zoom_offset, status)
+         values ($1, $2, $3, 1, $4, $4, 2000, 1000, 3, 10, 'ready') returning id`,
+        [TENANT, ids.project, space2, asset],
+      )
+    ).rows[0]?.id
+    await admin.query('update spaces set basemap_version_id = $1 where id = $2', [bm2, space2])
+    try {
+      const report = await client.release.check({ projectId: ids.project })
+      const warn = report.issues.find((i) => i.code === 'terminal_first_space_only')
+      expect(warn?.severity).toBe('warning')
+      expect(warn?.message).toContain('2 个空间')
+      expect(warn?.message).toContain('「园区」')
+      expect(report.blocking).toBe(false)
+    } finally {
+      await admin.query('delete from basemap_versions where space_id = $1', [space2])
+      await admin.query('delete from spaces where id = $1', [space2])
+    }
+  })
+
   it('下发到全部设备：签名链接可 Range 续传，回执推进到已切换', async () => {
     const [v1] = (await client.release.list({ projectId: ids.project })).items.slice(-1)
     const rollout = await client.rollout.create({ releaseId: v1?.id as string })

@@ -166,6 +166,16 @@ export interface CollectOptions {
   device?: PackageDevice | undefined
   /** v1.1 设备层：为项目里每个设备位生成 devices/<设备位>.json（发布服务用；默认 false） */
   deviceLayers?: boolean | undefined
+  /**
+   * B3-3：设备层路线用哪份路网 / 点位算。设备层覆盖（改位后现算）必须传版本包里那份
+   * 已发布的 routes.json / pois.json，不能把在编的草稿改动带进大屏；发布路径不传（用当次收集的）。
+   */
+  routeSource?:
+    | {
+        routes: PackageRoutes
+        pois: readonly Pick<PackagePoi, 'id' | 'spaceId' | 'x' | 'y'>[]
+      }
+    | undefined
   /** 讲解音频带哪些格式（默认 opus + mp3：终端用 opus，扫码带走的 H5 用 mp3） */
   audioFormats?: ReadonlyArray<'opus' | 'mp3'> | undefined
   /** 图片与视频档位（默认 standard） */
@@ -830,14 +840,24 @@ export async function collectPackage(
         orientation: s.orientation,
       }
       // v1.4：这台设备到每个点位的路线（发布时预计算，终端直接画；没挂接的按垂足吸附）
+      // B3-3：设备层覆盖用版本包里已发布的 routes.json / pois.json（routeSource），
+      // 起点的入口若漂移在内存里按新坐标重挂，不把草稿改动带进大屏。
       if (placed) {
-        const precomputed = precomputeSlotRoutes(routes, spaces, pois, {
-          slotId: s.id,
-          spaceId: s.space_id as string,
-          x: s.x as number,
-          y: s.y as number,
-        })
-        if (precomputed) device.routes = precomputed
+        const precomputed = precomputeSlotRoutes(
+          opts.routeSource?.routes ?? routes,
+          spaces,
+          opts.routeSource?.pois ?? pois,
+          {
+            slotId: s.id,
+            spaceId: s.space_id as string,
+            x: s.x as number,
+            y: s.y as number,
+          },
+        )
+        if (precomputed) {
+          device.routes = precomputed.routes
+          device.routeOrigin = precomputed.origin
+        }
       }
       // v1.5：作用到这个设备位的公告（全部 + 它所在的设备组 + 单个设备位）
       const slotNotices = noticesForSlot(s.id, s.device_ids ?? [])

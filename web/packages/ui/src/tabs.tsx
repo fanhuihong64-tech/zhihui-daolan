@@ -32,13 +32,24 @@ export function Tabs({ items, value, defaultValue, onValueChange, className, ...
   const layoutId = useId()
   const p = usePresets()
   const [inner, setInner] = useState(defaultValue ?? items[0]?.value ?? '')
+  // 指针模态（B1-1a）：Radix 激活页签时编程式聚焦，鼠标点击也会命中 :focus-visible；
+  // 指针按下置位、任意按键清除，styles.css 据此只在键盘导航时画焦点环。
+  const [pointerModality, setPointerModality] = useState(false)
   const current = value ?? inner
   const change = (v: string) => {
     if (value === undefined) setInner(v)
     onValueChange?.(v)
   }
   return (
-    <T.Root value={current} onValueChange={change} className={cx('flex flex-col', className)}>
+    <T.Root
+      value={current}
+      onValueChange={change}
+      className={cx('flex flex-col', className)}
+      data-zj-tabs=""
+      data-pointer-modality={pointerModality || undefined}
+      onPointerDownCapture={() => setPointerModality(true)}
+      onKeyDownCapture={() => setPointerModality(false)}
+    >
       <T.List
         {...aria}
         className="relative flex h-(--zj-control-lg) items-stretch gap-4 border-b border-line-hairline"

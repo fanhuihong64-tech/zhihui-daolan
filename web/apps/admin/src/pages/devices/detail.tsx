@@ -57,16 +57,18 @@ import {
   useDeviceContent,
   useDeviceHeartbeats,
   useDeviceSession,
+  useDevices,
 } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
-import { formatMoment, splitContentVersion } from '../format.ts'
+import { appVersionLabel, formatMoment, splitContentVersion } from '../format.ts'
 import { AssistCapability, capabilityDetail } from './assist-capability.tsx'
 import {
   CONFIG_SYNC_LABEL,
   type ConfigSyncState,
   configCommandFacts,
   deleteDeviceCopy,
+  deleteSlotBoundCopy,
   deleteSlotCopy,
   desiredConfigOf,
   deviceConfigState,
@@ -332,6 +334,95 @@ export function SlotDetail({
   )
 }
 
+/** 删除设备位（按钮＋确认弹窗）：未绑定直接删；绑着在役设备走「退役并删除」一步完成。
+ * 绑定时与服务端 R1 同口径：device.slot.manage 与 device.unit.retire 两项权限都有才
+ * 显示，且确认后走二次验证。设备抽屉（在役设备行）与设备位操作区共用这一个入口。 */
+export function DeleteSlotButton({
+  slot,
+  boundDeviceName,
+  onDeleted,
+}: {
+  slot: DeviceSlot
+  boundDeviceName?: string | null
+  onDeleted?: () => void
+}) {
+  const has = useHasAll()
+  const client = useQueryClient()
+  const { toast } = useToast()
+  const stepUpDelete = useStepUp('这项操作会让终端断开连接')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const bound = !!slot.currentDeviceId
+  const manage = has(['device.slot.manage'])
+  const canRetire = has(['device.unit.retire'])
+  if (!manage || (bound && !canRetire)) return null
+  const copy = bound
+    ? deleteSlotBoundCopy(slot, boundDeviceName ?? '当前绑定的设备')
+    : deleteSlotCopy(slot)
+  return (
+    <>
+      <Button variant="dangerGhost" size="sm" onClick={() => setConfirmDelete(true)}>
+        删除设备位
+      </Button>
+      <Dialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={copy.title}
+        description={
+          copy.lines ? (
+            <span className="flex flex-col gap-2">
+              {copy.lines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </span>
+          ) : (
+            copy.body
+          )
+        }
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              onClick={() => {
+                setConfirmDelete(false)
+                void (async () => {
+                  setBusy(true)
+                  try {
+                    if (bound) {
+                      // 绑着设备：退役是敏感动作，走二次验证；服务端同事务退役＋删位
+                      await stepUpDelete.run(() => deleteSlot(slot.id, { retireBoundDevice: true }))
+                      toast({ title: '设备已退役，设备位已删除', tone: 'success' })
+                    } else {
+                      await deleteSlot(slot.id)
+                      toast({ title: '设备位已删除', tone: 'success' })
+                    }
+                    void client.invalidateQueries({ queryKey: ['deviceSlot'] })
+                    void client.invalidateQueries({ queryKey: ['device'] })
+                    onDeleted?.()
+                  } catch (e) {
+                    if (e instanceof Error && e.message === '已取消二次验证') return
+                    const u = toUserFacingError(e)
+                    toast({ title: u.reason, description: u.action, tone: 'danger' })
+                  } finally {
+                    setBusy(false)
+                  }
+                })()
+              }}
+            >
+              {copy.action}
+            </Button>
+          </>
+        }
+      />
+      {stepUpDelete.dialog}
+    </>
+  )
+}
+
 export function SlotActions({
   slot,
   onIssued,
@@ -348,10 +439,14 @@ export function SlotActions({
   const { toast } = useToast()
   const stepUp = useStepUp('停用设备位会作废激活码')
   const [confirmRetire, setConfirmRetire] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const manage = has(['device.slot.manage'])
   const activate = has(['device.unit.activate'])
+  // 绑着设备时删除走「退役并删除」一步完成（B2-1）：先查出绑定设备名，弹窗里写清后果
+  const boundDevices = useDevices(slot.currentDeviceId ? slot.projectId : undefined)
+  const boundDevice = slot.currentDeviceId
+    ? boundDevices.data?.find((d) => d.id === slot.currentDeviceId)
+    : undefined
   if (!manage && !activate) return null
 
   const run = async (key: string, fn: () => Promise<unknown>, done: string) => {
@@ -411,20 +506,11 @@ export function SlotActions({
           <Button variant="ghost" size="sm" onClick={() => setConfirmRetire(true)}>
             停用设备位
           </Button>
-          {slot.currentDeviceId ? (
-            <span className="inline-flex items-center px-2 text-caption text-text-muted">
-              有设备绑定，不能删除（先退役设备）
-            </span>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-status-danger"
-              onClick={() => setConfirmDelete(true)}
-            >
-              删除设备位
-            </Button>
-          )}
+          <DeleteSlotButton
+            slot={slot}
+            boundDeviceName={boundDevice?.name ?? null}
+            onDeleted={onDeleted}
+          />
         </div>
       )}
       <Dialog
@@ -450,43 +536,6 @@ export function SlotActions({
               }}
             >
               停用
-            </Button>
-          </>
-        }
-      />
-      <Dialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={deleteSlotCopy(slot).title}
-        description={deleteSlotCopy(slot).body}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              取消
-            </Button>
-            <Button
-              variant="danger"
-              loading={busy === 'delete'}
-              onClick={() => {
-                setConfirmDelete(false)
-                void (async () => {
-                  setBusy('delete')
-                  try {
-                    await deleteSlot(slot.id)
-                    toast({ title: '设备位已删除', tone: 'success' })
-                    void client.invalidateQueries({ queryKey: ['deviceSlot'] })
-                    void client.invalidateQueries({ queryKey: ['device'] })
-                    onDeleted?.()
-                  } catch (e) {
-                    const u = toUserFacingError(e)
-                    toast({ title: u.reason, description: u.action, tone: 'danger' })
-                  } finally {
-                    setBusy(null)
-                  }
-                })()
-              }}
-            >
-              删除
             </Button>
           </>
         }
@@ -740,7 +789,11 @@ export function Upkeep({ device, now }: { device: Device; now: Date }) {
     (c) => c.kind === 'rotateCredentials' && c.status === 'succeeded',
   )
   const rotatedAt = lastRotated?.completedAt ?? null
-  const next = nextRotation(rotatedAt ?? device.activatedAt, DEVICE_CREDENTIAL_ROTATE_DAYS)
+  // S4 返工二：已退役的机器不会再自动轮换凭据，不显示「X月X日 自动轮换」
+  const next =
+    device.lifecycle === 'active'
+      ? nextRotation(rotatedAt ?? device.activatedAt, DEVICE_CREDENTIAL_ROTATE_DAYS)
+      : null
 
   const send = async (kind: UpkeepKind) => {
     setBusy(kind)
@@ -1114,6 +1167,9 @@ function Overview({
               <span className="font-mono tabular-nums">
                 底图 {Math.round(slot.position.pixel.x)}, {Math.round(slot.position.pixel.y)}
               </span>
+            ) : device.lifecycle !== 'active' ? (
+              // S4 返工二：已退役的机器不再标注位置，只留事实
+              <span className="text-text-muted">未标位置</span>
             ) : (
               <span className="flex flex-col items-start gap-2">
                 <Badge tone="danger">未标位置</Badge>
@@ -1138,9 +1194,9 @@ function Overview({
         <Prop label="序列号" mono>
           {device.serialNumber ?? '—'}
         </Prop>
-        {/* 终端实际装的版本（心跳上报），与下方「应为」的期望版本分开看 */}
+        {/* 终端实际装的版本（心跳上报），与下方「应为」的期望版本分开看；显示走 ZJ 口径（B2-2） */}
         <Prop label="实际 App 版本" mono>
-          {device.softwareVersion ?? t?.appVersion ?? '未上报'}
+          {appVersionLabel(device.softwareVersion ?? t?.appVersion) ?? '未上报'}
         </Prop>
         <Prop label="实际内容版本" mono>
           {contentVersionText(device.contentVersion ?? t?.contentVersion)}
@@ -1623,7 +1679,9 @@ export function DeviceDangerZone({
   const stepUp = useStepUp('这项操作会让终端断开连接')
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  if (device.lifecycle !== 'active' || !has([PERM_DEVICE_DELETE])) return null
+  if (!has([PERM_DEVICE_DELETE])) return null
+  // 已退役设备同样要能删（B2-1）：此前危险区只对在役设备渲染，退役机在界面上无处可删
+  const retired = device.lifecycle !== 'active'
 
   const removeDevice = async () => {
     setBusy(true)
@@ -1642,7 +1700,7 @@ export function DeviceDangerZone({
       setBusy(false)
     }
   }
-  const copy = deleteDeviceCopy(device)
+  const copy = deleteDeviceCopy(retired ? { ...device, slotId: null } : device)
 
   return (
     <section
@@ -1650,10 +1708,16 @@ export function DeviceDangerZone({
       className="flex flex-col gap-3 rounded-card border border-status-danger bg-status-danger-subtle p-4"
     >
       <span className="text-small font-medium text-status-danger">危险区</span>
-      <p className="text-small text-text-secondary">
-        删除这台设备的记录{device.status === 'online' ? '，会先吊销凭据、立即断开连接' : ''}
-        ，不可恢复；它绑定的设备位会回到待安装，位置与配置保留，换新终端重新激活即可。
-      </p>
+      {retired ? (
+        <p className="text-small text-text-secondary">
+          这台设备已退役。删除它的记录不可恢复；它的心跳、指令、求助与用量记录会一并清除。
+        </p>
+      ) : (
+        <p className="text-small text-text-secondary">
+          删除这台设备的记录{device.status === 'online' ? '，会先吊销凭据、立即断开连接' : ''}
+          ，不可恢复；它绑定的设备位会回到待安装，位置与配置保留，换新终端重新激活即可。
+        </p>
+      )}
       <div>
         <Button
           variant="danger"

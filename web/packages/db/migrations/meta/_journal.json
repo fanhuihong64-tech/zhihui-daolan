@@ -204,6 +204,27 @@
       "when": 1795500000000,
       "tag": "0031_rollout_target_retry_count",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795600000000,
+      "tag": "0032_device_credential_tombstones",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0033_tombstone_purge_grant",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0034_route_recompute_runs",
+      "breakpoints": true
     }
   ]
 }

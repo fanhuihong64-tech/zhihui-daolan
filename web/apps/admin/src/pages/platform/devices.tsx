@@ -4,7 +4,7 @@ import { Cpu } from 'lucide-react'
 import { useState } from 'react'
 import { usePlatformDevices } from '../../api/queries.ts'
 import { useEnterUnit } from '../../shell/unit-bar.tsx'
-import { formatMoment } from '../format.ts'
+import { appVersionLabel, formatMoment } from '../format.ts'
 import { Page } from '../page.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 
@@ -82,7 +82,12 @@ export function PlatformDevicesPage() {
             {
               key: 'version',
               header: '软件版本',
-              cell: (d) => d.softwareVersion ?? '—',
+              // R8 返工：走 ZJ 口径（1.0.0 (1000000) → ZJ1.0 · 构建 1000000），悬停看原始串
+              cell: (d) => (
+                <span title={d.softwareVersion ?? undefined}>
+                  {appVersionLabel(d.softwareVersion) ?? '—'}
+                </span>
+              ),
               mono: true,
               mobile: 'hidden',
             },

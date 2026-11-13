@@ -22,12 +22,15 @@ import {
   pixelDeltaMeters,
   pixelToPseudo,
   planRoute,
+  prepareOriginRouting,
   type RouteEndpoint,
   type RouteGraph,
   type RouteIssue,
   type RouteNode,
   type RouteScale,
-  routesFromOrigin,
+  reattachDrifted,
+  routesFromPrepared,
+  uuidv7,
 } from '@zhijing/core'
 import {
   and,
@@ -71,12 +74,69 @@ export function nearNodesPx(space: Space) {
 }
 
 /**
+ * 纯图 → patch 入参（契约里 poiId / slotId / openHours 都有默认值，这里补齐成必填）。
+ * 自动重挂（B3-3）与手动 patch 共用同一份换算。
+ */
+export function graphInputs(graph: RouteGraph): {
+  nodes: RouteNodeInput[]
+  edges: RouteEdgeInput[]
+} {
+  return {
+    nodes: graph.nodes.map((n) => ({
+      id: n.id,
+      x: n.x,
+      y: n.y,
+      poiId: n.poiId ?? null,
+      slotId: n.slotId ?? null,
+    })),
+    edges: graph.edges.map((e) => ({
+      id: e.id,
+      from: e.from,
+      to: e.to,
+      kind: e.kind,
+      accessible: e.accessible,
+      oneway: e.oneway,
+      openHours: e.openHours ?? null,
+    })),
+  }
+}
+
+/**
+ * 按点位 / 设备位的当前坐标重挂漂移的入口（B3-3 A）：纯函数，入库与否由调用方决定。
+ * 自动短连线会删掉并愈合；手工多段的入口只搬挂接（manual = true，留给用户检查）。
+ */
+export function planAnchorRepair(
+  space: Space,
+  graph: RouteGraph,
+  poiRows: readonly { id: string; x: number; y: number }[],
+  slotRows: readonly { id: string; x: number; y: number }[],
+) {
+  return reattachDrifted(
+    graph,
+    [
+      ...poiRows.map((p) => ({ id: p.id, kind: 'poi' as const, x: p.x, y: p.y })),
+      ...slotRows.map((s) => ({ id: s.id, kind: 'slot' as const, x: s.x, y: s.y })),
+    ],
+    {
+      nearPx: nearNodesPx(space),
+      maxDistancePx: defaultMaxSnapPx(space.basemap?.width ?? 0, space.basemap?.height ?? 0),
+      newId: () => uuidv7(),
+    },
+  )
+}
+
+/**
  * 路网（M2 I3）：整张读；保存（整张或只交改动）都在同一事务里与库里的比出差、按 ID 增删改，按配准（或比例尺）重算米数，
  * 按生效底图算伪经纬度；检查与寻路调用 @zhijing/core 的同一套纯函数。
  */
 export class RouteNetworkEditor {
   readonly #db: Database
   readonly #spaces: SpaceEditor
+  /** 点位挂接缓存（B3-3 D②）：按空间 + 路网版本 + 点位改动标记各留一份，路线检查复用 */
+  readonly #prepared = new Map<
+    string,
+    { stamp: string; prepared: ReturnType<typeof prepareOriginRouting> }
+  >()
 
   constructor(deps: { db: Database; spaces: SpaceEditor }) {
     this.#db = deps.db
@@ -201,6 +261,8 @@ export class RouteNetworkEditor {
       deleteNodeIds: string[]
       deleteEdgeIds: string[]
       settings?: Partial<Settings> | undefined
+      /** 审计里记一句为什么改（系统自动重挂用） */
+      auditNote?: string | undefined
     },
   ): Promise<RouteNetwork> {
     const diff: GraphDiff = {
@@ -209,8 +271,13 @@ export class RouteNetworkEditor {
       deleteNodeIds: input.deleteNodeIds,
       deleteEdgeIds: input.deleteEdgeIds,
     }
-    return this.#commit(actor, input.spaceId, input.expectedVersion, input.settings, (current) =>
-      applyDiff(current, diff),
+    return this.#commit(
+      actor,
+      input.spaceId,
+      input.expectedVersion,
+      input.settings,
+      (current) => applyDiff(current, diff),
+      input.auditNote,
     )
   }
 
@@ -220,6 +287,7 @@ export class RouteNetworkEditor {
     expectedVersion: number,
     settingsPatch: Partial<Settings> | undefined,
     build: (current: RouteGraph) => RouteGraph,
+    auditNote?: string,
   ): Promise<RouteNetwork> {
     const space = await this.#spaces.space(actor, spaceId)
     const frame = space.basemap
@@ -430,6 +498,7 @@ export class RouteNetworkEditor {
           edges: next.edges.length,
           version: network.version,
           changed: diffSize(diff),
+          ...(auditNote ? { note: auditNote } : {}),
         },
         ...(actor.ip ? { ip: actor.ip } : {}),
         userAgent: actor.userAgent,
@@ -460,7 +529,7 @@ export class RouteNetworkEditor {
     const { network, poiRows, slot } = await withTenant(this.#db, actor.tenantId, async (tx) => ({
       network: this.#toNetwork(space, await this.#load(tx, space.id)),
       poiRows: await tx
-        .select({ id: pois.id, x: pois.x, y: pois.y })
+        .select({ id: pois.id, x: pois.x, y: pois.y, updatedAt: pois.updatedAt })
         .from(pois)
         .where(and(eq(pois.spaceId, space.id), isNull(pois.deletedAt), eq(pois.status, 'active')))
         .orderBy(pois.id),
@@ -480,18 +549,27 @@ export class RouteNetworkEditor {
     if (!slot || slot.x == null || slot.y == null)
       throw contractError('DEVICE_SLOT_NOT_FOUND', { slotId })
     const { scale } = this.#scale(space, network.settings)
-    const r = routesFromOrigin(
-      RouteNetworkEditor.graphOf(network),
-      { slotId: slot.id, x: slot.x, y: slot.y },
-      poiRows.map((p) => ({ poiId: p.id, x: p.x, y: p.y })),
-      scale,
-      {
-        walkSpeed: network.settings.walkSpeed,
-        accessibleSpeed: network.settings.accessibleSpeed,
-        stairsPenalty: network.settings.stairsPenalty,
-        maxSnapPx: defaultMaxSnapPx(space.basemap?.width ?? 0, space.basemap?.height ?? 0),
-      },
-    )
+    // 点位挂接与设备位无关：按「路网版本 + 点位改动」缓存，一台设备只再挂自己（B3-3 D②）
+    const maxUpdated = Math.max(0, ...poiRows.map((p) => p.updatedAt.getTime()))
+    const stamp = `${network.version}:${poiRows.length}:${maxUpdated}`
+    const hit = this.#prepared.get(space.id)
+    let prepared = hit?.stamp === stamp ? hit.prepared : null
+    if (!prepared) {
+      prepared = prepareOriginRouting(
+        RouteNetworkEditor.graphOf(network),
+        poiRows.map((p) => ({ poiId: p.id, x: p.x, y: p.y })),
+        scale,
+        {
+          walkSpeed: network.settings.walkSpeed,
+          accessibleSpeed: network.settings.accessibleSpeed,
+          stairsPenalty: network.settings.stairsPenalty,
+          maxSnapPx: defaultMaxSnapPx(space.basemap?.width ?? 0, space.basemap?.height ?? 0),
+        },
+      )
+      if (this.#prepared.size > 32) this.#prepared.clear()
+      this.#prepared.set(space.id, { stamp, prepared })
+    }
+    const r = routesFromPrepared(prepared, { slotId: slot.id, x: slot.x, y: slot.y })
     return { slotId: slot.id, unit: r.unit, originOnNetwork: r.originOnNetwork, routes: r.routes }
   }
 
@@ -532,6 +610,69 @@ export class RouteNetworkEditor {
         slots: slotRows.map((s) => ({ id: s.id, x: s.x as number, y: s.y as number })),
         nearPx,
       }),
+    }
+  }
+
+  /**
+   * 一键修复挂接漂移（B3-3 A）：按点位 / 设备位的当前坐标重挂入口，走正常保存（version+1、审计）。
+   * 用户点「按新位置重新挂接」调它；自动重算任务走同一条 planAnchorRepair。
+   */
+  async repairAnchors(
+    actor: SpaceActor,
+    spaceId: string,
+  ): Promise<{
+    network: RouteNetwork
+    reattached: { id: string; kind: 'poi' | 'slot'; manual: boolean }[]
+    skipped: { id: string; kind: 'poi' | 'slot'; distancePx: number | null }[]
+  }> {
+    const space = await this.#spaces.space(actor, spaceId)
+    const { network, poiRows, slotRows } = await withTenant(
+      this.#db,
+      actor.tenantId,
+      async (tx) => ({
+        network: this.#toNetwork(space, await this.#load(tx, space.id)),
+        poiRows: await tx
+          .select({ id: pois.id, x: pois.x, y: pois.y })
+          .from(pois)
+          .where(
+            and(eq(pois.spaceId, space.id), isNull(pois.deletedAt), eq(pois.status, 'active')),
+          ),
+        slotRows: await tx
+          .select({ id: deviceSlots.id, x: deviceSlots.x, y: deviceSlots.y })
+          .from(deviceSlots)
+          .where(
+            and(
+              eq(deviceSlots.spaceId, space.id),
+              isNull(deviceSlots.deletedAt),
+              sql`${deviceSlots.status} <> 'retired'`,
+              sql`${deviceSlots.x} is not null and ${deviceSlots.y} is not null`,
+            ),
+          ),
+      }),
+    )
+    const before = RouteNetworkEditor.graphOf(network)
+    const report = planAnchorRepair(
+      space,
+      before,
+      poiRows,
+      slotRows.map((s) => ({ id: s.id, x: s.x as number, y: s.y as number })),
+    )
+    const diff = diffGraph(before, report.graph)
+    if (diffSize(diff) === 0) return { network, reattached: [], skipped: report.skipped }
+    const changed = graphInputs(report.graph)
+    const saved = await this.patch(actor, {
+      spaceId: space.id,
+      expectedVersion: network.version,
+      upsertNodes: changed.nodes,
+      upsertEdges: changed.edges,
+      deleteNodeIds: diff.deleteNodeIds,
+      deleteEdgeIds: diff.deleteEdgeIds,
+      auditNote: `按新位置重新挂接（${report.reattached.length} 处）`,
+    })
+    return {
+      network: saved,
+      reattached: report.reattached.map((r) => ({ id: r.id, kind: r.kind, manual: r.manual })),
+      skipped: report.skipped,
     }
   }
 

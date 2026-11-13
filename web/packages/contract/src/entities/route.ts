@@ -122,6 +122,20 @@ export const routeIssueSchema = z
     z.object({ kind: z.literal('unreachable_poi'), poiId: idSchema, at: pixelAt }),
     z.object({ kind: z.literal('unreachable_slot'), slotId: idSchema, at: pixelAt }),
     z.object({
+      kind: z.literal('poi_anchor_drift'),
+      poiId: idSchema,
+      nodeId: idSchema,
+      at: pixelAt,
+      distancePx: z.number(),
+    }),
+    z.object({
+      kind: z.literal('slot_anchor_drift'),
+      slotId: idSchema,
+      nodeId: idSchema,
+      at: pixelAt,
+      distancePx: z.number(),
+    }),
+    z.object({
       kind: z.literal('near_nodes'),
       nodeIds: z.tuple([idSchema, idSchema]),
       at: pixelAt,

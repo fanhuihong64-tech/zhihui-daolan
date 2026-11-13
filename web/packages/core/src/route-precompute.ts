@@ -4,20 +4,28 @@
  *
  * 没挂上路网的点位 / 设备位不需要手工挂接：按「垂足」临时接到最近的路上（虚拟节点，不入库）：
  *   最近路段上的垂足处插入虚拟路口，再从点位位置连一小段步道到垂足。离路超过 maxSnapPx 的算到不了。
- * 寻路是 A*（启发 = 直线像素 × 每像素最小代价，可采纳），长度按配准 / 比例尺换成米，用时按步行速度。
+ *
+ * B3-3 引擎升级：
+ * - 点位挂接与设备位无关，`prepareOriginRouting` 每个「路网版本 + 点位集合」只算一次，结果可缓存；
+ *   每台设备只额外挂接它自己（`routesFromPrepared`）。
+ * - 入口节点坐标是派生值：设备位挪了，先在内存里按新坐标重挂（reattachAnchor），单点路线立刻从新位置出发。
+ * - 一对多改单源 Dijkstra（一次出堆全部目标）：不再对每个点位各跑一次 A*。
  */
 import {
   attachToNearest,
   DEFAULT_ACCESSIBLE_SPEED,
   DEFAULT_WALK_SPEED,
   edgeLengthPx,
-  findPath,
   indexNodes,
+  pathOf,
   prepareRouting,
   type RouteEdge,
   type RouteGraph,
   type RouteOptions,
   type RouteScale,
+  type RoutingGraph,
+  reattachAnchor,
+  singleSource,
 } from './route-graph.js'
 
 export interface PrecomputeTarget {
@@ -46,91 +54,152 @@ export interface PrecomputeResult {
   /** 起点自己是否接上了路网（挂接或垂足吸附） */
   originOnNetwork: boolean
   unit: 'm' | 'px'
+  /** 起点在路网里的入口节点（设备层 routeOrigin.anchorNodeId 用；没接上时为 null） */
+  originNodeId: string | null
 }
 
 const VIRTUAL = 'v~'
 const RATIO = Symbol('metersPerPixel')
 const round1 = (v: number) => Math.round(v * 10) / 10
 
+export type PrecomputeOptions = RouteOptions & {
+  /** 垂足吸附的最大距离（原图像素） */
+  maxSnapPx: number
+  /** 入口节点离设备位不超过它就算没漂移（默认 0：位置有变化就按新坐标重挂） */
+  originNearPx?: number
+}
+
+/** 预处理好的「到全部点位」路线环境：同一张路网 + 同一批点位只算一次，可跨设备复用 */
+export interface PreparedOriginRouting {
+  /** 已把点位挂上路网的图（边上带内部米数比例，供每台设备重挂后重算米数） */
+  graph: RouteGraph
+  /** 点位 → 路网节点 */
+  targetNode: Map<string, string>
+  /** 点位的原始顺序（结果按它给出，没接上的也要有一条 target_off_network） */
+  targets: readonly PrecomputeTarget[]
+  /** 路段自带米数模式（内容包）：新拆出的边要按每像素米数重新分摊 */
+  perEdge: boolean
+  globalRatio: number
+  scale: RouteScale
+  options: PrecomputeOptions
+  /** 虚拟节点 ID（与已有节点不冲突；同一次预计算内递增） */
+  nextId: () => string
+}
+
 /**
- * 从一个设备位出发到每个点位的最短路线。
- * @param origin 设备位（「您在这里」）：已挂接的按挂接节点，没挂的按垂足吸附
- * @param maxSnapPx 垂足吸附的最大距离（原图像素），超过算没接上
+ * 准备点位挂接（B3-3 D②）：结果与设备位无关，按「路网版本 + 点位集合」缓存，
+ * 每台设备只再挂自己那一个（见 routesFromPrepared）。
  */
-export function routesFromOrigin(
+export function prepareOriginRouting(
   graph: RouteGraph,
-  origin: { slotId: string; x: number; y: number },
   targets: readonly PrecomputeTarget[],
   scale: RouteScale,
-  options: RouteOptions & { maxSnapPx: number },
-): PrecomputeResult {
+  options: PrecomputeOptions,
+): PreparedOriginRouting {
   let seq = 0
   const vid = () => `${VIRTUAL}${++seq}`
-  // 内容包的路段自带米数（edgeMeters）：拆边与接路的小段要按「每像素米数」重新分摊，不能照抄整段的米数
-  const perEdge = scale.edgeMeters && graph.edges.every((e) => typeof e.lengthM === 'number')
+  const perEdge =
+    Boolean(scale.edgeMeters) && graph.edges.every((e) => typeof e.lengthM === 'number')
   let base = graph
-  let global = 0
+  let globalRatio = 0
   if (perEdge) {
     const nodes = indexNodes(graph)
-    let m = 0
+    let meters = 0
     let px = 0
     base = {
       nodes: graph.nodes,
       edges: graph.edges.map((e) => {
         const l = edgeLengthPx(e, nodes)
-        m += e.lengthM as number
+        meters += e.lengthM as number
         px += l
         return { ...e, [RATIO]: l > 0 ? (e.lengthM as number) / l : 0 }
       }),
     }
-    global = px > 0 ? m / px : 0
+    globalRatio = px > 0 ? meters / px : 0
   }
-  const attachedGraph = attachToNearest(
+  const attached = attachToNearest(
     base,
-    [
-      { id: origin.slotId, kind: 'slot', x: origin.x, y: origin.y },
-      ...targets.map((t) => ({ id: t.poiId, kind: 'poi' as const, x: t.x, y: t.y })),
-    ],
+    targets.map((t) => ({ id: t.poiId, kind: 'poi' as const, x: t.x, y: t.y })),
     options.maxSnapPx,
     vid,
-  ).graph
-  let virt = attachedGraph
-  if (perEdge) {
-    const nodes = indexNodes(attachedGraph)
-    virt = {
-      nodes: attachedGraph.nodes,
-      edges: attachedGraph.edges.map((e) => {
-        const r = (e as RouteEdge & { [RATIO]?: number })[RATIO] ?? global
-        return { ...e, lengthM: r * edgeLengthPx(e, nodes) }
-      }),
-    }
+  )
+  const targetNode = new Map<string, string>()
+  for (const n of attached.graph.nodes) if (n.poiId) targetNode.set(n.poiId, n.id)
+  return {
+    graph: attached.graph,
+    targetNode,
+    targets,
+    perEdge,
+    globalRatio,
+    scale,
+    options,
+    nextId: vid,
   }
-  const nodeOf = new Map<string, string>()
-  let start: string | null = null
-  for (const n of virt.nodes) {
-    if (n.poiId) nodeOf.set(n.poiId, n.id)
-    if (n.slotId === origin.slotId) start = n.id
+}
+
+/** 内容包模式：拆边 / 新短线的米数按每像素米数重新分摊，不能照抄整段的米数 */
+function materializeMeters(graph: RouteGraph, perEdge: boolean, globalRatio: number): RouteGraph {
+  if (!perEdge) return graph
+  const nodes = indexNodes(graph)
+  return {
+    nodes: graph.nodes,
+    edges: graph.edges.map((e) => {
+      const r = (e as RouteEdge & { [RATIO]?: number })[RATIO] ?? globalRatio
+      return { ...e, lengthM: r * edgeLengthPx(e, nodes) }
+    }),
   }
-  const rg = prepareRouting(virt, scale, options)
+}
+
+/**
+ * 从一个设备位出发到每个点位的最短路线（用 prepareOriginRouting 的结果）。
+ * 起点若漂移（设备位挪过），先在内存里按新坐标重挂，不入库。
+ */
+export function routesFromPrepared(
+  prepared: PreparedOriginRouting,
+  origin: { slotId: string; x: number; y: number },
+): PrecomputeResult {
+  const options = prepared.options
+  const anchored = reattachAnchor(
+    prepared.graph,
+    { id: origin.slotId, kind: 'slot', x: origin.x, y: origin.y },
+    {
+      maxDistancePx: options.maxSnapPx,
+      nearPx: options.originNearPx ?? 0,
+      newId: prepared.nextId,
+    },
+  )
+  const graph = anchored.skipped ? prepared.graph : anchored.graph
+  const start = anchored.skipped ? null : anchored.entryNodeId
+  const virt = materializeMeters(graph, prepared.perEdge, prepared.globalRatio)
+  const rg: RoutingGraph = prepareRouting(virt, prepared.scale, options)
   const speed = options.accessible
     ? (options.accessibleSpeed ?? DEFAULT_ACCESSIBLE_SPEED)
     : (options.walkSpeed ?? DEFAULT_WALK_SPEED)
-  const routes = targets.map((t): PrecomputedRoute => {
-    const off = (reason: PrecomputedRoute['reason']): PrecomputedRoute => ({
-      poiId: t.poiId,
+  const targetIds: string[] = []
+  for (const nodeId of prepared.targetNode.values())
+    if (rg.index.has(nodeId)) targetIds.push(nodeId)
+  const ss = start ? singleSource(rg, start, targetIds) : null
+  const startIdx = start === undefined || start === null ? undefined : rg.index.get(start)
+  const routes = prepared.targets.map((target): PrecomputedRoute => {
+    const poiId = target.poiId
+    const off = (reason: NonNullable<PrecomputedRoute['reason']>): PrecomputedRoute => ({
+      poiId,
       reachable: false,
-      reason: reason as NonNullable<PrecomputedRoute['reason']>,
+      reason,
       path: [],
       meters: null,
       minutes: null,
       lengthPx: 0,
       hasStairs: false,
     })
-    if (!start) return off('origin_off_network')
-    const goal = nodeOf.get(t.poiId)
-    if (!goal) return off('target_off_network')
-    const p = findPath(rg, start, goal)
-    if (!p) return off('no_path')
+    if (!ss || startIdx === undefined) return off('origin_off_network')
+    const goalId = prepared.targetNode.get(poiId)
+    if (!goalId) return off('target_off_network')
+    const goal = rg.index.get(goalId)
+    if (goal === undefined) return off('target_off_network')
+    const cost = ss.dist[goal] as number
+    if (!Number.isFinite(cost)) return off('no_path')
+    const p = pathOf(rg, startIdx, goal, cost, ss.prevArc)
     const path: number[] = []
     let lengthPx = 0
     for (let i = 0; i < p.points.length; i++) {
@@ -146,7 +215,7 @@ export function routesFromOrigin(
     }
     const meters = rg.unit === 'm' ? Math.round(p.length * 10) / 10 : null
     return {
-      poiId: t.poiId,
+      poiId,
       reachable: true,
       path,
       meters,
@@ -155,7 +224,28 @@ export function routesFromOrigin(
       hasStairs: p.hasStairs,
     }
   })
-  return { routes, originOnNetwork: start !== null, unit: rg.unit }
+  return {
+    routes,
+    originOnNetwork: start !== null,
+    unit: rg.unit,
+    originNodeId: start,
+  }
+}
+
+/**
+ * 从一个设备位出发到每个点位的最短路线（一次性版本）。需要给多台设备算时用
+ * prepareOriginRouting + routesFromPrepared，点位挂接只算一次。
+ * @param origin 设备位（「您在这里」）：已挂接的按挂接节点，漂移的按新坐标重挂，没挂的按垂足吸附
+ * @param maxSnapPx 垂足吸附的最大距离（原图像素），超过算没接上
+ */
+export function routesFromOrigin(
+  graph: RouteGraph,
+  origin: { slotId: string; x: number; y: number },
+  targets: readonly PrecomputeTarget[],
+  scale: RouteScale,
+  options: PrecomputeOptions,
+): PrecomputeResult {
+  return routesFromPrepared(prepareOriginRouting(graph, targets, scale, options), origin)
 }
 
 /** 垂足吸附的默认最大距离：底图长边的 3%，至少 60 像素（与编辑器「挂到最近的路」一致量级） */

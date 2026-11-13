@@ -1301,6 +1301,7 @@ export function SpaceTree({
               <Input
                 aria-label="空间名称"
                 size="sm"
+                focusStyle="border"
                 className="min-w-0 flex-1"
                 value={editing.draft}
                 maxLength={SPACE_NAME_MAX}

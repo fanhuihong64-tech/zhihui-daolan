@@ -67,6 +67,8 @@ export {
   type MotionPreference,
   usePresets,
   useReduceMotion,
+  ZjLightProvider,
+  type ZjLightProviderProps,
   ZjProvider,
   type ZjProviderProps,
 } from './lib/motion.tsx'

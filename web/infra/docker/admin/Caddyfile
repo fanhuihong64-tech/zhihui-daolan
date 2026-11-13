@@ -39,7 +39,9 @@
 		header @found Cache-Control "public, max-age=31536000, immutable"
 		@missing not file
 		header @missing Cache-Control "no-store"
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 	# 后台单页应用：其余路径回退到 index.html。所有页面地址（含 /settings/roles 这类深链接）
 	# 都要求浏览器每次向服务器确认，发版后刷新就能拿到新的 index.html 与新的页面包
@@ -47,7 +49,9 @@
 		root * /srv/admin
 		header Cache-Control "no-cache"
 		try_files {path} /index.html
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 
 	header {

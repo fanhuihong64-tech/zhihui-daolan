@@ -55833,6 +55833,92 @@
                             "type": "object",
                             "properties": {
                               "kind": {
+                                "const": "poi_anchor_drift"
+                              },
+                              "poiId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "nodeId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "at": {
+                                "type": "object",
+                                "properties": {
+                                  "x": {
+                                    "type": "number"
+                                  },
+                                  "y": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "x",
+                                  "y"
+                                ]
+                              },
+                              "distancePx": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "poiId",
+                              "nodeId",
+                              "at",
+                              "distancePx"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "slot_anchor_drift"
+                              },
+                              "slotId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "nodeId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "at": {
+                                "type": "object",
+                                "properties": {
+                                  "x": {
+                                    "type": "number"
+                                  },
+                                  "y": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "x",
+                                  "y"
+                                ]
+                              },
+                              "distancePx": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "slotId",
+                              "nodeId",
+                              "at",
+                              "distancePx"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
                                 "const": "near_nodes"
                               },
                               "nodeIds": {
@@ -65906,7 +65992,7 @@
       "delete": {
         "operationId": "deviceSlot.delete",
         "summary": "删除设备位",
-        "description": "软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时拒绝（DEVICE_SLOT_OCCUPIED），先删设备或退役换机。未用激活码一并作废。",
+        "description": "软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时默认拒绝（DEVICE_SLOT_OCCUPIED）。传 retireBoundDevice=true 时同事务先退役绑定设备（吊销凭据、未执行指令作废）再删设备位，一步完成；带标记且确实绑着在役设备时，额外要求 device.unit.retire 权限与有效期内二次验证（与单独退役同口径），不满足分别返回 PERMISSION_DENIED / STEP_UP_REQUIRED 且零写入。删除事务内会复核绑定设备与权限预检时一致，不一致返回 DEVICE_SLOT_BINDING_CHANGED 且零写入。未用激活码一并作废。",
         "tags": [
           "device"
         ],
@@ -65932,6 +66018,21 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "retireBoundDevice": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -66191,6 +66292,31 @@
                       "type": "object",
                       "properties": {
                         "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "STEP_UP_REQUIRED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "这项操作需要再次验证身份"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
                           "const": false
                         },
                         "code": {
@@ -66317,6 +66443,53 @@
                             },
                             "deviceId": {
                               "type": "string"
+                            }
+                          },
+                          "required": [
+                            "slotId",
+                            "deviceId"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "DEVICE_SLOT_BINDING_CHANGED"
+                        },
+                        "status": {
+                          "const": 409
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "设备位的绑定在确认期间发生了变化"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "slotId": {
+                              "type": "string"
+                            },
+                            "deviceId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -74086,6 +74259,32 @@
                                         ],
                                         "title": "设备到一个点位的预计算路线（v1.4）"
                                       }
+                                    },
+                                    "routeOrigin": {
+                                      "type": "object",
+                                      "properties": {
+                                        "x": {
+                                          "type": "number"
+                                        },
+                                        "y": {
+                                          "type": "number"
+                                        },
+                                        "anchorNodeId": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "x",
+                                        "y",
+                                        "anchorNodeId"
+                                      ]
                                     },
                                     "notices": {
                                       "type": "array",
@@ -135804,7 +136003,8 @@
                                     "poi_missing_default_text",
                                     "poi_missing_language",
                                     "poi_missing_script",
-                                    "audio_stale"
+                                    "audio_stale",
+                                    "terminal_first_space_only"
                                   ],
                                   "type": "string",
                                   "title": "发布前检查项"
@@ -136965,7 +137165,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -138265,7 +138466,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -139014,7 +139216,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -173153,7 +173356,8 @@
                                       "poi_missing_default_text",
                                       "poi_missing_language",
                                       "poi_missing_script",
-                                      "audio_stale"
+                                      "audio_stale",
+                                      "terminal_first_space_only"
                                     ],
                                     "type": "string",
                                     "title": "发布前检查项"
@@ -175789,7 +175993,8 @@
                                       "poi_missing_default_text",
                                       "poi_missing_language",
                                       "poi_missing_script",
-                                      "audio_stale"
+                                      "audio_stale",
+                                      "terminal_first_space_only"
                                     ],
                                     "type": "string",
                                     "title": "发布前检查项"

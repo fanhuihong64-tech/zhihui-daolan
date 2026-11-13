@@ -12,7 +12,15 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./provider-base": {
+      "types": "./dist/lib/provider-base.d.ts",
+      "default": "./dist/lib/provider-base.js"
+    },
+    "./provider": {
+      "types": "./dist/lib/motion.d.ts",
+      "default": "./dist/lib/motion.js"
+    }
   },
   "files": [
     "dist",
@@ -42,6 +50,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "@zhijing/config": "workspace:*",
     "jsdom": "catalog:",
     "motion": "catalog:",

@@ -144,6 +144,8 @@ export const deviceSlotUpdatedEvent = eventEnvelopeSchema(
       'retired',
       'deleted',
     ]),
+    /** B3-3：位置变化时带上所在空间，路网自动重算按空间排队（旧消费端忽略） */
+    spaceId: idSchema.optional(),
   }),
 ).meta({ id: 'DeviceSlotUpdatedEvent', title: '设备位已变化' })
 

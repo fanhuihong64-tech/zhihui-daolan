@@ -44,6 +44,8 @@ import {
   desc,
   deviceCommands,
   deviceCredentials,
+  deviceCredentialTombstones,
+  deviceGroups,
   deviceHeartbeats,
   deviceRegistrations,
   deviceSlots,
@@ -64,6 +66,7 @@ import {
   spaces,
   sql,
   type Transaction,
+  terminalCustomizations,
   withTenant,
 } from '@zhijing/db'
 import { appendAudit } from '../../auth/access.js'
@@ -115,6 +118,14 @@ export interface DeviceFleetOptions {
    * 重建设备层覆盖并对账受影响设备。与具体设备无关，失败只记日志、不回滚操作。
    */
   onDeviceLayersChanged?: (info: { tenantId: string; projectId: string }) => Promise<void>
+  /**
+   * 换机（同设备位重新激活）时在激活事务内调用：把旧机当前生效的下发过户给新机。
+   * 实现在 ReleaseService.inheritOnReplace（R4 返工）；钩子未挂时不做下发过户。
+   */
+  onDeviceReplaced?: (
+    tx: Tx,
+    info: { tenantId: string; oldDeviceId: string; newDeviceId: string },
+  ) => Promise<void>
   now?: () => Date
 }
 
@@ -168,6 +179,7 @@ export class DeviceFleetService {
   readonly #uploads: UploadSigner | null
   readonly #now: () => Date
   #onDeviceLayersChanged: DeviceFleetOptions['onDeviceLayersChanged']
+  #onDeviceReplaced: DeviceFleetOptions['onDeviceReplaced']
 
   constructor(options: DeviceFleetOptions) {
     this.#db = options.db
@@ -179,12 +191,18 @@ export class DeviceFleetService {
     this.#assess = options.health ?? assessHealthByRules
     this.#uploads = options.uploads ?? null
     this.#onDeviceLayersChanged = options.onDeviceLayersChanged
+    this.#onDeviceReplaced = options.onDeviceReplaced
     this.#now = options.now ?? (() => new Date())
   }
 
   /** 设备层输入变化钩子后挂（server.ts 在发布服务构造完后调用） */
   setDeviceLayersChangedHook(hook: NonNullable<DeviceFleetOptions['onDeviceLayersChanged']>): void {
     this.#onDeviceLayersChanged = hook
+  }
+
+  /** 换机下发过户钩子后挂（server.ts 在发布服务构造完后调用） */
+  setDeviceReplacedHook(hook: NonNullable<DeviceFleetOptions['onDeviceReplaced']>): void {
+    this.#onDeviceReplaced = hook
   }
 
   /** 设备位/绑定变化后统一入口：重建覆盖 + 对账受影响设备；失败不影响已落库的操作 */
@@ -417,7 +435,23 @@ export class DeviceFleetService {
       lifecycle: string
     }>(sql`select * from app_device_credential(${input.credentialId}::uuid)`)
     const cred = found.rows[0]
-    if (!cred || cred.device_id !== input.deviceId) throw contractError('DEVICE_AUTH_FAILED')
+    if (!cred) {
+      // R3 返工：凭据行不存在（设备多半已被删除）——查墓碑（0032）。墓碑公钥验签
+      // 通过（确是原终端）才回 DEVICE_CREDENTIAL_REVOKED，让它清凭据回激活页；
+      // 验签不过照旧 AUTH_FAILED，避免凭 credentialId 枚举设备存亡。
+      const tomb = await this.#db.execute<{ device_id: string; public_key: string }>(
+        sql`select * from app_device_credential_tombstone(${input.credentialId}::uuid)`,
+      )
+      const t = tomb.rows[0]
+      if (
+        t &&
+        t.device_id === input.deviceId &&
+        verifyDeviceSignature(t.public_key, message, signature)
+      )
+        throw contractError('DEVICE_CREDENTIAL_REVOKED')
+      throw contractError('DEVICE_AUTH_FAILED')
+    }
+    if (cred.device_id !== input.deviceId) throw contractError('DEVICE_AUTH_FAILED')
     if (!verifyDeviceSignature(cred.public_key, message, signature))
       throw contractError('DEVICE_AUTH_FAILED')
     if (cred.lifecycle !== 'active') throw contractError('DEVICE_RETIRED')
@@ -564,6 +598,25 @@ export class DeviceFleetService {
     const revoked: string[] = []
     const kicked: string[] = []
     const device = await withTenant(this.#db, tenantId, async (tx) => {
+      // T2 返工五：要动的设备位一次按 id 排序锁齐——先预读 occupying 定出
+      // 锁集合（目标位＋旧设备所在的旧位），排序后一趟锁完，再读权威数据。
+      // 返工四是「目标位先锁、旧位排序后补」，两台硬件同时对调位置时两个
+      // #bind 仍能各持一个目标位、互等对方的旧位（同类死锁，40P01）。
+      // 预读只用来定锁集合、不作任何判断依据；锁齐后的复读才是权威。
+      const occupyingPre = await tx
+        .select({ slotId: devices.slotId })
+        .from(devices)
+        .where(
+          and(
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
+            sql`(${devices.slotId} = ${args.slotId} or ${devices.hardwareFingerprint} = ${hw.fingerprint})`,
+          ),
+        )
+      const lockSet = new Set<string>([args.slotId])
+      for (const d of occupyingPre) if (d.slotId) lockSet.add(d.slotId)
+      for (const slotId of [...lockSet].sort()) await this.#lockSlot(tx, slotId)
+
       const slotRows = await tx
         .select({ slot: deviceSlots, projectName: projects.name })
         .from(deviceSlots)
@@ -598,6 +651,7 @@ export class DeviceFleetService {
         )
 
       // 要退役的旧设备：设备位上的在役设备（换机），以及同一硬件在本租户别处的在役记录（硬件挪位）
+      // 锁齐后的复读才是权威（预读只用来定锁集合）
       const occupying = await tx
         .select()
         .from(devices)
@@ -608,6 +662,14 @@ export class DeviceFleetService {
             sql`(${devices.slotId} = ${slot.id} or ${devices.hardwareFingerprint} = ${hw.fingerprint})`,
           ),
         )
+      // 预读与锁齐之间新激活进来、复读才出现的设备位：增量补锁（极小概率；
+      // 补完以复读结果为准）。正常路径下集合不变，这一段不执行。
+      const extraSlotIds = [
+        ...new Set(
+          occupying.map((d) => d.slotId).filter((s): s is string => s !== null && !lockSet.has(s)),
+        ),
+      ].sort()
+      for (const extraSlotId of extraSlotIds) await this.#lockSlot(tx, extraSlotId)
       const onSlot = occupying.find((d) => d.slotId === slot.id)
       if (onSlot && !args.replace)
         throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: slot.id, deviceId: onSlot.id })
@@ -673,6 +735,74 @@ export class DeviceFleetService {
           publicKey: registration.publicKey,
         })
         .returning({ id: deviceCredentials.id })
+      // 换机继承：按设备位走的（名称、坐标、期望配置、槽位层定制）天然跟着设备位；
+      // 按设备 id 记的三样必须在同一事务里过户，否则新机悄悄丢内容：
+      // ① 单台定制旧写法层（scope_kind='device'，0012）改挂新设备（B1-2d，保留）；
+      // ② 设备组名单里的旧机 id 换成新机（R5，名单跟设备位走）；
+      // ③ 下发只继承旧机当前生效的那一个目标（R4，ReleaseService.inheritOnReplace）——
+      //    B1-2d 的旧实现把旧机历史上所有单台下发都过户，新机会装回旧版本，已废。
+      if (onSlot) {
+        await tx
+          .update(terminalCustomizations)
+          .set({
+            scopeDeviceId: row.id,
+            version: sql`${terminalCustomizations.version} + 1`,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(terminalCustomizations.scopeDeviceId, onSlot.id),
+              eq(terminalCustomizations.scopeKind, 'device'),
+            ),
+          )
+        // ② 设备组名单跟设备位走（R5，总控已定）：名单里的旧机 id 换成新机，
+        //    去重、组 version+1、写审计（口径同 release.group.updated）；组下发由
+        //    ③ 的 inheritOnReplace 按「当前生效」口径给新机补目标。
+        const groups = await tx
+          .select()
+          .from(deviceGroups)
+          .where(
+            and(
+              eq(deviceGroups.tenantId, tenantId),
+              sql`${onSlot.id}::uuid = ANY(${deviceGroups.deviceIds})`,
+            ),
+          )
+        for (const g of groups) {
+          const nextIds = [...new Set(g.deviceIds.map((x) => (x === onSlot.id ? row.id : x)))]
+          await tx
+            .update(deviceGroups)
+            .set({
+              deviceIds: nextIds,
+              version: sql`${deviceGroups.version} + 1`,
+              updatedAt: now,
+            })
+            .where(eq(deviceGroups.id, g.id))
+          await appendAudit(tx, {
+            tenantId,
+            actorUserId: actor.userId,
+            action: 'release.group.updated',
+            targetType: 'project',
+            targetId: g.projectId,
+            targetLabel: g.name,
+            after: {
+              groupId: g.id,
+              memberReplaced: { from: onSlot.id, to: row.id },
+              via: 'device_replace',
+            },
+            ...(actor.ip ? { ip: actor.ip } : {}),
+            userAgent: actor.userAgent,
+            ...(actor.traceId ? { traceId: actor.traceId } : {}),
+          })
+        }
+        // ③ 下发过户（R4）：只继承旧机当前生效的那一个目标，逻辑在
+        //    ReleaseService.inheritOnReplace，经钩子在同一事务里执行。
+        if (this.#onDeviceReplaced)
+          await this.#onDeviceReplaced(tx, {
+            tenantId,
+            oldDeviceId: onSlot.id,
+            newDeviceId: row.id,
+          })
+      }
       await tx
         .update(deviceSlots)
         .set({ status: 'active', version: sql`${deviceSlots.version} + 1` })
@@ -1065,28 +1195,29 @@ export class DeviceFleetService {
   async #decorateSlots(tenantId: string, rows: DeviceSlotRow[]): Promise<DeviceSlot[]> {
     if (!rows.length) return []
     const ids = rows.map((r) => r.id)
-    const [codes, active, types] = await withTenant(this.#db, tenantId, (tx) =>
-      Promise.all([
-        tx
-          .select()
-          .from(activationCodes)
-          .where(and(inArray(activationCodes.slotId, ids), isNull(activationCodes.voidedAt)))
-          .orderBy(desc(activationCodes.createdAt)),
-        tx
-          .select({ id: devices.id, slotId: devices.slotId })
-          .from(devices)
-          .where(
-            and(
-              inArray(devices.slotId, ids),
-              eq(devices.lifecycle, 'active'),
-              isNull(devices.deletedAt),
-            ),
+    // B1-2a：同一个事务（同一连接）上不许并发查询——pg 已报弃用警告，pg@9 会直接报错。
+    // 三条读查询顺序执行；结果口径不变。
+    const [codes, active, types] = await withTenant(this.#db, tenantId, async (tx) => {
+      const codes = await tx
+        .select()
+        .from(activationCodes)
+        .where(and(inArray(activationCodes.slotId, ids), isNull(activationCodes.voidedAt)))
+        .orderBy(desc(activationCodes.createdAt))
+      const active = await tx
+        .select({ id: devices.id, slotId: devices.slotId })
+        .from(devices)
+        .where(
+          and(
+            inArray(devices.slotId, ids),
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
           ),
-        tx
-          .select({ id: deviceTypes.id, key: deviceTypes.key, name: deviceTypes.name })
-          .from(deviceTypes),
-      ]),
-    )
+        )
+      const types = await tx
+        .select({ id: deviceTypes.id, key: deviceTypes.key, name: deviceTypes.name })
+        .from(deviceTypes)
+      return [codes, active, types] as const
+    })
     const typeOf = new Map(types.map((t) => [t.id, t]))
     const fallbackType = types.find((t) => t.key === 'guide') ?? {
       id: '',
@@ -1182,13 +1313,28 @@ export class DeviceFleetService {
     }
   }
 
-  async #slotRow(tx: Tx, actor: Actor, id: string) {
-    const [row] = await tx
+  async #slotRow(tx: Tx, actor: Actor, id: string, opts: { lock?: boolean } = {}) {
+    const query = tx
       .select()
       .from(deviceSlots)
       .where(and(eq(deviceSlots.id, id), isNull(deviceSlots.deletedAt), this.#scoped(actor.scope)))
+    const [row] = await (opts.lock ? query.for('update') : query)
     if (!row) throw contractError('DEVICE_SLOT_NOT_FOUND', { slotId: id })
     return row
+  }
+
+  /**
+   * 只锁设备位行、不读数据（R1 返工四）：统一加锁顺序的第一步（见 deleteSlot
+   * 的注释）。与 #slotRow 不同，这里不带 deletedAt/可见范围过滤、查不到不抛错
+   * ——退役/删设备路径里设备还指着一位已软删的设备位是存量事实，锁不到就按
+   * 旧流程继续走（后面的状态更新本来就只命中 status='active' 的行）。
+   */
+  async #lockSlot(tx: Tx, slotId: string): Promise<void> {
+    await tx
+      .select({ id: deviceSlots.id })
+      .from(deviceSlots)
+      .where(eq(deviceSlots.id, slotId))
+      .for('update')
   }
 
   async getSlot(actor: Actor, id: string) {
@@ -1260,6 +1406,7 @@ export class DeviceFleetService {
             slotId: input.id,
             projectId: updated.projectId,
             change: 'updated',
+            ...(updated.spaceId ? { spaceId: updated.spaceId } : {}),
           }),
         ])
         const positionChanged =
@@ -1312,6 +1459,12 @@ export class DeviceFleetService {
     }[],
   ) {
     const { rows, changed, projects } = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      // 全局加锁顺序：槽位 id 升序。items 来自前端拖拽、顺序不可控；逐条
+      // #slotRow + UPDATE 会按传入顺序拿行锁，与同样按 id 升序锁齐的 #bind
+      // （见上文）交叉时先锁大 id、再锁小 id 就会互等对方的锁（40P01）。
+      // 事务开头先把本批设备位去重、升序锁齐，后面的读改都在已持有锁的行上做。
+      for (const slotId of [...new Set(items.map((item) => item.id))].sort())
+        await this.#lockSlot(tx, slotId)
       const out: (typeof deviceSlots.$inferSelect)[] = []
       const changed: string[] = []
       // 位置变了的设备位所在项目（绑没绑设备都算）：合并覆盖里有全部设备位的层，
@@ -1377,6 +1530,7 @@ export class DeviceFleetService {
             slotId: slot.id,
             projectId: slot.projectId,
             change: 'updated',
+            ...(slot.spaceId ? { spaceId: slot.spaceId } : {}),
           }),
         ),
       )
@@ -1512,52 +1666,154 @@ export class DeviceFleetService {
    * 有在役设备绑定时拒绝 DEVICE_SLOT_OCCUPIED——先删设备或走退役/换机；只剩退役历史时可删，
    * 历史设备行的 slot_id 保留指向（软删行仍在，展示不受影响）。未用激活码一并作废。
    */
-  async deleteSlot(actor: Actor, id: string): Promise<{ id: string }> {
-    const projectId = await withTenant(this.#db, actor.tenantId, async (tx) => {
-      const slot = await this.#slotRow(tx, actor, id)
+  /** 槽上绑着的在役设备 id（没有返回 null）。删位带标记时的权限预检用，只读。 */
+  async boundActiveDeviceId(actor: Actor, slotId: string): Promise<string | null> {
+    return withTenant(this.#db, actor.tenantId, async (tx) => {
       const [bound] = await tx
         .select({ id: devices.id })
         .from(devices)
         .where(
-          and(eq(devices.slotId, id), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
-        )
-      if (bound) throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: id, deviceId: bound.id })
-      const now = this.#now()
-      await tx
-        .update(activationCodes)
-        .set({ voidedAt: now })
-        .where(
           and(
-            eq(activationCodes.slotId, id),
-            isNull(activationCodes.usedAt),
-            isNull(activationCodes.voidedAt),
+            eq(devices.slotId, slotId),
+            eq(devices.lifecycle, 'active'),
+            isNull(devices.deletedAt),
           ),
         )
-      await tx
-        .update(deviceSlots)
-        .set({ deletedAt: now, version: sql`${deviceSlots.version} + 1` })
-        .where(eq(deviceSlots.id, id))
-      await appendAudit(tx, {
-        tenantId: actor.tenantId,
-        actorUserId: actor.userId,
-        action: 'device.slot.deleted',
-        targetType: 'device_slot',
-        targetId: id,
-        targetLabel: slot.name,
-        before: { name: slot.name, status: slot.status, projectId: slot.projectId },
-        ...(actor.ip ? { ip: actor.ip } : {}),
-        userAgent: actor.userAgent,
-        ...(actor.traceId ? { traceId: actor.traceId } : {}),
-      })
-      await appendToOutbox(tx, [
-        this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
-          slotId: id,
-          projectId: slot.projectId,
-          change: 'deleted',
-        }),
-      ])
-      return slot.projectId
+      return bound?.id ?? null
     })
+  }
+
+  async deleteSlot(
+    actor: Actor,
+    id: string,
+    opts: { retireBoundDevice?: boolean; expectedBoundDeviceId?: string | null } = {},
+  ): Promise<{ id: string }> {
+    const now = this.#now()
+    const { projectId, credentialIds, retiredDeviceId } = await withTenant(
+      this.#db,
+      actor.tenantId,
+      async (tx) => {
+        // Q3 返工三：事务一开始就锁住设备位行（与 #bind 激活路径同一把锁）。
+        // 只读复核挡不住竞态——激活事务先锁位、插入新设备未提交时，普通读看不见
+        // 它，比对会放行，随后删位写操作等锁结束又照删，留下在役设备挂在已删位上。
+        // 先拿锁再查绑定：等锁期间对方要么提交（复核读得到新绑定，拦下）、
+        // 要么回滚（绑定确实没变，放行），两种结局都一致。
+        //
+        // 【全仓统一的加锁顺序：先设备位，后设备与凭据】（R1 返工四）
+        // 本事务先锁位、后动凭据/设备；revokeDevice、deleteDevice、#bind 原先
+        // 是凭据/设备在前、设备位在后，两边并发时互等成死锁（40P01，实测并发
+        // 20 轮 19 轮中招）。三条路径已按本顺序对齐（revokeDevice/deleteDevice
+        // 读出设备后先 #lockSlot；#bind 在退役旧设备前按 id 排序锁齐所有要动的
+        // 设备位）。今后新增会同时动「设备位」与「设备/凭据」的事务，一律照
+        // 这个顺序，不许反着来；矩阵 R1 三条用例守着这条规矩。
+        const slot = await this.#slotRow(tx, actor, id, { lock: true })
+        const [bound] = await tx
+          .select({ id: devices.id, name: devices.name })
+          .from(devices)
+          .where(
+            and(eq(devices.slotId, id), eq(devices.lifecycle, 'active'), isNull(devices.deletedAt)),
+          )
+        // S7 返工二：带期望绑定时先复核——预检之后绑定变了（新设备激活进来、
+        // 或原设备已不在）就不许继续，抛冲突且零写入，由前端重新确认。
+        if (
+          opts.expectedBoundDeviceId !== undefined &&
+          (bound?.id ?? null) !== opts.expectedBoundDeviceId
+        ) {
+          throw contractError('DEVICE_SLOT_BINDING_CHANGED', {
+            slotId: id,
+            deviceId: bound?.id ?? null,
+          })
+        }
+        let credentialIds: string[] = []
+        let retiredDeviceId: string | null = null
+        if (bound) {
+          if (!opts.retireBoundDevice)
+            throw contractError('DEVICE_SLOT_OCCUPIED', { slotId: id, deviceId: bound.id })
+          // 一步完成（B2-1）：同一事务里先退役绑定设备——吊销凭据、置退役、
+          // 未执行指令作废，口径与 revokeDevice(retire) 一致——再删设备位。
+          const creds = await tx
+            .update(deviceCredentials)
+            .set({ status: 'revoked', revokedAt: now })
+            .where(
+              and(eq(deviceCredentials.deviceId, bound.id), eq(deviceCredentials.status, 'active')),
+            )
+            .returning({ id: deviceCredentials.id })
+          credentialIds = creds.map((c) => c.id)
+          await tx
+            .update(devices)
+            .set({ lifecycle: 'retired', retiredAt: now, version: sql`${devices.version} + 1` })
+            .where(eq(devices.id, bound.id))
+          await tx
+            .update(deviceCommands)
+            .set({ status: 'cancelled', completedAt: now })
+            .where(
+              and(
+                eq(deviceCommands.deviceId, bound.id),
+                inArray(deviceCommands.status, [...OPEN_STATUSES]),
+              ),
+            )
+          retiredDeviceId = bound.id
+          await appendAudit(tx, {
+            tenantId: actor.tenantId,
+            actorUserId: actor.userId,
+            action: 'device.retired',
+            targetType: 'device',
+            targetId: bound.id,
+            targetLabel: bound.name,
+            after: { credentials: credentialIds, via: 'slot_delete' },
+            ...(actor.ip ? { ip: actor.ip } : {}),
+            userAgent: actor.userAgent,
+            ...(actor.traceId ? { traceId: actor.traceId } : {}),
+          })
+          await appendToOutbox(tx, [
+            this.#event('device.unit.retired', actor.tenantId, actor.traceId, {
+              deviceId: bound.id,
+              projectId: slot.projectId,
+              slotId: id,
+              name: bound.name,
+              actorUserId: actor.userId,
+            }),
+          ])
+        }
+        await tx
+          .update(activationCodes)
+          .set({ voidedAt: now })
+          .where(
+            and(
+              eq(activationCodes.slotId, id),
+              isNull(activationCodes.usedAt),
+              isNull(activationCodes.voidedAt),
+            ),
+          )
+        await tx
+          .update(deviceSlots)
+          .set({ deletedAt: now, version: sql`${deviceSlots.version} + 1` })
+          .where(eq(deviceSlots.id, id))
+        await appendAudit(tx, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'device.slot.deleted',
+          targetType: 'device_slot',
+          targetId: id,
+          targetLabel: slot.name,
+          before: { name: slot.name, status: slot.status, projectId: slot.projectId },
+          ...(retiredDeviceId ? { after: { retiredDeviceId } } : {}),
+          ...(actor.ip ? { ip: actor.ip } : {}),
+          userAgent: actor.userAgent,
+          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+        })
+        await appendToOutbox(tx, [
+          this.#event('device.slot.updated', actor.tenantId, actor.traceId, {
+            slotId: id,
+            projectId: slot.projectId,
+            change: 'deleted',
+          }),
+        ])
+        return { projectId: slot.projectId, credentialIds, retiredDeviceId }
+      },
+    )
+    // 退役的网关侧动作在事务提交后做（写吊销表、踢下线），与单独退役一致
+    if (retiredDeviceId) await this.#afterRevoke(credentialIds, [retiredDeviceId], 'retired')
     await this.#notifyDeviceLayersChanged(actor, projectId)
     return { id }
   }
@@ -1602,6 +1858,10 @@ export class DeviceFleetService {
       actor.tenantId,
       async (tx) => {
         const current = await this.#deviceRow(tx, actor, id)
+        // R1 返工四：统一加锁顺序——先锁设备位，再动凭据与设备（见 deleteSlot
+        // 注释）。旧顺序先改凭据、再改设备、最后才改设备位，与 deleteSlot 的
+        // 「先锁位」正好相反，两条路径并发时互等成死锁（40P01）。
+        if (current.slotId) await this.#lockSlot(tx, current.slotId)
         const creds = await tx
           .update(deviceCredentials)
           .set({ status: 'revoked', revokedAt: now })
@@ -1691,6 +1951,8 @@ export class DeviceFleetService {
     const now = this.#now()
     const { credentialIds, projectId } = await withTenant(this.#db, actor.tenantId, async (tx) => {
       const current = await this.#deviceRow(tx, actor, id)
+      // R1 返工四：统一加锁顺序——先锁设备位，再动凭据（见 deleteSlot 注释）
+      if (current.slotId) await this.#lockSlot(tx, current.slotId)
       const creds = await tx
         .update(deviceCredentials)
         .set({ status: 'revoked', revokedAt: now })
@@ -1729,6 +1991,45 @@ export class DeviceFleetService {
             change: 'unbound',
           }),
         ])
+      // 设备组名单是 id 数组（无外键）：删设备时把死 id 从名单里摘掉，
+      // 否则组页成员数与按组下发会一直对着不存在的设备（B2-1）
+      await tx
+        .update(deviceGroups)
+        .set({
+          deviceIds: sql`array_remove(${deviceGroups.deviceIds}, ${id}::uuid)`,
+          version: sql`${deviceGroups.version} + 1`,
+        })
+        .where(
+          and(
+            eq(deviceGroups.tenantId, actor.tenantId),
+            sql`${id}::uuid = ANY(${deviceGroups.deviceIds})`,
+          ),
+        )
+      // R3 返工：凭据行会被级联物理删掉，先把全部凭据（在役/已轮换/已吊销）
+      // 写进墓碑表（0032），离线终端之后换令牌才能得到 REVOKED 而非 AUTH_FAILED。
+      const allCreds = await tx
+        .select({
+          id: deviceCredentials.id,
+          algorithm: deviceCredentials.algorithm,
+          publicKey: deviceCredentials.publicKey,
+        })
+        .from(deviceCredentials)
+        .where(eq(deviceCredentials.deviceId, id))
+      if (allCreds.length > 0) {
+        await tx
+          .insert(deviceCredentialTombstones)
+          .values(
+            allCreds.map((c) => ({
+              credentialId: c.id,
+              deviceId: id,
+              tenantId: actor.tenantId,
+              algorithm: c.algorithm,
+              publicKey: c.publicKey,
+              deletedAt: now,
+            })),
+          )
+          .onConflictDoNothing()
+      }
       await tx.delete(devices).where(eq(devices.id, id))
       return {
         credentialIds: creds.map((c) => c.id),

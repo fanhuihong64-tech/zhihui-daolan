@@ -59,6 +59,22 @@
             "$ref": "#/$defs/PackageDeviceRoute"
           }
         },
+        "routeOrigin": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "anchorNodeId": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["x", "y", "anchorNodeId"],
+          "additionalProperties": false
+        },
         "notices": {
           "type": "array",
           "items": {

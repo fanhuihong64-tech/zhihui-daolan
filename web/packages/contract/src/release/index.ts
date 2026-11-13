@@ -35,6 +35,7 @@ export const releaseCheckCodeSchema = z
     'poi_missing_language',
     'poi_missing_script',
     'audio_stale',
+    'terminal_first_space_only',
   ])
   .meta({ id: 'ReleaseCheckCode', title: '发布前检查项' })
 

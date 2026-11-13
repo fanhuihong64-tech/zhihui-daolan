@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import type { Device, DeviceSlot, IssuedActivationCode, Space } from '@zhijing/contract'
+import { formatZjVersion } from '@zhijing/core'
 import {
   Badge,
   Button,
@@ -43,6 +44,7 @@ import { BatchCommandDialog } from './devices/batch.tsx'
 import { ClaimDialog } from './devices/claim-dialog.tsx'
 import { CreateSlotsDialog, IssuedCodesDialog } from './devices/create-slots.tsx'
 import {
+  DeleteSlotButton,
   DeviceActions,
   DeviceDetail,
   rowSubtitle,
@@ -64,6 +66,7 @@ import {
   matchesQuery,
   mergeFleet,
   type RowState,
+  rowState,
 } from './devices/fleet.ts'
 import { SlotPositionDialog } from './devices/slot-position.tsx'
 import { DISPLAY_TIME_ZONE, formatMoment, shortAppVersion, splitContentVersion } from './format.ts'
@@ -77,7 +80,7 @@ const BATCH_ICON: Record<BatchKind, typeof RotateCw> = {
   rotateCredentials: KeyRound,
 }
 
-const FILTERS: FleetFilter[] = ['all', 'pending', 'online', 'offline', 'alert']
+const FILTERS: FleetFilter[] = ['all', 'pending', 'online', 'offline', 'alert', 'retired']
 
 const dateFmt = new Intl.DateTimeFormat('zh-CN', {
   timeZone: DISPLAY_TIME_ZONE,
@@ -94,6 +97,16 @@ const clean = (v: string | null) => (v ? v.replace(/^"|"$/g, '') : null)
 
 function RowStatus({ row, now }: { row: FleetRow; now: Date }) {
   const d = row.device
+  if (d && d.lifecycle !== 'active')
+    return (
+      <span
+        data-status="retired"
+        className="inline-flex items-center gap-1 text-small whitespace-nowrap text-text-muted"
+      >
+        <CircleDashed {...icon} aria-hidden />
+        已退役
+      </span>
+    )
   if (row.state === 'pending' || !d)
     return (
       <span
@@ -131,26 +144,49 @@ function makeColumns(
       key: 'name',
       header: '设备位',
       grow: 2,
+      // B1-1c：详情抽屉打开时列表变窄，名称列保底宽度，名字单行省略（悬停看全名），不再折成两三行
+      // 返工二 P3：抽屉打开时降到 160——各列最小宽之和还要算上表格行内边距
+      // （px-2 共 16px）与边框，176 时 1280 宽下仍溢出 6px（实测坐实）
+      minWidth: openId ? '160px' : '224px',
       mobile: 'title',
       cell: (r) => (
-        // G2（改 R11 的上下两行）：虚拟列表行高固定 44px，名称折两行时标签掉到第三行、
-        // 溢出行高覆到下一行文字上。改为名称与标签同行：名称最多两行（行高 22px×2 正好
-        // 满行高）超出省略号、悬停看全名；标签不收缩不换行，永远在一行高内。
         <span className="flex min-w-0 items-center gap-2">
           <span
             title={r.name}
             className={cx(
-              'line-clamp-2 min-w-0',
+              // R7 返工：手机卡片标题最多两行（line-clamp-2），单行省略只用在 ≥tablet 的表格
+              'min-w-0 max-tablet:line-clamp-2 tablet:truncate',
               r.id === openId && 'font-medium text-accent-primary',
             )}
           >
             {r.name}
           </span>
-          {rowUnplaced(r) && (
-            <Badge tone="danger" className="shrink-0">
-              未标位置
-            </Badge>
-          )}
+          {rowUnplaced(r) &&
+            (openId ? (
+              // T4 返工三：抽屉打开时列表变窄，整块徽标会把设备位名挤到只剩
+              // 约 4 个字——缩成一个小圆点，含义靠 title/aria-label 说清，
+              // 颜色仍跟 T2 口径（在役红、退役中性灰）
+              <span
+                role="img"
+                aria-label="未标位置"
+                title="未标位置"
+                className={cx(
+                  'size-2 shrink-0 rounded-full',
+                  r.device && r.device.lifecycle !== 'active'
+                    ? 'bg-text-muted'
+                    : 'bg-status-danger',
+                )}
+              />
+            ) : (
+              <Badge
+                // T2 返工三：已退役的行不再用红色危险徽标——机器已经退役，
+                // 没标位置不是待办警报，与状态列的中性灰口径一致
+                tone={r.device && r.device.lifecycle !== 'active' ? 'neutral' : 'danger'}
+                className="shrink-0"
+              >
+                未标位置
+              </Badge>
+            ))}
         </span>
       ),
     },
@@ -158,6 +194,9 @@ function makeColumns(
       key: 'status',
       header: '状态',
       grow: 2,
+      // R7 返工：「离线 · 11月9日 08:36」整串放得下，不再溢出压到求助列
+      // 返工二 P3：抽屉打开时降到 136（状态串本体约 110px，够用），给总宽松绑
+      minWidth: openId ? '136px' : '152px',
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
@@ -196,6 +235,8 @@ function makeColumns(
       key: 'assist',
       header: '求助能力',
       grow: 1,
+      // R7 返工：图标＋文案（仅求助/语音/视频）整串放得下
+      minWidth: '104px',
       mobile: 'meta',
       cell: (r) => (r.device ? <AssistCapability tier={r.device.assistTier} /> : '—'),
     },
@@ -218,6 +259,9 @@ function makeColumns(
       // 终端实际装的（心跳上报），不是后台期望下发的
       header: '实际版本',
       grow: 1.3,
+      // B1-1d：「App 0.8.0 · 内容 v3」一行放得下，不再被压成「App 0.2.…」
+      // 返工二 P3：抽屉打开时降到 140（单元格本身 truncate＋title 全串，见 ActualVersion）
+      minWidth: openId ? '140px' : '176px',
       mono: true,
       // 手机卡片放次行（一行排开），现场拿手机也能核对终端装的是哪一版
       mobile: 'meta',
@@ -225,7 +269,16 @@ function makeColumns(
     },
   ]
   // 空间列只在宽屏且项目有多个空间时有信息量
-  return withSpace ? cols : cols.filter((c) => c.key !== 'space')
+  let out = withSpace ? cols : cols.filter((c) => c.key !== 'space')
+  // B1-1c：详情抽屉打开时列表只剩一半宽，次要列（健康、类型）先让位，名称与版本保底
+  // R7 返工：空间列也算次要列，一起隐藏——此前它留下把求助能力列挤到约 50px 压字
+  // 返工二 P3：求助能力同样让位——四列最小宽之和（224+152+104+176）加勾选列
+  // 与内边距超过抽屉态表格宽，「实际版本」整列被边框切掉（1440 实测超 22px）
+  if (openId)
+    out = out.filter(
+      (c) => c.key !== 'health' && c.key !== 'type' && c.key !== 'space' && c.key !== 'assist',
+    )
+  return out
 }
 
 function Devices() {
@@ -297,7 +350,24 @@ function Devices() {
     () => mergeFleet(slots.data ?? [], devices.data ?? []),
     [slots.data, devices.data],
   )
-  const counts = useMemo(() => countByFilter(all), [all])
+  // R2 返工：已退役设备单独成行（主表 mergeFleet 不列），「已退役」页签里能找到并删掉
+  const retiredRows = useMemo<FleetRow[]>(
+    () =>
+      (devices.data ?? [])
+        .filter((d) => d.lifecycle === 'retired')
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          slot: (slots.data ?? []).find((x) => x.id === d.slotId) ?? null,
+          device: d,
+          state: rowState(d),
+        })),
+    [devices.data, slots.data],
+  )
+  const counts = useMemo(
+    () => ({ ...countByFilter(all), retired: retiredRows.length }),
+    [all, retiredRows],
+  )
   const spaceById = useMemo(
     () => new Map((spaces.data ?? []).map((s) => [s.id, s] as const)),
     [spaces.data],
@@ -305,19 +375,24 @@ function Devices() {
   const spaceName = (id: string | null) => (id ? (spaceById.get(id)?.name.zh ?? '—') : '—')
   const rows = useMemo(
     () =>
-      all.filter(
-        (r) =>
-          matchesFilter(r, filter) &&
-          deviceStateMatchesTodo(r.state, todo) &&
-          matchesQuery(r, query) &&
-          (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
-      ),
-    [all, filter, query, typeFilter, todo],
+      filter === 'retired'
+        ? retiredRows.filter((r) => matchesQuery(r, query))
+        : all.filter(
+            (r) =>
+              matchesFilter(r, filter) &&
+              deviceStateMatchesTodo(r.state, todo) &&
+              matchesQuery(r, query) &&
+              (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
+          ),
+    [all, retiredRows, filter, query, typeFilter, todo],
   )
 
   // 打开的行：按行 ID，或按设备 ID（⌘K、通知带来的是设备 ID）
   const effectiveOpenId = openId === undefined ? (desktop ? (rows[0]?.id ?? null) : null) : openId
-  const open = all.find((r) => r.id === effectiveOpenId || r.device?.id === effectiveOpenId) ?? null
+  const open =
+    [...all, ...retiredRows].find(
+      (r) => r.id === effectiveOpenId || r.device?.id === effectiveOpenId,
+    ) ?? null
   const openSpace = (() => {
     const sid = open?.slot?.spaceId ?? open?.device?.spaceId
     return sid ? spaceById.get(sid) : undefined
@@ -433,18 +508,29 @@ function Devices() {
       ) : null
     ) : null
     const previewSlotId = open ? (open.slot?.id ?? open.device?.slotId ?? null) : null
-    const previewLink = previewSlotId ? (
-      <PreviewDeviceLink
-        projectId={projectId}
-        slotId={previewSlotId}
-        className={cx(buttonClass('secondary', 'md'), 'w-full justify-center')}
-      />
-    ) : null
+    // S4 返工二：已退役的机器没有可预览的画面，抽屉里不给「预览这台设备」
+    const previewLink =
+      previewSlotId && !(open?.device && open.device.lifecycle !== 'active') ? (
+        <PreviewDeviceLink
+          projectId={projectId}
+          slotId={previewSlotId}
+          className={cx(buttonClass('secondary', 'md'), 'w-full justify-center')}
+        />
+      ) : null
     const detailActions = open ? (
       open.device ? (
         <div className="flex w-full flex-col gap-3">
           {previewLink}
           <DeviceActions device={open.device} onDeleted={() => setOpenId(null)} />
+          {open.slot && open.device.lifecycle === 'active' && (
+            <div className="flex justify-end">
+              <DeleteSlotButton
+                slot={open.slot}
+                boundDeviceName={open.device.name}
+                onDeleted={() => setOpenId(null)}
+              />
+            </div>
+          )}
         </div>
       ) : open.slot ? (
         <div className="flex w-full flex-col gap-3">
@@ -507,7 +593,7 @@ function Devices() {
             rows={rows}
             columns={columns}
             getRowId={(r) => r.id}
-            selectable
+            selectable={filter !== 'retired'}
             selected={selected}
             onSelectedChange={setSelected}
             onRowOpen={(r) => setOpenId(r.id)}
@@ -731,24 +817,24 @@ function Devices() {
 
 export { Devices as DevicesPage }
 
-/** 设备实际版本两行：App 版本、内容版本（心跳上报；旧终端没报内容版本时只显示 App） */
+/** 设备实际版本一行：App 版本 · 内容版本（心跳上报；完整串与内容哈希在悬停提示里，B1-1d）。
+ * App 版本走 ZJ 显示口径（B2-2）：新终端 1.0.0 → ZJ1.0，老终端 0.8.0 照原样 */
 function ActualVersion({ device }: { device: Device | null | undefined }) {
   if (!device) return <span className="text-text-muted">—</span>
   const app = device.softwareVersion ?? device.telemetry?.appVersion ?? null
   const content = splitContentVersion(device.contentVersion ?? device.telemetry?.contentVersion)
   if (!app && !content) return <span className="text-text-muted">未上报</span>
+  const full = [
+    app ? `App ${app}` : null,
+    content ? `内容 ${content.label}${content.hash ? ` · 哈希 ${content.hash}` : ''}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const short = app ? shortAppVersion(app) : null
+  const appDisplay = short ? (formatZjVersion(short) ?? short) : null
   return (
-    <span className="flex min-w-0 flex-row gap-2 tablet:flex-col tablet:gap-0">
-      {/* 窄列只放 versionName，「0.8.0 (80000187)」整串在悬停提示里 */}
-      <span className="truncate" title={app ? `App ${app}` : undefined}>
-        {app ? `App ${shortAppVersion(app)}` : 'App —'}
-      </span>
-      <span
-        className="truncate text-text-secondary"
-        title={content?.hash ? `内容哈希 ${content.hash}` : undefined}
-      >
-        {content ? `内容 ${content.label}` : '内容 —'}
-      </span>
+    <span className="block min-w-0 truncate" title={full}>
+      {appDisplay ? `App ${appDisplay}` : 'App —'} · {content ? `内容 ${content.label}` : '内容 —'}
     </span>
   )
 }

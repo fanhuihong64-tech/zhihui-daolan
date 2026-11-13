@@ -118,6 +118,20 @@ export async function checkProject(
     }
     readySpaces.set(s.id, { width: s.width ?? 0, height: s.height ?? 0 })
   }
+  // B1-2c：终端（含后台设备预览）只认内容包的第一个空间（按创建时间排序，与内容包组装同序），
+  // 多空间项目发布前把这件事说清楚，免得以为 N 个空间都会上终端。
+  if (spaceRows.length > 1) {
+    const firstName = displayName(spaceRows[0]?.name ?? null)
+    issues.push(
+      issue({
+        code: 'terminal_first_space_only',
+        severity: 'warning',
+        message: `项目有 ${spaceRows.length} 个空间，终端目前只认第一个空间「${firstName}」：其余空间的点位在终端上（包括后台的设备预览）看不到`,
+        targetType: 'project',
+        targetId: project.id,
+      }),
+    )
+  }
 
   const poiRows = (
     await tx.execute(sql`
