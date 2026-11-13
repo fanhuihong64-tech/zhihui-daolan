@@ -184,7 +184,7 @@ object MarkerGeoJson {
             val labeled = item.title.isNotEmpty() && !item.labelPrinted
             val iconN = MarkerImages.poiNormal(item.id, item.closed, labeled = false)
             val iconL = MarkerImages.poiNormal(item.id, item.closed, labeled)
-            val iconS = MarkerImages.poiSelected(item.id, item.title.isNotEmpty())
+            val iconS = MarkerImages.poiSelected(item.id, labeled)
             "{\"type\":\"Feature\",\"properties\":{" +
                 "\"poiId\":\"${escape(item.id)}\",\"title\":\"${escape(item.title)}\"," +
                 "\"level\":${item.level.ordinal},\"selected\":${item.selected},\"closed\":${item.closed}," +

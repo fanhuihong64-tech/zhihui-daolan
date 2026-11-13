@@ -70,7 +70,7 @@ class InkWhiteScreenshotTest {
         )
     }
 
-    private val maintenance = MaintenanceActions({}, {}, {}, {}, {}, {}, {}, onRefreshContent = {})
+    private val maintenance = MaintenanceActions({}, {}, {}, {}, {}, {}, {}, onServerSettings = {}, onRefreshContent = {})
 
     /** 夹具 Logo：墨色圆角块 + 白色横条，宽 4:1，模拟浅底版字标 */
     private fun fixtureLogo(): File {
@@ -95,13 +95,13 @@ class InkWhiteScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
     fun deviceCodePortrait() = shoot("device-code-portrait") {
-        DeviceCodeScreen(waiting, lan, info("1080×1920"), now) {}
+        DeviceCodeScreen(waiting, lan, info("1080×1920"), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun deviceCodeLandscape() = shoot("device-code-landscape") {
-        DeviceCodeScreen(waiting, lan, info("1920×1080"), now) {}
+        DeviceCodeScreen(waiting, lan, info("1920×1080"), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
@@ -190,7 +190,7 @@ class InkWhiteScreenshotTest {
     }
 
     private companion object {
-        const val PORTRAIT = "w360dp-h640dp-port-xxhdpi"
-        const val LANDSCAPE = "w640dp-h360dp-land-xxhdpi"
+        const val PORTRAIT = "w1080dp-h1920dp-port-mdpi"
+        const val LANDSCAPE = "w1920dp-h1080dp-land-mdpi"
     }
 }

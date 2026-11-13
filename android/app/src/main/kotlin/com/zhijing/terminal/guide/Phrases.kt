@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.PhraseBoard
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -60,7 +61,7 @@ fun PhrasePanel(content: GuideContent, session: GuideSession, modifier: Modifier
     val phrase = session.phraseSpokenId?.let { id -> content.phrasebook?.phrases?.firstOrNull { it.id == id } }
     val spoken = phrase?.let { content.phraseSpeak(it, direction, lang) }
     val player = LocalNarration.current
-    Column(modifier.padding(TerminalTokens.Safe.edge)) {
+    Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(s.title, TerminalType.title, c.textPrimary, maxLines = 1)

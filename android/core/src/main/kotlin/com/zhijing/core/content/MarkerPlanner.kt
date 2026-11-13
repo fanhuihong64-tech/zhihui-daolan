@@ -93,8 +93,9 @@ object MarkerPlanner {
         }
         val result = mutableListOf<PlacedMarker>()
         for ((m, box, members) in placed) {
-            val wantsLabel = m.labelWidth > 0 && members.size == 1 &&
-                (m.selected || (tier != ZoomTier.FAR && !m.labelPrinted))
+            // 底图上已印着名字的点位不再贴第二张名称牌（含选中 / 导航目的地）：名字只出现一次
+            val wantsLabel = m.labelWidth > 0 && members.size == 1 && !m.labelPrinted &&
+                (m.selected || tier != ZoomTier.FAR)
             var show = false
             if (wantsLabel) {
                 val size = box.r - box.l
@@ -103,7 +104,7 @@ object MarkerPlanner {
                 val clear = m.selected || (
                     placed.none { it.second !== box && it.second.hits(label) } &&
                         labels.none { it.hits(label) } && blocked.none { it.hits(label) } &&
-                        label.r <= viewWidth
+                        label.r <= viewWidth && label.b <= viewHeight
                     )
                 if (clear) {
                     labels += label

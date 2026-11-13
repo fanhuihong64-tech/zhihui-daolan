@@ -13,6 +13,7 @@ import com.zhijing.core.content.BasemapProjection
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.map.CameraView
 import com.zhijing.core.map.MapViewport
+import com.zhijing.core.map.ViewInsets
 import com.zhijing.terminal.guide.GuideMode
 import com.zhijing.terminal.guide.GuideSession
 import com.zhijing.terminal.guide.MapCamera
@@ -30,7 +31,13 @@ import kotlin.math.min
  * 动画中再碰立即中断；不改朝向。
  */
 @Composable
-fun MapRecenter(content: GuideContent, session: GuideSession, camera: MapCamera, nav: NavView?) {
+fun MapRecenter(
+    content: GuideContent,
+    session: GuideSession,
+    camera: MapCamera,
+    nav: NavView?,
+    insets: ViewInsets = ViewInsets.NONE,
+) {
     val seconds = content.custom.idleRecenterSeconds
     val context = LocalContext.current
     LaunchedEffect(context) {
@@ -54,7 +61,7 @@ fun MapRecenter(content: GuideContent, session: GuideSession, camera: MapCamera,
             detail -> listOfNotNull(session.selected?.let { it.x to it.y }, content.here)
             else -> emptyList()
         }
-        camera.recenter(camera.defaultView(content, fit).camera)
+        camera.recenter(camera.defaultView(content, fit, insets).camera)
     }
 }
 

@@ -1,5 +1,7 @@
 package com.zhijing.terminal.guide
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,8 +53,11 @@ import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.MapInk
 import com.zhijing.terminal.guide.map.MarkerPlate
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.components.pressedFill
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
+import com.zhijing.terminal.ui.theme.ZjEase
+import com.zhijing.terminal.ui.theme.scaledForUi
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
 import java.time.Instant
@@ -192,7 +197,7 @@ fun Glyph(glyph: GuideGlyph, size: Dp, color: Color, modifier: Modifier = Modifi
     }
 }
 
-/** 可点的面：按下缩到 0.98（ZjTokens.Motion.scalePress），不用水波纹 */
+/** 可点的面：按下轻微变深 + 缩到 0.98（160 ms 缓出），不用水波纹 */
 @Composable
 fun Pressable(
     onClick: (() -> Unit)?,
@@ -204,16 +209,23 @@ fun Pressable(
     content: @Composable () -> Unit,
 ) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(radius)
+    val enabled = onClick != null
+    val shape = RoundedCornerShape(m.scaled(radius))
+    val animatedFill by animateColorAsState(
+        pressedFill(fill, pressed, enabled),
+        tween(ZjTokens.Motion.durationHoverMs, easing = ZjEase),
+        label = "fill",
+    )
     Box(
         modifier
             .scale(if (pressed) ZjTokens.Motion.scalePress else 1f)
             .clip(shape)
-            .background(fill)
-            .then(if (border) Modifier.border(1.dp, c.lineHairline, shape) else Modifier)
-            .then(if (onClick != null) Modifier.clickable(interaction, null, role = Role.Button) { onClick() } else Modifier)
+            .background(animatedFill)
+            .then(if (border) Modifier.border(m.scaled(TerminalTokens.Stroke.hairline), c.lineHairline, shape) else Modifier)
+            .then(if (enabled) Modifier.clickable(interaction, null, role = Role.Button) { onClick?.invoke() } else Modifier)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -234,18 +246,24 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
         modifier
             .fillMaxWidth()
             .height(112.dp)
-            .padding(horizontal = TerminalTokens.Safe.edge),
+            .padding(horizontal = LocalTerminalMetrics.current.edge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Pressable(onClick = { session.resetToHome() }, fill = Color.Transparent, border = false, description = s.home) {
+        Pressable(
+            onClick = { session.resetToHome() },
+            modifier = Modifier.height(TerminalTokens.Touch.min),
+            fill = Color.Transparent,
+            border = false,
+            description = s.home,
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // 项目设了品牌 Logo 就用顶栏版 Logo，没设用知径径印
                 val dark = isDarkSurface()
                 val logo = remember(content, dark) { content.brandLogoFile(dark, topbar = true) }
                 TopBarMark(logo, markSize = LocalTerminalMetrics.current.icon(48.dp), description = null)
-                Spacer(Modifier.width(20.dp))
+                Spacer(Modifier.width(TerminalTokens.Space.row))
                 Txt(content.projectName(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(TerminalTokens.Space.control))
                 Txt(s.guide, TerminalType.label, c.textSecondary, maxLines = 1)
             }
         }
@@ -253,19 +271,19 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
         // 方案二（主页大按钮）时顶栏不放语言入口，避免同屏两个入口
         if (content.languages.size > 1 && LanguageUiConfig.variant == LanguagePanelLogic.Variant.TOP_BUTTON) {
             LanguageButton(session)
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.control))
         }
         // 常用语（「对话」最小版）：内容包带了短语库才出现
         if (content.phrasebook?.phrases?.isNotEmpty() == true) {
             PhrasesToggle(session)
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.control))
         }
         LargeTextToggle(session)
         if (assistButton != null) {
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.control))
             assistButton()
         }
-        Spacer(Modifier.width(32.dp))
+        Spacer(Modifier.width(TerminalTokens.Space.block))
         if (content.custom.has(PackageModuleKey.TIME)) {
             Txt(clock(nowMs, content.manifest.timeZone), TerminalType.item.copy(fontFamily = ZjMono), c.textSecondary)
         }
@@ -277,22 +295,22 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
 fun SearchEntry(hint: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
     Pressable(onClick, modifier.fillMaxWidth().height(TerminalTokens.Touch.primary), fill = c.surfaceRaised, description = hint) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.block), verticalAlignment = Alignment.CenterVertically) {
             Glyph(GuideGlyph.SEARCH, 40.dp, c.textSecondary)
-            Spacer(Modifier.width(20.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.row))
             Txt(hint, TerminalType.body, c.textMuted, maxLines = 1)
         }
     }
 }
 
-/** 分类按钮（图标 + 名称 + 数量）；再点一次取消；没有点位的分类不可点 */
+/** 分类按钮（图标 + 名称）；再点一次取消；没有点位的分类不亮、不可点，但名称仍可读 */
 @Composable
 fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, tileHeight: Dp, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
     val cats = content.categories
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
         for (row in cats.chunked(columns)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
                 for (cat in row) {
                     val count = content.countIn(cat.key)
                     val on = session.category == cat.key
@@ -300,10 +318,17 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                     Pressable(
                         onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
                         modifier = Modifier.weight(1f).height(tileHeight),
-                        fill = if (on) c.inverseFill else c.surfacePanel,
+                        fill = when {
+                            on -> c.inverseFill
+                            count == 0 -> c.surfacePanel.copy(alpha = 0.55f)
+                            else -> c.surfacePanel
+                        },
                         description = name,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.tight),
+                        ) {
                             androidx.compose.foundation.Image(
                                 painter = com.zhijing.terminal.guide.map.poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
                                 contentDescription = null,
@@ -351,13 +376,17 @@ fun PoiRow(
         null
     }
     Pressable(onClick, Modifier.fillMaxWidth().heightIn(min = 96.dp), border = false, fill = Color.Transparent, description = title.text) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = TerminalTokens.Space.control),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             MarkerPlate(poi.iconKey, 48.dp, if (closed) MapInk.closed else MapInk.plate, customIcon = content.customIcon(poi.iconKey))
-            Spacer(Modifier.width(24.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Spacer(Modifier.width(TerminalTokens.Space.section))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.hairline)) {
                 BasicText(
                     text = highlighted(title.text, highlight, if (closed) c.textMuted else c.textPrimary, c.textSecondary),
-                    style = TerminalType.item.copy(color = if (closed) c.textMuted else c.textPrimary),
+                    style = TerminalType.item.scaledForUi(LocalTerminalMetrics.current.uiScale)
+                        .copy(color = if (closed) c.textMuted else c.textPrimary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -365,10 +394,10 @@ fun PoiRow(
                 if (sub.isNotEmpty()) Txt(sub, TerminalType.label, c.textMuted, maxLines = 1)
             }
             if (meters != null) {
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(TerminalTokens.Space.row))
                 Txt("${(meters / 10).roundToInt() * 10} m", TerminalType.monoLabel, c.textSecondary)
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.row))
             Glyph(GuideGlyph.CHEVRON, 32.dp, c.textMuted)
         }
     }
@@ -384,6 +413,18 @@ fun highlighted(text: String, range: IntRange?, on: Color, off: Color): Annotate
     withStyle(SpanStyle(color = off)) { append(text.substring(range.last + 1)) }
 }
 
+/** 行间细分隔线：默认从标题列起画（48 图标 + 24 间距），不与左侧图标混在一起 */
+@Composable
+fun RowDivider(insetStart: Dp = 72.dp) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = insetStart)
+            .height(TerminalTokens.Stroke.hairline)
+            .background(LocalTerminalColors.current.lineHairline),
+    )
+}
+
 /** 附近：有预计算路线时按步行路线远近，否则按离「您在这里」的地图直线远近 */
 @Composable
 fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier: Modifier = Modifier) {
@@ -393,12 +434,12 @@ fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier:
     Column(modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Txt(s.nearby, TerminalType.item, c.textPrimary)
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.row))
             Txt(if (content.nearbyByRoute) s.nearbyNoteRoute else s.nearbyNote, TerminalType.label, c.textMuted, maxLines = 1)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(TerminalTokens.Space.tight))
         for ((i, n) in items.withIndex()) {
-            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
+            if (i > 0) RowDivider()
             PoiRow(content, n.poi, session.lang, onClick = { session.select(n.poi.id) })
         }
     }

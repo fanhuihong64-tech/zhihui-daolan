@@ -31,8 +31,6 @@ class ContentSync(
 ) : ContentSlots {
     private val _content = MutableStateFlow<GuideContent?>(null)
     val content: StateFlow<GuideContent?> = _content
-    private val _last = MutableStateFlow<ImportResult?>(null)
-    val lastImport: StateFlow<ImportResult?> = _last
     private val lock = Mutex()
     private val seen = mutableSetOf<String>()
 
@@ -61,7 +59,6 @@ class ContentSync(
     /** 导入一个包（U 盘、本地文件，以后的网络下载），成功后界面立即换成新内容 */
     suspend fun importFrom(source: PackageSource, delta: Boolean): ImportResult = lock.withLock {
         val result = if (delta) store.importDelta(source) else store.importPackage(source)
-        _last.value = result
         when (result) {
             is ImportResult.Activated -> _content.value = GuideContent(result.pkg)
             is ImportResult.Unchanged -> if (_content.value == null) _content.value = GuideContent(result.pkg)

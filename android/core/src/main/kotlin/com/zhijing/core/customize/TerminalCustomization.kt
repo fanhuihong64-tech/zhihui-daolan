@@ -139,8 +139,6 @@ object TerminalCustomizations {
     private val HEX = Regex("^#[0-9A-Fa-f]{6}$")
     const val BRAND_MIN_CONTRAST = 4.5
 
-    const val DEFAULT_LIGHT_FROM = "07:00"
-    const val DEFAULT_DARK_FROM = "18:30"
     const val DEFAULT_DRIFT_MS = 50_000
     const val DEFAULT_CAROUSEL_MS = 8_000
     const val DEFAULT_HOME_SECONDS = 60

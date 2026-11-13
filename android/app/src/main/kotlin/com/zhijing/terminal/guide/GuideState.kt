@@ -11,6 +11,7 @@ import com.zhijing.core.content.PhraseBoard
 import com.zhijing.core.map.CameraView
 import com.zhijing.core.map.MapViewport
 import com.zhijing.core.map.ScaleRange
+import com.zhijing.core.map.ViewInsets
 import com.zhijing.core.map.ViewPoint
 import com.zhijing.core.map.ViewportInput
 import com.zhijing.core.map.ViewportOptions
@@ -379,8 +380,15 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
     /**
      * 算默认视角：[fit] 为空时以「您在这里」为中心，缩放到能看清周边（有比例尺按米，否则至少看到最近 4 个点位）；
      * [fit] 不为空时把这些点（路线、选中的点位）连同「您在这里」整段放进视野。
+     * [insets] 是被界面挡住的四边（屏幕像素），取景会把这部分让出来，避免名牌或点位压到右侧按钮列。
      */
-    fun defaultView(content: GuideContent, fit: List<Pair<Double, Double>> = emptyList()): ViewportResult {
+    fun defaultView(
+        content: GuideContent,
+        fit: List<Pair<Double, Double>> = emptyList(),
+        insets: ViewInsets = ViewInsets.NONE,
+        anchorX: Double = 0.5,
+        anchorY: Double = 0.5,
+    ): ViewportResult {
         val here = content.here?.let { ViewPoint(it.first, it.second) }
         val near = if (here == null) emptyList() else content.nearby().take(ViewportOptions().nearestCount).map { ViewPoint(it.poi.x, it.poi.y) }
         return MapViewport.defaultViewport(
@@ -394,22 +402,37 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
                 metersPerPixel = content.georef?.metersPerPixel,
                 viewShortSideMm = shortSideMm,
                 fit = fit.map { ViewPoint(it.first, it.second) },
+                insets = insets,
+                anchorX = anchorX,
+                anchorY = anchorY,
             ),
         )
     }
 
-    /** 首页视野 / 「回到您在这里」按钮：立即摆到默认视角 */
+    /**
+     * 首页视野 / 「回到您在这里」按钮：立即摆到默认视角。
+     * 「您在这里」放在去掉右下按钮列之后的可用区中心（不是整幅地图中心），右侧按钮列不压住右边点位的名称牌。
+     */
     @Suppress("UNUSED_PARAMETER")
-    fun home(content: GuideContent, portrait: Boolean) {
+    fun home(content: GuideContent, portrait: Boolean, insets: ViewInsets = ViewInsets.NONE) {
         if (viewWidth <= 0) return
-        place(defaultView(content).camera)
+        val ax = if (viewWidth > 0) (insets.left + (viewWidth - insets.right)) / 2 / viewWidth else 0.5
+        val ay = if (viewHeight > 0) (insets.top + (viewHeight - insets.bottom)) / 2 / viewHeight else 0.5
+        place(
+            defaultView(
+                content,
+                insets = insets,
+                anchorX = ax.coerceIn(0.2, 0.8),
+                anchorY = ay.coerceIn(0.2, 0.8),
+            ).camera,
+        )
         initialized = true
     }
 
-    /** 导航：把全程（路线、各站、您在这里）整段放进视野，开始导航时调用 */
-    fun fit(content: GuideContent, points: List<Pair<Double, Double>>) {
+    /** 导航：把全程（路线、各站、您在这里）整段放进视野，并让出界面挡住的四边 */
+    fun fit(content: GuideContent, points: List<Pair<Double, Double>>, insets: ViewInsets = ViewInsets.NONE) {
         if (points.isEmpty() || viewWidth <= 0) return
-        place(defaultView(content, points).camera)
+        place(defaultView(content, points, insets).camera)
     }
 
     /** 自动回中：600 ms 缓动飞到目标（已经在附近就不动）；触摸会打断 */

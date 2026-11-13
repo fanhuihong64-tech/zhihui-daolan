@@ -194,7 +194,7 @@ private fun GuideHostBody(content: GuideContent, narration: NarrationPlayback, a
     CompositionLocalProvider(
         LocalTerminalColors provides colors,
         LocalTerminalMetrics provides baseMetrics.copy(fontCoefficient = coefficient),
-        LocalDensity provides Density(baseDensity.density, coefficient),
+        LocalDensity provides Density(baseDensity.density, coefficient * baseMetrics.systemFontScale),
     ) {
         Box(
             Modifier

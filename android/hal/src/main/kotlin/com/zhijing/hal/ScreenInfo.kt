@@ -4,8 +4,6 @@ import android.content.Context
 import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowManager
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
@@ -21,9 +19,6 @@ data class ScreenInfo(
     val xdpi: Float,
     val ydpi: Float,
 ) {
-    val shortEdgePx: Int get() = min(widthPx, heightPx)
-    val longEdgePx: Int get() = max(widthPx, heightPx)
-
     /** 系统报告的对角线英寸数；dpi 明显不可信（<= 0 或离谱）时为 null。 */
     val reportedDiagonalInches: Float?
         get() {

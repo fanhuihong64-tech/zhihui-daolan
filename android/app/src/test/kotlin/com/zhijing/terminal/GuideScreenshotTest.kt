@@ -55,25 +55,35 @@ class GuideScreenshotTest {
     private val now = 1_762_569_000_000L
 
     private fun content(): GuideContent {
-        val zip = File(tmp.root, "fixture-v1.zip")
+        val dir = tmp.newFolder()
+        val zip = File(dir, "fixture-v1.zip")
         zip.writeBytes(javaClass.classLoader!!.getResourceAsStream("fixture-v1.zip")!!.readBytes())
-        val store = PackageStore(File(tmp.root, "content"), PackageTrust.parse(DEV_KEY))
+        val store = PackageStore(File(dir, "content"), PackageTrust.parse(DEV_KEY))
         val result = store.importPackage(FilePackageSource(zip))
         assertTrue(result.toString(), result is ImportResult.Activated)
         return GuideContent(store.active()!!)
     }
 
-    private fun shoot(name: String, setup: (GuideContent, GuideSession) -> Unit = { _, _ -> }, idle: IdlePhase = IdlePhase.Active) {
+    private fun capture(name: String) {
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/android-m3-$name.png")
+    }
+
+    private fun render(setup: (GuideContent, GuideSession) -> Unit = { _, _ -> }, idle: IdlePhase = IdlePhase.Active): GuideSession {
         val content = content()
         val session = GuideSession(content, now)
         setup(content, session)
         val camera = MapCamera(content.basemap.width.toDouble(), content.basemap.height.toDouble())
         compose.mainClock.autoAdvance = false
         compose.setContent { TerminalTheme { GuideScreen(content, session, camera, now, idle) } }
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(500)
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/android-m3-$name.png")
+        return session
+    }
+
+    private fun shoot(name: String, setup: (GuideContent, GuideSession) -> Unit = { _, _ -> }, idle: IdlePhase = IdlePhase.Active) {
+        render(setup, idle)
+        capture(name)
     }
 
     private fun hall(c: GuideContent) = c.pois.first { it.texts.first().title == "HALL B" }.id
@@ -128,8 +138,11 @@ class GuideScreenshotTest {
     fun languageScheme2Portrait() {
         LanguageUiConfig.variant = LanguagePanelLogic.Variant.HOME_BUTTON
         try {
-            shoot("language-scheme2-home-portrait")
-            shoot("language-scheme2-panel-portrait", { _, s -> s.langPanelOpen = true })
+            // 一个用例只能 setContent 一次：第二张在同一组合上打开面板后再截
+            val session = render()
+            capture("language-scheme2-home-portrait")
+            session.langPanelOpen = true
+            capture("language-scheme2-panel-portrait")
         } finally {
             LanguageUiConfig.variant = LanguagePanelLogic.Variant.TOP_BUTTON
         }
@@ -141,8 +154,10 @@ class GuideScreenshotTest {
     fun languageScheme2Landscape() {
         LanguageUiConfig.variant = LanguagePanelLogic.Variant.HOME_BUTTON
         try {
-            shoot("language-scheme2-home-landscape")
-            shoot("language-scheme2-panel-landscape", { _, s -> s.langPanelOpen = true })
+            val session = render()
+            capture("language-scheme2-home-landscape")
+            session.langPanelOpen = true
+            capture("language-scheme2-panel-landscape")
         } finally {
             LanguageUiConfig.variant = LanguagePanelLogic.Variant.TOP_BUTTON
         }
@@ -227,8 +242,8 @@ class GuideScreenshotTest {
     }
 
     private companion object {
-        const val PORTRAIT = "w360dp-h640dp-port-xxhdpi"
-        const val LANDSCAPE = "w640dp-h360dp-land-xxhdpi"
+        const val PORTRAIT = "w1080dp-h1920dp-port-mdpi"
+        const val LANDSCAPE = "w1920dp-h1080dp-land-mdpi"
         const val DEV_KEY = "Nv263ZmDyXq+3XfBgUkbYoSnKZaj3T8JGvNJZxUPJ+A="
     }
 }

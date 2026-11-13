@@ -238,10 +238,24 @@ fun MarkerLayer(
     onSelect: (String) -> Unit,
     showPois: Boolean = true,
 ) {
+    val density = LocalDensity.current
+    val d = density.density
+    val fontScale = density.fontScale
+    val viewW = (camera.viewWidth / d).toFloat()
+    val viewH = (camera.viewHeight / d).toFloat()
+    // 右下按钮列（回到您在这里 / 放大 / 缩小）：标记与名称牌让开，不压到按钮下面
+    val buttonBox = buttonColumn(viewW, viewH)
     if (LocalMapEngine.current.drawsMarkers) {
         val feed = LocalMarkerFeed.current
         val glItems = if (!showPois) emptyList() else content.pois
             .filter { content.inCategory(it, categoryKey) || it.id == selectedId }
+            .filter { poi ->
+                poi.id == selectedId || !insideButtonColumn(
+                    (camera.screenX(poi.x) / d).toFloat(),
+                    (camera.screenY(poi.y) / d).toFloat(),
+                    buttonBox,
+                )
+            }
             .map { poi ->
                 MarkerItem(
                     id = poi.id,
@@ -268,17 +282,16 @@ fun MarkerLayer(
         }
         return
     }
-    val density = LocalDensity.current
-    val d = density.density
-    val fontScale = density.fontScale
     val tier = MarkerPlanner.tier(camera.scale, camera.minScale, camera.maxScale)
     val here = content.here
-    val obstacles = remember(here, camera.cx, camera.cy, camera.scale) {
-        if (here == null) emptyList() else {
+    val obstacles = remember(here, camera.cx, camera.cy, camera.scale, viewW, viewH) {
+        val boxes = mutableListOf(buttonBox)
+        if (here != null) {
             val hx = (camera.screenX(here.first) / d).toFloat()
             val hy = (camera.screenY(here.second) / d).toFloat()
-            listOf(floatArrayOf(hx - 44, hy - 44, hx + 44, hy + 80))
+            boxes += floatArrayOf(hx - 44, hy - 44, hx + 44, hy + 80)
         }
+        boxes
     }
     val placed = if (!showPois) emptyList() else MarkerPlanner.plan(
         content.pois.filter { content.inCategory(it, categoryKey) || it.id == selectedId }.map {
@@ -300,8 +313,8 @@ fun MarkerLayer(
             )
         },
         tier,
-        (camera.viewWidth / d).toFloat(),
-        (camera.viewHeight / d).toFloat(),
+        viewW,
+        viewH,
         obstacles,
     )
     Box(Modifier.fillMaxSize()) {
@@ -354,4 +367,19 @@ fun MarkerLayer(
             }
         }
     }
+}
+
+/** 右下按钮列占位（设计单位）：边距、按钮、间隔都读 [MapChrome]，与按钮实际位置同源 */
+private fun buttonColumn(viewW: Float, viewH: Float): FloatArray =
+    floatArrayOf(
+        viewW - MapChrome.MARGIN - MapChrome.BUTTON,
+        viewH - MapChrome.MARGIN - MapChrome.DOCK_HEIGHT,
+        viewW - MapChrome.MARGIN,
+        viewH - MapChrome.MARGIN,
+    )
+
+/** 标记底板（含下尖角）是否压到按钮列：按未选中尺寸算，宁可多让一点 */
+private fun insideButtonColumn(x: Float, y: Float, box: FloatArray): Boolean {
+    val half = MarkerPlanner.MARKER / 2
+    return x + half > box[0] && x - half < box[2] && y > box[1] && y - MarkerPlanner.MARKER - MarkerPlanner.TIP < box[3]
 }

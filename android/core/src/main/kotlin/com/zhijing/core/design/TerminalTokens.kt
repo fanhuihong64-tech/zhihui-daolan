@@ -39,7 +39,12 @@ object TerminalTokens {
     private val Dai800 = Color(0xFF243142)
     private val Dai100 = Color(0xFFE3E8EE)
     private val Dai300 = Color(0xFFA9B6C6)
-    private val Dai400 = Color(0xFF8796A8)
+
+    /**
+     * 弱文字：对抬起面 [Dai800] 5.06:1、对面板 6.08:1、对页面底 6.60:1，都过 4.5；
+     * 旧值 #8796A8 落在抬起面上只有 4.37:1，次要说明在设置页输入框里偏灰看不清（T17）。
+     */
+    private val Dai400 = Color(0xFF93A2B4)
 
     /** 黛蓝深色（默认）：户外与长时间显示。 */
     val Dark = TerminalColors(
@@ -83,10 +88,13 @@ object TerminalTokens {
         qrForeground = ZjTokens.Light.textPrimary,
     )
 
-    /** 字号（设计单位，按 sp 使用，字号系数经 fontScale 生效）。终端上不出现小于 22 的文字。 */
+    /**
+     * 字号阶梯（设计单位，按 sp 使用）。实际显示字号 = 基准字号 × uiScale，并夹在 14–160 sp 等效
+     * （见 [TerminalTextBounds]）；再乘物理尺寸字号系数与系统字体缩放。
+     */
     object FontSize {
-        const val caption = 22f
-        const val label = 24f
+        const val caption = 24f
+        const val label = 26f
         const val body = 30f
         const val item = 32f
         const val title = 52f
@@ -104,6 +112,29 @@ object TerminalTokens {
         val tag = 12.dp
         val control = 20.dp
         val panel = 28.dp
+    }
+
+    /**
+     * 间距阶梯（4 / 8 网格）：界面只用这几档，不再就地写 20、28 一类散值。
+     * - [tight] 图标与名称、标题与副行
+     * - [control] 按钮列、分类格之间
+     * - [section] 面板里「标题 → 说明 → 内容」的节奏
+     * - [block] 面板边距、地图浮层外边距
+     */
+    object Space {
+        val hairline = 4.dp
+        val tight = 8.dp
+        val control = 12.dp
+        val row = 16.dp
+        val section = 24.dp
+        val block = 32.dp
+        val page = 40.dp
+    }
+
+    /** 描边只有两档：1 细线、2 焦点/选中。 */
+    object Stroke {
+        val hairline = 1.dp
+        val focus = 2.dp
     }
 
     object Safe {
