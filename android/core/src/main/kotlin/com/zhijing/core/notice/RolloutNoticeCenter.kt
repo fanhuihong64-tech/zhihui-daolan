@@ -93,14 +93,14 @@ class RolloutNoticeCenter(
         val label = p.notice?.versionLabel?.trim()?.ifEmpty { null } ?: contentVersionLabel(p.releaseSeq)
         val quiet = p.notice?.quiet ?: false
         val current = active
-        active = if (current != null && current.versionLabel == label) {
-            // 同一次下发：保留已收到的 rolloutId（回执用）与下载进度，只按指令里的口径修正 quiet
-            current.copy(quiet = current.quiet || quiet)
+        if (current != null && current.versionLabel == label) {
+            // 同一次下发：保留已收到的 rolloutId（回执用）与下载进度，只按指令口径修正 quiet
+            active = current.copy(quiet = current.quiet || quiet)
         } else {
             percent = null
             done = null
             failed = null
-            Active(p.rolloutId.ifBlank { null }, label, quiet)
+            active = Active(p.rolloutId.ifBlank { null }, label, quiet)
         }
         publish()
     }
