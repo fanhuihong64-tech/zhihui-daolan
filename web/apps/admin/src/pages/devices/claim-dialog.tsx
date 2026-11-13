@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { claimToNewSlot } from './field-actions.ts'
 import { groupDeviceCode, parseDeviceCodeInput } from './fleet.ts'
-import { HEADING_OPTIONS, type PixelPoint, PositionPicker } from './position-picker.tsx'
+import { HEADING_OPTIONS, type PixelPoint, PositionMap } from './position-map.tsx'
 
 /**
  * 认领设备码（路径 A）：终端屏幕上显示 8 位设备码，在这里输入并绑到待安装的设备位，或当场新建一个。
@@ -98,7 +98,12 @@ export function ClaimDialog({
       onOpenChange={onOpenChange}
       dismissible={!busy}
       title="认领设备码"
-      description="终端开机后屏幕上会显示 8 位设备码，10 分钟内有效。认领后终端几秒内自动完成激活"
+      description={
+        <span className="max-tablet:sr-only">
+          终端开机后屏幕上会显示 8 位设备码，10 分钟内有效。认领后终端几秒内自动完成激活
+        </span>
+      }
+      width="fullscreen"
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -186,7 +191,7 @@ export function ClaimDialog({
                     点底图上终端要装的地方；不点就先不标位置，之后在设备位详情里补
                   </p>
                 </div>
-                <PositionPicker
+                <PositionMap
                   space={space}
                   value={position}
                   heading={headingDeg}

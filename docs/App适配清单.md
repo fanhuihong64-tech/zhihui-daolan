@@ -48,6 +48,13 @@
 
 - Go 协议生成物（网关）已随契约重新生成并提交。
 - Kotlin 协议生成物（`android/core/.../generated/protocol/Protocol.kt` 与 `pkg/ContentPackage.kt`）与本次契约不同步是**故意的**：本任务不改 `android/`，安卓侧在实现第 1–3 条时按 `pnpm gen` 重新生成即可拿到 `DeviceMessageType.ROLLOUT_NOTICE`、`RolloutNoticePayload`、`DeviceEventKind.ROLLOUT_NOTICE_SHOWN`、`UpdateContentNotice`。
+## 2026-11-13 · B3-1 设备选位地图（分支 muse/backend）
+
+### 1. 「您在这里」落点精度提高，协议与内容包不变
+
+- 改了什么：纯后台界面。认领设备码、新建设备位、调整位置、空间页设备位面板四处从静态缩略图点选换成可缩放/平移的 MapLibre 选位地图，能放大到原图 1:1 精确落点，底图叠路网与点位作参照，靠近路网可吸附到路段垂足。坐标仍是**原图像素整数**，走既有的 `deviceSlot.update / create / claim / place`，接口、字段、内容包格式与下发流程都没动；屏幕上看到的地图坐标不会写进库。
+- 旧 App 表现：无影响。终端「您在这里」和单点路线本来就按内容包里的 `hereX / hereY`（原图像素）画，后台落点更准后终端只是位置更准，不崩、行为不变。
+- 新 App 要改：无。若后续在 App 内做「现场标定并回传坐标」，务必同样回传原图像素而非屏幕坐标。
 
 ## 2026-11-12 · B2 后台第二轮（分支 muse/backend）
 

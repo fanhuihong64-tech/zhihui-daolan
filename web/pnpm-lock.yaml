@@ -401,6 +401,9 @@ importers:
       '@zhijing/config':
         specifier: workspace:*
         version: link:../../packages/config
+      sharp:
+        specifier: ^0.35.5
+        version: 0.35.5(@types/node@26.6.6)
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.4

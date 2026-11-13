@@ -32,12 +32,12 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { keys, usePoiTypes } from '../../api/queries.ts'
-import { HEADING_OPTIONS, PositionPicker } from '../devices/position-picker.tsx'
+import { HEADING_OPTIONS, PositionMap } from '../devices/position-map.tsx'
 import { toUserMessage } from '../states.tsx'
 import { dayChipClass, parseTimeInput } from './display-panel-logic.ts'
 import { moveBy, moveItem } from './drag-sort.ts'
-import type { Pixel } from './editor-map.tsx'
 import { IconGlyph } from './icon-glyph.tsx'
+import type { Pixel } from './map-shared.ts'
 import { POI_ICON_LABELS } from './markers.ts'
 import { RENAME_REASON, renameSpaceInput, SPACE_NAME_MAX } from './space-tree-logic.ts'
 import { type EditorActions, type PoiPatch, uploadBasemap, useBasemaps } from './use-editor.ts'
@@ -948,9 +948,19 @@ export function SlotPanel({
   const [heading, setHeading] = useState(() =>
     slot.heading === null ? 'none' : String(slot.heading),
   )
+  /** 地图上对准的草稿位置：拖动/缩放地图不会每动一下就下发，确认后再保存 */
+  const [draft, setDraft] = useState<Pixel | null>(slot.position?.pixel ?? null)
   useEffect(() => {
     setHeading(slot.heading === null ? 'none' : String(slot.heading))
   }, [slot.id, slot.heading])
+  useEffect(() => {
+    setDraft(slot.position?.pixel ?? null)
+  }, [slot.id, slot.position?.pixel.x, slot.position?.pixel.y])
+  const draftDirty =
+    draft !== null &&
+    (slot.position === null ||
+      draft.x !== Math.round(slot.position.pixel.x) ||
+      draft.y !== Math.round(slot.position.pixel.y))
 
   const saveHeading = async (v: string) => {
     setHeading(v)
@@ -981,8 +991,8 @@ export function SlotPanel({
       )}
       <p className="text-small text-text-muted">
         {slot.position
-          ? '拖动地图上的方块，或在下面底图上点选新位置；终端下次同步内容时按新位置显示。'
-          : '在下面底图上点选这台终端的位置，或把它的方块拖到地图上的目标处。'}
+          ? '在下面地图上缩放、拖动，让十字准星对准新位置，再点「保存位置」；终端下次同步内容时按新位置显示。'
+          : '在下面地图上对准这台终端的位置，然后点「保存位置」。'}
       </p>
       <dl className="grid grid-cols-3 gap-y-2 text-small">
         <dt className="text-text-muted">底图位置</dt>
@@ -994,12 +1004,23 @@ export function SlotPanel({
       </dl>
       {space?.basemap && (
         <div className="flex flex-col gap-3">
-          <PositionPicker
-            space={space}
-            value={slot.position?.pixel ?? null}
-            heading={slot.heading}
-            onChange={(p) => onMoveSlot?.(slot.id, slot.position?.pixel ?? null, p)}
-          />
+          <PositionMap space={space} value={draft} heading={slot.heading} onChange={setDraft} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-caption text-text-muted">
+              {draftDirty ? '位置有改动，记得保存后大屏才会跟着变' : '位置与已保存的一致'}
+            </p>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!draftDirty || !onMoveSlot}
+              onClick={() => {
+                if (!draft) return
+                onMoveSlot?.(slot.id, slot.position?.pixel ?? null, draft)
+              }}
+            >
+              保存位置
+            </Button>
+          </div>
           <Field label="屏幕朝向" hint="屏幕正面朝哪个方向（正北为 0°）">
             <Select
               aria-label="屏幕朝向"

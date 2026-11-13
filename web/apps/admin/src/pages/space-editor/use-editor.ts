@@ -4,7 +4,7 @@ import { uuidv7 } from '@zhijing/core'
 import { useCallback, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { keys } from '../../api/queries.ts'
-import type { Pixel } from './editor-map.tsx'
+import type { Pixel } from './map-shared.ts'
 
 /** 写接口都带幂等键：网络重试不会建出两个点位 */
 const ctx = () => ({ context: { idempotencyKey: uuidv7() } })

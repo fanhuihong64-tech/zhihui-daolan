@@ -19,7 +19,7 @@ import { api } from '../../api/client.ts'
 import { useDeviceTypes } from '../../api/queries.ts'
 import { batchNames, codeSheetRows, formatCode } from './fleet.ts'
 import { LabelPreview, LabelSheet, usePrintLabels } from './labels.tsx'
-import { HEADING_OPTIONS, type PixelPoint, PositionPicker } from './position-picker.tsx'
+import { HEADING_OPTIONS, type PixelPoint, PositionMap } from './position-map.tsx'
 import { buildXlsx, downloadBytes, XLSX_MIME } from './xlsx.ts'
 
 const ORIENTATION_OPTIONS = [
@@ -399,7 +399,7 @@ export function CreateSlotsDialog({
                 点底图上终端要装的地方。终端地图不自动转正，箭头方向按下面的朝向画
               </p>
             </div>
-            <PositionPicker
+            <PositionMap
               space={space}
               value={position}
               heading={headingDeg}

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { DeviceSlot, Poi, RouteNetwork, Space } from '@zhijing/contract'
+import type { DeviceSlot, Poi, Space } from '@zhijing/contract'
 import {
   addSegment,
   attachToNearest,
@@ -33,8 +33,7 @@ import {
 } from '@zhijing/core'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
-
-export const networkKeys = { get: (spaceId: string) => ['route-network', spaceId] as const }
+import { networkKeys, networkToGraph } from './network-data.ts'
 
 const EMPTY: RouteGraph = { nodes: [], edges: [] }
 
@@ -43,13 +42,6 @@ export function nearNodesPx(space: Space | undefined) {
   const w = space?.basemap?.width ?? 0
   const h = space?.basemap?.height ?? 0
   return Math.max(4, Math.round(Math.max(w, h) * 0.0015))
-}
-
-function toGraph(n: RouteNetwork): RouteGraph {
-  return {
-    nodes: n.nodes.map((x) => ({ ...x })),
-    edges: n.edges.map(({ lengthPx: _px, lengthM: _m, ...e }) => ({ ...e })),
-  }
 }
 
 /**
@@ -77,7 +69,10 @@ export function useNetwork(
 
   const dirty = local !== null && local.spaceId === spaceId
   // 服务端那份要记住同一个对象：每次渲染都新建会让「跟着路网重算」的地方（路线检查）无限重渲染，地图一直在忙
-  const remoteGraph = useMemo(() => (remote.data ? toGraph(remote.data) : EMPTY), [remote.data])
+  const remoteGraph = useMemo(
+    () => (remote.data ? networkToGraph(remote.data) : EMPTY),
+    [remote.data],
+  )
   const graph = dirty ? local.graph : remoteGraph
   const latest = useRef(graph)
   latest.current = graph
@@ -268,7 +263,7 @@ export function useNetwork(
     })
     if (reportChanged(topo.report)) apply('自动成网', () => topo.graph)
     const target = latest.current
-    const base = remote.data ? toGraph(remote.data) : EMPTY
+    const base = remote.data ? networkToGraph(remote.data) : EMPTY
     const diff = diffGraph(base, target)
     const changed = diffSize(diff)
     if (!changed && remote.data?.version) {
