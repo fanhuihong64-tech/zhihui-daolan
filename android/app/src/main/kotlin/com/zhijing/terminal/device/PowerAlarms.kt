@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.content.edit
 import com.zhijing.core.generated.protocol.SetPowerScheduleParams
 import com.zhijing.core.power.PowerEvent
 import com.zhijing.core.power.PowerPlans
@@ -26,9 +27,9 @@ object PowerAlarms {
     private const val KEY_PACKAGE_PLAN = "package_plan"
 
     fun save(context: Context, params: SetPowerScheduleParams?) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        if (params == null || params.rules.isEmpty()) prefs.remove(KEY_PLAN) else prefs.putString(KEY_PLAN, PowerPlans.encode(params))
-        prefs.apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            if (params == null || params.rules.isEmpty()) remove(KEY_PLAN) else putString(KEY_PLAN, PowerPlans.encode(params))
+        }
     }
 
     fun load(context: Context): SetPowerScheduleParams? =
@@ -43,7 +44,7 @@ object PowerAlarms {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val encoded = params?.takeIf { it.rules.isNotEmpty() }?.let(PowerPlans::encode)
         if (prefs.getString(KEY_PACKAGE_PLAN, null) == encoded) return false
-        prefs.edit().apply { if (encoded == null) remove(KEY_PACKAGE_PLAN) else putString(KEY_PACKAGE_PLAN, encoded) }.apply()
+        prefs.edit { if (encoded == null) remove(KEY_PACKAGE_PLAN) else putString(KEY_PACKAGE_PLAN, encoded) }
         return true
     }
 

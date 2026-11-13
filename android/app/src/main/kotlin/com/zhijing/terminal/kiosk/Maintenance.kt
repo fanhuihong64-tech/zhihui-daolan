@@ -1,6 +1,7 @@
 package com.zhijing.terminal.kiosk
 
 import android.content.Context
+import androidx.core.content.edit
 import com.zhijing.terminal.BuildConfig
 import java.security.MessageDigest
 
@@ -79,7 +80,7 @@ class MaintenancePin(private val context: Context) {
 
     /** 首次现场设置：本地存 SHA-256 摘要（不存原文），下次进入服务器设置 / 维护都要用 */
     fun save(pin: String) {
-        prefs.edit().putString(KEY, digest(pin)).apply()
+        prefs.edit { putString(KEY, digest(pin)) }
     }
 
     private companion object {
