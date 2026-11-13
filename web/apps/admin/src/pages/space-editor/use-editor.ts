@@ -5,6 +5,9 @@ import { useCallback, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { keys } from '../../api/queries.ts'
 import type { Pixel } from './map-shared.ts'
+import type { SlotMove } from './slot-move.ts'
+
+export type { SlotMove } from './slot-move.ts'
 
 /** 写接口都带幂等键：网络重试不会建出两个点位 */
 const ctx = () => ({ context: { idempotencyKey: uuidv7() } })
@@ -52,15 +55,6 @@ export type PoiPatch = Partial<{
  * 编辑器的写操作与撤销重做。每条命令执行时再取最新版本号（点位刚被别的命令改过），
  * 失败时不入栈并把原因交给调用方提示。撤销删除走 poi.restore（同一个 ID 回来）。
  */
-export interface SlotMove {
-  id: string
-  /** 原位置（未标位置的设备位为 null） */
-  from: Pixel | null
-  to: Pixel
-  /** 是否同时改朝向（批量旋转时勾选） */
-  heading?: { from: number | null; to: number | null }
-}
-
 export function useEditorActions(
   projectId: string | undefined,
   spaceId: string | undefined,

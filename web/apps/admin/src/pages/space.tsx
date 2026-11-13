@@ -66,6 +66,7 @@ import { PoiMediaPanel } from './space-editor/poi-media-panel.tsx'
 import { type LiveDraft, PoiLivePreview } from './space-editor/poi-preview.tsx'
 import { CategoryFilter, PoiTools } from './space-editor/poi-tools.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
+import { alignMoves, rotateMoves, translateMoves } from './space-editor/slot-move.ts'
 import { StickyPreviewShell } from './space-editor/sticky-preview.tsx'
 import { TypesManager } from './space-editor/types-manager.tsx'
 import { type SlotMove, useEditorActions } from './space-editor/use-editor.ts'
@@ -365,7 +366,10 @@ function SpacePage() {
         })
         .then(() =>
           toast.toast({
-            title: moves.length === 1 ? '已保存并下发终端' : `已移动 ${moves.length} 台并下发终端`,
+            title:
+              moves.length === 1
+                ? '已保存并下发终端'
+                : `${label ?? `移动 ${moves.length} 台`}，已下发终端`,
             description: '终端下次同步时按新位置显示「您在这里」；导览路线按新位置在下次发布后更新',
             tone: 'success',
             onUndo: () => void actions.undo(),
@@ -395,14 +399,13 @@ function SpacePage() {
   const nudgeSlots = useCallback(
     (dx: number, dy: number) => {
       const ids = [...slotSel]
-      const moves = spaceSlots
+      const picked = spaceSlots
         .filter((s) => ids.includes(s.id) && s.position)
-        .map((s) => ({
-          id: s.id,
-          from: s.position?.pixel as Pixel,
-          to: { x: (s.position?.pixel.x ?? 0) + dx, y: (s.position?.pixel.y ?? 0) + dy },
-        }))
-      moveSlotsWithToast(moves, ids.length === 1 ? '微调设备位' : `微调 ${ids.length} 台设备位`)
+        .map((s) => ({ id: s.id, pixel: s.position?.pixel as Pixel }))
+      moveSlotsWithToast(
+        translateMoves(picked, dx, dy),
+        ids.length === 1 ? '微调设备位' : `微调 ${ids.length} 台设备位`,
+      )
     },
     [slotSel, spaceSlots, moveSlotsWithToast],
   )
@@ -434,32 +437,16 @@ function SpacePage() {
 
   /** 选中设备位整体旋转：以选中中心为轴，可选同时转朝向 */
   const rotateSlots = (degrees: number) => {
-    const picked = spaceSlots.filter((s) => slotSel.has(s.id) && s.position)
-    if (!picked.length) return
-    const cx = picked.reduce((sum, s) => sum + (s.position?.pixel.x ?? 0), 0) / picked.length
-    const cy = picked.reduce((sum, s) => sum + (s.position?.pixel.y ?? 0), 0) / picked.length
-    const rad = (degrees * Math.PI) / 180
-    const cos = Math.cos(rad)
-    const sin = Math.sin(rad)
-    const moves = picked.map((s) => {
-      const x = s.position?.pixel.x ?? 0
-      const y = s.position?.pixel.y ?? 0
-      const dx = x - cx
-      const dy = y - cy
-      return {
+    const picked = spaceSlots
+      .filter((s) => slotSel.has(s.id) && s.position)
+      .map((s) => ({
         id: s.id,
-        from: { x, y },
-        to: {
-          x: Math.round(cx + dx * cos - dy * sin),
-          y: Math.round(cy + dx * sin + dy * cos),
-        },
-        ...(rotateHeading && s.heading !== null
-          ? { heading: { from: s.heading, to: (((s.heading + degrees) % 360) + 360) % 360 } }
-          : {}),
-      }
-    })
+        pixel: s.position?.pixel as Pixel,
+        heading: s.heading,
+      }))
+    if (!picked.length) return
     moveSlotsWithToast(
-      moves,
+      rotateMoves(picked, degrees, rotateHeading),
       picked.length === 1 ? '旋转设备位朝向' : `旋转 ${picked.length} 台设备位 ${degrees}°`,
     )
   }
@@ -468,59 +455,12 @@ function SpacePage() {
   const alignSlots = (kind: 'left' | 'gap') => {
     const picked = spaceSlots
       .filter((s) => slotSel.has(s.id) && s.position)
-      .sort((a, b) => (a.position?.pixel.x ?? 0) - (b.position?.pixel.x ?? 0))
-    if (picked.length < 2) return
-    let targets: Pixel[]
-    if (kind === 'left') {
-      const left = Math.min(...picked.map((s) => s.position?.pixel.x ?? 0))
-      targets = picked.map((s) => ({ x: left, y: s.position?.pixel.y ?? 0 }))
-    } else {
-      const first = picked[0]?.position?.pixel.x ?? 0
-      const last = picked[picked.length - 1]?.position?.pixel.x ?? 0
-      const step = (last - first) / (picked.length - 1)
-      targets = picked.map((s, i) => ({
-        x: Math.round(first + step * i),
-        y: s.position?.pixel.y ?? 0,
-      }))
-    }
+      .map((s) => ({ id: s.id, pixel: s.position?.pixel as Pixel }))
     moveSlotsWithToast(
-      picked.map((s, i) => ({
-        id: s.id,
-        from: s.position?.pixel as Pixel,
-        to: targets[i] as Pixel,
-      })),
+      alignMoves(picked, kind),
       kind === 'left' ? '设备位左对齐' : '设备位水平等距',
     )
   }
-
-  // ⌘K「把 X 移到 Y 附近」：进页后执行一次（可撤销）
-  useEffect(() => {
-    const q = params()
-    const moveId = q.get('move')
-    const nearId = q.get('near')
-    if (!moveId || !nearId || !spacePois.length) return
-    const target = spacePois.find((p) => p.id === moveId)
-    const anchor = spacePois.find((p) => p.id === nearId)
-    if (!target || !anchor) return
-    window.history.replaceState(null, '', window.location.pathname)
-    const nearPx = Math.max(
-      24,
-      Math.round(Math.max(space?.basemap?.width ?? 0, space?.basemap?.height ?? 0) * 0.015),
-    )
-    const to = { x: Math.round(anchor.pixel.x + nearPx), y: Math.round(anchor.pixel.y) }
-    actions
-      .move([{ id: target.id, from: target.pixel, to }])
-      .then(() => {
-        setSelected(new Set([target.id]))
-        setFocus({ id: target.id, nonce: Date.now() })
-        toast.toast({
-          title: `已把「${target.name.zh}」移到「${anchor.name.zh}」旁边`,
-          tone: 'success',
-          onUndo: () => void actions.undo(),
-        })
-      })
-      .catch(fail)
-  }, [spacePois.length > 0])
 
   const nudge = (dx: number, dy: number) => {
     const moves = spacePois
@@ -1146,7 +1086,8 @@ function SpacePage() {
           setSlotSel((prev) => {
             if (!additive) return new Set(ids)
             const next = new Set(prev)
-            for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
+            // 框选 / Shift 点选都是「加进来」：框到已选中的一台不会反而把它去掉
+            for (const id of ids) next.add(id)
             return next
           })
           if (!ids.length) setSlotId(null)

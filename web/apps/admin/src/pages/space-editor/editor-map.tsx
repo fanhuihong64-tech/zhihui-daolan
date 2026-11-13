@@ -35,6 +35,12 @@ import {
   zoomTiers,
 } from './map-shared.ts'
 import { buildSprites, readMapColors } from './markers.ts'
+import {
+  pickSlotAt,
+  SLOT_LONG_PRESS,
+  SLOT_LONG_PRESS_CANCEL,
+  SLOT_MOVE_MIN,
+} from './slot-move.ts'
 import { tileUrlsAround } from './tile-prefetch.ts'
 
 setWorkerUrl(maplibreWorkerUrl)
@@ -128,14 +134,6 @@ const POI_LAYERS = ['poi-far', 'poi-mid', 'poi-near', 'poi-selected'] as const
 const SNAP_POINT = 10
 /** 屏幕像素：与其他点位横纵对齐 */
 const SNAP_AXIS = 6
-/** 屏幕像素：设备位命中方框半径（44×44 的命中区，手指与鼠标都够得着） */
-const SLOT_HIT = 22
-/** 屏幕像素：按下后移动超过这个距离才算拖动，否则算点击（手抖不再误存位置） */
-const SLOT_MOVE_MIN = 4
-/** 毫秒：平板触屏长按多久进入拖动 */
-const SLOT_LONG_PRESS = 300
-/** 屏幕像素：长按计时期间手指移动超过这个距离就当平移地图，取消长按 */
-const SLOT_LONG_PRESS_CANCEL = 8
 
 type GeoData = Parameters<GeoJSONSource['setData']>[0]
 const empty = { type: 'FeatureCollection', features: [] } as GeoData
@@ -705,18 +703,16 @@ export function EditorMap(props: EditorMapProps) {
         ],
         { layers: ['slots'] },
       )
-      let best: { id: string; d: number; name: string } | null = null
-      for (const f of cand) {
+      const projected = cand.flatMap((f) => {
         const props = f.properties ?? {}
         const x = Number(props.x ?? Number.NaN)
         const y = Number(props.y ?? Number.NaN)
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return []
         const sp = map.project(toLngLat({ x, y }))
-        const d = Math.max(Math.abs(sp.x - point.x), Math.abs(sp.y - point.y))
-        if (d > SLOT_HIT || (best && d >= best.d)) continue
-        best = { id: String(props.id), d, name: String(props.name ?? '') }
-      }
-      return best
+        return [{ id: String(props.id), x: sp.x, y: sp.y, name: String(props.name ?? '') }]
+      })
+      const best = pickSlotAt(projected, point)
+      return best ? { id: best.item.id, name: best.item.name, d: best.distance } : null
     }
 
     const snapPoint = (p: Pixel, moving: ReadonlySet<string>) => {

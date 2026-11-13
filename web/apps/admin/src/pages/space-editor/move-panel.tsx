@@ -55,7 +55,7 @@ export function MovePanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-small text-text-secondary">
+        <span className="text-small text-text-secondary" data-testid="move-selected-count">
           已选 <span className="font-mono tabular-nums text-text-primary">{selected.size}</span> 台
         </span>
         {selected.size > 0 && (
