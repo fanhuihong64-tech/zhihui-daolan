@@ -1,7 +1,9 @@
 import type { AssistRequest } from '@zhijing/contract'
-import { cx } from '@zhijing/ui'
-import { assetUrl } from '../../api/client.ts'
+import { Button, cx } from '@zhijing/ui'
+import { useState } from 'react'
+import { assetUrl, thumbUrl } from '../../api/client.ts'
 import { useSpaces } from '../../api/queries.ts'
+import { MediaViewer } from '../../media/media-viewer.tsx'
 
 /** 底图放大倍数：裁出设备附近一块，求助点居中 */
 const ZOOM = 1.6
@@ -18,6 +20,7 @@ export function AssistPosition({
   className?: string
 }) {
   const spaces = useSpaces(request.position ? request.projectId : undefined)
+  const [viewing, setViewing] = useState(false)
   const space = spaces.data?.find((s) => s.id === request.spaceId)
   const basemap = space?.basemap
   const where = [request.spaceName, request.slotName].filter(Boolean).join(' · ')
@@ -57,7 +60,31 @@ export function AssistPosition({
           <span className="size-2 rounded-round bg-surface-card" />
         </span>
       </div>
-      <figcaption className="truncate text-caption text-text-muted">{where}</figcaption>
+      <div className="flex items-center justify-between gap-2">
+        <figcaption className="min-w-0 truncate text-caption text-text-muted">{where}</figcaption>
+        <Button size="sm" variant="ghost" onClick={() => setViewing(true)}>
+          看全图
+        </Button>
+      </div>
+      <MediaViewer
+        open={viewing}
+        items={[
+          {
+            id: basemap.assetId,
+            title: `${space?.name.zh ?? '空间'} · 底图`,
+            kind: 'image',
+            src: assetUrl(basemap.assetId),
+            thumb: thumbUrl(basemap.assetId, 960),
+            width: basemap.width,
+            height: basemap.height,
+            note: where,
+          },
+        ]}
+        index={0}
+        onIndexChange={() => undefined}
+        onClose={() => setViewing(false)}
+        label="底图"
+      />
     </figure>
   )
 }

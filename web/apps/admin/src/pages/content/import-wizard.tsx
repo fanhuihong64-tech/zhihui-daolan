@@ -4,8 +4,9 @@ import { languageLabel } from '@zhijing/core'
 import { Button, cx, focusRing, Input, Notice, Select, useToast } from '@zhijing/ui'
 import { ArrowRight, AudioLines, Check, FileUp, Undo2 } from 'lucide-react'
 import { type DragEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { api, assetUrl } from '../../api/client.ts'
+import { api, assetUrl, thumbUrl } from '../../api/client.ts'
 import { usePoiTypes, useSpaces } from '../../api/queries.ts'
+import { MediaViewer } from '../../media/media-viewer.tsx'
 import { toUserMessage } from '../states.tsx'
 import {
   AMBIGUOUS_ACTIONS,
@@ -198,6 +199,7 @@ function PlacementStep({
   const [active, setActive] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [viewing, setViewing] = useState(false)
   useEffect(() => {
     setPoints((prev) => {
       const next = new Map(prev)
@@ -236,11 +238,16 @@ function PlacementStep({
 
   return (
     <div className="flex flex-col gap-3 rounded-control border border-line-hairline p-3">
-      <p className="text-body text-text-primary">
+      <p className="flex flex-wrap items-center gap-2 text-body text-text-primary">
         给新建点位落位（可跳过）
-        <span className="ml-2 text-small text-text-muted">
+        <span className="text-small text-text-muted">
           先点一个点位，再在底图上点它的位置；放好的点可以拖动。不落位的入库后在空间页补。
         </span>
+        {basemap && (
+          <Button size="sm" variant="ghost" onClick={() => setViewing(true)}>
+            看大图
+          </Button>
+        )}
       </p>
       <div className="flex flex-wrap gap-2">
         {placeable.map((r) => (
@@ -320,6 +327,26 @@ function PlacementStep({
           保存落位
         </Button>
       </div>
+      {basemap && (
+        <MediaViewer
+          open={viewing}
+          items={[
+            {
+              id: basemap.assetId,
+              title: `${space?.name.zh ?? '底图'} · 落位`,
+              kind: 'image',
+              src: assetUrl(basemap.assetId),
+              thumb: thumbUrl(basemap.assetId, 960),
+              width: basemap.width,
+              height: basemap.height,
+            },
+          ]}
+          index={0}
+          onIndexChange={() => undefined}
+          onClose={() => setViewing(false)}
+          label="底图"
+        />
+      )}
     </div>
   )
 }

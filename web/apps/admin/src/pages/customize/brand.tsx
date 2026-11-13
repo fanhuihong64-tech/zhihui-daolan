@@ -4,6 +4,8 @@ import { Button, ColorPicker, cx, Input, icon, useToast, WHITE } from '@zhijing/
 import { ImagePlus, Save, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
+import { MediaThumb } from '../../media/media-thumb.tsx'
+import { MediaViewer, type ViewerItem } from '../../media/media-viewer.tsx'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
 import { MediaPicker } from './media-picker.tsx'
 import { LANG_LABELS } from './model.ts'
@@ -53,6 +55,7 @@ function LogoSlot({
   canEdit,
   busy,
   onPick,
+  onView,
   onClear,
 }: {
   variant: BrandLogoVariant
@@ -60,6 +63,7 @@ function LogoSlot({
   canEdit: boolean
   busy: boolean
   onPick: () => void
+  onView?: () => void
   onClear: () => void
 }) {
   const meta = VARIANTS[variant]
@@ -80,10 +84,16 @@ function LogoSlot({
         )}
       >
         {logo ? (
-          <img
+          <MediaThumb
             src={assetUrl(logo.screensaver.assetId)}
+            ratio="16/9"
             alt={`${meta.title} Logo`}
-            className="max-h-full max-w-full object-contain"
+            label="Logo"
+            surface="none"
+            transparent={false}
+            className="size-full rounded-none border-0"
+            imgClassName="p-1"
+            onClick={onView}
           />
         ) : (
           <span className={cx('text-small', meta.dark ? 'text-text-inverse' : 'text-text-muted')}>
@@ -152,6 +162,7 @@ export function BrandPanel({
   const { toast } = useToast()
   const [picking, setPicking] = useState<BrandLogoVariant | null>(null)
   const [busy, setBusy] = useState<BrandLogoVariant | 'save' | null>(null)
+  const [viewIdx, setViewIdx] = useState<number | null>(null)
   const [color, setColor] = useState<string | null>(null)
   const [welcome, setWelcome] = useState<Record<string, string>>({})
   const b = brand.data
@@ -162,6 +173,22 @@ export function BrandPanel({
   }, [b])
   if (brand.error) return <LoadError error={brand.error} onRetry={() => void brand.refetch()} />
   if (!b) return <RowsSkeleton rows={4} />
+  const viewerItems: ViewerItem[] = BRAND_LOGO_VARIANTS.flatMap((v) => {
+    const l = b.logos[v]
+    if (!l) return []
+    return [
+      {
+        id: v,
+        title: `${VARIANTS[v].title} Logo`,
+        kind: 'image' as const,
+        src: assetUrl(l.screensaver.assetId),
+        thumb: assetUrl(l.screensaver.assetId),
+        width: l.width,
+        height: l.height,
+        note: VARIANTS[v].hint,
+      },
+    ]
+  })
   const welcomeList = languages
     .map((lang) => ({ lang, text: (welcome[lang] ?? '').trim() }))
     .filter((w) => w.text)
@@ -222,10 +249,21 @@ export function BrandPanel({
               canEdit={canEdit}
               busy={busy === v}
               onPick={() => setPicking(v)}
+              onView={
+                b.logos[v] ? () => setViewIdx(viewerItems.findIndex((x) => x.id === v)) : undefined
+              }
               onClear={() => void setLogo(v, null)}
             />
           ))}
         </div>
+        <MediaViewer
+          open={viewIdx !== null}
+          items={viewerItems}
+          index={viewIdx ?? 0}
+          onIndexChange={setViewIdx}
+          onClose={() => setViewIdx(null)}
+          label="Logo"
+        />
       </section>
       <section aria-label="品牌色与欢迎语" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">

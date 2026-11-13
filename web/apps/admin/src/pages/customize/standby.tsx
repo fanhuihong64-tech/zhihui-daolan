@@ -1,9 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 import type { Media, StandbyItem, StandbyPlaylist } from '@zhijing/contract'
 import { Button, cx, focusRing, IconButton, Input, icon, Select } from '@zhijing/ui'
-import { ChevronLeft, ChevronRight, Film, ImageIcon, MapPin, Plus, Trash2 } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Film,
+  ImageIcon,
+  MapPin,
+  Maximize2,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
+import { MediaThumb } from '../../media/media-thumb.tsx'
+import { MediaViewer, toViewerItem } from '../../media/media-viewer.tsx'
 import { MediaPicker, mediaThumb } from './media-picker.tsx'
 import { Segmented } from './segmented.tsx'
 
@@ -50,6 +61,7 @@ function ItemCard({
   seconds,
   total,
   onSelect,
+  onView,
 }: {
   item: StandbyItem
   media: Media | undefined
@@ -58,11 +70,15 @@ function ItemCard({
   seconds: number
   total: number
   onSelect: () => void
+  onView?: () => void
 }) {
   const thumb = media ? mediaThumb(media) : null
   const title = item.kind === 'poi' ? (poi?.name ?? '点位已删除') : (media?.title ?? '素材已删除')
   return (
-    <li className="min-w-24" style={{ flex: `${Math.max(seconds, 1) / Math.max(total, 1)} 1 0` }}>
+    <li
+      className="relative min-w-24"
+      style={{ flex: `${Math.max(seconds, 1) / Math.max(total, 1)} 1 0` }}
+    >
       <button
         type="button"
         aria-pressed={selected}
@@ -78,7 +94,14 @@ function ItemCard({
       >
         <span className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-tag bg-surface-page text-text-muted">
           {thumb ? (
-            <img src={thumb} alt="" className="size-full object-cover" loading="lazy" />
+            <MediaThumb
+              src={thumb}
+              ratio="16/9"
+              alt={title}
+              label="缩略图"
+              className="w-full rounded-none border-0"
+              imgClassName="p-1"
+            />
           ) : item.kind === 'poi' ? (
             <MapPin {...icon} aria-hidden />
           ) : (
@@ -100,6 +123,19 @@ function ItemCard({
           {item.transition === 'fade' && <span>· 淡入</span>}
         </span>
       </button>
+      {thumb && onView && (
+        <IconButton
+          size="sm"
+          label={`查看大图：${title}`}
+          className="absolute top-1 right-1 bg-surface-card/90"
+          onClick={(e) => {
+            e.stopPropagation()
+            onView()
+          }}
+        >
+          <Maximize2 size={14} strokeWidth={1.5} aria-hidden />
+        </IconButton>
+      )}
     </li>
   )
 }
@@ -124,6 +160,17 @@ export function Timeline({
 }) {
   const [sel, setSel] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
+  const [viewIdx, setViewIdx] = useState<number | null>(null)
+  const viewable = items.flatMap((i) => {
+    const m = mediaIndex.get(i.mediaId ?? '')
+    return m && m.kind !== 'audio' ? [m] : []
+  })
+  const openViewer = (i: StandbyItem) => {
+    const m = mediaIndex.get(i.mediaId ?? '')
+    if (!m) return
+    const at2 = viewable.findIndex((x) => x.id === m.id)
+    setViewIdx(Math.max(at2, 0))
+  }
   const lengthOf = (i: StandbyItem) =>
     i.seconds ??
     Math.max(
@@ -191,6 +238,7 @@ export function Timeline({
                   setSecDraft(null)
                   setSel(i.id === sel ? null : i.id)
                 }}
+                onView={() => openViewer(i)}
               />
             ))}
           </ol>
@@ -198,6 +246,14 @@ export function Timeline({
             共 <span className="font-mono tabular-nums">{items.length}</span> 项，一轮约{' '}
             {secondsText(total)}，播完从头循环；游客触摸任意处立刻回到首页
           </p>
+          <MediaViewer
+            open={viewIdx !== null}
+            items={viewable.map(toViewerItem)}
+            index={viewIdx ?? 0}
+            onIndexChange={setViewIdx}
+            onClose={() => setViewIdx(null)}
+            label="待机素材"
+          />
         </>
       ) : (
         <p className="rounded-control border border-dashed border-line-strong px-4 py-6 text-center text-small text-text-muted">
