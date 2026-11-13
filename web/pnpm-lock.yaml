@@ -455,6 +455,9 @@ importers:
       '@orpc/zod':
         specifier: 'catalog:'
         version: 1.16.2(@opentelemetry/api@1.10.0)(@orpc/contract@1.16.2(@opentelemetry/api@1.10.0))(@orpc/server@1.16.2(@opentelemetry/api@1.10.0)(fastify@5.12.8))(fastify@5.12.8)(zod@4.6.7)
+      '@zhijing/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@zhijing/contract':
         specifier: workspace:*
         version: link:../../packages/contract
@@ -568,6 +571,25 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+
+  packages/ai:
+    dependencies:
+      '@zhijing/contract':
+        specifier: workspace:*
+        version: link:../contract
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@zhijing/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(jsdom@31.0.0(@noble/hashes@2.4.0))(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
   packages/config:
     dependencies:

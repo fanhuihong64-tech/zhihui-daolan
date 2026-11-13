@@ -27,6 +27,7 @@
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
     "@orpc/zod": "catalog:",
+    "@zhijing/ai": "workspace:*",
     "@zhijing/contract": "workspace:*",
     "@zhijing/core": "workspace:*",
     "@zhijing/db": "workspace:*",

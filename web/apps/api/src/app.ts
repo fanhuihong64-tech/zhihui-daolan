@@ -11,6 +11,7 @@ import type { Directory } from './auth/directory.js'
 import type { AuthService, ResolvedSession } from './auth/service.js'
 import { loadConfig } from './config.js'
 import type { CookieJar, Principal, RequestContext, ResolvePrincipal } from './context.js'
+import type { AiStatusService } from './modules/ai/service.pg.js'
 import type { AssistService } from './modules/assist/service.pg.js'
 import type { ContentImporter } from './modules/content/importer.pg.js'
 import { type AssetRepository, InMemoryAssetRepository } from './modules/content/repository.js'
@@ -137,6 +138,8 @@ export interface BuildAppOptions {
   platform?: PlatformService
   /** 现场求助；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   assist?: AssistService
+  /** AI 框架状态（只读）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  ai?: AiStatusService
   version?: string
 }
 
@@ -255,6 +258,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     speechTranslate: options.speechTranslate,
     platform: options.platform,
     assist: options.assist,
+    ai: options.ai,
     realtimeOptions: {
       open: openStreams,
       ...(options.realtimeRevalidateMs ? { revalidateMs: options.realtimeRevalidateMs } : {}),

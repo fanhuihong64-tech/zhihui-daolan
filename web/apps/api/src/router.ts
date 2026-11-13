@@ -1,6 +1,8 @@
 import type { ObjectStorage } from '@zhijing/storage'
 import type { Directory } from './auth/directory.js'
 import type { AuthService } from './auth/service.js'
+import { createAiRouter } from './modules/ai/router.js'
+import type { AiStatusService } from './modules/ai/service.pg.js'
 import { createAssistRouter } from './modules/assist/router.js'
 import type { AssistService } from './modules/assist/service.pg.js'
 import { createContentRouters } from './modules/content/content.router.js'
@@ -101,6 +103,8 @@ export interface RouterDeps {
   platform?: PlatformService | undefined
   /** 现场求助（feat/assist-call）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   assist?: AssistService | undefined
+  /** AI 框架状态（只读）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
+  ai?: AiStatusService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -124,6 +128,7 @@ export function createRouter(deps: RouterDeps) {
   const platform = createPlatformRouters(deps.platform, { assets: deps.assets, thumbs })
   return os.router({
     system: createSystemRouter(deps.system, deps.systemDeps),
+    ai: createAiRouter(deps.ai),
     auth: identity.auth,
     member: identity.member,
     role: identity.role,

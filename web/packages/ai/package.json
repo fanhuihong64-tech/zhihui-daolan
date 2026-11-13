@@ -1,0 +1,31 @@
+{
+  "name": "@zhijing/ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI 底层框架骨架：可选能力接口、提供者注册表、统一调用入口（超时 / 降级 / 用量钩子 / 开关）与空提供者；默认关闭，不接任何模型",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhijing/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
