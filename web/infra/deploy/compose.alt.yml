@@ -1,0 +1,9 @@
+# 双端口（备案前 8443 + 443 同时对外）：只在 .env 设置了 ZJ_PUBLIC_PORT_ALT 时使用。
+# scripts/*.sh 检测到该变量会自动附加本文件；手工执行：
+#   docker compose --env-file .env -f compose.yml -f compose.alt.yml up -d admin
+# 不设置 ZJ_PUBLIC_PORT_ALT 时不要带本文件，443 不会被发布到宿主机。
+services:
+  admin:
+    ports:
+      # 宿主机端口与容器端口同号；Caddy 已固定监听 8443 与 443
+      - "${ZJ_PUBLIC_PORT_ALT:?请先在 .env 设置 ZJ_PUBLIC_PORT_ALT（例如 443）}:${ZJ_PUBLIC_PORT_ALT}"

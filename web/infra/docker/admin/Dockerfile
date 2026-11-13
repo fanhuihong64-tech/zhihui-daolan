@@ -17,7 +17,7 @@ ARG APP_VERSION=0.0.0-dev
 ARG GIT_SHA=unknown
 COPY --from=build /app/apps/admin/dist /srv/admin
 COPY infra/docker/admin/Caddyfile /etc/caddy/Caddyfile
-EXPOSE 80 443
+EXPOSE 8443 443
 LABEL org.opencontainers.image.title="zhijing-admin" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.version="${APP_VERSION}"

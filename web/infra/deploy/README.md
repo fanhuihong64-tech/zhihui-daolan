@@ -5,6 +5,7 @@ SaaS 首个节点与客户私有化共用这一个目录，差别只在 `.env`�
 
 ```
 compose.yml        admin（Caddy + 后台静态站点）· h5（扫码带走手机页）· api · postgres（PostGIS + pgvector）· redis · storage（Silo，S3 协议）
+compose.alt.yml    双端口：.env 设置 ZJ_PUBLIC_PORT_ALT 时附加，把 443 同时发布到宿主机（scripts/*.sh 自动带上）
                    · gateway（--profile gateway，M1 启用）· tools（rclone，脚本内部用）
                    · tts-edge（--profile tts-edge，可选：Edge 朗读边车，免费 · 非官方接口；.env 设 TTS_EDGE_URL=http://tts-edge:8790）
                    · coturn（--profile turn，可选：现场求助通话的自建 TURN 中继；.env 填 TURN_SECRET、TURN_REALM、TURN_URLS，见 docs/现场求助与通话.md）
@@ -20,7 +21,7 @@ scripts/
 最短路径：
 
 ```bash
-cp .env.example .env            # 填 ZJ_VERSION、ADMIN_URL、BOOTSTRAP_*；私有化再填 LICENSE_PUBLIC_KEY
+cp .env.example .env            # 填 ZJ_VERSION、ZJ_SITE_ADDRESS、ZJ_PUBLIC_PORT、BOOTSTRAP_*；私有化再填 LICENSE_PUBLIC_KEY
 mkdir -p license && cp /path/to/license.json license/   # 私有化
 scripts/install.sh --new-seed  # 全新平台：生成内容包签名种子；其他留空密钥自动生成。已有平台去掉 --new-seed 并沿用原种子（脚本缺种子会报错退出）
 ```

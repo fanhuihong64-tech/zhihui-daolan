@@ -1,5 +1,9 @@
-# ZJ_SITE_ADDRESS：有域名时填域名（Caddy 自动申请证书）；内网没有域名时用 :80，或 IP + tls internal（见 docs/部署与运维.md）
-{$ZJ_SITE_ADDRESS::80} {
+# 对外唯一入口：后台页面、/v1 API、/t H5、设备网关 wss 都按路径走这里。
+# ZJ_SITE_ADDRESS：协议 + 域名/IP，不带端口（例如 https://zj.example.com；内网无域名用 http://10.0.0.5）。
+# 容器内固定监听 8443 与 443（都走同一套路由与证书）；宿主机发布哪个端口由
+# ZJ_PUBLIC_PORT（默认 8443）/ ZJ_PUBLIC_PORT_ALT 决定，同号映射，见 docs/部署与运维.md「端口与备案切换」。
+{$ZJ_SITE_ADDRESS:http://} {
+	bind :8443 :443
 	encode zstd gzip
 
 	# 设备长连接（WebSocket）：转给设备网关，终端用 api 同域的 wss://<地址>/v1/device/connect 即可，

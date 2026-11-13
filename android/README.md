@@ -73,7 +73,7 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（wo
 
 ## 服务器地址
 
-- 构建时默认：`./gradlew assembleRelease -Pzhijing.serverUrl=https://<后台域名>`（写进 `BuildConfig.ZJ_SERVER_URL`）。为空时设备码页显示「还没有配置服务器地址」。
+- 构建时默认：`./gradlew assembleRelease -Pzhijing.serverUrl=https://<后台域名>`（写进 `BuildConfig.ZJ_SERVER_URL`）。地址要带后台实际对外端口：未备案期间后台只开 8443，写 `https://<后台域名>:8443`；备案切到 443 后写 `https://<后台域名>`。为空时设备码页显示「还没有配置服务器地址」。
 - 现场覆盖（私有化部署常用）：U 盘根目录放 `zhijing-net.json`，或扫码配网网页里填「服务器地址」。覆盖值持久化，优先于构建默认值；激活后终端固定使用激活时的地址。
 - 现场修改（换服务器不用重装）：激活页长按品牌 Logo 5 秒、或维护页解锁后点「服务器地址」，先过维护密码（没设过先现场设 4–6 位，只存 SHA-256 摘要），填地址后必须先通过 `<地址>/healthz`（200 且返回知径的 `{"status":"ok"}`）才能保存；失败给大白话原因（找不到地址 / 连不上 / 证书不对 / 不是知径服务器），不保存。「恢复默认」先测构建默认地址再清覆盖地址；已激活设备保存新地址后清掉旧凭据、回到设备码页重新认领。
 - 地址整理（`core/server/ServerUrls.complete`）：没写协议时私网 IP 补 `http`、其余补 `https`；没写端口补默认 `8443`；去首尾空格、结尾斜杠与误粘的 `/v1` 等路径；公网地址必须是 https（http 只允许私网，局域网私有化部署用）。

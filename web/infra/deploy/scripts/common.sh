@@ -20,6 +20,12 @@ load_env() {
   # shellcheck disable=SC1091
   . ./.env
   set +a
+  # 双端口：ZJ_PUBLIC_PORT_ALT 非空时追加 compose.alt.yml（把 443 发布到宿主机）
+  DC=(docker compose --env-file .env -f compose.yml)
+  if [[ -n "${ZJ_PUBLIC_PORT_ALT:-}" ]]; then
+    [[ -f compose.alt.yml ]] || die "缺少 compose.alt.yml（ZJ_PUBLIC_PORT_ALT 已设置，双端口需要它）"
+    DC+=(-f compose.alt.yml)
+  fi
 }
 
 # 改 .env 里一个键（不存在就追加）；值里不允许换行
