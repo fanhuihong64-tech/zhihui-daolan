@@ -62,6 +62,8 @@ export interface ApiConfig {
   h5PublicUrl: string
   /** Edge 朗读边车地址（TTS_EDGE_URL，如 http://tts-edge:8790）；配置了就默认用 Edge 朗读合成讲解音频（免费 · 非官方接口） */
   ttsEdgeUrl: string | null
+  /** 对外证书文件路径（CERT_FILE，PEM）；配置后系统状态页读它，否则对对外域名做 TLS 握手 */
+  certFile: string | null
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -111,5 +113,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     apiPublicUrl: env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
     h5PublicUrl: env.H5_PUBLIC_URL || env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
     ttsEdgeUrl: env.TTS_EDGE_URL?.trim() || null,
+    certFile: env.CERT_FILE?.trim() || null,
   }
 }

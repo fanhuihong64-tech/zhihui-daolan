@@ -38,6 +38,7 @@ import { MediaLibrary } from './modules/media/library.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PhrasebookService } from './modules/phrasebook/service.pg.js'
+import { CertificateMonitor } from './modules/platform/certificate.js'
 import { PlatformService } from './modules/platform/service.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { DownloadSigner } from './modules/release/downloads.js'
@@ -387,6 +388,12 @@ const app = await buildApp({
     version: config.version,
     ttsEdgeUrl: config.ttsEdgeUrl,
     storageEnv: config.storageEnv,
+    certificate: new CertificateMonitor({
+      adminUrl: config.adminUrl,
+      apiPublicUrl: config.apiPublicUrl,
+      certFile: config.certFile,
+    }),
+    log: logger,
   }),
   artifactDownloads: { db: infra.db, storage: infra.storage, signer: downloads },
   screenshotUploads: { storage: infra.storage, signer: screenshotSigner },

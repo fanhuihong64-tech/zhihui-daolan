@@ -49,6 +49,7 @@ export class Notifier {
     'device.unit.revoked',
     'device.unit.retired',
     'device.unit.health_changed',
+    'system.certificate.expiring',
   ] as const
 
   readonly handle = async (event: OutboxEvent): Promise<void> => {
@@ -174,6 +175,20 @@ export class Notifier {
           `设备「${p.name}」健康异常`,
           p.issues.join('、') || null,
           `/devices/${p.deviceId}`,
+        )
+        break
+      }
+      // 系统（平台方）：对外证书 14 天内到期，发给能看平台总控的人；同一张证书只发一次（发送前已在设置里记过）
+      case 'system.certificate.expiring': {
+        const p = event.payload as Payload<'system.certificate.expiring'>
+        const admins = await this.#dir.usersWithPermission(t, 'platform.tenant.read')
+        const expiresOn = new Date(p.expiresAt).toISOString().slice(0, 10)
+        add(
+          admins,
+          'system',
+          p.daysLeft > 0 ? `对外证书还有 ${p.daysLeft} 天到期` : '对外证书已过期',
+          join(p.host ? `域名：${p.host}` : null, `到期日：${expiresOn}`, '请尽快更换证书'),
+          '/platform/system',
         )
         break
       }

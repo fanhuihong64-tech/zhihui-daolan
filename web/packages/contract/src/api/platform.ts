@@ -244,6 +244,29 @@ export const platformTemplateSchema = z
   })
   .meta({ id: 'PlatformTemplate', title: '终端模板' })
 
+/** 对外证书状态：正常、30 天内到期、14 天内到期、已过期、读不到 */
+export const certificateStatusSchema = z
+  .enum(['ok', 'expiring', 'critical', 'expired', 'unknown'])
+  .meta({ description: '正常 / 30 天内到期 / 14 天内到期 / 已过期 / 读不到' })
+
+/**
+ * 对外证书：服务端对对外域名做 TLS 握手（或读配置的证书文件）得到的实际证书。
+ * 读不到时 status=unknown、expiresAt 与 daysLeft 为 null，detail 说明原因，不当作错误。
+ */
+export const platformCertificateSchema = z
+  .object({
+    host: z.string().nullable().meta({ description: '握手用的域名；读不到时为 null' }),
+    source: z.enum(['tls', 'file']).nullable().meta({ description: 'TLS 握手 或 证书文件' }),
+    expiresAt: timestampSchema.nullable(),
+    daysLeft: z
+      .int()
+      .nullable()
+      .meta({ description: '剩余天数，向上取整；已过期为负数；读不到为 null' }),
+    status: certificateStatusSchema,
+    detail: z.string(),
+  })
+  .meta({ id: 'PlatformCertificate', title: '对外证书' })
+
 export const platformSystemSchema = z
   .object({
     version: z.string(),
@@ -252,6 +275,7 @@ export const platformSystemSchema = z
     storage: z.object({ driver: z.string(), detail: z.string() }),
     backup: z.object({ configured: z.boolean(), detail: z.string() }),
     voice: platformOverviewSchema.shape.voice,
+    certificate: platformCertificateSchema,
     checkedAt: timestampSchema,
   })
   .meta({ id: 'PlatformSystem', title: '系统状态' })
@@ -413,4 +437,6 @@ export type PlatformProject = z.infer<typeof platformProjectSchema>
 export type PlatformDevice = z.infer<typeof platformDeviceSchema>
 export type PlatformTemplate = z.infer<typeof platformTemplateSchema>
 export type PlatformSystem = z.infer<typeof platformSystemSchema>
+export type PlatformCertificate = z.infer<typeof platformCertificateSchema>
+export type CertificateStatus = z.infer<typeof certificateStatusSchema>
 export type DeviceNaming = z.infer<typeof deviceNamingSchema>

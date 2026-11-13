@@ -293,6 +293,16 @@ export const assistRequestEscalatedEvent = eventEnvelopeSchema(
   z.object({ ...assistBase, level: z.int().positive(), notified: z.int().nonnegative() }),
 ).meta({ id: 'AssistRequestEscalatedEvent', title: '求助超时无人接，已升级通知' })
 
+// ── system：对外证书快到期（平台方租户）──
+export const certificateExpiringEvent = eventEnvelopeSchema(
+  'system.certificate.expiring',
+  z.object({
+    host: z.string().nullable().meta({ description: '握手用的域名' }),
+    expiresAt: timestampSchema,
+    daysLeft: z.int().meta({ description: '剩余天数；已过期为负数' }),
+  }),
+).meta({ id: 'CertificateExpiringEvent', title: '对外证书 14 天内到期' })
+
 export const eventSchemas = {
   'content.import.applied': contentImportAppliedEvent,
   'content.voice.job_created': voiceJobCreatedEvent,
@@ -323,6 +333,7 @@ export const eventSchemas = {
   'assist.request.raised': assistRequestRaisedEvent,
   'assist.request.updated': assistRequestUpdatedEvent,
   'assist.request.escalated': assistRequestEscalatedEvent,
+  'system.certificate.expiring': certificateExpiringEvent,
 } as const
 
 /**
@@ -358,6 +369,7 @@ export const eventReadPermission: Record<EventTypeKey, string> = {
   'assist.request.raised': 'assist.request.handle',
   'assist.request.updated': 'assist.request.handle',
   'assist.request.escalated': 'assist.request.handle',
+  'system.certificate.expiring': 'platform.tenant.read',
 }
 type EventTypeKey = keyof typeof eventSchemas
 

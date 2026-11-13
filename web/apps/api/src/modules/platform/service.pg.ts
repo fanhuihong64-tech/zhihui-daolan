@@ -3,6 +3,7 @@ import {
   DEFAULT_DEVICE_NAMING,
   DEVICE_ONLINE_WINDOW_SECONDS,
   type DeviceType,
+  type PlatformCertificate,
   type PlatformCustomer,
   type PlatformOverview,
   type PlatformSystem,
@@ -14,6 +15,7 @@ import {
 } from '@zhijing/contract'
 import {
   and,
+  appendToOutbox,
   asc,
   type Database,
   deviceTypes,
@@ -35,8 +37,10 @@ import { appendAudit } from '../../auth/access.js'
 import { hashPassword } from '../../auth/crypto.js'
 import { contractError } from '../../auth/errors.js'
 import type { ProjectScope } from '../../context.js'
+import { buildEvent } from '../../events.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
+import { CERT_ALERT_DAYS, type CertificateMonitor } from './certificate.js'
 
 /** 调用者：平台接口要求当前会话租户是平台方 */
 export interface PlatformActor {
@@ -55,12 +59,18 @@ export interface PlatformServiceOptions {
   ttsEdgeUrl: string | null
   /** STORAGE_DRIVER 等，用于系统页展示 */
   storageEnv: NodeJS.ProcessEnv
+  /** 对外证书（读不到就是 unknown，不影响系统状态页打开） */
+  certificate: CertificateMonitor
+  /** 证书到期提醒写入失败只记日志，不影响页面 */
+  log?: { warn: (obj: object, message: string) => void } | undefined
   fetch?: typeof fetch
   now?: () => Date
 }
 
 const UNIQUE_VIOLATION = '23505'
 const INSUFFICIENT_PRIVILEGE = '42501'
+/** 证书到期提醒的「已发过」标记：按到期日记，同一张证书只发一次 */
+const CERT_REMINDER_KEY = 'system.certificate.reminder'
 
 function pgCode(error: unknown): string | undefined {
   for (let e: unknown = error; e instanceof Error; e = e.cause) {
@@ -141,6 +151,11 @@ export class PlatformService {
       }),
       this.#voiceStatus(),
     ])
+    // 总览是平台上的人登录后的第一页：顺手检查一次证书（结果有缓存），
+    // 让 14 天内到期这件事在没人打开系统状态页时也能提醒到；不阻塞总览返回
+    void this.#watchCertificate(actor).catch((error: unknown) =>
+      this.#opts.log?.warn({ err: error }, '证书检查失败'),
+    )
     return {
       ...counts,
       devicesOffline: Math.max(0, counts.devices - counts.devicesOnline),
@@ -419,7 +434,7 @@ export class PlatformService {
   }
 
   async system(actor: PlatformActor): Promise<PlatformSystem> {
-    const [db, voice] = await Promise.all([
+    const [db, voice, certificate] = await Promise.all([
       this.#asPlatform(actor, async (tx) => {
         const version = await tx.execute<{ v: string }>(
           sql`select current_setting('server_version') as v`,
@@ -438,6 +453,7 @@ export class PlatformService {
         }
       }),
       this.#voiceStatus(),
+      this.#watchCertificate(actor),
     ])
     const migrations = await this.#migrationInfo()
     const driver = this.#opts.storageEnv.STORAGE_DRIVER ?? 'fs'
@@ -462,7 +478,48 @@ export class PlatformService {
               : 'WAL 归档已开启，还没有归档记录',
       },
       voice,
+      certificate,
       checkedAt: this.#now().toISOString(),
+    }
+  }
+
+  /** 读对外证书；14 天内到期时发提醒 */
+  async #watchCertificate(actor: PlatformActor): Promise<PlatformCertificate> {
+    const certificate = await this.#opts.certificate.read()
+    await this.#remindCertificateExpiry(actor, certificate)
+    return certificate
+  }
+
+  /**
+   * 对外证书 14 天内到期时发一条站内通知（平台方管理员）。
+   * 先在平台设置里原子认领「这张证书已提醒过」（按到期日比对，并发开页面也只发一次），
+   * 认领成功才写领域事件，由 Notifier 按权限发给平台上的人；写入失败只记日志，不影响系统状态页。
+   */
+  async #remindCertificateExpiry(actor: PlatformActor, certificate: PlatformCertificate) {
+    const { expiresAt, daysLeft, host } = certificate
+    if (!expiresAt || daysLeft === null || daysLeft > CERT_ALERT_DAYS) return
+    const value = { expiresAt, notifiedAt: this.#now().toISOString() }
+    try {
+      await this.#asPlatform(actor, async (tx) => {
+        const claimed = await tx
+          .insert(platformSettings)
+          .values({ key: CERT_REMINDER_KEY, value })
+          .onConflictDoUpdate({
+            target: platformSettings.key,
+            set: { value, version: sql`${platformSettings.version} + 1` },
+            setWhere: sql`${platformSettings.value}->>'expiresAt' is distinct from ${expiresAt}`,
+          })
+          .returning({ key: platformSettings.key })
+        if (claimed.length === 0) return
+        await appendToOutbox(tx, [
+          buildEvent('system.certificate.expiring', {
+            tenantId: actor.tenantId,
+            payload: { host, expiresAt, daysLeft },
+          }),
+        ])
+      })
+    } catch (error) {
+      this.#opts.log?.warn({ err: error }, '证书到期提醒写入失败')
     }
   }
 
