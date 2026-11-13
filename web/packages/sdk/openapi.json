@@ -159794,6 +159794,775 @@
         "x-zhijing-permission-label": "审批并发布（生成不可变版本快照）"
       }
     },
+    "/v1/projects/{projectId}/publish/pending": {
+      "get": {
+        "operationId": "publish.pending",
+        "summary": "待发布清单（按模块分组）",
+        "description": "由模块水位判定：当前水位与最近一次已完成发布的水位不同即有待发布改动。每组带人话摘要、最近一次改动的操作人与时间、影响几台设备。没有完成过发布的项目七个模块全部待发布。",
+        "tags": [
+          "release"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                      "description": "UUIDv7 标识"
+                    },
+                    "hasBaseline": {
+                      "type": "boolean",
+                      "description": "是否已有一次完成的发布；false 时七个模块都算待发布"
+                    },
+                    "baselineAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "UTC ISO 8601 时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "上一次完成发布的时间"
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "module": {
+                            "enum": [
+                              "content",
+                              "space",
+                              "appearance",
+                              "standby",
+                              "brand",
+                              "notice",
+                              "phrase"
+                            ],
+                            "type": "string",
+                            "title": "发布模块"
+                          },
+                          "title": {
+                            "type": "string",
+                            "description": "模块中文名，如「内容与点位」"
+                          },
+                          "pending": {
+                            "type": "boolean"
+                          },
+                          "summary": {
+                            "type": "string",
+                            "description": "人话摘要，如「改了 2 个点位：毛泽东同志故居、滴水洞」"
+                          },
+                          "changedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "changedBy": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "最近一次改动的人"
+                          },
+                          "devices": {
+                            "type": "object",
+                            "properties": {
+                              "total": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "这次发布会影响几台设备"
+                              },
+                              "online": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "其中当前在线的几台"
+                              }
+                            },
+                            "required": [
+                              "total",
+                              "online"
+                            ],
+                            "title": "影响设备数"
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "label": {
+                                  "type": "string",
+                                  "description": "对象名，如点位名、空间名、公告标题"
+                                },
+                                "action": {
+                                  "type": "string",
+                                  "description": "审计动作，如 poi.updated"
+                                },
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "description": "UTC ISO 8601 时间"
+                                },
+                                "actor": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "操作人显示名；系统或已删账号为 null"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "action",
+                                "at",
+                                "actor"
+                              ],
+                              "title": "待发布改动条目"
+                            },
+                            "description": "按时间从旧到新，最多 20 条"
+                          }
+                        },
+                        "required": [
+                          "module",
+                          "title",
+                          "pending",
+                          "summary",
+                          "changedAt",
+                          "changedBy",
+                          "devices",
+                          "items"
+                        ],
+                        "title": "待发布改动（一组）"
+                      },
+                      "description": "七个模块，顺序固定"
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "modules": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "有待发布改动的模块数"
+                        },
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "待发布改动条数"
+                        },
+                        "devices": {
+                          "type": "object",
+                          "properties": {
+                            "total": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "这次发布会影响几台设备"
+                            },
+                            "online": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "其中当前在线的几台"
+                            }
+                          },
+                          "required": [
+                            "total",
+                            "online"
+                          ],
+                          "title": "影响设备数"
+                        }
+                      },
+                      "required": [
+                        "modules",
+                        "items",
+                        "devices"
+                      ],
+                      "description": "待发布合计"
+                    }
+                  },
+                  "required": [
+                    "projectId",
+                    "hasBaseline",
+                    "baselineAt",
+                    "groups",
+                    "totals"
+                  ],
+                  "title": "待发布清单"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "VALIDATION_FAILED"
+                        },
+                        "status": {
+                          "const": 400
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "提交的内容不符合要求"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "message"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "issues"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "UNAUTHENTICATED"
+                        },
+                        "status": {
+                          "const": 401
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "登录已过期或尚未登录"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "PERMISSION_DENIED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "当前账号没有这项操作的权限"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "permission"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "FEATURE_NOT_ENABLED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "当前套餐未开通这项功能"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "feature": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "feature"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "PROJECT_NOT_FOUND"
+                        },
+                        "status": {
+                          "const": 404
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "项目不存在或已被删除"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "projectId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "projectId"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "RATE_LIMITED"
+                        },
+                        "status": {
+                          "const": 429
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "操作太频繁了"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "retryAfterSeconds": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "retryAfterSeconds"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "INTERNAL_ERROR"
+                        },
+                        "status": {
+                          "const": 500
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "服务器出了点问题"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "SERVICE_UNAVAILABLE"
+                        },
+                        "status": {
+                          "const": 503
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "服务正在维护或暂时不可用"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-zhijing-permission": "release.version.read",
+        "x-zhijing-permission-label": "查看发布记录"
+      }
+    },
     "/v1/insight/overview": {
       "get": {
         "operationId": "insight.overview",
@@ -187811,6 +188580,85 @@
                       ],
                       "description": "语音服务（Edge 合成）状态"
                     },
+                    "certificate": {
+                      "type": "object",
+                      "properties": {
+                        "host": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "握手用的域名；读不到时为 null"
+                        },
+                        "source": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "tls",
+                                "file"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TLS 握手 或 证书文件"
+                        },
+                        "expiresAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "description": "UTC ISO 8601 时间"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "daysLeft": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "剩余天数，向上取整；已过期为负数；读不到为 null"
+                        },
+                        "status": {
+                          "enum": [
+                            "ok",
+                            "expiring",
+                            "critical",
+                            "expired",
+                            "unknown"
+                          ],
+                          "type": "string",
+                          "description": "正常 / 30 天内到期 / 14 天内到期 / 已过期 / 读不到"
+                        },
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "host",
+                        "source",
+                        "expiresAt",
+                        "daysLeft",
+                        "status",
+                        "detail"
+                      ],
+                      "title": "对外证书"
+                    },
                     "checkedAt": {
                       "type": "string",
                       "format": "date-time",
@@ -187824,6 +188672,7 @@
                     "storage",
                     "backup",
                     "voice",
+                    "certificate",
                     "checkedAt"
                   ],
                   "title": "系统状态"

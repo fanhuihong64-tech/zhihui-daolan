@@ -340,5 +340,49 @@ export const scheduledPublishes = pgTable(
   ],
 )
 
+/**
+ * 发布记录（迁移 0042，B4-3）：一次发布把版本与下发串起来，并记下发布时的模块水位。
+ * 第一步只用它记录「发布成功时的水位」（release.create 建行、构建完成置 done），
+ * 后续统一发布引擎在同一张表上记录排队、勾选模块、范围与回滚。
+ */
+export const publishes = pgTable(
+  'publishes',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: tenantColumn(),
+    projectId: projectColumn(),
+    /** 项目内序号（内部号，界面不显示） */
+    seq: integer('seq').notNull(),
+    title: text('title').notNull().default(''),
+    modules: text('modules').array().notNull().default(sql`'{}'::text[]`),
+    moduleMarks: jsonb('module_marks').notNull().default(sql`'{}'::jsonb`),
+    summary: jsonb('summary'),
+    scope: jsonb('scope'),
+    scheduledAt: timestamptz('scheduled_at'),
+    status: text('status').notNull().default('queued'),
+    releaseId: uuid('release_id').references(() => releases.id, { onDelete: 'set null' }),
+    rolloutId: uuid('rollout_id').references(() => rollouts.id, { onDelete: 'set null' }),
+    rollbackOf: uuid('rollback_of'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [
+    uniqueIndex('publishes_project_seq_key').on(t.projectId, t.seq),
+    index('publishes_project_status_idx').on(t.projectId, t.status, t.createdAt),
+    index('publishes_tenant_idx').on(t.tenantId, t.createdAt),
+    check(
+      'publishes_status_check',
+      sql`${t.status} in ('queued', 'building', 'rolling_out', 'done', 'failed', 'cancelled', 'rolled_back')`,
+    ),
+    check(
+      'publishes_modules_check',
+      sql`${t.modules} <@ ARRAY['content', 'space', 'appearance', 'standby', 'brand', 'notice', 'phrase']::text[]`,
+    ),
+    check('publishes_seq_check', sql`${t.seq} > 0`),
+  ],
+)
+
 export type NoticeRow = typeof notices.$inferSelect
+export type PublishRow = typeof publishes.$inferSelect
 export type ScheduledPublishRow = typeof scheduledPublishes.$inferSelect

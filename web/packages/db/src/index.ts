@@ -176,6 +176,7 @@ export { poiPlayback } from './schema-poi-media.ts'
 export type {
   DeviceGroupRow,
   NoticeRow,
+  PublishRow,
   ReleaseArtifactRow,
   ReleaseRow,
   RolloutRow,
@@ -186,6 +187,7 @@ export type {
 export {
   deviceGroups,
   notices,
+  publishes,
   releaseArtifacts,
   releases,
   rollouts,
