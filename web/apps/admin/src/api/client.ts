@@ -8,6 +8,9 @@ export { queryClient } from './query-client.ts'
  */
 const baseUrl = import.meta.env.VITE_API_URL || window.location.origin
 
+/** 原始字节接口（分片上传）用的根地址：不带尾斜杠，与 oRPC 客户端同源 */
+export const apiBaseUrl = baseUrl.replace(/\/$/, '')
+
 export const api = createZhijingClient({ baseUrl })
 
 /** 资源文件（底图、图标）的地址；资源不可变，浏览器按长期缓存处理 */
