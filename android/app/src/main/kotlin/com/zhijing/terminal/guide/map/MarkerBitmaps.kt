@@ -11,6 +11,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.createBitmap
 import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.core.map.MarkerImages
 import com.zhijing.terminal.R
@@ -104,10 +105,9 @@ object MarkerBitmaps {
     }
 
     private fun bitmap(widthUnits: Float, heightUnits: Float, u: Float): Pair<Bitmap, Canvas> {
-        val bmp = Bitmap.createBitmap(
+        val bmp = createBitmap(
             ceil(widthUnits * u).toInt().coerceAtLeast(1),
             ceil(heightUnits * u).toInt().coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888,
         )
         return bmp to Canvas(bmp)
     }
