@@ -159,7 +159,7 @@ export const deviceCommandUpdatedEvent = eventEnvelopeSchema(
 
 // ── media：素材库（上传完成即可用，缩略图在后台异步派生；派生完通知后台刷新卡片）──
 export const mediaDerivedEvent = eventEnvelopeSchema(
-  'media.derived',
+  'media.asset.derived',
   z.object({
     mediaId: idSchema,
     projectId: idSchema,
@@ -308,7 +308,7 @@ export const eventSchemas = {
   'ai.phrasebook.audio_queued': phrasebookAudioQueuedEvent,
   'release.version.updated': releaseVersionUpdatedEvent,
   'release.rollout.updated': releaseRolloutUpdatedEvent,
-  'media.derived': mediaDerivedEvent,
+  'media.asset.derived': mediaDerivedEvent,
   'space.route.changed': routeNetworkChangedEvent,
   'space.poi.changed': poiChangedEvent,
   'space.space.changed': spaceChangedEvent,
@@ -346,7 +346,7 @@ export const eventReadPermission: Record<EventTypeKey, string> = {
   'release.rollout.updated': 'release.rollout.read',
   'space.space.changed': 'space.space.read',
   'space.poi.changed': 'space.poi.read',
-  'media.derived': 'media.asset.read',
+  'media.asset.derived': 'media.asset.read',
   'space.route.changed': 'space.route.read',
   'space.basemap.uploaded': 'space.space.read',
   'space.basemap.updated': 'space.space.read',

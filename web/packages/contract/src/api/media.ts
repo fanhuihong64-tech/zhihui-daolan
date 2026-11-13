@@ -69,7 +69,7 @@ export const media = {
    * 命中就直接用已有的那条，不传文件；只认未删除的、同项目的。
    */
   lookup: base
-    .meta({ permission: 'media.asset.upload' })
+    .meta({ permission: 'media.asset.upload', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/projects/{projectId}/media/lookup`,

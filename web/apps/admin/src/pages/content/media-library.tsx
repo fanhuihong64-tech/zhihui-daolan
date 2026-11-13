@@ -41,7 +41,7 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
         ...(tag ? { tag } : {}),
         ...(q ? { q } : {}),
       }),
-    // 缩略图在后台生成时每 3 秒对一次（实时通道 media.derived 也会推；断线时靠这里兜底）
+    // 缩略图在后台生成时每 3 秒对一次（实时通道 media.asset.derived 也会推；断线时靠这里兜底）
     refetchInterval: (query) =>
       query.state.data?.items.some(
         (m) => m.derive?.status === 'pending' || m.derive?.status === 'running',

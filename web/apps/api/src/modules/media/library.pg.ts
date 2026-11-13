@@ -642,7 +642,7 @@ export class MediaLibrary {
   }
 
   /**
-   * 缩略图派生（media-derive queue worker 调用）：读原图 → 三档 WebP → 写回 variants 与状态 → 发 media.derived。
+   * 缩略图派生（media-derive queue worker 调用）：读原图 → 三档 WebP → 写回 variants 与状态 → 发 media.asset.derived。
    * 失败记原因（给人看的），卡片显示「重试」；不抛出（重试也是同样的结果，等人重试）。
    */
   async deriveMedia(tenantId: string, mediaId: string): Promise<'ready' | 'failed' | 'skipped'> {
@@ -662,7 +662,7 @@ export class MediaLibrary {
           .set(values)
           .where(and(eq(mediaAssets.id, mediaId), eq(mediaAssets.assetId, assetId)))
         await appendToOutbox(tx, [
-          buildEvent('media.derived', {
+          buildEvent('media.asset.derived', {
             tenantId,
             payload: {
               mediaId,
