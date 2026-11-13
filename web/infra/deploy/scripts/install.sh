@@ -52,9 +52,11 @@ load_env
 [[ -n "${ZJ_SITE_ADDRESS:-}" ]] || die ".env 里 ZJ_SITE_ADDRESS 为空（协议 + 域名/IP，例如 https://zj.example.com）"
 [[ "$ZJ_SITE_ADDRESS" =~ ^https?://[^/]+$ ]] || die ".env 里 ZJ_SITE_ADDRESS 要写成 协议://域名或IP，不带结尾斜杠（例如 https://zj.example.com）"
 [[ ! "$ZJ_SITE_ADDRESS" =~ :[0-9]+$ ]] || die ".env 里 ZJ_SITE_ADDRESS 不要带端口（端口由 ZJ_PUBLIC_PORT 控制）"
-[[ "${ZJ_PUBLIC_PORT:-}" =~ ^[0-9]+$ ]] || die ".env 里 ZJ_PUBLIC_PORT 必须是端口号（例如 8443）"
+[[ "${ZJ_PUBLIC_PORT:-}" == "8443" || "${ZJ_PUBLIC_PORT:-}" == "443" ]] ||
+  die ".env 里 ZJ_PUBLIC_PORT 只能是 8443（现在）或 443（备案后）"
 if [[ -n "${ZJ_PUBLIC_PORT_ALT:-}" ]]; then
-  [[ "$ZJ_PUBLIC_PORT_ALT" =~ ^[0-9]+$ ]] || die ".env 里 ZJ_PUBLIC_PORT_ALT 必须是端口号（例如 443）或留空"
+  [[ "$ZJ_PUBLIC_PORT_ALT" == "8443" || "$ZJ_PUBLIC_PORT_ALT" == "443" ]] ||
+    die ".env 里 ZJ_PUBLIC_PORT_ALT 只能是 8443 或 443（或留空）"
   [[ "$ZJ_PUBLIC_PORT_ALT" != "$ZJ_PUBLIC_PORT" ]] || die "ZJ_PUBLIC_PORT_ALT 不能与 ZJ_PUBLIC_PORT 相同"
 fi
 # 后台链接、邀请与设备二维码都从 ADMIN_URL 读。留空时由 compose 按 <ZJ_SITE_ADDRESS>:<ZJ_PUBLIC_PORT> 现算，

@@ -18,14 +18,12 @@ services:
     environment:
       # 协议 + 域名/IP，不带端口
       ZJ_SITE_ADDRESS: ${ZJ_SITE_ADDRESS:-http://}
-      # 容器内固定监听 8443；compose.alt.yml（双端口时附加）把它改成 ":8443 :443"
-      ZJ_ADMIN_BIND: ":8443"
       ZJ_API_UPSTREAM: api:3000
       ZJ_H5_UPSTREAM: h5:80
       ZJ_GATEWAY_UPSTREAM: gateway:8080
     ports:
-      # 宿主机对外端口 → 容器固定 8443；改 ZJ_PUBLIC_PORT 即可从 8443 切到 443
-      - "${ZJ_PUBLIC_PORT:-8443}:8443"
+      # 宿主机端口与容器端口同号（Caddy 固定监听 8443/443）；改 ZJ_PUBLIC_PORT 即可从 8443 切到 443
+      - "${ZJ_PUBLIC_PORT:-8443}:${ZJ_PUBLIC_PORT:-8443}"
     volumes:
       - caddy-data:/data
       - caddy-config:/config

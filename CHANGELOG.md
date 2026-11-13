@@ -7,7 +7,7 @@
 
 ### 部署：双端口与备案切换
 
-- 对外入口改由 `ZJ_PUBLIC_PORT`（默认 8443）控制宿主机端口，`ZJ_PUBLIC_PORT_ALT` 可同时再开一个（如 443，留空不开）；Caddy 容器内固定监听 8443，双端口时再加 443，后台页面、`/v1` API、`/t` H5、设备网关 wss 仍走同一入口按路径分流。
+- 对外入口改由 `ZJ_PUBLIC_PORT`（默认 8443）控制宿主机端口，`ZJ_PUBLIC_PORT_ALT` 可同时再开一个（如 443，留空不开）；Caddy 容器内固定监听 8443 与 443、宿主机同号映射，后台页面、`/v1` API、`/t` H5、设备网关 wss 仍走同一入口按路径分流。
 - `ZJ_SITE_ADDRESS` 改为只填协议 + 域名/IP（不带端口）；`ADMIN_URL` 留空时自动取 `<ZJ_SITE_ADDRESS>:<ZJ_PUBLIC_PORT>`，找回密码/邀请链接、设备码认领二维码、扫码带走、内容包下载与截屏签名链接都跟着端口走，不写死。
 - 备案后把 `ZJ_PUBLIC_PORT` 改成 443、重启 admin 与 api 即可；两个端口同时开时部署脚本自动附加 `compose.alt.yml`。
 
