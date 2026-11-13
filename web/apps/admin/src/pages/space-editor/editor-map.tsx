@@ -1,13 +1,9 @@
 import type { DeviceSlot, Poi } from '@zhijing/contract'
 import {
-  BASEMAP_ZOOM_OFFSET,
-  type BasemapFrame,
   basemapPseudoBounds,
   effectiveIconKey,
   indexNodes,
   type Pt,
-  pixelToPseudo,
-  pseudoToPixel,
   type RouteGraph,
   type SnapTarget,
   snapToGraph,
@@ -29,19 +25,18 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Maximize, Minus, Plus, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import {
+  type BasemapSource,
+  imagePerScreen as imagePerScreenAt,
+  lngLatToPixel,
+  type Pixel,
+  pixelToLngLat,
+  zoomTiers,
+} from './map-shared.ts'
 import { buildSprites, readMapColors } from './markers.ts'
 import { tileUrlsAround } from './tile-prefetch.ts'
 
 setWorkerUrl(maplibreWorkerUrl)
-
-export type Pixel = { x: number; y: number }
-
-export interface BasemapSource {
-  frame: BasemapFrame
-  /** 瓦片模板（{z}/{x}/{y}）；没有切片时为空，用整张图片 */
-  tiles?: { url: string; minZoom: number; maxZoom: number } | undefined
-  imageUrl?: string | undefined
-}
 
 export interface EditorMapProps {
   basemap: BasemapSource
@@ -117,13 +112,6 @@ const SNAP_AXIS = 6
 type GeoData = Parameters<GeoJSONSource['setData']>[0]
 const empty = { type: 'FeatureCollection', features: [] } as GeoData
 
-/** 三档缩放（终端体验设计 §5.1）：远 = 整图附近；中 = 金字塔中段；近 = 原图像素附近 */
-export function zoomTiers(minZoom: number, maxZoom: number) {
-  const mid = minZoom + Math.max(0.75, (maxZoom - minZoom) * 0.5)
-  const near = Math.max(mid + 0.5, maxZoom - 0.25)
-  return { far: minZoom, mid, near }
-}
-
 /**
  * 空间编辑器地图（MapLibre GL JS，与终端 MapLibre Native 同一套样式规范）：
  * 底图栅格源 + 路线 line 层 + 点位 symbol 层（按可见档分三层，minzoom 即终端的分级显示）+ 设备位层。
@@ -147,11 +135,8 @@ export function EditorMap(props: EditorMapProps) {
   const maxZoom = props.basemap.tiles?.maxZoom ?? 10 + frame.maxLevel
   const tiers = zoomTiers(minZoom, maxZoom)
 
-  const toLngLat = (p: Pixel) => {
-    const g = pixelToPseudo(frame, p.x, p.y)
-    return [g.lng, g.lat] as [number, number]
-  }
-  const toPixel = (lng: number, lat: number) => pseudoToPixel(frame, lng, lat)
+  const toLngLat = (p: Pixel) => pixelToLngLat(frame, p)
+  const toPixel = (lng: number, lat: number) => lngLatToPixel(frame, lng, lat)
 
   // 项目换了图标：重画点位精灵图（底板、选中态照旧）
   const overridesKey = JSON.stringify(props.iconOverrides ?? {})
@@ -306,8 +291,8 @@ export function EditorMap(props: EditorMapProps) {
       const tiles = props.basemap.tiles
       if (!tiles) return
       const b = map.getBounds()
-      const nw = pseudoToPixel(frame, b.getWest(), b.getNorth())
-      const se = pseudoToPixel(frame, b.getEast(), b.getSouth())
+      const nw = toPixel(b.getWest(), b.getNorth())
+      const se = toPixel(b.getEast(), b.getSouth())
       const urls = tileUrlsAround(
         tiles.url,
         frame,
@@ -698,8 +683,7 @@ export function EditorMap(props: EditorMapProps) {
     }
 
     /** 当前缩放下一个屏幕像素是多少原图像素 */
-    const imagePerScreen = () =>
-      2 ** ((frame.zoomOffset ?? BASEMAP_ZOOM_OFFSET) + frame.maxLevel - map.getZoom())
+    const imagePerScreen = () => imagePerScreenAt(frame, map.getZoom())
     const drawSnap = (e: MapMouseEvent): SnapTarget | Pt => {
       const p = toPixel(e.lngLat.lng, e.lngLat.lat)
       const k = imagePerScreen()

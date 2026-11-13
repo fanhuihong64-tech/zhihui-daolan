@@ -7,7 +7,7 @@ import { MapPin } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { locateAction } from './field.ts'
-import { HEADING_OPTIONS, type PixelPoint, PositionPicker } from './position-picker.tsx'
+import { HEADING_OPTIONS, type PixelPoint, PositionMap } from './position-map.tsx'
 
 /**
  * 「去标注」：跳到空间页并选中这个设备位，在那边的大底图上标位置。
@@ -143,9 +143,14 @@ export function SlotPositionDialog({
       onOpenChange={onOpenChange}
       dismissible={!busy}
       stacked={stacked}
-      width="wide"
+      width="fullscreen"
       title={`调整「${slot.name}」的位置`}
-      description="位置是设备位的配置：换终端不换位置。在底图上点终端要装的地方，箭头是屏幕正对的方向"
+      description={
+        // 手机上整屏，说明文字会让地图被挤出可视区：小屏只留给读屏
+        <span className="max-tablet:sr-only">
+          位置是设备位的配置：换终端不换位置。在底图上点终端要装的地方，箭头是屏幕正对的方向
+        </span>
+      }
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -157,8 +162,8 @@ export function SlotPositionDialog({
         </>
       }
     >
-      <div className="flex flex-col gap-4 pb-1">
-        <div className="grid grid-cols-1 gap-3 tablet:grid-cols-2">
+      <div className="flex flex-col gap-2 pb-1 tablet:gap-4">
+        <div className="grid grid-cols-1 gap-2 tablet:grid-cols-2 tablet:gap-3">
           <Field label="所属空间">
             <Select
               aria-label="所属空间"
@@ -180,12 +185,7 @@ export function SlotPositionDialog({
           </Field>
         </div>
         {space?.basemap ? (
-          <PositionPicker
-            space={space}
-            value={position}
-            heading={headingDeg}
-            onChange={setPosition}
-          />
+          <PositionMap space={space} value={position} heading={headingDeg} onChange={setPosition} />
         ) : (
           <p className="text-small text-text-muted">
             {space

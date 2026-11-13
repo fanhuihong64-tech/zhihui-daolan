@@ -2,7 +2,7 @@ import { useQueries } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import type { Poi } from '@zhijing/contract'
 import type { Pt } from '@zhijing/core'
-import { basemapMaxLevel, chainOf, selectInBox } from '@zhijing/core'
+import { chainOf, selectInBox } from '@zhijing/core'
 import {
   Button,
   cx,
@@ -22,7 +22,7 @@ import {
 } from '@zhijing/ui'
 import { MapPinned, MapPinPlus, MousePointer2, Redo2, Route, Search, Undo2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
-import { api, assetUrl } from '../api/client.ts'
+import { api } from '../api/client.ts'
 import {
   useDeviceSlots,
   useDevices,
@@ -35,9 +35,10 @@ import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
 import { formatNumber } from './format.ts'
-import { type BasemapSource, EditorMap, type Pixel } from './space-editor/editor-map.tsx'
+import { EditorMap } from './space-editor/editor-map.tsx'
 import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
 import { iconOverridesOf } from './space-editor/icon-manager.tsx'
+import { type BasemapSource, basemapSourceOf, type Pixel } from './space-editor/map-shared.ts'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
 import {
@@ -328,28 +329,7 @@ function SpacePage() {
   const slot = spaceSlots.find((s) => s.id === slotId) ?? null
   useRegisterSelection(one ? { type: 'poi', id: one.id, name: one.name.zh } : undefined)
 
-  const basemap: BasemapSource | null = useMemo(() => {
-    if (!space?.basemap) return null
-    const { width, height } = space.basemap
-    if (space.tiles)
-      return {
-        frame: {
-          width,
-          height,
-          maxLevel: space.tiles.maxLevel,
-          zoomOffset: space.tiles.zoomOffset,
-        },
-        tiles: {
-          url: `${window.location.origin}/v1/basemaps/${space.tiles.versionId}/tiles/{z}/{x}/{y}`,
-          minZoom: space.tiles.minZoom,
-          maxZoom: space.tiles.maxZoom,
-        },
-      }
-    return {
-      frame: { width, height, maxLevel: basemapMaxLevel(width, height) },
-      imageUrl: assetUrl(space.basemap.assetId),
-    }
-  }, [space?.basemap, space?.tiles])
+  const basemap: BasemapSource | null = useMemo(() => basemapSourceOf(space), [space])
 
   const fail = useCallback(
     (e: unknown) => toast.toast({ title: toUserMessage(e), tone: 'danger' }),
