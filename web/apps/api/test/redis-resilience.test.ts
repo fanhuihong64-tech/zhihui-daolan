@@ -46,7 +46,8 @@ describe.skipIf(!redisUrl)('P3 Redis 断线韧性（duplicate 客户端）', () 
       const line = list.split('\n').find((l) => l.includes(`name=${DUP_NAME}`))
       const id = line?.match(/id=(\d+)/)?.[1]
       expect(id, '应能按连接名找到 duplicate 连接').toBeTruthy()
-      await main.sendCommand(['CLIENT', 'KILL', 'ID', String(id)])
+      const killed = await main.sendCommand(['CLIENT', 'KILL', 'ID', String(id)])
+      expect(Number(killed), '应恰好杀掉一条订阅连接').toBe(1)
     }
     const waitFor = async (ok: () => boolean, what: string) => {
       for (let i = 0; i < 100 && !ok(); i += 1) await sleep(100)
@@ -57,6 +58,8 @@ describe.skipIf(!redisUrl)('P3 Redis 断线韧性（duplicate 客户端）', () 
         realtimeChannel(TENANT),
         JSON.stringify({ type: 'test.ping', id: `e${n}`, payload: { n } }),
       )
+    const receivedId = (n: number) =>
+      received.some((m) => m.kind === 'event' && m.event.id === `e${n}`)
 
     try {
       const unsub = await hub.subscribe(TENANT, (m) => received.push(m))
@@ -66,10 +69,19 @@ describe.skipIf(!redisUrl)('P3 Redis 断线韧性（duplicate 客户端）', () 
       // 从服务端杀掉这条订阅连接：socket 意外关闭 → error 事件。
       // 没有监听时这一下就是未捕获异常（正式机就是这样退出的）。
       await killDup()
-      await waitFor(() => dup.isReady, '断线后应自动重连')
-      // 重连后订阅应被客户端自动恢复，事件照常到达
-      await publish(2)
-      await waitFor(() => received.length === 2, '重连后投递应恢复')
+      // CLIENT KILL 的回复可能比 duplicate 客户端处理 socket 关闭更早返回，
+      // 那一刻 dup.isReady 仍是断线前的 true。若以 isReady 作为「已重连」，
+      // 会把这批发进正在关闭的连接；pub/sub 不重试，消息就丢了（实测空闲
+      // 机器上 10 次里 6 次红）。断线期间丢消息是 pub/sub 的固有限制，
+      // 本用例要证明的是订阅会恢复，所以以「消息真的到达」为准：重复发布
+      // 探针，直到收到；总窗口与原来一致（10 秒），订阅没恢复仍会失败。
+      let delivered = false
+      for (let i = 0; i < 100 && !delivered; i += 1) {
+        await publish(2)
+        await sleep(100)
+        delivered = receivedId(2)
+      }
+      expect(delivered, '重连后投递应恢复').toBe(true)
       expect(uncaught).toEqual([])
       await unsub()
     } finally {
