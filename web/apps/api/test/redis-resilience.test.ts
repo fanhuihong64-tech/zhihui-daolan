@@ -79,3 +79,36 @@ describe.skipIf(!redisUrl)('P3 Redis 断线韧性（duplicate 客户端）', () 
     }
   }, 60_000)
 })
+
+/**
+ * 不依赖 Redis 服务的直接证据：duplicate 出来的客户端带不带 error 监听。
+ * 带监听时 emit('error') 只是走回调；裸 duplicate 则是 EventEmitter 的
+ * 「无监听即抛」——正是正式机进程退出（Unhandled 'error' event）的机制。
+ */
+describe('P3 duplicate Redis 客户端的 error 监听（免 Redis 服务）', () => {
+  const logger = { warn() {}, info() {}, error() {} }
+
+  it('duplicateRedisClient 复制出的客户端带 error 监听，emit 不抛', () => {
+    const dup = duplicateRedisClient(
+      createClient({
+        url: 'redis://127.0.0.1:1',
+        disableOfflineQueue: true,
+        socket: { reconnectStrategy: () => 1_000 },
+      }),
+      logger as never,
+    )
+    expect(dup.listenerCount('error')).toBeGreaterThan(0)
+    expect(() => dup.emit('error', new Error('simulated'))).not.toThrow()
+  })
+
+  it('裸 duplicate 没有 error 监听，emit 直接抛（事故机制对照）', () => {
+    const main = createClient({
+      url: 'redis://127.0.0.1:1',
+      disableOfflineQueue: true,
+      socket: { reconnectStrategy: () => 1_000 },
+    })
+    const bare = main.duplicate()
+    expect(bare.listenerCount('error')).toBe(0)
+    expect(() => bare.emit('error', new Error('simulated'))).toThrow('simulated')
+  })
+})
