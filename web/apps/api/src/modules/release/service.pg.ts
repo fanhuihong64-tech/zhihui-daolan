@@ -98,6 +98,7 @@ import {
   NOTICE_TITLE,
   noticeKindOf,
 } from './notice.js'
+import { finishPublish, recordPublishStart } from './publish-marks.pg.js'
 
 export interface ReleaseActor {
   tenantId: string
@@ -630,6 +631,13 @@ export class ReleaseService {
         })
         .returning()
       const release = created as ReleaseRow
+      // 发布成功路径：同一事务记一条发布并写下当前模块水位（构建完成才置 done，见 build）
+      const publish = await recordPublishStart(tx, {
+        tenantId: actor.tenantId,
+        projectId: project.id,
+        releaseId: release.id,
+        createdBy: actor.userId,
+      })
       await appendAudit(tx, {
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
@@ -637,7 +645,12 @@ export class ReleaseService {
         targetType: 'project',
         targetId: project.id,
         targetLabel: `${project.name} v${release.seq}`,
-        after: { releaseId: release.id, seq: release.seq, notes: input.notes },
+        after: {
+          releaseId: release.id,
+          seq: release.seq,
+          notes: input.notes,
+          publishId: publish.id,
+        },
         ...(actor.ip ? { ip: actor.ip } : {}),
         userAgent: actor.userAgent,
         ...(actor.traceId ? { traceId: actor.traceId } : {}),
@@ -829,7 +842,10 @@ export class ReleaseService {
           })
           .where(and(eq(releases.id, release.id), eq(releases.status, 'building')))
           .returning()
-        if (done) await appendToOutbox(tx, [this.#versionEvent(done)])
+        if (done) {
+          await finishPublish(tx, release.id, 'done')
+          await appendToOutbox(tx, [this.#versionEvent(done)])
+        }
       })
       this.#log.info({ releaseId, seq: release.seq, artifacts: artifacts.length }, '版本生成完成')
       await this.#autoRollout(release)
@@ -841,7 +857,10 @@ export class ReleaseService {
           .set({ status: 'failed', stage: null, error: message.slice(0, 500) })
           .where(and(eq(releases.id, release.id), eq(releases.status, 'building')))
           .returning()
-        if (failed) await appendToOutbox(tx, [this.#versionEvent(failed)])
+        if (failed) {
+          await finishPublish(tx, release.id, 'failed')
+          await appendToOutbox(tx, [this.#versionEvent(failed)])
+        }
       })
       throw error
     }

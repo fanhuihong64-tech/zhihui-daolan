@@ -40,6 +40,7 @@ import { InMemoryProjectRepository, type ProjectRepository } from './modules/pro
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
 import type { NoticeService } from './modules/release/notices.pg.js'
+import type { PublishService } from './modules/release/publish.pg.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
@@ -103,6 +104,8 @@ export interface BuildAppOptions {
   releases?: ReleaseService
   /** 项目公告服务（迁移 0021）；不传时公告接口返回 SERVICE_UNAVAILABLE（仅单测） */
   notices?: NoticeService
+  /** 待发布清单（B4-3 水位判定）；不传时接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  publish?: PublishService
   /** 数据统计服务（迁移 0023）；不传时数据接口返回 SERVICE_UNAVAILABLE（仅单测） */
   insight?: InsightService
   /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
@@ -278,6 +281,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     deviceFleet: options.deviceFleet,
     releases: options.releases,
     notices: options.notices,
+    publish: options.publish,
     insight: options.insight,
     takeaways: options.takeaways,
     devicePreview: options.devicePreview,

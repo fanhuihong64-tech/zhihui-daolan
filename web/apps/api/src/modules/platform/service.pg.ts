@@ -136,11 +136,29 @@ export class PlatformService {
     }
   }
 
+  /**
+   * 平台总览的项目行：app_platform_projects() 给数字，pendingPublish 由水位函数单独给
+   * （SECURITY DEFINER；客户租户里调用会被拒，只能平台方在平台事务里用）。
+   */
+  async #platformProjects(tx: Transaction): Promise<Row[]> {
+    const rows = (await tx.execute<Row>(sql`select * from app_platform_projects()`)).rows
+    const pendingRows = (
+      await tx.execute<{ project_id: string; pending: boolean }>(
+        sql`select project_id, pending from app_platform_publish_pending()`,
+      )
+    ).rows
+    const pendingById = new Map(pendingRows.map((row) => [String(row.project_id), row.pending]))
+    return rows.map((row) => ({
+      ...row,
+      publish_pending: pendingById.get(String(row.id)) ?? false,
+    }))
+  }
+
   async overview(actor: PlatformActor): Promise<PlatformOverview> {
     const [counts, voice] = await Promise.all([
       this.#asPlatform(actor, async (tx) => {
         const customers = (await tx.execute<Row>(sql`select * from app_platform_customers()`)).rows
-        const list = (await tx.execute<Row>(sql`select * from app_platform_projects()`)).rows
+        const list = await this.#platformProjects(tx)
         return {
           customers: customers.length,
           projects: list.length,
@@ -257,10 +275,7 @@ export class PlatformService {
   }
 
   async projects(actor: PlatformActor): Promise<{ items: ProjectSummary[] }> {
-    const rows = await this.#asPlatform(
-      actor,
-      async (tx) => (await tx.execute<Row>(sql`select * from app_platform_projects()`)).rows,
-    )
+    const rows = await this.#asPlatform(actor, (tx) => this.#platformProjects(tx))
     // 封面在各客户自己的租户事务里查（spaces 受 RLS 约束；平台身份已在上面校验过）
     const byTenant = new Map<string, string[]>()
     for (const r of rows) {
@@ -318,7 +333,13 @@ export class PlatformService {
                  where x.project_id = projects.id),
               (select max(rn.updated_at) from route_networks rn
                  where rn.project_id = projects.id and rn.deleted_at is null)
-            ) as content_changed_at
+            ) as content_changed_at,
+            coalesce((
+              select app_project_module_marks(projects.id) is distinct from b.module_marks
+                from (select module_marks from publishes
+                       where project_id = projects.id and status = 'done'
+                       order by seq desc limit 1) b
+            ), true) as publish_pending
           from projects join tenants t on t.id = projects.tenant_id
           where projects.deleted_at is null ${scoped ? sql`and ${scoped}` : sql``}
           order by projects.created_at`)
@@ -886,13 +907,9 @@ export class PlatformService {
   }
 }
 
+/** 是否有待发布改动：由模块水位判定（迁移 0042），没有完成过发布的项目算有 */
 function pending(r: Row): boolean {
-  if (num(r.pois) === 0) return false
-  if (!r.last_release_at) return true
-  return Boolean(
-    r.content_changed_at &&
-      new Date(r.content_changed_at as string) > new Date(r.last_release_at as string),
-  )
+  return Boolean(r.publish_pending)
 }
 
 /** 每个项目的封面：第一个有底图的空间（顶层优先，再按排序与创建先后） */
