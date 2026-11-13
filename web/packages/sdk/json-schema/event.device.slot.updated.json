@@ -60,6 +60,12 @@
                 "retired",
                 "deleted"
               ]
+            },
+            "spaceId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
             }
           },
           "required": ["slotId", "projectId", "change"],

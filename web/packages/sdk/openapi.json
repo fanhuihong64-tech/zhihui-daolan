@@ -55833,6 +55833,92 @@
                             "type": "object",
                             "properties": {
                               "kind": {
+                                "const": "poi_anchor_drift"
+                              },
+                              "poiId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "nodeId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "at": {
+                                "type": "object",
+                                "properties": {
+                                  "x": {
+                                    "type": "number"
+                                  },
+                                  "y": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "x",
+                                  "y"
+                                ]
+                              },
+                              "distancePx": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "poiId",
+                              "nodeId",
+                              "at",
+                              "distancePx"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "slot_anchor_drift"
+                              },
+                              "slotId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "nodeId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                                "description": "UUIDv7 标识"
+                              },
+                              "at": {
+                                "type": "object",
+                                "properties": {
+                                  "x": {
+                                    "type": "number"
+                                  },
+                                  "y": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "x",
+                                  "y"
+                                ]
+                              },
+                              "distancePx": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "slotId",
+                              "nodeId",
+                              "at",
+                              "distancePx"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
                                 "const": "near_nodes"
                               },
                               "nodeIds": {
@@ -74173,6 +74259,32 @@
                                         ],
                                         "title": "设备到一个点位的预计算路线（v1.4）"
                                       }
+                                    },
+                                    "routeOrigin": {
+                                      "type": "object",
+                                      "properties": {
+                                        "x": {
+                                          "type": "number"
+                                        },
+                                        "y": {
+                                          "type": "number"
+                                        },
+                                        "anchorNodeId": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "x",
+                                        "y",
+                                        "anchorNodeId"
+                                      ]
                                     },
                                     "notices": {
                                       "type": "array",
