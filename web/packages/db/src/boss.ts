@@ -29,6 +29,11 @@ export const QUEUES = {
   mediaTranscode: 'media-transcode',
   /** 现场求助超时升级（迁移 0022）：建单时排一个 60 秒后的检查；仍待接则升级通知更多人。失败重试 3 次 */
   assistEscalate: 'assist-escalate',
+  /**
+   * 路网自动重算（B3-3）：设备位 / 点位挪动、路网保存后按空间排一个任务（singletonKey = spaceId，
+   * 2 秒防抖）；重挂漂移的入口、算全部设备位的路线并记运行摘要。CPU 活，单 worker 串行。
+   */
+  routeRecompute: 'route-recompute',
 } as const
 
 export interface CreateBossOptions {
@@ -98,6 +103,11 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     expireInSeconds: 3600,
   })
   await boss.createQueue(QUEUES.releaseSchedule, { retryLimit: 0, expireInSeconds: 900 })
+  await boss.createQueue(QUEUES.routeRecompute, {
+    retryLimit: 2,
+    retryDelay: 10,
+    expireInSeconds: 120,
+  })
 }
 
 /**

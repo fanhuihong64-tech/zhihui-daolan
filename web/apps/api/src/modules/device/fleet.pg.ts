@@ -1406,6 +1406,7 @@ export class DeviceFleetService {
             slotId: input.id,
             projectId: updated.projectId,
             change: 'updated',
+            ...(updated.spaceId ? { spaceId: updated.spaceId } : {}),
           }),
         ])
         const positionChanged =
@@ -1529,6 +1530,7 @@ export class DeviceFleetService {
             slotId: slot.id,
             projectId: slot.projectId,
             change: 'updated',
+            ...(slot.spaceId ? { spaceId: slot.spaceId } : {}),
           }),
         ),
       )

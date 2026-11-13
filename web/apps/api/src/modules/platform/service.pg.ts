@@ -300,7 +300,9 @@ export class PlatformService {
             greatest(
               (select max(x.updated_at) from pois x where x.project_id = projects.id),
               (select max(pt.updated_at) from poi_texts pt join pois x on x.id = pt.poi_id
-                 where x.project_id = projects.id)
+                 where x.project_id = projects.id),
+              (select max(rn.updated_at) from route_networks rn
+                 where rn.project_id = projects.id and rn.deleted_at is null)
             ) as content_changed_at
           from projects join tenants t on t.id = projects.tenant_id
           where projects.deleted_at is null ${scoped ? sql`and ${scoped}` : sql``}
@@ -801,7 +803,9 @@ export class PlatformService {
             (select max(r.seq) from releases r where r.project_id = ${projectId} and r.status = 'ready') as last_release_seq,
             greatest(
               (select max(p.updated_at) from pois p where p.project_id = ${projectId}),
-              (select max(t.updated_at) from poi_texts t join pois p on p.id = t.poi_id where p.project_id = ${projectId})
+              (select max(t.updated_at) from poi_texts t join pois p on p.id = t.poi_id where p.project_id = ${projectId}),
+              (select max(rn.updated_at) from route_networks rn
+                 where rn.project_id = ${projectId} and rn.deleted_at is null)
             ) as changed_at`)
       ).rows[0] as Row
       return {

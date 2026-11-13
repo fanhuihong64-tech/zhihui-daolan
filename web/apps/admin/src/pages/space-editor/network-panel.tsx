@@ -64,6 +64,10 @@ export function describeIssue(
       return '断头路：这里是路的尽头，如果本来就到此为止可以不管'
     case 'broken_edge':
       return '有一段路的端点丢了，重画这一段'
+    case 'poi_anchor_drift':
+      return `「${names.poi(issue.poiId)}」挪过位置，路网里的入口还差 ${issue.distancePx} 像素，点「按新位置重新挂接」`
+    case 'slot_anchor_drift':
+      return `设备位「${names.slot(issue.slotId)}」挪过位置，路网里的入口还差 ${issue.distancePx} 像素，点「按新位置重新挂接」`
   }
 }
 

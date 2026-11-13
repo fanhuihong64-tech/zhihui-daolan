@@ -469,6 +469,49 @@ export const routes = pgTable(
   ],
 )
 
+/**
+ * 路网自动重算运行记录（B3-3，0034）：设备位 / 点位挪动或路网保存后，一个空间一次任务，
+ * 跑完写一行摘要（重挂了几处、剩多少问题、多少台设备算出了路线）。每空间只留最近 100 条。
+ */
+export const routeRecomputeRuns = pgTable(
+  'route_recompute_runs',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    networkVersion: integer('network_version').notNull().default(0),
+    /** slot_moved / poi_moved / route_saved / manual / retry */
+    trigger: text('trigger').notNull(),
+    /** queued / running / ok / deferred / failed */
+    status: text('status').notNull().default('running'),
+    changedNodes: integer('changed_nodes').notNull().default(0),
+    changedEdges: integer('changed_edges').notNull().default(0),
+    reattached: integer('reattached').notNull().default(0),
+    issues: integer('issues').notNull().default(0),
+    reachable: integer('reachable').notNull().default(0),
+    total: integer('total').notNull().default(0),
+    durationMs: integer('duration_ms'),
+    error: text('error'),
+    details: jsonb('details'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('route_recompute_runs_space_idx').on(t.spaceId, t.createdAt),
+    index('route_recompute_runs_tenant_idx').on(t.tenantId, t.createdAt),
+    check(
+      'route_recompute_runs_status_check',
+      sql`${t.status} in ('queued', 'running', 'ok', 'deferred', 'failed')`,
+    ),
+  ],
+)
+
 /** 设备：现场终端。在线状态不落库，按 last_seen_at 实时计算。 */
 export const devices = pgTable(
   'devices',

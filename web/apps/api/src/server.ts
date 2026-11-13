@@ -49,6 +49,10 @@ import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
 import { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import {
+  type RouteRecomputeJob,
+  RouteRecomputeService,
+} from './modules/space/route-recompute.pg.js'
 import { TakeawayService } from './modules/takeaway/service.pg.js'
 import { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
@@ -194,6 +198,51 @@ const poiIcons = new PoiIconLibrary({
   spaces: spaceEditor,
 })
 const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
+// 路网自动重算（B3-3）：设备位 / 点位挪动、路网保存后按空间去抖排队；worker 只在跑 worker 的实例上消费
+const routeRecompute = new RouteRecomputeService({
+  db: infra.db,
+  spaces: spaceEditor,
+  network: routeNetwork,
+  redis: infra.redis,
+  log: logger,
+})
+const enqueueRouteRecompute = async (job: RouteRecomputeJob) => {
+  await infra.boss.send(QUEUES.routeRecompute, job, {
+    singletonKey: job.spaceId,
+    startAfter: 2,
+  })
+}
+routeRecompute.setEnqueuer(enqueueRouteRecompute)
+// 设备位挪了（事件里带了 spaceId）：位置是路网入口的主人，排一次重挂
+infra.events.on('device.slot.updated', async (event) => {
+  const payload = event.payload as { spaceId?: string }
+  if (!payload.spaceId) return
+  await routeRecompute.enqueue({
+    tenantId: event.tenantId,
+    spaceId: payload.spaceId,
+    trigger: 'slot_moved',
+  })
+})
+// 点位改了（含坐标）：同样排一次；点位文本改动由 2 秒防抖合并，重算时没有漂移就只记摘要
+infra.events.on('space.poi.changed', async (event) => {
+  const payload = event.payload as { spaceId: string; change: string }
+  if (payload.change === 'deleted') return
+  await routeRecompute.enqueue({
+    tenantId: event.tenantId,
+    spaceId: payload.spaceId,
+    trigger: 'poi_moved',
+  })
+})
+// 路网保存：系统自动重挂（actorUserId 为 null）不再触发自己，避免空转
+infra.events.on('space.route.changed', async (event) => {
+  const payload = event.payload as { spaceId: string; actorUserId: string | null }
+  if (!payload.actorUserId) return
+  await routeRecompute.enqueue({
+    tenantId: event.tenantId,
+    spaceId: payload.spaceId,
+    trigger: 'route_saved',
+  })
+})
 // 多语言内容、介绍表导入、语音、媒体库（M2 I4）
 const content = new ContentService({ db: infra.db, projects })
 const media = new MediaLibrary({ db: infra.db, storage: infra.storage, content })
@@ -506,6 +555,14 @@ try {
       { batchSize: 1 },
       async ([job]) => {
         if (job) await releaseService.executeDueSchedule(job.data.tenantId, job.data.scheduleId)
+      },
+    )
+    // 路网自动重算（B3-3）：CPU 活，单 worker 串行；同空间已去抖（入队时 singletonKey = spaceId）
+    await infra.boss.work<RouteRecomputeJob>(
+      QUEUES.routeRecompute,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (job) await routeRecompute.run(job.data)
       },
     )
   }
