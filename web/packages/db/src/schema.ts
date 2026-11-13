@@ -512,6 +512,28 @@ export const routeRecomputeRuns = pgTable(
   ],
 )
 
+/**
+ * 巡检结果（B3-4，0035）：知径智慧导览大脑每 5 分钟写一行，后台画最近 24 小时状态条。
+ * 只存平台级结果；租户自己的下发卡住、路网重算失败由租户会话按 RLS 现算。
+ * 每项只保留最近 288 条，由巡检任务顺带清理。
+ */
+export const systemHealthChecks = pgTable(
+  'system_health_checks',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    checkKey: text('check_key').notNull(),
+    /** ok / warn / error */
+    status: text('status').notNull(),
+    message: text('message').notNull(),
+    details: jsonb('details'),
+    checkedAt: timestamptz('checked_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('system_health_checks_key_idx').on(t.checkKey, t.checkedAt),
+    check('system_health_checks_status_check', sql`${t.status} in ('ok', 'warn', 'error')`),
+  ],
+)
+
 /** 设备：现场终端。在线状态不落库，按 last_seen_at 实时计算。 */
 export const devices = pgTable(
   'devices',
@@ -1612,6 +1634,7 @@ export type AudioAssetRow = typeof audioAssets.$inferSelect
 export type TtsJobRow = typeof ttsJobs.$inferSelect
 export type SpeechProviderConfigRow = typeof speechProviderConfigs.$inferSelect
 
+export type SystemHealthCheckRow = typeof systemHealthChecks.$inferSelect
 export type NotificationRow = typeof notifications.$inferSelect
 export type DeviceRegistrationRow = typeof deviceRegistrations.$inferSelect
 export type DeviceSlotRow = typeof deviceSlots.$inferSelect

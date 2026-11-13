@@ -34,6 +34,11 @@ export const QUEUES = {
    * 2 秒防抖）；重挂漂移的入口、算全部设备位的路线并记运行摘要。CPU 活，单 worker 串行。
    */
   routeRecompute: 'route-recompute',
+  /**
+   * 健康巡检（B3-4）：每 5 分钟检查数据库、Redis、对象存储、队列、下发与路网，
+   * 结果写 system_health_checks，状态变化发站内通知。只在跑 worker 的实例上执行一次（pg-boss 定时任务）。
+   */
+  healthPatrol: 'health-patrol',
 } as const
 
 export interface CreateBossOptions {
@@ -106,6 +111,11 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(QUEUES.routeRecompute, {
     retryLimit: 2,
     retryDelay: 10,
+    expireInSeconds: 120,
+  })
+  await boss.createQueue(QUEUES.healthPatrol, {
+    retryLimit: 1,
+    retryDelay: 30,
     expireInSeconds: 120,
   })
 }
