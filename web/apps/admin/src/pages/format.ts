@@ -33,8 +33,13 @@ export function formatMoment(iso: string, now = new Date()): string {
   return `${t.y}年${t.m}月${t.d}日`
 }
 
-/** 离线时长：12 分钟 · 3 小时 · 179 天 */
-export function formatDuration(ms: number): string {
+/** 2026年12月1日（证书到期日这类只有日期的场合） */
+export function formatDate(iso: string): string {
+  const d = parts(new Date(iso))
+  return `${d.y}年${d.m}月${d.d}日`
+}
+
+/** 离线时长：12 分钟 · 3 小时 · 179 天 */ export function formatDuration(ms: number): string {
   const minutes = Math.max(1, Math.floor(ms / 60_000))
   if (minutes < 60) return `${minutes} 分钟`
   const hours = Math.floor(minutes / 60)

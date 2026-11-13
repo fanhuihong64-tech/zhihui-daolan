@@ -1,12 +1,64 @@
 import { Link } from '@tanstack/react-router'
-import { buttonClass, Status } from '@zhijing/ui'
+import type { CertificateStatus, PlatformCertificate } from '@zhijing/contract'
+import { buttonClass, cx, Status, type StatusKind } from '@zhijing/ui'
 import { usePlatformSystem } from '../../api/queries.ts'
-import { formatMoment } from '../format.ts'
+import { formatDate, formatMoment } from '../format.ts'
 import { Page } from '../page.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Panel, Row } from './shared.tsx'
 
-/** 平台总控 · 系统：版本、语音服务、存储与备份；操作日志在「账号与权限」的审计日志里 */
+/** 证书状态的人话与状态图标：朱砂只给剩余天数这一个关键数字，不整块上色 */
+const CERT_TEXT: Record<CertificateStatus, { label: string; kind: StatusKind }> = {
+  ok: { label: '正常', kind: 'online' },
+  expiring: { label: '30 天内到期', kind: 'warning' },
+  critical: { label: '14 天内到期', kind: 'warning' },
+  expired: { label: '已过期', kind: 'fault' },
+  unknown: { label: '无法读取', kind: 'offline' },
+}
+
+function CertificatePanel({ certificate }: { certificate: PlatformCertificate }) {
+  const text = CERT_TEXT[certificate.status]
+  return (
+    <Panel title="对外证书" className="desktop:col-span-2">
+      <div className="flex flex-col pb-2">
+        <Row label="域名">
+          <span className="font-mono break-all">{certificate.host ?? '—'}</span>
+        </Row>
+        <Row label="到期日">
+          {certificate.expiresAt ? (
+            <span className="font-mono">{formatDate(certificate.expiresAt)}</span>
+          ) : (
+            <span className="text-text-muted">无法读取</span>
+          )}
+        </Row>
+        <Row label="剩余天数">
+          {certificate.daysLeft === null ? (
+            <span className="text-text-muted">无法读取</span>
+          ) : (
+            <span
+              className={cx(
+                'font-mono tabular-nums',
+                certificate.status === 'ok' ? 'text-text-primary' : 'text-accent-primary',
+              )}
+            >
+              {certificate.daysLeft > 0
+                ? `${certificate.daysLeft} 天`
+                : `已过期 ${-certificate.daysLeft} 天`}
+            </span>
+          )}
+        </Row>
+        <Row label="状态">
+          <Status kind={text.kind} label={text.label} />
+        </Row>
+      </div>
+      <p className="px-4 pb-4 text-small break-words text-text-muted tablet:px-6">
+        {certificate.detail}
+      </p>
+    </Panel>
+  )
+}
+
+/** 平台总控 · 系统：版本、语音服务、存储与备份、对外证书；操作日志在「账号与权限」的审计日志里 */
 export function PlatformSystemPage() {
   const system = usePlatformSystem()
   const s = system.data
@@ -60,6 +112,7 @@ export function PlatformSystemPage() {
               </Row>
             </div>
           </Panel>
+          <CertificatePanel certificate={s.certificate} />
         </div>
       )}
     </Page>
