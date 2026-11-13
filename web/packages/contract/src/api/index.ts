@@ -1,6 +1,7 @@
 import { brand, customize } from '../customize/index.js'
 import { insight } from '../insight/index.js'
 import { deviceGroup, notice, release, rollout, scheduledPublish } from '../release/index.js'
+import { ai } from './ai.js'
 import { asset } from './asset.js'
 import { assist } from './assist.js'
 import { audit } from './audit.js'
@@ -24,6 +25,7 @@ import { speechTranslate } from './speech-translate.js'
 import { system } from './system.js'
 import { takeaway } from './takeaway.js'
 
+export * from './ai.js'
 export * from './asset.js'
 export * from './assist.js'
 export * from './audit.js'
@@ -51,6 +53,7 @@ export * from './takeaway.js'
 /** 全平台接口契约（按模块分组）。后端 implement 它，SDK 与 OpenAPI 从它生成。 */
 export const contract = {
   system,
+  ai,
   auth,
   member,
   role,

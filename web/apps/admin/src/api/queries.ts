@@ -360,6 +360,15 @@ export function usePlatformSystem() {
   })
 }
 
+/** AI 底层框架状态：只读，不触发任何模型调用 */
+export function useAiStatus() {
+  return useQuery({
+    queryKey: ['ai', 'status'] as const,
+    queryFn: () => api.ai.status(),
+    staleTime: 60_000,
+  })
+}
+
 /** 设备类型（平台目录）：带 projectId 时标出本项目隐藏的；includeDisabled 只对平台方生效 */
 export function useDeviceTypes(projectId?: string | undefined, includeDisabled = false) {
   return useQuery({

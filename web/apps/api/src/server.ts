@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { createAiRegistry } from '@zhijing/ai'
 import { ASSIST_ESCALATE_SECONDS } from '@zhijing/contract'
 import { QUEUES } from '@zhijing/db'
 import { pino } from 'pino'
@@ -13,6 +14,7 @@ import {
   realtimeChannel,
 } from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
+import { AiStatusService } from './modules/ai/service.pg.js'
 import { InAppAssistChannel, UnconfiguredAssistChannel } from './modules/assist/channels.js'
 import { loadIceConfig } from './modules/assist/ice.js'
 import { AssistService } from './modules/assist/service.pg.js'
@@ -357,6 +359,8 @@ deviceFleet.setDeviceReplacedHook((tx, info) =>
 )
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
+/** AI 底层框架：默认不注册任何提供者（开关也默认关）；以后接模型、语音只在这里注册。 */
+const aiRegistry = createAiRegistry()
 
 const app = await buildApp({
   auth,
@@ -383,6 +387,7 @@ const app = await buildApp({
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   brand: new BrandService({ db: infra.db, storage: infra.storage }),
   assist,
+  ai: new AiStatusService({ db: infra.db, registry: aiRegistry }),
   platform: new PlatformService({
     db: infra.db,
     version: config.version,
