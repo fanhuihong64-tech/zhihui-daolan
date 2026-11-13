@@ -75,7 +75,7 @@ export function MovePanel({
           )}
           <div className="flex flex-col gap-2">
             <span className="text-small text-text-secondary">微调</span>
-            <fieldset className="m-0 grid w-32 grid-cols-3 gap-1 border-0 p-0">
+            <fieldset className="m-0 grid grid-cols-3 gap-2 border-0 p-0">
               <legend className="sr-only">微调位置</legend>
               <span />
               <Button
@@ -159,7 +159,7 @@ export function MovePanel({
             <li key={slot.id}>
               <div
                 className={cx(
-                  'flex items-center gap-2 rounded-control px-1 py-1.5',
+                  'flex items-center gap-2 rounded-control px-1 py-2',
                   selected.has(slot.id) && 'bg-surface-sunken',
                 )}
               >

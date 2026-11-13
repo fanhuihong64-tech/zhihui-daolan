@@ -103,10 +103,7 @@ export function rotateMoves(
  * 多台对齐：left = x 取最小；gap = 首尾不动、中间按 x 等距（少于 3 台时等于不动）。
  * y 一律不动。
  */
-export function alignMoves(
-  picked: readonly SlotPoint[],
-  kind: 'left' | 'gap',
-): SlotMove[] {
+export function alignMoves(picked: readonly SlotPoint[], kind: 'left' | 'gap'): SlotMove[] {
   if (picked.length < 2) return []
   const sorted = [...picked].sort((a, b) => a.pixel.x - b.pixel.x)
   if (kind === 'left') {

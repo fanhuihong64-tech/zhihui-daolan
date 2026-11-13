@@ -34,7 +34,10 @@ describe('设备位命中', () => {
   })
 
   it('两台都在范围内取最近的一台', () => {
-    const near = [{ id: 'a', x: 100, y: 100, name: 'A' }, { id: 'b', x: 120, y: 100, name: 'B' }]
+    const near = [
+      { id: 'a', x: 100, y: 100, name: 'A' },
+      { id: 'b', x: 120, y: 100, name: 'B' },
+    ]
     expect(pickSlotAt(near, { x: 118, y: 100 })?.item.id).toBe('b')
   })
 
@@ -105,16 +108,8 @@ describe('整体旋转', () => {
       Math.hypot(a.x - b.x, a.y - b.y)
     for (let i = 0; i < picked.length; i++)
       for (let j = i + 1; j < picked.length; j++)
-        expect(
-          dist(
-            after[i] ?? { x: 0, y: 0 },
-            after[j] ?? { x: 0, y: 0 },
-          ),
-        ).toBeCloseTo(
-          dist(
-            picked[i]?.pixel ?? { x: 0, y: 0 },
-            picked[j]?.pixel ?? { x: 0, y: 0 },
-          ),
+        expect(dist(after[i] ?? { x: 0, y: 0 }, after[j] ?? { x: 0, y: 0 })).toBeCloseTo(
+          dist(picked[i]?.pixel ?? { x: 0, y: 0 }, picked[j]?.pixel ?? { x: 0, y: 0 }),
           0,
         )
   })

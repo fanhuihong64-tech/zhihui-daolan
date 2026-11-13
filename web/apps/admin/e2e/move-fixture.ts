@@ -38,15 +38,28 @@ async function json<T>(
 
 type SlotRow = Pick<DeviceSlot, 'id' | 'name' | 'position' | 'version'>
 
+/** 设备位列表是游标分页：200 台压力屏必须翻完页才看得全 */
+async function allSlots(request: APIRequestContext, projectId: string): Promise<SlotRow[]> {
+  const out: SlotRow[] = []
+  let cursor: string | null = null
+  for (;;) {
+    const query: string = `projectId=${projectId}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+    const page: { items: SlotRow[]; nextCursor: string | null } = await json<{
+      items: SlotRow[]
+      nextCursor: string | null
+    }>(await request.get(`/v1/device-slots?${query}`), '读设备位')
+    out.push(...page.items)
+    if (!page.nextCursor) return out
+    cursor = page.nextCursor
+  }
+}
+
 export async function ensureMoveFixture(request: APIRequestContext): Promise<MoveFixture | null> {
   const base = await ensurePickerFixture(request)
   if (!base) return null
 
-  const list = await json<{ items: SlotRow[] }>(
-    await request.get(`/v1/device-slots?projectId=${base.projectId}&limit=100`),
-    '读设备位',
-  )
-  const byName = new Map(list.items.map((s) => [s.name, s]))
+  const list = await allSlots(request, base.projectId)
+  const byName = new Map(list.map((s) => [s.name, s]))
 
   const slots: MoveFixture['slots'] = []
   for (const [i, x] of XS.entries()) {
@@ -134,17 +147,34 @@ export async function ensureStressSlots(
   request: APIRequestContext,
   fx: MoveFixture,
 ): Promise<{ id: string; x: number; y: number }[]> {
-  const list = await json<{ items: SlotRow[] }>(
-    await request.get(`/v1/device-slots?projectId=${fx.projectId}&limit=100`),
-    '读设备位',
-  )
-  const done = list.items.filter((s) => s.name.startsWith('压力屏'))
-  if (done.length >= 200 && done.every((s) => s.position))
-    return done.map((s) => ({
-      id: s.id,
-      x: s.position?.pixel.x ?? 0,
-      y: s.position?.pixel.y ?? 0,
-    }))
+  const list = await allSlots(request, fx.projectId)
+  const done = list.filter((s) => s.name.startsWith('压力屏'))
+  if (done.length >= 200 && done.every((s) => s.position)) {
+    // 上一次基准可能把它们拖到别处：按名称序号摆回 20×10 的固定网格，数字才可比
+    const grid = (name: string) => {
+      const n = Number(name.replace(/\D/g, '')) - 1
+      return { x: 15_000 + (n % 20) * 60, y: 3000 + Math.floor(n / 20) * 60 }
+    }
+    const off = done.filter((s) => {
+      const g = grid(s.name)
+      return s.position?.pixel.x !== g.x || s.position?.pixel.y !== g.y
+    })
+    if (off.length) {
+      await request.post('/v1/device-slots/place', {
+        headers: { 'idempotency-key': `move-stress-reset-${Date.now()}` },
+        data: {
+          items: off.map((s) => ({
+            id: s.id,
+            expectedVersion: s.version,
+            spaceId: fx.spaceId,
+            pixel: grid(s.name),
+            floor: 0,
+          })),
+        },
+      })
+    }
+    return done.map((s) => ({ id: s.id, ...grid(s.name) }))
+  }
   const created = await json<{ items: { slot: SlotRow }[] }>(
     await request.post('/v1/device-slots/batch', {
       headers: { 'idempotency-key': `move-stress-${fx.spaceId}-${Date.now()}` },

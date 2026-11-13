@@ -35,12 +35,7 @@ import {
   zoomTiers,
 } from './map-shared.ts'
 import { buildSprites, readMapColors } from './markers.ts'
-import {
-  pickSlotAt,
-  SLOT_LONG_PRESS,
-  SLOT_LONG_PRESS_CANCEL,
-  SLOT_MOVE_MIN,
-} from './slot-move.ts'
+import { pickSlotAt, SLOT_LONG_PRESS, SLOT_LONG_PRESS_CANCEL, SLOT_MOVE_MIN } from './slot-move.ts'
 import { tileUrlsAround } from './tile-prefetch.ts'
 
 setWorkerUrl(maplibreWorkerUrl)
