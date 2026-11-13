@@ -2,6 +2,7 @@ import { createDatabase, createPool } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { CertificateMonitor } from '../src/modules/platform/certificate.js'
 import { PlatformService } from '../src/modules/platform/service.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000e1'
@@ -94,6 +95,12 @@ describe.skipIf(!hasTestDatabase())('平台服务：工作台进度的底图计�
       version: 'test',
       ttsEdgeUrl: null,
       storageEnv: {},
+      // 这些用例不关心对外证书：本地地址不是 https，探测直接返回「无法读取」，不握手
+      certificate: new CertificateMonitor({
+        adminUrl: 'http://localhost:5173',
+        apiPublicUrl: 'http://localhost:3000',
+        certFile: null,
+      }),
     })
   }, 60_000)
 
