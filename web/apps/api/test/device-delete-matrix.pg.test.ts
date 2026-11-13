@@ -30,7 +30,6 @@ import { UplinkProcessor } from '../src/modules/device/uplink.js'
 import { UploadSigner } from '../src/modules/device/uploads.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000d1'
-const OTHER = '019a5d00-0000-7000-8000-0000000000d2'
 const USER = '019a5d00-0000-7000-8000-0000000000d3'
 const redisUrl = process.env.TEST_REDIS_URL
 
