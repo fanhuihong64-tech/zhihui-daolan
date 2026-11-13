@@ -17,6 +17,7 @@ import { createClient } from 'redis'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { createPrincipal } from '../src/context.js'
+import { duplicateRedisClient } from '../src/infra/infrastructure.js'
 import { RedisDeviceBus } from '../src/modules/device/bus.js'
 import { DeviceFleetService } from '../src/modules/device/fleet.pg.js'
 import { RedisDeviceGuards } from '../src/modules/device/limits.js'
@@ -566,7 +567,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
 
       // 模拟网关节点：订阅节点频道，写路由，然后上报上线
       const node = `test-node-${Date.now()}`
-      const sub = redis.duplicate()
+      const sub = duplicateRedisClient(redis, { warn() {} } as never)
       await sub.connect()
       const received: Array<{ op: string; envelope?: { payload: { commandId: string } } }> = []
       await sub.subscribe(DEVICE_REDIS_KEYS.nodeChannel(node), (message) =>

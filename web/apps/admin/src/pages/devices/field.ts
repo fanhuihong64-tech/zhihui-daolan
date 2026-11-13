@@ -28,18 +28,26 @@ export function rowUnplaced(row: {
 export interface DangerCopy {
   title: string
   body: string
+  /** 分条正文（S6 返工二）：给了就逐条成行渲染，不再把 body 挤成一段 */
+  lines?: string[]
   action: string
 }
 
-/** 删除设备：在线的先吊销再删；删除的是设备记录，设备位与它的位置、配置保留下来回到待安装 */
-export function deleteDeviceCopy(device: Pick<Device, 'name' | 'status' | 'slotId'>): DangerCopy {
-  const online = device.status === 'online'
+/** 删除设备：在线的先吊销再删；删除的是设备记录，设备位与它的位置、配置保留下来回到待安装。
+ * 已退役的设备不再说「正在线 / 断开连接」（R2 返工：status 按 last_seen 算，退役机也可能被算成在线） */
+export function deleteDeviceCopy(
+  device: Pick<Device, 'name' | 'status' | 'slotId' | 'lifecycle'>,
+): DangerCopy {
+  const retired = device.lifecycle !== 'active'
+  const online = !retired && device.status === 'online'
   return {
     title: `删除设备「${device.name}」？`,
     body: [
-      online
-        ? '这台设备正在线：删除会先吊销它的凭据、立即断开连接，再删除设备记录。'
-        : '设备记录会被删除。',
+      retired
+        ? '这台设备已退役：删除会彻底删除它的设备记录。'
+        : online
+          ? '这台设备正在线：删除会先吊销它的凭据、立即断开连接，再删除设备记录。'
+          : '设备记录会被删除。',
       '删除后不可恢复，终端要再用必须重新激活。',
       device.slotId ? '它绑定的设备位会回到待安装，位置与配置保留。' : '',
     ]
@@ -51,10 +59,35 @@ export function deleteDeviceCopy(device: Pick<Device, 'name' | 'status' | 'slotI
 
 /** 删除设备位：连同位置、朝向删除并作废激活码（服务端软删除）；只是暂时不用应选「停用」 */
 export function deleteSlotCopy(slot: Pick<DeviceSlot, 'name'>): DangerCopy {
+  const lines = [
+    '设备位连同它的位置、朝向一起删除，未用过的激活码一并作废，不再出现在列表里。',
+    '只是暂时不用，可以选「停用设备位」。',
+  ]
   return {
     title: `删除设备位「${slot.name}」？`,
-    body: '设备位连同它的位置、朝向一起删除，未用过的激活码一并作废，不再出现在列表里。只是暂时不用，可以选「停用设备位」。',
+    body: lines.join(''),
+    lines,
     action: '删除设备位',
+  }
+}
+
+/** 删除还绑着设备的设备位（B2-1）：一步完成——先退役设备，再删设备位，弹窗里写清后果 */
+export function deleteSlotBoundCopy(
+  slot: Pick<DeviceSlot, 'name'>,
+  deviceName: string,
+): DangerCopy {
+  const lines = [
+    `删除会先退役设备「${deviceName}」：吊销凭据、断开连接、未完成的指令作废。`,
+    '设备记录保留为已退役，之后可以在设备页彻底删除。',
+    '设备位连同位置、朝向和未用过的激活码一起删除，不可恢复。',
+  ]
+  return {
+    title: `删除设备位「${slot.name}」？`,
+    // R2 返工：正文拆成三条短句——退役什么、记录保留、位与码删掉
+    // S6 返工二：三句以 lines 分条渲染，不再拼成一整段（390 宽下曾挤成 5 行）
+    body: lines.join(''),
+    lines,
+    action: '退役并删除',
   }
 }
 

@@ -16,9 +16,16 @@ export function deleteDevice(id: string): Promise<{ id: string }> {
   return api.device.delete({ id }, idem())
 }
 
-/** 删除设备位：软删除；有在役设备绑定时服务端以 DEVICE_SLOT_OCCUPIED 拒绝（契约 deviceSlot.delete） */
-export function deleteSlot(id: string): Promise<{ id: string }> {
-  return api.deviceSlot.delete({ id }, idem())
+/** 删除设备位：软删除；有在役设备绑定时服务端以 DEVICE_SLOT_OCCUPIED 拒绝。
+ * retireBoundDevice=true 时同事务先退役绑定设备再删位，一步完成（B2-1） */
+export function deleteSlot(
+  id: string,
+  opts?: { retireBoundDevice?: boolean },
+): Promise<{ id: string }> {
+  return api.deviceSlot.delete(
+    { id, ...(opts?.retireBoundDevice ? { retireBoundDevice: true } : {}) },
+    idem(),
+  )
 }
 
 export interface ClaimNewSlotInput {

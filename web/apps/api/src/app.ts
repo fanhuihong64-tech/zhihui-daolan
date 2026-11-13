@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import compress from '@fastify/compress'
 import { trace } from '@opentelemetry/api'
 import { AUTH_POLICY, SESSION_COOKIE } from '@zhijing/contract'
 import { IDEMPOTENCY_HEADER } from '@zhijing/core'
@@ -48,6 +49,11 @@ import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import type { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
 import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
+import {
+  currentRequestTiming,
+  enterRequestTiming,
+  serverTimingHeader,
+} from './observability/request-timing.js'
 import { createOpenApiHandler } from './orpc/handler.js'
 import { healthRoutes, type ReadinessCheck } from './plugins/health.js'
 import type { RealtimeHub } from './realtime/hub.js'
@@ -166,6 +172,16 @@ export async function buildApp(options: BuildAppOptions = {}) {
   const secureCookies = config.env === 'production'
   const outgoingCookies = new WeakMap<object, string[]>()
 
+  // JSON 响应压缩（B2-3）：只压 application/json 且 >1KB 才压（小包压了不划算）；
+  // SSE（text/event-stream）与文件下载不在类型内，天然不受影响。经 Caddy 时
+  // Caddy 见已有 Content-Encoding 不会二次压缩；直连 API 的客户端同样受益。
+  // 终端（OkHttp）默认带 gzip 解压；brotli 是否启用看 App 适配清单的确认项。
+  await app.register(compress, {
+    threshold: 1_024,
+    encodings: ['br', 'gzip', 'deflate'],
+    customTypes: /^application\/json/,
+  })
+
   // 正在推送的 SSE 连接：关闭进程前先结束它们，否则长连接会让 app.close() 一直等
   const openStreams = new Set<() => void>()
   const metrics = createMetrics(options.metricsSources, () => openStreams.size)
@@ -173,6 +189,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header(TRACE_HEADER, request.id)
+    // Server-Timing 的计时上下文（B2-3）：探针路径不计时
+    if (!PROBE_PATHS.has(request.url.split('?')[0] ?? '')) enterRequestTiming()
     // 开启追踪时给 HTTP span 补上路由（ID 段归一成 :id），便于在追踪后台按接口聚合
     const span = trace.getActiveSpan()
     if (span && !PROBE_PATHS.has(request.url.split('?')[0] ?? '')) {
@@ -185,10 +203,21 @@ export async function buildApp(options: BuildAppOptions = {}) {
     if (PROBE_PATHS.has(request.url.split('?')[0] ?? '')) return
     metrics.observeRequest(request.method, request.url, reply.statusCode, reply.elapsedTime / 1000)
   })
-  // auth 接口写的 Cookie 在发送响应前统一加到 Set-Cookie
+  // auth 接口写的 Cookie 在发送响应前统一加到 Set-Cookie；顺带补 Server-Timing
+  // 例外（S2）：/v1/auth/* 与 /v1/device-auth/* 不发 Server-Timing——这两类接口
+  // 「账号存在与否」的 db 耗时有系统性差异（多查一行/少查一行），把耗时写进
+  // 响应头等于给账号枚举留了弱信号；排查慢请求用日志与追踪，不靠这两个前缀。
   app.addHook('onSend', async (request, reply, payload) => {
     const list = outgoingCookies.get(request)
     if (list?.length) reply.header('set-cookie', list)
+    const path = request.url.split('?')[0] ?? ''
+    const timingExcluded = path.startsWith('/v1/auth/') || path.startsWith('/v1/device-auth/')
+    const timing = currentRequestTiming()
+    if (timing && !timingExcluded)
+      reply.header(
+        'server-timing',
+        serverTimingHeader(timing, performance.now() - timing.startedAt),
+      )
     return payload
   })
 

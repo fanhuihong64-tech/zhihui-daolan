@@ -3,7 +3,7 @@ import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from 'react'
 import { cx } from './lib/cx.ts'
 import { focusRing, icon } from './lib/styles.ts'
 
-export type ButtonVariant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger'
+export type ButtonVariant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost'
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 const variantClass: Record<ButtonVariant, string> = {
@@ -18,6 +18,10 @@ const variantClass: Record<ButtonVariant, string> = {
   ghost: 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
   danger:
     'bg-(--zj-button-danger-bg) text-(--zj-button-danger-fg) hover:bg-(--zj-button-danger-hover-bg)',
+  // 危险的幽灵按钮（S6 返工二）：删除设备位这类低频危险入口用——cx 只拼接不做
+  // 冲突合并，调用方拿 className 盖 ghost 的文字色盖不住（样式表顺序说了算），
+  // 必须由变体本身给危险色。
+  dangerGhost: 'text-status-danger hover:bg-surface-hover hover:text-status-danger',
 }
 
 const sizeClass: Record<ButtonSize, string> = {

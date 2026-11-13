@@ -1,5 +1,6 @@
-import { QueryClient } from '@tanstack/react-query'
 import { createZhijingClient } from '@zhijing/sdk'
+
+export { queryClient } from './query-client.ts'
 
 /**
  * API 根地址：默认同源（开发与预览构建由 Vite 把 /v1 代理到 API，见 vite.config.ts）；
@@ -23,14 +24,3 @@ export function thumbUrl(assetId: string, width = 480): string {
 export function coverUrl(projectId: string, width = 480): string {
   return new URL(`/v1/platform/projects/${projectId}/cover?w=${width}`, baseUrl).toString()
 }
-
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // 后台数据以"打开页面时拉最新"为主；实时推送（D8）接入后改为按事件精确失效
-      staleTime: 30_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-})

@@ -77,6 +77,7 @@ export {
   basemapVersions,
   deviceCommands,
   deviceCredentials,
+  deviceCredentialTombstones,
   deviceHeartbeats,
   deviceRegistrations,
   deviceSlots,

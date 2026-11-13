@@ -1,4 +1,11 @@
-import { Link, Outlet, useMatches, useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  Link,
+  Outlet,
+  useMatches,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
 import type { Intent, Session } from '@zhijing/contract'
 import { Logo, LogoMark } from '@zhijing/icons'
 import type { FrecencyStore } from '@zhijing/intent'
@@ -34,7 +41,8 @@ import {
 import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
-import { RequireSession, useLogout, usePreview, useSession } from '../auth/session.tsx'
+import { queryClient } from '../api/query-client.ts'
+import { useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
 import { AssistAlert } from './assist-alert.tsx'
 import { BUILD, buildLabel } from './build-info.ts'
@@ -693,7 +701,6 @@ function Shell() {
   setProjectScope(scope)
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
-  const p = usePresets()
   const navigate = useNavigate()
   const { toast } = useToast()
   const { module, crumbs } = useRouteMeta()
@@ -730,6 +737,64 @@ function Shell() {
     const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1500))
     idle(() => void loadIntentEngine())
   }, [])
+
+  // 外壳预取主要页面分包（R10-3；返工二 P2-4 改排队纪律）：此前外壳挂载
+  // 1.5 秒一到就把四页的分包一齐下下来，跟概览自己的数据与分包抢带宽
+  // （登录后 143 个请求、最后一个 JS 到 3.7s 才下完）。现在改为：
+  // 当前页首屏数据真正回完（react-query isFetching 归零并持续 800ms，
+  // 期间有新请求就重新计时——外壳刚挂载、页面查询还没发出的空窗不算数）
+  // 之后，再在浏览器空闲时逐个预取（一个下完才下一个），空间页
+  // （maplibre 最重）放最后；侧栏 hover/focus 的 intent 预加载框架自带，
+  // 照旧叠加。平台会话不预取项目页。
+  const router = useRouter()
+  useEffect(() => {
+    if (platform) return
+    let cancelled = false
+    let scheduled = false
+    let sawFetching = false
+    let quietTimer: number | undefined
+    let idleId: number | undefined
+    const kick = async () => {
+      for (const to of ['/devices', '/content', '/release', '/space'] as const) {
+        if (cancelled) return
+        await router.preloadRoute({ to } as never).catch(() => {})
+      }
+    }
+    const schedule = () => {
+      if (cancelled || scheduled) return
+      scheduled = true
+      unsubscribe()
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => void kick(), { timeout: 3000 })
+      } else {
+        void kick()
+      }
+    }
+    const onCacheEvent = () => {
+      if (cancelled || scheduled) return
+      if (queryClient.isFetching() > 0) {
+        sawFetching = true
+        if (quietTimer !== undefined) {
+          window.clearTimeout(quietTimer)
+          quietTimer = undefined
+        }
+        return
+      }
+      if (!sawFetching) return
+      if (quietTimer === undefined) {
+        quietTimer = window.setTimeout(schedule, 800)
+      }
+    }
+    const unsubscribe = queryClient.getQueryCache().subscribe(onCacheEvent)
+    return () => {
+      cancelled = true
+      unsubscribe()
+      if (quietTimer !== undefined) window.clearTimeout(quietTimer)
+      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId)
+      }
+    }
+  }, [platform, router])
 
   const run = (intent: Intent) =>
     execute(intent, {
@@ -822,16 +887,12 @@ function Shell() {
         </header>
         <PreviewBanner />
         <div className="relative min-h-0 flex-1 overflow-auto" data-testid="zj-main">
-          {/* 页面切换：新页面淡入并上移几像素（token 曲线，减弱动效时只淡入）；不做退场，避免两段等待 */}
-          <motion.div
-            key={path}
-            variants={p.rise}
-            initial="hidden"
-            animate="visible"
-            className="h-full"
-          >
+          {/* 页面切换：新页面淡入并上移几像素（CSS zj-rise，与 motion rise 预设同口径，
+              减弱动效时只淡入）；不做退场，避免两段等待。R10-4 起不用 motion 组件，
+              首屏少一个 motion 依赖点（导航选中滑块仍用 layoutId，见 NavItem） */}
+          <div key={path} className="zj-rise h-full">
             <Outlet />
-          </motion.div>
+          </div>
         </div>
         {mobile && <BottomNav module={module} onMore={() => setMore(true)} />}
       </div>
@@ -853,11 +914,7 @@ function Shell() {
   )
 }
 
-/** 已登录的后台外壳（路由布局）：未登录跳登录页 */
+/** 已登录的后台外壳（路由布局）：会话门在 shell/session-gate，会话上下文已就绪 */
 export function AppShell() {
-  return (
-    <RequireSession>
-      <Shell />
-    </RequireSession>
-  )
+  return <Shell />
 }

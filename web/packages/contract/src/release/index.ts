@@ -35,6 +35,7 @@ export const releaseCheckCodeSchema = z
     'poi_missing_language',
     'poi_missing_script',
     'audio_stale',
+    'terminal_first_space_only',
   ])
   .meta({ id: 'ReleaseCheckCode', title: '发布前检查项' })
 
@@ -209,6 +210,15 @@ export const rolloutTargetSchema = z
       description:
         '本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段',
     }),
+    deliveredAt: timestampSchema.nullable().optional().meta({
+      description: '指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）',
+    }),
+    notifiedAt: timestampSchema.nullable().optional().meta({
+      description: '终端确认收到的时间（received 回执或 rollout_notice_shown 事件）',
+    }),
+    noticeShownAt: timestampSchema.nullable().optional().meta({
+      description: '新 App 回「更新提示已显示」的时间；旧 App 一直为 null',
+    }),
     updatedAt: timestampSchema,
   })
   .meta({ id: 'RolloutTarget', title: '下发目标设备' })
@@ -221,6 +231,16 @@ export const rolloutCountsSchema = z
     active: z.int(),
     failed: z.int(),
     cancelled: z.int(),
+    notified: z.int().optional().meta({
+      description:
+        '已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段',
+    }),
+    downloading: z.int().optional().meta({
+      description: '下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段',
+    }),
+    waiting: z.int().optional().meta({
+      description: '待切换：waiting_idle / switching 的设备数；老服务端不带此字段',
+    }),
   })
   .meta({ id: 'RolloutCounts', title: '下发计数' })
 

@@ -1,4 +1,5 @@
 import type { Device, DeviceStatus, GeoPoint } from '@zhijing/contract'
+import { formatZjVersion } from '@zhijing/core'
 import type { StatusKind } from '@zhijing/ui'
 
 /** 后台展示统一按项目时区；目前只有一个时区，取 Asia/Shanghai */
@@ -115,11 +116,12 @@ export const statusKind: Record<DeviceStatus, StatusKind> = {
   never: 'offline',
 }
 
-/** 状态文字：在线 · 离线 179 天 · 从未上线 */
+/** 状态文字：在线 · 离线 179 天 · 从未上线；已退役只说已退役（S4 返工，不再报离线天数） */
 export function statusLabel(
-  device: Pick<Device, 'status' | 'lastSeenAt'>,
+  device: Pick<Device, 'status' | 'lastSeenAt' | 'lifecycle'>,
   now = new Date(),
 ): string {
+  if (device.lifecycle !== 'active') return '已退役'
   if (device.status === 'online') return '在线'
   if (device.status === 'never' || !device.lastSeenAt) return '从未上线'
   return `离线 ${formatDuration(now.getTime() - new Date(device.lastSeenAt).getTime())}`
@@ -154,4 +156,27 @@ export function shortAppVersion(v: string | null | undefined): string | null {
   if (!v) return null
   const m = /^(\S+)\s+\(\d+\)$/.exec(v.trim())
   return m?.[1] ?? v.trim()
+}
+
+/**
+ * 服务端（后台）版本显示（R8 返工）：与终端版本分开——服务版本不带构建号括号，
+ * 直接走 ZJ 口径（1.0.0 → ZJ1.0、1.0.0-dev → ZJ1.0-dev、0.8.0 原样）；
+ * 解析不了的原样返回，空值返回 '—'。
+ */
+export function platformVersionLabel(v: string | null | undefined): string {
+  if (!v) return '—'
+  return formatZjVersion(v) ?? v
+}
+
+/**
+ * 详情面用的 App 版本显示（B2-2）：版本名走 ZJ 口径（1.0.0 → ZJ1.0、0.8.0 原样），
+ * 括号里的构建号保留为「· 构建 N」；解析不了的原样返回，空值返回 null。
+ */
+export function appVersionLabel(v: string | null | undefined): string | null {
+  if (!v) return null
+  const short = shortAppVersion(v)
+  if (!short) return null
+  const main = formatZjVersion(short) ?? short
+  const build = /\(\d+\)$/.exec(v.trim())?.[0].slice(1, -1)
+  return build && v.trim() !== short ? `${main} · 构建 ${build}` : main
 }

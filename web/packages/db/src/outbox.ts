@@ -205,3 +205,15 @@ export async function purgePublishedOutbox(pool: pg.Pool, retentionHours = 168):
   )
   return rowCount ?? 0
 }
+
+/** 清理：超过保留期（默认 90 天）的设备凭据墓碑（0032，R3 返工）。返回删除行数。 */
+export async function purgeExpiredCredentialTombstones(
+  pool: pg.Pool,
+  retentionDays = 90,
+): Promise<number> {
+  const { rowCount } = await pool.query(
+    `delete from device_credential_tombstones where deleted_at < now() - make_interval(days => $1)`,
+    [retentionDays],
+  )
+  return rowCount ?? 0
+}

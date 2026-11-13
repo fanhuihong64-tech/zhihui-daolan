@@ -1,0 +1,19 @@
+{
+  "name": "@zhijing/perf-tools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "后台性能测速：限速 + 限核环境下量首屏、切页与接口耗时（B2-3）。不参与产品构建。",
+  "scripts": {
+    "measure": "node measure.ts",
+    "bundle": "node bundle-report.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "@zhijing/config": "workspace:*",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

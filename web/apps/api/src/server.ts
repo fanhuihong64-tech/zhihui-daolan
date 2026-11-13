@@ -7,7 +7,11 @@ import { LogMessageChannel, UnconfiguredMessageChannel } from './auth/channel.js
 import { Directory } from './auth/directory.js'
 import { AuthService } from './auth/service.js'
 import { loadConfig } from './config.js'
-import { createInfrastructure, realtimeChannel } from './infra/infrastructure.js'
+import {
+  createInfrastructure,
+  duplicateRedisClient,
+  realtimeChannel,
+} from './infra/infrastructure.js'
 import { loadPublicKey, readLicenseFile } from './license/license.js'
 import { InAppAssistChannel, UnconfiguredAssistChannel } from './modules/assist/channels.js'
 import { loadIceConfig } from './modules/assist/ice.js'
@@ -289,12 +293,17 @@ const releaseService = new ReleaseService({
       },
     )
   },
+  rolloutNotice: config.rolloutNotice,
   log: logger,
 })
 // R2：设备层输入一变（新建/挪动/删除/退役设备位、绑定/解绑）先重生成覆盖并对账，
 // 其他设备的期望哈希变化时由 refreshDeviceLayers 统一重下
 deviceFleet.setDeviceLayersChangedHook((info) =>
   releaseService.refreshDeviceLayers(info.tenantId, info.projectId),
+)
+// R4：换机时下发过户（激活事务内调用，只继承旧机当前生效的那一个目标）
+deviceFleet.setDeviceReplacedHook((tx, info) =>
+  releaseService.inheritOnReplace(tx, info.oldDeviceId, info.newDeviceId),
 )
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
@@ -354,8 +363,9 @@ const app = await buildApp({
 })
 
 // 上行消费（网关 → Redis 流）与设备定时维护：只在跑 worker 的实例上
-// XREADGROUP 会阻塞，用独占连接
-const uplinkRedis = infra.redis.duplicate()
+// XREADGROUP 会阻塞，用独占连接（duplicate 必须带 error 监听，见 infra 的
+// logRedisErrors——P3 返工五：无监听时 Redis 断线会把进程打崩）
+const uplinkRedis = duplicateRedisClient(infra.redis, logger)
 const uplink = new UplinkConsumer(
   uplinkRedis,
   new UplinkProcessor(
@@ -371,8 +381,13 @@ const uplink = new UplinkConsumer(
       },
       online: async (tenantId, deviceId) => {
         await assist.resync(tenantId, deviceId)
+        // B3-5：设备刚上线，若有进行中的下发还没确认收到，补发一次「有新内容正在更新」
+        await releaseService.notifyDeviceOnline(tenantId, deviceId)
       },
       usage: (tenantId, deviceId, batch) => insightService.ingestBatch(tenantId, deviceId, batch),
+      noticeShown: async (tenantId, deviceId, rolloutId) => {
+        await releaseService.onNoticeShown(tenantId, deviceId, rolloutId)
+      },
     },
   ),
   `${hostname()}-${process.pid}`,

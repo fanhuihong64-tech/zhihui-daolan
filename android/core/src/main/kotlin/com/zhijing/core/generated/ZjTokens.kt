@@ -332,6 +332,8 @@ object ZjTokens {
         const val dropdown = 1000.0f
         const val overlay = 1100.0f
         const val modal = 1200.0f
+        const val overlayStacked = 1250.0f
+        const val modalStacked = 1260.0f
         const val popover = 1300.0f
         const val toast = 1400.0f
         const val tooltip = 1500.0f

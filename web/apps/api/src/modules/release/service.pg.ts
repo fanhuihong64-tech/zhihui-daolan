@@ -1,6 +1,7 @@
 import { createHash, type KeyObject } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import {
+  DEVICE_PROTOCOL_VERSION,
   type DeviceGroup,
   type EventType,
   type PackageManifest,
@@ -88,6 +89,13 @@ import {
   layerOverlayKey,
   layerOverlayLegacyKeys,
 } from './downloads.js'
+import {
+  contentVersionLabel,
+  currentContentHash,
+  estimatedBytesFor,
+  NOTICE_TITLE,
+  noticeKindOf,
+} from './notice.js'
 
 export interface ReleaseActor {
   tenantId: string
@@ -116,6 +124,11 @@ export interface ReleaseServiceOptions {
     scheduleId: string
     scheduledAt: Date
   }) => Promise<void>
+  /**
+   * 下发开始提示（rollout.notice，B3-5）开关：网关下行原样转发，默认开；
+   * 部署时 ZJ_ROLLOUT_NOTICE=0 可只保留 updateContent.notice（旧通道）不发新消息。
+   */
+  rolloutNotice?: boolean | undefined
   log?: { warn(obj: object, msg?: string): void; info(obj: object, msg?: string): void }
   now?: () => Date
 }
@@ -127,6 +140,8 @@ export interface AutoRollout {
   targetDeviceId?: string | null
   /** 切换时机（定时发布可指定）；缺省 idle（等设备空闲再切换） */
   switchWhen?: 'immediate' | 'idle' | undefined
+  /** B3-5：这版改的是什么（终端定制发布带；只改屏保素材 → standby），决定提示条文案分类 */
+  noticeKind?: 'customize' | 'standby' | undefined
 }
 
 /** 定时发布的下发设置（落库形状）：为空 = 到点只生成版本、不下发 */
@@ -214,6 +229,7 @@ export class ReleaseService {
     | undefined
   readonly #log: NonNullable<ReleaseServiceOptions['log']>
   readonly #now: () => Date
+  readonly #rolloutNotice: boolean
   /** 覆盖重建串行化（H6）：同租户同项目一把锁，改位刷新与下发时补建不交错写同一批对象 */
   readonly #overlayLocks = new Map<string, Promise<unknown>>()
   /** 现算设备层短缓存：一次下发批量派发共用一份；改位刷新回填最新，3 秒过期 */
@@ -252,6 +268,154 @@ export class ReleaseService {
     this.#enqueueSchedule = options.enqueueSchedule
     this.#log = options.log ?? { warn() {}, info() {} }
     this.#now = options.now ?? (() => new Date())
+    this.#rolloutNotice = options.rolloutNotice ?? true
+  }
+
+  // ── 下发即通知（B3-5）──────────────────────────────────────
+
+  /**
+   * 把「有新内容正在更新」发给这次下发的全部目标（含还没轮到的后批）。
+   * 只在下发第一次进入 running 时发一次：rollouts.notice_sent_at 由条件更新抢占，
+   * tick、维护循环、重试同时调用也只会有一个发出。离线设备 send 返回 false，上线时补发。
+   */
+  async notifyRolloutStart(tenantId: string, rolloutId: string): Promise<void> {
+    if (!this.#rolloutNotice) return
+    const now = this.#now()
+    const ready = await withTenant(this.#db, tenantId, async (tx) => {
+      const [r] = await tx
+        .update(rollouts)
+        .set({ noticeSentAt: now })
+        .where(
+          and(
+            eq(rollouts.id, rolloutId),
+            eq(rollouts.status, 'running'),
+            isNull(rollouts.noticeSentAt),
+          ),
+        )
+        .returning()
+      if (!r) return null
+      const [release] = await tx.select().from(releases).where(eq(releases.id, r.releaseId))
+      if (!release) return null
+      const targets = await tx
+        .select({ deviceId: rolloutTargets.deviceId, batch: rolloutTargets.batch })
+        .from(rolloutTargets)
+        .where(eq(rolloutTargets.rolloutId, r.id))
+      return { rollout: r as RolloutRow, release: release as ReleaseRow, targets }
+    })
+    if (!ready) return
+    await this.#sendNotice(tenantId, ready.rollout, ready.release, ready.targets)
+  }
+
+  /**
+   * 设备刚上线：若有进行中的下发本机还没确认收到，补发一次开始提示。
+   * 只补「还没送达 / 还没确认」的目标；已经 active 或失败的不管。
+   */
+  async notifyDeviceOnline(tenantId: string, deviceId: string): Promise<void> {
+    if (!this.#rolloutNotice) return
+    const rows = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({
+          rollout: rollouts,
+          batch: rolloutTargets.batch,
+        })
+        .from(rolloutTargets)
+        .innerJoin(rollouts, eq(rollouts.id, rolloutTargets.rolloutId))
+        .where(
+          and(
+            eq(rolloutTargets.deviceId, deviceId),
+            eq(rollouts.status, 'running'),
+            inArray(rolloutTargets.status, ['pending', 'queued']),
+            sql`(${rolloutTargets.deliveredAt} is null or ${rolloutTargets.notifiedAt} is null)`,
+          ),
+        ),
+    )
+    for (const row of rows) {
+      const rollout = row.rollout as RolloutRow
+      const [release] = await withTenant(this.#db, tenantId, (tx) =>
+        tx.select().from(releases).where(eq(releases.id, rollout.releaseId)),
+      )
+      if (!release) continue
+      await this.#sendNotice(tenantId, rollout, release as ReleaseRow, [
+        { deviceId, batch: row.batch },
+      ])
+    }
+  }
+
+  /** 终端回「更新提示已显示」（新 App 才有；旧 App 不回） */
+  async onNoticeShown(tenantId: string, deviceId: string, rolloutId: string): Promise<boolean> {
+    const now = this.#now()
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .update(rolloutTargets)
+        .set({
+          noticeShownAt: sql`coalesce(${rolloutTargets.noticeShownAt}, ${now})`,
+          notifiedAt: sql`coalesce(${rolloutTargets.notifiedAt}, ${now})`,
+          updatedAt: now,
+        })
+        .where(and(eq(rolloutTargets.rolloutId, rolloutId), eq(rolloutTargets.deviceId, deviceId)))
+        .returning({ id: rolloutTargets.id }),
+    )
+    return !!row
+  }
+
+  async #sendNotice(
+    tenantId: string,
+    rollout: RolloutRow,
+    release: ReleaseRow,
+    targets: ReadonlyArray<{ deviceId: string; batch: number }>,
+  ): Promise<void> {
+    if (targets.length === 0) return
+    // 提示里的预计大小按整包算：这是还没建指令时给游客看的量级，
+    // 精确的差分大小在每条 updateContent.notice 里按该设备的基线算。
+    const fullSize = await withTenant(this.#db, tenantId, async (tx) => {
+      const [row] = await tx
+        .select({ size: releaseArtifacts.size })
+        .from(releaseArtifacts)
+        .where(
+          and(
+            eq(releaseArtifacts.releaseId, release.id),
+            eq(releaseArtifacts.kind, 'full'),
+            isNull(releaseArtifacts.baseReleaseId),
+          ),
+        )
+      return row?.size ?? 0
+    })
+    const payloadBase = {
+      rolloutId: rollout.id,
+      releaseSeq: release.seq,
+      versionLabel: contentVersionLabel(release.seq),
+      kind: noticeKindOf(release.autoRollout),
+      estimatedBytes: fullSize,
+      expectedStartAt:
+        rollout.strategy === 'scheduled' && rollout.scheduledAt
+          ? rollout.scheduledAt.toISOString()
+          : null,
+      title: '有新内容正在更新',
+      quiet: false,
+    }
+    let sent = 0
+    for (const t of targets) {
+      const envelope = {
+        v: DEVICE_PROTOCOL_VERSION,
+        id: uuidv7(),
+        type: 'rollout.notice',
+        ts: this.#now().toISOString(),
+        payload: { ...payloadBase, batch: t.batch },
+      }
+      try {
+        if (
+          await this.#fleet.bus.send(t.deviceId, {
+            op: 'command',
+            deviceId: t.deviceId,
+            envelope,
+          })
+        )
+          sent += 1
+      } catch {
+        // 单台发送失败不影响其它设备；上线时会补发
+      }
+    }
+    this.#log.info({ rolloutId: rollout.id, targets: targets.length, sent }, '下发开始提示已发送')
   }
 
   #event<T extends EventType>(
@@ -862,13 +1026,26 @@ export class ReleaseService {
     const ids = rows.map((r) => r.id)
     const counts = (
       await tx.execute(sql`
-        select rollout_id, status, count(*)::int as n from rollout_targets
+        select rollout_id, status, count(*)::int as n,
+               count(*) filter (
+                 where status = 'queued' and (delivered_at is not null or notified_at is not null)
+               )::int as notified,
+               count(*) filter (where status in ('downloading', 'verifying'))::int as downloading,
+               count(*) filter (where status in ('waiting_idle', 'switching'))::int as waiting
+          from rollout_targets
          where rollout_id in ${sql`(${sql.join(
            ids.map((id) => sql`${id}::uuid`),
            sql`, `,
          )})`}
          group by rollout_id, status`)
-    ).rows as Array<{ rollout_id: string; status: RolloutTargetStatus; n: number }>
+    ).rows as Array<{
+      rollout_id: string
+      status: RolloutTargetStatus
+      n: number
+      notified: number
+      downloading: number
+      waiting: number
+    }>
     const seqs = new Map(
       (
         await tx
@@ -920,6 +1097,9 @@ export class ReleaseService {
           active: sum((s) => s === 'active'),
           failed: sum((s) => s === 'failed'),
           cancelled: sum((s) => s === 'cancelled' || s === 'superseded'),
+          notified: mine.reduce((n, c) => n + c.notified, 0),
+          downloading: mine.reduce((n, c) => n + c.downloading, 0),
+          waiting: mine.reduce((n, c) => n + c.waiting, 0),
         },
       }
     })
@@ -958,6 +1138,9 @@ export class ReleaseService {
         errorMessage: t.errorMessage,
         attempts: t.attempts,
         retryCount: t.retryCount,
+        deliveredAt: iso(t.deliveredAt),
+        notifiedAt: iso(t.notifiedAt),
+        noticeShownAt: iso(t.noticeShownAt),
         updatedAt: t.updatedAt.toISOString(),
       })),
     }
@@ -1168,8 +1351,68 @@ export class ReleaseService {
     if (row) await appendToOutbox(tx, [this.#rolloutEvent(row, null, null, null)])
   }
 
+  /**
+   * R4 返工：换机（同一设备位重新激活）时，把旧机的「当前生效」下发过户给新机。
+   * 只继承一个目标，口径与 #latestTarget 完全一致（最新一张下发单上、状态不是
+   * cancelled/superseded 的目标）；历史上更早的下发单一律不动——旧实现把旧机所有
+   * 单台下发都过户并翻回 running，新机会被 #latestTarget 带回旧版本。
+   * - 旧机在这张单上没完成的目标（pending/在途）置 superseded，排队指令一并撤回，
+   *   不再往退役设备派；
+   * - 单台下发：下发单改指新机（target_device_id，下发列表显示随之说得通），给新机
+   *   补一条 pending；组下发：同样给新机补 pending（组名单过户由 fleet 在同一事务
+   *   里完成）；已完成的单翻回 running（#reopenCompletedRollout，带事件）；
+   * - 全部下发：不补目标——新机首次 desiredFor 时 #joinProjectWide 会自动加入
+   *   项目最新全部下发。
+   * 由 fleet 的激活事务经钩子调用（同一事务，见 server.ts 接线）。
+   */
+  async inheritOnReplace(tx: Tx, oldDeviceId: string, newDeviceId: string): Promise<void> {
+    const latest = await this.#latestTarget(tx, oldDeviceId)
+    if (!latest) return
+    const { rollout } = latest
+    const now = this.#now()
+    const old = await tx
+      .update(rolloutTargets)
+      .set({ status: 'superseded', updatedAt: now, finishedAt: now })
+      .where(
+        and(
+          eq(rolloutTargets.rolloutId, rollout.id),
+          eq(rolloutTargets.deviceId, oldDeviceId),
+          inArray(rolloutTargets.status, ['pending', ...ROLLOUT_IN_FLIGHT]),
+        ),
+      )
+      .returning({ commandId: rolloutTargets.commandId })
+    const oldCommands = old.map((o) => o.commandId).filter((x): x is string => !!x)
+    if (oldCommands.length)
+      await tx
+        .update(deviceCommands)
+        .set({ status: 'cancelled', completedAt: now })
+        .where(and(inArray(deviceCommands.id, oldCommands), eq(deviceCommands.status, 'queued')))
+    if (rollout.targetKind === 'all') return
+    if (rollout.targetKind === 'device') {
+      await tx
+        .update(rollouts)
+        .set({ targetDeviceId: newDeviceId, updatedAt: now })
+        .where(eq(rollouts.id, rollout.id))
+    }
+    await tx
+      .insert(rolloutTargets)
+      .values({
+        tenantId: rollout.tenantId,
+        rolloutId: rollout.id,
+        deviceId: newDeviceId,
+        batch: rollout.currentBatch,
+        status: 'pending',
+      })
+      .onConflictDoNothing()
+    await this.#reopenCompletedRollout(tx, rollout.id)
+  }
+
   /** 推进一次下发：派发本批未发的设备；本批全部完结后按失败率进入下一批、暂停或完成。幂等，可随时调用。 */
   async advance(tenantId: string, rolloutId: string): Promise<void> {
+    // 第一次进入 running 时先发「有新内容正在更新」，再派指令；后批设备也在这一刻收到
+    await this.notifyRolloutStart(tenantId, rolloutId).catch((error: unknown) =>
+      this.#log.warn({ err: error, rolloutId }, '下发开始提示发送失败'),
+    )
     const toDispatch = await withTenant(this.#db, tenantId, async (tx) => {
       const [row] = await tx.select().from(rollouts).where(eq(rollouts.id, rolloutId)).for('update')
       if (row?.status !== 'running') return []
@@ -1256,14 +1499,17 @@ export class ReleaseService {
       return [release as ReleaseRow]
     })
     if (!release?.contentHash) return null
-    // 设备层（内容包 v1.1）：按此刻的绑定选设备位，终端据此读 devices/<slotId>.json
-    const slotId = await withTenant(this.#db, tenantId, async (tx) => {
+    // 设备层（内容包 v1.1）：按此刻的绑定选设备位，终端据此读 devices/<slotId>.json；
+    // 同时读本机内容版本，给 updateContent.notice 算这台设备实际要下多少（差分还是整包）
+    const deviceRow = await withTenant(this.#db, tenantId, async (tx) => {
       const [d] = await tx
-        .select({ slotId: devices.slotId })
+        .select({ slotId: devices.slotId, contentVersion: devices.contentVersion })
         .from(devices)
         .where(eq(devices.id, deviceId))
-      return d?.slotId ?? null
+      return d
     })
+    const slotId = deviceRow?.slotId ?? null
+    const currentHash = currentContentHash(deviceRow?.contentVersion)
     // 改位后挂了设备层覆盖时，期望哈希是覆盖目标的哈希（终端下覆盖差分即更新）。
     // 先过覆盖口（缺失/过期会在里面补建，H1），再读产物行——补建刚切过差分行指针，
     // 先读行再补建会把旧代的大小/哈希配给新代链接（H3 的配对必须同代）。
@@ -1337,6 +1583,20 @@ export class ReleaseService {
       switchWhen: rollout.switchWhen as 'immediate' | 'idle',
       maxBytesPerSecond: rollout.maxBytesPerSecond,
       slotId,
+      // B3-5：新 App 收到指令立刻显示「有新内容正在更新」，不必等下载进度页。
+      // 改位触发的设备层覆盖只是小差分，默认 quiet（只在维护页显示），不打扰游客。
+      notice: {
+        kind: overlay ? 'device_layer' : noticeKindOf(release.autoRollout),
+        versionLabel: contentVersionLabel(release.seq),
+        estimatedBytes: 0,
+        title: NOTICE_TITLE,
+        quiet: overlay != null,
+      },
+    }
+    // 差分里带这台设备当前基线的就用差分大小，否则按整包（覆盖时 fullRef 已是合并整包）
+    params.notice = {
+      ...(params.notice as NonNullable<typeof params.notice>),
+      estimatedBytes: estimatedBytesFor(params, currentHash),
     }
     return { release, params }
   }
@@ -2536,12 +2796,15 @@ export class ReleaseService {
         .for('update', { skipLocked: true })
       if (!claimed) return { kind: 'skipped' as const }
       let commandId: string
+      // 指令在线秒达时 createCommand 已把 deliveredAt 写进指令行；离线则为 null（上线后补发）
+      let deliveredAt: Date | null = null
       try {
         const command = await this.#fleet.createCommand(
           { tenantId, userId: rollout.createdBy, scope: undefined },
           { deviceId, kind: 'updateContent', params, ttlSeconds },
         )
         commandId = command.id
+        deliveredAt = command.deliveredAt ? new Date(command.deliveredAt) : null
       } catch (error) {
         return { kind: 'failed' as const, error }
       }
@@ -2556,6 +2819,7 @@ export class ReleaseService {
           total: 0,
           errorCode: null,
           errorMessage: null,
+          deliveredAt,
           updatedAt: this.#now(),
         })
         .where(and(eq(rolloutTargets.id, targetId), eq(rolloutTargets.status, 'pending')))
@@ -2636,6 +2900,20 @@ export class ReleaseService {
         await this.#reviveIfConverged(tenantId, deviceId, target, ack)
       }
       return
+    }
+    // B3-5：终端说「收到了」（received / progress）才叫已通知——与「指令送进网关会话」分开记，
+    // 后台因此能区分「待送达（多为离线）」与「已通知」
+    if (ack.phase === 'received' || ack.phase === 'progress') {
+      const now = this.#now()
+      await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .update(rolloutTargets)
+          .set({
+            deliveredAt: sql`coalesce(${rolloutTargets.deliveredAt}, ${now})`,
+            notifiedAt: sql`coalesce(${rolloutTargets.notifiedAt}, ${now})`,
+          })
+          .where(eq(rolloutTargets.id, target.id)),
+      )
     }
     if (ack.phase === 'progress') {
       const parsed = updateContentProgressSchema.safeParse(ack.result)

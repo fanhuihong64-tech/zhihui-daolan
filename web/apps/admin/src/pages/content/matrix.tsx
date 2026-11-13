@@ -233,11 +233,11 @@ export function ContentMatrixView({
       ) : (
         <div className="overflow-auto rounded-card border border-line-hairline bg-surface-card">
           <table className="w-full border-collapse text-left" aria-label="多语言内容表">
-            <thead className="sticky top-0 z-10 bg-surface-card">
+            <thead className="sticky top-0 z-(--zj-z-raised) bg-surface-card">
               <tr className="border-b border-line-hairline">
                 <th
                   scope="col"
-                  className="sticky left-0 z-10 min-w-(--zj-layout-menu) bg-surface-card px-4 py-3 text-small font-normal text-text-muted"
+                  className="sticky left-0 z-(--zj-z-raised) min-w-(--zj-layout-menu) bg-surface-card px-4 py-3 text-small font-normal text-text-muted"
                 >
                   点位
                 </th>

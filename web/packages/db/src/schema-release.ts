@@ -150,6 +150,8 @@ export const rollouts = pgTable(
     batches: integer('batches').notNull().default(1),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     completedAt: timestamptz('completed_at'),
+    /** B3-5：下发开始提示（rollout.notice）已发给全部目标的时刻；null = 还没发（定时未到点） */
+    noticeSentAt: timestamptz('notice_sent_at'),
   },
   (t) => [
     index('rollouts_tenant_idx').on(t.tenantId, t.projectId, t.id.desc()),
@@ -196,6 +198,12 @@ export const rolloutTargets = pgTable(
     attempts: integer('attempts').notNull().default(0),
     /** 本次失败链已自动重发次数（I1，迁移 0031）：只记失败回执触发的重发，生效/改位重下/刷新重下清零 */
     retryCount: integer('retry_count').notNull().default(0),
+    /** B3-5（迁移 0036）：指令送进网关会话的时刻；未送达（多为离线）为 null */
+    deliveredAt: timestamptz('delivered_at'),
+    /** B3-5：终端确认收到的时刻（received 回执或 rollout_notice_shown 事件） */
+    notifiedAt: timestamptz('notified_at'),
+    /** B3-5：新 App 回「更新提示已显示」的时刻；旧 App 一直为 null */
+    noticeShownAt: timestamptz('notice_shown_at'),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
     finishedAt: timestamptz('finished_at'),
   },

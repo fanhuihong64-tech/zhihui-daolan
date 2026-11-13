@@ -656,6 +656,20 @@ export const deviceCredentials = pgTable(
   ],
 )
 
+/** 设备凭据墓碑（0032）：删设备时同事务把全部凭据写入；无外键（设备行已删是常态）。 */
+export const deviceCredentialTombstones = pgTable(
+  'device_credential_tombstones',
+  {
+    credentialId: uuid('credential_id').primaryKey(),
+    deviceId: uuid('device_id').notNull(),
+    tenantId: uuid('tenant_id').notNull(),
+    algorithm: text('algorithm').notNull(),
+    publicKey: text('public_key').notNull(),
+    deletedAt: timestamptz('deleted_at').notNull(),
+  },
+  (t) => [index('device_credential_tombstones_deleted_idx').on(t.deletedAt)],
+)
+
 /** 设备指令：状态只向前推进（见契约 deviceCommandStatusSchema）。 */
 export const deviceCommands = pgTable(
   'device_commands',

@@ -15,7 +15,7 @@ import {
   type TerminalCustomization,
 } from '@zhijing/contract'
 import { Badge, Button, cx, EmptyState, focusRing, icon, Status, usePresets } from '@zhijing/ui'
-import { ArrowLeft, Cpu, Navigation2 } from 'lucide-react'
+import { ArrowLeft, CircleDashed, Cpu, Navigation2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import { api, thumbUrl } from '../../api/client.ts'
@@ -27,7 +27,7 @@ import {
 } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { LAYER_LABEL, sourceText, valueText } from '../customize/model.ts'
-import { formatMoment, splitContentVersion, statusLabel } from '../format.ts'
+import { appVersionLabel, formatMoment, splitContentVersion, statusLabel } from '../format.ts'
 import { screenText } from '../platform/shared.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
@@ -45,6 +45,46 @@ import { GoLocateButton, SlotPositionDialog } from './slot-position.tsx'
 const ORIENTATION_LABEL = { landscape: '横屏', portrait: '竖屏', auto: '跟随终端' } as const
 
 const keepP = ((prev: Record<string, unknown>) => ({ p: prev.p })) as never
+
+/**
+ * 设备状态（S4 返工二）：已退役一律中性灰＋虚线圈，与设备列表 RowStatus 同口径——
+ * 此前直接按 status 渲染，刚退役还在在线窗口内的机器会顶着绿勾显示「已退役」。
+ */
+function DeviceStatus({
+  device,
+  now,
+  size = 'small',
+  className,
+}: {
+  device: Device
+  now: Date
+  /** 字号档（T3 返工三）：透传给 Status；退役分支同样按档走，不再各自写死 */
+  size?: 'small' | 'body'
+  className?: string
+}) {
+  if (device.lifecycle !== 'active')
+    return (
+      <span
+        data-status="retired"
+        className={cx(
+          'inline-flex items-center gap-1 whitespace-nowrap text-text-muted',
+          size === 'body' ? 'text-body' : 'text-small',
+          className,
+        )}
+      >
+        <CircleDashed {...icon} aria-hidden />
+        已退役
+      </span>
+    )
+  return (
+    <Status
+      kind={device.status === 'online' ? 'online' : 'offline'}
+      label={statusLabel(device, now)}
+      size={size}
+      className={className}
+    />
+  )
+}
 
 /** 一块：标题写清是什么，副标题一句话 */
 function Block({
@@ -336,10 +376,7 @@ function Health({ device, now }: { device: Device; now: Date }) {
       )}
       <Facts>
         <Fact label="状态">
-          <Status
-            kind={device.status === 'online' ? 'online' : 'offline'}
-            label={statusLabel(device, now)}
-          />
+          <DeviceStatus device={device} now={now} />
         </Fact>
         <Fact label="上次心跳" mono>
           {(lastBeat ?? device.lastSeenAt)
@@ -396,7 +433,8 @@ function Hardware({ device }: { device: Device }) {
       </Fact>
       <Fact label="系统">{device.os ?? h?.osVersion ?? missing}</Fact>
       <Fact label="实际 App 版本" mono>
-        {device.softwareVersion ?? device.telemetry?.appVersion ?? h?.appVersion ?? missing}
+        {appVersionLabel(device.softwareVersion ?? device.telemetry?.appVersion ?? h?.appVersion) ??
+          missing}
       </Fact>
       <Fact label="实际内容版本" mono>
         {splitContentVersion(device.contentVersion ?? device.telemetry?.contentVersion)?.label ??
@@ -426,10 +464,13 @@ function SlotConfig({
   slot,
   space,
   spaces,
+  deviceRetired = false,
 }: {
   slot: DeviceSlot | undefined
   space: Space | undefined
   spaces: readonly Space[]
+  /** S4 返工：退役设备的页面不再给「调整位置 / 去标注」（位置属于设备位，退役机不该再动） */
+  deviceRetired?: boolean
 }) {
   const session = useSession()
   const [positionOpen, setPositionOpen] = useState(false)
@@ -477,13 +518,15 @@ function SlotConfig({
         <p className="text-small text-text-muted">位置（终端上「您在这里」标在这）</p>
         <MiniMap slot={slot} space={space} />
         <div className="flex flex-wrap items-center gap-2">
-          {!slot.position && <Badge tone="danger">未标位置</Badge>}
-          {canManage && (
+          {!slot.position && <Badge tone={deviceRetired ? 'neutral' : 'danger'}>未标位置</Badge>}
+          {canManage && !deviceRetired && (
             <Button size="sm" variant="secondary" onClick={() => setPositionOpen(true)}>
               调整位置
             </Button>
           )}
-          {!slot.position && <GoLocateButton slot={slot} projectSpaceCount={spaces.length} />}
+          {!slot.position && !deviceRetired && (
+            <GoLocateButton slot={slot} projectSpaceCount={spaces.length} />
+          )}
         </div>
         <SlotPositionDialog
           slot={slot}
@@ -563,11 +606,7 @@ export function DevicePage() {
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="flex min-w-0 items-center gap-3 text-headline text-text-primary">
               <span className="truncate">{d.name}</span>
-              <Status
-                kind={d.status === 'online' ? 'online' : 'offline'}
-                label={statusLabel(d, now)}
-                className="shrink-0 text-body"
-              />
+              <DeviceStatus device={d} now={now} size="body" className="shrink-0" />
             </h1>
             <p className="text-small text-text-muted tablet:truncate">
               {[slot?.deviceType.name, space?.name.zh, d.model].filter(Boolean).join(' · ') ||
@@ -618,7 +657,12 @@ export function DevicePage() {
             {slots.isPending && d.slotId ? (
               <RowsSkeleton rows={4} />
             ) : (
-              <SlotConfig slot={slot} space={space} spaces={spaces.data ?? []} />
+              <SlotConfig
+                slot={slot}
+                space={space}
+                spaces={spaces.data ?? []}
+                deviceRetired={d.lifecycle !== 'active'}
+              />
             )}
           </Block>
           <Block
@@ -626,22 +670,25 @@ export function DevicePage() {
             title="生效的定制"
             hint="终端外观与行为的每一项，用的是哪一层的设置"
             action={
-              <Link
-                to="/customize"
-                search={
-                  ((prev: Record<string, unknown>) => ({
-                    p: prev.p,
-                    scope: 'device',
-                    id: d.id,
-                  })) as never
-                }
-                className={cx(
-                  focusRing,
-                  'shrink-0 rounded-tag text-small whitespace-nowrap text-(--zj-link-fg) hover:text-(--zj-link-hover-fg)',
-                )}
-              >
-                改这台的定制
-              </Link>
+              // T2 返工三：已退役的机器不再给「改这台的定制」入口（改了也不会再下发到它）
+              d.lifecycle === 'active' ? (
+                <Link
+                  to="/customize"
+                  search={
+                    ((prev: Record<string, unknown>) => ({
+                      p: prev.p,
+                      scope: 'device',
+                      id: d.id,
+                    })) as never
+                  }
+                  className={cx(
+                    focusRing,
+                    'shrink-0 rounded-tag text-small whitespace-nowrap text-(--zj-link-fg) hover:text-(--zj-link-hover-fg)',
+                  )}
+                >
+                  改这台的定制
+                </Link>
+              ) : undefined
             }
           >
             <EffectiveCustomization device={d} projectId={d.projectId} />

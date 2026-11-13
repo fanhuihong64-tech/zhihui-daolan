@@ -42,8 +42,10 @@ import {
   formatBytes,
   ROLLOUT_STATUS_LABEL,
   STAGE_LABEL,
+  stageHint,
   strategyText,
-  TARGET_STATUS_LABEL,
+  TARGET_STAGE_LABEL,
+  targetStage,
   VIA_LABEL,
 } from './release/labels.ts'
 import { SchedulesSection } from './release/schedules.tsx'
@@ -235,20 +237,23 @@ function ReleaseItem({
 }
 
 function TargetState({ t }: { t: RolloutTarget }) {
+  const stage = targetStage(t)
   const tone =
-    t.status === 'active'
+    stage === 'active'
       ? 'text-status-success'
-      : t.status === 'failed'
+      : stage === 'failed'
         ? 'text-status-danger'
-        : t.status === 'pending' || t.status === 'cancelled' || t.status === 'superseded'
+        : stage === 'pending' || stage === 'cancelled'
           ? 'text-text-muted'
           : 'text-status-info'
-  const moving = ['downloading', 'verifying', 'waiting_idle', 'switching'].includes(t.status)
+  const moving = stage === 'downloading' || stage === 'waiting'
   return (
-    <span className="flex min-w-0 items-center gap-2" data-target-status={t.status}>
-      <span className={cx('text-small whitespace-nowrap', tone)}>
-        {TARGET_STATUS_LABEL[t.status]}
-      </span>
+    <span
+      className="flex min-w-0 items-center gap-2"
+      data-target-status={t.status}
+      data-target-stage={stage}
+    >
+      <span className={cx('text-small whitespace-nowrap', tone)}>{TARGET_STAGE_LABEL[stage]}</span>
       {moving && (
         <span
           className="h-1 w-16 overflow-hidden rounded-tag bg-surface-hover"
@@ -324,8 +329,8 @@ function makeColumns(now: Date, staged: boolean): Column<RolloutTarget>[] {
           <span className="truncate text-status-danger" title={t.errorMessage ?? undefined}>
             {failureText(t)}
           </span>
-        ) : t.status === 'queued' && !t.online ? (
-          <span className="truncate text-text-muted">设备离线，上线后补发</span>
+        ) : stageHint(t) ? (
+          <span className="truncate text-text-muted">{stageHint(t)}</span>
         ) : (
           <span className="truncate text-text-muted">{formatMoment(t.updatedAt, now)}</span>
         ),
@@ -335,10 +340,10 @@ function makeColumns(now: Date, staged: boolean): Column<RolloutTarget>[] {
     cols.splice(1, 0, {
       key: 'batch',
       header: '批次',
-      grow: 0.6,
+      grow: 0.9,
       mono: true,
       mobile: 'hidden',
-      cell: (t) => `第 ${t.batch + 1} 批`,
+      cell: (t) => <span className="whitespace-nowrap">第 {t.batch + 1} 批</span>,
     })
   return cols
 }
@@ -358,15 +363,28 @@ function ProgressBar({ r }: { r: Rollout }) {
         <span className="h-full bg-status-danger" style={{ width: seg(r.counts.failed) }} />
       </div>
       <p className="text-small text-text-secondary" data-testid="rollout-counts">
-        <span className="font-mono tabular-nums text-text-primary">
-          {r.counts.active} / {r.counts.total}
-        </span>{' '}
-        台已切换
-        {r.counts.inFlight > 0 && ` · ${r.counts.inFlight} 台进行中`}
-        {r.counts.pending > 0 && ` · ${r.counts.pending} 台待下发`}
-        {r.counts.failed > 0 && (
-          <span className="text-status-danger"> · {r.counts.failed} 台失败</span>
+        {r.counts.pending > 0 && (
+          <>
+            未轮到 <span className="font-mono tabular-nums">{r.counts.pending}</span>
+            {' · '}
+          </>
         )}
+        已通知 <span className="font-mono tabular-nums">{r.counts.notified ?? 0}</span>
+        {' · '}下载中{' '}
+        <span className="font-mono tabular-nums">{r.counts.downloading ?? r.counts.inFlight}</span>
+        {r.counts.waiting ? (
+          <>
+            {' · '}待切换 <span className="font-mono tabular-nums">{r.counts.waiting}</span>
+          </>
+        ) : null}
+        {' · '}已应用 <span className="font-mono tabular-nums">{r.counts.active}</span>
+        {r.counts.failed > 0 && (
+          <span className="text-status-danger">
+            {' · '}失败 <span className="font-mono tabular-nums">{r.counts.failed}</span>
+          </span>
+        )}
+        {' / 共 '}
+        <span className="font-mono tabular-nums text-text-primary">{r.counts.total}</span> 台
       </p>
     </div>
   )

@@ -223,6 +223,12 @@ export const errorCatalog = {
     action: '确认要换机时勾选「更换硬件」，旧设备会自动解绑',
     data: z.object({ slotId: z.string(), deviceId: z.string() }),
   },
+  DEVICE_SLOT_BINDING_CHANGED: {
+    status: 409,
+    reason: '设备位的绑定在确认期间发生了变化',
+    action: '重新打开删除确认，核对当前绑定的设备后再操作',
+    data: z.object({ slotId: z.string(), deviceId: z.string().nullable() }),
+  },
   DEVICE_CODE_INVALID: {
     status: 404,
     reason: '设备码不存在或已过期',

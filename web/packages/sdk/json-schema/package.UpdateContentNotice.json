@@ -1,0 +1,45 @@
+{
+  "$id": "https://zhijing.dev/schema/package.UpdateContentNotice.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/UpdateContentNotice",
+  "$defs": {
+    "UpdateContentNotice": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/UpdateContentNoticeKind"
+        },
+        "versionLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "给人看的内容版本号（如 ZJ1.1）"
+        },
+        "estimatedBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "这台设备预计要下载的字节数（差分匹配时用差分大小，否则整包）"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "提示条标题，默认「有新内容正在更新」"
+        },
+        "quiet": {
+          "type": "boolean",
+          "description": "true 时终端不打扰游客，只在维护页显示（设备层小差分默认 quiet）"
+        }
+      },
+      "required": ["kind", "versionLabel", "estimatedBytes", "title", "quiet"],
+      "additionalProperties": false,
+      "title": "更新提示"
+    },
+    "UpdateContentNoticeKind": {
+      "type": "string",
+      "enum": ["content", "customize", "standby", "settings", "device_layer"],
+      "title": "更新提示种类"
+    }
+  }
+}

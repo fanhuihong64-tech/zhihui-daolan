@@ -5,6 +5,11 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
+import { queryClient } from './api/query-client.ts'
+import { sessionKey } from './auth/apply-session.ts'
+import { pageLoaders, warmLoginChunk, warmRouteChunks } from './auth/route-warm.ts'
+import { checkSession, hasSignInTrace } from './auth/session-check.ts'
+import { BootSkeleton } from './shell/boot-skeleton.tsx'
 import { RouteError } from './shell/route-error.tsx'
 
 /**
@@ -34,6 +39,16 @@ const notFound = lazyRouteComponent(() => import('./pages/not-found.tsx'), 'NotF
 
 const rootRoute = createRootRoute({
   component: lazyRouteComponent(() => import('./providers.tsx'), 'Providers'),
+  // R3 返工四：根布局分包没回来之前渲染启动骨架（与 index.html 静态骨架
+  // 同一套样子），不等 300ms——静态骨架被 React 换掉的那一刻它就得接上，
+  // 否则中间约 0.5s 整屏空白。
+  // P1 返工五：pendingMinMs 必须同时设 0。路由器默认下限 500ms——pending
+  // 组件一旦显示至少挂 500ms 才许撤，骨架一出来登录表单就被硬拖后约
+  // 0.5s（复验逐帧实测：骨架与表单出现时刻正好差约 560ms，可交互反而
+  // 比没有骨架时更慢）。这里只要接续、不防闪，下限归零。
+  pendingComponent: BootSkeleton,
+  pendingMs: 0,
+  pendingMinMs: 0,
   notFoundComponent: notFound,
 })
 
@@ -63,9 +78,37 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
   validateSearch: (s: Record<string, unknown>) => pick(s, ['p'] as const),
-  component: lazyRouteComponent(() => import('./shell/app-shell.tsx'), 'AppShell'),
+  // R10-1：路由层先验会话，未登录直接跳登录页——确认登录前不触发外壳与
+  // 受保护页面分包的加载（概览分包及其静态依赖 client-*.js 不再白下）
+  // 返工二 P2-1：门问到的会话对象直接写进 react-query 会话缓存，外壳的
+  // useSessionQuery 在 staleTime 内用这份缓存，不再重复请求 /v1/auth/session
+  // 返工二 P2-2：有登录痕迹时不等会话结论——先并行把外壳与当前页分包下起来，
+  // 结论回来照旧放行/跳转
+  // 返工三 Q2-3：没有痕迹时改为并行预热登录页分包（大概率正要去登录页，
+  // 分包小；只是已登录但痕迹丢失时白下一次），不再等未登录结论回来才下
+  beforeLoad: async ({ location }) => {
+    const pending = checkSession()
+    // 有痕迹：并行预热外壳与当前页（P2-2）；没痕迹：大概率去登录页，
+    // 让登录分包与会话检查并行（Q2-3），不要等未登录结论回来才下
+    if (hasSignInTrace()) warmRouteChunks(location.pathname)
+    else warmLoginChunk()
+    const session = await pending
+    if (session === null) {
+      // Q1 返工三：页面内跳登录页之前先整表清缓存。会话在服务端失效后，
+      // 门把用户带到登录页但页面不刷新，上一个账号的查询数据还留在缓存里，
+      // 下一个登录的人会先看到它（login-page 的 done 还会再清一次，双保险）。
+      queryClient.clear()
+      throw redirect({
+        to: '/login',
+        search: { next: `${location.pathname}${location.searchStr}` },
+      })
+    }
+    if (session) queryClient.setQueryData(sessionKey, session)
+  },
+  component: lazyRouteComponent(() => import('./shell/session-gate.tsx'), 'SessionGate'),
 })
 
+/** 各页面的分包加载函数（page() 登记）在 auth/route-warm.ts，预热按路由模板取用。 */
 const page = <const P extends string>(
   path: P,
   load: () => Promise<Record<string, unknown>>,
@@ -75,14 +118,16 @@ const page = <const P extends string>(
     crumbs: readonly string[]
   },
   searchKeys: readonly string[] = [],
-) =>
-  createRoute({
+) => {
+  pageLoaders.set(path, load)
+  return createRoute({
     getParentRoute: () => appRoute,
     path,
     staticData: meta,
     validateSearch: (s: Record<string, unknown>) => pick(s, searchKeys),
     component: lazyRouteComponent(load as never, name as never),
   })
+}
 
 const RANGE = ['range', 'from', 'to'] as const
 
@@ -310,6 +355,12 @@ export const router = createRouter({
   defaultErrorComponent: RouteError,
   // 页面包加载超过 300ms 才显示骨架，避免快速切换时闪一下
   defaultPendingMs: 300,
+  // P2 返工五：不设 defaultPendingComponent。返工四曾把 BootSkeleton 设为
+  // 默认 pending 组件，所有页面路由都继承——登录后冷切页时内容区会冒出
+  // 整屏启动骨架（第二个朱砂 Logo＋品牌文字，还带 500ms 下限），切页总
+  // 耗时被拖长约 800ms，390 宽下更是整屏盖住、外壳消失。启动骨架的职责
+  // 只是接住 index.html 的静态骨架，只有根路由用（见 rootRoute）；应用内
+  // 切页保持不设 pending 组件的旧行为（等新页时保留当前页、外壳不动）。
 })
 
 declare module '@tanstack/react-router' {

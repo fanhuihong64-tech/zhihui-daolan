@@ -676,7 +676,7 @@ function SpacePage() {
   // C01：外壳同时把吸顶块高度写成 aside 的 scroll-padding-top，聚焦与
   // scrollIntoView 的控件停在预览下方，不被吸顶块盖住
   const desktopPreviewBlock = space ? (
-    <StickyPreviewShell className="sticky -top-6 z-10 -mx-6 -mt-6 shrink-0 bg-surface-card px-6 pt-6 pb-3">
+    <StickyPreviewShell className="sticky -top-6 z-(--zj-z-raised) -mx-6 -mt-6 shrink-0 bg-surface-card px-6 pt-6 pb-3">
       {previewAside ?? (
         <div className="flex flex-col gap-2" data-testid="poi-live-preview-empty">
           <span className="text-small text-text-secondary">大屏预览（未保存也会刷新）</span>
@@ -1097,7 +1097,7 @@ function SpacePage() {
             // C01：Sheet 滚动区是 px-6 py-4，吸顶块按同法补偿（-top-4/-mt-4 盖住
             // 上内边距带、-mx-6/px-6 满宽底色），顶边与容器对齐、不漏半行字；
             // 外壳同样给滚动区写 scroll-padding-top
-            <StickyPreviewShell className="sticky -top-4 z-10 -mx-6 -mt-4 bg-surface-card px-6 pt-4 pb-3">
+            <StickyPreviewShell className="sticky -top-4 z-(--zj-z-raised) -mx-6 -mt-4 bg-surface-card px-6 pt-4 pb-3">
               {previewAside}
             </StickyPreviewShell>
           )}

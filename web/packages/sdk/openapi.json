@@ -65906,7 +65906,7 @@
       "delete": {
         "operationId": "deviceSlot.delete",
         "summary": "删除设备位",
-        "description": "软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时拒绝（DEVICE_SLOT_OCCUPIED），先删设备或退役换机。未用激活码一并作废。",
+        "description": "软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时默认拒绝（DEVICE_SLOT_OCCUPIED）。传 retireBoundDevice=true 时同事务先退役绑定设备（吊销凭据、未执行指令作废）再删设备位，一步完成；带标记且确实绑着在役设备时，额外要求 device.unit.retire 权限与有效期内二次验证（与单独退役同口径），不满足分别返回 PERMISSION_DENIED / STEP_UP_REQUIRED 且零写入。删除事务内会复核绑定设备与权限预检时一致，不一致返回 DEVICE_SLOT_BINDING_CHANGED 且零写入。未用激活码一并作废。",
         "tags": [
           "device"
         ],
@@ -65932,6 +65932,21 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "retireBoundDevice": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -66191,6 +66206,31 @@
                       "type": "object",
                       "properties": {
                         "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "STEP_UP_REQUIRED"
+                        },
+                        "status": {
+                          "const": 403
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "这项操作需要再次验证身份"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
                           "const": false
                         },
                         "code": {
@@ -66317,6 +66357,53 @@
                             },
                             "deviceId": {
                               "type": "string"
+                            }
+                          },
+                          "required": [
+                            "slotId",
+                            "deviceId"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "DEVICE_SLOT_BINDING_CHANGED"
+                        },
+                        "status": {
+                          "const": 409
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "设备位的绑定在确认期间发生了变化"
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "slotId": {
+                              "type": "string"
+                            },
+                            "deviceId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -135804,7 +135891,8 @@
                                     "poi_missing_default_text",
                                     "poi_missing_language",
                                     "poi_missing_script",
-                                    "audio_stale"
+                                    "audio_stale",
+                                    "terminal_first_space_only"
                                   ],
                                   "type": "string",
                                   "title": "发布前检查项"
@@ -136965,7 +137053,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -138265,7 +138354,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -139014,7 +139104,8 @@
                               "poi_missing_default_text",
                               "poi_missing_language",
                               "poi_missing_script",
-                              "audio_stale"
+                              "audio_stale",
+                              "terminal_first_space_only"
                             ],
                             "type": "string",
                             "title": "发布前检查项"
@@ -139939,6 +140030,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "notified": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                              },
+                              "downloading": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                              },
+                              "waiting": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                               }
                             },
                             "required": [
@@ -140881,6 +140990,24 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "notified": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                        },
+                        "downloading": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                         }
                       },
                       "required": [
@@ -140991,6 +141118,45 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段"
+                          },
+                          "deliveredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）"
+                          },
+                          "notifiedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "终端确认收到的时间（received 回执或 rollout_notice_shown 事件）"
+                          },
+                          "noticeShownAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "新 App 回「更新提示已显示」的时间；旧 App 一直为 null"
                           },
                           "updatedAt": {
                             "type": "string",
@@ -142029,6 +142195,24 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "notified": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                        },
+                        "downloading": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                         }
                       },
                       "required": [
@@ -142139,6 +142323,45 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段"
+                          },
+                          "deliveredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）"
+                          },
+                          "notifiedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "终端确认收到的时间（received 回执或 rollout_notice_shown 事件）"
+                          },
+                          "noticeShownAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "新 App 回「更新提示已显示」的时间；旧 App 一直为 null"
                           },
                           "updatedAt": {
                             "type": "string",
@@ -142994,6 +143217,24 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "notified": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                        },
+                        "downloading": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                         }
                       },
                       "required": [
@@ -143104,6 +143345,45 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段"
+                          },
+                          "deliveredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）"
+                          },
+                          "notifiedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "终端确认收到的时间（received 回执或 rollout_notice_shown 事件）"
+                          },
+                          "noticeShownAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "新 App 回「更新提示已显示」的时间；旧 App 一直为 null"
                           },
                           "updatedAt": {
                             "type": "string",
@@ -144030,6 +144310,24 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "notified": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                        },
+                        "downloading": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                         }
                       },
                       "required": [
@@ -144140,6 +144438,45 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段"
+                          },
+                          "deliveredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）"
+                          },
+                          "notifiedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "终端确认收到的时间（received 回执或 rollout_notice_shown 事件）"
+                          },
+                          "noticeShownAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "新 App 回「更新提示已显示」的时间；旧 App 一直为 null"
                           },
                           "updatedAt": {
                             "type": "string",
@@ -145066,6 +145403,24 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "notified": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                        },
+                        "downloading": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                         }
                       },
                       "required": [
@@ -145176,6 +145531,45 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段"
+                          },
+                          "deliveredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）"
+                          },
+                          "notifiedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "终端确认收到的时间（received 回执或 rollout_notice_shown 事件）"
+                          },
+                          "noticeShownAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "新 App 回「更新提示已显示」的时间；旧 App 一直为 null"
                           },
                           "updatedAt": {
                             "type": "string",
@@ -146123,6 +146517,24 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "notified": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                        },
+                        "downloading": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                         }
                       },
                       "required": [
@@ -146233,6 +146645,45 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段"
+                          },
+                          "deliveredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）"
+                          },
+                          "notifiedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "终端确认收到的时间（received 回执或 rollout_notice_shown 事件）"
+                          },
+                          "noticeShownAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "新 App 回「更新提示已显示」的时间；旧 App 一直为 null"
                           },
                           "updatedAt": {
                             "type": "string",
@@ -147163,6 +147614,24 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "notified": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段"
+                        },
+                        "downloading": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段"
+                        },
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "待切换：waiting_idle / switching 的设备数；老服务端不带此字段"
                         }
                       },
                       "required": [
@@ -147273,6 +147742,45 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段"
+                          },
+                          "deliveredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）"
+                          },
+                          "notifiedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "终端确认收到的时间（received 回执或 rollout_notice_shown 事件）"
+                          },
+                          "noticeShownAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "UTC ISO 8601 时间"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "新 App 回「更新提示已显示」的时间；旧 App 一直为 null"
                           },
                           "updatedAt": {
                             "type": "string",
@@ -173153,7 +173661,8 @@
                                       "poi_missing_default_text",
                                       "poi_missing_language",
                                       "poi_missing_script",
-                                      "audio_stale"
+                                      "audio_stale",
+                                      "terminal_first_space_only"
                                     ],
                                     "type": "string",
                                     "title": "发布前检查项"
@@ -175789,7 +176298,8 @@
                                       "poi_missing_default_text",
                                       "poi_missing_language",
                                       "poi_missing_script",
-                                      "audio_stale"
+                                      "audio_stale",
+                                      "terminal_first_space_only"
                                     ],
                                     "type": "string",
                                     "title": "发布前检查项"

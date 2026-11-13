@@ -63,13 +63,18 @@ export function Dialog({
                 initial="hidden"
                 animate="visible"
                 exit="exit"
-                style={stacked ? { zIndex: 1250 } : undefined}
-                className="fixed inset-0 z-(--zj-z-overlay) bg-surface-overlay will-change-transform"
+                className={cx(
+                  'fixed inset-0 bg-surface-overlay will-change-transform',
+                  // 叠层弹窗（在另一个弹窗上再开一层）用令牌的叠层层级，压过普通弹窗、低于浮层
+                  stacked ? 'z-(--zj-z-overlay-stacked)' : 'z-(--zj-z-overlay)',
+                )}
               />
             </D.Overlay>
             <div
-              style={stacked ? { zIndex: 1260 } : undefined}
-              className="pointer-events-none fixed inset-0 z-(--zj-z-modal) flex items-end justify-center p-4 tablet:items-center"
+              className={cx(
+                'pointer-events-none fixed inset-0 flex items-end justify-center p-4 tablet:items-center',
+                stacked ? 'z-(--zj-z-modal-stacked)' : 'z-(--zj-z-modal)',
+              )}
             >
               <D.Content
                 asChild

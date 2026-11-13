@@ -1,3 +1,4 @@
+import { AUTH_POLICY } from '@zhijing/contract'
 import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
@@ -96,9 +97,33 @@ export function createDeviceFleetRouters(
     retire: guarded.deviceSlot.retire.handler(({ input, context }) =>
       need(fleet).retireSlot(actorOf(context), input.id),
     ),
-    delete: guarded.deviceSlot.delete.handler(({ input, context }) =>
-      need(fleet).deleteSlot(actorOf(context), input.id),
-    ),
+    delete: guarded.deviceSlot.delete.handler(async ({ input, context }) => {
+      // R1 返工：带 retireBoundDevice 且确实绑着在役设备时，退役动作必须与单独退役
+      // 同口径——device.unit.retire 权限 + 有效期内二次验证（implementer.ts 的
+      // stepUp 公式）。两闸都在写事务之前查，不满足零写入；不带标记走原路径。
+      // 返工二 S7：预检到的绑定位原样传进删除事务，事务内复核一致才动手——
+      // 预检之后、事务之前有新设备激活进同一设备位时，绑定已变，抛
+      // DEVICE_SLOT_BINDING_CHANGED 零写入，不许拿旧预检的闸去退役新设备。
+      let expectedBoundDeviceId: string | null | undefined
+      if (input.retireBoundDevice) {
+        const boundId = await need(fleet).boundActiveDeviceId(actorOf(context), input.id)
+        expectedBoundDeviceId = boundId
+        if (boundId) {
+          const principal = context.principal as Principal
+          if (!principal.permissions.has('device.unit.retire')) {
+            throw contractError('PERMISSION_DENIED', { permission: 'device.unit.retire' })
+          }
+          const at = principal.stepUpAt?.getTime() ?? 0
+          if (Date.now() - at > AUTH_POLICY.stepUpSeconds * 1000) {
+            throw contractError('STEP_UP_REQUIRED')
+          }
+        }
+      }
+      return need(fleet).deleteSlot(actorOf(context), input.id, {
+        retireBoundDevice: input.retireBoundDevice ?? false,
+        ...(expectedBoundDeviceId !== undefined ? { expectedBoundDeviceId } : {}),
+      })
+    }),
   }
 
   const deviceCommand = {

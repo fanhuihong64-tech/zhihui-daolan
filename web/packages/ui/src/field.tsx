@@ -66,6 +66,12 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   leading?: ReactNode
   /** 输入框内右侧内容（单位、快捷键） */
   trailing?: ReactNode
+  /**
+   * 焦点指示（B1-1b）：ring = 边框外再加一圈焦点环（默认，表单里与其它控件一致）；
+   * border = 只留边框一层，聚焦时边框变焦点色——行内编辑（如空间树改名）用，
+   * 环 + 边框两层叠在一起像双层边框。
+   */
+  focusStyle?: 'ring' | 'border'
 }
 
 const inputHeight = {
@@ -76,7 +82,7 @@ const inputHeight = {
 
 /** 单行输入框 */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { size = 'md', leading, trailing, className, ...rest },
+  { size = 'md', leading, trailing, focusStyle = 'ring', className, ...rest },
   ref,
 ) {
   if (!leading && !trailing) {
@@ -85,7 +91,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         ref={ref}
         className={cx(
           controlSurface,
-          focusRing,
+          focusStyle === 'ring' ? focusRing : 'outline-hidden focus:border-focus-ring',
           inputHeight[size],
           'w-full min-w-0 px-3 text-body placeholder:text-(--zj-input-placeholder)',
           className,
@@ -99,7 +105,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       className={cx(
         controlSurface,
         inputHeight[size],
-        'flex w-full min-w-0 items-center gap-2 px-3 focus-within:outline-2 focus-within:outline-solid focus-within:outline-offset-2 focus-within:outline-focus-ring has-[input[aria-invalid=true]]:border-status-danger has-[input:disabled]:opacity-50',
+        'flex w-full min-w-0 items-center gap-2 px-3 has-[input[aria-invalid=true]]:border-status-danger has-[input:disabled]:opacity-50',
+        focusStyle === 'ring'
+          ? 'focus-within:outline-2 focus-within:outline-solid focus-within:outline-offset-2 focus-within:outline-focus-ring'
+          : 'focus-within:border-focus-ring',
         className,
       )}
     >

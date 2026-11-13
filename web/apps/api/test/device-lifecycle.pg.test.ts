@@ -16,6 +16,8 @@ import { PgDeviceRepository } from '../src/modules/device/repository.pg.js'
 import { DeviceTokenSigner } from '../src/modules/device/tokens.js'
 import { UplinkProcessor } from '../src/modules/device/uplink.js'
 import { UploadSigner } from '../src/modules/device/uploads.js'
+import { DownloadSigner } from '../src/modules/release/downloads.js'
+import { ReleaseService } from '../src/modules/release/service.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000f7'
 const OTHER = '019a5d00-0000-7000-8000-0000000000f8'
@@ -64,6 +66,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     let app: FastifyInstance
     let redis: ReturnType<typeof createClient>
     let uplink: UplinkProcessor
+    let releases: ReleaseService
     const signer = DeviceTokenSigner.ephemeral('t7')
     const storage = new MemoryObjectStorage()
     const ids: Record<string, string> = {}
@@ -73,13 +76,17 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     const call = async (method: string, url: string, body?: unknown, tenant = TENANT) => {
       // 注册/激活按来源 IP 限流：每次调用换一个来源段，避免同 IP 计数累积误伤
       ipCounter += 1
+      // 来源 IP 按次轮换（inject 的 remoteAddress 才是 request.ip 的来源；
+      // 只写 x-forwarded-for 头在未开 trustProxy 时不生效，曾导致激活数超 20 后整组 429）
+      const sourceIp = `${ids.ipBase}.${Math.floor(ipCounter / 250) % 250}.${ipCounter % 250}`
       const res = await app.inject({
         method: method as 'POST',
         url,
+        remoteAddress: sourceIp,
         headers: {
           'x-test-tenant': tenant,
           'content-type': 'application/json',
-          'x-forwarded-for': `${ids.ipBase}.${ipCounter}`,
+          'x-forwarded-for': sourceIp,
         },
         ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
       })
@@ -137,6 +144,18 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
         adminUrl: 'http://localhost:5173',
         uploads: new UploadSigner('test-upload-secret', 'http://api.test'),
       })
+      releases = new ReleaseService({
+        db,
+        storage,
+        fleet,
+        downloads: new DownloadSigner('test-secret', 'http://placeholder'),
+        signingKey: null,
+        enqueueBuild: async () => {},
+        enqueueSchedule: async () => {},
+      })
+      fleet.setDeviceReplacedHook((tx, info) =>
+        releases.inheritOnReplace(tx, info.oldDeviceId, info.newDeviceId),
+      )
       const guards = new RedisDeviceGuards(redis)
       const runId = randomBytes(4).toString('hex')
       uplink = new UplinkProcessor(fleet, { info() {}, warn() {}, error() {} })
@@ -157,7 +176,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
             stepUpAt: new Date(),
           }),
       })
-      ids.ipBase = `10.${Math.floor(Math.random() * 200) + 10}.${Math.floor(Math.random() * 200)}`
+      ids.ipBase = `10.${Math.floor(Math.random() * 200) + 10}`
     }, 60_000)
 
     afterAll(async () => {
@@ -462,6 +481,228 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
         activationCode: reissued.body.code,
       })
       expect(reused.body.code).toBe('ACTIVATION_CODE_INVALID')
+    })
+
+    it('换机继承：旧机的单台定制与单台下发过户到新机（B1-2d）', async () => {
+      const first = await activateNew('SN-INH-1')
+      // 旧写法单台定制层（scope_kind='device'，0012 时代按设备 id 挂）落在旧设备上
+      await admin.query(
+        `insert into terminal_customizations (tenant_id, project_id, scope_kind, scope_device_id, draft, published, published_version, published_at)
+         values ($1, $2, 'device', $3, '{"screensaver":"old"}', '{"screensaver":"old"}', 1, now())`,
+        [TENANT, ids.project, first.deviceId],
+      )
+      // 单台下发：单独给旧设备下发过一版，下发单已完成、旧机已生效
+      const rel = await admin.query<{ id: string }>(
+        `insert into releases (tenant_id, project_id, seq, status, content_hash, signature, manifest)
+         values ($1, $2, 900, 'ready', 'hash-inh', 'sig', '{}') returning id`,
+        [TENANT, ids.project],
+      )
+      const rollout = await admin.query<{ id: string }>(
+        `insert into rollouts (tenant_id, project_id, release_id, target_kind, target_device_id, target_label, status, completed_at)
+         values ($1, $2, $3, 'device', $4, '位-SN-INH-1', 'completed', now()) returning id`,
+        [TENANT, ids.project, rel.rows[0]?.id, first.deviceId],
+      )
+      const rolloutId = rollout.rows[0]?.id as string
+      await admin.query(
+        `insert into rollout_targets (tenant_id, rollout_id, device_id, batch, status, finished_at)
+         values ($1, $2, $3, 0, 'active', now())`,
+        [TENANT, rolloutId, first.deviceId],
+      )
+
+      // 换机：重发激活码，新终端绑回原设备位
+      const reissued = await call('POST', `/v1/device-slots/${first.slotId}/activation-code`, {})
+      expect(reissued.status).toBe(200)
+      const t = new Terminal('SN-INH-2')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT)
+      Object.assign(t, reg.body)
+      const activated = await call('POST', '/v1/device-auth/activate', {
+        registrationId: t.registrationId,
+        pollToken: t.pollToken,
+        activationCode: reissued.body.code,
+      })
+      expect(activated.status).toBe(200)
+      const newDeviceId = activated.body.activation.deviceId as string
+      expect(newDeviceId).not.toBe(first.deviceId)
+
+      // 单台定制层改挂新机
+      const cust = await admin.query<{ scope_device_id: string }>(
+        `select scope_device_id from terminal_customizations where project_id = $1 and scope_kind = 'device'`,
+        [ids.project],
+      )
+      expect(cust.rows).toEqual([{ scope_device_id: newDeviceId }])
+      // 单台下发单改指新机，已完成翻回进行中；新机有一条待发目标，旧机目标保留为已生效历史
+      const ro = await admin.query<{ target_device_id: string; status: string }>(
+        'select target_device_id, status from rollouts where id = $1',
+        [rolloutId],
+      )
+      expect(ro.rows[0]).toEqual({ target_device_id: newDeviceId, status: 'running' })
+      const targets = await admin.query<{ device_id: string; status: string }>(
+        'select device_id, status from rollout_targets where rollout_id = $1',
+        [rolloutId],
+      )
+      expect(targets.rows).toContainEqual({ device_id: newDeviceId, status: 'pending' })
+      expect(targets.rows).toContainEqual({ device_id: first.deviceId, status: 'active' })
+    })
+
+    // ── R4/R5 返工：换机只继承「当前生效」的那一个目标 ──────────────────
+    const mkRelease = async (seq: number, hash: string): Promise<string> => {
+      const rel = await admin.query<{ id: string }>(
+        `insert into releases (tenant_id, project_id, seq, status, content_hash, signature, manifest)
+         values ($1, $2, $3, 'ready', $4, 'sig', '{}') returning id`,
+        [TENANT, ids.project, seq, hash],
+      )
+      return rel.rows[0]?.id as string
+    }
+    const mkRollout = async (
+      releaseId: string,
+      kind: 'device' | 'all' | 'group',
+      opts: { deviceId?: string; groupId?: string; status: string; ageSeconds: number },
+    ): Promise<string> => {
+      const ro = await admin.query<{ id: string }>(
+        `insert into rollouts (tenant_id, project_id, release_id, target_kind, target_device_id, target_group_id, target_label, status, completed_at, created_at)
+         values ($1, $2, $3, $4, $5, $6, 'R4', $7, case when $7 = 'completed' then now() else null end, now() - ($8 || ' seconds')::interval) returning id`,
+        [
+          TENANT,
+          ids.project,
+          releaseId,
+          kind,
+          opts.deviceId ?? null,
+          opts.groupId ?? null,
+          opts.status,
+          String(opts.ageSeconds),
+        ],
+      )
+      return ro.rows[0]?.id as string
+    }
+    const mkTarget = async (rolloutId: string, deviceId: string, status: string) => {
+      await admin.query(
+        `insert into rollout_targets (tenant_id, rollout_id, device_id, batch, status, finished_at)
+         values ($1, $2, $3, 0, $4, case when $4 = 'active' then now() else null end)`,
+        [TENANT, rolloutId, deviceId, status],
+      )
+    }
+    const swapDevice = async (slotId: string, serial: string): Promise<string> => {
+      const reissued = await call('POST', `/v1/device-slots/${slotId}/activation-code`, {})
+      expect(reissued.status).toBe(200)
+      const t = new Terminal(serial)
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT)
+      Object.assign(t, reg.body)
+      const activated = await call('POST', '/v1/device-auth/activate', {
+        registrationId: t.registrationId,
+        pollToken: t.pollToken,
+        activationCode: reissued.body.code,
+      })
+      expect(activated.status).toBe(200)
+      return activated.body.activation.deviceId as string
+    }
+
+    it('R4-a 换机继承：只有单台下发 → 新机拿到它', async () => {
+      const first = await activateNew('SN-R4A-1')
+      const rel = await mkRelease(910, 'hash-r4a')
+      const ro = await mkRollout(rel, 'device', {
+        deviceId: first.deviceId,
+        status: 'completed',
+        ageSeconds: 0,
+      })
+      await mkTarget(ro, first.deviceId, 'active')
+      const newId = await swapDevice(first.slotId, 'SN-R4A-2')
+      const desired = await releases.desiredFor(TENANT, newId, null)
+      expect(desired.releaseId).toBe(rel)
+    })
+
+    it('R4-b 换机继承：先单台、后全部 → 新机拿到全部下发那一版', async () => {
+      const first = await activateNew('SN-R4B-1')
+      const relDev = await mkRelease(911, 'hash-r4b-dev')
+      const roDev = await mkRollout(relDev, 'device', {
+        deviceId: first.deviceId,
+        status: 'completed',
+        ageSeconds: 60,
+      })
+      await mkTarget(roDev, first.deviceId, 'active')
+      const relAll = await mkRelease(912, 'hash-r4b-all')
+      const roAll = await mkRollout(relAll, 'all', { status: 'completed', ageSeconds: 0 })
+      await mkTarget(roAll, first.deviceId, 'active')
+      const newId = await swapDevice(first.slotId, 'SN-R4B-2')
+      const desired = await releases.desiredFor(TENANT, newId, null)
+      expect(desired.releaseId).toBe(relAll)
+    })
+
+    it('R4-c 换机继承：两张单台 → 只有最新那张翻回 running，旧单保持 completed', async () => {
+      const first = await activateNew('SN-R4C-1')
+      const relA = await mkRelease(913, 'hash-r4c-a')
+      const roA = await mkRollout(relA, 'device', {
+        deviceId: first.deviceId,
+        status: 'completed',
+        ageSeconds: 60,
+      })
+      await mkTarget(roA, first.deviceId, 'active')
+      const relB = await mkRelease(914, 'hash-r4c-b')
+      const roB = await mkRollout(relB, 'device', {
+        deviceId: first.deviceId,
+        status: 'completed',
+        ageSeconds: 0,
+      })
+      await mkTarget(roB, first.deviceId, 'active')
+      const newId = await swapDevice(first.slotId, 'SN-R4C-2')
+      const desired = await releases.desiredFor(TENANT, newId, null)
+      expect(desired.releaseId).toBe(relB)
+      const a = await admin.query<{ status: string; target_device_id: string }>(
+        'select status, target_device_id from rollouts where id = $1',
+        [roA],
+      )
+      expect(a.rows[0]).toEqual({ status: 'completed', target_device_id: first.deviceId })
+      const b = await admin.query<{ status: string; target_device_id: string }>(
+        'select status, target_device_id from rollouts where id = $1',
+        [roB],
+      )
+      expect(b.rows[0]).toEqual({ status: 'running', target_device_id: newId })
+    })
+
+    it('R4-d 换机继承：进行中的单台、旧机目标 pending → 新机拿到它，旧机目标 superseded', async () => {
+      const first = await activateNew('SN-R4D-1')
+      const rel = await mkRelease(915, 'hash-r4d')
+      const ro = await mkRollout(rel, 'device', {
+        deviceId: first.deviceId,
+        status: 'running',
+        ageSeconds: 0,
+      })
+      await mkTarget(ro, first.deviceId, 'pending')
+      const newId = await swapDevice(first.slotId, 'SN-R4D-2')
+      const desired = await releases.desiredFor(TENANT, newId, null)
+      expect(desired.releaseId).toBe(rel)
+      const targets = await admin.query<{ device_id: string; status: string }>(
+        'select device_id, status from rollout_targets where rollout_id = $1',
+        [ro],
+      )
+      expect(targets.rows).toContainEqual({ device_id: first.deviceId, status: 'superseded' })
+      expect(targets.rows.some((t) => t.device_id === newId && t.status !== 'superseded')).toBe(
+        true,
+      )
+    })
+
+    it('R5 换机：设备组名单跟位过户，组下发命中新机', async () => {
+      const first = await activateNew('SN-R5-1')
+      const grp = await admin.query<{ id: string }>(
+        `insert into device_groups (tenant_id, project_id, name, device_ids)
+         values ($1, $2, 'R5 组', $3) returning id`,
+        [TENANT, ids.project, [first.deviceId]],
+      )
+      const groupId = grp.rows[0]?.id as string
+      const rel = await mkRelease(916, 'hash-r5')
+      const ro = await mkRollout(rel, 'group', {
+        groupId,
+        status: 'completed',
+        ageSeconds: 0,
+      })
+      await mkTarget(ro, first.deviceId, 'active')
+      const newId = await swapDevice(first.slotId, 'SN-R5-2')
+      const after = await admin.query<{ device_ids: string[] }>(
+        'select device_ids from device_groups where id = $1',
+        [groupId],
+      )
+      expect(after.rows[0]?.device_ids).toEqual([newId])
+      const desired = await releases.desiredFor(TENANT, newId, null)
+      expect(desired.releaseId).toBe(rel)
     })
 
     it('删设备：在线设备先吊销再物理删除，凭据/指令/心跳级联清除，设备位回到待安装，审计落库', async () => {
