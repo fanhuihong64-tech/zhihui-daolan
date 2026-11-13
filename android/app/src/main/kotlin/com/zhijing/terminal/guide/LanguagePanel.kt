@@ -82,9 +82,9 @@ fun LanguageButton(session: GuideSession, modifier: Modifier = Modifier) {
         fill = c.surfacePanel,
         description = s.language,
     ) {
-        Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = TerminalTokens.Space.section), verticalAlignment = Alignment.CenterVertically) {
             Txt(s.language, TerminalType.label, c.textSecondary, maxLines = 1)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.control))
             Txt(LanguagePanelLogic.buttonLabel(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
             Spacer(Modifier.width(8.dp))
             Glyph(GuideGlyph.CHEVRON, 28.dp, c.textMuted)
@@ -152,10 +152,11 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                     Glyph(GuideGlyph.CLOSE, 36.dp, c.textPrimary)
                 }
             }
-            Spacer(Modifier.height(24.dp))
-            for (lang in rows) {
+            Spacer(Modifier.height(TerminalTokens.Space.section))
+            for ((index, lang) in rows.withIndex()) {
                 val on = lang == session.lang
                 val (native, inUi) = LanguagePanelLogic.rowLabels(lang, session.lang)
+                if (index > 0) RowDivider(insetStart = TerminalTokens.Space.section)
                 Pressable(
                     onClick = {
                         session.lang = lang
@@ -170,7 +171,7 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                         Txt(native, TerminalType.item, c.textPrimary, maxLines = 1)
                         // 本族写法与界面语写法相同时（如界面语就是中文时的「中文」）只显示一次
                         if (inUi != null) {
-                            Spacer(Modifier.width(16.dp))
+                            Spacer(Modifier.width(TerminalTokens.Space.row))
                             Txt(inUi, TerminalType.label, c.textSecondary, maxLines = 1)
                         }
                         Spacer(Modifier.weight(1f))
@@ -178,9 +179,9 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(TerminalTokens.Space.section))
+            Box(Modifier.fillMaxWidth().height(TerminalTokens.Stroke.hairline).background(c.lineHairline))
+            Spacer(Modifier.height(TerminalTokens.Space.row))
             // 开关自带「大字」字样，不再在左侧重复一遍
             LargeTextToggle(session)
         }

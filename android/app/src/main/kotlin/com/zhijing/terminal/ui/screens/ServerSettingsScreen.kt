@@ -26,11 +26,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
+import com.zhijing.terminal.ui.components.BackChevron
+import com.zhijing.terminal.ui.components.BackspaceGlyph
 import com.zhijing.terminal.ui.components.ButtonKind
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -149,14 +153,23 @@ private fun PinSetup(state: ServerSettingsState, onClose: () -> Unit) {
     val onDelete: () -> Unit = {
         if (stage == 0) first = first.dropLast(1) else second = second.dropLast(1)
     }
-    ToneLine(
-        stringResource(if (stage == 0) R.string.ss_pin_setup else R.string.ss_pin_confirm),
-        if (mismatch) LineTone.DANGER else LineTone.NEUTRAL,
-    )
-    CodeSlots(value.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp, slotHeight = 104.dp)
-    CharKeypad(listOf("123", "456", "789"), onDigit, Modifier.fillMaxWidth())
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TerminalButton(stringResource(R.string.ss_close), ButtonKind.QUIET, onClose, Modifier.weight(1f), TerminalTokens.Touch.primary)
+    // 提示语是标签，不是状态：不带圆点；密码不一致时才换成警示色的状态行
+    if (mismatch) {
+        ToneLine(stringResource(if (stage == 0) R.string.ss_pin_setup else R.string.ss_pin_confirm), LineTone.DANGER)
+    } else {
+        Txt(stringResource(if (stage == 0) R.string.ss_pin_setup else R.string.ss_pin_confirm), TerminalType.item, c.textPrimary)
+    }
+    CodeSlots(value.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp)
+    CharKeypad(listOf("123", "456", "789"), onDigit, Modifier.fillMaxWidth(), columns = 3)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
+        TerminalButton(
+            stringResource(R.string.ss_close),
+            ButtonKind.SECONDARY,
+            onClose,
+            Modifier.weight(1f),
+            TerminalTokens.Touch.primary,
+            leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
+        )
         TerminalButton("0", ButtonKind.SECONDARY, { onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
         TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
     }
@@ -189,14 +202,23 @@ private fun PinSetup(state: ServerSettingsState, onClose: () -> Unit) {
 /** 输维护密码 */
 @Composable
 private fun PinGate(state: ServerSettingsState, onClose: () -> Unit) {
-    ToneLine(
-        stringResource(if (state.wrongPin) R.string.mt_wrong_pin else R.string.mt_enter_pin),
-        if (state.wrongPin) LineTone.DANGER else LineTone.NEUTRAL,
-    )
-    CodeSlots(state.pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp, slotHeight = 104.dp)
-    CharKeypad(listOf("123", "456", "789"), state::onDigit, Modifier.fillMaxWidth())
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TerminalButton(stringResource(R.string.ss_close), ButtonKind.QUIET, onClose, Modifier.weight(1f), TerminalTokens.Touch.primary)
+    // 提示语是标签，不是状态：不带圆点；密码错误时才换成警示色的状态行
+    if (state.wrongPin) {
+        ToneLine(stringResource(R.string.mt_wrong_pin), LineTone.DANGER)
+    } else {
+        Txt(stringResource(R.string.mt_enter_pin), TerminalType.item, LocalTerminalColors.current.textPrimary)
+    }
+    CodeSlots(state.pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp)
+    CharKeypad(listOf("123", "456", "789"), state::onDigit, Modifier.fillMaxWidth(), columns = 3)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
+        TerminalButton(
+            stringResource(R.string.ss_close),
+            ButtonKind.SECONDARY,
+            onClose,
+            Modifier.weight(1f),
+            TerminalTokens.Touch.primary,
+            leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
+        )
         TerminalButton("0", ButtonKind.SECONDARY, { state.onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
         TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, state::onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
     }
@@ -231,20 +253,38 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
             maxLines = 1,
         )
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(TerminalTokens.Space.row))
     CharKeypad(if (symbols) URL_SYMBOLS else URL_LETTERS, { ch -> if (editable && address.length < 120) address += ch }, Modifier.fillMaxWidth())
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // 操作行与上面 10 列键盘同列线：字母页 = 数字键 2 列 + z–m 各 1 列 + 退格 1 列；
+    // 符号页 = 字母键 2 列 + 两个符号各 3 列 + 退格 2 列，正好都是 10 列
+    val tail = if (symbols) URL_SYMBOLS_LAST else URL_LETTERS_LAST
+    val deleteLabel = stringResource(R.string.ac_delete)
+    val tailWeight = if (symbols) 3f else 1f
+    val deleteWeight = if (symbols) 2f else 1f
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
         TerminalButton(
             stringResource(if (symbols) R.string.wifi_letters else R.string.wifi_symbols),
             ButtonKind.SECONDARY,
             { symbols = !symbols },
-            Modifier.weight(1.2f),
+            Modifier.weight(2f),
             TerminalTokens.Touch.primary,
         )
-        (if (symbols) URL_SYMBOLS_LAST else URL_LETTERS_LAST).forEach { ch ->
-            KeyCap(ch.toString(), if (editable) ({ address += ch }) else null, Modifier.weight(1f))
+        tail.forEach { ch ->
+            KeyCap(ch.toString(), if (editable) ({ address += ch }) else null, Modifier.weight(tailWeight))
         }
-        TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, { address = address.dropLast(1) }, Modifier.weight(1.2f), TerminalTokens.Touch.primary)
+        TerminalButton(
+            text = deleteLabel,
+            kind = ButtonKind.SECONDARY,
+            onClick = if (editable) ({ address = address.dropLast(1) }) else null,
+            modifier = Modifier
+                .weight(deleteWeight)
+                .semantics { contentDescription = deleteLabel },
+            height = TerminalTokens.Touch.primary,
+            horizontalPadding = TerminalTokens.Space.tight,
+            icon = {
+                BackspaceGlyph(40.dp, if (editable) LocalTerminalColors.current.textPrimary else LocalTerminalColors.current.textMuted)
+            },
+        )
     }
     state.status?.let { (notice, tone) ->
         ToneLine(
@@ -258,10 +298,16 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
     if (activated) {
         ToneLine(stringResource(R.string.ss_reactivate), LineTone.WARNING)
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
+        TerminalButton(
+            stringResource(R.string.ss_close),
+            ButtonKind.SECONDARY,
+            onClose,
+            Modifier.weight(1f),
+            leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
+        )
         TerminalButton(stringResource(R.string.ss_test), ButtonKind.SECONDARY, if (editable) ({ scope.launch { state.test(address) } }) else null, Modifier.weight(1f))
         TerminalButton(stringResource(R.string.ss_restore), ButtonKind.SECONDARY, if (editable) ({ scope.launch { state.restoreDefault() } }) else null, Modifier.weight(1f))
         TerminalButton(stringResource(R.string.ss_save), ButtonKind.PRIMARY, if (editable) ({ scope.launch { state.save(address) } }) else null, Modifier.weight(1f))
     }
-    TerminalButton(stringResource(R.string.ss_close), ButtonKind.QUIET, onClose, Modifier.fillMaxWidth(), TerminalTokens.Touch.primary)
 }

@@ -86,15 +86,15 @@ object TerminalType {
             letterSpacing = tracking.em,
         )
 
-    val caption = style(TerminalTokens.FontSize.caption, 31f, FontWeight.Normal)
-    val label = style(TerminalTokens.FontSize.label, 34f, FontWeight.Normal)
+    val caption = style(TerminalTokens.FontSize.caption, 32f, FontWeight.Normal)
+    val label = style(TerminalTokens.FontSize.label, 36f, FontWeight.Normal)
     val body = style(TerminalTokens.FontSize.body, 45f, FontWeight.Normal)
     val item = style(TerminalTokens.FontSize.item, 42f, FontWeight.Medium)
     val title = style(TerminalTokens.FontSize.title, 64f, FontWeight.Medium)
     val display = style(TerminalTokens.FontSize.display, 80f, FontWeight.Medium, tracking = -0.01f)
     val code = style(TerminalTokens.FontSize.hero, 120f, FontWeight.Medium, family = ZjMono, tracking = -0.02f)
-    val monoLabel = style(TerminalTokens.FontSize.label, 34f, FontWeight.Normal, family = ZjMono)
-    val monoCaption = style(TerminalTokens.FontSize.caption, 31f, FontWeight.Normal, family = ZjMono)
+    val monoLabel = style(TerminalTokens.FontSize.label, 36f, FontWeight.Normal, family = ZjMono)
+    val monoCaption = style(TerminalTokens.FontSize.caption, 32f, FontWeight.Normal, family = ZjMono)
 
     /** 键盘字（等宽，远看清楚） */
     val keyLabel = style(40f, 48f, FontWeight.Medium, family = ZjMono)

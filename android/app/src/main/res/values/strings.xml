@@ -151,7 +151,7 @@
 
     <string name="ss_title">服务器地址</string>
     <string name="ss_subtitle">换服务器时在这里改，不用重装。改完要先连上新服务器，通过检查才能保存</string>
-    <string name="ss_label">服务器地址</string>
+    <string name="ss_label">新地址</string>
     <string name="ss_hint">例如 zhijing.example.com 或 10.0.0.5</string>
     <string name="ss_current">当前地址</string>
     <string name="ss_no_address">还没有（要填一个）</string>

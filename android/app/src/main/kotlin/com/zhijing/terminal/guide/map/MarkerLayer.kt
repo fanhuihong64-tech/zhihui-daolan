@@ -369,9 +369,14 @@ fun MarkerLayer(
     }
 }
 
-/** 右下按钮列占位（设计单位）：24 外边距 + 96 按钮宽，三颗按钮 + 12 间隔共 312 高 */
+/** 右下按钮列占位（设计单位）：边距、按钮、间隔都读 [MapChrome]，与按钮实际位置同源 */
 private fun buttonColumn(viewW: Float, viewH: Float): FloatArray =
-    floatArrayOf(viewW - 24f - 96f, viewH - 24f - 312f, viewW - 24f, viewH - 24f)
+    floatArrayOf(
+        viewW - MapChrome.MARGIN - MapChrome.BUTTON,
+        viewH - MapChrome.MARGIN - MapChrome.DOCK_HEIGHT,
+        viewW - MapChrome.MARGIN,
+        viewH - MapChrome.MARGIN,
+    )
 
 /** 标记底板（含下尖角）是否压到按钮列：按未选中尺寸算，宁可多让一点 */
 private fun insideButtonColumn(x: Float, y: Float, box: FloatArray): Boolean {

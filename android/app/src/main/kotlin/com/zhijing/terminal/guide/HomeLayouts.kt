@@ -93,7 +93,8 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
         }
         var first = true
         for (m in modules) {
-            val gap: Dp = if (large) 24.dp else 20.dp
+            // 竖屏地图占 60%，栏目间距保持 20/24 两档，附近三行才放得下（T17 实测）
+            val gap: Dp = if (large) TerminalTokens.Space.section else 20.dp
             when (m) {
                 PackageModuleKey.SEARCH -> {
                     if (!first) Spacer(Modifier.height(gap))
@@ -184,22 +185,22 @@ fun portraitMapHeight(
 private fun BigSearch(hint: String, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
     Pressable(onClick, Modifier.fillMaxWidth().height(160.dp), fill = c.surfaceRaised, description = hint) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.page), verticalAlignment = Alignment.CenterVertically) {
             Glyph(GuideGlyph.SEARCH, 56.dp, c.textPrimary)
-            Spacer(Modifier.width(28.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.section))
             Txt(hint, TerminalType.item, c.textSecondary, maxLines = 1)
         }
     }
 }
 
-/** 大按钮分类：两列、每块 176 高，图标 64；没有点位的分类不可点 */
+/** 大按钮分类：两列、每块 176 高，图标 64；没有点位的分类不亮、不可点 */
 @Composable
 private fun BigCategoryGrid(content: GuideContent, session: GuideSession, columns: Int) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
         for (row in content.categories.chunked(columns)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
                 for (cat in row) {
                     val count = content.countIn(cat.key)
                     val on = session.category == cat.key
@@ -207,10 +208,17 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                     Pressable(
                         onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
                         modifier = Modifier.weight(1f).height(176.dp),
-                        fill = if (on) c.inverseFill else c.surfacePanel,
+                        fill = when {
+                            on -> c.inverseFill
+                            count == 0 -> c.surfacePanel.copy(alpha = 0.55f)
+                            else -> c.surfacePanel
+                        },
                         description = name,
                     ) {
-                        Row(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.block),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             androidx.compose.foundation.Image(
                                 painter = poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
                                 contentDescription = null,
@@ -223,7 +231,7 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                                 ),
                                 modifier = Modifier.size(m.icon(64.dp)),
                             )
-                            Spacer(Modifier.width(24.dp))
+                            Spacer(Modifier.width(TerminalTokens.Space.section))
                             Txt(name, TerminalType.item, if (on) c.inverseOnFill else if (count == 0) c.textMuted else c.textPrimary, maxLines = 1)
                         }
                     }
@@ -281,7 +289,7 @@ fun LargeTextToggle(session: GuideSession) {    val c = LocalTerminalColors.curr
         fill = if (session.largeText) c.inverseFill else c.surfacePanel,
         description = s.largeText,
     ) {
-        Box(Modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = TerminalTokens.Space.section), contentAlignment = Alignment.Center) {
             Txt(s.largeText, TerminalType.label, if (session.largeText) c.inverseOnFill else c.textSecondary, maxLines = 1)
         }
     }

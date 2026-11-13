@@ -74,6 +74,7 @@ import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.core.map.ViewInsets
 import com.zhijing.terminal.guide.map.LocalMapEngine
 import com.zhijing.terminal.guide.map.LocalMarkerFeed
+import com.zhijing.terminal.guide.map.MapChrome
 import com.zhijing.terminal.guide.map.MapInk
 import com.zhijing.terminal.guide.map.MapRecenter
 import com.zhijing.terminal.guide.map.MarkerFeed
@@ -99,15 +100,6 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     val engine = LocalMapEngine.current
     val reduced = reducedMotion()
     val navigating = session.mode == GuideMode.NAV && nav != null
-    LaunchedEffect(camera.viewWidth, camera.viewHeight, session.homeRevision) {
-        if (camera.viewWidth > 0 && session.mode != GuideMode.NAV && (!camera.initialized || session.selectedId == null)) camera.home(content, portrait)
-    }
-    // 选中点位：相机平滑飞过去把它移到画面中上部（第七件·4）；系统减动效时直接到位
-    LaunchedEffect(session.selectedId, camera.viewHeight) {
-        if (session.mode != GuideMode.NAV) session.selected?.let {
-            if (reduced) camera.focus(it.x, it.y) else camera.focusAnimated(it.x, it.y)
-        }
-    }
     // 开始导航：缩放到能完整看到全程（含「您在这里」与各站），右侧让出按钮列与目的地名牌
     val destTitle = if (navigating) nav!!.ordered.lastOrNull()?.let { content.title(it, session.lang).text } else null
     val destPrinted = if (navigating) nav!!.ordered.lastOrNull()?.labelPrinted == true else true
@@ -117,9 +109,25 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     } else {
         0f
     }
-    // 右下按钮列：24 外边距 + 96 按钮 + 24 与内容的间隔
+    // 取景让位（设计单位 → 屏幕像素）：右下按钮列整列让出，四周再留 [MapChrome.FIT_PAD]，
+    // 底图上印刷的点位名称不贴边被裁（T13 c/d 档 GATE A、VIEW C 被裁、被按钮盖）。
+    val pad = (MapChrome.FIT_PAD * density).toDouble()
     val insets = remember(navigating, labelRoom, density) {
-        if (!navigating) ViewInsets.NONE else ViewInsets(right = (maxOf(labelRoom, 144f) * density).toDouble())
+        ViewInsets(
+            top = pad,
+            left = pad,
+            bottom = pad,
+            right = (maxOf(labelRoom, MapChrome.DOCK_INSET) * density).toDouble() + pad,
+        )
+    }
+    LaunchedEffect(camera.viewWidth, camera.viewHeight, session.homeRevision, insets) {
+        if (camera.viewWidth > 0 && session.mode != GuideMode.NAV && (!camera.initialized || session.selectedId == null)) camera.home(content, portrait, insets)
+    }
+    // 选中点位：相机平滑飞过去把它移到画面中上部（第七件·4）；系统减动效时直接到位
+    LaunchedEffect(session.selectedId, camera.viewHeight) {
+        if (session.mode != GuideMode.NAV) session.selected?.let {
+            if (reduced) camera.focus(it.x, it.y) else camera.focusAnimated(it.x, it.y)
+        }
     }
     LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight, insets) {
         if (!navigating || camera.viewWidth <= 0) return@LaunchedEffect
@@ -152,7 +160,7 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
         Column(
             Modifier
                 .align(Alignment.TopStart)
-                .padding(24.dp)
+                .padding(MapChrome.MARGIN.dp)
                 .clip(RoundedCornerShape(TerminalTokens.Radius.control))
                 .background(c.surfacePanel.copy(alpha = 0.92f))
                 .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -162,29 +170,34 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
             Txt(s.north, TerminalType.label, c.textSecondary)
         }
         // 设备位还没标位置（内容包里本机位置为空）：地图左下角常驻小字说明，标好后自动消失；
-        // 不进 GL 是因为这行字属于界面提示而非地图内容，且后备渲染器也要一致显示
-        if (content.here == null) {
+        // 不进 GL 是因为这行字属于界面提示而非地图内容，且后备渲染器也要一致显示。
+        // 语言面板 / 扫码面板是盖住下半屏的浮层：浮层打开时收起贴底的按钮与说明，免得被面板切一半。
+        val overlay = session.langPanelOpen || session.takeawayOpen
+        if (content.here == null && !overlay) {
             Box(
                 Modifier
                     .align(Alignment.BottomStart)
-                    .padding(24.dp)
+                    .padding(MapChrome.MARGIN.dp)
                     .clip(RoundedCornerShape(TerminalTokens.Radius.control))
                     .background(c.surfacePanel.copy(alpha = 0.92f))
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
         }
+        // 右下按钮列：三颗独立浮层按钮（各 96），外边距与间隔同 MapChrome
         Column(
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(MapChrome.MARGIN.dp),
+            verticalArrangement = Arrangement.spacedBy(MapChrome.GAP.dp),
         ) {
-            val far = camera.distanceFromHereOnScreen(content)?.let { it > camera.viewWidth / 3 } == true
-            if (content.here != null) {
-                MapButton(GuideGlyph.LOCATE, s.locate, if (far) MapInk.here else c.textPrimary) { camera.home(content, portrait) }
+            if (!overlay) {
+                val far = camera.distanceFromHereOnScreen(content)?.let { it > camera.viewWidth / 3 } == true
+                if (content.here != null) {
+                    MapButton(GuideGlyph.LOCATE, s.locate, if (far) MapInk.here else c.textPrimary) { camera.home(content, portrait, insets) }
+                }
+                MapButton(GuideGlyph.PLUS, s.zoomIn, c.textPrimary, enabled = camera.canZoomIn) { camera.zoomBy(2.0) }
+                MapButton(GuideGlyph.MINUS, s.zoomOut, c.textPrimary, enabled = camera.canZoomOut) { camera.zoomBy(0.5) }
             }
-            MapButton(GuideGlyph.PLUS, s.zoomIn, c.textPrimary, enabled = camera.canZoomIn) { camera.zoomBy(2.0) }
-            MapButton(GuideGlyph.MINUS, s.zoomOut, c.textPrimary, enabled = camera.canZoomOut) { camera.zoomBy(0.5) }
         }
     }
 }
@@ -194,7 +207,7 @@ private fun MapButton(glyph: GuideGlyph, label: String, tint: Color, enabled: Bo
     val c = LocalTerminalColors.current
     Pressable(
         onClick = if (enabled) onClick else null,
-        modifier = Modifier.size(TerminalTokens.Touch.regular),
+        modifier = Modifier.size(MapChrome.BUTTON.dp),
         fill = c.surfacePanel.copy(alpha = 0.94f),
         description = label,
     ) { Glyph(glyph, 40.dp, if (enabled) tint else c.textMuted.copy(alpha = 0.5f)) }
@@ -254,7 +267,7 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
         val mediaModifier = Modifier
             .fillMaxWidth()
             .height(if (compact) 200.dp else 320.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
         // R25：存过 blocks 编排时不在这里放整组轮播，媒体/图集/讲解/正文都到下面按 blocks 顺序逐段渲染；
         // 没存过编排（旧包/未排过）时维持原来的整组轮播。
         val ordered = !poi.blocks.isNullOrEmpty()
@@ -268,7 +281,7 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             Box(
                 Modifier
                     .size(DetailTransition.thumbSizeDp(compact).dp)
-                    .clip(RoundedCornerShape(24.dp)),
+                    .clip(RoundedCornerShape(TerminalTokens.Radius.panel)),
             ) {
                 BasemapCrop(tiles, poi.x, poi.y, Modifier.fillMaxSize())
                 Box(
@@ -403,7 +416,7 @@ fun GalleryBlock(content: GuideContent, refs: List<com.zhijing.core.generated.pk
                         Modifier
                             .weight(1f)
                             .height(if (compact) 160.dp else 240.dp)
-                            .clip(RoundedCornerShape(24.dp)),
+                            .clip(RoundedCornerShape(TerminalTokens.Radius.panel)),
                     )
                 }
                 if (row.size == 1 && files.size > 1) Spacer(Modifier.weight(1f))
@@ -551,12 +564,12 @@ fun SearchPanel(content: GuideContent, session: GuideSession, keyWidth: Dp, keyH
                     .height(TerminalTokens.Touch.primary)
                     .clip(RoundedCornerShape(TerminalTokens.Radius.control))
                     .background(c.surfaceRaised)
-                    .padding(horizontal = 32.dp),
+                    .padding(horizontal = TerminalTokens.Space.block),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Glyph(GuideGlyph.SEARCH, 40.dp, c.textSecondary)
-                    Spacer(Modifier.width(20.dp))
+                    Spacer(Modifier.width(TerminalTokens.Space.row))
                     if (session.query.isEmpty()) {
                         Txt(s.searchHint, TerminalType.body, c.textMuted, maxLines = 1)
                     } else {
@@ -576,7 +589,7 @@ fun SearchPanel(content: GuideContent, session: GuideSession, keyWidth: Dp, keyH
                 Txt(s.noResults, TerminalType.body, c.textSecondary, modifier = Modifier.padding(vertical = 24.dp))
             }
             for ((i, h) in hits.take(maxResults).withIndex()) {
-                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
+                if (i > 0) RowDivider()
                 PoiRow(content, h.poi, session.lang, onClick = { session.select(h.poi.id) }, highlight = h.highlight)
             }
             if (session.query.isEmpty()) {

@@ -104,7 +104,7 @@ object MarkerPlanner {
                 val clear = m.selected || (
                     placed.none { it.second !== box && it.second.hits(label) } &&
                         labels.none { it.hits(label) } && blocked.none { it.hits(label) } &&
-                        label.r <= viewWidth
+                        label.r <= viewWidth && label.b <= viewHeight
                     )
                 if (clear) {
                     labels += label

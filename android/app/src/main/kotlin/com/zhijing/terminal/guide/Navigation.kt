@@ -309,9 +309,9 @@ fun NavPanel(content: GuideContent, session: GuideSession, nav: NavView, modifie
                 }
             }
         }
-        Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
+        Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
         RouteChoices(session, n)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(TerminalTokens.Space.row))
         if (plan != null) {
             val note = if (plan.hasStairs) n.hasStairs else n.allStepFree
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -320,7 +320,7 @@ fun NavPanel(content: GuideContent, session: GuideSession, nav: NavView, modifie
                 Txt(note, TerminalType.label, c.textSecondary, maxLines = 1)
             }
         }
-        Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
+        Spacer(Modifier.height(TerminalTokens.Space.section))
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
         Column(
             Modifier
@@ -354,25 +354,24 @@ private fun RouteChoices(session: GuideSession, n: NavStrings) {
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        for ((choice, label, glyph) in listOf(
-            Triple(RouteChoice.RECOMMENDED, n.recommended, GuideGlyph.ROUTE_STAR),
-            Triple(RouteChoice.STEP_FREE, n.stepFree, GuideGlyph.STEP_FREE),
-            Triple(RouteChoice.SHORTEST, n.shortest, GuideGlyph.ROUTE),
+        // 只放文字：三档等分后每格约 160 单位宽，再加图标会把「无台阶路线」挤成省略号（T17 实测）
+        for ((choice, label) in listOf(
+            RouteChoice.RECOMMENDED to n.recommended,
+            RouteChoice.STEP_FREE to n.stepFree,
+            RouteChoice.SHORTEST to n.shortest,
         )) {
             val on = session.routeChoice == choice
+            // 未选中用次文字而不是弱文字：弱文字看起来像不可点（T17）
+            val tone = if (on) c.textPrimary else c.textSecondary
             Pressable(
                 { session.routeChoice = choice },
                 Modifier.weight(1f).height(TerminalTokens.Touch.regular - 12.dp),
                 fill = if (on) c.surfacePanel else Color.Transparent,
-                radius = 16.dp,
+                radius = TerminalTokens.Radius.control - 4.dp,
                 border = on,
                 description = label,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(glyph, 32.dp, if (on) c.textPrimary else c.textMuted)
-                    Spacer(Modifier.width(10.dp))
-                    Txt(label, TerminalType.label, if (on) c.textPrimary else c.textMuted, maxLines = 1)
-                }
+                Txt(label, TerminalType.label, tone, maxLines = 1)
             }
         }
     }
@@ -422,19 +421,19 @@ private fun Steps(content: GuideContent, nav: NavView, plan: RoutePlan.Reachable
                     .background(if (step.kind == StepKind.ARRIVE) RouteInk.line else c.surfaceRaised),
                 contentAlignment = Alignment.Center,
             ) { Glyph(glyph, 32.dp, if (step.kind == StepKind.ARRIVE) Color.White else c.textPrimary) }
-            Spacer(Modifier.width(20.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.section))
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
                 Txt(text, TerminalType.body, c.textPrimary, maxLines = 2)
                 // 到达说明：终端不跟踪游客位置，到达点的简介（入口、标志物）写在最后一步（终端体验设计 §6.4）
                 if (step.kind == StepKind.ARRIVE && poi != null) {
                     content.summary(poi, lang)?.let {
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(TerminalTokens.Space.hairline))
                         Txt("${n.arriveNote}：${it.text}", TerminalType.label, c.textSecondary, maxLines = 3)
                     }
                 }
             }
             if (amount != null) {
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(TerminalTokens.Space.row))
                 Txt(amount, TerminalType.monoLabel, c.textSecondary, modifier = Modifier.padding(top = 12.dp))
             }
         }
