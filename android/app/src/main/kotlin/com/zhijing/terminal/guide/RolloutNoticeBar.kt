@@ -59,7 +59,7 @@ fun BoxScope.RolloutNoticeLayer(
             compact = true,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = GuideTopBarHeight + m.scaled(8.dp), end = m.edge),
+                .padding(top = GuideTopBarHeight + m.scaled(TerminalTokens.Space.tight), end = m.edge),
         )
         attract -> RolloutNoticeBar(
             view,
@@ -90,8 +90,8 @@ fun BoxScope.RolloutNoticeLayer(
     }
 }
 
-/** 顶部提示条左右各多留一点：让开地图左上角的「北」与右下角按钮列，细条不压在任何控件上 */
-private val BAR_SIDE_INSET = 80.dp
+/** 顶部提示条左右各多留一点（两倍页面边距）：让开地图左上角的「北」与右下角按钮列，细条不压在任何控件上 */
+private val BAR_SIDE_INSET = TerminalTokens.Space.page * 2
 
 /**
  * 下发提示条（B3-5）：下载中「有新内容正在更新 · ZJ1.3 42%」、等空闲「新内容已就绪，空闲时自动切换」、
@@ -132,7 +132,7 @@ fun RolloutNoticeBar(
                         liveRegion = LiveRegionMode.Polite
                     }
                     .padding(m.scaled(TerminalTokens.Space.row))
-                    .size(m.icon(16.dp))
+                    .size(m.icon(TerminalTokens.Space.row))
                     .clip(CircleShape)
                     .background(c.keyFigure),
             )
