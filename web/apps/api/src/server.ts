@@ -293,6 +293,7 @@ const releaseService = new ReleaseService({
       },
     )
   },
+  rolloutNotice: config.rolloutNotice,
   log: logger,
 })
 // R2：设备层输入一变（新建/挪动/删除/退役设备位、绑定/解绑）先重生成覆盖并对账，
@@ -380,8 +381,13 @@ const uplink = new UplinkConsumer(
       },
       online: async (tenantId, deviceId) => {
         await assist.resync(tenantId, deviceId)
+        // B3-5：设备刚上线，若有进行中的下发还没确认收到，补发一次「有新内容正在更新」
+        await releaseService.notifyDeviceOnline(tenantId, deviceId)
       },
       usage: (tenantId, deviceId, batch) => insightService.ingestBatch(tenantId, deviceId, batch),
+      noticeShown: async (tenantId, deviceId, rolloutId) => {
+        await releaseService.onNoticeShown(tenantId, deviceId, rolloutId)
+      },
     },
   ),
   `${hostname()}-${process.pid}`,

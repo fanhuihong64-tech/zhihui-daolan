@@ -817,6 +817,16 @@ export class CustomizeService {
         userAgent: actor.userAgent,
         ...(actor.traceId ? { traceId: actor.traceId } : {}),
       })
+      // B3-5：这一版只动了屏保素材 → standby；其它（主题、字体、欢迎语…）→ customize
+      const prevPatch = (cur.published ?? {}) as Record<string, unknown>
+      const nextPatch = (cur.draft ?? {}) as Record<string, unknown>
+      const changedKeys = [
+        ...new Set([...Object.keys(prevPatch), ...Object.keys(nextPatch)]),
+      ].filter((k) => JSON.stringify(prevPatch[k]) !== JSON.stringify(nextPatch[k]))
+      const noticeKind =
+        changedKeys.length > 0 && changedKeys.every((k) => k.startsWith('standby.'))
+          ? ('standby' as const)
+          : ('customize' as const)
       return {
         row: updated as TerminalCustomizationRow,
         versionId: (ver as { id: string }).id,
@@ -824,6 +834,7 @@ export class CustomizeService {
         label,
         version,
         labels,
+        noticeKind,
       }
     })
 
@@ -846,13 +857,25 @@ export class CustomizeService {
           published.project.id,
           `终端外观（${published.label}）v${published.version}${input.notes ? `：${input.notes}` : ''}`,
           r.scopeKind === 'group'
-            ? { targetKind: 'group', targetGroupId: r.scopeGroupId }
+            ? {
+                targetKind: 'group',
+                targetGroupId: r.scopeGroupId,
+                noticeKind: published.noticeKind,
+              }
             : r.scopeKind === 'device'
-              ? { targetKind: 'device', targetDeviceId: r.scopeDeviceId }
+              ? {
+                  targetKind: 'device',
+                  targetDeviceId: r.scopeDeviceId,
+                  noticeKind: published.noticeKind,
+                }
               : slotDevice
-                ? { targetKind: 'device', targetDeviceId: slotDevice }
+                ? {
+                    targetKind: 'device',
+                    targetDeviceId: slotDevice,
+                    noticeKind: published.noticeKind,
+                  }
                 : // 项目、设备类型、未激活的设备位：下发到全部设备（新激活的设备会自动加入这次下发）
-                  { targetKind: 'all' },
+                  { targetKind: 'all', noticeKind: published.noticeKind },
         )
       : { release: null, problem: null }
     const delivery = release ? deliveryOf(affected) : []
@@ -889,6 +912,8 @@ export class CustomizeService {
       targetKind: 'all' | 'group' | 'device'
       targetGroupId?: string | null
       targetDeviceId?: string | null
+      /** B3-5：下发提示的种类（只改屏保 → standby），随版本记下，下发时用于「有新内容」提示 */
+      noticeKind?: 'customize' | 'standby'
     },
   ): Promise<{ release: Release | null; problem: CustomizePublishResult['problem'] }> {
     if (!this.#releases)
@@ -1043,7 +1068,7 @@ export class CustomizeService {
           actor,
           done.project.id,
           `终端外观（批量 ${done.chosen.length} 台）${input.notes ? `：${input.notes}` : ''}`,
-          { targetKind: 'all' },
+          { targetKind: 'all', noticeKind: 'customize' },
         )
       : { release: null, problem: null }
     return withTenant(this.#db, actor.tenantId, async (tx) => {

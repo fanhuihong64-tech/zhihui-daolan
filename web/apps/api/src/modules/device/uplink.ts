@@ -10,6 +10,7 @@ import {
   deviceEventPayloadSchema,
   deviceHeartbeatPayloadSchema,
   deviceOfflineSummarySchema,
+  deviceRolloutNoticeShownSchema,
   deviceUsageBatchSchema,
   type UplinkKind,
 } from '@zhijing/contract'
@@ -67,6 +68,8 @@ export interface UplinkHooks {
   online?: (tenantId: string, deviceId: string) => Promise<void>
   /** 互动事件批量上报（数据统计模块幂等入库） */
   usage?: UsageListener
+  /** 新 App 回「更新提示已显示」（发布模块把下发目标标成已显示） */
+  noticeShown?: (tenantId: string, deviceId: string, rolloutId: string) => Promise<void>
 }
 
 const HOUR = 3_600_000
@@ -221,6 +224,16 @@ export class UplinkProcessor {
                 '互动事件入库（含重复，已去重）',
               )
           }
+          return
+        }
+        // B3-5：新 App 收到 rollout.notice 后回「提示已显示」；旧 App 不回，后台据此区分已送达与已显示
+        if (event.success && event.data.kind === 'rollout_notice_shown') {
+          const shown = deviceRolloutNoticeShownSchema.safeParse(event.data.data)
+          if (!shown.success) {
+            this.#log.warn({ deviceId: entry.deviceId }, '更新提示已显示事件格式不对，已丢弃')
+            return
+          }
+          await this.#hooks.noticeShown?.(entry.tenantId, entry.deviceId, shown.data.rolloutId)
           return
         }
         if (event.success && event.data.kind === 'offlineSummary') {
