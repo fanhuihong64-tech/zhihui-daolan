@@ -11,7 +11,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.core.content.ContextCompat
 import com.zhijing.core.assist.CapabilityDetector
 import com.zhijing.core.generated.protocol.DeviceCapabilities
@@ -24,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -68,7 +68,7 @@ class CapabilityMonitor(
                 addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
             }
             ContextCompat.registerReceiver(context, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        }.onFailure { Log.w(TAG, "USB 插拔广播注册失败：${it.javaClass.simpleName}") }
+        }.onFailure { Timber.tag(TAG).w("USB 插拔广播注册失败：${it.javaClass.simpleName}") }
         runCatching { context.getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(audioCallback, main) }
         runCatching { context.getSystemService(CameraManager::class.java)?.registerAvailabilityCallback(cameraCallback, main) }
         detectSoon(0)
@@ -88,7 +88,7 @@ class CapabilityMonitor(
         val next = CapabilityDetector.detect(obs, clock())
         val prev = _current.value
         if (CapabilityDetector.changed(prev, next)) {
-            Log.i(TAG, "设备能力：摄像头 ${next.camera}×${next.cameraCount}，麦克风 ${next.microphone}，扬声器 ${next.speaker}，档位 ${next.tier}，板卡 ${next.board.key ?: next.board.soc ?: "未知"}")
+            Timber.tag(TAG).i("设备能力：摄像头 ${next.camera}×${next.cameraCount}，麦克风 ${next.microphone}，扬声器 ${next.speaker}，档位 ${next.tier}，板卡 ${next.board.key ?: next.board.soc ?: "未知"}")
         }
         _current.value = next
         return next
@@ -98,7 +98,7 @@ class CapabilityMonitor(
         pending?.cancel()
         pending = scope.launch {
             delay(delayMs)
-            runCatching { detectNow() }.onFailure { Log.w(TAG, "设备能力检测失败：${it.javaClass.simpleName}") }
+            runCatching { detectNow() }.onFailure { Timber.tag(TAG).w("设备能力检测失败：${it.javaClass.simpleName}") }
         }
     }
 

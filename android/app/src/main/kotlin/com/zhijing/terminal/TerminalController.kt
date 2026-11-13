@@ -1,7 +1,6 @@
 package com.zhijing.terminal
 
 import android.content.Context
-import android.util.Log
 import com.zhijing.core.activation.ActivationFlow
 import com.zhijing.core.credentials.DeviceCredentials
 import com.zhijing.core.assist.AssistWire
@@ -35,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -73,7 +73,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
         applyNetConfig(cfg, ServerSource.QR)
     }
 
-    private val handler = CoroutineExceptionHandler { _, e -> Log.w(TAG, "终端主流程异常：${e.javaClass.simpleName}") }
+    private val handler = CoroutineExceptionHandler { _, e -> Timber.tag(TAG).w("终端主流程异常：${e.javaClass.simpleName}") }
 
     sealed interface CredentialsState {
         data object Loading : CredentialsState
@@ -128,7 +128,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
                             runGateway(creds)
                         }
                     }
-                }.onFailure { Log.w(TAG, "主流程中断，5 秒后重试：${it.javaClass.simpleName}") }
+                }.onFailure { Timber.tag(TAG).w("主流程中断，5 秒后重试：${it.javaClass.simpleName}") }
                 delay(5_000)
             }
         }
@@ -148,7 +148,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
     suspend fun applyNetConfig(cfg: NetConfig, source: ServerSource): WifiConnectResult? {
         cfg.serverUrl?.let { if (graph.serverConfig.override(it, source)) serverConfigChanged() }
         val result = cfg.wifi?.let { creds -> withContext(Dispatchers.Main) { wifi.connect(creds) } }
-        Log.i(TAG, "已应用${if (source == ServerSource.USB) " U 盘" else "扫码"}配网：wifi=${cfg.wifi?.ssid} result=${result?.javaClass?.simpleName}")
+        Timber.tag(TAG).i("已应用${if (source == ServerSource.USB) " U 盘" else "扫码"}配网：wifi=${cfg.wifi?.ssid} result=${result?.javaClass?.simpleName}")
         return result
     }
 
@@ -203,11 +203,11 @@ class TerminalController(private val context: Context, private val graph: AppGra
             ledger = graph.commandLedger,
             clock = graph.clock,
             onRevoked = { reason ->
-                Log.i(TAG, "凭据失效：$reason")
+                Timber.tag(TAG).i("凭据失效：$reason")
                 graph.signer.reset()
                 graph.credentialStore.clear()
             },
-            log = { Log.i(TAG, it) },
+            log = { Timber.tag(TAG).i(it) },
             offline = OfflineHeartbeats(),
             onOnline = { reconcileContent(graph.contentReconciler.nextOnlineTrigger()) },
             onAssist = { type, payload -> AssistWire.dispatch(graph.assist, type, payload, graph.assistCall::onSignal) },
@@ -245,8 +245,8 @@ class TerminalController(private val context: Context, private val graph: AppGra
     /** 开机、重连后的例行内容对账：需要更新时 api 下发 updateContent，网关推过来按指令执行 */
     private suspend fun reconcileContent(trigger: com.zhijing.core.generated.protocol.DeviceContentTrigger) {
         runCatching { graph.contentReconciler.reconcile(trigger) }
-            .onSuccess { Log.i(TAG, "内容对账（${trigger.name.lowercase()}）：${it.state.name.lowercase()}") }
-            .onFailure { Log.w(TAG, "内容对账失败：${it.javaClass.simpleName}") }
+            .onSuccess { Timber.tag(TAG).i("内容对账（${trigger.name.lowercase()}）：${it.state.name.lowercase()}") }
+            .onFailure { Timber.tag(TAG).w("内容对账失败：${it.javaClass.simpleName}") }
     }
 
     /** 凭据 30 天定期轮换：连上后 1 分钟查一次，之后每小时查；没到期不发请求，失败下个周期再试 */
@@ -254,8 +254,8 @@ class TerminalController(private val context: Context, private val graph: AppGra
         delay(ROTATION_FIRST_CHECK_MS)
         while (true) {
             runCatching { graph.rotator.rotateIfDue() }
-                .onSuccess { r -> if (r != null) Log.i(TAG, "凭据已按周期轮换") }
-                .onFailure { Log.w(TAG, "凭据定期轮换失败，稍后再试：${it.javaClass.simpleName}") }
+                .onSuccess { r -> if (r != null) Timber.tag(TAG).i("凭据已按周期轮换") }
+                .onFailure { Timber.tag(TAG).w("凭据定期轮换失败，稍后再试：${it.javaClass.simpleName}") }
             delay(ROTATION_CHECK_MS)
         }
     }
@@ -274,7 +274,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
                     PowerAlarms.reschedule(context)
                     // 主板有定时开关机适配时一并下发（指令计划优先）；不支持时只有软关屏，不算失败
                     PowerAlarms.syncHardware(context, graph.powerScheduler)
-                        .onFailure { Log.i(TAG, "定制开关机计划：主板不支持定时开关机，按时段软关屏") }
+                        .onFailure { Timber.tag(TAG).i("定制开关机计划：主板不支持定时开关机，按时段软关屏") }
                 }
             }
             if (custom?.volume == null) return@collectLatest
