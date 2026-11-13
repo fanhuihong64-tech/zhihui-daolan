@@ -1,5 +1,17 @@
 # App 适配清单
 
+## 2026-11-13 · B3-3 位置变化后路网自动重算 + 寻路引擎升级（分支 kimi/t22-backend-b3-3-routing）
+
+### 1. 内容包设备层新增可选字段 `routeOrigin`
+
+- 改了什么：`devices/<设备位>.json` 新增可选字段 `routeOrigin: { x, y, anchorNodeId|null }`。`x` / `y` 是设备位当前坐标（原图像素）；`anchorNodeId` 是它在 `routes.json` 里的入口节点 ID，`null` 表示没有入口（终端应按 `x, y` 垂足临时挂接）。`routes.json` 结构完全不变；`routes` 数组结构不变。
+- 旧 App 0.8.0 表现：JSON 解析 `ignoreUnknownKeys = true`，未知字段安全忽略，行为与现在完全一样——单点路线读预计算 `routes`（已从新位置出发，正确）；无障碍 / 多点 / 按时段路线仍从 `routes.json` 的旧入口节点出发，直到用户重新发布。
+- 新 App 要改：本地寻路优先用 `routeOrigin`——以 `{x, y}` 为起点；`anchorNodeId` 非空时可直接用该节点，但若它与 `routes.json` 里 `slotId` 指向的节点冲突，以 `routeOrigin` 为准（忽略旧节点）。单点预计算路线不需要改动。
+
+### 2. 设备位置变更下发方式不变
+
+改位仍是「设备层覆盖小差分」→ 期望哈希变化 → 终端对账下差分（R2 机制），不新增指令、不新增消息类型。批量挪 N 台也只是一份覆盖，不会收 N 次。
+
 后台（web/）改动对安卓终端 App 的影响逐条登记在这里：改了什么、旧 App 的表现（必须不崩）、新 App 要改什么才能用上。没有影响的批次不登记，回报里写「本次无 App 影响」。
 
 ## 2026-11-12 · B2 后台第二轮（分支 muse/backend）
