@@ -775,6 +775,116 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       expect(deadlocks).toBe(0)
     }, 180_000)
 
+    // ── T16：placeSlots 曾经按前端传入的 items 顺序逐条拿设备位行锁，
+    // #bind 则按 id 升序锁齐。items 倒序时两边交叉互等（40P01）。
+    // 本用例每轮造「旧位有设备、同一硬件挪到新位」的交叉场景：真并发跑
+    // placeSlots（items 降序）与 claim（#bind 升序），20 轮统计死锁与状态一致性。
+    it('T16 死锁四：placeSlots（items 倒序）∥ #bind 硬件挪位，20 轮无 40P01', async () => {
+      const actor = { tenantId: TENANT, userId: USER, scope: undefined }
+      const tally = new Map<string, number>()
+      const bump = (k: string) => tally.set(k, (tally.get(k) ?? 0) + 1)
+      let deadlocks = 0
+      let inconsistencies = 0
+      const inconsistent = (why: string) => {
+        inconsistencies += 1
+        console.warn(`T16 状态不一致: ${why}`)
+      }
+      for (let i = 0; i < 20; i += 1) {
+        const serial = `SN-T16-CC-${i}`
+        const t = new Terminal(serial)
+        const createdOld = await call('POST', '/v1/device-slots', {
+          projectId: ids.project,
+          name: `位-T16-O-${i}`,
+        })
+        expect(createdOld.status).toBe(200)
+        const oldSlotId = createdOld.body.slot.id as string
+        const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT)
+        expect(reg.status).toBe(200)
+        const activated = await call('POST', '/v1/device-auth/activate', {
+          registrationId: reg.body.registrationId,
+          pollToken: reg.body.pollToken,
+          activationCode: createdOld.body.activationCode.code,
+        })
+        expect(activated.status).toBe(200)
+
+        const createdNew = await call('POST', '/v1/device-slots', {
+          projectId: ids.project,
+          name: `位-T16-N-${i}`,
+        })
+        expect(createdNew.status).toBe(200)
+        const newSlotId = createdNew.body.slot.id as string
+        // 同一硬件重新注册：claim 到新位时 #bind 的锁集合 = {新位, 旧位}
+        const again = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT)
+        expect(again.status).toBe(200)
+
+        const versions = await admin.query<{ id: string; version: number }>(
+          'select id, version from device_slots where id = any($1::uuid[])',
+          [[oldSlotId, newSlotId]],
+        )
+        const versionOf = new Map(versions.rows.map((r) => [r.id, r.version]))
+        // 降序：改前 placeSlots 先锁大 id，#bind 先锁小 id，正好互为对方的下一步
+        const items = [oldSlotId, newSlotId]
+          .sort()
+          .reverse()
+          .map((id, k) => ({
+            id,
+            expectedVersion: versionOf.get(id) as number,
+            spaceId: ids.space as string,
+            pixel: { x: 120 + k, y: 220 + k },
+            floor: 0,
+          }))
+        const [place, claim] = await Promise.all([
+          settleCode(fleet.placeSlots(actor, items)),
+          settleCode(
+            fleet.claim(actor, {
+              deviceCode: again.body.deviceCode,
+              slotId: newSlotId,
+              replace: false,
+            }),
+          ),
+        ])
+        bump(`place:${place}`)
+        bump(`claim:${claim}`)
+        if (place === '40P01' || claim === '40P01') deadlocks += 1
+
+        // 状态一致性：不动判据，先记录、最后统一断言（改前代码要能跑完 20 轮）
+        if (claim !== 'OK') {
+          inconsistent(`claim=${claim}`)
+        } else {
+          const active = await admin.query<{ slot_id: string }>(
+            `select slot_id from devices where hardware_fingerprint = $1 and lifecycle = 'active' and deleted_at is null`,
+            [t.fingerprint],
+          )
+          if (active.rows.length !== 1 || active.rows[0]?.slot_id !== newSlotId)
+            inconsistent(`在役设备应只有一台且已挪到新位: ${JSON.stringify(active.rows)}`)
+          const oldStatus = await admin.query<{ status: string }>(
+            'select status from device_slots where id = $1',
+            [oldSlotId],
+          )
+          if (oldStatus.rows[0]?.status !== 'pending')
+            inconsistent(`旧位应为 pending: ${oldStatus.rows[0]?.status}`)
+        }
+        if (place === 'OK') {
+          const placed = await admin.query<{ id: string; x: number; y: number }>(
+            'select id, x, y from device_slots where id = any($1::uuid[])',
+            [[oldSlotId, newSlotId]],
+          )
+          for (const row of placed.rows) {
+            const item = items.find((it) => it.id === row.id)
+            if (row.x !== item?.pixel.x || row.y !== item?.pixel.y)
+              inconsistent(`设备位坐标未按 placeSlots 落库: ${row.id} ${row.x},${row.y}`)
+          }
+        } else if (place !== 'VERSION_CONFLICT') {
+          inconsistent(`placeSlots 意外失败: ${place}`)
+        }
+      }
+      console.log(
+        `T16 placeSlots ∥ #bind 20 轮结果分布: ${JSON.stringify(Object.fromEntries(tally))}`,
+      )
+      expect(deadlocks).toBe(0)
+      expect(inconsistencies).toBe(0)
+    }, 180_000)
+
     it('R3 删设备后：原私钥换令牌得 REVOKED、伪造私钥仍 AUTH_FAILED、轮换同口径', async () => {
       // 激活一台并保留终端私钥（activateNew 不回传 Terminal，这里单独走一遍）
       const created = await call('POST', '/v1/device-slots', {

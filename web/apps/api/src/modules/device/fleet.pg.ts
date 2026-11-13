@@ -1458,6 +1458,12 @@ export class DeviceFleetService {
     }[],
   ) {
     const { rows, changed, projects } = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      // 全局加锁顺序：槽位 id 升序。items 来自前端拖拽、顺序不可控；逐条
+      // #slotRow + UPDATE 会按传入顺序拿行锁，与同样按 id 升序锁齐的 #bind
+      // （见上文）交叉时先锁大 id、再锁小 id 就会互等对方的锁（40P01）。
+      // 事务开头先把本批设备位去重、升序锁齐，后面的读改都在已持有锁的行上做。
+      for (const slotId of [...new Set(items.map((item) => item.id))].sort())
+        await this.#lockSlot(tx, slotId)
       const out: (typeof deviceSlots.$inferSelect)[] = []
       const changed: string[] = []
       // 位置变了的设备位所在项目（绑没绑设备都算）：合并覆盖里有全部设备位的层，
