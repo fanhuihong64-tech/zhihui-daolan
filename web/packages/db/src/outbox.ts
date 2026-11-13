@@ -217,3 +217,33 @@ export async function purgeExpiredCredentialTombstones(
   )
   return rowCount ?? 0
 }
+
+/** 一条被清掉的分片上传会话：调用方按它删掉对象存储里的 .part 分片。 */
+export interface ExpiredMediaUpload {
+  tenantId: string
+  uploadId: string
+  received: number
+  chunkSize: number
+}
+
+/**
+ * 清理：过期（默认 24 小时）的分片上传会话（0040，B4-1）。返回被删的会话，调用方再删分片对象。
+ * 分片对象按 `序号` 平铺，序号数由 received / chunkSize 推出，不用列举目录。
+ */
+export async function purgeExpiredMediaUploads(pool: pg.Pool): Promise<ExpiredMediaUpload[]> {
+  const { rows } = await pool.query<{
+    tenant_id: string
+    id: string
+    received: string
+    chunk_size: number
+  }>(
+    `delete from media_upload_sessions where expires_at < now()
+     returning tenant_id, id, received, chunk_size`,
+  )
+  return rows.map((r) => ({
+    tenantId: r.tenant_id,
+    uploadId: r.id,
+    received: Number(r.received),
+    chunkSize: r.chunk_size,
+  }))
+}

@@ -12,6 +12,7 @@ import {
   pingDatabase,
   purgeExpiredCredentialTombstones,
   purgeExpiredIdempotencyKeys,
+  purgeExpiredMediaUploads,
   purgePublishedOutbox,
   QUEUES,
 } from '@zhijing/db'
@@ -194,7 +195,22 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
         const outbox = await purgePublishedOutbox(relayPool)
         const keys = await purgeExpiredIdempotencyKeys(relayPool)
         const tombstones = await purgeExpiredCredentialTombstones(relayPool)
-        workerLogger.info({ outbox, idempotencyKeys: keys, tombstones }, '定时清理完成')
+        // 过期没传完的分片：先删分片对象，再让行随之消失（行已在上面删掉，这里按返回的清单清对象）
+        const uploads = await purgeExpiredMediaUploads(relayPool)
+        let uploadParts = 0
+        for (const upload of uploads) {
+          const count = Math.ceil(upload.received / upload.chunkSize)
+          for (let index = 0; index < count; index += 1) {
+            await storage
+              .delete(`media-uploads/${upload.tenantId}/${upload.uploadId}/${index}.part`)
+              .catch(() => {})
+            uploadParts += 1
+          }
+        }
+        workerLogger.info(
+          { outbox, idempotencyKeys: keys, tombstones, uploads: uploads.length, uploadParts },
+          '定时清理完成',
+        )
       })
       relay.start()
       workersStarted = true

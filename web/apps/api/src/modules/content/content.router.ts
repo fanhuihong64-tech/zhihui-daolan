@@ -2,6 +2,7 @@ import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
 import type { MediaLibrary } from '../media/library.pg.js'
+import type { MediaUploads } from '../media/uploads.pg.js'
 import type { ContentImporter } from './importer.pg.js'
 import type { ContentActor, ContentService } from './texts.pg.js'
 import type { VoiceService } from './voice.pg.js'
@@ -38,11 +39,13 @@ export function createContentRouters(deps: {
   importer?: ContentImporter | undefined
   voice?: VoiceService | undefined
   media?: MediaLibrary | undefined
+  mediaUploads?: MediaUploads | undefined
 }) {
   const c = () => need(deps.content)
   const imp = () => need(deps.importer)
   const v = () => need(deps.voice)
   const m = () => need(deps.media)
+  const mu = () => need(deps.mediaUploads)
   const a = contentActorOf
 
   return {
@@ -185,6 +188,16 @@ export function createContentRouters(deps: {
           title: input.title,
           tags: input.tags,
         }),
+      ),
+      lookup: guarded.media.lookup.handler(({ input, context }) => m().lookup(a(context), input)),
+      uploadStart: guarded.media.uploadStart.handler(({ input, context }) =>
+        mu().start(a(context), input),
+      ),
+      uploadComplete: guarded.media.uploadComplete.handler(({ input, context }) =>
+        mu().complete(a(context), input.uploadId),
+      ),
+      deriveRetry: guarded.media.deriveRetry.handler(({ input, context }) =>
+        m().retryDerive(a(context), input.id),
       ),
       list: guarded.media.list.handler(({ input, context }) => m().list(a(context), input)),
       get: guarded.media.get.handler(({ input, context }) => m().get(a(context), input.id)),

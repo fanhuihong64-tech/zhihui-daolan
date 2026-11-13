@@ -509,6 +509,34 @@ export const errorCatalog = {
     action: '先在引用处换掉或移除，再删除；也可以直接「替换文件」，引用处会自动用上新文件',
     data: z.object({ refCount: z.int() }),
   },
+  MEDIA_UPLOAD_NOT_FOUND: {
+    status: 404,
+    reason: '这次上传已经过期或结束了',
+    action: '重新选一次文件；还在传的会话 24 小时内有效',
+  },
+  MEDIA_UPLOAD_CONFLICT: {
+    status: 409,
+    reason: '这一片上传的位置不对',
+    data: z.object({
+      received: z.int().nonnegative().meta({ description: '服务端实际收到的字节数，从这里继续传' }),
+    }),
+    action: '按返回的 received 接着传下一片',
+  },
+  MEDIA_UPLOAD_INCOMPLETE: {
+    status: 409,
+    reason: '文件还没有传完',
+    data: z.object({ received: z.int().nonnegative(), size: z.int().nonnegative() }),
+    action: '把剩下的字节传完再点完成',
+  },
+  MEDIA_HASH_MISMATCH: {
+    status: 422,
+    reason: '传上去的文件和选中的文件对不上',
+    data: z.object({
+      expected: z.string(),
+      actual: z.string(),
+    }),
+    action: '重新上传这个文件；文件可能在传输中被改动过',
+  },
   IMPORT_NOT_FOUND: {
     status: 404,
     reason: '找不到这次导入',

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -30,7 +31,7 @@ export class FsObjectStorage implements ObjectStorage {
   async put(key: string, body: Uint8Array, { contentType }: { contentType: string }) {
     const path = this.#path(key)
     await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
+    const tmp = `${path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
     await writeFile(tmp, body)
     await writeFile(`${path}${META_SUFFIX}`, JSON.stringify({ contentType }))
     await rename(tmp, path)
@@ -45,7 +46,7 @@ export class FsObjectStorage implements ObjectStorage {
   ) {
     const path = this.#path(key)
     await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
+    const tmp = `${path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
     let byteSize = 0
     const counted = (async function* () {
       for await (const chunk of source) {

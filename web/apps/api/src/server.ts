@@ -35,6 +35,7 @@ import { InsightService } from './modules/insight/service.pg.js'
 import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
 import { KnowledgeService } from './modules/knowledge/service.pg.js'
 import { MediaLibrary } from './modules/media/library.pg.js'
+import { MediaUploads } from './modules/media/uploads.pg.js'
 import { Notifier, PgNotifyDirectory } from './modules/notification/notifier.js'
 import { PgNotificationRepository } from './modules/notification/repository.pg.js'
 import { PhrasebookService } from './modules/phrasebook/service.pg.js'
@@ -197,12 +198,23 @@ const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor 
 // 多语言内容、介绍表导入、语音、媒体库（M2 I4）
 const content = new ContentService({ db: infra.db, projects })
 const media = new MediaLibrary({ db: infra.db, storage: infra.storage, content })
+const mediaUploads = new MediaUploads({
+  db: infra.db,
+  storage: infra.storage,
+  content,
+  media,
+})
 const importer = new ContentImporter({ db: infra.db, storage: infra.storage, content, media })
 // 视频转 H.264 1080p：上传时判定要转的入队，worker 里串行转（进度写库，后台面板轮询）
-if (config.runWorkers)
+if (config.runWorkers) {
   media.enqueueTranscode = async (job) => {
     await infra.boss.send(QUEUES.mediaTranscode, job, { singletonKey: job.mediaId })
   }
+  // 缩略图派生：上传完成立即返回，worker 里一次解码出三档 WebP（卡片先显示「正在生成缩略图」）
+  media.enqueueDerive = async (job) => {
+    await infra.boss.send(QUEUES.mediaDerive, job, { singletonKey: job.mediaId })
+  }
+}
 // 知识库（M2 I5）：没配置 EMBEDDING_BASE_URL / EMBEDDING_MODEL 时只用关键词检索
 const knowledge = new KnowledgeService({
   db: infra.db,
@@ -322,6 +334,7 @@ const app = await buildApp({
   importer,
   voice,
   media,
+  mediaUploads,
   knowledge,
   phrasebook,
   speechTranslate,
@@ -497,6 +510,15 @@ try {
         if (!job) return
         const result = await media.transcode(job.data.tenantId, job.data.mediaId)
         logger.info({ mediaId: job.data.mediaId, result }, '视频转码结束')
+      },
+    )
+    await infra.boss.work<{ tenantId: string; mediaId: string }>(
+      QUEUES.mediaDerive,
+      { batchSize: 1 },
+      async ([job]) => {
+        if (!job) return
+        const result = await media.deriveMedia(job.data.tenantId, job.data.mediaId)
+        logger.info({ mediaId: job.data.mediaId, result }, '缩略图派生结束')
       },
     )
     await infra.boss.work<{ tenantId: string; releaseId: string }>(

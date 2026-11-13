@@ -225,6 +225,20 @@
       "when": 1795800000000,
       "tag": "0036_rollout_notice_times",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795900000000,
+      "tag": "0040_media_upload_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796000000000,
+      "tag": "0041_media_derive_status",
+      "breakpoints": true
     }
   ]
 }

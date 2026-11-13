@@ -157,6 +157,17 @@ export const deviceCommandUpdatedEvent = eventEnvelopeSchema(
   z.object({ commandId: idSchema, deviceId: idSchema, status: z.string() }),
 ).meta({ id: 'DeviceCommandUpdatedEvent', title: '指令状态已变化' })
 
+// ── media：素材库（上传完成即可用，缩略图在后台异步派生；派生完通知后台刷新卡片）──
+export const mediaDerivedEvent = eventEnvelopeSchema(
+  'media.derived',
+  z.object({
+    mediaId: idSchema,
+    projectId: idSchema,
+    status: z.enum(['ready', 'failed']),
+    variants: z.int().nonnegative().meta({ description: '出了几档缩略图（失败时为 0）' }),
+  }),
+).meta({ id: 'MediaDerivedEvent', title: '素材缩略图已生成' })
+
 // ── space：空间树与底图（后台据此刷新空间树、底图版本列表；底图上传后由 worker 切片）──
 export const spaceChangedEvent = eventEnvelopeSchema(
   'space.space.changed',
@@ -297,6 +308,7 @@ export const eventSchemas = {
   'ai.phrasebook.audio_queued': phrasebookAudioQueuedEvent,
   'release.version.updated': releaseVersionUpdatedEvent,
   'release.rollout.updated': releaseRolloutUpdatedEvent,
+  'media.derived': mediaDerivedEvent,
   'space.route.changed': routeNetworkChangedEvent,
   'space.poi.changed': poiChangedEvent,
   'space.space.changed': spaceChangedEvent,
@@ -334,6 +346,7 @@ export const eventReadPermission: Record<EventTypeKey, string> = {
   'release.rollout.updated': 'release.rollout.read',
   'space.space.changed': 'space.space.read',
   'space.poi.changed': 'space.poi.read',
+  'media.derived': 'media.asset.read',
   'space.route.changed': 'space.route.read',
   'space.basemap.uploaded': 'space.space.read',
   'space.basemap.updated': 'space.space.read',

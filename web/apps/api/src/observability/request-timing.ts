@@ -14,13 +14,20 @@ export interface RequestTiming {
   startedAt: number
   dbMs: number
   dbQueries: number
+  /** 业务自报的分段耗时（毫秒），如上传收尾的 probe / store / enqueue */
+  marks: Record<string, number>
 }
 
 const storage = new AsyncLocalStorage<RequestTiming>()
 
 /** 在请求入口调用：建立本请求的计时上下文 */
 export function enterRequestTiming(): RequestTiming {
-  const timing: RequestTiming = { startedAt: performance.now(), dbMs: 0, dbQueries: 0 }
+  const timing: RequestTiming = {
+    startedAt: performance.now(),
+    dbMs: 0,
+    dbQueries: 0,
+    marks: {},
+  }
   storage.enterWith(timing)
   return timing
 }
@@ -34,6 +41,13 @@ export function recordDbQuery(ms: number): void {
   if (!timing) return
   timing.dbMs += ms
   timing.dbQueries += 1
+}
+
+/** 记一段业务耗时（同一名字累加）：uploadComplete 的 probe / store / enqueue 用它进 Server-Timing */
+export function recordTimingMark(name: string, ms: number): void {
+  const timing = storage.getStore()
+  if (!timing) return
+  timing.marks[name] = (timing.marks[name] ?? 0) + ms
 }
 
 /** 给连接池新建立的连接包一层查询计时（drizzle 走 promise 形式，不用回调） */
@@ -59,5 +73,8 @@ export function serverTimingHeader(timing: RequestTiming, totalMs: number): stri
   const db = Math.max(0, timing.dbMs)
   const app = Math.max(0, totalMs - db)
   const f = (n: number): string => (Math.round(n * 10) / 10).toString()
-  return `db;dur=${f(db)}, app;dur=${f(app)}, total;dur=${f(totalMs)}`
+  const marks = Object.entries(timing.marks)
+    .map(([name, ms]) => `, ${name};dur=${f(ms)}`)
+    .join('')
+  return `db;dur=${f(db)}, app;dur=${f(app)}, total;dur=${f(totalMs)}${marks}`
 }
