@@ -4,6 +4,7 @@ import { usePlatformSystem } from '../../api/queries.ts'
 import { formatMoment, platformVersionLabel } from '../format.ts'
 import { Page } from '../page.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
+import { BrainPanel } from './brain-panel.tsx'
 import { Panel, Row } from './shared.tsx'
 
 /** 平台总控 · 系统：版本、语音服务、存储与备份；操作日志在「账号与权限」的审计日志里 */
@@ -64,6 +65,9 @@ export function PlatformSystemPage() {
           </Panel>
         </div>
       )}
+      <div className="mt-4 tablet:mt-6">
+        <BrainPanel />
+      </div>
     </Page>
   )
 }
