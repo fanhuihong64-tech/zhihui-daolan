@@ -319,7 +319,7 @@ jobs:
           name: h5-screens
           path: web/apps/h5/test-results/shots
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
       - name: 失败时输出 API 与网关日志
         if: failure()
@@ -337,7 +337,7 @@ jobs:
             web/apps/admin/test-results
             web/apps/h5/playwright-report
             web/apps/h5/test-results
-          retention-days: 7
+          retention-days: 3
 
   gateway:
     name: gateway（Go：fmt · vet · test · build）

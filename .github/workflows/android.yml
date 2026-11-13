@@ -60,13 +60,16 @@ jobs:
           name: android-screens
           path: android/app/build/outputs/roborazzi/*.png
           if-no-files-found: warn
+          retention-days: 3
 
-      - name: 上传 APK
+      - name: 上传 APK（只在打标签发版时）
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v5
         with:
           name: android-apk
           path: android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+          retention-days: 3
 
       - name: 上传测试与 lint 报告
         if: failure()
@@ -77,3 +80,4 @@ jobs:
             android/**/build/reports/**
             android/**/build/test-results/**
           if-no-files-found: ignore
+          retention-days: 3
