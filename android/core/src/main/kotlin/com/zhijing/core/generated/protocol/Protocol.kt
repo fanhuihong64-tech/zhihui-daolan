@@ -380,6 +380,8 @@ enum class DeviceEventKind {
     OFFLINE_SUMMARY,
     @SerialName("usageBatch")
     USAGE_BATCH,
+    @SerialName("rollout_notice_shown")
+    ROLLOUT_NOTICE_SHOWN,
 }
 
 /** 终端事件 */
@@ -478,6 +480,8 @@ enum class DeviceMessageType {
     ASSIST_REPLY,
     @SerialName("assist.signal")
     ASSIST_SIGNAL,
+    @SerialName("rollout.notice")
+    ROLLOUT_NOTICE,
 }
 
 /** 麦克风来源 */
@@ -603,6 +607,13 @@ data class DeviceRegisterResponse(
     val claimUrl: String? = null,
     /** 建议的长轮询等待秒数 */
     val pollWaitSeconds: Long,
+)
+
+/** 更新提示已显示 */
+@Serializable
+data class DeviceRolloutNoticeShown(
+    /** UUIDv7 标识 */
+    val rolloutId: String,
 )
 
 /** 轮换设备凭据 */
@@ -737,6 +748,21 @@ data class PowerScheduleRule(
 @Serializable
 class RebootParams
 
+/** 下发开始提示 */
+@Serializable
+data class RolloutNoticePayload(
+    /** UUIDv7 标识 */
+    val rolloutId: String,
+    val releaseSeq: Long,
+    val versionLabel: String,
+    val kind: UpdateContentNoticeKind,
+    val estimatedBytes: Long,
+    val batch: Long,
+    val expectedStartAt: String? = null,
+    val title: String,
+    val quiet: Boolean,
+)
+
 /** 截屏 */
 @Serializable
 data class ScreenshotParams(
@@ -764,3 +790,18 @@ data class SetPowerScheduleParams(
 data class SetVolumeParams(
     val level: Long,
 )
+
+/** 更新提示种类 */
+@Serializable
+enum class UpdateContentNoticeKind {
+    @SerialName("content")
+    CONTENT,
+    @SerialName("customize")
+    CUSTOMIZE,
+    @SerialName("standby")
+    STANDBY,
+    @SerialName("settings")
+    SETTINGS,
+    @SerialName("device_layer")
+    DEVICE_LAYER,
+}
