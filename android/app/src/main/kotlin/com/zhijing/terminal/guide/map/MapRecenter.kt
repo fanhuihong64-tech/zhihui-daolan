@@ -1,6 +1,5 @@
 package com.zhijing.terminal.guide.map
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.createBitmap
 import com.zhijing.core.content.BasemapProjection
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.map.CameraView
@@ -106,7 +106,7 @@ fun sampleEdgeColor(content: GuideContent): String? {
     val ts = BasemapProjection.TILE_SIZE
     val source = TileSource(b, content.basemapFile)
     try {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val canvas = Canvas(bitmap)
         var any = false
         for (ty in 0 until ceil(h / ts.toDouble()).toInt()) for (tx in 0 until ceil(w / ts.toDouble()).toInt()) {

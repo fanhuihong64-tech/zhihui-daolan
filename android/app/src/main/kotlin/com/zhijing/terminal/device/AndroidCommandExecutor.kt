@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.PixelCopy
+import androidx.core.graphics.createBitmap
 import com.zhijing.core.activation.DeviceApiException
 import com.zhijing.core.activation.DeviceErrorText
 import com.zhijing.core.content.ContentReconciler
@@ -209,7 +210,7 @@ class AndroidCommandExecutor(
         val window = activity.window
         val view = window.decorView
         if (view.width <= 0 || view.height <= 0) return null
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(view.width, view.height)
         return suspendCancellableCoroutine { cont ->
             PixelCopy.request(window, bitmap, { result ->
                 cont.resume(if (result == PixelCopy.SUCCESS) bitmap else null)
