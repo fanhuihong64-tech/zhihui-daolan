@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { APIRequestContext } from '@playwright/test'
 import type { Space } from '@zhijing/contract'
+import { pixelToPseudo } from '@zhijing/core'
 import sharp from 'sharp'
 
 /**
@@ -62,7 +63,7 @@ export const PICKER_TARGET = { x: 12_000, y: 6750 }
  */
 export async function bigBasemapFile(): Promise<string> {
   if (existsSync(BASEMAP_CACHE)) {
-    const meta = await sharp(BASEMAP_CACHE).metadata()
+    const meta = await sharp(BASEMAP_CACHE, { limitInputPixels: false }).metadata()
     if (meta.width === BASEMAP_WIDTH && meta.height === BASEMAP_HEIGHT) return BASEMAP_CACHE
   }
   const W = 12_000
@@ -245,7 +246,27 @@ export async function ensurePickerFixture(
     )
   }
 
-  if (space.basemap?.width !== 24_000 || !space.tiles) {
+  // 对象存储可能被别的会话清过：底图记录还在、PMTiles 已丢 → 瓦片接口 500。
+  // 先探一块瓦片，拿不到就重传（重传会切片并生成新的版本）。
+  const tileAlive = async () => {
+    if (!space?.tiles || !space.basemap) return false
+    // 取底图中心在最小缩放级的那块瓦片（伪墨卡托坐标）：0/0/0 本来就不存在，不能拿来探活
+    const t = space.tiles
+    const frame = {
+      width: space.basemap.width,
+      height: space.basemap.height,
+      maxLevel: t.maxLevel,
+      zoomOffset: t.zoomOffset,
+    }
+    const { lng, lat } = pixelToPseudo(frame, frame.width / 2, frame.height / 2)
+    const n = 2 ** t.minZoom
+    const x = Math.floor(((lng + 180) / 360) * n)
+    const rad = (lat * Math.PI) / 180
+    const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n)
+    const res = await request.get(`/v1/basemaps/${t.versionId}/tiles/${t.minZoom}/${x}/${y}`)
+    return res.ok()
+  }
+  if (space.basemap?.width !== 24_000 || !space.tiles || !(await tileAlive())) {
     const buffer = await readFile(await bigBasemapFile())
     const version = await json<{ id: string; status: string }>(
       await request.post(`/v1/spaces/${space.id}/basemaps`, {

@@ -17,6 +17,7 @@ import {
   type MapLayerMouseEvent,
   Map as MapLibreMap,
   type MapMouseEvent,
+  type MapTouchEvent,
   type StyleSpecification,
   setWorkerUrl,
 } from 'maplibre-gl'
@@ -34,6 +35,7 @@ import {
   zoomTiers,
 } from './map-shared.ts'
 import { buildSprites, readMapColors } from './markers.ts'
+import { pickSlotAt, SLOT_LONG_PRESS, SLOT_LONG_PRESS_CANCEL, SLOT_MOVE_MIN } from './slot-move.ts'
 import { tileUrlsAround } from './tile-prefetch.ts'
 
 setWorkerUrl(maplibreWorkerUrl)
@@ -55,8 +57,12 @@ export interface EditorMapProps {
   showLabels: boolean
   selectedIds: ReadonlySet<string>
   selectedSlotId: string | null
-  mode: 'select' | 'place' | 'draw'
+  /** 移动设备模式里多选的设备位（框选 / Shift 点选） */
+  selectedSlotIds?: ReadonlySet<string>
+  mode: 'select' | 'place' | 'draw' | 'move'
   readOnly?: boolean
+  /** 平板触屏也允许长按拖动设备位（手机仍只读） */
+  touchEdit?: boolean
   showRoutes: boolean
   /** 碰撞避让预览：打开后按终端规则隐藏会互相压住的标记 */
   collisionPreview: boolean
@@ -65,9 +71,12 @@ export interface EditorMapProps {
   focus?: { id: string; nonce: number } | null
   onSelect: (ids: string[], additive: boolean) => void
   onSelectSlot: (id: string | null) => void
+  /** 框选 / Shift 点选设备位（移动设备模式）；additive 为 Shift 追加 */
+  onSelectSlots?: (ids: string[], additive: boolean) => void
   onPlace: (pixel: Pixel) => void
   onMovePois: (moves: { id: string; from: Pixel; to: Pixel }[]) => void
-  onMoveSlot: (id: string, from: Pixel | null, to: Pixel) => void
+  /** 一台或多台设备位一起挪：批量只发一次 place（B3-2） */
+  onMoveSlots: (moves: { id: string; from: Pixel; to: Pixel }[]) => void
   onZoomTier?: (tier: 'far' | 'mid' | 'near') => void
   onDrawPoint: (target: SnapTarget | Pt) => void
   onDrawEnd: () => void
@@ -93,6 +102,18 @@ export interface EditorMapProps {
   className?: string
   /** 项目换过的图标：图标键 → 图片地址 */
   iconOverrides?: Partial<Record<string, string>> | undefined
+  /** 地图能力出口（「放到地图中心」、方向键步长）：只暴露读数与镜头，不碰业务数据 */
+  apiRef?: { current: EditorMapApi | null } | undefined
+}
+
+/** 空间页从地图拿到的只读能力（B3-2） */
+export interface EditorMapApi {
+  /** 当前地图中心对应的底图像素（整数） */
+  center: () => Pixel
+  /** 当前缩放下一个屏幕像素等于多少原图像素 */
+  imagePerScreen: () => number
+  project: (x: number, y: number) => { x: number; y: number }
+  camera: () => { lng: number; lat: number; zoom: number }
 }
 
 type MapStatus = 'loading' | 'ready' | 'error' | 'lost'
@@ -129,6 +150,8 @@ export function EditorMap(props: EditorMapProps) {
   /** 重建地图（重试、显卡恢复失败）时保持原来的视角，画面不跳 */
   const camera = useRef<{ key: string; center: [number, number]; zoom: number } | null>(null)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  /** 悬停在设备位上：「拖动可移动」气泡（跟着指针走） */
+  const [hover, setHover] = useState<{ x: number; y: number; name: string } | null>(null)
   const { frame } = props.basemap
   const basemapKey = `${props.basemap.tiles?.url ?? ''}|${props.basemap.imageUrl ?? ''}|${frame.width}x${frame.height}`
   const minZoom = props.basemap.tiles?.minZoom ?? 10
@@ -332,6 +355,17 @@ export function EditorMap(props: EditorMapProps) {
         zoomTo: (zoom: number, x: number, y: number) =>
           map.jumpTo({ zoom, center: toLngLat({ x, y }) }),
         loaded: () => map.loaded() && !!map.getLayer('poi-far'),
+      }
+    if (props.apiRef)
+      props.apiRef.current = {
+        center: () => {
+          const c = map.getCenter()
+          const p = toPixel(c.lng, c.lat)
+          return { x: Math.round(p.x), y: Math.round(p.y) }
+        },
+        imagePerScreen: () => imagePerScreenAt(frame, map.getZoom()),
+        project: (x, y) => map.project(toLngLat({ x, y })),
+        camera: () => ({ lng: map.getCenter().lng, lat: map.getCenter().lat, zoom: map.getZoom() }),
       }
 
     map.on('load', async () => {
@@ -569,8 +603,9 @@ export function EditorMap(props: EditorMapProps) {
           },
           // 终端不显示的点位在后台半透明
           paint: {
-            'icon-opacity': ['case', ['get', 'hidden'], 0.4, 1],
-            'text-opacity': ['case', ['get', 'hidden'], 0.5, 1],
+            // 移动设备模式里点位退到背景（只当参照物，不再抢按下）
+            'icon-opacity': ['case', ['get', 'dim'], 0.35, ['case', ['get', 'hidden'], 0.4, 1]],
+            'text-opacity': ['case', ['get', 'dim'], 0.45, ['case', ['get', 'hidden'], 0.5, 1]],
             'text-color': selected ? colors.selected : colors.poi,
             'text-halo-color': colors.ring,
             'text-halo-width': 1.6,
@@ -596,7 +631,16 @@ export function EditorMap(props: EditorMapProps) {
           'icon-image': ['case', ['get', 'here'], 'device-here', 'device'],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
+          // 移动设备模式才显示名字（其余时候底图保持干净）
+          'text-field': ['case', ['get', 'label'], ['get', 'name'], ''],
+          'text-font': [LABEL_FONT],
+          'text-size': 12,
+          'text-offset': [0, 1.5],
+          'text-anchor': 'top',
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
         },
+        paint: { 'text-color': colors.poi, 'text-halo-color': colors.ring, 'text-halo-width': 1.6 },
       })
       layerFor('poi-selected', ['==', ['get', 'selected'], true], 0)
       map.addLayer({
@@ -634,20 +678,36 @@ export function EditorMap(props: EditorMapProps) {
     }
     map.on('zoomend', zoomTier)
 
-    // ── 指针交互：点选、落点、拖动点位 / 设备位、Shift 框选 ──
-    let drag:
-      | { kind: 'poi'; ids: string[]; origin: Map<string, Pixel>; start: Pixel; moved: boolean }
-      | { kind: 'node'; id: string; moved: boolean }
-      | { kind: 'slot'; id: string; origin: Pixel | null; moved: boolean }
-      | { kind: 'box'; x0: number; y0: number; additive: boolean }
-      | null = null
-
-    const poiAt = (e: MapLayerMouseEvent | MapMouseEvent) => {
+    const poiAt = (e: MapLayerMouseEvent | MapMouseEvent | MapTouchEvent) => {
       const layers = POI_LAYERS.filter((l) => map.getLayer(l))
-      const hit = map.queryRenderedFeatures(e.point, {
-        layers: [...layers, 'slots'].filter((l) => map.getLayer(l)),
-      })[0]
-      return hit
+      if (!layers.length) return undefined
+      const point = 'point' in e ? e.point : (e as MapTouchEvent).points[0]
+      return point ? map.queryRenderedFeatures(point, { layers })[0] : undefined
+    }
+
+    /**
+     * 设备位命中：先在小方框里取候选（精灵本身 28px），再按「投影到屏幕的中心」算方框距离，
+     * 落在 44×44 内才算命中。矩形粗查 + 中心精判，30px 外不会再误抓到设备位。
+     */
+    const slotAt = (point: { x: number; y: number } | undefined) => {
+      if (!point || !map.getLayer('slots')) return null
+      const cand = map.queryRenderedFeatures(
+        [
+          [point.x - 48, point.y - 48],
+          [point.x + 48, point.y + 48],
+        ],
+        { layers: ['slots'] },
+      )
+      const projected = cand.flatMap((f) => {
+        const props = f.properties ?? {}
+        const x = Number(props.x ?? Number.NaN)
+        const y = Number(props.y ?? Number.NaN)
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return []
+        const sp = map.project(toLngLat({ x, y }))
+        return [{ id: String(props.id), x: sp.x, y: sp.y, name: String(props.name ?? '') }]
+      })
+      const best = pickSlotAt(projected, point)
+      return best ? { id: best.item.id, name: best.item.name, d: best.distance } : null
     }
 
     const snapPoint = (p: Pixel, moving: ReadonlySet<string>) => {
@@ -684,6 +744,19 @@ export function EditorMap(props: EditorMapProps) {
 
     /** 当前缩放下一个屏幕像素是多少原图像素 */
     const imagePerScreen = () => imagePerScreenAt(frame, map.getZoom())
+
+    /**
+     * 设备位只吸附路网垂足（B3-2）：不吸点位、不吸节点，和点位叠放时不会被拉过去重合。
+     * Alt 临时关掉吸附；半径按屏幕像素算（8px），缩放不影响手感。
+     */
+    const snapSlot = (p: Pixel, alt: boolean) => {
+      if (!latest.current.snap || alt) return { p, snapped: false }
+      const k = imagePerScreen()
+      const hit = snapToGraph(latest.current.network, p, { node: 0, edge: SNAP_EDGE * k })
+      if (!hit || hit.kind !== 'edge') return { p, snapped: false }
+      return { p: { x: Math.round(hit.point.x), y: Math.round(hit.point.y) }, snapped: true }
+    }
+
     const drawSnap = (e: MapMouseEvent): SnapTarget | Pt => {
       const p = toPixel(e.lngLat.lng, e.lngLat.lat)
       const k = imagePerScreen()
@@ -716,27 +789,89 @@ export function EditorMap(props: EditorMapProps) {
         })),
       } as GeoData)
 
+    type SlotDrag = {
+      ids: string[]
+      origin: Map<string, Pixel>
+      startPix: Pixel
+      start: { x: number; y: number }
+      moved: boolean
+      last: Map<string, Pixel> | null
+    }
+
+    let drag:
+      | { kind: 'poi'; ids: string[]; origin: Map<string, Pixel>; start: Pixel; moved: boolean }
+      | { kind: 'node'; id: string; moved: boolean }
+      | ({ kind: 'slot' } & SlotDrag)
+      | { kind: 'box'; x0: number; y0: number; additive: boolean; slotsOnly: boolean }
+      | null = null
+
+    /** 一次拖动的目标位置：单台吸附路网垂足，多台保持相对位置整体平移 */
+    const slotTargets = (d: SlotDrag, here: Pixel, alt: boolean) => {
+      const dx = here.x - d.startPix.x
+      const dy = here.y - d.startPix.y
+      const out = new Map<string, Pixel>()
+      if (d.ids.length === 1) {
+        const id = d.ids[0] as string
+        const o = d.origin.get(id) as Pixel
+        const { p } = snapSlot({ x: o.x + dx, y: o.y + dy }, alt)
+        out.set(id, { x: Math.round(p.x), y: Math.round(p.y) })
+        return out
+      }
+      for (const [id, o] of d.origin)
+        out.set(id, { x: Math.round(o.x + dx), y: Math.round(o.y + dy) })
+      return out
+    }
+
+    const beginSlotDrag = (hit: { id: string }, startScreen: { x: number; y: number }) => {
+      const s = latest.current
+      const ids =
+        s.mode === 'move' && s.selectedSlotIds?.has(hit.id) ? [...s.selectedSlotIds] : [hit.id]
+      const origin = new Map<string, Pixel>()
+      for (const slot of s.slots)
+        if (ids.includes(slot.id) && slot.position) origin.set(slot.id, { ...slot.position.pixel })
+      if (!origin.size) return null
+      return {
+        ids: [...origin.keys()],
+        origin,
+        startPix: toPixel(
+          ...(map.unproject([startScreen.x, startScreen.y]).toArray() as [number, number]),
+        ),
+        start: { ...startScreen },
+        moved: false,
+        last: null,
+      }
+    }
+
     map.on('mousedown', (e) => {
       const s = latest.current
       if (s.readOnly || e.originalEvent.button !== 0 || s.mode === 'draw') return
+      const slotHit = slotAt(e.point)
+      const poiHit = poiAt(e)
+      // 移动设备模式：设备位图层置顶，按下永远先拿设备位（与点位叠放也拖得动）
+      const takeSlot =
+        !!slotHit &&
+        (s.mode === 'move' ||
+          !poiHit ||
+          s.selectedSlotId === slotHit.id ||
+          (s.selectedSlotIds?.has(slotHit.id) ?? false))
+      if (takeSlot && slotHit) {
+        const next = beginSlotDrag(slotHit, { x: e.point.x, y: e.point.y })
+        if (next) {
+          drag = { kind: 'slot', ...next, moved: false, last: null }
+          map.dragPan.disable()
+          return
+        }
+      }
       const node = map.getLayer('nodes')
         ? map.queryRenderedFeatures(e.point, { layers: ['nodes'] })[0]
         : undefined
-      if (node && !poiAt(e)) {
+      if (node && !poiHit && !slotHit) {
         drag = { kind: 'node', id: String(node.properties?.id), moved: false }
         map.dragPan.disable()
         return
       }
-      const hit = poiAt(e)
-      if (hit?.layer.id === 'slots') {
-        const id = String(hit.properties?.id)
-        const slot = s.slots.find((x) => x.id === id)
-        drag = { kind: 'slot', id, origin: slot?.position?.pixel ?? null, moved: false }
-        map.dragPan.disable()
-        return
-      }
-      if (hit) {
-        const id = String(hit.properties?.id)
+      if (poiHit) {
+        const id = String(poiHit.properties?.id)
         const ids = s.selectedIds.has(id) ? [...s.selectedIds] : [id]
         const origin = new Map(
           s.pois.filter((p) => ids.includes(p.id)).map((p) => [p.id, { ...p.pixel }] as const),
@@ -752,7 +887,13 @@ export function EditorMap(props: EditorMapProps) {
         return
       }
       if (e.originalEvent.shiftKey) {
-        drag = { kind: 'box', x0: e.point.x, y0: e.point.y, additive: true }
+        drag = {
+          kind: 'box',
+          x0: e.point.x,
+          y0: e.point.y,
+          additive: true,
+          slotsOnly: s.mode === 'move',
+        }
         map.dragPan.disable()
       }
     })
@@ -801,31 +942,50 @@ export function EditorMap(props: EditorMapProps) {
         renderNetwork(map, { ...st, network: moved })
         return
       }
-      const hit = !drag ? poiAt(e) : null
+      if (drag?.kind === 'slot') {
+        const d = drag
+        const dx = e.point.x - d.start.x
+        const dy = e.point.y - d.start.y
+        if (!d.moved && Math.hypot(dx, dy) < SLOT_MOVE_MIN) return
+        d.moved = true
+        const here = toPixel(e.lngLat.lng, e.lngLat.lat)
+        const targets = slotTargets(d, here, e.originalEvent.altKey)
+        d.last = targets
+        renderSlots(map, st, targets)
+        map.getCanvas().style.cursor = 'grabbing'
+        return
+      }
+      const slotHover = !drag ? slotAt(e.point) : null
+      const hit = !drag ? poiAt(e) : undefined
       map.getCanvas().style.cursor = drag
         ? 'grabbing'
-        : hit && !latest.current.readOnly
+        : slotHover && !st.readOnly
           ? 'grab'
-          : latest.current.mode === 'place'
-            ? 'crosshair'
-            : ''
+          : hit && !st.readOnly
+            ? 'grab'
+            : st.mode === 'place'
+              ? 'crosshair'
+              : ''
+      // 气泡只在名字变了或指针走了 8px 才更新，避免每个 mousemove 都重渲染整张地图的数据源
+      setHover((prev) => {
+        if (!slotHover) return prev === null ? prev : null
+        if (
+          prev &&
+          prev.name === slotHover.name &&
+          Math.abs(prev.x - e.point.x) < 8 &&
+          Math.abs(prev.y - e.point.y) < 8
+        )
+          return prev
+        return { x: e.point.x, y: e.point.y, name: slotHover.name }
+      })
       if (!drag) return
       if (drag.kind === 'box') {
         setBox({ x0: drag.x0, y0: drag.y0, x1: e.point.x, y1: e.point.y })
         return
       }
       const here = toPixel(e.lngLat.lng, e.lngLat.lat)
-      if (drag.kind === 'slot') {
-        drag.moved = true
-        const { p, guides } = snapPoint(here, new Set())
-        setGuides(guides)
-        renderSlots(map, latest.current, { id: drag.id, pixel: p })
-        return
-      }
       const dx = here.x - drag.start.x
       const dy = here.y - drag.start.y
-      const screenMoved = Math.hypot(dx, dy) * map.getZoom() > 0 // 任何移动都算；点击判定见 mouseup
-      if (!screenMoved) return
       drag.moved = true
       // 单个点位才做吸附（多选整体平移保持相对位置）
       let offset = { x: dx, y: dy }
@@ -850,6 +1010,7 @@ export function EditorMap(props: EditorMapProps) {
       drag = null
       map.dragPan.enable()
       setGuides([])
+      setHover(null)
       if (!d) return
       if (d.kind === 'node') {
         if (d.moved) {
@@ -865,6 +1026,20 @@ export function EditorMap(props: EditorMapProps) {
         const b = toPixel(e.lngLat.lng, e.lngLat.lat)
         const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)]
         const [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+        if (d.slotsOnly) {
+          const ids = s.slots
+            .filter(
+              (slot) =>
+                slot.position &&
+                slot.position.pixel.x >= x0 &&
+                slot.position.pixel.x <= x1 &&
+                slot.position.pixel.y >= y0 &&
+                slot.position.pixel.y <= y1,
+            )
+            .map((slot) => slot.id)
+          s.onSelectSlots?.(ids, d.additive)
+          return
+        }
         if (s.roadsActive && s.onBoxRoads) {
           s.onBoxRoads({ x0, y0, x1, y1 }, d.additive)
           return
@@ -878,9 +1053,15 @@ export function EditorMap(props: EditorMapProps) {
       const here = toPixel(e.lngLat.lng, e.lngLat.lat)
       if (d.kind === 'slot') {
         if (d.moved) {
-          const { p } = snapPoint(here, new Set())
-          s.onMoveSlot(d.id, d.origin, { x: Math.round(p.x), y: Math.round(p.y) })
-        } else s.onSelectSlot(d.id)
+          const targets = d.last ?? slotTargets(d, here, e.originalEvent.altKey)
+          s.onMoveSlots(
+            [...d.origin]
+              .filter(([id]) => targets.has(id))
+              .map(([id, from]) => ({ id, from, to: targets.get(id) as Pixel })),
+          )
+        } else if (s.mode === 'move' && e.originalEvent.shiftKey) {
+          s.onSelectSlots?.(d.ids, true)
+        } else s.onSelectSlot(d.ids[0] ?? null)
         return
       }
       const startScreen = map.project(toLngLat(d.start))
@@ -908,8 +1089,11 @@ export function EditorMap(props: EditorMapProps) {
       )
     })
 
+    /** 触屏轻点后浏览器还会补一个 click：别让它把刚选中的东西清掉 */
+    let lastTouchAt = 0
     map.on('click', (e) => {
       const s = latest.current
+      if (Date.now() - lastTouchAt < 500) return
       if (nodeClicked) {
         nodeClicked = false
         return
@@ -932,7 +1116,11 @@ export function EditorMap(props: EditorMapProps) {
         if (inImage('kind' in target ? target.point : target)) s.onDrawPoint(target)
         return
       }
-      if (poiAt(e)) return
+      if (poiAt(e) || slotAt(e.point)) return
+      if (s.mode === 'move') {
+        if (!e.originalEvent.shiftKey) s.onSelectSlots?.([], false)
+        return
+      }
       if (s.mode === 'select' && !s.readOnly) {
         const edge = edgeAt(e)
         if (edge) {
@@ -970,13 +1158,116 @@ export function EditorMap(props: EditorMapProps) {
     // 指针离开地图（比如去点「保存」）：橡皮筋线收起，不留一条拖到半路的虚线
     map.getCanvasContainer().addEventListener('mouseleave', () => {
       ;(map.getSource('draw') as GeoJSONSource | undefined)?.setData(empty)
+      setHover(null)
     })
 
-    // 触屏（手机只读）：轻点选中
+    // ── 触屏：平板长按 300ms 进入拖动；手机 readOnly，不接 ──
+    let touch:
+      | {
+          kind: 'pending'
+          id: string
+          origin: Map<string, Pixel>
+          startPix: Pixel
+          start: { x: number; y: number }
+          timer: ReturnType<typeof setTimeout>
+        }
+      | ({ kind: 'drag' } & SlotDrag)
+      | null = null
+
+    const endTouch = () => {
+      if (touch?.kind === 'pending') clearTimeout(touch.timer)
+      touch = null
+      map.dragPan.enable()
+      setHover(null)
+    }
+
+    map.on('touchstart', (e) => {
+      const s = latest.current
+      lastTouchAt = Date.now()
+      if (s.readOnly || !s.touchEdit || s.mode === 'draw') return
+      if (e.points.length !== 1) {
+        endTouch()
+        return
+      }
+      const point = e.points[0] as { x: number; y: number }
+      const hit = slotAt(point)
+      if (!hit) {
+        endTouch()
+        return
+      }
+      const next = beginSlotDrag(hit, point)
+      if (!next) return
+      const start = { x: point.x, y: point.y }
+      const timer = setTimeout(() => {
+        if (touch?.kind !== 'pending') return
+        touch = { kind: 'drag', ...next, moved: false, last: null }
+        // 长按成立：立刻停掉地图平移，同一个手势里不会出现「设备位和地图一起跑」
+        map.dragPan.disable()
+        navigator.vibrate?.(10)
+        setHover({ x: start.x, y: start.y, name: hit.name })
+      }, SLOT_LONG_PRESS)
+      touch = {
+        kind: 'pending',
+        id: hit.id,
+        origin: next.origin,
+        startPix: next.startPix,
+        start,
+        timer,
+      }
+    })
+
+    map.on('touchmove', (e) => {
+      const d = touch
+      if (!d) return
+      const point = e.points[0] as { x: number; y: number } | undefined
+      if (!point) return
+      if (d.kind === 'pending') {
+        // 还没到 300ms 就移动了：这是要平移地图，取消长按
+        if (Math.hypot(point.x - d.start.x, point.y - d.start.y) > SLOT_LONG_PRESS_CANCEL) {
+          clearTimeout(d.timer)
+          touch = null
+          setHover(null)
+        }
+        return
+      }
+      const lngLat = e.lngLats[0]
+      if (!lngLat) return
+      const here = toPixel(lngLat.lng, lngLat.lat)
+      const targets = slotTargets(d, here, false)
+      d.moved = true
+      d.last = targets
+      renderSlots(map, latest.current, targets)
+    })
+
     map.on('touchend', (e) => {
-      const hit = poiAt(e as unknown as MapMouseEvent)
-      if (hit?.layer.id === 'slots') latest.current.onSelectSlot(String(hit.properties?.id))
-      else if (hit) latest.current.onSelect([String(hit.properties?.id)], false)
+      lastTouchAt = Date.now()
+      const d = touch
+      endTouch()
+      if (d?.kind === 'drag') {
+        if (d.moved && d.last)
+          latest.current.onMoveSlots(
+            [...d.origin]
+              .filter(([id]) => d.last?.has(id))
+              .map(([id, from]) => ({ id, from, to: d.last?.get(id) as Pixel })),
+          )
+        return
+      }
+      if (d?.kind === 'pending') {
+        latest.current.onSelectSlot(d.id)
+        return
+      }
+      // 轻点：设备位优先，其次点位（手机只读时也能看）
+      const point = e.points[0]
+      const hit = slotAt(point)
+      if (hit) latest.current.onSelectSlot(hit.id)
+      else {
+        const poi = poiAt(e)
+        if (poi) latest.current.onSelect([String(poi.properties?.id)], false)
+      }
+    })
+
+    map.on('touchcancel', () => {
+      endTouch()
     })
 
     const ro = new ResizeObserver(() => map.resize())
@@ -988,6 +1279,7 @@ export function EditorMap(props: EditorMapProps) {
       clearTimeout(prefetchTimer)
       const c = map.getCenter()
       camera.current = { key: basemapKey, center: [c.lng, c.lat], zoom: map.getZoom() }
+      if (props.apiRef) props.apiRef.current = null
       map.remove()
       mapRef.current = null
       setReady(false)
@@ -1005,6 +1297,9 @@ export function EditorMap(props: EditorMapProps) {
     renderPois(map, props)
     renderSlots(map, props)
     renderNetwork(map, props)
+    // 移动设备模式：设备位图层置顶，按下先拿到设备位；退出后回到点位选中层之下
+    if (props.mode === 'move') map.moveLayer('slots')
+    else if (map.getLayer('poi-selected')) map.moveLayer('slots', 'poi-selected')
     if (props.mode === 'draw') map.doubleClickZoom.disable()
     else map.doubleClickZoom.enable()
     if (props.mode !== 'draw' || !props.drawFrom)
@@ -1160,6 +1455,16 @@ export function EditorMap(props: EditorMapProps) {
       <div className="absolute inset-0">
         <div ref={container} className="size-full" data-testid="space-map" />
       </div>
+      {hover && (
+        <div
+          aria-hidden
+          data-testid="slot-hover-tip"
+          className="pointer-events-none absolute z-(--zj-z-raised) rounded-control border border-line-hairline bg-surface-raised px-2 py-1 text-caption text-text-secondary"
+          style={{ left: hover.x + 16, top: hover.y + 16 }}
+        >
+          {hover.name ? `${hover.name} · 拖动可移动` : '拖动可移动'}
+        </div>
+      )}
       {box && (
         <div
           aria-hidden
@@ -1208,6 +1513,7 @@ export function EditorMap(props: EditorMapProps) {
             level: p.displayLevel,
             selected: s.selectedIds.has(p.id),
             hidden: p.status === 'hidden',
+            dim: s.mode === 'move',
             name: p.name.zh,
             label: s.showLabels && p.labelVisible,
             // 优先级：选中 > 远档 > 中 > 近，同档按创建顺序
@@ -1261,16 +1567,25 @@ export function EditorMap(props: EditorMapProps) {
     } as GeoData)
   }
 
-  function renderSlots(map: MapLibreMap, s: EditorMapProps, moving?: { id: string; pixel: Pixel }) {
+  function renderSlots(map: MapLibreMap, s: EditorMapProps, moving?: Map<string, Pixel>) {
+    const moveMode = s.mode === 'move'
     ;(map.getSource('slots') as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
       features: s.slots
         .map((slot) => {
-          const pixel = moving?.id === slot.id ? moving.pixel : slot.position?.pixel
+          const pixel = moving?.get(slot.id) ?? slot.position?.pixel
           if (!pixel) return null
           return {
             type: 'Feature' as const,
-            properties: { id: slot.id, here: slot.id === s.selectedSlotId },
+            properties: {
+              id: slot.id,
+              name: slot.name,
+              label: moveMode,
+              here: slot.id === s.selectedSlotId || (s.selectedSlotIds?.has(slot.id) ?? false),
+              // 命中和吸附都用原图像素：屏幕上按投影后的距离判，不受缩放影响
+              x: pixel.x,
+              y: pixel.y,
+            },
             geometry: { type: 'Point' as const, coordinates: toLngLat(pixel) },
           }
         })

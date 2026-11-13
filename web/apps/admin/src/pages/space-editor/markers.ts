@@ -202,24 +202,34 @@ export async function buildSprites(
     ctx.stroke()
     push(selected ? 'dot-sel' : 'dot', c)
   }
-  // 设备位：墨方块；选中即「您在这里」：朱砂方块 + 朱砂细圈
+  // 设备位：墨方块 + 四点手柄，看得见也抓得住（B3-2：可见 28px，命中区另算 44×44）；
+  // 选中即「您在这里」：朱砂方块 + 藤黄细圈
   for (const here of [false, true]) {
-    const size = here ? 32 : 18
+    const size = here ? 32 : 28
     const { c, ctx } = canvasOf(size)
     if (here) {
-      ctx.strokeStyle = colors.here
-      ctx.lineWidth = 1.5
+      ctx.fillStyle = colors.halo
       ctx.beginPath()
-      ctx.arc(16, 16, 14, 0, Math.PI * 2)
-      ctx.stroke()
+      ctx.arc(size / 2, size / 2, 15, 0, Math.PI * 2)
+      ctx.fill()
     }
-    const s = 12
-    roundRect(ctx, (size - s) / 2, (size - s) / 2, s, s, 3)
+    const plate = here ? 22 : 20
+    roundRect(ctx, (size - plate) / 2, (size - plate) / 2, plate, plate, here ? 6 : 5)
     ctx.fillStyle = here ? colors.here : colors.device
     ctx.fill()
-    ctx.lineWidth = 1.5
+    ctx.lineWidth = here ? 2 : 1.5
     ctx.strokeStyle = colors.ring
     ctx.stroke()
+    // 四点手柄：告诉用户这是可以抓的东西
+    ctx.fillStyle = colors.ring
+    const dot = 2
+    const gap = 3.5
+    for (const dx of [-gap, gap])
+      for (const dy of [-gap, gap]) {
+        ctx.beginPath()
+        ctx.arc(size / 2 + dx, size / 2 + dy, dot, 0, Math.PI * 2)
+        ctx.fill()
+      }
     push(here ? 'device-here' : 'device', c)
   }
   return out

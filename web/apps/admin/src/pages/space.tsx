@@ -20,8 +20,17 @@ import {
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import { MapPinned, MapPinPlus, MousePointer2, Redo2, Route, Search, Undo2 } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  MapPinned,
+  MapPinPlus,
+  MousePointer2,
+  Move,
+  Redo2,
+  Route,
+  Search,
+  Undo2,
+} from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client.ts'
 import {
   useDeviceSlots,
@@ -35,10 +44,11 @@ import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
 import { formatNumber } from './format.ts'
-import { EditorMap } from './space-editor/editor-map.tsx'
+import { EditorMap, type EditorMapApi } from './space-editor/editor-map.tsx'
 import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
 import { iconOverridesOf } from './space-editor/icon-manager.tsx'
 import { type BasemapSource, basemapSourceOf, type Pixel } from './space-editor/map-shared.ts'
+import { MovePanel } from './space-editor/move-panel.tsx'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
 import {
@@ -56,9 +66,10 @@ import { PoiMediaPanel } from './space-editor/poi-media-panel.tsx'
 import { type LiveDraft, PoiLivePreview } from './space-editor/poi-preview.tsx'
 import { CategoryFilter, PoiTools } from './space-editor/poi-tools.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
+import { alignMoves, rotateMoves, translateMoves } from './space-editor/slot-move.ts'
 import { StickyPreviewShell } from './space-editor/sticky-preview.tsx'
 import { TypesManager } from './space-editor/types-manager.tsx'
-import { useEditorActions } from './space-editor/use-editor.ts'
+import { type SlotMove, useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
 import { TodoBar } from './todo-bar.tsx'
@@ -181,6 +192,7 @@ function SpacePage() {
   const bp = useBreakpoint()
   const desktop = bp === 'desktop'
   const mobile = bp === 'mobile'
+  const tablet = bp === 'tablet'
   const toast = useToast()
   const current = useCurrentProject()
   const projectId = current.project?.id
@@ -194,15 +206,19 @@ function SpacePage() {
   const poiIcons = usePoiIcons(projectId)
   const iconOverrides = useMemo(() => iconOverridesOf(poiIcons.data), [poiIcons.data])
   const slots = useDeviceSlots(projectId)
-  const actions = useEditorActions(projectId, space?.id)
+  const actions = useEditorActions(projectId, space?.id, space?.floor ?? 0)
 
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(params().get('poi') ? [params().get('poi') as string] : []),
   )
   const [slotId, setSlotId] = useState<string | null>(() => params().get('slot'))
-  const [mode, setMode] = useState<'select' | 'place' | 'draw'>(() =>
+  const [mode, setMode] = useState<'select' | 'place' | 'draw' | 'move'>(() =>
     params().get('create') === '1' ? 'place' : 'select',
   )
+  /** 移动设备模式里多选的设备位（框选 / Shift 点选） */
+  const [slotSel, setSlotSel] = useState<Set<string>>(new Set())
+  const [rotateHeading, setRotateHeading] = useState(true)
+  const mapApi = useRef<EditorMapApi | null>(null)
   const [draft, setDraft] = useState<Pixel | null>(null)
   const [draftName] = useState(() => params().get('name') ?? '')
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
@@ -244,6 +260,7 @@ function SpacePage() {
   }, [])
   const session = useSession()
   const canNarration = can(session, 'content.translation.read')
+  const canMoveSlots = can(session, 'device.slot.manage')
   const [poiTab, setPoiTab] = useState(() => {
     const p = params().get('panel')
     // 旧深链 narration/media 并入「内容」
@@ -336,53 +353,114 @@ function SpacePage() {
     [toast],
   )
 
-  // 设备位改位（拖动方块 / 面板点选共用）：保存成功明确提示已下发（第七件 10②）
-  const moveSlotWithToast = useCallback(
-    (id: string, from: Pixel | null, to: Pixel) => {
-      setSlotId(id)
+  // 设备位改位（拖动 / 批量平移 / 面板点选共用）：一次提交、一条撤销；保存成功明确提示已下发
+  const moveSlotsWithToast = useCallback(
+    (moves: SlotMove[], label?: string) => {
+      if (!moves.length) return
+      if (moves.length === 1) setSlotId(moves[0]?.id ?? null)
       void actions
-        .moveSlot(id, from, to)
+        .moveSlots(moves, {
+          ...(label ? { label } : {}),
+          ...(space?.id ? { spaceId: space.id } : {}),
+          ...(space?.floor !== undefined ? { floor: space.floor } : {}),
+        })
         .then(() =>
           toast.toast({
-            title: '已保存并下发终端',
-            description: '终端下次同步时按新位置显示「您在这里」',
+            title:
+              moves.length === 1
+                ? '已保存并下发终端'
+                : `${label ?? `移动 ${moves.length} 台`}，已下发终端`,
+            description: '终端下次同步时按新位置显示「您在这里」；导览路线按新位置在下次发布后更新',
             tone: 'success',
             onUndo: () => void actions.undo(),
           }),
         )
-        .catch(fail)
+        .catch((error: unknown) => {
+          const conflict = error as { code?: string; slotNames?: string[] }
+          if (conflict.code === 'VERSION_CONFLICT' && conflict.slotNames?.length)
+            toast.toast({
+              title: `「${conflict.slotNames[0]}」刚被别人改过`,
+              description: '已重新读取最新位置，请再拖一次',
+              tone: 'danger',
+            })
+          else fail(error)
+        })
     },
-    [actions, toast, fail],
+    [actions, toast, fail, space?.id, space?.floor],
   )
 
-  // ⌘K「把 X 移到 Y 附近」：进页后执行一次（可撤销）
-  useEffect(() => {
-    const q = params()
-    const moveId = q.get('move')
-    const nearId = q.get('near')
-    if (!moveId || !nearId || !spacePois.length) return
-    const target = spacePois.find((p) => p.id === moveId)
-    const anchor = spacePois.find((p) => p.id === nearId)
-    if (!target || !anchor) return
-    window.history.replaceState(null, '', window.location.pathname)
-    const nearPx = Math.max(
-      24,
-      Math.round(Math.max(space?.basemap?.width ?? 0, space?.basemap?.height ?? 0) * 0.015),
+  // 单台改位（面板「保存位置」走这条）
+  const moveSlotWithToast = useCallback(
+    (id: string, from: Pixel | null, to: Pixel) => moveSlotsWithToast([{ id, from, to }]),
+    [moveSlotsWithToast],
+  )
+
+  /** 移动设备模式：把选中的设备位按屏幕像素步长挪一下（方向键与箭头按钮共用） */
+  const nudgeSlots = useCallback(
+    (dx: number, dy: number) => {
+      const ids = [...slotSel]
+      const picked = spaceSlots
+        .filter((s) => ids.includes(s.id) && s.position)
+        .map((s) => ({ id: s.id, pixel: s.position?.pixel as Pixel }))
+      moveSlotsWithToast(
+        translateMoves(picked, dx, dy),
+        ids.length === 1 ? '微调设备位' : `微调 ${ids.length} 台设备位`,
+      )
+    },
+    [slotSel, spaceSlots, moveSlotsWithToast],
+  )
+
+  const toggleSlot = (id: string, additive: boolean) => {
+    setSelected(new Set())
+    setSlotId(id)
+    setSlotSel((prev) => {
+      if (!additive) return new Set([id])
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const placeSlotAtCenter = (id: string) => {
+    const p = mapApi.current?.center()
+    if (!p) return
+    const slot = spaceSlots.find((s) => s.id === id)
+    moveSlotsWithToast([{ id, from: slot?.position?.pixel ?? null, to: p }], '设备位放到地图中心')
+  }
+
+  const setSlotPixel = (id: string, pixel: Pixel) => {
+    const slot = spaceSlots.find((s) => s.id === id)
+    if (!slot?.position) return
+    moveSlotsWithToast([{ id, from: slot.position.pixel, to: pixel }], '改设备位坐标')
+  }
+
+  /** 选中设备位整体旋转：以选中中心为轴，可选同时转朝向 */
+  const rotateSlots = (degrees: number) => {
+    const picked = spaceSlots
+      .filter((s) => slotSel.has(s.id) && s.position)
+      .map((s) => ({
+        id: s.id,
+        pixel: s.position?.pixel as Pixel,
+        heading: s.heading,
+      }))
+    if (!picked.length) return
+    moveSlotsWithToast(
+      rotateMoves(picked, degrees, rotateHeading),
+      picked.length === 1 ? '旋转设备位朝向' : `旋转 ${picked.length} 台设备位 ${degrees}°`,
     )
-    const to = { x: Math.round(anchor.pixel.x + nearPx), y: Math.round(anchor.pixel.y) }
-    actions
-      .move([{ id: target.id, from: target.pixel, to }])
-      .then(() => {
-        setSelected(new Set([target.id]))
-        setFocus({ id: target.id, nonce: Date.now() })
-        toast.toast({
-          title: `已把「${target.name.zh}」移到「${anchor.name.zh}」旁边`,
-          tone: 'success',
-          onUndo: () => void actions.undo(),
-        })
-      })
-      .catch(fail)
-  }, [spacePois.length > 0])
+  }
+
+  /** 多台对齐：左对齐（x 取最小）或水平等距（首尾不动，中间按 x 均分） */
+  const alignSlots = (kind: 'left' | 'gap') => {
+    const picked = spaceSlots
+      .filter((s) => slotSel.has(s.id) && s.position)
+      .map((s) => ({ id: s.id, pixel: s.position?.pixel as Pixel }))
+    moveSlotsWithToast(
+      alignMoves(picked, kind),
+      kind === 'left' ? '设备位左对齐' : '设备位水平等距',
+    )
+  }
 
   const nudge = (dx: number, dy: number) => {
     const moves = spacePois
@@ -479,12 +557,24 @@ function SpacePage() {
       } else if (!mod && (e.key === 'v' || e.key === 'V')) {
         if (mode === 'draw') net.endDraw()
         setMode('select')
+        setSlotSel(new Set())
+      } else if (!mod && (e.key === 'm' || e.key === 'M')) {
+        if (!canMoveSlots) {
+          toast.toast({ title: '没有设备位编辑权限，找项目管理员开通', tone: 'danger' })
+          return
+        }
+        if (mode === 'draw') net.endDraw()
+        setMode((m) => (m === 'move' ? 'select' : 'move'))
+        setSlotSel(new Set())
+        setSelected(new Set())
+        setDraft(null)
       } else if (e.key === 'Escape') {
         if (mode === 'draw' && net.drawFrom) {
           net.endDraw()
           return
         }
         setMode('select')
+        setSlotSel(new Set())
         setEdgeSel(new Set())
         setNodeSel(new Set())
         setHighlight(null)
@@ -524,6 +614,17 @@ function SpacePage() {
             })
           })
           .catch(fail)
+      } else if (e.key.startsWith('Arrow') && mode === 'move' && slotSel.size) {
+        e.preventDefault()
+        const k = mapApi.current?.imagePerScreen() ?? 1
+        const step = Math.max(1, Math.round(k * (e.shiftKey ? 10 : 1)))
+        const d = {
+          ArrowLeft: [-step, 0],
+          ArrowRight: [step, 0],
+          ArrowUp: [0, -step],
+          ArrowDown: [0, step],
+        }[e.key]
+        if (d) nudgeSlots(d[0] as number, d[1] as number)
       } else if (e.key.startsWith('Arrow') && selected.size) {
         e.preventDefault()
         const step = e.shiftKey ? 10 : 1
@@ -551,7 +652,24 @@ function SpacePage() {
   const loading = current.isPending || spaces.isPending || pois.isPending
 
   let panel: ReactNode = null
-  if (space && draft) {
+  if (space && mode === 'move') {
+    panel = (
+      <MovePanel
+        slots={spaceSlots}
+        selected={slotSel}
+        step={Math.max(1, Math.round(mapApi.current?.imagePerScreen() ?? 1))}
+        rotateHeading={rotateHeading}
+        onRotateHeading={setRotateHeading}
+        onToggle={toggleSlot}
+        onClear={() => setSlotSel(new Set())}
+        onPlaceAtCenter={placeSlotAtCenter}
+        onSetPixel={setSlotPixel}
+        onNudge={nudgeSlots}
+        onRotate={rotateSlots}
+        onAlign={alignSlots}
+      />
+    )
+  } else if (space && draft) {
     panel = (
       <PoiForm
         key={`draft-${draft.x}-${draft.y}`}
@@ -646,6 +764,9 @@ function SpacePage() {
     panel = <SlotPanel slot={slot} space={space} onMoveSlot={moveSlotWithToast} />
   }
 
+  // 1024：设备位与「移动设备」面板做成不遮地图的侧栏（与 1440 同口径，地图保持可操作）
+  const sidePanel = tablet && panel !== null && (slot !== null || mode === 'move') ? panel : null
+
   // R01：宽屏常驻预览列（1440/1024）；390 走点位面板的「预览」页签
   // B13：宽屏实例限高（视口约 40%）+ 可折叠，编辑列内吸顶常驻
   const previewAside = space && one ? <PoiLivePreview poi={one} live={live} bounded /> : null
@@ -725,7 +846,10 @@ function SpacePage() {
           label="选择与拖动"
           keys={['V']}
           pressed={mode === 'select'}
-          onClick={() => setMode('select')}
+          onClick={() => {
+            setMode('select')
+            setSlotSel(new Set())
+          }}
         >
           <MousePointer2 {...icon} aria-hidden />
         </ToolButton>
@@ -744,6 +868,25 @@ function SpacePage() {
           onClick={startDraw}
         >
           <Route {...icon} aria-hidden />
+        </ToolButton>
+        <ToolButton
+          label={
+            canMoveSlots
+              ? '移动设备：拖动方块，Shift 框选多台一起挪'
+              : '没有设备位编辑权限，找项目管理员开通'
+          }
+          keys={['M']}
+          pressed={mode === 'move'}
+          disabled={!canMoveSlots}
+          onClick={() => {
+            setMode((m) => (m === 'move' ? 'select' : 'move'))
+            setSlotSel(new Set())
+            setSelected(new Set())
+            setDraft(null)
+            if (mode === 'draw') net.endDraw()
+          }}
+        >
+          <Move {...icon} aria-hidden />
         </ToolButton>
         <span aria-hidden className="mx-1 h-4 w-px bg-line-hairline" />
         <ToolButton
@@ -780,7 +923,9 @@ function SpacePage() {
           ? '点一下底图放下点位，Esc 退出'
           : mode === 'draw'
             ? '连续点击画路，靠近路口或路会吸附 · 双击或回车结束'
-            : 'Shift 拖动框选 · 方向键微调 · Delete 删除'}
+            : mode === 'move'
+              ? '拖动方块移动 · Shift 框选多台一起挪 · 方向键微调（Shift ×10）'
+              : 'Shift 拖动框选 · 方向键微调 · Delete 删除'}
         {' · '}
         当前{' '}
         <span className="text-text-secondary">
@@ -908,8 +1053,11 @@ function SpacePage() {
         slots={placedSlots}
         selectedIds={selected}
         selectedSlotId={slotId}
+        selectedSlotIds={slotSel}
         mode={mode}
         readOnly={mobile}
+        touchEdit={!mobile}
+        apiRef={mapApi}
         showRoutes={showRoutes}
         collisionPreview={collision}
         snap={snap}
@@ -927,7 +1075,22 @@ function SpacePage() {
         }}
         onSelectSlot={(id) => {
           setSlotId(id)
-          if (id) setSelected(new Set())
+          if (id) {
+            setSelected(new Set())
+            setDraft(null)
+            if (mode === 'move') setSlotSel(new Set([id]))
+          }
+        }}
+        onSelectSlots={(ids, additive) => {
+          setSelected(new Set())
+          setSlotSel((prev) => {
+            if (!additive) return new Set(ids)
+            const next = new Set(prev)
+            // 框选 / Shift 点选都是「加进来」：框到已选中的一台不会反而把它去掉
+            for (const id of ids) next.add(id)
+            return next
+          })
+          if (!ids.length) setSlotId(null)
         }}
         onPlace={(p) => {
           setSelected(new Set())
@@ -935,7 +1098,7 @@ function SpacePage() {
           setTab('pois')
         }}
         onMovePois={(moves) => void actions.move(moves).catch(fail)}
-        onMoveSlot={moveSlotWithToast}
+        onMoveSlots={(moves) => moveSlotsWithToast(moves)}
         className={cx(
           'rounded-card border border-line-hairline',
           // 主题清空了 aspect-* 刻度（aspect-video 不生成，地图会塌成 0 高），窄屏用布局令牌给定高
@@ -1052,37 +1215,73 @@ function SpacePage() {
       </div>
     ) : (
       <>
-        {toolbar}
-        {map}
-        {mobile && (
-          <Notice tone="info">
-            手机上可以浏览和改点位的名称、图标、可见层级；落点、拖动与框选请在电脑或平板上进行
-          </Notice>
-        )}
-        {mobile ? mobileTabs : tabs}
-        <Sheet
-          open={panel !== null}
-          onOpenChange={(open) => {
-            if (!open) {
-              setSelected(new Set())
-              setDraft(null)
-              setSlotId(null)
-            }
-          }}
-          title={
-            draft ? '新点位' : one ? one.name.zh : slot ? '设备位' : `已选 ${selected.size} 个点位`
-          }
-        >
-          {!mobile && previewAside && (
-            // C01：Sheet 滚动区是 px-6 py-4，吸顶块按同法补偿（-top-4/-mt-4 盖住
-            // 上内边距带、-mx-6/px-6 满宽底色），顶边与容器对齐、不漏半行字；
-            // 外壳同样给滚动区写 scroll-padding-top
-            <StickyPreviewShell className="sticky -top-4 z-(--zj-z-raised) -mx-6 -mt-4 bg-surface-card px-6 pt-4 pb-3">
-              {previewAside}
-            </StickyPreviewShell>
+        <div className="flex min-h-0 flex-1 items-stretch gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {toolbar}
+            {map}
+            {mobile && (
+              <Notice tone="info">
+                手机上可以浏览和改点位的名称、图标、可见层级；落点、拖动与框选请在电脑或平板上进行。手机改设备位位置请到「设备」里用「调整位置」。
+              </Notice>
+            )}
+            {!sidePanel && (mobile ? mobileTabs : tabs)}
+          </div>
+          {sidePanel && (
+            <aside
+              aria-label="设备位面板"
+              className="flex w-(--zj-layout-sheet) shrink-0 flex-col gap-3 overflow-auto rounded-card border border-line-hairline bg-surface-card p-4"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-body text-text-primary">设备位</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSlotId(null)
+                    setSlotSel(new Set())
+                    if (mode === 'move') setMode('select')
+                  }}
+                >
+                  关闭
+                </Button>
+              </div>
+              {sidePanel}
+            </aside>
           )}
-          {panel}
-        </Sheet>
+        </div>
+        {!sidePanel && (
+          <Sheet
+            open={panel !== null}
+            onOpenChange={(open) => {
+              if (!open) {
+                setSelected(new Set())
+                setDraft(null)
+                setSlotId(null)
+                setSlotSel(new Set())
+                if (mode === 'move') setMode('select')
+              }
+            }}
+            title={
+              draft
+                ? '新点位'
+                : one
+                  ? one.name.zh
+                  : slot
+                    ? '设备位'
+                    : `已选 ${selected.size} 个点位`
+            }
+          >
+            {!mobile && previewAside && (
+              // C01：Sheet 滚动区是 px-6 py-4，吸顶块按同法补偿（-top-4/-mt-4 盖住
+              // 上内边距带、-mx-6/px-6 满宽底色），顶边与容器对齐、不漏半行字；
+              // 外壳同样给滚动区写 scroll-padding-top
+              <StickyPreviewShell className="sticky -top-4 z-(--zj-z-raised) -mx-6 -mt-4 bg-surface-card px-6 pt-4 pb-3">
+                {previewAside}
+              </StickyPreviewShell>
+            )}
+            {panel}
+          </Sheet>
+        )}
       </>
     )
   }
