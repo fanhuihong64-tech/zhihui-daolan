@@ -98,10 +98,10 @@ class MarkerGeoJsonTest {
         assertEquals("zj-poi-poi-1-n", p["iconN"]!!.jsonPrimitive.content)
         assertEquals("zj-poi-poi-1-nl", p["iconL"]!!.jsonPrimitive.content)
         assertEquals("zj-poi-poi-1-sl", p["iconS"]!!.jsonPrimitive.content)
-        // 名称已印在底图上：常态不挂牌（iconL 退回不带牌图），选中仍挂牌
+        // 名称已印在底图上：常态与选中都不再挂牌（名字只出现一次）
         p = props(MarkerGeoJson.pois(basemap, listOf(item(labelPrinted = true))))
         assertEquals(p["iconN"]!!.jsonPrimitive.content, p["iconL"]!!.jsonPrimitive.content)
-        assertEquals("zj-poi-poi-1-sl", p["iconS"]!!.jsonPrimitive.content)
+        assertEquals("zj-poi-poi-1-s", p["iconS"]!!.jsonPrimitive.content)
         // 无名：任何状态都不挂牌
         p = props(MarkerGeoJson.pois(basemap, listOf(item(title = ""))))
         assertEquals("zj-poi-poi-1-n", p["iconL"]!!.jsonPrimitive.content)

@@ -13,11 +13,13 @@
 
 依赖方向 `app → core`、`app → hal`，`core` 与 `hal` 互不依赖。
 
-### 自适应规则（`TerminalScale`，有单测）
+### 自适应规则（`TerminalScale` / `TerminalViewport`，有单测）
 
-- 设计单位按短边 1080 归一：`density = 短边像素 / 1080`，在 `TerminalTheme` 里覆盖 `LocalDensity`，于是 1 设计单位 = 1 dp；720p ×0.667、1080p ×1、4K ×2。不用系统报告的 dpi。
+- 设计单位按短边 1080 归一：`density = 短边像素 / 1080`，在 `TerminalTheme` 里覆盖 `LocalDensity`，于是 1 设计单位 = 1 dp；720p ×0.667、1080p ×1、4K ×2。布局密度不用系统报告的 xdpi / ydpi。
+- 尺寸基准 `uiScale`（`TerminalViewport`）：以 1920×1080 / 1080×1920、160 dpi 为基准屏，屏幕短边 dp = `短边像素 × 160 / densityDpi`，`uiScale = 短边 dp / 1080`，钳制 **0.75–1.6**。基准屏（1920×1080@160、3840×2160@320）都是 1，旧设备升级后外观不变。**缩小只由上面的短边密度归一负责**：短边密度已经让小屏等比缩小，`uiScale` 再小于 1 会缩两次，所以 `effectiveUiScale` 把小于 1 的值按 1 处理（1080p@320、720p@240 与旧版一致），只保留大于 1 的大屏放大。`densityDpi` 只用来估算短边 dp，异常值由钳制止损。
+- 字号：所有文字按「基准 sp × uiScale」缩放（`Txt` 统一处理，行高同比例），夹在 **14–160 sp 等效**；系统字体缩放尊重但钳在 **0.9–1.3**。公共壳（`Txt`、`TerminalButton`、`TerminalHeader`、状态小签、列表行、码位、页面安全边距 `TerminalMetrics.edge`）一起缩放，页面不再各自换算。
 - 字号系数按屏幕对角线英寸取表（32:1.15、43:1.0、55:1.0、65:0.92、75:0.88、86:0.85），档间线性插值，小于 32 寸沿 32→43 外推，钳制 0.85–1.25；通过 `Density.fontScale` 作用于 sp 文字，图标用 `TerminalMetrics.icon()` 同步缩放，不改栅格。尺寸来自后台设备位（M1），未知时取 1.0。
-- 布局按宽高比：<0.50 超高竖屏、0.50–0.80 竖屏、0.80–1.25 方屏（用横屏布局）、1.25–2.10 横屏、>2.10 超宽。
+- 布局断点（`TerminalBreakpoints`，按宽/高）：<0.50 紧凑竖屏、0.50–0.80 普通竖屏、0.80–1.25 方屏（用横屏布局）、1.25–1.60 紧凑横屏、1.60–2.10 普通横屏、>2.10 宽横屏。
 
 ### 终端 token
 
@@ -27,7 +29,7 @@
 
 ### 字体
 
-`app/src/main/res/font/` 的 TTF 由 `web/packages/fonts/files/` 的 WOFF2 转出（fontTools；Geist / Geist Mono 可变字体取 400 与 500 两个静态实例，
+`app/src/main/res/font/` 的 TTF 由 `web/packages/fonts/files/` 的 WOFF2 转出（fontTools；Geist Mono 可变字体取 400 与 500 两个静态实例，
 思源黑体为项目常用字子集）。许可证见 `web/packages/fonts/licenses/`（OFL）。字体子集更新后需重新转换。
 
 ## 版本（`gradle/libs.versions.toml`，2026-11 稳定版）
@@ -73,6 +75,8 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（wo
 
 - 构建时默认：`./gradlew assembleRelease -Pzhijing.serverUrl=https://<后台域名>`（写进 `BuildConfig.ZJ_SERVER_URL`）。为空时设备码页显示「还没有配置服务器地址」。
 - 现场覆盖（私有化部署常用）：U 盘根目录放 `zhijing-net.json`，或扫码配网网页里填「服务器地址」。覆盖值持久化，优先于构建默认值；激活后终端固定使用激活时的地址。
+- 现场修改（换服务器不用重装）：激活页长按品牌 Logo 5 秒、或维护页解锁后点「服务器地址」，先过维护密码（没设过先现场设 4–6 位，只存 SHA-256 摘要），填地址后必须先通过 `<地址>/healthz`（200 且返回知径的 `{"status":"ok"}`）才能保存；失败给大白话原因（找不到地址 / 连不上 / 证书不对 / 不是知径服务器），不保存。「恢复默认」先测构建默认地址再清覆盖地址；已激活设备保存新地址后清掉旧凭据、回到设备码页重新认领。
+- 地址整理（`core/server/ServerUrls.complete`）：没写协议时私网 IP 补 `http`、其余补 `https`；没写端口补默认 `8443`；去首尾空格、结尾斜杠与误粘的 `/v1` 等路径；公网地址必须是 https（http 只允许私网，局域网私有化部署用）。
 - 网关地址：令牌响应的 `gatewayUrl` → 激活结果的 `gatewayUrl` → api 同域 `/v1/device/connect`（http→ws、https→wss）。
 
 `zhijing-net.json`（两项都可省略，但不能都没有；`security` 省略时有密码按 WPA2、无密码按开放网络）：

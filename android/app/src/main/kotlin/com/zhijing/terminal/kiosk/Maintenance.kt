@@ -62,6 +62,7 @@ class CornerSequence(private val tapsPerCorner: Int = 3, private val windowMs: L
 /**
  * 维护密码（本地占位）。正式方案是后台下发的一次性维护码（M1 收尾 / M2 随后台「设备 → 维护」接入）；
  * 在那之前用构建参数 `-Pzhijing.maintenancePin=` 给一个本地 PIN（只存 SHA-256）。没有配置时维护入口只显示说明。
+ * 服务器设置入口复用同一套：没配置时先现场设置 4–6 位（[save] 只存 SHA-256 摘要，不存原文）。
  */
 class MaintenancePin(private val context: Context) {
     private val prefs get() = context.getSharedPreferences("zj_maintenance", Context.MODE_PRIVATE)
@@ -75,6 +76,11 @@ class MaintenancePin(private val context: Context) {
     val isConfigured: Boolean get() = storedDigest() != null
 
     fun verify(pin: String): Boolean = storedDigest()?.let { it == digest(pin) } ?: false
+
+    /** 首次现场设置：本地存 SHA-256 摘要（不存原文），下次进入服务器设置 / 维护都要用 */
+    fun save(pin: String) {
+        prefs.edit().putString(KEY, digest(pin)).apply()
+    }
 
     private companion object {
         const val KEY = "pin_sha256"

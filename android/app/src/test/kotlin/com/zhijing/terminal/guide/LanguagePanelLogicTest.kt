@@ -48,6 +48,13 @@ class LanguagePanelLogicTest {
     }
 
     @Test
+    fun `本族写法与界面语写法相同时只显示一次`() {
+        assertEquals("中文" to null, LanguagePanelLogic.rowLabels("zh-Hans", "zh-Hans"))
+        assertEquals("English" to "英文", LanguagePanelLogic.rowLabels("en", "zh-Hans"))
+        assertEquals("日本語" to "日文", LanguagePanelLogic.rowLabels("ja", "zh-Hans"))
+    }
+
+    @Test
     fun `按钮显示当前语言自己的写法`() {
         assertEquals("中文", LanguagePanelLogic.buttonLabel("zh-Hans"))
         assertEquals("English", LanguagePanelLogic.buttonLabel("en"))

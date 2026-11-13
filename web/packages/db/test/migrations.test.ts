@@ -1,46 +1,44 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { loadMigrations, type Migration, Migrator } from '../src/migrator.ts'
+import { loadMigrations, MIGRATIONS_DIR, type Migration, Migrator } from '../src/migrator.ts'
 import { checkRollback, RollbackCheckError } from '../src/rollback-check.ts'
 import { testAdminUrl } from '../src/testing.ts'
 import { dbAvailable, openTestDatabase } from './helpers.ts'
 
 describe('迁移文件', () => {
-  it('每条迁移都有非空的回退脚本，顺序与 journal 一致', async () => {
+  it('编号递增不重号，journal、升级脚本与回退脚本一一对应', async () => {
     const migrations = await loadMigrations()
-    expect(migrations.map((m) => m.tag)).toEqual([
-      '0000_extensions_and_roles',
-      '0001_core_tables',
-      '0002_spaces_pois_devices',
-      '0003_identity_and_audit',
-      '0004_notifications',
-      '0005_device_core',
-      '0006_space_editing',
-      '0007_route_network',
-      '0008_i18n_media_voice',
-      '0009_release_sync',
-      '0010_knowledge',
-      '0011_takeaway',
-      '0012_customize',
-      '0014_live_translation',
-      '0015_platform_console',
-      '0016_poi_content',
-      '0017_poi_media',
-      '0018_brand_standby',
-      '0021_schedule_notices',
-      '0022_assist_call',
-      '0023_insight',
-      '0024_platform_templates_in_customize',
-      '0025_poi_simplification',
-      '0026_preset_poi_types_backfill',
-      '0027_import_resolution_merge',
-      '0028_poi_orphan_children_cleanup',
-      '0029_device_desired_config',
-      '0030_device_list_index',
-    ])
+    const tags = migrations.map((m) => m.tag)
+    const journal = JSON.parse(
+      await readFile(join(MIGRATIONS_DIR, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: Array<{ idx: number; tag: string }> }
+    const sqlFiles = (await readdir(MIGRATIONS_DIR)).filter((name) => name.endsWith('.sql')).sort()
+    const downFiles = (await readdir(join(MIGRATIONS_DIR, 'down')))
+      .filter((name) => name.endsWith('.sql'))
+      .sort()
+
+    // 目录、journal、回退脚本三者一一对应且顺序一致（新增迁移不用手改期望列表）
+    expect(sqlFiles).toEqual(tags.map((tag) => `${tag}.sql`))
+    expect(downFiles).toEqual(sqlFiles)
+    expect(journal.entries.map((entry) => entry.tag)).toEqual(tags)
+
+    // 迁移号是四位前缀，按 journal 顺序严格递增且不重号（历史编号允许有空洞）
+    const numbers = tags.map((tag) => {
+      const match = /^(\d{4})_/.exec(tag)
+      expect(match, `迁移 ${tag} 缺少四位编号前缀`).not.toBeNull()
+      return Number(match?.[1])
+    })
+    expect(new Set(numbers).size).toBe(numbers.length)
+    expect(numbers).toEqual([...numbers].sort((a, b) => a - b))
+
+    // journal 的 idx 同样递增且不重号
+    const indexes = journal.entries.map((entry) => entry.idx)
+    expect(new Set(indexes).size).toBe(indexes.length)
+    expect(indexes).toEqual([...indexes].sort((a, b) => a - b))
+
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
       expect(migration.checksum).toMatch(/^[0-9a-f]{64}$/)
@@ -86,14 +84,27 @@ describe.skipIf(!dbAvailable)(
     })
 
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
+      const tags = (await loadMigrations()).map((m) => m.tag)
+      const upFrom = (tag: string) => {
+        const index = tags.indexOf(tag)
+        if (index < 0) throw new Error(`没有名为 ${tag} 的迁移`)
+        return tags.slice(index)
+      }
+      // 回退比 tag 新的迁移，让下面的断言仍从 0030 起逐条验证
+      const downAbove = async (tag: string) => {
+        const index = tags.indexOf(tag)
+        if (index < 0) throw new Error(`没有名为 ${tag} 的迁移`)
+        for (const newer of tags.slice(index + 1).reverse()) {
+          expect(await migrator.down()).toEqual([newer])
+        }
+      }
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
-      expect(await migrator.down()).toEqual(['0030_device_list_index'])
-      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
-      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
-      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
-      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
-      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
+      // 从最新一条逐条回退到 0025（含），新增迁移自动纳入，不用手改
+      const reversed = [...tags].reverse()
+      for (const tag of reversed.slice(0, reversed.indexOf('0025_poi_simplification') + 1)) {
+        expect(await migrator.down()).toEqual([tag])
+      }
       expect(
         (
           await admin.query(
@@ -109,15 +120,8 @@ describe.skipIf(!dbAvailable)(
           )
         ).rows[0].def,
       ).toContain('map-dark')
-      expect(await migrator.up()).toEqual([
-        '0024_platform_templates_in_customize',
-        '0025_poi_simplification',
-        '0026_preset_poi_types_backfill',
-        '0027_import_resolution_merge',
-        '0028_poi_orphan_children_cleanup',
-        '0029_device_desired_config',
-        '0030_device_list_index',
-      ])
+      expect(await migrator.up()).toEqual(upFrom('0024_platform_templates_in_customize'))
+      await downAbove('0030_device_list_index')
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -127,16 +131,8 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.down()).toEqual(['0024_platform_templates_in_customize'])
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect((await admin.query(`select to_regclass('insight_events') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual([
-        '0023_insight',
-        '0024_platform_templates_in_customize',
-        '0025_poi_simplification',
-        '0026_preset_poi_types_backfill',
-        '0027_import_resolution_merge',
-        '0028_poi_orphan_children_cleanup',
-        '0029_device_desired_config',
-        '0030_device_list_index',
-      ])
+      expect(await migrator.up()).toEqual(upFrom('0023_insight'))
+      await downAbove('0030_device_list_index')
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -147,17 +143,8 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.down()).toEqual(['0023_insight'])
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual([
-        '0022_assist_call',
-        '0023_insight',
-        '0024_platform_templates_in_customize',
-        '0025_poi_simplification',
-        '0026_preset_poi_types_backfill',
-        '0027_import_resolution_merge',
-        '0028_poi_orphan_children_cleanup',
-        '0029_device_desired_config',
-        '0030_device_list_index',
-      ])
+      expect(await migrator.up()).toEqual(upFrom('0022_assist_call'))
+      await downAbove('0030_device_list_index')
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -169,18 +156,8 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.down()).toEqual(['0022_assist_call'])
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual([
-        '0021_schedule_notices',
-        '0022_assist_call',
-        '0023_insight',
-        '0024_platform_templates_in_customize',
-        '0025_poi_simplification',
-        '0026_preset_poi_types_backfill',
-        '0027_import_resolution_merge',
-        '0028_poi_orphan_children_cleanup',
-        '0029_device_desired_config',
-        '0030_device_list_index',
-      ])
+      expect(await migrator.up()).toEqual(upFrom('0021_schedule_notices'))
+      await downAbove('0030_device_list_index')
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -193,19 +170,8 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.down()).toEqual(['0021_schedule_notices'])
       expect(await migrator.down()).toEqual(['0018_brand_standby'])
       expect((await admin.query(`select to_regclass('project_brands') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual([
-        '0018_brand_standby',
-        '0021_schedule_notices',
-        '0022_assist_call',
-        '0023_insight',
-        '0024_platform_templates_in_customize',
-        '0025_poi_simplification',
-        '0026_preset_poi_types_backfill',
-        '0027_import_resolution_merge',
-        '0028_poi_orphan_children_cleanup',
-        '0029_device_desired_config',
-        '0030_device_list_index',
-      ])
+      expect(await migrator.up()).toEqual(upFrom('0018_brand_standby'))
+      await downAbove('0030_device_list_index')
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -227,23 +193,7 @@ describe.skipIf(!dbAvailable)(
       expect((await admin.query(`select to_regclass('device_types') as t`)).rows[0].t).toBeNull()
       expect(await migrator.down()).toEqual(['0014_live_translation'])
       expect((await admin.query(`select to_regclass('phrase_texts') as t`)).rows[0].t).toBeNull()
-      expect(await migrator.up()).toEqual([
-        '0014_live_translation',
-        '0015_platform_console',
-        '0016_poi_content',
-        '0017_poi_media',
-        '0018_brand_standby',
-        '0021_schedule_notices',
-        '0022_assist_call',
-        '0023_insight',
-        '0024_platform_templates_in_customize',
-        '0025_poi_simplification',
-        '0026_preset_poi_types_backfill',
-        '0027_import_resolution_merge',
-        '0028_poi_orphan_children_cleanup',
-        '0029_device_desired_config',
-        '0030_device_list_index',
-      ])
+      expect(await migrator.up()).toEqual(upFrom('0014_live_translation'))
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
         'assist_requests',
@@ -415,25 +365,18 @@ describe.skipIf(!dbAvailable)(
           [tenantId, projectId, spaceId],
         )
       ).rows[0]?.id as string
+      const tags = (await loadMigrations()).map((m) => m.tag)
       const migrator = new Migrator(admin, await loadMigrations())
-      expect(await migrator.down()).toEqual(['0030_device_list_index'])
-      expect(await migrator.down()).toEqual(['0029_device_desired_config'])
-      expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
-      expect(await migrator.down()).toEqual(['0027_import_resolution_merge'])
-      expect(await migrator.down()).toEqual(['0026_preset_poi_types_backfill'])
-      expect(await migrator.down()).toEqual(['0025_poi_simplification'])
+      // 从最新一条逐条回退到 0025（含），新增迁移自动纳入，不用手改
+      const reversed = [...tags].reverse()
+      for (const tag of reversed.slice(0, reversed.indexOf('0025_poi_simplification') + 1)) {
+        expect(await migrator.down()).toEqual([tag])
+      }
       const after = await admin.query<{ status: string }>('select status from pois where id = $1', [
         poiId,
       ])
       expect(after.rows[0]?.status).toBe('hidden')
-      expect(await migrator.up()).toEqual([
-        '0025_poi_simplification',
-        '0026_preset_poi_types_backfill',
-        '0027_import_resolution_merge',
-        '0028_poi_orphan_children_cleanup',
-        '0029_device_desired_config',
-        '0030_device_list_index',
-      ])
+      expect(await migrator.up()).toEqual(tags.slice(tags.indexOf('0025_poi_simplification')))
     })
 
     it('已执行的迁移被改动：拒绝继续', async () => {

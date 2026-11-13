@@ -60,7 +60,7 @@ fun NetworkGuideScreen(
         Modifier
             .fillMaxSize()
             .background(c.surfacePage)
-            .padding(TerminalTokens.Safe.edge),
+            .padding(LocalTerminalMetrics.current.edge),
     ) {
         TerminalHeader(brand, info.versionLine())
         if (m.layout.isPortraitFamily) {

@@ -23,6 +23,7 @@ import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.CharKeypad
+import com.zhijing.terminal.ui.components.BackChevron
 import com.zhijing.terminal.ui.components.CodeSlots
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
@@ -42,6 +43,8 @@ class MaintenanceActions(
     val onSystemSettings: () -> Unit,
     val onExitKiosk: () -> Unit,
     val onClose: () -> Unit,
+    /** 进服务器设置（隐藏入口：维护页解锁后点「服务器地址」按钮；先过维护密码） */
+    val onServerSettings: () -> Unit,
     /** 刷新内容：按后台期望版本对账，打开下载 / 刷新进度页；没有激活（不能对账）时为 null */
     val onRefreshContent: (() -> Unit)? = null,
 )
@@ -65,7 +68,7 @@ fun MaintenanceScreen(
         Modifier
             .fillMaxSize()
             .background(c.surfacePage)
-            .padding(TerminalTokens.Safe.edge),
+            .padding(LocalTerminalMetrics.current.edge),
     ) {
         TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
@@ -120,16 +123,24 @@ private fun Controls(pinConfigured: Boolean, pin: String, unlocked: Boolean, act
     when {
         !pinConfigured -> TerminalButton(stringResource(R.string.mt_close), ButtonKind.SECONDARY, actions.onClose, Modifier.fillMaxWidth())
         !unlocked -> {
-            CodeSlots(pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp, slotHeight = 104.dp)
-            CharKeypad(listOf("123", "456", "789"), actions.onDigit, Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TerminalButton(stringResource(R.string.mt_close), ButtonKind.QUIET, actions.onClose, Modifier.weight(1f), TerminalTokens.Touch.primary)
+            CodeSlots(pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp)
+            CharKeypad(listOf("123", "456", "789"), actions.onDigit, Modifier.fillMaxWidth(), columns = 3)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
+                TerminalButton(
+                    stringResource(R.string.mt_close),
+                    ButtonKind.SECONDARY,
+                    actions.onClose,
+                    Modifier.weight(1f),
+                    TerminalTokens.Touch.primary,
+                    leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
+                )
                 TerminalButton("0", ButtonKind.SECONDARY, { actions.onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
                 TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, actions.onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
             }
             TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (pin.length >= 4) actions.onUnlock else null, Modifier.fillMaxWidth())
         }
         else -> {
+            TerminalButton(stringResource(R.string.ss_title), ButtonKind.SECONDARY, actions.onServerSettings, Modifier.fillMaxWidth())
             actions.onRefreshContent?.let {
                 TerminalButton(stringResource(R.string.mt_refresh_content), ButtonKind.SECONDARY, it, Modifier.fillMaxWidth())
             }

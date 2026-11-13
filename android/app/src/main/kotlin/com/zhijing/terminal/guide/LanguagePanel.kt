@@ -51,6 +51,16 @@ object LanguagePanelLogic {
 
     /** 按钮上显示的当前语言名（用该语言自己的写法：中文 / English / 日本語 / 한국어） */
     fun buttonLabel(current: String): String = GuideStrings.languageName(current, current)
+
+    /**
+     * 面板里的一行：本族写法，以及（与界面语写法不同时）界面语写法。
+     * 界面语就是中文时「中文」的本族写法与界面语写法相同，只显示一次，不再「中文 中文」。
+     */
+    fun rowLabels(lang: String, uiLang: String): Pair<String, String?> {
+        val native = GuideStrings.languageName(lang, lang)
+        val inUi = GuideStrings.languageName(lang, uiLang)
+        return native to inUi.takeIf { it != native }
+    }
 }
 
 /**
@@ -72,9 +82,9 @@ fun LanguageButton(session: GuideSession, modifier: Modifier = Modifier) {
         fill = c.surfacePanel,
         description = s.language,
     ) {
-        Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = TerminalTokens.Space.section), verticalAlignment = Alignment.CenterVertically) {
             Txt(s.language, TerminalType.label, c.textSecondary, maxLines = 1)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.control))
             Txt(LanguagePanelLogic.buttonLabel(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
             Spacer(Modifier.width(8.dp))
             Glyph(GuideGlyph.CHEVRON, 28.dp, c.textMuted)
@@ -133,7 +143,7 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                 .background(c.surfacePanel)
                 // 面板自身吃掉点击，不穿透到遮罩（不会误关）
                 .clickable(remember { MutableInteractionSource() }, null) {}
-                .padding(TerminalTokens.Safe.edge),
+                .padding(LocalTerminalMetrics.current.edge),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(s.language, TerminalType.title, c.textPrimary, maxLines = 1)
@@ -142,9 +152,11 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                     Glyph(GuideGlyph.CLOSE, 36.dp, c.textPrimary)
                 }
             }
-            Spacer(Modifier.height(24.dp))
-            for (lang in rows) {
+            Spacer(Modifier.height(TerminalTokens.Space.section))
+            for ((index, lang) in rows.withIndex()) {
                 val on = lang == session.lang
+                val (native, inUi) = LanguagePanelLogic.rowLabels(lang, session.lang)
+                if (index > 0) RowDivider(insetStart = TerminalTokens.Space.section)
                 Pressable(
                     onClick = {
                         session.lang = lang
@@ -153,25 +165,25 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                     modifier = Modifier.fillMaxWidth().height(104.dp),
                     fill = if (on) c.surfaceRaised else Color.Transparent,
                     border = false,
-                    description = GuideStrings.languageName(lang, session.lang),
+                    description = inUi ?: native,
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Txt(GuideStrings.languageName(lang, lang), TerminalType.item, c.textPrimary, maxLines = 1)
-                        Spacer(Modifier.width(16.dp))
-                        Txt(GuideStrings.languageName(lang, session.lang), TerminalType.label, c.textSecondary, maxLines = 1)
+                        Txt(native, TerminalType.item, c.textPrimary, maxLines = 1)
+                        // 本族写法与界面语写法相同时（如界面语就是中文时的「中文」）只显示一次
+                        if (inUi != null) {
+                            Spacer(Modifier.width(TerminalTokens.Space.row))
+                            Txt(inUi, TerminalType.label, c.textSecondary, maxLines = 1)
+                        }
                         Spacer(Modifier.weight(1f))
                         if (on) Glyph(GuideGlyph.CHECK, 36.dp, c.keyFigure)
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(s.largeText, TerminalType.body, c.textSecondary, maxLines = 1)
-                Spacer(Modifier.width(16.dp))
-                LargeTextToggle(session)
-            }
+            Spacer(Modifier.height(TerminalTokens.Space.section))
+            Box(Modifier.fillMaxWidth().height(TerminalTokens.Stroke.hairline).background(c.lineHairline))
+            Spacer(Modifier.height(TerminalTokens.Space.row))
+            // 开关自带「大字」字样，不再在左侧重复一遍
+            LargeTextToggle(session)
         }
     }
 }

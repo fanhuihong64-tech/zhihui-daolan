@@ -45,7 +45,7 @@ fun SplashScreen(appVersion: String, animate: Boolean = true) {
         Modifier
             .fillMaxSize()
             .background(TerminalTokens.Dark.surfacePage)
-            .padding(TerminalTokens.Safe.edge),
+            .padding(LocalTerminalMetrics.current.edge),
     ) {
         // 径印严格居中，与系统 SplashScreen 的图标位置重合，切换时不跳动；品牌字挂在印下方
         BrandMark(

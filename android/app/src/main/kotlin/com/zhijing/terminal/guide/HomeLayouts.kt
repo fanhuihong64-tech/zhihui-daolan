@@ -5,6 +5,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,9 +69,13 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
         list -> if (portrait) 8 else 7
         else -> if (portrait) 3 else 4
     }
-    // 列表为主与横屏：附近吃掉剩余高度；其余模块按定制顺序排在它前后
-    val nearbyFills = list || !portrait
-    Column(modifier.padding(TerminalTokens.Safe.edge)) {
+    // 横屏：附近吃掉剩余高度；竖屏整栏可滚动（地图固定占比后，列表不能把内容裁掉）
+    val nearbyFills = !portrait
+    Column(
+        modifier
+            .then(if (portrait) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(LocalTerminalMetrics.current.edge),
+    ) {
         // 品牌欢迎语（后台「项目品牌」里填的，按游客语言回退）：首页最上方一行，没填就不占位
         content.welcome(session.lang)?.let { text ->
             Txt(
@@ -87,7 +93,8 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
         }
         var first = true
         for (m in modules) {
-            val gap: Dp = if (large) 24.dp else 20.dp
+            // 竖屏地图占 60%，栏目间距保持 20/24 两档，附近三行才放得下（T17 实测）
+            val gap: Dp = if (large) TerminalTokens.Space.section else 20.dp
             when (m) {
                 PackageModuleKey.SEARCH -> {
                     if (!first) Spacer(Modifier.height(gap))
@@ -127,10 +134,39 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
     }
 }
 
-/** 竖屏地图高度占屏高比例（地图为主时返回 null = 让地图吃掉剩余空间） */
-fun portraitMapFraction(content: GuideContent, layout: PackageLayoutTemplate, widthPx: Int, heightPx: Int): Float? = when (layout) {
-    PackageLayoutTemplate.MAP -> null
-    PackageLayoutTemplate.LIST -> 0.40f
+/**
+ * 地图与面板的占比（T13 第 5 条）：所有比例集中在这里，首页与导航页共用，别再散落成魔法数。
+ * 竖屏比例按顶栏以下的内容区高度算，横屏面板按整幅内容宽度算。
+ */
+object MapShare {
+    /** 竖屏地图高度占顶栏以下内容区的比例：首页（地图 / 列表模板）与导航页共用 */
+    const val PORTRAIT = 0.60f
+
+    /** 竖屏「大按钮」模板：设备位没填物理尺寸时地图 36% */
+    const val PORTRAIT_LARGE = 0.36f
+
+    /** 横屏右侧面板宽度占比：首页、导航、详情、常用语共用 */
+    const val LANDSCAPE_PANEL = 0.30f
+
+    /** 横屏右栏最小宽度：搜索框、三列分类、导航路线选项与步骤不挤 */
+    val LANDSCAPE_PANEL_MIN = 600.dp
+
+    /** 搜索面板的键盘是固定键宽（10 列 × 68 + 间隔），右栏保留原宽度 */
+    val SEARCH_PANEL_MIN = 840.dp
+}
+
+/**
+ * 竖屏地图高度（[screenUnits] 是顶栏以下的内容区高度）：地图 / 列表模板与导航页取 [MapShare.PORTRAIT]，
+ * 大按钮模板按低位操作带上沿算，没填物理尺寸时取 36%。下方面板吃掉剩余高度并可滚动。
+ */
+fun portraitMapHeight(
+    content: GuideContent,
+    layout: PackageLayoutTemplate,
+    widthPx: Int,
+    heightPx: Int,
+    screenUnits: Float,
+): Dp = when (layout) {
+    PackageLayoutTemplate.MAP, PackageLayoutTemplate.LIST -> (screenUnits * MapShare.PORTRAIT).dp
     PackageLayoutTemplate.LARGE -> {
         // 大按钮：按钮从低位操作带上沿开始（设备位填了尺寸与离地高度时），否则地图占 36%
         val band = if (content.custom.a11y.reachBand) {
@@ -138,37 +174,33 @@ fun portraitMapFraction(content: GuideContent, layout: PackageLayoutTemplate, wi
         } else {
             null
         }
-        band?.first?.coerceIn(0.28f, 0.55f) ?: 0.36f
+        val full = heightPx / (widthPx / 1080f)
+        val height = band?.let { (it.first * full - 112f).coerceIn(screenUnits * 0.24f, screenUnits * 0.54f) }
+            ?: (screenUnits * MapShare.PORTRAIT_LARGE)
+        height.dp
     }
-}
-
-/** 横屏右栏宽度（设计单位） */
-fun landscapePanelWidth(layout: PackageLayoutTemplate, square: Boolean): Dp = when (layout) {
-    PackageLayoutTemplate.MAP -> if (square) 600.dp else 720.dp
-    PackageLayoutTemplate.LIST -> if (square) 680.dp else 960.dp
-    PackageLayoutTemplate.LARGE -> if (square) 680.dp else 880.dp
 }
 
 @Composable
 private fun BigSearch(hint: String, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
     Pressable(onClick, Modifier.fillMaxWidth().height(160.dp), fill = c.surfaceRaised, description = hint) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.page), verticalAlignment = Alignment.CenterVertically) {
             Glyph(GuideGlyph.SEARCH, 56.dp, c.textPrimary)
-            Spacer(Modifier.width(28.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.section))
             Txt(hint, TerminalType.item, c.textSecondary, maxLines = 1)
         }
     }
 }
 
-/** 大按钮分类：两列、每块 176 高，图标 64；没有点位的分类不可点 */
+/** 大按钮分类：两列、每块 176 高，图标 64；没有点位的分类不亮、不可点 */
 @Composable
 private fun BigCategoryGrid(content: GuideContent, session: GuideSession, columns: Int) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
         for (row in content.categories.chunked(columns)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
                 for (cat in row) {
                     val count = content.countIn(cat.key)
                     val on = session.category == cat.key
@@ -176,10 +208,17 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                     Pressable(
                         onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
                         modifier = Modifier.weight(1f).height(176.dp),
-                        fill = if (on) c.inverseFill else c.surfacePanel,
+                        fill = when {
+                            on -> c.inverseFill
+                            count == 0 -> c.surfacePanel.copy(alpha = 0.55f)
+                            else -> c.surfacePanel
+                        },
                         description = name,
                     ) {
-                        Row(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.block),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             androidx.compose.foundation.Image(
                                 painter = poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
                                 contentDescription = null,
@@ -192,7 +231,7 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                                 ),
                                 modifier = Modifier.size(m.icon(64.dp)),
                             )
-                            Spacer(Modifier.width(24.dp))
+                            Spacer(Modifier.width(TerminalTokens.Space.section))
                             Txt(name, TerminalType.item, if (on) c.inverseOnFill else if (count == 0) c.textMuted else c.textPrimary, maxLines = 1)
                         }
                     }
@@ -250,7 +289,7 @@ fun LargeTextToggle(session: GuideSession) {    val c = LocalTerminalColors.curr
         fill = if (session.largeText) c.inverseFill else c.surfacePanel,
         description = s.largeText,
     ) {
-        Box(Modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = TerminalTokens.Space.section), contentAlignment = Alignment.Center) {
             Txt(s.largeText, TerminalType.label, if (session.largeText) c.inverseOnFill else c.textSecondary, maxLines = 1)
         }
     }
@@ -314,7 +353,7 @@ private fun NoticesModule(content: GuideContent, session: GuideSession, items: L
             Column(
                 Modifier
                     .widthIn(max = 760.dp)
-                    .padding(TerminalTokens.Safe.edge)
+                    .padding(LocalTerminalMetrics.current.edge)
                     .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
                     .background(c.surfacePanel)
                     .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}

@@ -34,9 +34,13 @@ import com.zhijing.core.activation.CodeAttempt
 import com.zhijing.core.activation.CodeCheck
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.ZjTokens
+import com.zhijing.core.server.ServerHealthResult
+import com.zhijing.core.server.ServerSource
+import com.zhijing.core.server.ServerUrls
 import com.zhijing.core.server.WifiCredentials
 import com.zhijing.core.server.WifiSecurity
 import com.zhijing.terminal.AppGraph
+import com.zhijing.terminal.BuildConfig
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalController
 import com.zhijing.terminal.TerminalController.CredentialsState
@@ -60,6 +64,9 @@ import com.zhijing.terminal.ui.screens.MaintenanceScreen
 import com.zhijing.terminal.ui.screens.NetworkGuideActions
 import com.zhijing.terminal.ui.screens.NetworkGuideScreen
 import com.zhijing.terminal.ui.screens.ProvisionScreen
+import com.zhijing.terminal.ui.screens.ServerSettingsScreen
+import com.zhijing.terminal.ui.screens.ServerSettingsState
+import com.zhijing.terminal.ui.screens.SettingsNotice
 import com.zhijing.terminal.ui.screens.SplashScreen
 import com.zhijing.terminal.ui.screens.UsbLine
 import com.zhijing.terminal.ui.screens.WifiActions
@@ -89,6 +96,7 @@ private sealed interface Stage {
     data object ActivationCode : Stage
     data object Activated : Stage
     data object Maintenance : Stage
+    data object ServerSettings : Stage
 }
 
 private enum class NetPage { GUIDE, WIFI, SCAN }
@@ -162,10 +170,57 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
     // 维护页「刷新内容」打开的进度页
     var contentPage by remember { mutableStateOf(false) }
 
+    // 服务器设置（隐藏入口：激活页长按 Logo 5 秒、维护页解锁后点「服务器地址」按钮；都要过维护密码）
+    var serverSettings by remember { mutableStateOf(false) }
+    var serverSettingsStateRef: ServerSettingsState? = null
+    val serverSettingsState = remember {
+        ServerSettingsState(
+            pinStore = MaintenancePin(context),
+            probe = graph.serverProbe,
+            applyAddress = { url ->
+                val changed = url != graph.serverConfig.current.apiBase
+                if (!graph.serverConfig.override(url, ServerSource.MANUAL)) {
+                    SettingsNotice.Res(R.string.ss_save_failed)
+                } else {
+                    // 已激活设备改地址后要重新激活：清掉旧凭据与设备密钥，回到设备码页重新认领
+                    if (changed && credentials is CredentialsState.Active) {
+                        graph.signer.reset()
+                        graph.tokenProvider.clear()
+                        graph.credentialStore.clear()
+                    }
+                    null
+                }
+            },
+            restoreDefaultAddress = {
+                val def = ServerUrls.normalize(BuildConfig.ZJ_SERVER_URL.takeIf { it.isNotBlank() })
+                when {
+                    def == null -> SettingsNotice.Res(R.string.ss_no_default)
+                    def == graph.serverConfig.current.apiBase -> null
+                    else -> {
+                        val r = graph.serverProbe.check(def)
+                        when (r) {
+                            is ServerHealthResult.Fail -> SettingsNotice.Reason(r.reason)
+                            ServerHealthResult.Ok -> {
+                                graph.serverConfig.clearOverride()
+                                null
+                            }
+                        }
+                    }
+                }
+            },
+            onSaved = {
+                serverSettings = false
+                serverSettingsStateRef?.close()
+            },
+        )
+    }
+    serverSettingsStateRef = serverSettingsState
+
     val creds = credentials
     val stage = when {
         !minSplashElapsed || creds == CredentialsState.Loading -> Stage.Splash
         maintenance -> Stage.Maintenance
+        serverSettings -> Stage.ServerSettings
         wifiFromMaintenance -> Stage.Wifi
         creds is CredentialsState.Active -> Stage.Activated
         !network.online -> when (netPage) {
@@ -321,7 +376,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                             },
                         ),
                     )
-                    Stage.DeviceCode -> DeviceCodeScreen(activation, network, info, now) {
+                    Stage.DeviceCode -> DeviceCodeScreen(activation, network, info, now, onServerSettings = { serverSettings = true }) {
                         feedback = activationFlow?.codeCooldownUntil()?.let { CodeFeedback.Cooling(it) }
                         codeEntry = true
                     }
@@ -404,6 +459,12 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                         deviceOwner = KioskPolicy.isDeviceOwner(context),
                         info = info,
                         actions = MaintenanceActions(
+                            onServerSettings = {
+                                maintenance = false
+                                unlocked = false
+                                pin = ""
+                                serverSettings = true
+                            },
                             onDigit = { d ->
                                 if (pin.length < 6) pin += d
                                 wrongPin = false
@@ -442,6 +503,16 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                                 null
                             },
                         ),
+                    )
+                    Stage.ServerSettings -> ServerSettingsScreen(
+                        state = serverSettingsState,
+                        currentUrl = graph.serverConfig.current.apiBase,
+                        activated = creds is CredentialsState.Active,
+                        info = info,
+                        onClose = {
+                            serverSettings = false
+                            serverSettingsState.close()
+                        },
                     )
                 }
             }

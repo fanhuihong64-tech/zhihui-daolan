@@ -21,7 +21,6 @@ import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.pow
@@ -63,11 +62,7 @@ object BasemapProjection {
     }
 
     /** MapLibre 缩放级 ↔ 每底图像素对应的 dp 数（MapLibre 的世界宽 = 512·2^z dp） */
-    fun zoomForScale(b: PackageBasemap, dpPerPixel: Double): Double = (b.zoomOffset + b.maxLevel) + ln(dpPerPixel) / ln(2.0)
     fun scaleForZoom(b: PackageBasemap, zoom: Double): Double = 2.0.pow(zoom - (b.zoomOffset + b.maxLevel))
-
-    @Suppress("unused")
-    internal fun latFromMercatorY(y: Double): Double = atan(exp(y)) * 2 - PI / 2
 }
 
 /** 取到的文本与它实际的语种（回退时与请求语种不同） */
