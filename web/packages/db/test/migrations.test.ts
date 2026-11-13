@@ -40,6 +40,11 @@ describe('迁移文件', () => {
       '0028_poi_orphan_children_cleanup',
       '0029_device_desired_config',
       '0030_device_list_index',
+      '0031_rollout_target_retry_count',
+      '0032_device_credential_tombstones',
+      '0033_tombstone_purge_grant',
+      '0034_route_recompute_runs',
+      '0035_system_health_checks',
     ])
     for (const migration of migrations) {
       expect(migration.down.trim().length).toBeGreaterThan(0)
@@ -65,11 +70,12 @@ describe.skipIf(!dbAvailable)(
     let ctx: Awaited<ReturnType<typeof openTestDatabase>>
     let admin: pg.Client
 
+    // 2 核小机器、全仓测试并行时，建临时库 + 跑全部迁移可能超过默认 10 秒
     beforeAll(async () => {
       ctx = await openTestDatabase()
       admin = new pg.Client({ connectionString: ctx.database.adminUrl })
       await admin.connect()
-    })
+    }, 120_000)
     afterAll(async () => {
       await admin?.end()
       await ctx?.close()
@@ -88,6 +94,11 @@ describe.skipIf(!dbAvailable)(
     it('status / down / up：回退后表消失，再升级后恢复', async () => {
       const migrator = new Migrator(admin, await loadMigrations())
       expect((await migrator.status()).every((row) => row.applied && !row.modified)).toBe(true)
+      expect(await migrator.down()).toEqual(['0035_system_health_checks'])
+      expect(await migrator.down()).toEqual(['0034_route_recompute_runs'])
+      expect(await migrator.down()).toEqual(['0033_tombstone_purge_grant'])
+      expect(await migrator.down()).toEqual(['0032_device_credential_tombstones'])
+      expect(await migrator.down()).toEqual(['0031_rollout_target_retry_count'])
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -117,7 +128,17 @@ describe.skipIf(!dbAvailable)(
         '0028_poi_orphan_children_cleanup',
         '0029_device_desired_config',
         '0030_device_list_index',
+        '0031_rollout_target_retry_count',
+        '0032_device_credential_tombstones',
+        '0033_tombstone_purge_grant',
+        '0034_route_recompute_runs',
+        '0035_system_health_checks',
       ])
+      expect(await migrator.down()).toEqual(['0035_system_health_checks'])
+      expect(await migrator.down()).toEqual(['0034_route_recompute_runs'])
+      expect(await migrator.down()).toEqual(['0033_tombstone_purge_grant'])
+      expect(await migrator.down()).toEqual(['0032_device_credential_tombstones'])
+      expect(await migrator.down()).toEqual(['0031_rollout_target_retry_count'])
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -136,7 +157,17 @@ describe.skipIf(!dbAvailable)(
         '0028_poi_orphan_children_cleanup',
         '0029_device_desired_config',
         '0030_device_list_index',
+        '0031_rollout_target_retry_count',
+        '0032_device_credential_tombstones',
+        '0033_tombstone_purge_grant',
+        '0034_route_recompute_runs',
+        '0035_system_health_checks',
       ])
+      expect(await migrator.down()).toEqual(['0035_system_health_checks'])
+      expect(await migrator.down()).toEqual(['0034_route_recompute_runs'])
+      expect(await migrator.down()).toEqual(['0033_tombstone_purge_grant'])
+      expect(await migrator.down()).toEqual(['0032_device_credential_tombstones'])
+      expect(await migrator.down()).toEqual(['0031_rollout_target_retry_count'])
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -157,7 +188,17 @@ describe.skipIf(!dbAvailable)(
         '0028_poi_orphan_children_cleanup',
         '0029_device_desired_config',
         '0030_device_list_index',
+        '0031_rollout_target_retry_count',
+        '0032_device_credential_tombstones',
+        '0033_tombstone_purge_grant',
+        '0034_route_recompute_runs',
+        '0035_system_health_checks',
       ])
+      expect(await migrator.down()).toEqual(['0035_system_health_checks'])
+      expect(await migrator.down()).toEqual(['0034_route_recompute_runs'])
+      expect(await migrator.down()).toEqual(['0033_tombstone_purge_grant'])
+      expect(await migrator.down()).toEqual(['0032_device_credential_tombstones'])
+      expect(await migrator.down()).toEqual(['0031_rollout_target_retry_count'])
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -180,7 +221,17 @@ describe.skipIf(!dbAvailable)(
         '0028_poi_orphan_children_cleanup',
         '0029_device_desired_config',
         '0030_device_list_index',
+        '0031_rollout_target_retry_count',
+        '0032_device_credential_tombstones',
+        '0033_tombstone_purge_grant',
+        '0034_route_recompute_runs',
+        '0035_system_health_checks',
       ])
+      expect(await migrator.down()).toEqual(['0035_system_health_checks'])
+      expect(await migrator.down()).toEqual(['0034_route_recompute_runs'])
+      expect(await migrator.down()).toEqual(['0033_tombstone_purge_grant'])
+      expect(await migrator.down()).toEqual(['0032_device_credential_tombstones'])
+      expect(await migrator.down()).toEqual(['0031_rollout_target_retry_count'])
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -205,7 +256,17 @@ describe.skipIf(!dbAvailable)(
         '0028_poi_orphan_children_cleanup',
         '0029_device_desired_config',
         '0030_device_list_index',
+        '0031_rollout_target_retry_count',
+        '0032_device_credential_tombstones',
+        '0033_tombstone_purge_grant',
+        '0034_route_recompute_runs',
+        '0035_system_health_checks',
       ])
+      expect(await migrator.down()).toEqual(['0035_system_health_checks'])
+      expect(await migrator.down()).toEqual(['0034_route_recompute_runs'])
+      expect(await migrator.down()).toEqual(['0033_tombstone_purge_grant'])
+      expect(await migrator.down()).toEqual(['0032_device_credential_tombstones'])
+      expect(await migrator.down()).toEqual(['0031_rollout_target_retry_count'])
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -243,6 +304,11 @@ describe.skipIf(!dbAvailable)(
         '0028_poi_orphan_children_cleanup',
         '0029_device_desired_config',
         '0030_device_list_index',
+        '0031_rollout_target_retry_count',
+        '0032_device_credential_tombstones',
+        '0033_tombstone_purge_grant',
+        '0034_route_recompute_runs',
+        '0035_system_health_checks',
       ])
       expect((await admin.query(`select to_regclass('notices') as t`)).rows[0].t).toBe('notices')
       expect((await admin.query(`select to_regclass('assist_requests') as t`)).rows[0].t).toBe(
@@ -416,6 +482,11 @@ describe.skipIf(!dbAvailable)(
         )
       ).rows[0]?.id as string
       const migrator = new Migrator(admin, await loadMigrations())
+      expect(await migrator.down()).toEqual(['0035_system_health_checks'])
+      expect(await migrator.down()).toEqual(['0034_route_recompute_runs'])
+      expect(await migrator.down()).toEqual(['0033_tombstone_purge_grant'])
+      expect(await migrator.down()).toEqual(['0032_device_credential_tombstones'])
+      expect(await migrator.down()).toEqual(['0031_rollout_target_retry_count'])
       expect(await migrator.down()).toEqual(['0030_device_list_index'])
       expect(await migrator.down()).toEqual(['0029_device_desired_config'])
       expect(await migrator.down()).toEqual(['0028_poi_orphan_children_cleanup'])
@@ -433,6 +504,11 @@ describe.skipIf(!dbAvailable)(
         '0028_poi_orphan_children_cleanup',
         '0029_device_desired_config',
         '0030_device_list_index',
+        '0031_rollout_target_retry_count',
+        '0032_device_credential_tombstones',
+        '0033_tombstone_purge_grant',
+        '0034_route_recompute_runs',
+        '0035_system_health_checks',
       ])
     })
 
