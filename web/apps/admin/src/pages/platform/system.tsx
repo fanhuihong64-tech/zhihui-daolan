@@ -5,6 +5,7 @@ import { usePlatformSystem } from '../../api/queries.ts'
 import { formatDate, formatMoment, platformVersionLabel } from '../format.ts'
 import { Page } from '../page.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
+import { BrainPanel } from './brain-panel.tsx'
 import { Panel, Row } from './shared.tsx'
 
 /** 证书状态的人话与状态图标：朱砂只给剩余天数这一个关键数字，不整块上色 */
@@ -117,6 +118,9 @@ export function PlatformSystemPage() {
           <CertificatePanel certificate={s.certificate} />
         </div>
       )}
+      <div className="mt-4 tablet:mt-6">
+        <BrainPanel />
+      </div>
     </Page>
   )
 }

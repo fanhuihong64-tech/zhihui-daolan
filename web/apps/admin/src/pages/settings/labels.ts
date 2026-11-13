@@ -119,6 +119,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'assist.request.false_alarm': '求助标为误报',
   'assist.request.escalated': '求助超时升级通知',
   'assist.settings.saved': '修改求助设置（救援电话、通知接收人）',
+  'brain.dead_letter.redrive': '把死信任务重新入队',
 }
 
 export const SCOPE_LABELS: Record<DataScope['kind'], string> = {

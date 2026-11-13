@@ -3,6 +3,8 @@ import type { Directory } from './auth/directory.js'
 import type { AuthService } from './auth/service.js'
 import { createAiRouter } from './modules/ai/router.js'
 import type { AiStatusService } from './modules/ai/service.pg.js'
+import { createBrainRouter } from './brain/router.js'
+import type { BrainService } from './brain/service.pg.js'
 import { createAssistRouter } from './modules/assist/router.js'
 import type { AssistService } from './modules/assist/service.pg.js'
 import { createContentRouters } from './modules/content/content.router.js'
@@ -105,6 +107,8 @@ export interface RouterDeps {
   assist?: AssistService | undefined
   /** AI 框架状态（只读）；不传时返回 SERVICE_UNAVAILABLE（仅单测） */
   ai?: AiStatusService | undefined
+  /** 知径智慧导览大脑（B3-4）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  brain?: BrainService | undefined
 }
 
 /** 组装全部模块路由。os.router() 会在编译期检查是否完整实现了契约。 */
@@ -170,6 +174,7 @@ export function createRouter(deps: RouterDeps) {
     platform: platform.platform,
     deviceType: platform.deviceType,
     assist: createAssistRouter(deps.assist),
+    brain: createBrainRouter(deps.brain).brain,
   })
 }
 

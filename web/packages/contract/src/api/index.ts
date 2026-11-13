@@ -7,6 +7,7 @@ import { assist } from './assist.js'
 import { audit } from './audit.js'
 import { auth } from './auth.js'
 import { basemap } from './basemap.js'
+import { brain } from './brain.js'
 import { contentImport, glossary, language, lexicon, poiText, voice } from './content.js'
 import { device } from './device.js'
 import { deviceAuth, deviceCommand, deviceSlot } from './device-fleet.js'
@@ -32,6 +33,7 @@ export * from './audit.js'
 export * from './auth.js'
 export * from './base.js'
 export * from './basemap.js'
+export * from './brain.js'
 export * from './content.js'
 export * from './device.js'
 export * from './device-fleet.js'
@@ -95,6 +97,7 @@ export const contract = {
   platform,
   deviceType,
   assist,
+  brain,
 }
 
 export type Contract = typeof contract

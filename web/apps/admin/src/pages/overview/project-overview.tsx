@@ -27,6 +27,7 @@ import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
 import { TodoBar } from '../todo-bar.tsx'
 import { deriveSteps } from './start-steps.ts'
+import { TenantHealthBar } from './tenant-health.tsx'
 
 /** 站内链接保留当前项目 ?p= */
 const keepP = (extra: Record<string, string> = {}) =>
@@ -550,6 +551,7 @@ export function OverviewPage() {
         <>
           {/* R30：待办条提到开局引导之前——手机端首屏就能看到、点到，不用先滚过引导 */}
           <TodoBar projectId={projectId} offlineCount={devices.data ? offline : undefined} />
+          <TenantHealthBar />
           {pr && <StartGuide key={pr.projectId} progress={pr} />}
 
           <div className="grid grid-cols-1 gap-4 tablet:gap-6 desktop:grid-cols-5">

@@ -139,7 +139,8 @@
             "assist.request.resolved",
             "assist.request.false_alarm",
             "assist.request.escalated",
-            "assist.settings.saved"
+            "assist.settings.saved",
+            "brain.dead_letter.redrive"
           ],
           "description": "审计动作"
         },

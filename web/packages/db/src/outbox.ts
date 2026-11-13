@@ -58,6 +58,8 @@ export interface OutboxRelayOptions {
   baseBackoffMs?: number
   maxBackoffMs?: number
   logger?: RelayLogger
+  /** 运行追踪（B3-4）：把每次轮询包一层，失败仍按原逻辑重试 */
+  trackRun?: (<T>(run: () => Promise<T>) => Promise<T>) | undefined
 }
 
 interface OutboxDbRow {
@@ -82,8 +84,8 @@ export interface RelayRunResult {
  * - 事件在外部目标（如 Redis）已送达但提交失败时会被再次投递 → 消费端按事件 ID 去重
  */
 export class OutboxRelay {
-  readonly #options: Required<Omit<OutboxRelayOptions, 'validate' | 'logger'>> &
-    Pick<OutboxRelayOptions, 'validate' | 'logger'>
+  readonly #options: Required<Omit<OutboxRelayOptions, 'validate' | 'logger' | 'trackRun'>> &
+    Pick<OutboxRelayOptions, 'validate' | 'logger' | 'trackRun'>
   #timer: NodeJS.Timeout | undefined
   #running: Promise<unknown> | undefined
   #stopped = true
@@ -176,7 +178,9 @@ export class OutboxRelay {
       if (this.#stopped) return
       let full = false
       try {
-        const result = await this.runOnce()
+        const result = await (this.#options.trackRun
+          ? this.#options.trackRun(() => this.runOnce())
+          : this.runOnce())
         full = result.delivered + result.failed >= this.#options.batchSize
       } catch (error) {
         this.#options.logger?.error({ err: error }, 'Outbox 投递器出错，稍后重试')

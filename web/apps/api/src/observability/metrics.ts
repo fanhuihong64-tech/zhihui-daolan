@@ -90,6 +90,25 @@ export function createMetrics(sources: MetricsSources = {}, openStreams?: () => 
       },
     })
   }
+  const jobRuns = new Counter({
+    name: 'zhijing_job_runs_total',
+    help: '后台任务运行次数，按任务与结果（成功 / 失败）',
+    labelNames: ['job', 'status'] as const,
+    registers: [registry],
+  })
+  const jobDuration = new Histogram({
+    name: 'zhijing_job_duration_seconds',
+    help: '后台任务单次耗时（秒），按任务',
+    labelNames: ['job'] as const,
+    buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 1800, 3600],
+    registers: [registry],
+  })
+  const jobLastSuccess = new Gauge({
+    name: 'zhijing_job_last_success_timestamp_seconds',
+    help: '后台任务最近一次成功的时间（Unix 秒）',
+    labelNames: ['job'] as const,
+    registers: [registry],
+  })
   if (sources.queues) {
     const queues = sources.queues
     new Gauge({
@@ -113,6 +132,17 @@ export function createMetrics(sources: MetricsSources = {}, openStreams?: () => 
   return {
     registry,
     clientErrors,
+    jobs: {
+      inc(labels: { job: string; status: 'ok' | 'failed' }) {
+        jobRuns.inc(labels)
+      },
+      observe(labels: { job: string }, seconds: number) {
+        jobDuration.observe(labels, seconds)
+      },
+      setLastSuccess(labels: { job: string }, seconds: number) {
+        jobLastSuccess.set(labels, seconds)
+      },
+    },
     observeRequest(method: string, url: string, statusCode: number, seconds: number) {
       const labels = { method, route: routeLabel(url), status_code: String(statusCode) }
       httpDuration.observe(labels, seconds)

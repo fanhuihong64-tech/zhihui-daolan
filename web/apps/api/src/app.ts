@@ -10,6 +10,7 @@ import { auditScope } from './auth/access.js'
 import { parseCookies, serializeCookie } from './auth/cookies.js'
 import type { Directory } from './auth/directory.js'
 import type { AuthService, ResolvedSession } from './auth/service.js'
+import type { BrainService } from './brain/service.pg.js'
 import { loadConfig } from './config.js'
 import type { CookieJar, Principal, RequestContext, ResolvePrincipal } from './context.js'
 import type { AiStatusService } from './modules/ai/service.pg.js'
@@ -49,7 +50,12 @@ import { registerTakeawayFiles } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import type { SpeechTranslateService } from './modules/translate/service.pg.js'
 import { loggerOptions } from './observability/logging.js'
-import { createMetrics, type MetricsSources, routeLabel } from './observability/metrics.js'
+import {
+  createMetrics,
+  type Metrics,
+  type MetricsSources,
+  routeLabel,
+} from './observability/metrics.js'
 import {
   currentRequestTiming,
   enterRequestTiming,
@@ -123,8 +129,12 @@ export interface BuildAppOptions {
   readinessChecks?: readonly ReadinessCheck[]
   /** /metrics 的数据源：连接池、队列积压（见 infra/infrastructure.ts） */
   metricsSources?: MetricsSources
+  /** 知径智慧导览大脑（B3-4）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  brain?: BrainService | undefined
   /** /metrics 访问令牌（Authorization: Bearer）；不传时取 METRICS_TOKEN，都没有则不校验（只在内网暴露） */
   metricsToken?: string
+  /** 指标注册表建好后回调（server.ts 用它给后台任务追踪挂指标，worker 在 buildApp 之后注册） */
+  onMetrics?: ((metrics: Metrics) => void) | undefined
   /** 多语言内容、导入、语音、媒体库（M2 I4）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   content?: ContentService
   importer?: ContentImporter
@@ -188,6 +198,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   // 正在推送的 SSE 连接：关闭进程前先结束它们，否则长连接会让 app.close() 一直等
   const openStreams = new Set<() => void>()
   const metrics = createMetrics(options.metricsSources, () => openStreams.size)
+  options.onMetrics?.(metrics)
   const metricsToken = options.metricsToken ?? config.metricsToken
 
   app.addHook('onRequest', async (request, reply) => {
@@ -256,6 +267,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   const router = createRouter({
     system: { serviceName: config.serviceName, version: options.version ?? config.version },
     systemDeps: { countClientError: (kind) => metrics.clientErrors.inc({ kind }) },
+    brain: options.brain,
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
     spaces: options.spaces ?? new InMemorySpaceRepository(),
     spaceEditor: options.spaceEditor,

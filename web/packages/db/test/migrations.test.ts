@@ -63,11 +63,12 @@ describe.skipIf(!dbAvailable)(
     let ctx: Awaited<ReturnType<typeof openTestDatabase>>
     let admin: pg.Client
 
+    // 2 核小机器、全仓测试并行时，建临时库 + 跑全部迁移可能超过默认 10 秒
     beforeAll(async () => {
       ctx = await openTestDatabase()
       admin = new pg.Client({ connectionString: ctx.database.adminUrl })
       await admin.connect()
-    })
+    }, 120_000)
     afterAll(async () => {
       await admin?.end()
       await ctx?.close()
