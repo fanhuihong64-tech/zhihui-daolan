@@ -78,22 +78,22 @@ fun ServerSettingsScreen(
     ) {
         TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
-            Spacer(Modifier.weight(1f))
-            Column(Modifier.widthIn(max = 880.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Body(state, currentUrl, activated, onClose)
+            // 竖屏：说明与当前地址放在键盘上方，与横屏左栏同一块内容，不再留一大片空白
+            Column(
+                Modifier.weight(1f).widthIn(max = 880.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                SettingsIntro(currentUrl, info)
+                Spacer(Modifier.height(40.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Body(state, currentUrl, activated, onClose)
+                }
             }
-            Spacer(Modifier.weight(1f))
         } else {
             // 横屏：左边说明与当前地址，右边密码键盘或地址表单，键盘不挤出屏幕
             Row(Modifier.weight(1f).padding(top = 40.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                    Txt(stringResource(R.string.ss_title), TerminalType.title, c.textPrimary)
-                    Spacer(Modifier.height(24.dp))
-                    Txt(stringResource(R.string.ss_subtitle), TerminalType.body, c.textSecondary)
-                    Spacer(Modifier.height(48.dp))
-                    InfoLine(stringResource(R.string.ss_current), currentUrl ?: stringResource(R.string.ss_no_address))
-                    Spacer(Modifier.height(24.dp))
-                    InfoLine(stringResource(R.string.info_version), info.versionLine())
+                    SettingsIntro(currentUrl, info)
                 }
                 Spacer(Modifier.width(64.dp))
                 Column(
@@ -105,6 +105,19 @@ fun ServerSettingsScreen(
             }
         }
     }
+}
+
+/** 服务器设置的说明块：标题、换服务器须知、当前地址与版本（竖屏在键盘上方，横屏在左栏） */
+@Composable
+private fun SettingsIntro(currentUrl: String?, info: TerminalInfo) {
+    val c = LocalTerminalColors.current
+    Txt(stringResource(R.string.ss_title), TerminalType.title, c.textPrimary)
+    Spacer(Modifier.height(24.dp))
+    Txt(stringResource(R.string.ss_subtitle), TerminalType.body, c.textSecondary)
+    Spacer(Modifier.height(40.dp))
+    InfoLine(stringResource(R.string.ss_current), currentUrl ?: stringResource(R.string.ss_no_address))
+    Spacer(Modifier.height(24.dp))
+    InfoLine(stringResource(R.string.info_version), info.versionLine())
 }
 
 /** 竖屏主体；横屏放右栏 */

@@ -51,6 +51,16 @@ object LanguagePanelLogic {
 
     /** 按钮上显示的当前语言名（用该语言自己的写法：中文 / English / 日本語 / 한국어） */
     fun buttonLabel(current: String): String = GuideStrings.languageName(current, current)
+
+    /**
+     * 面板里的一行：本族写法，以及（与界面语写法不同时）界面语写法。
+     * 界面语就是中文时「中文」的本族写法与界面语写法相同，只显示一次，不再「中文 中文」。
+     */
+    fun rowLabels(lang: String, uiLang: String): Pair<String, String?> {
+        val native = GuideStrings.languageName(lang, lang)
+        val inUi = GuideStrings.languageName(lang, uiLang)
+        return native to inUi.takeIf { it != native }
+    }
 }
 
 /**
@@ -145,6 +155,7 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
             Spacer(Modifier.height(24.dp))
             for (lang in rows) {
                 val on = lang == session.lang
+                val (native, inUi) = LanguagePanelLogic.rowLabels(lang, session.lang)
                 Pressable(
                     onClick = {
                         session.lang = lang
@@ -153,12 +164,15 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                     modifier = Modifier.fillMaxWidth().height(104.dp),
                     fill = if (on) c.surfaceRaised else Color.Transparent,
                     border = false,
-                    description = GuideStrings.languageName(lang, session.lang),
+                    description = inUi ?: native,
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Txt(GuideStrings.languageName(lang, lang), TerminalType.item, c.textPrimary, maxLines = 1)
-                        Spacer(Modifier.width(16.dp))
-                        Txt(GuideStrings.languageName(lang, session.lang), TerminalType.label, c.textSecondary, maxLines = 1)
+                        Txt(native, TerminalType.item, c.textPrimary, maxLines = 1)
+                        // 本族写法与界面语写法相同时（如界面语就是中文时的「中文」）只显示一次
+                        if (inUi != null) {
+                            Spacer(Modifier.width(16.dp))
+                            Txt(inUi, TerminalType.label, c.textSecondary, maxLines = 1)
+                        }
                         Spacer(Modifier.weight(1f))
                         if (on) Glyph(GuideGlyph.CHECK, 36.dp, c.keyFigure)
                     }
@@ -167,11 +181,8 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
             Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(s.largeText, TerminalType.body, c.textSecondary, maxLines = 1)
-                Spacer(Modifier.width(16.dp))
-                LargeTextToggle(session)
-            }
+            // 开关自带「大字」字样，不再在左侧重复一遍
+            LargeTextToggle(session)
         }
     }
 }

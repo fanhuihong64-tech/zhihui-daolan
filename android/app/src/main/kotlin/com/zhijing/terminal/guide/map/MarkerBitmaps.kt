@@ -66,7 +66,8 @@ object MarkerBitmaps {
             val customKey = item.customIcon?.let { "${it.path}:${it.lastModified()}" } ?: "-"
             val base = "${item.id}|${item.title}|${item.iconKey}|$customKey|$pxPerUnit|$fontScale"
             if (item.selected) {
-                val labeled = item.title.isNotEmpty()
+                // 底图已印名字的点位选中时也只换底板颜色，不再叠同名名称牌（名字只出现一次）
+                val labeled = item.title.isNotEmpty() && !item.labelPrinted
                 val name = MarkerImages.poiSelected(item.id, labeled)
                 put(name, "s|$base|$labeled", plate(context, item, MapInk.selected.toArgb(), MarkerPlanner.MARKER_SELECTED, labeled, pxPerUnit, fontScale, sans))
             } else {

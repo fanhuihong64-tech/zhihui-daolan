@@ -309,6 +309,9 @@ class MarkerPlannerTest {
         val mid = MarkerPlanner.plan(inputs, ZoomTier.MID, 1000f, 1000f)
         assertTrue(mid.first { it.id == "far" }.showLabel)
         assertFalse(mid.first { it.id == "printed" }.showLabel) // 底图已印名称：不重复贴字
+        // 选中 / 导航目的地也不在已印名字的点位上再贴一张
+        val selectedPrinted = MarkerPlanner.plan(listOf(m("printed", 800f, 300f, printed = true, selected = true)), ZoomTier.NEAR, 1000f, 1000f)
+        assertFalse(selectedPrinted.single().showLabel)
         assertTrue(MarkerPlanner.plan(inputs, ZoomTier.NEAR, 1000f, 1000f).any { it.id == "near" })
     }
 

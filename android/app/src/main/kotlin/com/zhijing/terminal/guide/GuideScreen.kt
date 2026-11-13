@@ -62,13 +62,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
+import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.core.design.TerminalLayout
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackageAttractMode
 import com.zhijing.core.generated.pkg.PackagePoi
+import com.zhijing.core.map.ViewInsets
 import com.zhijing.terminal.guide.map.LocalMapEngine
 import com.zhijing.terminal.guide.map.LocalMarkerFeed
 import com.zhijing.terminal.guide.map.MapInk
@@ -78,6 +81,7 @@ import com.zhijing.terminal.guide.map.MarkerLayer
 import com.zhijing.terminal.guide.map.TileSource
 import com.zhijing.terminal.guide.map.drawBasemap
 import com.zhijing.terminal.guide.map.edgeFill
+import com.zhijing.terminal.guide.map.labelWidth
 import com.zhijing.terminal.guide.map.trackMapTouches
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
@@ -104,15 +108,27 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
             if (reduced) camera.focus(it.x, it.y) else camera.focusAnimated(it.x, it.y)
         }
     }
-    // 开始导航：缩放到能完整看到全程（含「您在这里」与各站）
-    LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight) {
+    // 开始导航：缩放到能完整看到全程（含「您在这里」与各站），右侧让出按钮列与目的地名牌
+    val destTitle = if (navigating) nav!!.ordered.lastOrNull()?.let { content.title(it, session.lang).text } else null
+    val destPrinted = if (navigating) nav!!.ordered.lastOrNull()?.labelPrinted == true else true
+    val density = LocalDensity.current.density
+    val labelRoom = if (destTitle != null && !destPrinted) {
+        MarkerPlanner.MARKER_SELECTED / 2 + MarkerPlanner.LABEL_GAP + labelWidth(destTitle, LocalDensity.current.fontScale)
+    } else {
+        0f
+    }
+    // 右下按钮列：24 外边距 + 96 按钮 + 24 与内容的间隔
+    val insets = remember(navigating, labelRoom, density) {
+        if (!navigating) ViewInsets.NONE else ViewInsets(right = (maxOf(labelRoom, 144f) * density).toDouble())
+    }
+    LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight, insets) {
         if (!navigating || camera.viewWidth <= 0) return@LaunchedEffect
         val pts = nav!!.lines.flatten() + nav.stops.map { it.x to it.y } + listOfNotNull(content.here)
-        camera.fit(content, pts)
+        camera.fit(content, pts, insets)
         camera.initialized = true
     }
     // 无操作 N 秒自动回中（默认视角 / 路线整段进视野），规则在 :core MapViewport
-    MapRecenter(content, session, camera, nav)
+    MapRecenter(content, session, camera, nav, insets)
     val lines = if (navigating) nav!!.lines else emptyList()
     // GL 标记的数据通道：MarkerLayer 写、引擎读（后备渲染器不读，照旧自己画）
     val markerFeed = remember { MarkerFeed() }
