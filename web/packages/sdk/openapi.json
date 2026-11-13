@@ -199502,7 +199502,19 @@
           }
         },
         "x-zhijing-permission": "platform.tenant.read",
-        "x-zhijing-permission-label": "查看全部客户与套餐"
+        "x-zhijing-permission-label": "查看全部客户与套餐",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "幂等键：24 小时内同键重复提交返回同一结果",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$"
+            }
+          }
+        ]
       }
     },
     "/v1/brain/dead-letters/redrive": {
@@ -200039,7 +200051,19 @@
           }
         },
         "x-zhijing-permission": "platform.tenant.manage",
-        "x-zhijing-permission-label": "开通、停用客户，调整套餐"
+        "x-zhijing-permission-label": "开通、停用客户，调整套餐",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "幂等键：24 小时内同键重复提交返回同一结果",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$"
+            }
+          }
+        ]
       }
     },
     "/v1/brain/tenant-health": {

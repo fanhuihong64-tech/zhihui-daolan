@@ -125,7 +125,7 @@ export const brain = {
     .output(brainOverviewSchema),
 
   patrol: base
-    .meta({ permission: 'platform.tenant.read' })
+    .meta({ permission: 'platform.tenant.read', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/brain/patrol`,
@@ -136,7 +136,7 @@ export const brain = {
     .output(brainOverviewSchema),
 
   redrive: base
-    .meta({ permission: 'platform.tenant.manage' })
+    .meta({ permission: 'platform.tenant.manage', idempotent: true })
     .route({
       method: 'POST',
       path: `${API_PREFIX}/brain/dead-letters/redrive`,
