@@ -281,11 +281,12 @@ type DeviceEventKind string
 
 // DeviceEventKind 的取值。
 const (
-	DeviceEventKindLog            DeviceEventKind = "log"
-	DeviceEventKindCrash          DeviceEventKind = "crash"
-	DeviceEventKindPeripheral     DeviceEventKind = "peripheral"
-	DeviceEventKindOfflineSummary DeviceEventKind = "offlineSummary"
-	DeviceEventKindUsageBatch     DeviceEventKind = "usageBatch"
+	DeviceEventKindLog                DeviceEventKind = "log"
+	DeviceEventKindCrash              DeviceEventKind = "crash"
+	DeviceEventKindPeripheral         DeviceEventKind = "peripheral"
+	DeviceEventKindOfflineSummary     DeviceEventKind = "offlineSummary"
+	DeviceEventKindUsageBatch         DeviceEventKind = "usageBatch"
+	DeviceEventKindRolloutNoticeShown DeviceEventKind = "rollout_notice_shown"
 )
 
 // DeviceEventPayload 终端事件。
@@ -352,17 +353,18 @@ type DeviceMessageType string
 
 // DeviceMessageType 的取值。
 const (
-	DeviceMessageTypeHello        DeviceMessageType = "hello"
-	DeviceMessageTypeHeartbeat    DeviceMessageType = "heartbeat"
-	DeviceMessageTypeCommand      DeviceMessageType = "command"
-	DeviceMessageTypeCommandAck   DeviceMessageType = "command.ack"
-	DeviceMessageTypeAuthRefresh  DeviceMessageType = "auth.refresh"
-	DeviceMessageTypeEvent        DeviceMessageType = "event"
-	DeviceMessageTypeError        DeviceMessageType = "error"
-	DeviceMessageTypeAssistRaise  DeviceMessageType = "assist.raise"
-	DeviceMessageTypeAssistAck    DeviceMessageType = "assist.ack"
-	DeviceMessageTypeAssistReply  DeviceMessageType = "assist.reply"
-	DeviceMessageTypeAssistSignal DeviceMessageType = "assist.signal"
+	DeviceMessageTypeHello         DeviceMessageType = "hello"
+	DeviceMessageTypeHeartbeat     DeviceMessageType = "heartbeat"
+	DeviceMessageTypeCommand       DeviceMessageType = "command"
+	DeviceMessageTypeCommandAck    DeviceMessageType = "command.ack"
+	DeviceMessageTypeAuthRefresh   DeviceMessageType = "auth.refresh"
+	DeviceMessageTypeEvent         DeviceMessageType = "event"
+	DeviceMessageTypeError         DeviceMessageType = "error"
+	DeviceMessageTypeAssistRaise   DeviceMessageType = "assist.raise"
+	DeviceMessageTypeAssistAck     DeviceMessageType = "assist.ack"
+	DeviceMessageTypeAssistReply   DeviceMessageType = "assist.reply"
+	DeviceMessageTypeAssistSignal  DeviceMessageType = "assist.signal"
+	DeviceMessageTypeRolloutNotice DeviceMessageType = "rollout.notice"
 )
 
 // DeviceMicrophoneKind 麦克风来源。
@@ -462,6 +464,11 @@ type DeviceRegisterResponse struct {
 	PollWaitSeconds int64   `json:"pollWaitSeconds"`
 }
 
+// DeviceRolloutNoticeShown 更新提示已显示。
+type DeviceRolloutNoticeShown struct {
+	RolloutID string `json:"rolloutId"`
+}
+
 // DeviceRotateRequest 轮换设备凭据。
 type DeviceRotateRequest struct {
 	DeviceID     string          `json:"deviceId"`
@@ -550,6 +557,19 @@ type PowerScheduleRule struct {
 // RebootParams 重启。
 type RebootParams struct{}
 
+// RolloutNoticePayload 下发开始提示。
+type RolloutNoticePayload struct {
+	RolloutID       string                  `json:"rolloutId"`
+	ReleaseSeq      int64                   `json:"releaseSeq"`
+	VersionLabel    string                  `json:"versionLabel"`
+	Kind            UpdateContentNoticeKind `json:"kind"`
+	EstimatedBytes  int64                   `json:"estimatedBytes"`
+	Batch           int64                   `json:"batch"`
+	ExpectedStartAt *string                 `json:"expectedStartAt,omitempty"`
+	Title           string                  `json:"title"`
+	Quiet           bool                    `json:"quiet"`
+}
+
 // ScreenshotParams 截屏。
 type ScreenshotParams struct {
 	MaxWidth  int64   `json:"maxWidth"`
@@ -571,3 +591,15 @@ type SetPowerScheduleParams struct {
 type SetVolumeParams struct {
 	Level int64 `json:"level"`
 }
+
+// UpdateContentNoticeKind 更新提示种类。
+type UpdateContentNoticeKind string
+
+// UpdateContentNoticeKind 的取值。
+const (
+	UpdateContentNoticeKindContent     UpdateContentNoticeKind = "content"
+	UpdateContentNoticeKindCustomize   UpdateContentNoticeKind = "customize"
+	UpdateContentNoticeKindStandby     UpdateContentNoticeKind = "standby"
+	UpdateContentNoticeKindSettings    UpdateContentNoticeKind = "settings"
+	UpdateContentNoticeKindDeviceLayer UpdateContentNoticeKind = "device_layer"
+)

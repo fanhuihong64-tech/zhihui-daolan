@@ -218,6 +218,13 @@
       "when": 1795700000000,
       "tag": "0033_tombstone_purge_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0036_rollout_notice_times",
+      "breakpoints": true
     }
   ]
 }
