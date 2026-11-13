@@ -6,7 +6,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.core.content.ContextCompat
 import com.zhijing.core.assist.call.CallController
 import com.zhijing.core.assist.call.CallData
@@ -43,6 +42,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.webrtc.EglBase
 import org.webrtc.VideoTrack
+import timber.log.Timber
 
 /**
  * 现场求助的通话层（进程一份，[AssistCallHub] 持有）：把网关下行的 assist.signal 喂给 :core 的 [CallController]，
@@ -139,12 +139,12 @@ class AssistCall(
             val wait = pacer.reserve(now())
             if (wait > 0) delay(wait)
             val send = sendLive
-            if (send == null || !CallData.send(send, p)) Log.i(TAG, "信令没发出去（离线）：${p.kind.name.lowercase()}")
+            if (send == null || !CallData.send(send, p)) Timber.tag(TAG).i("信令没发出去（离线）：${p.kind.name.lowercase()}")
         }
     }
 
     private fun reportIssue(issue: MediaIssue, callId: String) {
-        Log.w(TAG, "通话设备问题：${issue.wire}")
+        Timber.tag(TAG).w("通话设备问题：${issue.wire}")
         val component = when (issue) {
             MediaIssue.CAMERA_PERMISSION, MediaIssue.CAMERA_OPEN_FAILED -> "camera"
             MediaIssue.NO_SPEAKER -> "speaker"

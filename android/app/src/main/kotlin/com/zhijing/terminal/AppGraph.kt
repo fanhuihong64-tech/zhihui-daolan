@@ -2,7 +2,6 @@ package com.zhijing.terminal
 
 import android.content.Context
 import android.os.StatFs
-import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.zhijing.core.activation.DeviceAuthApi
@@ -48,6 +47,7 @@ import com.zhijing.terminal.provisioning.UsbNetConfigReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import timber.log.Timber
 import java.io.File
 
 /** 手工依赖组装（模块少，暂不引入 DI 框架）。整个进程一份，由 [ZhijingApplication] 持有。 */
@@ -132,7 +132,7 @@ class AppGraph(context: Context) {
             freeBytes = { runCatching { StatFs(app.filesDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE) },
         ),
         isIdle = GuideIdle::isIdle,
-        log = { Log.i("ContentUpdater", it) },
+        log = { Timber.tag("ContentUpdater").i(it) },
         monitor = contentMonitor,
     )
     /** 凭据轮换成功后的回调（长连接在线时由 [TerminalController] 挂上：换令牌并 auth.refresh 续期） */
@@ -149,7 +149,7 @@ class AppGraph(context: Context) {
             signer.use(c.keyAlias)
             tokenProvider.clear()
             runCatching { onCredentialsRotated?.invoke() }
-                .onFailure { Log.w("Zhijing", "轮换后在线续期失败，下次重连用新令牌：${it.javaClass.simpleName}") }
+                .onFailure { Timber.tag("Zhijing").w("轮换后在线续期失败，下次重连用新令牌：${it.javaClass.simpleName}") }
         },
     )
 

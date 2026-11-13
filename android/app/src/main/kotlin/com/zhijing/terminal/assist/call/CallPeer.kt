@@ -2,7 +2,6 @@ package com.zhijing.terminal.assist.call
 
 import android.content.Context
 import android.media.AudioManager
-import android.util.Log
 import com.zhijing.core.assist.call.CallEvent
 import com.zhijing.core.assist.call.IceCandidateData
 import com.zhijing.core.assist.call.IceState
@@ -36,6 +35,7 @@ import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
+import timber.log.Timber
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -50,7 +50,7 @@ class CallPeer(
     private val context: Context,
     private val callId: String,
     private val emit: (CallEvent) -> Unit,
-    private val log: (String) -> Unit = { Log.i(TAG, it) },
+    private val log: (String) -> Unit = { Timber.tag(TAG).i(it) },
 ) {
     private val exec: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "zj-call").apply { isDaemon = true } }
     private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)

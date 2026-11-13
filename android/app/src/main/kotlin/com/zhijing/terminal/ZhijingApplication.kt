@@ -2,6 +2,7 @@ package com.zhijing.terminal
 
 import android.app.Application
 import com.zhijing.terminal.kiosk.CrashRestarter
+import com.zhijing.terminal.log.TerminalLogs
 
 class ZhijingApplication : Application() {
     val graph: AppGraph by lazy { AppGraph(this) }
@@ -11,6 +12,7 @@ class ZhijingApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        TerminalLogs.install(this)
         CrashRestarter.install(this)
     }
 }

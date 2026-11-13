@@ -1,6 +1,5 @@
 package com.zhijing.terminal.guide
 
-import android.util.Log
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -48,6 +47,7 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import kotlinx.coroutines.delay
+import timber.log.Timber
 
 /**
  * 首页面板的三种布局模板（终端体验设计 §10.1、§12.2，竖横屏各自选）：
@@ -306,7 +306,7 @@ private fun NoticesModule(content: GuideContent, session: GuideSession, items: L
     val usage = LocalUsage.current
     var opened by remember { mutableStateOf<PackageNotice?>(null) }
     LaunchedEffect(content) {
-        if (clockSkew) Log.w("NoticeSelect", "终端时间早于内容包生成时间，公告按生成时间判断显示")
+        if (clockSkew) Timber.tag("NoticeSelect").w("终端时间早于内容包生成时间，公告按生成时间判断显示")
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (notice in items) {
@@ -392,7 +392,7 @@ fun StandbyNoticeBanner(content: GuideContent, nowMs: Long, lang: String) {
     val s = GuideStrings.of(lang)
     val selection = remember(content, nowMs / 60_000) { content.noticeSelection(nowMs) }
     LaunchedEffect(content) {
-        if (selection.clockSkew) Log.w("NoticeSelect", "终端时间早于内容包生成时间，公告按生成时间判断显示")
+        if (selection.clockSkew) Timber.tag("NoticeSelect").w("终端时间早于内容包生成时间，公告按生成时间判断显示")
     }
     val notice = NoticeSelect.standby(selection) ?: return
     Column(
