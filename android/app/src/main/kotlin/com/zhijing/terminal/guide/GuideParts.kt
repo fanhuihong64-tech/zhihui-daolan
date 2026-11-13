@@ -237,7 +237,11 @@ fun clock(nowMs: Long, zone: String): String =
 /**
  * 顶栏 112：径印 + 项目名 + 「导览」；右侧是工具区——语言按钮（第七件·5 方案一，显示当前语言名）、
  * 常用语、大字、求助（第七件·6 嵌入顶栏，由宿主经 [assistButton] 槽位传入）、时间（可开关模块）。
+ *
+ * 顶栏高度 [GuideTopBarHeight] 单列出来：提示条挂在它下面，别压住语言 / 大字 / 求助这些按钮。
  */
+val GuideTopBarHeight = 112.dp
+
 @Composable
 fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modifier: Modifier = Modifier, assistButton: (@Composable () -> Unit)? = null) {
     val c = LocalTerminalColors.current
@@ -245,7 +249,7 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
     Row(
         modifier
             .fillMaxWidth()
-            .height(112.dp)
+            .height(GuideTopBarHeight)
             .padding(horizontal = LocalTerminalMetrics.current.edge),
         verticalAlignment = Alignment.CenterVertically,
     ) {

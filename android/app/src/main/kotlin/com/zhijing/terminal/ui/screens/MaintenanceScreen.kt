@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.notice.RolloutNoticeView
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
@@ -61,6 +62,8 @@ fun MaintenanceScreen(
     deviceOwner: Boolean,
     info: TerminalInfo,
     actions: MaintenanceActions,
+    /** 下发提示（B3-5）：安静下发（设备层小差分）只在这页显示，不打扰游客；未解锁时不显示 */
+    rolloutNotice: RolloutNoticeView? = null,
 ) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
@@ -77,6 +80,7 @@ fun MaintenanceScreen(
             Spacer(Modifier.height(40.dp))
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Status(pinConfigured, unlocked, wrongPin, deviceOwner)
+                if (unlocked) RolloutLine(rolloutNotice)
                 Controls(pinConfigured, pin, unlocked, actions)
             }
             Spacer(Modifier.weight(1f))
@@ -88,6 +92,7 @@ fun MaintenanceScreen(
                     Spacer(Modifier.height(24.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Status(pinConfigured, unlocked, wrongPin, deviceOwner)
+                        if (unlocked) RolloutLine(rolloutNotice)
                     }
                     Spacer(Modifier.height(48.dp))
                     InfoLine(stringResource(R.string.info_version), info.versionLine())
@@ -115,6 +120,27 @@ private fun Status(pinConfigured: Boolean, unlocked: Boolean, wrongPin: Boolean,
         )
         !deviceOwner -> ToneLine(stringResource(R.string.mt_not_owner), LineTone.WARNING)
     }
+}
+
+/** 下发提示一行：更新中带百分比、等空闲、已更新、失败原因（quiet 的下发只有这里看得到） */
+@Composable
+private fun RolloutLine(notice: RolloutNoticeView?) {
+    if (notice == null) return
+    val label = notice.versionLabel
+    val text = when (notice) {
+        is RolloutNoticeView.Downloading -> listOfNotNull(
+            if (label.isNullOrEmpty()) {
+                stringResource(R.string.mt_rollout_updating_plain)
+            } else {
+                stringResource(R.string.mt_rollout_updating, label)
+            },
+            notice.percent?.let { stringResource(R.string.mt_rollout_percent, it) },
+        ).joinToString(" ")
+        is RolloutNoticeView.Ready -> stringResource(R.string.mt_rollout_ready)
+        is RolloutNoticeView.Done -> stringResource(R.string.mt_rollout_done, label.orEmpty())
+        is RolloutNoticeView.Failed -> stringResource(R.string.mt_rollout_failed, errorText(notice.errorKey))
+    }
+    ToneLine(text, if (notice is RolloutNoticeView.Failed) LineTone.WARNING else LineTone.NEUTRAL)
 }
 
 /** 密码键盘（未解锁）或维护操作（已解锁）；调用方给出纵向间距 */

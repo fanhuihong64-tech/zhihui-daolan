@@ -120,6 +120,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
     val screenOff by ScreenControl.screenOff.collectAsState()
     val guideContent by graph.contentSync.content.collectAsState()
     val syncProgress by graph.contentMonitor.state.collectAsState()
+    val rolloutNotice by graph.rolloutNotices.maintenance.collectAsState()
     // 激活成功页只在激活那一刻展示：内容开始下载或已就绪后，停留一会儿（看完动效）就复位，
     // 否则本进程一直停在「等待后台发布导览内容」，要重开 App 才进导览。
     LaunchedEffect(justActivated, guideContent != null, syncProgress != null) {
@@ -437,7 +438,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                                 }
                             }
                         } else if (content != null && !justActivated) {
-                            GuideHost(content, graph.takeawayLinks, graph.assist, graph.usageRecorder)
+                            GuideHost(content, graph.takeawayLinks, graph.assist, graph.usageRecorder, graph.rolloutNotices)
                         } else if (content == null && !justActivated && syncProgress != null) {
                             // 还没有内容、首个版本正在下载：进度页代替「等待后台发布」
                             ContentProgressScreen(syncProgress, hasContent = false, info = info, onClose = null)
@@ -452,6 +453,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                         }
                     }
                     Stage.Maintenance -> MaintenanceScreen(
+                        rolloutNotice = rolloutNotice,
                         pinConfigured = pinStore.isConfigured,
                         pin = pin,
                         unlocked = unlocked,

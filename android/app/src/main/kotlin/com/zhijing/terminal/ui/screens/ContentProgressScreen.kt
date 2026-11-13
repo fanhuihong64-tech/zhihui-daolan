@@ -154,8 +154,9 @@ private fun statusLine(p: ContentSyncProgress, hasContent: Boolean): Pair<String
     ) to LineTone.DANGER
 }
 
+/** 失败错误键 → 人话（维护页的安静下发也用同一套，别两处各写一份） */
 @Composable
-private fun errorText(key: String?): String = when (key) {
+internal fun errorText(key: String?): String = when (key) {
     "DOWNLOAD_FAILED" -> stringResource(R.string.cs_err_download)
     "DISK_FULL" -> stringResource(R.string.cs_err_disk)
     "HASH_MISMATCH", "FILE_MISSING", "PACKAGE_INVALID", "PACKAGE_UNREADABLE" -> stringResource(R.string.cs_err_hash)

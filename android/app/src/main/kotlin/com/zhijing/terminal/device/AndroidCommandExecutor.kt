@@ -28,6 +28,7 @@ import com.zhijing.core.generated.protocol.SetPowerScheduleParams
 import com.zhijing.core.generated.protocol.SetVolumeParams
 import com.zhijing.core.network.ScreenshotSizing
 import com.zhijing.core.network.ScreenshotUploader
+import com.zhijing.core.notice.RolloutNoticeCenter
 import com.zhijing.core.network.UploadResult
 import com.zhijing.core.power.PowerPlans
 import com.zhijing.core.protocol.DeviceProtocol
@@ -59,6 +60,7 @@ class AndroidCommandExecutor(
     private val content: ContentUpdater? = null,
     private val rotator: CredentialRotator? = null,
     private val reconciler: ContentReconciler? = null,
+    private val notices: RolloutNoticeCenter? = null,
 ) : CommandExecutor {
     private val uploader = ScreenshotUploader(http)
 
@@ -82,6 +84,8 @@ class AndroidCommandExecutor(
     /** 更新内容：下载（差分优先、断点续传、限速）→ 校验 → 切换（可等空闲）；进度按阶段回执，结果带内容哈希与途径 */
     private suspend fun updateContent(p: UpdateContentParams, progress: (JsonObject) -> Unit): CommandOutcome {
         val updater = content ?: return CommandOutcome.rejected("not_supported", "这台终端没有启用网络内容下发")
+        // 提示条先亮起来，再开始下载（B3-5）：不必等进度页，命令一到就有反馈
+        notices?.onUpdateContent(p)
         val outcome = updater.update(p) { step ->
             progress(DeviceProtocol.json.encodeToJsonElement(UpdateContentProgress.serializer(), step) as JsonObject)
         }
