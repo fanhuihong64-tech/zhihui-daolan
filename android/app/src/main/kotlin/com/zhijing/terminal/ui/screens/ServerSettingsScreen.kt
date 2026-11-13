@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -141,7 +142,7 @@ private fun PinSetup(state: ServerSettingsState, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
-    var stage by remember { mutableStateOf(0) }
+    var stage by remember { mutableIntStateOf(0) }
     var mismatch by remember { mutableStateOf(false) }
     val value = if (stage == 0) first else second
     val onDigit: (Char) -> Unit = { d ->
