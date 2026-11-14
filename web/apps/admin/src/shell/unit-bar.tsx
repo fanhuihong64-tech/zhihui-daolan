@@ -49,6 +49,10 @@ export function UnitBar({ compact }: { compact: boolean }) {
     )
   }
 
+  // 手机档顶栏放不下单位名，与其截成「演…」，不如不显示：当前项目在项目选择器里，
+  // 换单位可在项目一览或更多面板里做
+  if (compact) return null
+
   const others = session.tenants.filter((t) => t.id !== session.tenant.id && t.kind !== 'platform')
   const platform = session.platform
   const backToConsole = platform ? () => enter(platform.tenantId, { platform: true }) : undefined

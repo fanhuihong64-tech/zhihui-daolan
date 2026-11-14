@@ -7,15 +7,12 @@ import {
   useRouterState,
 } from '@tanstack/react-router'
 import type { Intent, Session } from '@zhijing/contract'
-import { Logo, LogoMark } from '@zhijing/icons'
 import type { FrecencyStore } from '@zhijing/intent'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
   Avatar,
-  Button,
   cx,
   focusRing,
-  IconButton,
   icon,
   iconLg,
   Kbd,
@@ -24,7 +21,6 @@ import {
   Tooltip,
   useBreakpoint,
   useCommandPaletteHotkey,
-  usePresets,
   useToast,
 } from '@zhijing/ui'
 import {
@@ -38,11 +34,12 @@ import {
   Search,
   Sun,
 } from 'lucide-react'
-import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { useLogout, usePreview, useSession } from '../auth/session.tsx'
+import { ObjButton } from '../objects/components.tsx'
+import { LogoMark } from '../objects/logo-mark.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
 import { UploadProvider } from '../upload/UploadTray.tsx'
 import { AssistAlert } from './assist-alert.tsx'
@@ -152,45 +149,16 @@ function SideItem({
   child?: boolean
 }) {
   const Icon = def.icon
-  const p = usePresets()
   const link = (
     <NavLink
       def={def}
       current={current}
       access={access}
       label={rail ? def.label : undefined}
-      className={cx(
-        'group relative flex items-center gap-3 rounded-control transition-colors duration-(--zj-duration-fast) active:scale-(--zj-scale-press)',
-        rail
-          ? 'size-(--zj-control-lg) justify-center'
-          : cx(
-              'h-(--zj-layout-nav-item) w-full px-3',
-              child ? 'pl-12 text-body' : 'text-body-large',
-            ),
-        current
-          ? 'text-(--zj-nav-item-selected-fg)'
-          : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
-      )}
+      className={cx('zj-obj-nav', rail && 'zj-obj-nav--rail', child && 'zj-obj-nav--child')}
     >
-      {current && (
-        // 选中底与左侧朱砂竖线是同一个共享元素：换页时从旧入口滑到新入口（减弱动效时只淡入）
-        <motion.span
-          layoutId="zj-nav-current"
-          transition={p.layout}
-          aria-hidden
-          className="absolute inset-0 rounded-control bg-(--zj-nav-item-selected-bg)"
-        >
-          <span className="absolute inset-y-2 left-0 border-l-2 border-(--zj-nav-item-selected-indicator)" />
-        </motion.span>
-      )}
-      {(rail || !child) && <Icon {...iconLg} aria-hidden className="relative shrink-0" />}
-      {!rail && (
-        <span
-          className={cx('relative min-w-0 flex-1 truncate text-left', current && 'font-medium')}
-        >
-          {def.label}
-        </span>
-      )}
+      {(rail || !child) && <Icon {...iconLg} aria-hidden className="zj-obj-nav__icon" />}
+      {!rail && <span className="zj-obj-nav__label">{def.label}</span>}
     </NavLink>
   )
   return rail && access.state === 'ok' ? (
@@ -209,26 +177,12 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
   const items = visibleNav(session, platform ? PLATFORM_NAV : NAV)
   const path = useRouterState({ select: (s) => s.location.pathname })
   return (
-    <nav
-      aria-label="主导航"
-      className={cx(
-        'flex shrink-0 flex-col border-r border-line-hairline bg-(--zj-nav-bg)',
-        rail ? 'w-(--zj-layout-rail) items-center' : 'w-(--zj-layout-sidebar)',
-      )}
-    >
-      <div
-        className={cx(
-          'flex h-(--zj-layout-topbar) shrink-0 items-center gap-2',
-          rail ? 'justify-center' : 'px-6',
-        )}
-      >
-        {rail ? (
-          <LogoMark title="知径" className="size-8" />
-        ) : (
-          <Logo variant="inline" title="知径" className="h-6 w-auto" />
-        )}
+    <nav aria-label="主导航" className={cx('zj-sidebar', rail && 'zj-sidebar--rail')}>
+      <div className={cx('zj-sidebar__brand', rail && 'zj-sidebar__brand--rail')}>
+        <LogoMark className="zj-sidebar__logo" />
+        {!rail && <span className="zj-sidebar__brand-name">知径</span>}
       </div>
-      <div className={cx('flex flex-1 flex-col gap-1 py-2', rail ? 'items-center px-2' : 'px-3')}>
+      <div className="zj-sidebar__nav">
         {items.map((d) => (
           <SideItem
             key={d.id}
@@ -240,12 +194,7 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
           />
         ))}
       </div>
-      <div
-        className={cx(
-          'flex flex-col gap-1 border-t border-line-hairline py-3',
-          rail ? 'items-center px-2' : 'px-3',
-        )}
-      >
+      <div className="zj-sidebar__foot">
         {settings.access.state === 'ok' && (
           <SideItem
             def={platform ? { ...settings.def, label: '账号与权限' } : settings.def}
@@ -255,7 +204,7 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
           />
         )}
         {!rail && module === 'settings' && (
-          <div className="flex flex-col gap-1 pb-2 pl-6">
+          <div className="zj-sidebar__subnav">
             {SETTINGS_NAV.map((d) => {
               const access = accessOf(session, d)
               if (access.state !== 'ok') return null
@@ -266,27 +215,22 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
                   def={d}
                   current={current}
                   access={access}
-                  className={cx(
-                    'flex h-(--zj-control-md) items-center rounded-control px-3 text-body transition-colors duration-(--zj-duration-fast)',
-                    current
-                      ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
-                      : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
-                  )}
+                  className="zj-obj-nav zj-obj-nav--child"
                 >
-                  {d.label}
+                  <span className="zj-obj-nav__label">{d.label}</span>
                 </NavLink>
               )
             })}
           </div>
         )}
         {!rail && (
-          <div className="flex flex-col gap-1 px-3 pt-2">
-            <p className="truncate text-small text-text-secondary">{session.user.displayName}</p>
-            <p className="truncate text-caption text-text-muted">
+          <div className="zj-sidebar__person">
+            <strong>{session.user.displayName}</strong>
+            <span>
               {session.onBehalf && session.platform
                 ? session.platform.role.name
                 : session.role.name}
-            </p>
+            </span>
           </div>
         )}
         <BuildStamp rail={rail} />
@@ -306,7 +250,7 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
     <nav
       aria-label="主导航"
       data-testid="zj-bottom-nav"
-      className="grid min-h-(--zj-layout-bottom-nav) shrink-0 border-t border-line-hairline bg-(--zj-nav-bg)"
+      className="zj-bottom-nav"
       // 列数随可见入口变化；底部留出全面屏手势条的安全区
       style={{
         gridTemplateColumns: `repeat(${primary.length + 1}, minmax(0, 1fr))`,
@@ -322,10 +266,7 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
             def={def}
             current={selected}
             access={accessOf(session, def)}
-            className={cx(
-              'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
-              selected ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary',
-            )}
+            className="zj-obj-nav"
           >
             <Icon {...iconLg} aria-hidden />
             {def.short ?? def.label}
@@ -335,13 +276,8 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
       <button
         type="button"
         onClick={onMore}
-        className={cx(
-          focusRing,
-          'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
-          !primary.some((d) => d.id === module)
-            ? 'text-accent-primary'
-            : 'text-text-muted hover:text-text-primary',
-        )}
+        className={cx(focusRing, 'zj-obj-nav')}
+        aria-current={!primary.some((d) => d.id === module) ? 'page' : undefined}
       >
         <Ellipsis {...iconLg} aria-hidden />
         更多
@@ -394,34 +330,26 @@ function MoreSheet({
             // 点进入口后收起面板（导航本身由链接完成）；置灰项点了不关，便于读原因
             // biome-ignore lint/a11y/useKeyWithClickEvents: 只是冒泡收起，键盘激活链接同样触发 click
             <li key={d.id} onClick={() => access.state === 'ok' && onOpenChange(false)}>
-              <NavLink
-                def={d}
-                current={d.id === module}
-                access={access}
-                className="flex min-h-(--zj-control-lg) w-full items-center gap-3 rounded-control px-3 text-body text-text-primary transition-colors hover:bg-surface-hover"
-              >
-                <Icon {...icon} aria-hidden className="text-text-muted" />
-                <span className="flex-1 text-left">{d.label}</span>
+              <NavLink def={d} current={d.id === module} access={access} className="zj-obj-nav">
+                <Icon {...icon} aria-hidden className="zj-obj-nav__icon" />
+                <span className="zj-obj-nav__label">{d.label}</span>
               </NavLink>
             </li>
           )
         })}
       </ul>
       <div className="mt-4 flex gap-2 border-t border-line-hairline pt-4">
-        <Button
+        <ObjButton
           size="sm"
-          variant="secondary"
-          leading={
-            settings.theme === 'dark' ? (
-              <Sun {...icon} aria-hidden />
-            ) : (
-              <Moon {...icon} aria-hidden />
-            )
-          }
-          onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
+          onPress={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
         >
+          {settings.theme === 'dark' ? (
+            <Sun {...icon} aria-hidden />
+          ) : (
+            <Moon {...icon} aria-hidden />
+          )}
           {settings.theme === 'dark' ? '浅色主题' : '深色主题'}
-        </Button>
+        </ObjButton>
       </div>
       <p
         data-testid="zj-build-stamp"
@@ -491,16 +419,17 @@ function ProjectSwitcher({ compact }: { compact: boolean }) {
         <button
           type="button"
           data-testid="zj-project-switcher"
-          className={cx(
-            focusRing,
-            'inline-flex h-(--zj-control-sm) min-w-0 items-center gap-2 rounded-control px-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-hover',
-          )}
+          data-variant="secondary"
+          data-size="sm"
+          className={cx(focusRing, 'zj-obj-btn')}
         >
           <span className="truncate">{label}</span>
           {!compact && project && (
-            <span className="font-mono text-small text-text-muted">{project.code}</span>
+            <span className="zj-obj-btn__code font-mono text-small text-text-muted">
+              {project.code}
+            </span>
           )}
-          <ChevronsUpDown {...icon} aria-hidden className="shrink-0 text-text-muted" />
+          <ChevronsUpDown {...icon} aria-hidden className="shrink-0" />
         </button>
       }
     />
@@ -591,9 +520,9 @@ function PreviewBanner() {
       <span className="min-w-0 flex-1 truncate">
         正在以「{session.preview.name}」的视角查看，只读
       </span>
-      <Button size="sm" variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>
+      <ObjButton size="sm" disabled={stop.isPending} onPress={() => stop.mutate()}>
         退出预览
-      </Button>
+      </ObjButton>
     </div>
   )
 }
@@ -852,19 +781,24 @@ function Shell() {
     })
 
   return (
-    <div data-testid="zj-shell" className="flex h-dvh overflow-hidden bg-surface-page">
+    <div data-testid="zj-shell" className="zj-objects zj-shell">
       {!mobile && <Sidebar module={module} rail={bp === 'tablet'} />}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-(--zj-layout-topbar) shrink-0 items-center gap-2 border-b border-line-hairline px-4 tablet:gap-3 tablet:px-6">
-          {mobile && <LogoMark title="知径" className="size-6 shrink-0" />}
+        <header className="zj-topbar">
+          {mobile && <LogoMark className="zj-topbar__logo" />}
           <UnitBar compact={mobile} />
           {!isPlatformSession(session) && <ProjectSwitcher compact={mobile} />}
           {bp === 'desktop' && <Breadcrumbs crumbs={crumbs} />}
-          <div className="ml-auto flex items-center gap-1">
+          <div className="zj-topbar__actions">
             {mobile ? (
-              <IconButton label="搜索与命令" size="sm" onClick={() => setPalette(true)}>
+              <ObjButton
+                variant="secondary"
+                size="sm"
+                ariaLabel="搜索与命令"
+                onPress={() => setPalette(true)}
+              >
                 <Search {...icon} aria-hidden />
-              </IconButton>
+              </ObjButton>
             ) : (
               <button
                 type="button"
@@ -872,12 +806,12 @@ function Shell() {
                 onClick={() => setPalette(true)}
                 className={cx(
                   focusRing,
-                  'mr-2 inline-flex h-(--zj-control-sm) items-center gap-2 rounded-control border border-line-hairline bg-surface-card px-3 text-small text-text-muted transition-colors hover:border-line-strong',
+                  'zj-obj-field zj-obj-field--trigger mr-2',
                   bp === 'desktop' ? 'w-(--zj-layout-popover)' : '',
                 )}
               >
                 <Search {...icon} aria-hidden />
-                <span className="flex-1 text-left">搜索或说一句话</span>
+                <span className="zj-obj-field__text">搜索或说一句话</span>
                 {/* mod：苹果设备显示 ⌘，Windows / Linux 显示 Ctrl */}
                 <Kbd keys={['mod', 'K']} />
               </button>
@@ -887,10 +821,9 @@ function Shell() {
           </div>
         </header>
         <PreviewBanner />
-        <div className="relative min-h-0 flex-1 overflow-auto" data-testid="zj-main">
+        <div className="zj-content" data-testid="zj-main">
           {/* 页面切换：新页面淡入并上移几像素（CSS zj-rise，与 motion rise 预设同口径，
-              减弱动效时只淡入）；不做退场，避免两段等待。R10-4 起不用 motion 组件，
-              首屏少一个 motion 依赖点（导航选中滑块仍用 layoutId，见 NavItem） */}
+              减弱动效时只淡入）；不做退场，避免两段等待 */}
           <div key={path} className="zj-rise h-full">
             <Outlet />
           </div>

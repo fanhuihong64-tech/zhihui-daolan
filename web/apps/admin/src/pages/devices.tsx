@@ -4,38 +4,28 @@ import type { Device, DeviceSlot, IssuedActivationCode, Space } from '@zhijing/c
 import { formatZjVersion } from '@zhijing/core'
 import {
   Badge,
-  Button,
-  buttonClass,
   type Column,
   cx,
   DataTable,
-  EmptyState,
-  IconButton,
-  Input,
   icon,
   Select,
   Sheet,
   Skeleton,
-  Status,
-  Tabs,
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import {
-  Camera,
-  CircleDashed,
-  Cpu,
-  KeyRound,
-  Link2,
-  Plus,
-  RefreshCw,
-  RotateCw,
-  Search,
-  X,
-} from 'lucide-react'
+import { Camera, KeyRound, Link2, Plus, RefreshCw, RotateCw, Search, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useDeviceSlots, useDevices, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
+import {
+  Choice,
+  EmptySlot,
+  Field,
+  type MarkKind,
+  ObjButton,
+  StatusMark,
+} from '../objects/components.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
 import { PreviewDeviceLink } from './device-preview/entry.tsx'
@@ -97,27 +87,9 @@ const clean = (v: string | null) => (v ? v.replace(/^"|"$/g, '') : null)
 
 function RowStatus({ row, now }: { row: FleetRow; now: Date }) {
   const d = row.device
-  if (d && d.lifecycle !== 'active')
-    return (
-      <span
-        data-status="retired"
-        className="inline-flex items-center gap-1 text-small whitespace-nowrap text-text-muted"
-      >
-        <CircleDashed {...icon} aria-hidden />
-        已退役
-      </span>
-    )
-  if (row.state === 'pending' || !d)
-    return (
-      <span
-        data-status="pending"
-        className="inline-flex items-center gap-1 text-small whitespace-nowrap text-text-muted"
-      >
-        <CircleDashed {...icon} aria-hidden />
-        待安装
-      </span>
-    )
-  const kind: Record<Exclude<RowState, 'pending'>, 'online' | 'offline' | 'warning' | 'fault'> = {
+  if (d && d.lifecycle !== 'active') return <StatusMark kind="retired" label="已退役" />
+  if (row.state === 'pending' || !d) return <StatusMark kind="pending" label="待安装" />
+  const kind: Record<Exclude<RowState, 'pending'>, MarkKind> = {
     online: 'online',
     warning: 'warning',
     fault: 'fault',
@@ -130,7 +102,7 @@ function RowStatus({ row, now }: { row: FleetRow; now: Date }) {
       : row.state === 'offline' && d.lastSeenAt
         ? `离线 · ${formatMoment(d.lastSeenAt, now)}`
         : undefined
-  return <Status kind={kind[row.state]} {...(label ? { label } : {})} />
+  return <StatusMark kind={kind[row.state]} {...(label ? { label } : {})} />
 }
 
 function makeColumns(
@@ -138,16 +110,19 @@ function makeColumns(
   now: Date,
   spaceName: (id: string | null) => string,
   withSpace: boolean,
+  /** 平板（820 左右）：表格放不下六列，次要列先让位，别把字压成竖排 */
+  compact = false,
 ): Column<FleetRow>[] {
+  // 侧板打开（桌面）或平板隐藏次要列时，列表只剩设备位 / 状态 / 实际版本：
+  // 设备位与状态各让一点，把宽度留给版本，避免「App ZJ1.0 · 内容 …」被截断
+  const narrow = Boolean(openId) || compact
   const cols: Column<FleetRow>[] = [
     {
       key: 'name',
       header: '设备位',
-      grow: 2,
+      grow: narrow ? 1.2 : 2,
       // B1-1c：详情抽屉打开时列表变窄，名称列保底宽度，名字单行省略（悬停看全名），不再折成两三行
-      // 返工二 P3：抽屉打开时降到 160——各列最小宽之和还要算上表格行内边距
-      // （px-2 共 16px）与边框，176 时 1280 宽下仍溢出 6px（实测坐实）
-      minWidth: openId ? '160px' : '224px',
+      minWidth: narrow ? '140px' : '224px',
       mobile: 'title',
       cell: (r) => (
         <span className="flex min-w-0 items-center gap-2">
@@ -193,10 +168,9 @@ function makeColumns(
     {
       key: 'status',
       header: '状态',
-      grow: 2,
+      grow: narrow ? 1.2 : 2,
       // R7 返工：「离线 · 11月9日 08:36」整串放得下，不再溢出压到求助列
-      // 返工二 P3：抽屉打开时降到 136（状态串本体约 110px，够用），给总宽松绑
-      minWidth: openId ? '136px' : '152px',
+      minWidth: narrow ? '128px' : '152px',
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
@@ -258,10 +232,10 @@ function makeColumns(
       key: 'version',
       // 终端实际装的（心跳上报），不是后台期望下发的
       header: '实际版本',
-      grow: 1.3,
+      grow: narrow ? 2 : 1.3,
       // B1-1d：「App 0.8.0 · 内容 v3」一行放得下，不再被压成「App 0.2.…」
-      // 返工二 P3：抽屉打开时降到 140（单元格本身 truncate＋title 全串，见 ActualVersion）
-      minWidth: openId ? '140px' : '176px',
+      // 返工一：只剩三列时保底 188，1440 与 820 下版本都完整显示
+      minWidth: narrow ? '188px' : '176px',
       mono: true,
       // 手机卡片放次行（一行排开），现场拿手机也能核对终端装的是哪一版
       mobile: 'meta',
@@ -274,7 +248,7 @@ function makeColumns(
   // R7 返工：空间列也算次要列，一起隐藏——此前它留下把求助能力列挤到约 50px 压字
   // 返工二 P3：求助能力同样让位——四列最小宽之和（224+152+104+176）加勾选列
   // 与内边距超过抽屉态表格宽，「实际版本」整列被边框切掉（1440 实测超 22px）
-  if (openId)
+  if (openId || compact)
     out = out.filter(
       (c) => c.key !== 'health' && c.key !== 'type' && c.key !== 'space' && c.key !== 'assist',
     )
@@ -402,6 +376,7 @@ function Devices() {
     now,
     spaceName,
     desktop && (spaces.data?.length ?? 0) > 1,
+    bp === 'tablet',
   )
   useRegisterSelection(
     open?.device ? { type: 'device', id: open.device.id, name: open.name } : undefined,
@@ -416,27 +391,26 @@ function Devices() {
     .map((r) => r.device as Device)
 
   const clearButton = (
-    <IconButton label="清除选择" size="sm" onClick={() => setSelected(new Set())}>
+    <ObjButton
+      variant="secondary"
+      size="sm"
+      ariaLabel="清除选择"
+      onPress={() => setSelected(new Set())}
+    >
       <X {...icon} aria-hidden />
-    </IconButton>
+    </ObjButton>
   )
   const createButton = canManage && projectId && (
-    <Button
-      variant="primary"
-      leading={<Plus {...icon} aria-hidden />}
-      onClick={() => setCreating(true)}
-    >
+    <ObjButton variant="primary" onPress={() => setCreating(true)}>
+      <Plus {...icon} aria-hidden />
       新建设备位
-    </Button>
+    </ObjButton>
   )
   const claimButton = canActivate && projectId && (
-    <Button
-      variant="secondary"
-      leading={<Link2 {...icon} aria-hidden />}
-      onClick={() => setClaiming(true)}
-    >
+    <ObjButton variant="secondary" onPress={() => setClaiming(true)}>
+      <Link2 {...icon} aria-hidden />
       认领设备码
-    </Button>
+    </ObjButton>
   )
 
   const error = devices.error ?? slots.error ?? current.error
@@ -469,19 +443,15 @@ function Devices() {
     )
   } else if (loaded && all.length === 0) {
     body = (
-      <EmptyState
-        icon={<Cpu {...icon} aria-hidden />}
-        title="这个项目还没有设备位"
-        description="先为每个要装终端的位置新建设备位，生成激活码打印成标签；终端开机输入激活码就会出现在这里。也可以直接认领终端屏幕上的设备码"
-        action={
-          canManage || canActivate ? (
-            <div className="flex flex-wrap justify-center gap-2">
-              {createButton}
-              {claimButton}
-            </div>
-          ) : undefined
-        }
-      />
+      <EmptySlot title="设备位">
+        {canManage ? (
+          createButton
+        ) : canActivate ? (
+          claimButton
+        ) : (
+          <span className="zj-quiet">没有可用的设备位</span>
+        )}
+      </EmptySlot>
     )
   } else {
     const detailBody = open ? (
@@ -514,7 +484,7 @@ function Devices() {
         <PreviewDeviceLink
           projectId={projectId}
           slotId={previewSlotId}
-          className={cx(buttonClass('secondary', 'md'), 'w-full justify-center')}
+          className={cx('zj-obj-btn', 'w-full justify-center')}
         />
       ) : null
     const detailActions = open ? (
@@ -551,16 +521,12 @@ function Devices() {
       <div className="flex min-h-0 flex-1 gap-6">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           {selected.size > 0 && (
-            <div
-              role="toolbar"
-              aria-label="批量操作"
-              className="flex flex-col gap-2 rounded-control border border-line-hairline bg-surface-card px-3 py-2 tablet:flex-row tablet:items-center"
-            >
-              <div className="flex min-w-0 items-center gap-2 tablet:flex-1">
-                <span className="min-w-0 flex-1 text-small text-text-secondary">
+            <div role="toolbar" aria-label="批量操作" className="zj-batch">
+              <div className="zj-batch__count">
+                <span className="zj-batch__text">
                   已选 <span className="font-mono tabular-nums">{selected.size}</span> 个
                   {selectedDevices.length < selected.size && (
-                    <span className="text-text-muted">
+                    <span className="zj-quiet">
                       （其中 {selected.size - selectedDevices.length} 个待安装，不下发）
                     </span>
                   )}
@@ -568,19 +534,19 @@ function Devices() {
                 {bp === 'mobile' && clearButton}
               </div>
               {selectedDevices.length > 0 && (
-                <div className="grid grid-cols-2 gap-2 tablet:flex tablet:items-center">
+                <div className="zj-batch__actions">
                   {BATCH_KINDS.filter((k) => hasAll(commandPermissions(k))).map((k) => {
                     const Icon = BATCH_ICON[k]
                     return (
-                      <Button
+                      <ObjButton
                         key={k}
                         size="sm"
                         variant="secondary"
-                        leading={<Icon {...icon} aria-hidden />}
-                        onClick={() => setBatchKind(k)}
+                        onPress={() => setBatchKind(k)}
                       >
+                        <Icon {...icon} aria-hidden />
                         {COMMAND_LABEL[k]}
-                      </Button>
+                      </ObjButton>
                     )
                   })}
                 </div>
@@ -590,6 +556,7 @@ function Devices() {
           )}
           <DataTable
             aria-label="设备列表"
+            className="zj-obj-table"
             rows={rows}
             columns={columns}
             getRowId={(r) => r.id}
@@ -598,34 +565,27 @@ function Devices() {
             onSelectedChange={setSelected}
             onRowOpen={(r) => setOpenId(r.id)}
             viewportClassName="min-h-0 flex-1"
-            empty={
-              <p className="px-4 py-6 text-small text-text-muted">
-                没有{filter === 'all' ? '' : FILTER_LABEL[filter]}的设备
-                {query ? `匹配「${query}」` : ''}
-              </p>
-            }
+            empty={<p className="zj-panel-note zj-panel-note--inset">没有匹配的设备</p>}
           />
         </div>
         {desktop && open && (
-          <aside
-            aria-label="设备详情"
-            className="flex w-(--zj-layout-sheet) shrink-0 flex-col rounded-card border border-line-hairline bg-surface-card"
-          >
-            <header className="flex items-start justify-between gap-3 px-6 pt-6 pb-4">
-              <div className="flex min-w-0 flex-col gap-1">
-                <h2 className="truncate text-title text-text-primary">{open.name}</h2>
-                <p className="truncate text-small text-text-muted">
-                  {rowSubtitle(projectName, openSpace)}
-                </p>
+          <aside aria-label="设备详情" className="zj-detail">
+            <header className="zj-detail__head">
+              <div className="zj-detail__titles">
+                <h2 className="zj-detail__title">{open.name}</h2>
+                <p className="zj-detail__meta">{rowSubtitle(projectName, openSpace)}</p>
               </div>
-              <IconButton label="关闭详情" size="sm" onClick={() => setOpenId(null)}>
+              <ObjButton
+                variant="secondary"
+                size="sm"
+                ariaLabel="关闭详情"
+                onPress={() => setOpenId(null)}
+              >
                 <X {...icon} aria-hidden />
-              </IconButton>
+              </ObjButton>
             </header>
-            <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">{detailBody}</div>
-            {detailActions && (
-              <footer className="border-t border-line-hairline p-4">{detailActions}</footer>
-            )}
+            <div className="zj-detail__body">{detailBody}</div>
+            {detailActions && <footer className="zj-detail__foot">{detailActions}</footer>}
           </aside>
         )}
         {!desktop && (
@@ -666,7 +626,7 @@ function Devices() {
     ].map(([value, label]) => ({ value, label })),
   ]
   const filterBar = all.length > 0 && (
-    <div className="flex flex-col gap-3 tablet:flex-row tablet:items-center tablet:justify-between">
+    <div className="zj-filterbar">
       {bp === 'mobile' ? (
         <Select
           aria-label="按状态筛选"
@@ -675,16 +635,23 @@ function Devices() {
           options={FILTERS.map((f) => ({ value: f, label: `${FILTER_LABEL[f]} ${counts[f]}` }))}
         />
       ) : (
-        <Tabs
-          aria-label="按状态筛选"
-          value={filter}
-          onValueChange={(v) => setFilter(v as FleetFilter)}
-          items={FILTERS.map((f) => ({ value: f, label: FILTER_LABEL[f], count: counts[f] }))}
-        />
+        <div className="zj-filterbar__tabs" role="tablist" aria-label="按状态筛选">
+          {FILTERS.map((f) => (
+            <Choice
+              key={f}
+              role="tab"
+              selected={filter === f}
+              onSelect={() => setFilter(f as FleetFilter)}
+            >
+              {FILTER_LABEL[f]}
+              <span className="zj-choice__count">{counts[f]}</span>
+            </Choice>
+          ))}
+        </div>
       )}
-      <div className="flex gap-2 tablet:w-auto">
+      <div className="zj-filterbar__tools">
         {typeOptions.length > 2 && (
-          <div className="w-(--zj-layout-menu) shrink-0">
+          <div className="zj-filterbar__type">
             <Select
               aria-label="按类型筛选"
               value={typeFilter}
@@ -693,15 +660,14 @@ function Devices() {
             />
           </div>
         )}
-        <div className="min-w-0 flex-1 tablet:w-(--zj-layout-popover) tablet:flex-none">
-          <Input
-            aria-label="搜索设备"
-            placeholder="名称、序列号、IP"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            leading={<Search {...icon} aria-hidden />}
-          />
-        </div>
+        <Field
+          className="zj-filterbar__search"
+          label="搜索设备"
+          placeholder="名称、序列号、IP"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          icon={<Search {...icon} aria-hidden />}
+        />
       </div>
     </div>
   )
@@ -709,23 +675,20 @@ function Devices() {
   const spacesList: Space[] = spaces.data ?? []
   return (
     <>
-      <main className="mx-auto flex h-full max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8">
-        <div className="flex flex-col gap-4 tablet:flex-row tablet:items-end tablet:justify-between">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="text-headline text-text-primary">设备</h1>
+      <main className="zj-page zj-page--fill">
+        <div className="zj-page__head">
+          <div className="zj-page__titles">
+            <h1 className="zj-page__title">设备</h1>
             {/* R10：计数只在数据真的到了之后显示；加载中/报错时放骨架占位，不再先报「设备位 0 个 · 在线 0 台」 */}
             {loaded && !error ? (
-              <p className="text-small text-text-muted">
+              <p className="zj-page__meta">
                 {projectName || '—'} · 设备位{' '}
                 <span className="font-mono tabular-nums">{counts.all}</span> 个 · 在线{' '}
-                <span className="font-mono text-text-primary tabular-nums">{counts.online}</span> 台
+                <span className="font-mono tabular-nums">{counts.online}</span> 台
                 {counts.alert > 0 && (
                   <>
                     {' '}
-                    · 告警{' '}
-                    <span className="font-mono text-status-warning tabular-nums">
-                      {counts.alert}
-                    </span>
+                    · 告警 <span className="zj-count-alert">{counts.alert}</span>
                   </>
                 )}
               </p>
@@ -734,18 +697,18 @@ function Devices() {
             )}
           </div>
           {all.length > 0 && (createButton || claimButton) && (
-            <div className="flex shrink-0 gap-2">
+            <div className="zj-page__actions">
               {claimButton}
               {createButton}
             </div>
           )}
         </div>
         {todo === 'offline' && (
-          <div className="flex items-center justify-between gap-2 text-small">
-            <span className="text-text-secondary">{TODO_FILTER_LABEL.offline}</span>
-            <Button variant="ghost" size="sm" onClick={clearTodo}>
+          <div className="zj-todo-note">
+            <span>{TODO_FILTER_LABEL.offline}</span>
+            <ObjButton variant="secondary" size="sm" onPress={clearTodo}>
               看全部
-            </Button>
+            </ObjButton>
           </div>
         )}
         {filterBar}

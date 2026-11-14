@@ -7,6 +7,7 @@ import { AudioLines, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { ObjButton, objButtonAttrs } from '../../objects/components.tsx'
 import { toUserMessage } from '../states.tsx'
 import { useContentMatrix } from './matrix.tsx'
 import { Figure } from './shared.tsx'
@@ -165,16 +166,9 @@ function Flow({ onImport }: { onImport?: (() => void) | undefined }) {
       title: '导入介绍表',
       text: '客户自己写的文字，导入即已审',
       action: onImport ? (
-        <button
-          type="button"
-          onClick={onImport}
-          className={cx(
-            focusRing,
-            'self-start rounded-control text-small text-text-primary underline underline-offset-4',
-          )}
-        >
+        <ObjButton variant="secondary" size="sm" onPress={onImport} className="self-start">
           去导入
-        </button>
+        </ObjButton>
       ) : null,
     },
     { n: '2', title: '一键生成音频', text: 'Edge 朗读，每个点位每种语言一条', action: null },
@@ -186,10 +180,7 @@ function Flow({ onImport }: { onImport?: (() => void) | undefined }) {
         <Link
           to="/release"
           search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
-          className={cx(
-            focusRing,
-            'self-start rounded-control text-small text-text-primary underline underline-offset-4',
-          )}
+          {...objButtonAttrs('secondary', 'self-start', 'sm')}
         >
           去发布
         </Link>

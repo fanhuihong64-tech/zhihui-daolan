@@ -1,12 +1,11 @@
 import type { ProjectProgress } from '@zhijing/contract'
-import { formatMoment } from '../format.ts'
 
 type StepTo = '/space' | '/content' | '/devices' | '/release'
 
 export interface Step {
   key: string
   title: string
-  /** 按真实状态写的一句话（完成了什么 / 还差什么） */
+  /** 短状态：数字或短语，不写因果解释 */
   detail: string
   done: boolean
   action: string
@@ -29,9 +28,7 @@ export function deriveSteps(p: ProjectProgress): Step[] {
     {
       key: 'basemap',
       title: '传底图',
-      detail: p.basemaps
-        ? `${p.basemaps} 个空间已有底图`
-        : '先上传园区或楼层的底图，点位和设备都落在底图上',
+      detail: p.basemaps ? `${p.basemaps} 个空间` : '未上传',
       done: p.basemaps > 0,
       action: '去传底图',
       to: '/space',
@@ -39,7 +36,7 @@ export function deriveSteps(p: ProjectProgress): Step[] {
     {
       key: 'poi',
       title: '落点位',
-      detail: p.pois ? `已落 ${p.pois} 个点位` : '在底图上点出入口、展厅、卫生间等位置',
+      detail: p.pois ? `${p.pois} 个点位` : '未落点位',
       done: p.pois > 0,
       action: '去落点',
       to: '/space',
@@ -48,11 +45,7 @@ export function deriveSteps(p: ProjectProgress): Step[] {
       key: 'intro',
       title: '写介绍',
       detail:
-        p.pois === 0
-          ? '落好点位后，用介绍表一次导入'
-          : missingIntro
-            ? `还有 ${missingIntro} 个点位没有介绍`
-            : `${p.pois} 个点位都有介绍`,
+        p.pois === 0 ? '待落点位' : missingIntro ? `${missingIntro} 个未写` : `${p.pois} 个已写`,
       done: p.pois > 0 && missingIntro === 0,
       action: '导入介绍',
       to: '/content',
@@ -63,10 +56,10 @@ export function deriveSteps(p: ProjectProgress): Step[] {
       title: '生成讲解',
       detail:
         p.poisWithIntro === 0
-          ? '有了介绍就能一键生成讲解音频'
+          ? '待写介绍'
           : missingAudio
-            ? `还有 ${missingAudio} 个点位没有讲解音频`
-            : `${p.poisWithAudio} 个点位都有讲解音频`,
+            ? `${missingAudio} 个未生成`
+            : `${p.poisWithAudio} 个已生成`,
       done: p.poisWithIntro > 0 && missingAudio === 0,
       action: '生成音频',
       to: '/content',
@@ -75,9 +68,7 @@ export function deriveSteps(p: ProjectProgress): Step[] {
     {
       key: 'slots',
       title: '建设备位',
-      detail: p.slots
-        ? `${p.slots} 个设备位，已激活 ${p.devices} 台`
-        : '按安装位置建设备位，拿激活码给现场装机',
+      detail: p.slots ? `${p.slots} 个设备位 · ${p.devices} 台已激活` : '未建设备位',
       done: p.slots > 0,
       action: '建设备位',
       to: '/devices',
@@ -88,10 +79,10 @@ export function deriveSteps(p: ProjectProgress): Step[] {
       title: '发布',
       detail:
         p.lastReleaseAt === null
-          ? '还没发布过，终端上还看不到这些内容'
+          ? '未发布'
           : changedSinceRelease
-            ? `第 ${p.lastReleaseSeq} 版之后内容又改过，需要重新发布`
-            : `第 ${p.lastReleaseSeq} 版 · ${formatMoment(p.lastReleaseAt)}`,
+            ? '已改动'
+            : `第 ${p.lastReleaseSeq} 版`,
       done: p.lastReleaseAt !== null && !changedSinceRelease,
       action: '去发布',
       to: '/release',
