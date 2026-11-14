@@ -169,6 +169,8 @@ export function ObjectsPage() {
                   </ObjButton>
                 </Specimen>
               ))}
+              {/* 一个变体占满一行：第四个状态之后把下一行顶开，五列网格仍与其他物件对齐 */}
+              <span className="obj-grid-fill" aria-hidden="true" />
             </Fragment>
           ))}
         </Block>

@@ -1,0 +1,901 @@
+/*
+ * 物件语法的空间层：外壳（侧栏、顶栏、页容器）与页面里的成组节奏。
+ * 只引用 tokens.css 的变量；这里不出现任何直接色值、阴影或圆角数字。
+ */
+
+.zj-objects {
+  min-height: 100dvh;
+  background: var(--zj-obj-page);
+  color: var(--zj-obj-ink);
+  font-family: var(--zj-font-sans);
+  font-weight: 400;
+}
+
+/* ── 外壳 ─────────────────────────────────────────────────────── */
+.zj-shell {
+  display: flex;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--zj-obj-page);
+}
+
+.zj-sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--zj-layout-sidebar);
+  border-right: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-obj-page);
+}
+.zj-sidebar__brand {
+  display: flex;
+  align-items: center;
+  height: var(--zj-layout-topbar);
+  padding: 0 24px;
+}
+.zj-sidebar__nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  overflow-y: auto;
+}
+.zj-sidebar__foot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-sidebar__person {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 12px 8px;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+.zj-sidebar__person strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 导航项：40 高胶囊卡片，选中留朱砂；和卡片一样能点开 */
+.zj-obj-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--zj-obj-nav-height);
+  padding: 0 12px;
+  border-radius: var(--zj-obj-radius-pill);
+  background: transparent;
+  box-shadow: none;
+  color: var(--zj-obj-ink-2);
+  font-size: 15px;
+  font-weight: 400;
+  text-decoration: none;
+}
+.zj-obj-nav:is(:hover, [data-state="hover"]) {
+  border-color: var(--zj-obj-line);
+  background: var(--zj-obj-card);
+  color: var(--zj-obj-ink);
+  box-shadow: var(--zj-obj-shadow-card);
+  transform: none;
+}
+.zj-obj-nav[data-state="selected"],
+.zj-obj-nav[aria-current="page"] {
+  border-color: var(--zj-obj-accent);
+  background: var(--zj-obj-card);
+  color: var(--zj-obj-accent);
+  font-weight: 500;
+}
+.zj-obj-nav[aria-disabled] {
+  opacity: 0.45;
+  cursor: var(--zj-obj-cursor-disabled);
+}
+
+/* ── 顶栏：56 高、纸面底、下一条细线；当前项目与面包屑在同一行 ───── */
+.zj-topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: var(--zj-layout-topbar);
+  padding: 0 16px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-obj-page);
+}
+.zj-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.zj-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ── 页容器：与外壳同宽，标题一行，内容按 24 的节奏 ───────────────── */
+.zj-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: var(--zj-layout-content);
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+}
+.zj-page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.zj-page__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.zj-page__title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--zj-obj-ink);
+}
+.zj-page__meta {
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── 页面成组：网格列数与节奏（只排位置，不给外观） ───────────────── */
+.zj-grid {
+  display: grid;
+  gap: 24px;
+}
+.zj-grid--main {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.zj-rows {
+  display: flex;
+  flex-direction: column;
+}
+.zj-rows > * {
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-rows > *:first-child {
+  border-top: 0;
+}
+
+/* 数字：等宽、同一格式；朱砂只给需要被看见的那一个 */
+.zj-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 24px;
+}
+.zj-figure__label {
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-ink-3);
+}
+.zj-figure__value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0;
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.1;
+  color: var(--zj-obj-ink);
+  font-variant-numeric: tabular-nums;
+}
+.zj-figure__value[data-tone="alert"] {
+  color: var(--zj-obj-danger);
+}
+.zj-figure__of {
+  font-family: var(--zj-font-mono);
+  font-size: 14px;
+  color: var(--zj-obj-ink-3);
+}
+.zj-figure__note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+}
+.zj-figure-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.zj-figure-grid > * {
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-figure-grid > *:nth-child(-n + 2) {
+  border-top: 0;
+}
+.zj-figure-grid > *:nth-child(even) {
+  border-left: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+
+/* 小标签：扁平的等宽字，不做发光胶囊 */
+.zj-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-tag);
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--zj-obj-ink-2);
+}
+
+/* ── 窄屏：侧栏收成顶栏，页容器留 16 ─────────────────────────────── */
+@media (max-width: 767.98px) {
+  .zj-page {
+    gap: 16px;
+    padding: 16px 16px 32px;
+  }
+  .zj-page__title {
+    font-size: 24px;
+  }
+  .zj-grid--main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .zj-topbar {
+    gap: 4px;
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 1099.98px) {
+  .zj-grid--main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 导航项的文字与窄栏态 */
+.zj-obj-nav__icon {
+  flex: none;
+}
+.zj-obj-nav__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-obj-nav--rail {
+  justify-content: center;
+  width: var(--zj-control-lg);
+  padding: 0;
+}
+.zj-obj-nav--child {
+  min-height: var(--zj-control-md);
+  padding-left: 40px;
+  font-size: 14px;
+}
+
+/* 手机底栏：入口是同样的卡片，只是立起来排 */
+.zj-bottom-nav {
+  display: grid;
+  flex: none;
+  min-height: var(--zj-layout-bottom-nav);
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-obj-page);
+}
+.zj-bottom-nav .zj-obj-nav {
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.zj-bottom-nav .zj-obj-nav:is(:hover, [data-state="hover"]) {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 命令入口长得像输入凹槽：点了就打开了能打字的面板 */
+.zj-obj-field--trigger {
+  width: auto;
+  cursor: pointer;
+  text-align: left;
+}
+.zj-obj-field--trigger:hover {
+  border-style: solid;
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-card);
+}
+.zj-obj-field--trigger .zj-obj-field__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 小号按钮：顶栏与行内用，仍带厚度 */
+.zj-obj-btn[data-size="sm"] {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* 窄栏（平板）：只留图标，宽度等于图标栏 */
+.zj-sidebar--rail {
+  align-items: center;
+  width: var(--zj-layout-rail);
+}
+.zj-sidebar--rail .zj-sidebar__brand {
+  justify-content: center;
+  padding: 0;
+}
+.zj-sidebar--rail .zj-sidebar__nav {
+  align-items: center;
+  padding: 8px;
+}
+.zj-sidebar--rail .zj-sidebar__foot {
+  align-items: center;
+  padding: 12px 8px;
+}
+.zj-sidebar__subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 8px 24px;
+}
+
+/* ── 概览页的成组件 ─────────────────────────────────────────────── */
+.zj-panel-pad {
+  padding: 16px 0 0;
+}
+.zj-panel-note {
+  margin: 0;
+  padding: 16px 0;
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+}
+.zj-quiet {
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+}
+
+/* 底图缩略：整块是卡片，点开空间与点位；图自己撑满，不留内边距 */
+.zj-thumb-card {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+.zj-thumb-card:is(:hover, [data-state="hover"]) {
+  transform: none;
+  border-color: var(--zj-obj-line-strong);
+  box-shadow: var(--zj-obj-shadow-card);
+}
+
+/* 开局引导：一行可收起的卡片 + 六步 */
+.zj-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+.zj-guide__toggle {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.zj-guide__chevron {
+  flex: none;
+  color: var(--zj-obj-ink-3);
+  transition: transform var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-guide__chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+.zj-guide__title {
+  flex: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--zj-obj-ink);
+}
+.zj-guide__meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-guide__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  list-style: none;
+}
+.zj-guide__steps > li {
+  min-width: 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-left: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-guide__steps > li:nth-child(-n + 3) {
+  border-top: 0;
+}
+.zj-guide__steps > li:nth-child(3n + 1) {
+  border-left: 0;
+}
+.zj-guide__step {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  color: var(--zj-obj-ink);
+  text-decoration: none;
+  transition: background-color var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-guide__step:hover {
+  background: var(--zj-obj-raised);
+}
+.zj-guide__step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zj-guide__step-title {
+  font-size: 14px;
+  font-weight: 500;
+}
+.zj-guide__step-title.is-done {
+  font-weight: 400;
+  color: var(--zj-obj-ink-2);
+}
+.zj-guide__step-detail {
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+  text-wrap: pretty;
+}
+.zj-guide__steps > li[data-state="current"] {
+  box-shadow: inset 0 2px 0 var(--zj-obj-accent);
+}
+
+/* 设备行：每行一张卡片，离线的排前面；组内 4、组外 16 */
+.zj-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 0;
+  list-style: none;
+}
+.zj-device-list__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zj-device-list__name {
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-device-list__meta {
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 最近改动：只读的纸面行，不是卡片，悬停没反应 */
+.zj-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zj-change {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-change:first-child {
+  border-top: 0;
+}
+.zj-change__icon {
+  display: flex;
+  flex: none;
+  color: var(--zj-obj-ink-3);
+}
+.zj-change__text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-change__at {
+  flex: none;
+  margin: 0;
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+}
+
+@media (max-width: 1099.98px) {
+  .zj-guide__steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .zj-guide__steps > li:nth-child(-n + 3) {
+    border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  }
+  .zj-guide__steps > li:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  .zj-guide__steps > li:nth-child(3n + 1) {
+    border-left: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  }
+  .zj-guide__steps > li:nth-child(2n + 1) {
+    border-left: 0;
+  }
+}
+@media (max-width: 767.98px) {
+  .zj-guide__steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .zj-guide__steps > li {
+    border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+    border-left: 0;
+  }
+  .zj-guide__steps > li:first-child {
+    border-top: 0;
+  }
+}
+
+/* 待办：纸面行 + 一张张小卡片，每张都是一个能跳走的动作 */
+.zj-todo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-todo__label {
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-ink-3);
+}
+.zj-todo__item {
+  width: auto;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+
+/* ── 设备页：占满高度，工具条 + 列表 + 右侧详情 ───────────────────── */
+.zj-page--fill {
+  height: 100%;
+  gap: 16px;
+}
+.zj-count-alert {
+  font-family: var(--zj-font-mono);
+  color: var(--zj-obj-warning);
+  font-variant-numeric: tabular-nums;
+}
+.zj-todo-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+
+.zj-filterbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.zj-filterbar__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zj-filterbar__tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.zj-filterbar__type {
+  width: var(--zj-layout-menu);
+  flex: none;
+}
+.zj-filterbar__search {
+  flex: 1;
+  min-width: 0;
+}
+.zj-choice__count {
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.zj-obj-choice[data-state="selected"] .zj-choice__count {
+  color: inherit;
+}
+
+@media (min-width: 768px) {
+  .zj-filterbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .zj-filterbar__search {
+    flex: none;
+    width: var(--zj-layout-popover);
+  }
+}
+
+/* 批量操作：纸面一条，不浮起；按钮仍是带厚度的胶囊 */
+.zj-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-batch__count {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.zj-batch__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+.zj-batch__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (min-width: 768px) {
+  .zj-batch {
+    flex-direction: row;
+    align-items: center;
+  }
+  .zj-batch__count {
+    flex: 1;
+  }
+}
+
+/* 列表：表格仍是表格（可键盘走、可多选），但它是纸面不是卡片——
+   上下各一条细线，左右不收边，不浮起 */
+.zj-obj-table {
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-right: 0;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-left: 0;
+  border-radius: 0;
+  background: var(--zj-obj-page);
+}
+/* 表头与行都落在纸面上：白只给可点的行内卡片（内容页），列表本身不铺一张白卡 */
+.zj-obj-table > [role="row"] {
+  background: var(--zj-obj-page);
+}
+.zj-panel-note--inset {
+  padding: 16px;
+}
+
+/* 右侧详情：一块纸面，不浮起；用左细线与列表分开 */
+.zj-detail {
+  display: flex;
+  width: var(--zj-layout-sheet);
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  border-left: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-obj-page);
+}
+.zj-detail__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 12px 16px;
+}
+.zj-detail__titles {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.zj-detail__title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-detail__meta {
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--zj-obj-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-detail__body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 16px 16px;
+  overflow: auto;
+}
+.zj-detail__foot {
+  padding: 12px 0 0 16px;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+
+/* 一排选中件（页签、指标、筛选）：换行不挤压，间距 8 */
+.zj-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── 内容页多语言表 ───────────────────────────────────────────────── */
+.zj-coverage {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-matrix-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zj-matrix-count {
+  margin-left: auto;
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.zj-matrix-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  list-style: none;
+}
+.zj-matrix-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-matrix-list > li:first-child {
+  border-top: 0;
+}
+.zj-matrix-table {
+  overflow: auto;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-obj-card);
+}
+
+/* 一格内容：有字是卡片（点开改），没字是凹槽（等你填） */
+.zj-matrix-cell {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 64px;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 8px 12px;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-input);
+  background: var(--zj-obj-card);
+  color: var(--zj-obj-ink);
+  font: inherit;
+  text-align: left;
+  cursor: var(--zj-obj-cursor-card);
+  transition:
+    background-color var(--zj-obj-dur) var(--zj-obj-ease),
+    border-color var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-matrix-cell:hover {
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-raised);
+}
+.zj-matrix-cell:not([data-filled]) {
+  border-style: dashed;
+  border-color: var(--zj-obj-slot-line);
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+}
+.zj-matrix-cell:not([data-filled]):hover {
+  border-style: solid;
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+
+@media (max-width: 1099.98px) {
+  .zj-coverage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.zj-media-search {
+  width: 100%;
+}
+@media (min-width: 768px) {
+  .zj-media-search {
+    width: var(--zj-layout-tooltip);
+  }
+}
+
+/* 手机底栏的选中不留底，只把字与图标点成朱砂 */
+.zj-bottom-nav .zj-obj-nav[aria-current="page"] {
+  border-color: transparent;
+  background: transparent;
+}

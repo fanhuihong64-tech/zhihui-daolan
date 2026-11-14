@@ -360,3 +360,8 @@
 .zj-objects--notext .zj-obj-grip__handle {
   color: var(--zj-obj-ink-2);
 }
+
+/* 顶开一行用的空格子：不画东西，只占一格 */
+.obj-grid-fill {
+  min-height: 1px;
+}

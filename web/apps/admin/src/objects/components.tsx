@@ -1,13 +1,19 @@
 import {
+  type ButtonHTMLAttributes,
   type CSSProperties,
+  forwardRef,
+  type InputHTMLAttributes,
+  type MouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useEffect,
+  useId,
   useRef,
   useState,
 } from 'react'
 import './tokens.css'
 import './components.css'
+import './layout.css'
 
 /**
  * 五种物件与 StepDot 的基件。外观只认 data-state：
@@ -114,13 +120,46 @@ export function Card({
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger'
 
-export interface ObjButtonProps {
+/**
+ * 链接要长得像按钮时用（站内导航仍是 <a>，能新开标签）：
+ * `<Link {...objButtonAttrs('primary')} to="/devices">建设备位</Link>`
+ */
+export function objButtonAttrs(
+  variant: ButtonVariant = 'secondary',
+  extra?: string,
+  size: 'sm' | 'md' = 'md',
+) {
+  return { className: cx('zj-obj-btn', extra), 'data-variant': variant, 'data-size': size } as const
+}
+
+/** 整行都能点开的卡片（设备行、项目行）：链接用，悬停态由 CSS :hover 给 */
+export function cardAttrs(options?: { row?: boolean; accent?: boolean; extra?: string }) {
+  return {
+    className: cx('zj-obj-card', options?.row && 'zj-obj-card--row', options?.extra),
+    ...(options?.accent ? { 'data-accent': '' } : {}),
+  } as const
+}
+
+export interface ObjButtonProps
+  extends Omit<
+    ButtonHTMLAttributes<HTMLButtonElement>,
+    'onClick' | 'className' | 'children' | 'disabled' | 'type' | 'aria-label' | 'title'
+  > {
   variant?: ButtonVariant
   state?: ObjectState
   disabled?: boolean
   /** 主 / 次按钮点击即执行；危险按钮按住 holdMs 后执行 */
   onPress?: () => void
+  /** 兼容旧调用：执行后仍把原生事件交给调用方 */
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void
+  /** 忙时保持宽度、转圈、不可再点 */
+  loading?: boolean
   holdMs?: number
+  /** 只有图标的按钮必填 */
+  ariaLabel?: string
+  title?: string
+  /** 顶栏与行内用的小号，仍带厚度 */
+  size?: 'sm' | 'md'
   className?: string
   children?: ReactNode
 }
@@ -130,15 +169,22 @@ export function ObjButton({
   state,
   disabled,
   onPress,
+  onClick,
+  loading,
   holdMs = 1000,
+  ariaLabel,
+  title,
+  size = 'md',
   className,
   children,
+  ...rest
 }: ObjButtonProps) {
   const [hover, setHover] = useState(false)
   const [active, setActive] = useState(false)
   const [holding, setHolding] = useState(false)
   const timer = useRef<number | null>(null)
   const danger = variant === 'danger'
+  const off = disabled || loading
 
   const stopHold = () => {
     if (timer.current !== null) {
@@ -155,11 +201,11 @@ export function ObjButton({
     [],
   )
 
-  const live = disabled ? 'disabled' : active ? 'active' : hover ? 'hover' : undefined
+  const live = off ? 'disabled' : active ? 'active' : hover ? 'hover' : undefined
   const resolved = state ?? live
 
   const press = () => {
-    if (disabled) return
+    if (off) return
     setActive(true)
     if (!danger) return
     stopHold()
@@ -184,9 +230,17 @@ export function ObjButton({
       data-variant={variant}
       data-state={resolved}
       data-holding={holding ? 'true' : undefined}
-      disabled={disabled}
+      data-size={size}
+      disabled={off}
+      aria-busy={loading || undefined}
+      aria-label={ariaLabel}
+      title={title}
       style={danger ? ({ '--zj-obj-hold': `${holdMs}ms` } as CSSProperties) : undefined}
-      onClick={danger || disabled ? undefined : onPress}
+      onClick={(event) => {
+        if (danger || off) return
+        onPress?.()
+        onClick?.(event)
+      }}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => {
         setHover(false)
@@ -195,8 +249,12 @@ export function ObjButton({
       onPointerDown={press}
       onPointerUp={release}
       onPointerCancel={release}
+      {...rest}
     >
-      {children}
+      {loading ? <span className="zj-obj-btn__spinner" aria-hidden="true" /> : null}
+      <span className="zj-obj-btn__content" data-hidden={loading ? '' : undefined}>
+        {children}
+      </span>
       {danger ? (
         <span className="zj-obj-btn__hold" aria-hidden="true">
           <span className="zj-obj-btn__hold-fill" />
@@ -329,6 +387,150 @@ export function Slot({ id, state, disabled, filled, className, children }: SlotP
       </svg>
       {children}
     </div>
+  )
+}
+
+/* ── 纸面面板：只能看的成组内容，没有影、没有圆角，靠一条上线与留白分组 ─── */
+
+export interface PanelProps {
+  title?: string
+  meta?: ReactNode
+  action?: ReactNode
+  /** 读屏用的区块名（标题之外另有说法时给） */
+  label?: string
+  className?: string
+  children: ReactNode
+}
+
+export function Panel({ title, meta, action, label, className, children }: PanelProps) {
+  return (
+    <section className={cx('zj-obj-panel', className)} aria-label={label ?? title}>
+      {(title || action) && (
+        <header className="zj-obj-panel__head">
+          <div className="zj-obj-panel__titles">
+            {title && <h2 className="zj-obj-panel__title">{title}</h2>}
+            {meta && <p className="zj-obj-panel__meta">{meta}</p>}
+          </div>
+          {action}
+        </header>
+      )}
+      <div className="zj-obj-panel__body">{children}</div>
+    </section>
+  )
+}
+
+/* ── 输入凹槽：能填进来的浅凹底 + 圆头虚线；聚焦时虚线变实线、底色抬亮 ─── */
+
+export interface FieldProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'size' | 'aria-label'> {
+  /** 读屏名，也用于极窄时收成图标后的提示 */
+  label: string
+  icon?: ReactNode
+  className?: string
+}
+
+export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
+  { label, icon, className, value, onFocus, onBlur, ...rest },
+  ref,
+) {
+  const [focused, setFocused] = useState(false)
+  const filled = value !== undefined && String(value).length > 0
+  return (
+    <label
+      className={cx('zj-obj-field', className)}
+      data-state={focused ? 'over' : undefined}
+      data-filled={filled ? '' : undefined}
+    >
+      {icon && <span className="zj-obj-field__icon">{icon}</span>}
+      <span className="zj-obj-field__label">{label}</span>
+      <input
+        ref={ref}
+        className="zj-obj-field__input"
+        value={value}
+        onFocus={(event) => {
+          setFocused(true)
+          onFocus?.(event)
+        }}
+        onBlur={(event) => {
+          setFocused(false)
+          onBlur?.(event)
+        }}
+        {...rest}
+      />
+    </label>
+  )
+})
+
+/* ── 选中件：切换视图 / 筛选，只切不执行（和按钮的「按下就执行」分开） ─── */
+
+export interface ChoiceProps {
+  selected?: boolean
+  onSelect: () => void
+  /** tab 时给出 tablist 里的角色，否则按「切换」读 */
+  role?: 'tab'
+  className?: string
+  children: ReactNode
+}
+
+export function Choice({ selected, onSelect, role, className, children }: ChoiceProps) {
+  const shared = {
+    className: cx('zj-obj-choice', className),
+    'data-state': selected ? 'selected' : undefined,
+    onClick: onSelect,
+  }
+  if (role === 'tab') {
+    return (
+      <button type="button" role="tab" aria-selected={Boolean(selected)} {...shared}>
+        {children}
+      </button>
+    )
+  }
+  return (
+    <button type="button" aria-pressed={Boolean(selected)} {...shared}>
+      {children}
+    </button>
+  )
+}
+
+/* ── 状态记号：实心=在线，空心=没心跳，警告色实心=有告警（形状先分，颜色再补） ─── */
+
+export type MarkKind = 'online' | 'offline' | 'warning' | 'fault' | 'pending' | 'retired'
+
+const MARK_LABEL: Record<MarkKind, string> = {
+  online: '在线',
+  offline: '离线',
+  warning: '告警',
+  fault: '故障',
+  pending: '待安装',
+  retired: '已退役',
+}
+
+export function StatusMark({ kind, label }: { kind: MarkKind; label?: string }) {
+  return (
+    <span className="zj-obj-mark" data-kind={kind}>
+      <span className="zj-obj-mark__dot" aria-hidden="true" />
+      <span className="zj-obj-mark__label">{label ?? MARK_LABEL[kind]}</span>
+    </span>
+  )
+}
+
+/* ── 空状态：一个空凹槽 + 一个动词按钮，形状就是说明 ─────────────────── */
+
+export function EmptySlot({
+  title,
+  className,
+  children,
+}: {
+  title: string
+  className?: string
+  children: ReactNode
+}) {
+  const id = useId()
+  return (
+    <Slot id={`empty-${id}`} className={cx('zj-obj-empty', className)}>
+      <span className="zj-obj-slot__name">{title}</span>
+      <span className="zj-obj-slot__body">{children}</span>
+    </Slot>
   )
 }
 

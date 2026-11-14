@@ -65,6 +65,189 @@
     var(--zj-obj-sweep) border-box;
 }
 
+/* 行卡片：整行都能点开（设备、项目这类列表）。仍是卡片：细边、指针、悬停抬一阶，
+   只是排成一行；悬停换成面阶而不是浮影，长列表里不抖 */
+.zj-obj-card--row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--zj-obj-row-height);
+  padding: 8px 16px;
+  border-radius: var(--zj-obj-radius-input);
+  box-shadow: none;
+  text-decoration: none;
+}
+.zj-obj-card--row:is(:hover, [data-state="hover"]) {
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-raised);
+  box-shadow: none;
+  transform: none;
+}
+
+/* ── 纸面面板：只能看的成组内容，靠一条上线与留白分组，不浮起 ───────── */
+.zj-obj-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.zj-obj-panel__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.zj-obj-panel__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zj-obj-panel__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--zj-obj-ink);
+}
+.zj-obj-panel__meta {
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--zj-obj-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-obj-panel__body {
+  min-width: 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+
+/* ── 输入凹槽：能填进来的浅凹底 + 圆头虚线；聚焦后虚线变实线 ───────── */
+.zj-obj-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: var(--zj-obj-slot-stroke) dashed var(--zj-obj-slot-line);
+  border-radius: var(--zj-obj-radius-input);
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+  color: var(--zj-obj-ink);
+  cursor: text;
+  transition:
+    border-color var(--zj-obj-dur) var(--zj-obj-ease),
+    background-color var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-field[data-state="over"],
+.zj-obj-field[data-filled] {
+  border-style: solid;
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+.zj-obj-field__icon {
+  display: flex;
+  flex: none;
+  color: var(--zj-obj-ink-3);
+}
+.zj-obj-field__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.zj-obj-field__input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.zj-obj-field__input::placeholder {
+  color: var(--zj-obj-ink-3);
+}
+
+/* ── 选中件：只切视图（tab / 筛选），不执行；选中留朱砂 ─────────────── */
+.zj-obj-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--zj-obj-tab-height);
+  padding: 0 14px;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-card);
+  color: var(--zj-obj-ink-2);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-color var(--zj-obj-dur) var(--zj-obj-ease),
+    background-color var(--zj-obj-dur) var(--zj-obj-ease),
+    color var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-choice:hover {
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-raised);
+  color: var(--zj-obj-ink);
+}
+.zj-obj-choice[data-state="selected"] {
+  border-color: var(--zj-obj-accent);
+  background: var(--zj-obj-card);
+  color: var(--zj-obj-accent);
+  font-weight: 500;
+}
+
+/* ── 状态记号：实心=在线、空心=没心跳、警告/危险实心 ─────────────────── */
+.zj-obj-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+  white-space: nowrap;
+}
+.zj-obj-mark__dot {
+  box-sizing: border-box;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: var(--zj-obj-slot-stroke) solid var(--zj-obj-ink-3);
+  border-radius: var(--zj-obj-radius-pill);
+}
+.zj-obj-mark[data-kind="online"] .zj-obj-mark__dot {
+  border-color: var(--zj-obj-success);
+  background: var(--zj-obj-success);
+}
+.zj-obj-mark[data-kind="warning"] .zj-obj-mark__dot {
+  border-color: var(--zj-obj-warning);
+  background: var(--zj-obj-warning);
+}
+.zj-obj-mark[data-kind="fault"] .zj-obj-mark__dot {
+  border-color: var(--zj-obj-danger);
+  background: var(--zj-obj-danger);
+}
+.zj-obj-mark[data-kind="pending"] .zj-obj-mark__dot {
+  border-style: dashed;
+}
+.zj-obj-mark[data-kind="retired"] .zj-obj-mark__dot {
+  border-color: var(--zj-obj-line-strong);
+}
+
 /* ── 按钮：实心胶囊 + 底部 2px 暗边，按下就执行 ──────────────────── */
 .zj-obj-btn {
   position: relative;
@@ -114,18 +297,22 @@
 }
 /* 主按钮是这一屏最该按的：悬停整颗抬 1px、叠一层更厚的白纱；
    按下压回 2px、缩 0.98、暗边消失、再压一层墨色，与常态分得开 */
-.zj-obj-btn[data-variant="primary"][data-state="hover"] {
-  transform: translateY(-1px);
+.zj-obj-btn[data-variant="primary"][data-state="hover"],
+a.zj-obj-btn[data-variant="primary"]:hover {
+  transform: translateY(-2px);
   box-shadow: var(--zj-obj-edge-primary), var(--zj-obj-shadow-float);
 }
-.zj-obj-btn[data-variant="primary"][data-state="hover"]::after {
-  opacity: 0.16;
+.zj-obj-btn[data-variant="primary"][data-state="hover"]::after,
+a.zj-obj-btn[data-variant="primary"]:hover::after {
+  opacity: 0.2;
 }
-.zj-obj-btn[data-variant="primary"][data-state="active"] {
+.zj-obj-btn[data-variant="primary"][data-state="active"],
+a.zj-obj-btn[data-variant="primary"]:active {
   transform: translateY(var(--zj-obj-btn-press)) scale(var(--zj-obj-btn-scale));
   box-shadow: none;
 }
-.zj-obj-btn[data-variant="primary"][data-state="active"]::after {
+.zj-obj-btn[data-variant="primary"][data-state="active"]::after,
+a.zj-obj-btn[data-variant="primary"]:active::after {
   background: var(--zj-obj-ink);
   opacity: 0.18;
 }
@@ -138,7 +325,8 @@
 .zj-obj-btn[data-variant="secondary"]::after {
   background: var(--zj-obj-ink);
 }
-.zj-obj-btn[data-variant="secondary"][data-state="hover"] {
+.zj-obj-btn[data-variant="secondary"][data-state="hover"],
+a.zj-obj-btn[data-variant="secondary"]:hover {
   background: var(--zj-obj-raised);
 }
 .zj-obj-btn[data-variant="danger"] {
@@ -150,7 +338,9 @@
   opacity: 0.12;
 }
 
-.zj-obj-btn[data-state="active"] {
+.zj-obj-btn[data-state="active"],
+.zj-obj-btn:active:not([data-state="disabled"]):not(:disabled),
+a.zj-obj-btn:active {
   transform: translateY(var(--zj-obj-btn-press)) scale(var(--zj-obj-btn-scale));
   box-shadow: none;
 }
@@ -338,6 +528,15 @@
   color: var(--zj-obj-ink-2);
 }
 
+/* 空状态：一个空凹槽 + 一个动词按钮 */
+.zj-obj-empty {
+  align-items: flex-start;
+  justify-content: center;
+}
+.zj-obj-empty .zj-obj-slot__body {
+  margin-top: 8px;
+}
+
 /* ── StepDot：实心=做完，带环=正在这步，空心=还没到 ─────────────── */
 .zj-obj-step {
   position: relative;
@@ -370,4 +569,33 @@
 }
 .zj-obj-step[data-status="todo"] {
   border: var(--zj-obj-slot-stroke) solid var(--zj-obj-line-strong);
+}
+
+/* 忙态：宽度不跳，图标位置转圈，文字隐去 */
+.zj-obj-btn__content[data-hidden] {
+  visibility: hidden;
+}
+.zj-obj-btn__spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  border: var(--zj-obj-slot-stroke) solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--zj-obj-radius-pill);
+  opacity: 0.8;
+  animation: zj-obj-spin 0.8s linear infinite;
+}
+@keyframes zj-obj-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.zj-obj-btn__content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
 }
