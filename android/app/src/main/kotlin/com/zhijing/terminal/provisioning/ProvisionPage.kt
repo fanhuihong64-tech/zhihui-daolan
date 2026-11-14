@@ -35,12 +35,12 @@ object ProvisionPage {
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <title>知径终端配网</title>
         <style>
-        body{margin:0;padding:32px 20px;background:#141B24;color:#E3E8EE;font:17px/1.5 system-ui,sans-serif}
-        h1{font-size:26px;font-weight:500;margin:0 0 8px}.sub{color:#A9B6C6;margin:0 0 24px}
-        label{display:block;margin:0 0 16px;color:#A9B6C6;font-size:15px}
-        input{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:14px;border-radius:12px;border:1px solid rgba(227,232,238,.12);background:#1A2330;color:#E3E8EE;font-size:17px}
-        button{width:100%;padding:16px;border:0;border-radius:14px;background:#E3E8EE;color:#141B24;font-size:17px;font-weight:500}
-        .err{color:#EE6E8A}
+        body{margin:0;padding:32px 20px;background:#F7F4EE;color:#1F1B16;font:17px/1.5 system-ui,sans-serif}
+        h1{font-size:26px;font-weight:500;margin:0 0 8px}.sub{color:#5E554A;margin:0 0 24px}
+        label{display:block;margin:0 0 16px;color:#5E554A;font-size:15px}
+        input{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:14px;border-radius:10px;border:1px solid rgba(31,27,22,.14);background:#FDFBF7;color:#1F1B16;font-size:17px}
+        button{width:100%;padding:16px;border:0;border-radius:999px;background:#C0462C;color:#fff;font-size:17px;font-weight:500}
+        .err{color:#C62F48}
         </style></head><body>$body</body></html>
     """.trimIndent()
 

@@ -90,11 +90,11 @@ val LocalRouteLine = staticCompositionLocalOf<List<List<Pair<Double, Double>>>> 
 val LocalRouteConnector = staticCompositionLocalOf<RouteConnector?> { null }
 
 /**
- * 路线配色（终端体验设计 §6.1 / §10.2，T35 调整）：石青主线半透明（78%），白描边改成很细的半透明，
- * 让底图上印着的地名从线下面透出来；线宽 12（描边 16）。
+ * 路线配色（终端体验设计 §6.1 / §10.2，T35 调整；v2 起改墨黑）：墨黑主线半透明（78%），白描边改成很细的半透明，
+ * 让底图上印着的地名从线下面透出来；线宽 12（描边 16）。朱砂只留给终点与「您在这里」，不在整条路上铺。
  */
 object RouteInk {
-    val line = Color(0xFF2B5F92).copy(alpha = 0.78f) // azurite.600
+    val line = Color(0xFF1F1B16).copy(alpha = 0.78f) // 墨黑
     val casing = Color.White.copy(alpha = 0.35f)
     const val LINE_WIDTH = 12f
     const val CASING_WIDTH = 16f

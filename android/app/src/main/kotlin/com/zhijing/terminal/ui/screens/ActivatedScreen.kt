@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.gateway.GatewayState
-import com.zhijing.core.generated.ZjTokens
 import com.zhijing.hal.NetworkStatus
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
@@ -47,6 +46,7 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjEase
+import com.zhijing.terminal.ui.theme.ZjObject
 import java.io.File
 
 /**
@@ -109,7 +109,7 @@ private fun Seal(celebrate: Boolean) {
     val m = LocalTerminalMetrics.current
     val progress = remember { Animatable(if (celebrate) 0f else 1f) }
     LaunchedEffect(celebrate) {
-        if (celebrate) progress.animateTo(1f, tween(ZjTokens.Motion.durationEnterMs, easing = ZjEase))
+        if (celebrate) progress.animateTo(1f, tween(ZjObject.durationEnterMs, easing = ZjEase))
     }
     val label = stringResource(R.string.done_title)
     Canvas(

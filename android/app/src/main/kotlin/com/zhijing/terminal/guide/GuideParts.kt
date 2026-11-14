@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackageModuleKey
-import com.zhijing.core.generated.ZjTokens
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.MapInk
 import com.zhijing.terminal.guide.map.MarkerPlate
@@ -57,6 +56,7 @@ import com.zhijing.terminal.ui.components.pressedFill
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.ZjEase
+import com.zhijing.terminal.ui.theme.ZjObject
 import com.zhijing.terminal.ui.theme.scaledForUi
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
@@ -216,12 +216,12 @@ fun Pressable(
     val shape = RoundedCornerShape(m.scaled(radius))
     val animatedFill by animateColorAsState(
         pressedFill(fill, pressed, enabled),
-        tween(ZjTokens.Motion.durationHoverMs, easing = ZjEase),
+        tween(ZjObject.durationPressMs, easing = ZjEase),
         label = "fill",
     )
     Box(
         modifier
-            .scale(if (pressed) ZjTokens.Motion.scalePress else 1f)
+            .scale(if (pressed) ZjObject.pressScale else 1f)
             .clip(shape)
             .background(animatedFill)
             .then(if (border) Modifier.border(m.scaled(TerminalTokens.Stroke.hairline), c.lineHairline, shape) else Modifier)

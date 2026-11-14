@@ -39,11 +39,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
-import com.zhijing.core.generated.ZjTokens
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjEase
+import com.zhijing.terminal.ui.theme.ZjObject
 
 enum class ButtonKind {
     /** 中性反色（深底浅字反过来）：一屏一个主操作 */
@@ -81,29 +81,40 @@ fun TerminalButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val enabled = onClick != null
-    val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.control))
+    // 主按钮全胶囊 + 晨光渐变（v2）；次按钮与返回仍是 10 圆角的实心面
+    val primary = kind == ButtonKind.PRIMARY
+    val shape = if (primary) RoundedCornerShape(percent = 50) else RoundedCornerShape(m.scaled(TerminalTokens.Radius.control))
     val fill = when {
         !enabled -> c.surfacePanel
-        kind == ButtonKind.PRIMARY -> c.inverseFill
+        primary -> c.actionFill
         kind == ButtonKind.SECONDARY -> c.surfaceRaised
         else -> Color.Transparent
     }
     val content = when {
         !enabled -> c.textMuted
-        kind == ButtonKind.PRIMARY -> c.inverseOnFill
+        primary -> c.actionOnFill
         else -> c.textPrimary
     }
     val animatedFill by animateColorAsState(
         pressedFill(fill, pressed, enabled),
-        tween(ZjTokens.Motion.durationHoverMs, easing = ZjEase),
+        tween(ZjObject.durationPressMs, easing = ZjEase),
         label = "fill",
     )
     Box(
         modifier = modifier
             .heightIn(min = m.scaled(height))
-            .scale(if (pressed) ZjTokens.Motion.scalePress else 1f)
+            .scale(if (pressed) ZjObject.pressScale else 1f)
             .clip(shape)
-            .background(animatedFill)
+            .then(
+                if (primary && enabled) {
+                    Modifier.background(ZjObject.sweep(c.actionFill, c.actionGold))
+                } else {
+                    Modifier.background(animatedFill)
+                },
+            )
+            .then(
+                if (primary && pressed && enabled) Modifier.background(Color.Black.copy(alpha = 0.08f)) else Modifier,
+            )
             .then(
                 if (kind == ButtonKind.SECONDARY || !enabled) {
                     Modifier.border(m.scaled(TerminalTokens.Stroke.hairline), c.lineHairline, shape)
