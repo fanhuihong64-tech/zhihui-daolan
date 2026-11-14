@@ -14,7 +14,7 @@ import {
   type Space,
   type TerminalCustomization,
 } from '@zhijing/contract'
-import { Badge, Button, cx, EmptyState, focusRing, icon, Status, usePresets } from '@zhijing/ui'
+import { Badge, Button, cx, EmptyState, icon, Status, usePresets } from '@zhijing/ui'
 import { ArrowLeft, CircleDashed, Cpu, Navigation2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
@@ -619,14 +619,7 @@ export function DevicePage() {
         </div>
         <nav aria-label="分区" className="-mx-1 flex gap-1 overflow-x-auto pb-1">
           {SECTIONS.map((s) => (
-            <a
-              key={s.id}
-              href={`#${s.id}`}
-              className={cx(
-                focusRing,
-                'shrink-0 rounded-control px-3 py-1 text-small whitespace-nowrap text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary',
-              )}
-            >
+            <a key={s.id} href={`#${s.id}`} {...objButtonAttrs('secondary', 'shrink-0', 'sm')}>
               {s.label}
             </a>
           ))}
