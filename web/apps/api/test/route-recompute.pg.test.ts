@@ -151,6 +151,15 @@ describe.skipIf(!hasTestDatabase())('B3-3 路网自动重算（PostgreSQL）', (
       reattached: 1,
       trigger: 'slot_moved',
     })
+    // 第一次没有缓存：全量算，并说明原因
+    expect(runs[0]).toMatchObject({ mode: 'full', fallbackReason: 'cache_missing' })
+    expect(runs[0]?.totalPairs).toBe(1)
+    const cached = await admin.query(
+      `select slot_id, graph_hash, routes from route_recompute_results where space_id = $1`,
+      [ids.space],
+    )
+    expect(cached.rowCount).toBe(1)
+    expect(cached.rows[0].slot_id).toBe(ids.slot)
     expect(runs[0]?.changedNodes).toBeGreaterThan(0)
     expect(runs[0]?.total).toBeGreaterThan(0)
 
@@ -174,7 +183,35 @@ describe.skipIf(!hasTestDatabase())('B3-3 路网自动重算（PostgreSQL）', (
     const again = await network.get(actor, ids.space)
     expect(again.version).toBe(2)
     const latest = await service.runs(actor, ids.space, 1)
-    expect(latest[0]).toMatchObject({ status: 'ok', reattached: 0 })
+    expect(latest[0]).toMatchObject({ status: 'ok', reattached: 0, mode: 'incremental' })
+    expect(latest[0]?.affectedPairs).toBe(0)
+  })
+
+  it('只挪一个点：增量重算受影响的配对，缓存与全量结果逐项一致', async () => {
+    // 挪点位（同时模拟设备位事件会先做的入口重挂：这里直接改点位坐标，由 run 自动重挂）
+    await admin.query('update pois set x = 1600, y = 280 where id = $1', [ids.poi])
+    await service.run({ tenantId: TENANT, spaceId: ids.space, trigger: 'poi_moved' })
+    const runs = await service.runs(actor, ids.space, 1)
+    expect(runs[0]).toMatchObject({
+      status: 'ok',
+      trigger: 'poi_moved',
+      mode: 'incremental',
+      totalPairs: 1,
+      affectedPairs: 1,
+      fallbackReason: null,
+    })
+
+    // 缓存里的路线 = 现算的全量路线
+    const full = await network.slotRoutes(actor, ids.space, ids.slot)
+    const { rows } = await admin.query<{ routes: unknown[] }>(
+      `select routes from route_recompute_results where space_id = $1 and slot_id = $2`,
+      [ids.space, ids.slot],
+    )
+    const cached = (rows[0]?.routes ?? []) as Array<Record<string, unknown>>
+    const strip = cached.map(({ inputHash: _hash, poiX: _x, poiY: _y, ...rest }) => rest)
+    expect(strip.sort((a, b) => String(a.poiId).localeCompare(String(b.poiId)))).toEqual(
+      [...full.routes].sort((a, b) => a.poiId.localeCompare(b.poiId)),
+    )
   })
 
   it('编辑器正在改这张网：只记 deferred，不动库', async () => {
