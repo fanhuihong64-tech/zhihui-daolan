@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { FileUp, Languages } from 'lucide-react'
+import { Languages } from 'lucide-react'
 import { useState } from 'react'
 import { useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
@@ -68,12 +68,6 @@ export function ContentPage() {
               <ObjButton variant="secondary" onPress={() => setLangsOpen(true)}>
                 <Languages className="size-4" aria-hidden />
                 项目语种
-              </ObjButton>
-            )}
-            {can(session, 'content.translation.import') && (
-              <ObjButton variant="secondary" onPress={() => setTab('import')}>
-                <FileUp className="size-4" aria-hidden />
-                导入介绍表
               </ObjButton>
             )}
           </div>

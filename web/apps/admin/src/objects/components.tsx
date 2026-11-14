@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import {
   type ButtonHTMLAttributes,
   type CSSProperties,
@@ -460,6 +461,37 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
     </label>
   )
 })
+
+/* ── 下拉选择：一个凹槽加一个箭头，选的是「哪一类」，不是一排页签 ───── */
+
+export interface ObjSelectProps {
+  label: string
+  value: string
+  onValueChange: (value: string) => void
+  items: ReadonlyArray<{ value: string; label: string }>
+  className?: string
+}
+
+export function ObjSelect({ label, value, onValueChange, items, className }: ObjSelectProps) {
+  return (
+    <label className={cx('zj-obj-select', className)}>
+      <span className="zj-obj-field__label">{label}</span>
+      <select
+        className="zj-obj-select__input"
+        value={value}
+        aria-label={label}
+        onChange={(event) => onValueChange(event.target.value)}
+      >
+        {items.map((item) => (
+          <option key={item.value} value={item.value}>
+            {item.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="zj-obj-select__chevron" aria-hidden />
+    </label>
+  )
+}
 
 /* ── 选中件：切换视图 / 筛选，只切不执行（和按钮的「按下就执行」分开） ─── */
 

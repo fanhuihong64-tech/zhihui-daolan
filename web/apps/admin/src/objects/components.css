@@ -179,6 +179,52 @@
   color: var(--zj-obj-ink-3);
 }
 
+/* ── 下拉选择：凹槽底 + 一个箭头；和页签、胶囊按钮都不是一种长相 ───────── */
+.zj-obj-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: 44px;
+  padding: 0 36px 0 12px;
+  border: var(--zj-obj-slot-stroke) dashed var(--zj-obj-slot-line);
+  border-radius: var(--zj-obj-radius-input);
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+  color: var(--zj-obj-ink);
+  cursor: pointer;
+  transition:
+    border-color var(--zj-obj-dur) var(--zj-obj-ease),
+    background-color var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-select:is(:hover, :focus-within) {
+  border-style: solid;
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+.zj-obj-select__input {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  appearance: none;
+  cursor: pointer;
+  outline: none;
+}
+.zj-obj-select__chevron {
+  position: absolute;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--zj-obj-ink-3);
+  pointer-events: none;
+}
+
 /* ── 选中件：只切视图（tab / 筛选），不执行；选中留朱砂 ─────────────── */
 .zj-obj-choice {
   display: inline-flex;
@@ -210,6 +256,39 @@
   background: var(--zj-obj-card);
   color: var(--zj-obj-accent);
   font-weight: 500;
+}
+
+/* 页签：平文字、无边无底，选中是一条朱砂下划线；和胶囊按钮一眼分开 */
+.zj-obj-choice[role="tab"] {
+  position: relative;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--zj-obj-ink-2);
+}
+.zj-obj-choice[role="tab"]:hover {
+  border: 0;
+  background: transparent;
+  color: var(--zj-obj-ink);
+}
+.zj-obj-choice[role="tab"][data-state="selected"] {
+  border: 0;
+  background: transparent;
+  color: var(--zj-obj-accent);
+  font-weight: 500;
+}
+.zj-obj-choice[role="tab"][data-state="selected"]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-accent);
 }
 
 /* ── 状态记号：实心=在线、空心=没心跳、警告/危险实心 ─────────────────── */

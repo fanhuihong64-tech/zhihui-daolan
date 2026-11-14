@@ -5,8 +5,7 @@ import { cx, icon, useBreakpoint } from '@zhijing/ui'
 import { FileSpreadsheet, MapPinOff } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
-import { Choice, EmptySlot, ObjButton } from '../../objects/components.tsx'
-import { ObjectTabs } from '../../objects/tabs.tsx'
+import { Choice, EmptySlot, ObjButton, ObjSelect } from '../../objects/components.tsx'
 import { TextSheet } from '../space-editor/narration-panel.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { matrixRowMatchesTodo, type TodoKey } from '../todo-filter.ts'
@@ -187,11 +186,12 @@ export function ContentMatrixView({
       </div>
       {mobile ? (
         <div className="flex flex-col gap-2">
-          <ObjectTabs
+          <ObjSelect
             label="语种"
             items={langs.map((l) => ({ value: l.lang, label: langName(l.lang) }))}
             value={mobileLang}
             onValueChange={setMobileLang}
+            className="w-full"
           />
           <ul className="zj-matrix-list">
             {rows.map((r) => (

@@ -684,7 +684,8 @@
 .zj-filterbar__tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 16px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
 }
 .zj-filterbar__tools {
   display: flex;
@@ -827,11 +828,12 @@
   border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
 }
 
-/* 一排选中件（页签、指标、筛选）：换行不挤压，间距 8 */
+/* 一排页签：换行不挤压，间距 16，底下一条细线接住选中的朱砂下划线 */
 .zj-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 16px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
 }
 
 /* ── 内容页多语言表 ───────────────────────────────────────────────── */
