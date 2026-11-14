@@ -599,6 +599,16 @@ export const voice = {
       voiceScopeSchema.extend({
         voice: z.string().max(100).optional(),
         rate: z.number().min(0.5).max(2).optional(),
+        idempotencyKey: z
+          .string()
+          .min(8)
+          .max(128)
+          .regex(/^[A-Za-z0-9_:.-]+$/)
+          .optional()
+          .meta({
+            description:
+              '幂等键（也可以走 Idempotency-Key 请求头）：同一个键重复提交返回同一个批次，不重复排队',
+          }),
       }),
     )
     .output(generateResultSchema),
@@ -628,6 +638,34 @@ export const voice = {
     .errors(errorsFor('AUDIO_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(eventIterator(ttsJobSchema)),
+
+  cancel: base
+    .meta({ permission: 'content.voice.generate', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/voice/jobs/{id}/cancel`,
+      summary: '取消生成批次',
+      description:
+        '还没开始的条目作废（计入跳过），正在合成的那条做完就停；已结束的批次原样返回（重复调用不会出错）。',
+      tags: ['voice'],
+    })
+    .errors(errorsFor('AUDIO_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(ttsJobSchema),
+
+  retryFailed: base
+    .meta({ permission: 'content.voice.generate', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/voice/jobs/{id}/retry-failed`,
+      summary: '只重试失败项',
+      description:
+        '把这一批里失败的条目重新排队（成功的与跳过的保持原样，进度计数归位后继续跑）；没有失败项时原样返回。',
+      tags: ['voice'],
+    })
+    .errors(errorsFor('AUDIO_NOT_FOUND', 'TTS_NOT_CONFIGURED'))
+    .input(z.object({ id: idSchema }))
+    .output(ttsJobSchema),
 
   audios: base
     .meta({ permission: 'content.voice.read' })

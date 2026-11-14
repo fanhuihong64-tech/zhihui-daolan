@@ -430,7 +430,12 @@ export const voiceScopeSchema = z
   .object({
     projectId: idSchema,
     mode: z.enum(['selected', 'stale', 'missing', 'all']),
-    poiIds: z.array(idSchema).max(5000).optional(),
+    poiIds: z.array(idSchema).max(5000).optional().meta({
+      description: '只生成这些点位（单个 = 数组里一个；多选 = 多个）；不给 = 整个项目或空间',
+    }),
+    spaceId: idSchema.optional().meta({
+      description: '只生成这个空间里的点位（「全部」按空间算时带上）；不给 = 整个项目',
+    }),
     langs: z.array(languageSchema).max(30).optional(),
     force: z.boolean().optional().meta({
       description: '连已是最新的也重新合成（不复用去重缓存）；「重新生成」与「全部」范围用',
@@ -443,6 +448,9 @@ export const voiceEstimateSchema = z
     items: z.int().meta({ description: '范围内的条数（语言内容 × 格式）' }),
     toSynthesize: z.int().meta({ description: '去重后实际要合成的条数' }),
     deduped: z.int(),
+    skipped: z
+      .int()
+      .meta({ description: '已有成品、这次会跳过的条数（与 deduped 同值，给界面直接显示）' }),
     chars: z.int().meta({ description: '预计计费字符' }),
     usedChars: z.int().meta({ description: '本月已合成字符（用量统计，不设额度）' }),
     provider: z
@@ -466,6 +474,10 @@ export const ttsJobSchema = z
     charsBilled: z.int(),
     createdAt: isoTime,
     finishedAt: isoTime.nullable(),
+    cancelledAt: isoTime.nullable().meta({ description: '取消时间；没取消为 null' }),
+    lastRetriedAt: isoTime.nullable().meta({ description: '最近一次「只重试失败项」的时间' }),
+    cancellable: z.boolean().meta({ description: '还有排队中的条目，可以取消' }),
+    retryable: z.boolean().meta({ description: '有失败条目，可以只重试失败项' }),
     failures: z.array(
       z.object({ poiTextId: idSchema, format: audioFormatSchema, errorKey: z.string().nullable() }),
     ),

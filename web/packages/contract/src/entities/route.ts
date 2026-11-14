@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { auditFieldsSchema, idSchema } from '../conventions/index.js'
+import { auditFieldsSchema, idSchema, timestampSchema } from '../conventions/index.js'
 import { i18nTextSchema } from './common.js'
 
 /** 折线上的一个点：[x, y]，底图像素（原点左上角，y 向下）。 */
@@ -220,3 +220,35 @@ export const slotRoutesSchema = z
   .meta({ id: 'SlotRoutes', title: '设备位到全部点位的路线' })
 
 export type SlotRoutes = z.infer<typeof slotRoutesSchema>
+
+// ───────────────────────── 路网自动重算记录（二期 2C 增量统计） ─────────────────────────
+
+export const routeRecomputeRunSchema = z
+  .object({
+    id: idSchema,
+    spaceId: idSchema,
+    networkVersion: z.int().nonnegative(),
+    trigger: z.enum(['slot_moved', 'poi_moved', 'route_saved', 'manual', 'retry']),
+    status: z.enum(['queued', 'running', 'ok', 'deferred', 'failed']),
+    mode: z
+      .enum(['incremental', 'full'])
+      .meta({ description: '本次只重算了受影响的配对（incremental）还是整张路网（full）' }),
+    affectedPairs: z
+      .int()
+      .nonnegative()
+      .meta({ description: '本次重算了多少「设备位 → 点位」配对' }),
+    totalPairs: z.int().nonnegative().meta({ description: '全部配对数（受影响数量与它对比）' }),
+    fallbackReason: z.string().nullable().meta({ description: '退回全量的原因；增量为 null' }),
+    changedNodes: z.int().nonnegative(),
+    changedEdges: z.int().nonnegative(),
+    reattached: z.int().nonnegative(),
+    issues: z.int().nonnegative(),
+    reachable: z.int().nonnegative(),
+    total: z.int().nonnegative(),
+    durationMs: z.int().nullable(),
+    error: z.string().nullable(),
+    createdAt: timestampSchema,
+  })
+  .meta({ id: 'RouteRecomputeRun', title: '路网重算记录' })
+
+export type RouteRecomputeRun = z.infer<typeof routeRecomputeRunSchema>
