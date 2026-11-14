@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
-import { cx, focusRing } from '@zhijing/ui'
+import { cx } from '@zhijing/ui'
 import { ChevronRight } from 'lucide-react'
 import { useProjectProgress } from '../api/queries.ts'
+import { cardAttrs } from '../objects/components.tsx'
 import { buildTodoItems } from './todo-filter.ts'
 
 const keepP = (extra: Record<string, string> = {}) =>
@@ -26,24 +27,15 @@ export function TodoBar({
   const items = buildTodoItems(progress.data, offlineCount)
   if (items.length === 0) return null
   return (
-    <section
-      className={cx(
-        'flex flex-wrap items-center gap-2 rounded-card border border-line-hairline bg-surface-card px-4 py-3',
-        className,
-      )}
-      aria-label="待办提醒"
-    >
-      <span className="text-small font-medium text-text-primary">待办</span>
+    <section className={cx('zj-todo', className)} aria-label="待办提醒">
+      <span className="zj-todo__label">待办</span>
       {items.map((item) => (
         <Link
           key={item.key}
           to={item.to}
           search={keepP(item.search)}
           data-todo={item.key}
-          className={cx(
-            focusRing,
-            'inline-flex min-h-12 items-center gap-1 rounded-control border border-line-hairline px-3 text-small text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary',
-          )}
+          {...cardAttrs({ row: true, extra: 'zj-todo__item' })}
         >
           {item.text}
           <ChevronRight className="size-4" aria-hidden />
