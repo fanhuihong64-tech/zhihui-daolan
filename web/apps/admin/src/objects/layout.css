@@ -422,6 +422,57 @@
   box-shadow: var(--zj-obj-shadow-float);
 }
 
+/* 底图上的记号：点位 12px 圆点 + 细环，终端 14×11 小屏幕 + 站脚。
+   尺寸按屏幕像素固定，不跟着底图缩放；外面一圈底色描边，压到印刷字边上也能分开 */
+.zj-map-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.zj-map-marker-poi {
+  position: absolute;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--zj-obj-ink);
+  border-radius: var(--zj-obj-radius-pill);
+  background: transparent;
+  box-shadow: 0 0 0 1.5px var(--zj-obj-page);
+  transform: translate(-50%, -50%);
+}
+.zj-map-marker-poi::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: var(--zj-obj-ink);
+}
+.zj-map-marker-terminal {
+  position: absolute;
+  width: 14px;
+  height: 15px;
+  transform: translate(-50%, -100%);
+}
+.zj-map-marker-terminal::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  height: 4px;
+  background: var(--zj-obj-ink);
+  transform: translateX(-50%);
+}
+.zj-map-marker-terminal__screen {
+  position: absolute;
+  inset: 0 0 4px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--zj-obj-ink);
+  border-radius: 2px;
+  background: var(--zj-obj-card);
+  box-shadow: 0 0 0 1.5px var(--zj-obj-page);
+}
+
 /* 开局引导：一行可收起的卡片 + 六步 */
 .zj-guide {
   display: flex;

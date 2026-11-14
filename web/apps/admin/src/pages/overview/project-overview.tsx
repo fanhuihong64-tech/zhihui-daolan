@@ -34,6 +34,7 @@ import {
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
 import { TodoBar } from '../todo-bar.tsx'
+import { MapMarkers } from './map-markers.tsx'
 import { deriveSteps } from './start-steps.ts'
 import { TenantHealthBar } from './tenant-health.tsx'
 
@@ -172,7 +173,6 @@ function SpaceThumb({
         </Link>
       </EmptySlot>
     )
-  const r = Math.max(basemap.width, basemap.height) / 320
   return (
     <Link
       to="/space"
@@ -188,98 +188,12 @@ function SpaceThumb({
         label="底图缩略图"
         imgClassName="saturate-50"
       >
-        <svg
-          aria-hidden
-          viewBox={`0 0 ${basemap.width} ${basemap.height}`}
-          className="absolute inset-0 size-full"
-        >
-          {/* 点位：Logo 的「终点圆点 + 细环」；终端：一块立着的小屏幕，脚落在坐标上、机身抬起。
-              底图的印刷地名是烤进图片里的，改不了位置，所以记号避开字的落点并加一圈底色描边，字仍可读 */}
-          {pois.map((p) => (
-            <g key={p.id}>
-              <circle
-                cx={p.pixel.x}
-                cy={p.pixel.y}
-                r={r * 1.35}
-                fill="none"
-                className="stroke-(--zj-obj-page)"
-                strokeWidth={r * 0.5}
-              />
-              <circle
-                cx={p.pixel.x}
-                cy={p.pixel.y}
-                r={r * 1.05}
-                fill="none"
-                className="stroke-(--zj-map-marker-default-ring)"
-                strokeWidth={r * 0.35}
-              />
-              <circle
-                cx={p.pixel.x}
-                cy={p.pixel.y}
-                r={r * 0.55}
-                className="fill-(--zj-map-marker-default-fill)"
-              />
-            </g>
-          ))}
-          {devices.map((d) => {
-            if (!d.position) return null
-            const w = r * 3
-            const h = r * 2
-            const stand = r * 0.9
-            const x = d.position.pixel.x - w / 2
-            const y = d.position.pixel.y - stand - h
-            return (
-              <g key={d.id}>
-                <rect
-                  x={x - r * 0.25}
-                  y={y - r * 0.25}
-                  width={w + r * 0.5}
-                  height={h + r * 0.5}
-                  rx={r * 0.5}
-                  fill="none"
-                  className="stroke-(--zj-obj-page)"
-                  strokeWidth={r * 0.5}
-                />
-                {/* 深色边框 + 浅色屏面：小尺寸下也能看出是一块屏幕 */}
-                <rect
-                  x={x}
-                  y={y}
-                  width={w}
-                  height={h}
-                  rx={r * 0.4}
-                  className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
-                  strokeWidth={r * 0.35}
-                />
-                <rect
-                  x={x + r * 0.5}
-                  y={y + r * 0.45}
-                  width={w - r}
-                  height={h - r * 0.9}
-                  rx={r * 0.2}
-                  className="fill-(--zj-obj-card)"
-                />
-                <g
-                  className="stroke-(--zj-map-marker-device-fill)"
-                  strokeWidth={r * 0.4}
-                  strokeLinecap="round"
-                >
-                  <line
-                    x1={d.position.pixel.x}
-                    y1={y + h}
-                    x2={d.position.pixel.x}
-                    y2={d.position.pixel.y}
-                  />
-                  <line
-                    x1={d.position.pixel.x - r * 0.8}
-                    y1={d.position.pixel.y}
-                    x2={d.position.pixel.x + r * 0.8}
-                    y2={d.position.pixel.y}
-                  />
-                </g>
-              </g>
-            )
-          })}
-        </svg>
+        <MapMarkers
+          spaceWidth={basemap.width}
+          spaceHeight={basemap.height}
+          pois={pois}
+          devices={devices}
+        />
       </Thumb>
     </Link>
   )
