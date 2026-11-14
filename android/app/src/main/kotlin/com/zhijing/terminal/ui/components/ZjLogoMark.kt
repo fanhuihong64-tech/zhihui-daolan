@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -57,7 +58,13 @@ fun ZjLogoMark(height: Dp, modifier: Modifier = Modifier, description: String? =
                     for ((path, width) in inkPaths) {
                         drawPath(path, c.textPrimary, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
-                    val sweep = ZjObject.sweep(c.actionFill, c.actionGold)
+                    // 渐变按路径坐标系铺：与后台 logo-mark.tsx 同值，(200,20) 朱砂 → (520,420) 赭金；
+                    // 不能用整块画布的 Offset.Zero→Infinite，那样缩放到画布后右半会几乎全落在赭金端。
+                    val sweep = Brush.linearGradient(
+                        colors = listOf(c.actionFill, c.actionGold),
+                        start = Offset(200f, 20f),
+                        end = Offset(520f, 420f),
+                    )
                     for (path in roadPaths) {
                         drawPath(path, sweep, style = Stroke(width = 48f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }

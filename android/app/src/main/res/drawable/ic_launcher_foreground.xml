@@ -1,30 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「径」字 App 图标前景：按 ref/logo-a2.png 重画（S 形路程 + 终点圆点 + 细环），栅格 108。
-     内容先缩到 0.75 并绕 (54,54) 居中，整枚落在 66 安全区圆内，圆形 / 方形遮罩都不裁切。 -->
+<!-- 「径」字 App 图标前景：按 ref/logo-a2.png 重画（两段圆滑弧的 S 形路程 + 终点细环/圆点），栅格 108。
+     笔画 10.5（108 视口约 10%），S 横向填满可见区；圆环中心 (72,36)、外径 16、细环 3.2。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="0.75"
-        android:scaleY="0.75"
-        android:pivotX="54"
-        android:pivotY="54">
-        <path
-            android:pathData="M69.5,28.7 C58,29 44,32 36.5,37.9 C34.9,39.9 34.5,41.5 34.5,43.3 C34.8,48 52.6,55.7 66,62.4 C69,63.9 71.3,65.2 71.3,66.8 C70.5,70.3 66.5,74.8 56,76.3 C46,77.5 30,77.6 21.9,77.6"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="6.1"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:fillColor="@android:color/transparent" />
-        <path
-            android:pathData="M74.7,28.2 m-5.1,0 a5.1,5.1 0 1,0 10.2,0 a5.1,5.1 0 1,0 -10.2,0"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="2.45"
-            android:fillColor="@android:color/transparent" />
-        <path
-            android:pathData="M74.7,28.2 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0"
-            android:fillColor="#FFFFFFFF" />
-    </group>
+    <path
+        android:pathData="M65.6,36 C55,36 46,36.5 41,40 C34,44 30,50 36,56 C44,63 60,62.5 68,67 C75,71 73,77 62,78.5 C53,79.5 44,79 39,77"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="10.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M72,36 m-6.4,0 a6.4,6.4 0 1,0 12.8,0 a6.4,6.4 0 1,0 -12.8,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.2"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M72,36 m-3.8,0 a3.8,3.8 0 1,0 7.6,0 a3.8,3.8 0 1,0 -7.6,0"
+        android:fillColor="#FFFFFFFF" />
 </vector>
