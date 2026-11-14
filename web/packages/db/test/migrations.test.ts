@@ -392,14 +392,33 @@ describe.skipIf(!dbAvailable)(
               order by table_name`,
           )
         ).rows
+      const foreignKeys = async () =>
+        (
+          await admin.query<{ constraint_name: string; delete_rule: string }>(
+            `select constraint_name, delete_rule
+               from information_schema.referential_constraints
+              where constraint_name in (
+                'sessions_active_project_id_projects_id_fk',
+                'users_last_project_id_projects_id_fk'
+              )
+              order by constraint_name`,
+          )
+        ).rows
       expect(await columns()).toEqual([
         { table_name: 'sessions', column_name: 'active_project_id', is_nullable: 'YES' },
         { table_name: 'users', column_name: 'last_project_id', is_nullable: 'YES' },
       ])
+      // 两列都只是「指针」：项目被物理删除时置空，不连带删会话/账号
+      expect(await foreignKeys()).toEqual([
+        { constraint_name: 'sessions_active_project_id_projects_id_fk', delete_rule: 'SET NULL' },
+        { constraint_name: 'users_last_project_id_projects_id_fk', delete_rule: 'SET NULL' },
+      ])
       expect(await migrator.down()).toEqual(['0043_scope_layers'])
       expect(await columns()).toEqual([])
+      expect(await foreignKeys()).toEqual([])
       expect(await migrator.up()).toEqual(['0043_scope_layers'])
       expect(await columns()).toHaveLength(2)
+      expect((await foreignKeys()).map((fk) => fk.delete_rule)).toEqual(['SET NULL', 'SET NULL'])
     })
 
     it('已执行的迁移被改动：拒绝继续', async () => {

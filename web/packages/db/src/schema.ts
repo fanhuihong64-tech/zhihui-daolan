@@ -906,9 +906,12 @@ export const sessions = pgTable(
     stage: text('stage').notNull().default('active'),
     /** 当前租户（会话不属于任何租户，所以不叫 tenant_id、不受 RLS 约束） */
     activeTenantId: uuid('active_tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
-    /** 当前所在的项目（0043）：null = 在系统层；项目级账号进入项目后写这里 */
+    /**
+     * 当前所在的项目（0043）：null = 在系统层；项目级账号进入项目后写这里。
+     * 项目被物理删除时置空（set null），会话保留，人回到系统层重新落地。
+     */
     activeProjectId: uuid('active_project_id').references(() => projects.id, {
-      onDelete: 'cascade',
+      onDelete: 'set null',
     }),
     previewRoleKey: text('preview_role_key'),
     stepUpAt: timestamptz('step_up_at'),
