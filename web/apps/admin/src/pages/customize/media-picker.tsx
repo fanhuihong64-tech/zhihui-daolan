@@ -4,6 +4,7 @@ import { Button, cx, Dialog, EmptyState, focusRing, Input, icon, useToast } from
 import { Check, Film, ImageIcon, Search, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
+import { useUpload } from '../../upload/UploadTray.tsx'
 import { formatDuration } from '../content/shared.tsx'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
 
@@ -68,14 +69,16 @@ export function MediaPicker({
           ? [...all, m]
           : [m],
     )
+  const { uploadFiles } = useUpload()
+  // 统一走上传面板（B4-1）：上传完把类型匹配的自动选中（这里不自己循环调接口）
   const upload = async (files: FileList) => {
     setUploading(true)
     try {
-      const added: Media[] = []
-      for (const file of Array.from(files)) {
-        const m = await api.media.upload({ projectId, file, ...(tag ? { tags: [tag] } : {}) })
-        if (kinds.includes(m.kind as PickerKind)) added.push(m)
-      }
+      const uploaded = await uploadFiles(Array.from(files), {
+        projectId,
+        ...(tag ? { tags: [tag] } : {}),
+      })
+      const added = uploaded.filter((m) => kinds.includes(m.kind as PickerKind))
       await qc.invalidateQueries({ queryKey: ['media', projectId] })
       setChosen((all) => (multiple ? [...all, ...added] : added.slice(-1)))
       if (added.length < files.length)

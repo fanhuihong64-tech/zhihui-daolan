@@ -567,6 +567,17 @@ export const mediaSchema = z
         error: z.string().nullable(),
       })
       .meta({ id: 'MediaTranscode', title: '视频转码状态' }),
+    /**
+     * 缩略图派生（迁移 0041）：上传完成立即返回，缩略图在后台生成。
+     * pending / running 时后台显示「正在生成缩略图」，failed 时可重试；老接口/老数据可能没有这个字段。
+     */
+    derive: z
+      .object({
+        status: z.enum(['none', 'pending', 'running', 'ready', 'failed']),
+        error: z.string().nullable(),
+      })
+      .optional()
+      .meta({ id: 'MediaDerive', title: '缩略图生成状态' }),
     version: z.int().nonnegative(),
     createdAt: isoTime,
     updatedAt: isoTime,

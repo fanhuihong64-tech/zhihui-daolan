@@ -133,6 +133,27 @@ export async function checkProject(
     )
   }
 
+  // B4-1：缩略图还在后台生成时发布会回退原图（包更大、终端加载慢），能等就等一下
+  const pendingDerive = (
+    (
+      await tx.execute(sql`
+      select count(*)::int as n
+        from media_assets
+       where project_id = ${project.id} and deleted_at is null
+         and derive_status in ('pending', 'running')`)
+    ).rows[0] as { n: number } | undefined
+  )?.n
+  if (pendingDerive && pendingDerive > 0)
+    issues.push(
+      issue({
+        code: 'media_derive_pending',
+        severity: 'warning',
+        message: `有 ${pendingDerive} 张图片的缩略图还在生成，这次发布会用原图（包更大、终端加载慢）；等一两分钟再发布就好`,
+        targetType: 'project',
+        targetId: project.id,
+      }),
+    )
+
   const poiRows = (
     await tx.execute(sql`
       select id, space_id, name, x, y

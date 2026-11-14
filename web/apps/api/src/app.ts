@@ -5,7 +5,12 @@ import { AUTH_POLICY, SESSION_COOKIE } from '@zhijing/contract'
 import { IDEMPOTENCY_HEADER } from '@zhijing/core'
 import type { Database, IdempotencyStore } from '@zhijing/db'
 import { MemoryObjectStorage, type ObjectStorage } from '@zhijing/storage'
-import Fastify, { type FastifyBaseLogger, type FastifyServerOptions, LogController } from 'fastify'
+import Fastify, {
+  type FastifyBaseLogger,
+  type FastifyRequest,
+  type FastifyServerOptions,
+  LogController,
+} from 'fastify'
 import { auditScope } from './auth/access.js'
 import { parseCookies, serializeCookie } from './auth/cookies.js'
 import type { Directory } from './auth/directory.js'
@@ -30,6 +35,7 @@ import type { DevicePreviewService } from './modules/device-preview/service.pg.j
 import type { InsightService } from './modules/insight/service.pg.js'
 import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
+import { type MediaUploads, registerMediaUploads } from './modules/media/uploads.pg.js'
 import {
   InMemoryNotificationRepository,
   type NotificationRepository,
@@ -140,6 +146,8 @@ export interface BuildAppOptions {
   importer?: ContentImporter
   voice?: VoiceService
   media?: MediaLibrary
+  /** 分片上传（B4-1）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  mediaUploads?: MediaUploads
   /** 知识库与导览问答（M2 I5） */
   knowledge?: KnowledgeService
   /** 终端定制（M3） */
@@ -292,6 +300,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     importer: options.importer,
     voice: options.voice,
     media: options.media,
+    mediaUploads: options.mediaUploads,
     knowledge: options.knowledge,
     customize: options.customize,
     brand: options.brand,
@@ -320,6 +329,20 @@ export async function buildApp(options: BuildAppOptions = {}) {
   if (options.artifactDownloads) registerArtifactDownloads(app, options.artifactDownloads)
   // 终端截屏原图：签名 PUT 上传、后台签名 GET 查看
   if (options.screenshotUploads) registerScreenshotUploads(app, options.screenshotUploads)
+  // 素材分片上传：后台浏览器的原始字节 PUT，走会话鉴权与权限点
+  if (options.mediaUploads) {
+    const resolveRawPrincipal = async (request: FastifyRequest): Promise<Principal | null> => {
+      if (options.resolvePrincipal) return options.resolvePrincipal(request)
+      if (!options.auth) return null
+      const token = parseCookies(request.headers.cookie).get(SESSION_COOKIE)
+      const session = await options.auth.resolve(token)
+      return session?.principal ?? null
+    }
+    registerMediaUploads(app, {
+      service: options.mediaUploads,
+      resolvePrincipal: resolveRawPrincipal,
+    })
+  }
   // 扫码带走的文件（mp3、封面、底图 PMTiles）：按短链放行、Range、流式（不经 oRPC、不要会话）
   if (options.takeaways)
     registerTakeawayFiles(app, {

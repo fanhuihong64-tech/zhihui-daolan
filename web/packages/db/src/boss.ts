@@ -39,6 +39,8 @@ export const QUEUES = {
    * 结果写 system_health_checks，状态变化发站内通知。只在跑 worker 的实例上执行一次（pg-boss 定时任务）。
    */
   healthPatrol: 'health-patrol',
+  /** 素材缩略图派生（迁移 0041，B4-1）：一张图一个任务，一次解码出三档 WebP；失败在服务里记原因不重试 */
+  mediaDerive: 'media-derive',
 } as const
 
 export interface CreateBossOptions {
@@ -78,6 +80,7 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(QUEUES.maintenance, { retryLimit: 1 })
   await boss.createQueue(QUEUES.assistEscalate, { retryLimit: 3, retryDelay: 5 })
   await boss.createQueue(QUEUES.mediaTranscode, { retryLimit: 1, expireInSeconds: 3600 })
+  await boss.createQueue(QUEUES.mediaDerive, { retryLimit: 1, expireInSeconds: 600 })
   await boss.createQueue(QUEUES.basemapTiles, {
     retryLimit: 2,
     retryDelay: 30,

@@ -30,6 +30,7 @@ import type { InsightService } from './modules/insight/service.pg.js'
 import { createKnowledgeRouter } from './modules/knowledge/router.js'
 import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
+import type { MediaUploads } from './modules/media/uploads.pg.js'
 import type { NotificationRepository } from './modules/notification/repository.js'
 import { createNotificationRouter } from './modules/notification/router.js'
 import { createPhrasebookRouter } from './modules/phrasebook/router.js'
@@ -82,6 +83,8 @@ export interface RouterDeps {
   importer?: ContentImporter | undefined
   voice?: VoiceService | undefined
   media?: MediaLibrary | undefined
+  /** 分片上传（B4-1） */
+  mediaUploads?: MediaUploads | undefined
   /** 发布与下发（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   releases?: ReleaseService | undefined
   /** 项目公告（迁移 0021）；不传时公告接口返回 SERVICE_UNAVAILABLE */

@@ -28,6 +28,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { useUpload } from '../../upload/UploadTray.tsx'
 import { formatDuration, langName } from '../content/shared.tsx'
 import { Segmented } from '../customize/segmented.tsx'
 import { LoadError, toUserMessage } from '../states.tsx'
@@ -73,17 +74,19 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
     toast({ tone: 'danger', title, description: toUserMessage(e) })
 
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null)
+  const { uploadFiles } = useUpload()
+  // 统一走上传面板（B4-1）：并发带进度地传，传完按顺序挂成封面 / 图集 / 视频
   const upload = useMutation({
     mutationFn: async (files: File[]) => {
       let state = query.data
       setUploading({ done: 0, total: files.length })
-      for (const [i, file] of files.entries()) {
-        const media = await api.media.upload({ projectId, file })
+      const media = await uploadFiles(files, { projectId })
+      for (const [i, item] of media.entries()) {
         const hasCover = state?.items.some((x) => x.role === 'cover')
         state = await api.media.attach({
           poiId,
-          mediaId: media.id,
-          role: media.kind === 'video' ? 'video' : hasCover ? 'gallery' : 'cover',
+          mediaId: item.id,
+          role: item.kind === 'video' ? 'video' : hasCover ? 'gallery' : 'cover',
         })
         set(state)
         setUploading({ done: i + 1, total: files.length })

@@ -4,6 +4,7 @@ import { Button, cx, EmptyState, focusRing, Input, icon, Sheet, useToast } from 
 import { FileAudio, Film, ImageIcon, Search, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
+import { useUpload } from '../../upload/UploadTray.tsx'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
 import { formatBytes, formatDuration } from './shared.tsx'
@@ -40,18 +41,33 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
         ...(tag ? { tag } : {}),
         ...(q ? { q } : {}),
       }),
+    // 缩略图在后台生成时每 3 秒对一次（实时通道 media.asset.derived 也会推；断线时靠这里兜底）
+    refetchInterval: (query) =>
+      query.state.data?.items.some(
+        (m) => m.derive?.status === 'pending' || m.derive?.status === 'running',
+      )
+        ? 3000
+        : false,
   })
-  const upload = useMutation({
-    mutationFn: async (files: File[]) => {
-      for (const file of files) await api.media.upload({ projectId, file })
-      return files.length
-    },
-    onSuccess: async (n) => {
+  const { uploadFiles } = useUpload()
+  const [uploading, setUploading] = useState(false)
+  // 统一走上传面板（B4-1）：浏览器先压缩、算哈希秒传、8MB 分片带进度；这里只管传完刷新列表
+  const upload = async (files: File[]) => {
+    if (!files.length) return
+    setUploading(true)
+    try {
+      const media = await uploadFiles(files, { projectId })
       await qc.invalidateQueries({ queryKey: ['media', projectId] })
-      toast({ title: `已上传 ${n} 个文件`, description: '同样内容的文件只存一份' })
-    },
-    onError: (e) => toast({ tone: 'danger', title: '上传没完成', description: toUserMessage(e) }),
-  })
+      if (media.length)
+        toast({
+          title: `已上传 ${media.length} 个文件`,
+          description: '缩略图在后台生成，卡片会自己刷新',
+        })
+    } finally {
+      setUploading(false)
+      if (input.current) input.current.value = ''
+    }
+  }
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -91,7 +107,7 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
         <Button
           className="tablet:ml-auto"
           leading={<Upload className="size-4" aria-hidden />}
-          loading={upload.isPending}
+          loading={uploading}
           onClick={() => input.current?.click()}
         >
           上传
@@ -100,9 +116,10 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
           ref={input}
           type="file"
           multiple
+          data-testid="media-upload-input"
           accept="image/*,video/*,audio/*"
           className="sr-only"
-          onChange={(e) => upload.mutate([...(e.target.files ?? [])])}
+          onChange={(e) => void upload([...(e.target.files ?? [])])}
         />
       </div>
       {list.data && list.data.tags.length > 0 && (
@@ -160,6 +177,15 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
                       compact
                       className="w-full"
                     />
+                  ) : m.derive?.status === 'pending' || m.derive?.status === 'running' ? (
+                    // B4-1：上传完成即可用，缩略图在后台出；先显示占位，不用干等
+                    <span className="px-2 text-center text-caption text-text-muted" role="status">
+                      正在生成缩略图
+                    </span>
+                  ) : m.derive?.status === 'failed' ? (
+                    <span className="px-2 text-center text-caption text-status-danger">
+                      缩略图没生成
+                    </span>
                   ) : (
                     <KindIcon kind={m.kind} />
                   )}
@@ -218,6 +244,14 @@ function MediaDetail({
       toast({ title: '已替换文件', description: '引用处会自动用上新文件' })
     },
     onError: (e) => toast({ tone: 'danger', title: '替换没完成', description: toUserMessage(e) }),
+  })
+  const retryDerive = useMutation({
+    mutationFn: () => api.media.deriveRetry({ id }),
+    onSuccess: async () => {
+      await refresh()
+      toast({ title: '已重新排队生成缩略图' })
+    },
+    onError: (e) => toast({ tone: 'danger', title: '没能重新排队', description: toUserMessage(e) }),
   })
   const remove = useMutation({
     mutationFn: () => api.media.remove({ id }),
@@ -291,9 +325,25 @@ function MediaDetail({
             )}
             <dt className="text-text-muted">缩略图</dt>
             <dd className="col-span-2 font-mono text-text-primary">
-              {m.variants.length
-                ? m.variants.map((v) => `${v.format.toUpperCase()} ${v.width}`).join(' · ')
-                : '—'}
+              {m.derive?.status === 'pending' || m.derive?.status === 'running' ? (
+                <span className="font-sans text-text-secondary">正在生成缩略图，稍等一下</span>
+              ) : m.derive?.status === 'failed' ? (
+                <span className="flex flex-col gap-2 font-sans">
+                  <span className="text-status-danger">{m.derive.error ?? '缩略图没生成'}</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={retryDerive.isPending}
+                    onClick={() => retryDerive.mutate()}
+                  >
+                    重试
+                  </Button>
+                </span>
+              ) : m.variants.length ? (
+                m.variants.map((v) => `${v.format.toUpperCase()} ${v.width}`).join(' · ')
+              ) : (
+                '—'
+              )}
             </dd>
             <dt className="text-text-muted">引用处</dt>
             <dd className="col-span-2 text-text-primary">

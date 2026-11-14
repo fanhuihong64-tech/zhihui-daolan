@@ -44,6 +44,7 @@ import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
+import { UploadProvider } from '../upload/UploadTray.tsx'
 import { AssistAlert } from './assist-alert.tsx'
 import { BUILD, buildLabel } from './build-info.ts'
 import {
@@ -916,5 +917,9 @@ function Shell() {
 
 /** 已登录的后台外壳（路由布局）：会话门在 shell/session-gate，会话上下文已就绪 */
 export function AppShell() {
-  return <Shell />
+  return (
+    <UploadProvider>
+      <Shell />
+    </UploadProvider>
+  )
 }

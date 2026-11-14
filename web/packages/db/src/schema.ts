@@ -1245,8 +1245,19 @@ export const mediaAssets = pgTable(
     playbackAssetId: uuid('playback_asset_id').references(() => assets.id, {
       onDelete: 'set null',
     }),
+    /**
+     * 图片缩略图派生（迁移 0041）：上传完成立即返回，media-derive 队列在后台出三档 WebP。
+     * none = 音频，没有要派的；pending / running = 队列里排队 / 正在出图；ready = 出好了；
+     * failed = 失败（derive_error 是给人看的原因），后台卡片显示原因与「重试」。
+     */
+    deriveStatus: text('derive_status').notNull().default('ready'),
+    deriveError: text('derive_error'),
   },
   (t) => [
+    check(
+      'media_assets_derive_check',
+      sql`${t.deriveStatus} in ('none', 'pending', 'running', 'ready', 'failed')`,
+    ),
     check(
       'media_assets_transcode_check',
       sql`${t.transcodeStatus} in ('none', 'pending', 'running', 'ready', 'failed')`,
@@ -1254,9 +1265,65 @@ export const mediaAssets = pgTable(
     uniqueIndex('media_assets_project_sha_key')
       .on(t.projectId, t.sha256)
       .where(sql`${t.deletedAt} is null`),
+    index('media_assets_derive_pending_idx')
+      .on(t.projectId)
+      .where(sql`${t.deriveStatus} in ('pending', 'running')`),
     index('media_assets_project_idx').on(t.tenantId, t.projectId, t.id),
     check('media_assets_kind_check', sql`${t.kind} in ('image', 'video', 'audio')`),
     check('media_assets_sha_check', hashCheck(t.sha256)),
+  ],
+)
+
+/**
+ * 分片上传会话（迁移 0040）：浏览器按 8MB 一片直传，这里只记「收到多少字节」与分片对象前缀。
+ * 断线、刷新后同一文件（同 sha256）从 received 续传；过期 24 小时的行与分片由定时清理删除。
+ */
+export const mediaUploadSessions = pgTable(
+  'media_upload_sessions',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** 原始文件名 */
+    name: text('name').notNull(),
+    /** 总字节数 */
+    size: bigint('size', { mode: 'number' }).notNull(),
+    contentType: text('content_type').notNull(),
+    /** 前端算好的整体哈希（压缩后的文件），完成时再核一遍；>200MB 的视频浏览器算不动，为空时以服务端算的为准 */
+    sha256: text('sha256'),
+    /** 已落盘字节数（必须按 chunkSize 对齐，最后一片除外） */
+    received: bigint('received', { mode: 'number' }).notNull().default(0),
+    chunkSize: integer('chunk_size').notNull(),
+    title: text('title'),
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    status: text('status').notNull().default('uploading'),
+    createdBy: uuid('created_by'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    check(
+      'media_upload_sessions_status_check',
+      sql`${t.status} in ('uploading', 'done', 'expired')`,
+    ),
+    check('media_upload_sessions_size_check', sql`${t.size} >= 0`),
+    check(
+      'media_upload_sessions_received_check',
+      sql`${t.received} >= 0 and ${t.received} <= ${t.size}`,
+    ),
+    check('media_upload_sessions_sha_check', hashCheck(t.sha256)),
+    index('media_upload_sessions_project_idx').on(t.tenantId, t.projectId, t.status),
+    // 同一项目同一人传同一个文件时复用没传完的那条：刷新页面点重试就是续传
+    // （带文件名：批量传多张同样的图时它们是不同任务，不共用会话）
+    uniqueIndex('media_upload_sessions_pending_key')
+      .on(t.projectId, t.sha256, t.createdBy, t.name)
+      .where(sql`${t.status} = 'uploading'`),
+    index('media_upload_sessions_expires_idx').on(t.expiresAt),
   ],
 )
 
@@ -1628,6 +1695,7 @@ export const ttsUsage = pgTable(
 export type ProjectLanguageRow = typeof projectLanguages.$inferSelect
 export type PoiTextRow = typeof poiTexts.$inferSelect
 export type MediaAssetRow = typeof mediaAssets.$inferSelect
+export type MediaUploadSessionRow = typeof mediaUploadSessions.$inferSelect
 export type ImportBatchRow = typeof importBatches.$inferSelect
 export type ImportRowRow = typeof importRows.$inferSelect
 export type AudioAssetRow = typeof audioAssets.$inferSelect

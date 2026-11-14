@@ -1,6 +1,9 @@
 /**
- * 媒体库（M2 I4）：图片 / 视频 / 音频入库（项目内按 SHA-256 去重）、多尺寸 WebP / AVIF 缩略图、
+ * 媒体库（M2 I4）：图片 / 视频 / 音频入库（项目内按 SHA-256 去重）、多尺寸 WebP 缩略图、
  * 视频 ffprobe 元数据（时长、尺寸、编码，标出 H.265）与封面帧、标签与搜索、引用处、替换不改引用、关联到点位。
+ *
+ * B4-1 起：整份上传走 uploads.pg.ts（分片 + 秒传），这里保留 media.upload（脚本与老调用）并同步出图；
+ * 分片上传入库后缩略图由 media-derive 队列异步生成（derive_status 记录进度），一次解码出三档 WebP。
  */
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -16,6 +19,7 @@ import {
 import { uuidv7 } from '@zhijing/core'
 import {
   and,
+  appendToOutbox,
   assets,
   type Database,
   desc,
@@ -37,15 +41,14 @@ import type { ObjectStorage } from '@zhijing/storage'
 import sharp from 'sharp'
 import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
+import { buildEvent } from '../../events.js'
 import { storeAsset } from '../content/store.js'
 import type { ContentActor, ContentService } from '../content/texts.pg.js'
 import { mediaUsages } from '../customize/usages.pg.js'
+import { MAX_IMAGE_PIXELS, renderWebpVariants } from './derive.js'
 
-/** 缩略图宽度档（初始值）：列表 320、详情 960、大屏 1920；不超过原图 */
-const THUMB_WIDTHS = [320, 960, 1920]
-/** AVIF 编码慢，只出前两档 */
-const AVIF_WIDTHS = new Set([320, 960])
-const MAX_IMAGE_PIXELS = 200_000_000
+/** 缩略图派生：一次解码出 320/960/1920 三档 WebP（不含 AVIF，后台与内容包都只用 WebP） */
+export { MAX_IMAGE_PIXELS, THUMB_WIDTHS, variantWidths } from './derive.js'
 
 const IMAGE_TYPES: Record<string, [string, string]> = {
   jpeg: ['image/jpeg', '.jpg'],
@@ -176,11 +179,38 @@ export class MediaLibrary {
    * 视频转码入队（server.ts 接到 pg-boss 的 media-transcode 队列）。没接时在本进程后台直接转（开发、测试）。
    */
   enqueueTranscode?: (job: { tenantId: string; mediaId: string }) => Promise<void>
+  /**
+   * 缩略图派生入队（server.ts 接到 pg-boss 的 media-derive 队列）。没接时在本进程后台直接出图（开发、测试）。
+   */
+  enqueueDerive?: (job: { tenantId: string; mediaId: string }) => Promise<void>
 
   constructor(deps: { db: Database; storage: ObjectStorage; content: ContentService }) {
     this.#db = deps.db
     this.#storage = deps.storage
     this.#content = deps.content
+  }
+
+  /**
+   * 读原对象：刚写完就入队时，个别驱动/机器上会出现「队列已经取到任务、对象还没可见」的一瞬，
+   * 这里给它 3 次共约 0.75 秒的宽限，避免把一次正常的抢跑记成「原文件不见了」。
+   */
+  async #readObject(key: string) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const object = await this.#storage.get(key)
+      if (object) return object
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    return null
+  }
+
+  async #scheduleDerive(tenantId: string, mediaId: string) {
+    if (this.enqueueDerive) {
+      await this.enqueueDerive({ tenantId, mediaId })
+      return
+    }
+    setImmediate(() => {
+      this.deriveMedia(tenantId, mediaId).catch(() => {})
+    })
   }
 
   async #scheduleTranscode(tenantId: string, mediaId: string) {
@@ -218,7 +248,7 @@ export class MediaLibrary {
     await set({ transcodeStatus: 'running', transcodeProgress: 0, transcodeError: null })
     const dir = await mkdtemp(join(tmpdir(), 'zj-transcode-'))
     try {
-      const object = await this.#storage.get(row.key)
+      const object = await this.#readObject(row.key)
       if (!object) throw new Error('原文件不见了')
       const input = join(dir, 'in')
       const output = join(dir, 'out.mp4')
@@ -276,9 +306,9 @@ export class MediaLibrary {
     }
   }
 
-  async #probe(bytes: Uint8Array, name: string): Promise<Probe> {
+  async #probe(source: Uint8Array | string, name: string): Promise<Probe> {
     try {
-      const meta = await sharp(bytes, { limitInputPixels: MAX_IMAGE_PIXELS }).metadata()
+      const meta = await sharp(source, { limitInputPixels: MAX_IMAGE_PIXELS }).metadata()
       const type = meta.format ? IMAGE_TYPES[meta.format] : undefined
       if (type && meta.width && meta.height)
         return {
@@ -294,10 +324,10 @@ export class MediaLibrary {
     } catch {
       // 不是图片，继续按音视频探测
     }
-    const dir = await mkdtemp(join(tmpdir(), 'zj-media-'))
+    const dir = typeof source === 'string' ? null : await mkdtemp(join(tmpdir(), 'zj-media-'))
     try {
-      const path = join(dir, 'in')
-      await writeFile(path, bytes)
+      const path = typeof source === 'string' ? source : join(dir as string, 'in')
+      if (typeof source !== 'string') await writeFile(path, source)
       const json = JSON.parse(
         (
           await run('ffprobe', [
@@ -365,81 +395,77 @@ export class MediaLibrary {
     } catch {
       // 落到下面的统一报错
     } finally {
-      await rm(dir, { recursive: true, force: true })
+      if (dir) await rm(dir, { recursive: true, force: true })
     }
     throw contractError('MEDIA_INVALID', { detail: `无法识别「${name.slice(0, 60)}」` })
   }
 
-  /** 图片：多尺寸 WebP / AVIF；视频：封面帧（WebP，1 秒处，短于 1 秒取首帧） */
+  /** 探测一个临时文件（分片上传用它：大视频不必整份读进内存）。图片走 sharp，其余走 ffprobe */
+  async probeFile(path: string, name: string): Promise<Probe> {
+    return this.#probe(path, name)
+  }
+
+  /** 探测一段字节（老上传接口与测试用） */
+  async probeBytes(bytes: Uint8Array, name: string): Promise<Probe> {
+    return this.#probe(bytes, name)
+  }
+
+  /** 图片：三档 WebP（一次解码）；视频：封面帧（WebP，1 秒处，短于 1 秒取首帧），再从封面缩三档 */
   async #derive(
     tenantId: string,
     bytes: Uint8Array,
     probe: Probe,
   ): Promise<{ variants: MediaVariantValue[]; posterAssetId: string | null }> {
-    let source = bytes
-    let width = probe.width ?? 0
-    let posterAssetId: string | null = null
     if (probe.kind === 'audio') return { variants: [], posterAssetId: null }
+    let source = bytes
+    let posterAssetId: string | null = null
     if (probe.kind === 'video') {
-      const dir = await mkdtemp(join(tmpdir(), 'zj-poster-'))
-      try {
-        const input = join(dir, 'in')
-        const out = join(dir, 'poster.png')
-        await writeFile(input, bytes)
-        const ss = (probe.durationMs ?? 0) > 1500 ? '1' : '0'
-        await run('ffmpeg', ['-hide_banner', '-y', '-ss', ss, '-i', input, '-frames:v', '1', out])
-        source = new Uint8Array(await readFile(out))
-        const poster = await sharp(source).webp({ quality: 82 }).toBuffer()
-        posterAssetId = (
-          await storeAsset(
-            this.#db,
-            this.#storage,
-            tenantId,
-            poster,
-            'image/webp',
-            '.webp',
-            'poster.webp',
-          )
-        ).id
-        width = (await sharp(source).metadata()).width ?? 0
-      } catch {
-        return { variants: [], posterAssetId: null }
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
-    }
-    const variants: MediaVariantValue[] = []
-    const widths = THUMB_WIDTHS.filter((w) => w < width)
-    if (!widths.length) widths.push(width)
-    for (const w of widths) {
-      for (const format of ['webp', 'avif'] as const) {
-        if (format === 'avif' && !AVIF_WIDTHS.has(w) && w !== width) continue
-        const pipeline = sharp(source, { limitInputPixels: MAX_IMAGE_PIXELS })
-          .rotate()
-          .resize({ width: w, withoutEnlargement: true })
-        const { data, info } = await (format === 'webp'
-          ? pipeline.webp({ quality: 80 })
-          : pipeline.avif({ quality: 50, effort: 2 })
-        ).toBuffer({ resolveWithObject: true })
-        const stored = await storeAsset(
+      const frame = await this.#posterFrame(bytes, probe.durationMs ?? 0)
+      if (!frame) return { variants: [], posterAssetId: null }
+      const poster = await sharp(frame).webp({ quality: 82 }).toBuffer()
+      posterAssetId = (
+        await storeAsset(
           this.#db,
           this.#storage,
           tenantId,
-          data,
-          `image/${format}`,
-          `.${format}`,
-          `thumb-${w}.${format}`,
+          poster,
+          'image/webp',
+          `.webp`,
+          'poster.webp',
         )
-        variants.push({
-          format,
-          width: info.width,
-          height: info.height,
-          assetId: stored.id,
-          byteSize: data.byteLength,
-        })
-      }
+      ).id
+      source = new Uint8Array(poster)
     }
+    const variants = await renderWebpVariants(source, async (data, width) => {
+      const stored = await storeAsset(
+        this.#db,
+        this.#storage,
+        tenantId,
+        data,
+        'image/webp',
+        '.webp',
+        `thumb-${width}.webp`,
+      )
+      return { assetId: stored.id }
+    })
     return { variants, posterAssetId }
+  }
+
+  /** 视频封面帧：第 1 秒（不到 1.5 秒取首帧），解不出来返回 null（卡片用颜色占位，不挡上传） */
+  async #posterFrame(bytes: Uint8Array, durationMs: number): Promise<Uint8Array | null> {
+    const dir = await mkdtemp(join(tmpdir(), 'zj-poster-'))
+    try {
+      const input = join(dir, 'in')
+      const out = join(dir, 'poster.png')
+      await writeFile(input, bytes)
+      const ss = durationMs > 1500 ? '1' : '0'
+      await run('ffmpeg', ['-hide_banner', '-y', '-ss', ss, '-i', input, '-frames:v', '1', out])
+      return new Uint8Array(await readFile(out))
+    } catch {
+      return null
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   }
 
   async #toMedia(rows: MediaAssetRow[], tx?: Transaction): Promise<Media[]> {
@@ -484,6 +510,10 @@ export class MediaLibrary {
           status: r.transcodeStatus as Media['transcode']['status'],
           progress: r.transcodeProgress,
           error: r.transcodeError,
+        },
+        derive: {
+          status: r.deriveStatus as NonNullable<Media['derive']>['status'],
+          error: r.deriveError,
         },
         version: r.version,
         createdAt: r.createdAt.toISOString(),
@@ -550,6 +580,7 @@ export class MediaLibrary {
           needsHevc: probe.videoCodec === 'hevc' || probe.videoCodec === 'h265',
           posterAssetId: derived.posterAssetId,
           variants: derived.variants,
+          deriveStatus: probe.kind === 'audio' ? 'none' : 'ready',
           transcodeStatus: needsTranscode(probe) ? 'pending' : 'none',
           createdBy: actor.userId,
         })
@@ -567,6 +598,125 @@ export class MediaLibrary {
     })
     if (needsTranscode(probe)) await this.#scheduleTranscode(actor.tenantId, id)
     return (await this.#toMedia([row as MediaAssetRow]))[0] as Media
+  }
+
+  /**
+   * 秒传查询：这个项目里有没有同样内容（压缩后文件的 SHA-256）的素材。命中直接返回，一个字节都不用传。
+   * 只认未删除的；哈希由前端算（>200MB 的视频跳过预压缩与哈希，直接走分片上传）。
+   */
+  async lookup(
+    actor: ContentActor,
+    input: { projectId: string; sha256: string },
+  ): Promise<{ hit: boolean; media?: Media }> {
+    await this.#content.project(actor, input.projectId)
+    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select()
+        .from(mediaAssets)
+        .where(
+          and(
+            eq(mediaAssets.projectId, input.projectId),
+            eq(mediaAssets.sha256, input.sha256),
+            isNull(mediaAssets.deletedAt),
+          ),
+        ),
+    )
+    if (!row) return { hit: false }
+    return { hit: true, media: (await this.#toMedia([row]))[0] as Media }
+  }
+
+  /** 分片上传入库后排队出缩略图（uploads.pg.ts 的 uploadComplete 调用） */
+  async scheduleDerive(tenantId: string, mediaId: string) {
+    await this.#scheduleDerive(tenantId, mediaId)
+  }
+
+  /** 分片上传入库后排队转码（视频规格不对时） */
+  async scheduleTranscode(tenantId: string, mediaId: string) {
+    await this.#scheduleTranscode(tenantId, mediaId)
+  }
+
+  /** 按 ID 取一条（不带引用处），给上传收尾等只要实体本身的地方用 */
+  async one(actor: ContentActor, id: string): Promise<Media> {
+    const row = await this.#row(actor, id)
+    return (await this.#toMedia([row]))[0] as Media
+  }
+
+  /**
+   * 缩略图派生（media-derive queue worker 调用）：读原图 → 三档 WebP → 写回 variants 与状态 → 发 media.asset.derived。
+   * 失败记原因（给人看的），卡片显示「重试」；不抛出（重试也是同样的结果，等人重试）。
+   */
+  async deriveMedia(tenantId: string, mediaId: string): Promise<'ready' | 'failed' | 'skipped'> {
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ media: mediaAssets, key: assets.storageKey })
+        .from(mediaAssets)
+        .innerJoin(assets, eq(assets.id, mediaAssets.assetId))
+        .where(and(eq(mediaAssets.id, mediaId), isNull(mediaAssets.deletedAt))),
+    )
+    if (!row || !['pending', 'running', 'failed'].includes(row.media.deriveStatus)) return 'skipped'
+    const assetId = row.media.assetId
+    const set = (values: Partial<typeof mediaAssets.$inferInsert>) =>
+      withTenant(this.#db, tenantId, async (tx) => {
+        await tx
+          .update(mediaAssets)
+          .set(values)
+          .where(and(eq(mediaAssets.id, mediaId), eq(mediaAssets.assetId, assetId)))
+        await appendToOutbox(tx, [
+          buildEvent('media.asset.derived', {
+            tenantId,
+            payload: {
+              mediaId,
+              projectId: row.media.projectId,
+              status: values.deriveStatus === 'failed' ? 'failed' : 'ready',
+              variants: (values.variants as MediaVariantValue[] | undefined)?.length ?? 0,
+            },
+          }),
+        ])
+      })
+    await set({ deriveStatus: 'running', deriveError: null })
+    try {
+      const object = await this.#readObject(row.key)
+      if (!object) throw new Error('原文件不见了')
+      const derived = await this.#derive(tenantId, object.body, {
+        kind: row.media.kind as Probe['kind'],
+        contentType: 'application/octet-stream',
+        ext: '',
+        width: row.media.width,
+        height: row.media.height,
+        durationMs: row.media.durationMs,
+        videoCodec: row.media.videoCodec,
+        audioCodec: row.media.audioCodec,
+      })
+      await set({
+        deriveStatus: 'ready',
+        deriveError: null,
+        variants: derived.variants,
+        ...(derived.posterAssetId ? { posterAssetId: derived.posterAssetId } : {}),
+      })
+      return 'ready'
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      await set({
+        deriveStatus: 'failed',
+        deriveError: `缩略图生成失败：${reason.split('\n').filter(Boolean).pop()?.slice(0, 120) ?? '未知原因'}`,
+      })
+      return 'failed'
+    }
+  }
+
+  /** 后台卡片上的「重试」：只把失败的重新排队，其他状态什么也不做 */
+  async retryDerive(actor: ContentActor, id: string): Promise<Media> {
+    const row = await this.#row(actor, id)
+    if (row.deriveStatus !== 'failed') return (await this.#toMedia([row]))[0] as Media
+    const [updated] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .update(mediaAssets)
+        .set({ deriveStatus: 'pending', deriveError: null })
+        .where(and(eq(mediaAssets.id, id), eq(mediaAssets.deriveStatus, 'failed')))
+        .returning(),
+    )
+    await this.#scheduleDerive(actor.tenantId, id)
+    return (await this.#toMedia([(updated ?? row) as MediaAssetRow]))[0] as Media
   }
 
   async list(
@@ -729,6 +879,8 @@ export class MediaLibrary {
           needsHevc: probe.videoCodec === 'hevc' || probe.videoCodec === 'h265',
           posterAssetId: derived.posterAssetId,
           variants: derived.variants,
+          deriveStatus: probe.kind === 'audio' ? 'none' : 'ready',
+          deriveError: null,
           transcodeStatus: needsTranscode(probe) ? 'pending' : 'none',
           transcodeProgress: 0,
           transcodeError: null,
