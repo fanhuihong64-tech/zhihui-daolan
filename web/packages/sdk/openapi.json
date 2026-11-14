@@ -59289,10 +59289,11 @@
                                 "enum": [
                                   "already_undone",
                                   "conflict",
-                                  "superseded"
+                                  "superseded",
+                                  "forbidden"
                                 ],
                                 "type": "string",
-                                "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）"
+                                "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）· 没有设备位管理权限"
                               },
                               {
                                 "type": "null"
@@ -60309,10 +60310,11 @@
                               "enum": [
                                 "already_undone",
                                 "conflict",
-                                "superseded"
+                                "superseded",
+                                "forbidden"
                               ],
                               "type": "string",
-                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）"
+                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）· 没有设备位管理权限"
                             },
                             {
                               "type": "null"
@@ -60727,10 +60729,11 @@
                               "enum": [
                                 "already_undone",
                                 "conflict",
-                                "superseded"
+                                "superseded",
+                                "forbidden"
                               ],
                               "type": "string",
-                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）"
+                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）· 没有设备位管理权限"
                             },
                             {
                               "type": "null"
@@ -61928,10 +61931,11 @@
                               "enum": [
                                 "already_undone",
                                 "conflict",
-                                "superseded"
+                                "superseded",
+                                "forbidden"
                               ],
                               "type": "string",
-                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）"
+                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）· 没有设备位管理权限"
                             },
                             {
                               "type": "null"
@@ -62346,10 +62350,11 @@
                               "enum": [
                                 "already_undone",
                                 "conflict",
-                                "superseded"
+                                "superseded",
+                                "forbidden"
                               ],
                               "type": "string",
-                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）"
+                              "description": "为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）· 没有设备位管理权限"
                             },
                             {
                               "type": "null"
