@@ -14,17 +14,7 @@ import {
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import {
-  Camera,
-  CircleDashed,
-  KeyRound,
-  Link2,
-  Plus,
-  RefreshCw,
-  RotateCw,
-  Search,
-  X,
-} from 'lucide-react'
+import { Camera, KeyRound, Link2, Plus, RefreshCw, RotateCw, Search, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useDeviceSlots, useDevices, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'

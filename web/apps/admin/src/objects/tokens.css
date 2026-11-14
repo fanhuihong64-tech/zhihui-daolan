@@ -94,7 +94,7 @@
   --zj-obj-panel-line: linear-gradient(90deg, var(--zj-obj-accent), var(--zj-obj-gold)); /* check-styles-ignore 系统面板顶边高光线（晨光渐变） */
 }
 
-/* 深色主题：同一组语义换成深色面阶（设计规范 v2 的 #12110F / #161513 / #1C1A18）。
+/* 深色主题：同一组语义换成深色面阶（设计规范 v2 的深色面板三档）。
    只换面与字，形状与手感不动；跟着 <html data-theme> 或系统偏好翻面。 */
 [data-theme="dark"] .zj-objects {
   --zj-obj-page: var(--zj-obj-dark);

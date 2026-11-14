@@ -205,9 +205,10 @@
   margin: 0;
   font-size: 32px;
   font-weight: 400;
+  font-family: var(--zj-font-mono);
   line-height: 1.1;
   color: var(--zj-obj-ink);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore 等宽已由同一块的 font-family 指定 */
 }
 .zj-figure__value[data-tone="alert"] {
   color: var(--zj-obj-danger);
@@ -625,7 +626,7 @@
 .zj-count-alert {
   font-family: var(--zj-font-mono);
   color: var(--zj-obj-warning);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore 等宽已由同一块的 font-family 指定 */
 }
 .zj-todo-note {
   display: flex;
@@ -663,7 +664,7 @@
   font-family: var(--zj-font-mono);
   font-size: 12px;
   color: var(--zj-obj-ink-3);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore 等宽已由同一块的 font-family 指定 */
 }
 .zj-obj-choice[data-state="selected"] .zj-choice__count {
   color: inherit;
@@ -814,7 +815,7 @@
   font-family: var(--zj-font-mono);
   font-size: 12px;
   color: var(--zj-obj-ink-3);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore 等宽已由同一块的 font-family 指定 */
 }
 .zj-matrix-list {
   display: flex;
