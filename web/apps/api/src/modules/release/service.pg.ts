@@ -20,7 +20,7 @@ import {
   updateContentProgressSchema,
   updateContentResultSchema,
 } from '@zhijing/contract'
-import { uuidv7 } from '@zhijing/core'
+import { contentVersionMatches, parseContentVersion, uuidv7 } from '@zhijing/core'
 import {
   and,
   appendToOutbox,
@@ -2872,8 +2872,8 @@ export class ReleaseService {
           tx.select().from(releases).where(eq(releases.id, latest.rollout.releaseId)),
         )
       : []
-    const m = current ? /^v(\d+)\s+([0-9a-f]{6,64})/.exec(current) : null
-    const currentSeq = m ? Number(m[1]) : null
+    const parsed = parseContentVersion(current)
+    const currentSeq = parsed?.seq ?? null
     // 后台口径与终端对账一致：本设备有设备层覆盖时，期望是覆盖目标的哈希
     const overlay =
       latest && release?.contentHash ? await this.#layerOverlay(tenantId, release, deviceId) : null
@@ -2893,7 +2893,8 @@ export class ReleaseService {
             targetRetryCount: latest.target.retryCount,
           }
         : null
-    const upToDate = desired && m ? desired.contentHash.startsWith(m[2] as string) : null
+    // 认不出终端报的版本、或终端没报时为 null——后台显示「版本未知」，不能猜成已是最新
+    const upToDate = desired ? contentVersionMatches(parsed, desired) : null
     return { current, currentSeq, desired, upToDate }
   }
 
@@ -3254,8 +3255,8 @@ export class ReleaseService {
         .where(and(eq(deviceCommands.id, commandId), eq(deviceCommands.deviceId, deviceId))),
     )
     if (row?.kind !== 'refreshContent') return
-    const hash = row.contentVersion ? /\s([0-9a-f]{12,64})/.exec(row.contentVersion) : null
-    const result = await this.desiredFor(tenantId, deviceId, hash?.[1] ?? null, 'command')
+    const hash = parseContentVersion(row.contentVersion)?.hash ?? null
+    const result = await this.desiredFor(tenantId, deviceId, hash, 'command')
     this.#log.info(
       { deviceId, commandId, state: result.state, updateCommandId: result.commandId },
       '旧终端不支持刷新内容，已由服务端按期望版本对账',

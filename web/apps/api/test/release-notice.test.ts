@@ -60,6 +60,11 @@ describe('currentContentHash（终端上报的内容版本）', () => {
     expect(currentContentHash(`  v12 ${hash('d')}  `)).toBe(hash('d'))
   })
 
+  it('只报序号的也认（v2 / 2），没哈希按整包算', () => {
+    expect(currentContentHash('v3')).toBeNull()
+    expect(currentContentHash('2')).toBeNull()
+  })
+
   it('空值、老格式、短哈希认不出时按整包算', () => {
     expect(currentContentHash(null)).toBeNull()
     expect(currentContentHash('')).toBeNull()

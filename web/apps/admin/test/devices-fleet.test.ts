@@ -235,6 +235,24 @@ describe('内容版本对账状态', () => {
       contentState({ current: 'v3 abcdef012345', desired: desired('active'), upToDate: true }),
     ).toBe('current')
   })
+  it('当前与期望一致：带哈希、只报序号都算；expected 未知不算', () => {
+    expect(
+      contentState({ current: 'v3 abcdef012345', desired: desired('active'), upToDate: true }),
+    ).toBe('current')
+    expect(contentState({ current: 'v3', desired: desired('active'), upToDate: true })).toBe(
+      'current',
+    )
+  })
+
+  it('下发已 active 但终端版本未知时不是 current，显示版本未知', () => {
+    expect(contentState({ current: null, desired: desired('active'), upToDate: null })).toBe(
+      'unknown',
+    )
+    expect(
+      contentState({ current: '看不懂的版本', desired: desired('active'), upToDate: null }),
+    ).toBe('unknown')
+  })
+
   it('本批未到、暂停为 waiting，失败单独成态，其余未到期望版本为 update', () => {
     expect(contentState({ current: null, desired: desired('pending'), upToDate: null })).toBe(
       'waiting',

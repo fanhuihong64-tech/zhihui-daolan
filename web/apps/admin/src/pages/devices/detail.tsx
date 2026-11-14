@@ -811,6 +811,7 @@ const STATE_TONE: Record<ContentState, string> = {
   waiting: 'text-text-secondary',
   none: 'text-text-muted',
   failed: 'text-status-danger',
+  unknown: 'text-text-secondary',
 }
 
 type UpkeepKind = 'refreshContent' | 'rotateCredentials'
@@ -901,7 +902,8 @@ export function Upkeep({ device, now }: { device: Device; now: Date }) {
           )}
           {status && (
             <span className="truncate font-mono text-caption text-text-muted tabular-nums">
-              当前 {status.currentSeq ? `v${status.currentSeq}` : '无'}
+              当前{' '}
+              {status.currentSeq ? `v${status.currentSeq}` : status.current?.trim() || '未上报'}
               {status.desired && ` · 应为 v${status.desired.releaseSeq}`}
             </span>
           )}

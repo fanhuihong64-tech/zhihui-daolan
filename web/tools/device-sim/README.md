@@ -42,7 +42,7 @@ node --env-file=.env tools/device-sim/main.ts --path wait --serve              #
 `--serve` 时收到 `updateContent` 指令会真实走一遍同步：本地已是目标 → 直接成功；上一槽就是目标（回滚）→ 原地切回；
 否则按差分基线（当前内容哈希）选差分包、没有就下完整包，带 `Range` 分段下载（失败从断点续传，重试 3 次），
 校验整包 SHA-256 → 验签（Ed25519，信任 `ZJ_PACKAGE_PUBLIC_KEYS`，没配时由 `.env` 的 `ZJ_PACKAGE_SIGNING_SEED` 推出）→
-差分拼装 → 逐文件哈希与内容哈希 → 切换，过程中回 `progress` 回执，心跳的 `contentVersion` 报 `v<序号>`。内容只在内存里。
+差分拼装 → 逐文件哈希与内容哈希 → 切换，过程中回 `progress` 回执，心跳的 `contentVersion` 与真机一致报 `v<序号> <内容哈希前 12 位>`。内容只在内存里。
 
 ```bash
 node --env-file=.env tools/device-sim/main.ts --path code --serve --name 东门导览屏
