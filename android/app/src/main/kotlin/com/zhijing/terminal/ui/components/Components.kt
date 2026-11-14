@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,27 +70,15 @@ fun Txt(
 }
 
 /**
- * 品牌标「径印」：印面占画布一半，这里按印面尺寸取画布。
- * 朱砂印只给启动页（[seal] = true）；其他页面按底色取墨色印（浅底，墨印白字）或反白印（深底，浅印黛蓝字），
- * 朱砂留给关键数字与选中态。
+ * 品牌标「径」：与后台同一枚主标（左「彳」墨色、右半晨光渐变、右下终点圆点 + 细环）。
+ * 颜色从主题取，深色页上墨色自动变暖白；[markSize] 是标的高度，宽度按 528 : 461 展。
  */
 @Composable
-fun BrandMark(markSize: Dp, modifier: Modifier = Modifier, description: String? = null, seal: Boolean = false) {
-    val res = when {
-        seal -> R.drawable.splash_mark
-        LocalTerminalColors.current.surfacePage.luminance() < 0.5f -> R.drawable.splash_mark_inverse
-        else -> R.drawable.splash_mark_ink
-    }
-    Box(modifier = modifier.size(markSize), contentAlignment = Alignment.Center) {
-        Image(
-            painter = painterResource(res),
-            contentDescription = description,
-            modifier = Modifier.requiredSize(markSize * 2),
-        )
-    }
+fun BrandMark(markSize: Dp, modifier: Modifier = Modifier, description: String? = null) {
+    ZjLogoMark(height = markSize, modifier = modifier, description = description)
 }
 
-/** 顶栏：左侧小径印 + 知径，右侧版本（等宽）。 */
+/** 顶栏：左侧「径」主标 + 知径，右侧版本（等宽）。 */
 @Composable
 fun TerminalHeader(brand: String, trailing: String, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统启动画面用的「径」主标（与屏内 BrandMark 同一组路径，栅格 528×461）：
+     左「彳」墨色，右半晨光渐变，右下终点圆点 + 细环。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.1818"
+        android:scaleY="0.1818"
+        android:translateX="6"
+        android:translateY="12.1">
+        <path
+            android:pathData="M132 30 26 146"
+            android:strokeColor="#FF1F1B16"
+            android:strokeWidth="52"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M14 288 152 110"
+            android:strokeColor="#FF1F1B16"
+            android:strokeWidth="52"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M116 170V432"
+            android:strokeColor="#FF1F1B16"
+            android:strokeWidth="50"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M340 245V402"
+            android:strokeColor="#FF1F1B16"
+            android:strokeWidth="46"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M218 38h180c38 0 48 42 20 70-36 40-96 84-192 134"
+            android:strokeWidth="48"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="200"
+                    android:startY="20"
+                    android:endX="520"
+                    android:endY="420">
+                    <item android:color="#FFC0462C" android:offset="0" />
+                    <item android:color="#FFC98A3E" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M348 182c72-10 148 24 140 68-8 42-56 58-92 50"
+            android:strokeWidth="48"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="200"
+                    android:startY="20"
+                    android:endX="520"
+                    android:endY="420">
+                    <item android:color="#FFC0462C" android:offset="0" />
+                    <item android:color="#FFC98A3E" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M302 274c-22 48-80 68-96 98-14 26 26 42 94 42h132"
+            android:strokeWidth="48"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="200"
+                    android:startY="20"
+                    android:endX="520"
+                    android:endY="420">
+                    <item android:color="#FFC0462C" android:offset="0" />
+                    <item android:color="#FFC98A3E" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M491 414m-12,0a12,12 0 1,0 24,0a12,12 0 1,0 -24,0"
+            android:fillColor="#FFC0462C" />
+        <path
+            android:pathData="M491 414m-27,0a27,27 0 1,0 54,0a27,27 0 1,0 -54,0"
+            android:strokeColor="#FFC0462C"
+            android:strokeWidth="6" />
+    </group>
+</vector>
