@@ -4,6 +4,7 @@ import { cx } from '@zhijing/ui'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useState } from 'react'
 import { api, thumbUrl } from '../../api/client.ts'
+import { MediaThumb } from '../../media/media-thumb.tsx'
 import { usePoiContent } from './narration-panel.tsx'
 import { buildPreviewModel, previewBoundedWidthVh, previewFrame } from './preview-model.ts'
 
@@ -179,11 +180,14 @@ export function PoiLivePreview({
                   <div className="flex flex-wrap gap-1">
                     {b.items.map((m) =>
                       m.url ? (
-                        <img
+                        <MediaThumb
                           key={m.id}
                           src={m.url}
+                          ratio="1/1"
                           alt={m.title}
-                          className="h-16 w-auto rounded-control object-cover"
+                          label="图片"
+                          className="size-16"
+                          imgClassName="p-1"
                         />
                       ) : (
                         <span key={m.id} className="text-small text-text-secondary">

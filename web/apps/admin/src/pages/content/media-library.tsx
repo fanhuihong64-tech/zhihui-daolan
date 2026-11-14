@@ -4,9 +4,10 @@ import { Button, cx, EmptyState, focusRing, Input, icon, Sheet, useToast } from 
 import { FileAudio, Film, ImageIcon, Search, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
+import { MediaThumb } from '../../media/media-thumb.tsx'
+import { MediaViewer, toViewerItem } from '../../media/media-viewer.tsx'
 import { useUpload } from '../../upload/UploadTray.tsx'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
-import { Thumb } from '../thumb.tsx'
 import { formatBytes, formatDuration } from './shared.tsx'
 
 const KINDS = [
@@ -28,6 +29,7 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
   const [tag, setTag] = useState('')
   const [q, setQ] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const { toast } = useToast()
   const qc = useQueryClient()
@@ -49,6 +51,8 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
         ? 3000
         : false,
   })
+  // 音频不进查看器：切换只在这一组图片与视频里走
+  const viewable = (list.data?.items ?? []).filter((m) => m.kind !== 'audio')
   const { uploadFiles } = useUpload()
   const [uploading, setUploading] = useState(false)
   // 统一走上传面板（B4-1）：浏览器先压缩、算哈希秒传、8MB 分片带进度；这里只管传完刷新列表
@@ -161,50 +165,70 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
           aria-label="媒体"
         >
           {list.data.items.map((m) => (
-            <li key={m.id}>
+            <li key={m.id} className="flex flex-col gap-2">
+              {m.kind === 'audio' ? (
+                <button
+                  type="button"
+                  onClick={() => setOpenId(m.id)}
+                  aria-label={`${m.title}（音频）`}
+                  className={cx(
+                    focusRing,
+                    'flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-card border border-line-hairline bg-surface-raised text-text-muted',
+                  )}
+                >
+                  <KindIcon kind={m.kind} />
+                </button>
+              ) : (
+                <MediaThumb
+                  media={m}
+                  alt={m.title}
+                  label="缩略图"
+                  testId="media-card-thumb"
+                  onClick={() => setViewerIndex(viewable.findIndex((x) => x.id === m.id))}
+                />
+              )}
               <button
                 type="button"
                 onClick={() => setOpenId(m.id)}
-                className={cx(focusRing, 'flex w-full flex-col gap-2 rounded-card text-left')}
+                className={cx(focusRing, 'flex min-w-0 flex-col gap-1 rounded-card px-1 text-left')}
               >
-                <span className="flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-card border border-line-hairline bg-surface-raised text-text-muted">
-                  {m.thumbAssetId ? (
-                    <Thumb
-                      src={assetUrl(m.thumbAssetId)}
-                      width={4}
-                      height={3}
-                      label="缩略图"
-                      compact
-                      className="w-full"
-                    />
-                  ) : m.derive?.status === 'pending' || m.derive?.status === 'running' ? (
-                    // B4-1：上传完成即可用，缩略图在后台出；先显示占位，不用干等
-                    <span className="px-2 text-center text-caption text-text-muted" role="status">
-                      正在生成缩略图
-                    </span>
-                  ) : m.derive?.status === 'failed' ? (
-                    <span className="px-2 text-center text-caption text-status-danger">
-                      缩略图没生成
-                    </span>
-                  ) : (
-                    <KindIcon kind={m.kind} />
+                <span className="truncate text-small text-text-primary">{m.title}</span>
+                <span className="flex items-center gap-2 font-mono text-caption text-text-muted tabular-nums">
+                  <KindIcon kind={m.kind} />
+                  {m.width && m.height ? `${m.width}×${m.height}` : formatDuration(m.durationMs)}
+                  {m.refCount > 0 && <span>· 引用 {m.refCount}</span>}
+                  {m.needsHevc && <span className="text-status-warning">H.265</span>}
+                  {(m.derive?.status === 'pending' || m.derive?.status === 'running') && (
+                    // B4-1：上传完成即可用，缩略图在后台出
+                    <span role="status">· 正在生成缩略图</span>
                   )}
-                </span>
-                <span className="flex min-w-0 flex-col gap-1 px-1">
-                  <span className="truncate text-small text-text-primary">{m.title}</span>
-                  <span className="flex items-center gap-2 font-mono text-caption text-text-muted tabular-nums">
-                    <KindIcon kind={m.kind} />
-                    {m.width && m.height ? `${m.width}×${m.height}` : formatDuration(m.durationMs)}
-                    {m.refCount > 0 && <span>· 引用 {m.refCount}</span>}
-                    {m.needsHevc && <span className="text-status-warning">H.265</span>}
-                  </span>
+                  {m.derive?.status === 'failed' && (
+                    <span className="text-status-danger">· 缩略图没生成</span>
+                  )}
                 </span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {openId && <MediaDetail id={openId} projectId={projectId} onClose={() => setOpenId(null)} />}
+      {openId && (
+        <MediaDetail
+          id={openId}
+          projectId={projectId}
+          onClose={() => setOpenId(null)}
+          onView={() => setViewerIndex(viewable.findIndex((m) => m.id === openId))}
+        />
+      )}
+      {list.data && (
+        <MediaViewer
+          open={viewerIndex !== null}
+          items={viewable.map(toViewerItem)}
+          index={viewerIndex ?? 0}
+          onIndexChange={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
+          label="媒体"
+        />
+      )}
     </div>
   )
 }
@@ -213,10 +237,12 @@ function MediaDetail({
   id,
   projectId,
   onClose,
+  onView,
 }: {
   id: string
   projectId: string
   onClose: () => void
+  onView?: () => void
 }) {
   const detail = useQuery({ queryKey: ['media', 'get', id], queryFn: () => api.media.get({ id }) })
   const [tags, setTags] = useState<string | null>(null)
@@ -273,16 +299,17 @@ function MediaDetail({
         <div className="flex flex-col gap-4">
           <div className="overflow-hidden rounded-card border border-line-hairline bg-surface-raised">
             {m.kind === 'image' && (
-              <Thumb
-                src={assetUrl(
-                  m.variants.find((v) => v.format === 'webp' && v.width >= 900)?.assetId ??
-                    m.assetId,
-                )}
+              <MediaThumb
+                media={m}
+                tier={960}
+                ratio="auto"
                 alt={m.title}
-                width={m.width ?? 4}
-                height={m.height ?? 3}
-                fit="contain"
                 label="图片"
+                testId="media-detail-image"
+                className="rounded-none border-0"
+                style={{ maxHeight: 'min(60vh, 520px)' }}
+                imgClassName="p-2"
+                onClick={onView}
               />
             )}
             {m.kind === 'video' && (
@@ -291,7 +318,8 @@ function MediaDetail({
                 preload="metadata"
                 poster={m.posterAssetId ? assetUrl(m.posterAssetId) : undefined}
                 src={assetUrl(m.assetId)}
-                className="w-full"
+                className="w-full bg-surface-inverse"
+                style={{ maxHeight: 'min(60vh, 520px)' }}
               >
                 <track kind="captions" />
               </video>

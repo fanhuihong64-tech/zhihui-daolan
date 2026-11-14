@@ -1,9 +1,21 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Media } from '@zhijing/contract'
-import { Button, cx, Dialog, EmptyState, focusRing, Input, icon, useToast } from '@zhijing/ui'
-import { Check, Film, ImageIcon, Search, Upload } from 'lucide-react'
+import {
+  Button,
+  cx,
+  Dialog,
+  EmptyState,
+  focusRing,
+  IconButton,
+  Input,
+  icon,
+  useToast,
+} from '@zhijing/ui'
+import { Check, Film, ImageIcon, Maximize2, Search, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
+import { MediaThumb } from '../../media/media-thumb.tsx'
+import { MediaViewer, toViewerItem } from '../../media/media-viewer.tsx'
 import { useUpload } from '../../upload/UploadTray.tsx'
 import { formatDuration } from '../content/shared.tsx'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
@@ -45,6 +57,7 @@ export function MediaPicker({
   const [q, setQ] = useState('')
   const [chosen, setChosen] = useState<Media[]>([])
   const [uploading, setUploading] = useState(false)
+  const [viewIdx, setViewIdx] = useState<number | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const qc = useQueryClient()
   const { toast } = useToast()
@@ -61,6 +74,7 @@ export function MediaPicker({
       }),
   })
   const items = (list.data?.items ?? []).filter((m) => kinds.includes(m.kind as PickerKind))
+  const viewable = items.filter((m) => m.kind !== 'audio')
   const toggle = (m: Media) =>
     setChosen((all) =>
       all.some((x) => x.id === m.id)
@@ -204,7 +218,7 @@ export function MediaPicker({
               const on = chosen.some((x) => x.id === m.id)
               const thumb = mediaThumb(m)
               return (
-                <li key={m.id}>
+                <li key={m.id} className="relative">
                   <button
                     type="button"
                     aria-pressed={on}
@@ -220,7 +234,14 @@ export function MediaPicker({
                   >
                     <span className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-tag bg-surface-page">
                       {thumb ? (
-                        <img src={thumb} alt="" className="size-full object-cover" loading="lazy" />
+                        <MediaThumb
+                          media={m}
+                          ratio="16/9"
+                          alt={m.title}
+                          label="缩略图"
+                          className="w-full rounded-none border-0"
+                          imgClassName="p-1"
+                        />
                       ) : (
                         <Film {...icon} aria-hidden className="text-text-muted" />
                       )}
@@ -237,12 +258,28 @@ export function MediaPicker({
                       </span>
                     )}
                   </button>
+                  <IconButton
+                    size="sm"
+                    label={`查看大图：${m.title}`}
+                    className="absolute top-1 left-1 bg-surface-card/90"
+                    onClick={() => setViewIdx(viewable.findIndex((x) => x.id === m.id))}
+                  >
+                    <Maximize2 size={14} strokeWidth={1.5} aria-hidden />
+                  </IconButton>
                 </li>
               )
             })}
           </ul>
         )}
       </div>
+      <MediaViewer
+        open={viewIdx !== null}
+        items={viewable.map(toViewerItem)}
+        index={viewIdx ?? 0}
+        onIndexChange={setViewIdx}
+        onClose={() => setViewIdx(null)}
+        label="素材"
+      />
     </Dialog>
   )
 }

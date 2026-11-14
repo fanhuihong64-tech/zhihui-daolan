@@ -1,6 +1,6 @@
 import { Button, cx, icon } from '@zhijing/ui'
 import { ImageOff, RotateCw } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
 
 type State = 'loading' | 'slow' | 'loaded' | 'error'
 
@@ -25,7 +25,10 @@ export function Thumb({
   width,
   height,
   fit = 'cover',
+  ratio: ratioProp,
   className,
+  style,
+  background = true,
   imgClassName,
   label = '预览图',
   children,
@@ -40,7 +43,13 @@ export function Thumb({
   width: number
   height: number
   fit?: 'cover' | 'contain'
+  /** 容器宽高比（如 '4 / 3'）；不给时按原图宽高。图片始终按 fit 放进这个框 */
+  ratio?: string
   className?: string
+  /** 容器内联样式（如 maxHeight），与比例一起用时超出部分由 contain 留白 */
+  style?: CSSProperties
+  /** 容器是否铺底色：透明图（Logo）要透出下面的棋盘底，传 false */
+  background?: boolean
   imgClassName?: string
   /** 失败提示里说的是什么图 */
   label?: string
@@ -72,12 +81,12 @@ export function Thumb({
     return () => window.clearTimeout(timer)
   }, [src, attempt])
 
-  const ratio = `${width} / ${height}`
+  const ratio = ratioProp ?? `${width} / ${height}`
   return (
     <div
       data-thumb-state={state}
-      className={cx('relative overflow-hidden bg-surface-raised', className)}
-      style={{ aspectRatio: ratio }}
+      className={cx('relative overflow-hidden', background && 'bg-surface-raised', className)}
+      style={{ aspectRatio: ratio, ...style }}
     >
       {src && state !== 'error' && (
         <img

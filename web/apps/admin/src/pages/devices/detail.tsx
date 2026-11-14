@@ -61,6 +61,8 @@ import {
 } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
+import { MediaThumb } from '../../media/media-thumb.tsx'
+import { MediaViewer, type ViewerItem } from '../../media/media-viewer.tsx'
 import { appVersionLabel, formatMoment, splitContentVersion } from '../format.ts'
 import { AssistCapability, capabilityDetail } from './assist-capability.tsx'
 import {
@@ -547,6 +549,15 @@ export function SlotActions({
 
 // ── 设备 ──
 
+/** 终端回传的内联截屏（data:)；没有时返回 null */
+export function commandImage(c: DeviceCommand): string | null {
+  return c.kind === 'screenshot' &&
+    typeof c.result?.image === 'string' &&
+    c.result.image.startsWith('data:image/')
+    ? c.result.image
+    : null
+}
+
 const TONE_CLASS: Record<CommandTone, string> = {
   progress: 'text-status-info',
   success: 'text-status-success',
@@ -559,18 +570,15 @@ function CommandRow({
   now,
   onCancel,
   onView,
+  onViewImage,
 }: {
   c: DeviceCommand
   now: Date
   onCancel?: () => void
   onView?: () => void
+  onViewImage?: () => void
 }) {
-  const image =
-    c.kind === 'screenshot' &&
-    typeof c.result?.image === 'string' &&
-    c.result.image.startsWith('data:image/')
-      ? c.result.image
-      : null
+  const image = commandImage(c)
   const at = c.completedAt ?? c.acknowledgedAt ?? c.deliveredAt ?? c.createdAt
   return (
     <li className="flex flex-col gap-2 py-3" data-testid="command-row" data-status={c.status}>
@@ -598,10 +606,16 @@ function CommandRow({
         <p className="text-caption text-text-secondary">{refreshResultText(c.result)}</p>
       )}
       {image && (
-        <img
+        <MediaThumb
           src={image}
+          ratio="auto"
           alt={`截屏（${formatMoment(at, now)}）`}
-          className="w-full rounded-control border border-line-hairline"
+          label="截屏"
+          surface="none"
+          transparent={false}
+          className="max-w-full self-start rounded-control bg-surface-page"
+          style={{ maxHeight: 'min(60vh, 520px)' }}
+          onClick={onViewImage}
         />
       )}
     </li>
@@ -615,6 +629,7 @@ export function Commands({ device, now }: { device: Device; now: Date }) {
   const client = useQueryClient()
   const { toast } = useToast()
   const [shot, setShot] = useState<DeviceCommand | null>(null)
+  const [viewShot, setViewShot] = useState<number | null>(null)
   if (!readable) return <p className="text-small text-text-muted">当前角色看不到指令记录</p>
   if (commands.error)
     return (
@@ -633,6 +648,22 @@ export function Commands({ device, now }: { device: Device; now: Date }) {
         还没有下发过指令。下方按钮可重启、截屏、调音量亮度
       </p>
     )
+  const shotItems: ViewerItem[] = items.flatMap((c) => {
+    const img = commandImage(c)
+    if (!img) return []
+    return [
+      {
+        id: c.id,
+        title: `截屏（${formatMoment(c.completedAt ?? c.createdAt, now)}）`,
+        kind: 'image' as const,
+        src: img,
+        thumb: img,
+        width: null,
+        height: null,
+        note: device.name,
+      },
+    ]
+  })
   return (
     <>
       <ul
@@ -645,6 +676,7 @@ export function Commands({ device, now }: { device: Device; now: Date }) {
             c={c}
             now={now}
             onView={() => setShot(c)}
+            onViewImage={() => setViewShot(shotItems.findIndex((x) => x.id === c.id))}
             {...(has(['device.command.create'])
               ? {
                   onCancel: () =>
@@ -668,6 +700,14 @@ export function Commands({ device, now }: { device: Device; now: Date }) {
             : ''
         }
         onClose={() => setShot(null)}
+      />
+      <MediaViewer
+        open={viewShot !== null}
+        items={shotItems}
+        index={viewShot ?? 0}
+        onIndexChange={setViewShot}
+        onClose={() => setViewShot(null)}
+        label="截屏"
       />
     </>
   )

@@ -43,3 +43,30 @@
     top: 0;
   }
 }
+
+/* 透明图（Logo、带 alpha 的 PNG/WebP）的棋盘底：用两个面色的明度差表示透明，
+   不是装饰渐变，所以这里保留一条渐变写法（样式守门规则默认禁止渐变）。
+   tone 由 MediaThumb 按图片平均亮度选：浅色 Logo 换深棋盘，深色 Logo 用浅棋盘。 */
+.zj-media-checker {
+  --zj-checker-bg: var(--zj-surface-page);
+  --zj-checker-tile: var(--zj-surface-raised);
+  background-color: var(--zj-checker-bg);
+  /* 棋盘底表示透明，不是装饰渐变 */
+  background-image: repeating-conic-gradient(var(--zj-checker-tile) 0% 25%, transparent 0% 50%); /* check-styles-ignore */
+  background-size: 16px 16px;
+}
+.zj-media-checker[data-contrast="invert"] {
+  --zj-checker-bg: var(--zj-surface-inverse);
+  --zj-checker-tile: var(--zj-surface-inverse-hover);
+}
+/* 深色主题下页面本来就是深底，浅色 Logo 看得见；再翻成浅棋盘反而会糊掉 */
+[data-theme="dark"] .zj-media-checker[data-contrast="invert"] {
+  --zj-checker-bg: var(--zj-surface-page);
+  --zj-checker-tile: var(--zj-surface-raised);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .zj-media-checker[data-contrast="invert"] {
+    --zj-checker-bg: var(--zj-surface-page);
+    --zj-checker-tile: var(--zj-surface-raised);
+  }
+}

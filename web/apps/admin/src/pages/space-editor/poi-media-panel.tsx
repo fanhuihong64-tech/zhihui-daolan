@@ -20,6 +20,7 @@ import {
   Film,
   GripVertical,
   ImagePlus,
+  Maximize2,
   Pause,
   Play,
   Repeat,
@@ -28,6 +29,8 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { MediaThumb } from '../../media/media-thumb.tsx'
+import { MediaViewer, toViewerItem } from '../../media/media-viewer.tsx'
 import { useUpload } from '../../upload/UploadTray.tsx'
 import { formatDuration, langName } from '../content/shared.tsx'
 import { Segmented } from '../customize/segmented.tsx'
@@ -69,6 +72,7 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
     [content.data?.languages],
   )
   const [selected, setSelected] = useState<string | null>(null)
+  const [viewIdx, setViewIdx] = useState<number | null>(null)
   const set = (state: PoiMediaState) => qc.setQueryData(key(poiId), state)
   const onError = (title: string) => (e: unknown) =>
     toast({ tone: 'danger', title, description: toUserMessage(e) })
@@ -189,6 +193,7 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
                 .getElementById(`poi-media-${id}`)
                 ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
             }}
+            onView={(id) => setViewIdx(items.findIndex((x) => x.id === id))}
           />
           <section aria-labelledby="poi-media-order" className="flex flex-col gap-2">
             <h3 id="poi-media-order" className="text-small font-medium text-text-primary">
@@ -212,6 +217,7 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
                   onPatch={(input) => patch.mutate({ mediaId: item.id, ...input })}
                   onCover={() => cover.mutate(item.id)}
                   onRemove={() => remove.mutate(item.id)}
+                  onView={() => setViewIdx(items.findIndex((x) => x.id === item.id))}
                 />
               ))}
             </ol>
@@ -226,6 +232,14 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
       {items.length === 0 && !canEdit && (
         <p className="text-small text-text-muted">这个点位还没有图片和视频</p>
       )}
+      <MediaViewer
+        open={viewIdx !== null}
+        items={items.map(toViewerItem)}
+        index={viewIdx ?? 0}
+        onIndexChange={setViewIdx}
+        onClose={() => setViewIdx(null)}
+        label="点位图片"
+      />
     </section>
   )
 }
@@ -308,11 +322,13 @@ function Timeline({
   playback,
   selected,
   onSelect,
+  onView,
 }: {
   items: PoiMediaItem[]
   playback: PoiPlayback
   selected: string | null
   onSelect: (id: string) => void
+  onView: (id: string) => void
 }) {
   const lengths = items.map((i) => lengthOf(i, playback))
   const known = lengths.every((l) => l != null)
@@ -400,10 +416,14 @@ function Timeline({
           <div className="relative overflow-hidden rounded-card border border-line-hairline bg-surface-raised">
             <div className="aspect-video w-full">
               {current.kind === 'image' ? (
-                <img
-                  src={assetUrl(current.variants.at(-1)?.assetId ?? current.assetId)}
+                <MediaThumb
+                  media={current}
+                  tier={960}
+                  ratio="16/9"
                   alt={current.title}
-                  className="size-full object-contain"
+                  label="图片"
+                  className="size-full rounded-none border-0"
+                  onClick={() => onView(current.id)}
                 />
               ) : (
                 <video
@@ -558,6 +578,7 @@ function ItemRow({
   onPatch,
   onCover,
   onRemove,
+  onView,
 }: {
   item: PoiMediaItem
   index: number
@@ -578,6 +599,7 @@ function ItemRow({
   }) => void
   onCover: () => void
   onRemove: () => void
+  onView: () => void
 }) {
   const id = useId()
   const [dragOver, setDragOver] = useState(false)
@@ -640,21 +662,41 @@ function ItemRow({
         >
           <GripVertical {...icon} aria-hidden />
         </span>
-        <button
-          type="button"
-          onClick={onSelect}
-          className={cx(
-            focusRing,
-            'relative size-12 shrink-0 overflow-hidden rounded-tag border border-line-hairline bg-surface-raised',
+        <span className="relative size-12 shrink-0">
+          <button
+            type="button"
+            onClick={onSelect}
+            className={cx(
+              focusRing,
+              'relative size-12 overflow-hidden rounded-tag border border-line-hairline bg-surface-raised',
+            )}
+            aria-label={`在时间轴上选中第 ${index + 1} 项`}
+          >
+            {thumb ? (
+              <MediaThumb
+                src={assetUrl(thumb)}
+                ratio="1/1"
+                alt=""
+                label="缩略图"
+                transparent={item.kind === 'image'}
+                className="size-full rounded-none border-0"
+                imgClassName="p-1"
+              />
+            ) : (
+              <Film {...icon} aria-hidden className="m-auto text-text-muted" />
+            )}
+          </button>
+          {item.kind === 'image' && (
+            <IconButton
+              size="sm"
+              label={`查看大图：${item.title}`}
+              className="absolute -right-1 -bottom-1 size-6 bg-surface-card/90"
+              onClick={onView}
+            >
+              <Maximize2 size={12} strokeWidth={1.5} aria-hidden />
+            </IconButton>
           )}
-          aria-label={`在时间轴上选中第 ${index + 1} 项`}
-        >
-          {thumb ? (
-            <img src={assetUrl(thumb)} alt="" className="size-full object-cover" />
-          ) : (
-            <Film {...icon} aria-hidden className="m-auto text-text-muted" />
-          )}
-        </button>
+        </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span id={`${id}-title`} className="flex items-center gap-2 text-small text-text-primary">
             <span className="font-mono tabular-nums text-text-muted">{index + 1}</span>

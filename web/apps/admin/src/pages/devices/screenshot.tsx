@@ -4,8 +4,9 @@ import { Button, Dialog, icon } from '@zhijing/ui'
 import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../../api/client.ts'
+import { MediaThumb } from '../../media/media-thumb.tsx'
+import { MediaViewer, type ViewerItem } from '../../media/media-viewer.tsx'
 import { formatBytes } from '../content/shared.tsx'
-import { Thumb } from '../thumb.tsx'
 
 /**
  * 截屏原图：终端经签名地址上传的 JPEG。查看地址 10 分钟有效，所以每次打开都重新取，不缓存。
@@ -28,6 +29,7 @@ export function ScreenshotDialog({
     gcTime: 0,
   })
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const [viewing, setViewing] = useState(false)
   const data = shot.data
   return (
     <Dialog
@@ -75,16 +77,17 @@ export function ScreenshotDialog({
         <p className="text-small text-status-danger">{toUserFacingError(shot.error).reason}</p>
       ) : data?.url ? (
         // 原图大、走签名地址：统一的加载中 / 加载慢 / 失败重试（重试重新取一次签名地址）
-        <Thumb
+        <MediaThumb
           src={data.url}
+          ratio="auto"
           alt={title}
-          width={16}
-          height={9}
-          fit="contain"
           label="截屏原图"
           testId="screenshot-original"
-          className="w-full rounded-control border border-line-hairline bg-surface-page"
-          onRetry={() => void shot.refetch()}
+          surface="none"
+          transparent={false}
+          className="w-full rounded-control bg-surface-page"
+          style={{ maxHeight: 'min(60vh, 520px)' }}
+          onClick={() => setViewing(true)}
           onLoaded={(img) => setSize({ w: img.naturalWidth, h: img.naturalHeight })}
         />
       ) : (
@@ -92,6 +95,30 @@ export function ScreenshotDialog({
           这条截屏没有原图：终端版本较旧只回了小图，或上传没成功。可以重新截一次
         </p>
       )}
+      <MediaViewer
+        open={viewing}
+        items={
+          data?.url
+            ? [
+                {
+                  id: commandId ?? 'shot',
+                  title,
+                  kind: 'image',
+                  src: data.url,
+                  thumb: data.url,
+                  width: size?.w ?? null,
+                  height: size?.h ?? null,
+                  byteSize: data.bytes,
+                  note: '链接 10 分钟内有效',
+                } satisfies ViewerItem,
+              ]
+            : []
+        }
+        index={0}
+        onIndexChange={() => undefined}
+        onClose={() => setViewing(false)}
+        label="截屏"
+      />
     </Dialog>
   )
 }
