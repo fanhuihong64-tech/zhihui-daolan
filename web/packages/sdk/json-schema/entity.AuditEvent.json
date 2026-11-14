@@ -27,6 +27,8 @@
             "auth.login.locked",
             "auth.logout",
             "auth.tenant.switched",
+            "auth.project.entered",
+            "auth.system.entered",
             "auth.password.reset_requested",
             "auth.password.reset",
             "auth.two_factor.enabled",
