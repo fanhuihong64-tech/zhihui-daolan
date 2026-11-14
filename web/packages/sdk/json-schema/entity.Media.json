@@ -165,6 +165,9 @@
         "transcode": {
           "$ref": "#/$defs/MediaTranscode"
         },
+        "derive": {
+          "$ref": "#/$defs/MediaDerive"
+        },
         "version": {
           "type": "integer",
           "minimum": 0,
@@ -226,6 +229,21 @@
       "required": ["status", "progress", "error"],
       "additionalProperties": false,
       "title": "视频转码状态"
+    },
+    "MediaDerive": {
+      "title": "缩略图生成状态",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["none", "pending", "running", "ready", "failed"]
+        },
+        "error": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["status", "error"],
+      "additionalProperties": false
     }
   }
 }
