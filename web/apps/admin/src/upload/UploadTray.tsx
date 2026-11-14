@@ -8,6 +8,8 @@
  * 界面：桌面右下角浮层、手机整宽底部面板；每个文件显示压缩前后大小、字节进度、速度、剩余时间、
  * 取消 / 重试；全部结束给一条汇总 toast（省了多少流量）。
  */
+
+import { useQueryClient } from '@tanstack/react-query'
 import type { Media } from '@zhijing/contract'
 import { Button, cx, focusRing, Switch, useToast } from '@zhijing/ui'
 import { CircleAlert, CircleCheck, Minus, Upload, X } from 'lucide-react'
@@ -41,6 +43,8 @@ interface UploadApi {
   setKeepOriginal: (value: boolean) => void
   cancel: (id: string) => void
   retry: (id: string) => void
+  /** 「未传完」那一条：用户重新选了文件后校验指纹并续传 */
+  resume: (id: string, file: File) => void
   clearFinished: () => void
 }
 
@@ -63,6 +67,7 @@ export function UploadProvider({
   runner?: UploadRunner
 }) {
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const [tasks, setTasks] = useState<UploadTask[]>([])
   const [keepOriginal, setKeepOriginalState] = useState(
     () => localStorage.getItem(KEEP_ORIGINAL_KEY) === '1',
@@ -78,8 +83,25 @@ export function UploadProvider({
       }),
     [runner],
   )
+  // 恢复出来的「未传完」传完后 list 要出现这条素材（它们没有页面侧的 onUploaded 回调）
+  const announced = useRef(new Set<string>())
 
-  useEffect(() => engine.subscribe(() => setTasks(engine.tasks())), [engine])
+  useEffect(() => {
+    // 先订阅再恢复：恢复会推一次任务列表，订阅晚了这一下就丢了（面板会空着）
+    const unsubscribe = engine.subscribe(() => {
+      const list = engine.tasks()
+      setTasks(list)
+      for (const task of list) {
+        if (task.status !== 'done' || !task.id.startsWith('resume-')) continue
+        if (announced.current.has(task.id)) continue
+        announced.current.add(task.id)
+        void queryClient.invalidateQueries({ queryKey: ['media'] })
+      }
+    })
+    engine.restorePending()
+    setTasks(engine.tasks())
+    return unsubscribe
+  }, [engine, queryClient])
 
   const setKeepOriginal = useCallback((value: boolean) => {
     setKeepOriginalState(value)
@@ -123,6 +145,7 @@ export function UploadProvider({
       setKeepOriginal,
       cancel: (id) => engine.cancel(id),
       retry: (id) => engine.retry(id),
+      resume: (id, file) => void engine.resume(id, file),
       clearFinished: () => engine.clearFinished(),
     }),
     [engine, uploadFiles, tasks, keepOriginal, setKeepOriginal],
@@ -146,6 +169,7 @@ const STATUS_TEXT: Record<UploadTask['status'], string> = {
   done: '已上传',
   failed: '失败',
   cancelled: '已取消',
+  paused: '未传完',
 }
 
 function progressOf(task: UploadTask): number {
@@ -158,6 +182,13 @@ function progressOf(task: UploadTask): number {
 function StatusLine({ task }: { task: UploadTask }) {
   if (task.status === 'failed')
     return <span className="text-status-danger">{task.error ?? '上传失败'}</span>
+  if (task.status === 'paused')
+    return (
+      <span className={task.error ? 'text-status-danger' : 'text-text-secondary'}>
+        {task.error ?? '未传完'}
+        {!task.error && task.notice && <span className="text-text-muted"> · {task.notice}</span>}
+      </span>
+    )
   if (task.status === 'done')
     return (
       <span className="text-status-success">
@@ -174,6 +205,7 @@ function StatusLine({ task }: { task: UploadTask }) {
           {task.etaMs !== null && ` · 还剩 ${formatEta(task.etaMs)}`}
         </span>
       )}
+      {task.notice && <span className="text-text-muted"> · {task.notice}</span>}
     </span>
   )
 }
@@ -185,18 +217,42 @@ export function formatEta(ms: number): string {
   return `${minutes} 分 ${seconds % 60} 秒`
 }
 
+function ResumeButton({ task }: { task: UploadTask }) {
+  const { resume } = useUpload()
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        className="hidden"
+        data-testid={`upload-resume-input-${task.id}`}
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) resume(task.id, file)
+        }}
+      />
+      <Button size="sm" variant="secondary" onClick={() => input.current?.click()}>
+        接着传
+      </Button>
+    </>
+  )
+}
+
 function UploadRow({ task }: { task: UploadTask }) {
   const { cancel, retry } = useUpload()
   const done = task.status === 'done'
   const failed = task.status === 'failed'
+  const paused = task.status === 'paused'
   return (
     <li className="flex flex-col gap-1 py-2">
       <div className="flex items-start gap-2">
         <span
           className="min-w-0 flex-1 truncate text-small text-text-primary"
-          title={task.file.name}
+          title={task.fileName}
         >
-          {task.file.name}
+          {task.fileName}
         </span>
         {done ? (
           <CircleCheck className="size-4 shrink-0 text-status-success" aria-hidden />
@@ -210,7 +266,7 @@ function UploadRow({ task }: { task: UploadTask }) {
               focusRing,
               'shrink-0 rounded-control p-1 text-text-muted hover:text-text-primary',
             )}
-            aria-label={`取消上传 ${task.file.name}`}
+            aria-label={`取消上传 ${task.fileName}`}
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -243,6 +299,11 @@ function UploadRow({ task }: { task: UploadTask }) {
           </Button>
         </div>
       )}
+      {paused && (
+        <div className="flex justify-end">
+          <ResumeButton task={task} />
+        </div>
+      )}
     </li>
   )
 }
@@ -255,6 +316,8 @@ export function UploadTray() {
   const finishedRef = useRef(0)
   const { toast } = useToast()
   const active = tasks.filter((t) => !['done', 'failed', 'cancelled'].includes(t.status))
+  const running = active.filter((t) => t.status !== 'paused')
+  const paused = active.filter((t) => t.status === 'paused')
   const finished = tasks.filter((t) => t.status === 'done')
 
   // 一批全部结束给一条汇总（不做逐条 toast）
@@ -301,7 +364,11 @@ export function UploadTray() {
         )}
       >
         <Upload className="size-4" aria-hidden />
-        {allDone ? `已上传 ${finished.length} 个` : `上传 ${finished.length + 1}/${tasks.length}`}
+        {allDone
+          ? `已上传 ${finished.length} 个`
+          : running.length === 0 && paused.length > 0
+            ? `未传完 ${paused.length} 个`
+            : `上传 ${finished.length + 1}/${tasks.length}`}
       </button>
     )
 
@@ -317,9 +384,11 @@ export function UploadTray() {
       <header className="flex items-center justify-between gap-2 border-b border-line-hairline px-4 py-2">
         <div className="min-w-0">
           <p className="text-small text-text-primary">
-            {active.length > 0
+            {running.length > 0
               ? `正在上传 ${tasks.length - active.length + 1}/${tasks.length}`
-              : `上传完成 ${finished.length} 个`}
+              : paused.length > 0
+                ? `未传完 ${paused.length} 个`
+                : `上传完成 ${finished.length} 个`}
           </p>
           <p className="text-caption text-text-muted">
             照片会自动压到长边 4096，需要原图可打开下面的开关

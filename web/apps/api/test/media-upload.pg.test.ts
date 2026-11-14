@@ -13,6 +13,8 @@ import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000e1'
 const OTHER_TENANT = '019a5d00-0000-7000-8000-0000000000e2'
+/** 大文件抽样指纹：前 16 位是固定标记，其余是抽样摘要（格式与内容哈希一样是 64 位 hex） */
+const fingerprint = (digit: string) => `f19e7d2c4b8a6035${digit.repeat(48)}`
 /** 片大小调成 512 字节：单测不必造十几 MB 的样本，分片逻辑与 8 MB 完全一致 */
 const CHUNK = 512
 
@@ -239,6 +241,90 @@ describe.skipIf(!hasTestDatabase())('分片上传（B4-1）', () => {
     await expect(uploads.complete(actor, doctored.uploadId)).rejects.toMatchObject({
       code: 'MEDIA_HASH_MISMATCH',
     })
+  })
+
+  it('大文件按抽样指纹找回会话，收尾不比对内容哈希', async () => {
+    const bytes = await sampleImage(340, 240)
+    const start = (value: string, name = 'big-walk.mp4') =>
+      uploads.start(actor, {
+        projectId: ids.project,
+        name,
+        size: bytes.byteLength,
+        contentType: 'image/jpeg',
+        sha256: value,
+      })
+    const first = await start(fingerprint('a'))
+    expect(first.received).toBe(0)
+    await uploads.appendPart(actor, {
+      uploadId: first.uploadId,
+      offset: 0,
+      body: bytes.subarray(0, CHUNK),
+    })
+    // 刷新后前端只拿指纹来问：同项目、同指纹、同大小、同文件名 → 还是那一条会话，received 还在
+    const again = await start(fingerprint('a'))
+    expect(again.uploadId).toBe(first.uploadId)
+    expect(again.received).toBe(CHUNK)
+
+    await sendAll({ uploadId: first.uploadId, received: CHUNK }, bytes)
+    const uploaded = await uploads.complete(actor, first.uploadId)
+    expect(uploaded.sha256).toBe(sha(bytes))
+    expect(uploaded.byteSize).toBe(bytes.byteLength)
+    // 会话里留的是指纹，不是内容哈希：收尾跳过内容比对，大小与探测照旧
+    const row = await admin.query<{ sha256: string; status: string }>(
+      'select sha256, status from media_upload_sessions where id = $1',
+      [first.uploadId],
+    )
+    expect(row.rows[0]?.sha256).toBe(fingerprint('a'))
+    expect(row.rows[0]?.status).toBe('done')
+
+    // 指纹不同（另一个文件）→ 另开一条会话，不串到上面那条
+    const other = await start(fingerprint('b'), 'big-walk-other.mp4')
+    expect(other.uploadId).not.toBe(first.uploadId)
+    expect(other.received).toBe(0)
+  })
+
+  it('过期但还没清理的会话：再开同一文件时让位，新会话从 0 开始', async () => {
+    const bytes = await sampleImage(310, 210)
+    const start = () =>
+      uploads.start(actor, {
+        projectId: ids.project,
+        name: 'expired-big.mp4',
+        size: bytes.byteLength,
+        contentType: 'image/jpeg',
+        sha256: fingerprint('c'),
+      })
+    const stale = await start()
+    await uploads.appendPart(actor, {
+      uploadId: stale.uploadId,
+      offset: 0,
+      body: bytes.subarray(0, CHUNK),
+    })
+    await admin.query('update media_upload_sessions set expires_at = $2 where id = $1', [
+      stale.uploadId,
+      new Date(Date.now() - 1000),
+    ])
+
+    const fresh = await start()
+    expect(fresh.uploadId).not.toBe(stale.uploadId)
+    expect(fresh.received).toBe(0)
+
+    const old = await admin.query<{ status: string }>(
+      'select status from media_upload_sessions where id = $1',
+      [stale.uploadId],
+    )
+    expect(old.rows[0]?.status).toBe('expired')
+    await expect(
+      uploads.appendPart(actor, {
+        uploadId: stale.uploadId,
+        offset: CHUNK,
+        body: bytes.subarray(CHUNK, CHUNK * 2),
+      }),
+    ).rejects.toMatchObject({ code: 'MEDIA_UPLOAD_NOT_FOUND' })
+
+    // 新会话能正常传完入库
+    await sendAll(fresh, bytes)
+    const uploaded = await uploads.complete(actor, fresh.uploadId)
+    expect(uploaded.byteSize).toBe(bytes.byteLength)
   })
 
   it('两个会话同时传，互不干扰；会话过期后清理连行带分片', async () => {
