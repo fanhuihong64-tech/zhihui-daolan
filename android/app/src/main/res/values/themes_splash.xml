@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 由 web/packages/icons/scripts/gen.ts 生成（在 web/ 下运行 pnpm gen），勿手改 -->
+<!-- 与 web/packages/icons 的生成物同名；v2 换标期间由安卓手工维护（待 web gen 同步后恢复生成） -->
 <resources>
-    <!-- Android 12+ SplashScreen：黛蓝底，「径印」居中；需要 androidx.core:core-splashscreen -->
+    <!-- Android 12+ SplashScreen：暖白底，「径」字主标居中；需要 androidx.core:core-splashscreen -->
     <style name="Theme.Zhijing.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/zj_brand_night</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>
         <item name="postSplashScreenTheme">@style/Theme.Zhijing</item>
     </style>
 </resources>

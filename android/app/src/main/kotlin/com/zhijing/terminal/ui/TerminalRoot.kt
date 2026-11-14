@@ -33,7 +33,6 @@ import com.zhijing.core.activation.ActivationUi
 import com.zhijing.core.activation.CodeAttempt
 import com.zhijing.core.activation.CodeCheck
 import com.zhijing.core.design.TerminalTokens
-import com.zhijing.core.generated.ZjTokens
 import com.zhijing.core.server.ServerHealthResult
 import com.zhijing.core.server.ServerSource
 import com.zhijing.core.server.ServerUrls
@@ -74,6 +73,7 @@ import com.zhijing.terminal.ui.screens.WifiScreen
 import com.zhijing.terminal.ui.screens.WifiUi
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.ZjEase
+import com.zhijing.terminal.ui.theme.ZjObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -297,9 +297,9 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                 }
             },
     ) {
-        Crossfade(targetState = stage, animationSpec = tween(ZjTokens.Motion.durationEnterMs, easing = ZjEase), label = "stage") { s ->
+        Crossfade(targetState = stage, animationSpec = tween(ZjObject.durationEnterMs, easing = ZjEase), label = "stage") { s ->
             // 安装、联网、激活、维护各页用墨白（浅色）主题：白天室内装机看得清，朱砂只留给设备码这类关键数字；
-            // 启动页保持黛蓝（与系统启动画面衔接），进导览后由 GuideHost 按终端定制换配色
+            // 启动页保持暖白纸面（与系统启动画面衔接），进导览后由 GuideHost 按终端定制换配色
             CompositionLocalProvider(LocalTerminalColors provides if (s == Stage.Splash) LocalTerminalColors.current else TerminalTokens.Light) {
                 when (s) {
                     Stage.Splash -> SplashScreen(info.appVersion)

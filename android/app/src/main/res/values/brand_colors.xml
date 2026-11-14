@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 由 web/packages/icons/scripts/gen.ts 生成（在 web/ 下运行 pnpm gen），勿手改 -->
+<!-- 与 web/packages/icons 的生成物同名；v2 换标期间由安卓手工维护（待 web gen 同步后恢复生成） -->
 <resources>
-    <!-- 印面朱砂：图标背景 -->
-    <color name="ic_launcher_background">#FFB4412A</color>
-    <!-- 终端深色底（黛蓝）：启动页 -->
-    <color name="zj_brand_night">#FF141B24</color>
+    <!-- 图标渐变起点（adaptive icon 背景取 drawable/ic_launcher_background 的渐变，此色做兜底） -->
+    <color name="ic_launcher_background">#FFC0462C</color>
+    <!-- 启动窗口底色：暖白（v2 纸面），与 Compose 启动页衔接 -->
+    <color name="zj_brand_night">#FFF7F4EE</color>
 </resources>

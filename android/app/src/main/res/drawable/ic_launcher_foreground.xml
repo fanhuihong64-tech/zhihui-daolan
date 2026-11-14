@@ -1,23 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 由 web/packages/icons/scripts/gen.ts 生成（在 web/ 下运行 pnpm gen），勿手改 -->
+<!-- 「径」字 App 图标前景：按 ref/logo-a2.png 重画（两段圆滑弧 S + 细颈 + 终点细环/圆点），栅格 108。
+     S 笔画 10.5；粗路末端停在环外，用 3.0 宽的细颈接到环外沿；环外径 16、环线 2.6、
+     圆点 2.5，环内半径 5.4 与点之间留 2.9 的底色空隙。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="1.5"
-        android:scaleY="1.5"
-        android:translateX="18"
-        android:translateY="18">
-        <path
-            android:pathData="M9 36 H21 V24 H33 V18.5"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="5"
-            android:strokeLineJoin="miter"
-            android:strokeLineCap="butt" />
-        <path
-            android:pathData="M28.5,11.5 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0"
-            android:fillColor="#FFFFFFFF" />
-    </group>
+    <path
+        android:pathData="M55,37 C50,37 46,37.5 41,40.5 C34,44 30,50 36,56 C44,63 60,62.5 68,67 C75,71 73,77 62,78.5 C53,79.5 44,79 39,77"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="10.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M55,37 L62.2,37"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M71,37 m-6.7,0 a6.7,6.7 0 1,0 13.4,0 a6.7,6.7 0 1,0 -13.4,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.6"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M71,37 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0"
+        android:fillColor="#FFFFFFFF" />
 </vector>

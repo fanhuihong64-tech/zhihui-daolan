@@ -52,18 +52,18 @@ import kotlin.math.roundToInt
 
 /** 地图叠加层的固定色（标记在任何主题下都不变色，终端体验设计 §5.2 / §10.2） */
 object MapInk {
-    val plate = Color(0xFF1F2A37) // 黛蓝 dai.875
-    val selected = Color(0xFF2B5F92) // 石青 azurite.600
+    val plate = Color(0xFF1F1B16) // 墨黑
+    val selected = Color(0xFFC0462C) // 朱砂：选中的点位
     /**
      * 临时关闭的点位：标记变灰（详情里写明原因）。颜色取 :core 的设计令牌
-     * [com.zhijing.core.design.TerminalTokens.Map.closedPlate]（#5B6572），不在这里写裸色值：
-     * 对白字 5.92:1、对图标墨色 #E3E8EE 4.80:1，均 ≥ 4.5:1（R29；旧值 #8A94A0 对白只有约 3.08:1）。
+     * [com.zhijing.core.design.TerminalTokens.Map.closedPlate]（#6E675C），不在这里写裸色值：
+     * 对白字 5.6:1、对图标墨色 #F2EEE7 4.9:1，均 ≥ 4.5:1（R29；旧值 #8A94A0 对白只有约 3.08:1）。
      */
     val closed = com.zhijing.core.design.TerminalTokens.Map.closedPlate
-    val here = Color(0xFFB4412A) // 朱砂 cinnabar.600
-    val hereHalo = Color(0x33B4412A)
+    val here = Color(0xFFC0462C) // 朱砂：您在这里
+    val hereHalo = Color(0x33C0462C)
     val stroke = Color.White
-    val icon = Color(0xFFE3E8EE)
+    val icon = Color(0xFFF2EEE7)
 }
 
 /** 图标 key → VectorDrawable（docs/assets/terminal-icons 生成的 21 枚） */

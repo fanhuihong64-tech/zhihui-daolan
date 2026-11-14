@@ -120,7 +120,7 @@ object MapLibreEngine : MapEngine {
         val clusterRadius = "%.2f".format(java.util.Locale.ROOT, 28 * unitDp)
         val iconSizeText = "%.4f".format(java.util.Locale.ROOT, iconSize)
         // 底图外的留白：底图边缘主色；还没取到时用黛蓝页面底 dai.950
-        val bg = edgeColor ?: "#141B24"
+        val bg = edgeColor ?: "#F7F4EE"
         // 点位符号层：显示档 0/1/2 × 带牌/不带牌；缩放门槛（哪档起可见、哪档起带牌）由引擎按相机运行时设置，
         // 这里只定结构：不带牌层取 iconN、带牌层取 iconL、选中层取 iconS，三者都是要素属性里的图片名。
         // FAR 档（level 0）的不带牌层是远景下唯一显示单点的层，须再排除预聚合成员（clustered=true）：
@@ -150,14 +150,14 @@ object MapLibreEngine : MapEngine {
                        {"id":"route-casing","type":"line","source":"$ROUTE_SOURCE","layout":{"line-cap":"round","line-join":"round"},
                         "paint":{"line-color":"#FFFFFF","line-width":$casingWidth,"line-opacity":0.35}},
                        {"id":"route-line","type":"line","source":"$ROUTE_SOURCE","layout":{"line-cap":"round","line-join":"round"},
-                        "paint":{"line-color":"#2B5F92","line-width":$lineWidth,"line-opacity":0.78}},
+                        "paint":{"line-color":"#1F1B16","line-width":$lineWidth,"line-opacity":0.78}},
                        {"id":"route-connector","type":"line","source":"$ROUTE_CONNECTOR_SOURCE","layout":{"line-cap":"round"},
-                        "paint":{"line-color":"#2B5F92","line-width":${"%.2f".format(java.util.Locale.ROOT, 6 * unitDp)},"line-opacity":0.78,"line-dasharray":[2,2]}},
+                        "paint":{"line-color":"#1F1B16","line-width":${"%.2f".format(java.util.Locale.ROOT, 6 * unitDp)},"line-opacity":0.78,"line-dasharray":[2,2]}},
                        {"id":"route-end","type":"circle","source":"$ROUTE_END_SOURCE",
-                        "paint":{"circle-radius":${"%.2f".format(java.util.Locale.ROOT, 7 * unitDp)},"circle-color":"#2B5F92","circle-stroke-color":"#FFFFFF","circle-stroke-width":${"%.2f".format(java.util.Locale.ROOT, 2 * unitDp)}}},
+                        "paint":{"circle-radius":${"%.2f".format(java.util.Locale.ROOT, 7 * unitDp)},"circle-color":"#C0462C","circle-stroke-color":"#FFFFFF","circle-stroke-width":${"%.2f".format(java.util.Locale.ROOT, 2 * unitDp)}}},
                        {"id":"${MarkerGl.LAYER_CLUSTER_BG}","type":"circle","source":"${MarkerGl.POI_SOURCE}",
                         "filter":["has","point_count"],
-                        "paint":{"circle-color":"#1F2A37","circle-radius":$clusterRadius}},
+                        "paint":{"circle-color":"#1F1B16","circle-radius":$clusterRadius}},
                        $poiLayers,
                        {"id":"${MarkerGl.LAYER_CLUSTER}","type":"symbol","source":"${MarkerGl.POI_SOURCE}",
                         "filter":["has","point_count"],

@@ -58,7 +58,7 @@ fun TextStyle.scaledForUi(uiScale: Float): TextStyle {
     )
 }
 
-val LocalTerminalColors = staticCompositionLocalOf { TerminalTokens.Dark }
+val LocalTerminalColors = staticCompositionLocalOf { TerminalTokens.Light }
 val LocalTerminalMetrics = staticCompositionLocalOf {
     TerminalMetrics(1080, 1920, TerminalLayout.PORTRAIT, 1f)
 }
@@ -106,8 +106,8 @@ object TerminalType {
     val slotSmall = style(40f, 48f, FontWeight.Normal, family = ZjMono)
 }
 
-/** 全局曲线 cubic-bezier(0.22, 1, 0.36, 1)（终端体验设计 §10.5） */
-val ZjEase = com.zhijing.core.generated.ZjTokens.Motion.easing
+/** 全局曲线 cubic-bezier(0.22, 1, 0.36, 1)（设计规范 v2；与物件层同一条，无弹跳） */
+val ZjEase = ZjObject.ease
 
 /**
  * 终端主题：按短边 1080 重设密度（1 设计单位 = 1 dp），按物理尺寸设字号系数，提供终端语义色。
@@ -119,7 +119,7 @@ val ZjEase = com.zhijing.core.generated.ZjTokens.Motion.easing
  */
 @Composable
 fun TerminalTheme(
-    colors: TerminalColors = TerminalTokens.Dark,
+    colors: TerminalColors = TerminalTokens.Light,
     diagonalInches: Float? = null,
     fontCoefficientOverride: Float? = null,
     content: @Composable () -> Unit,
