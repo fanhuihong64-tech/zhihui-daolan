@@ -869,6 +869,10 @@ export const users = pgTable(
     lastTenantId: uuid('last_tenant_id').references((): AnyPgColumn => tenants.id, {
       onDelete: 'set null',
     }),
+    /** 上次进入的项目（登录落地用，0043）：只有项目级权限的账号下次登录直接落到这里 */
+    lastProjectId: uuid('last_project_id').references((): AnyPgColumn => projects.id, {
+      onDelete: 'set null',
+    }),
     /** TOTP 密钥（对称加密后存储） */
     totpSecret: text('totp_secret'),
     /** 正在绑定、尚未验证的 TOTP 密钥（对称加密） */
@@ -902,6 +906,10 @@ export const sessions = pgTable(
     stage: text('stage').notNull().default('active'),
     /** 当前租户（会话不属于任何租户，所以不叫 tenant_id、不受 RLS 约束） */
     activeTenantId: uuid('active_tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    /** 当前所在的项目（0043）：null = 在系统层；项目级账号进入项目后写这里 */
+    activeProjectId: uuid('active_project_id').references(() => projects.id, {
+      onDelete: 'cascade',
+    }),
     previewRoleKey: text('preview_role_key'),
     stepUpAt: timestamptz('step_up_at'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),

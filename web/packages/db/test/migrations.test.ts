@@ -380,6 +380,28 @@ describe.skipIf(!dbAvailable)(
       expect(await migrator.up()).toEqual(tags.slice(tags.indexOf('0025_poi_simplification')))
     })
 
+    it('0043 会话层级两列：up 后是两列可空列，down 删掉，再 up 恢复（旧数据不受影响）', async () => {
+      const migrator = new Migrator(admin, await loadMigrations())
+      const columns = async () =>
+        (
+          await admin.query<{ table_name: string; column_name: string; is_nullable: string }>(
+            `select table_name, column_name, is_nullable
+               from information_schema.columns
+              where (table_name = 'sessions' and column_name = 'active_project_id')
+                 or (table_name = 'users' and column_name = 'last_project_id')
+              order by table_name`,
+          )
+        ).rows
+      expect(await columns()).toEqual([
+        { table_name: 'sessions', column_name: 'active_project_id', is_nullable: 'YES' },
+        { table_name: 'users', column_name: 'last_project_id', is_nullable: 'YES' },
+      ])
+      expect(await migrator.down()).toEqual(['0043_scope_layers'])
+      expect(await columns()).toEqual([])
+      expect(await migrator.up()).toEqual(['0043_scope_layers'])
+      expect(await columns()).toHaveLength(2)
+    })
+
     it('已执行的迁移被改动：拒绝继续', async () => {
       const migrations = await loadMigrations()
       const tampered: Migration[] = migrations.map((m, i) =>
