@@ -218,11 +218,6 @@
   font-size: 14px;
   color: var(--zj-obj-ink-3);
 }
-.zj-figure__note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--zj-obj-ink-3);
-}
 .zj-figure-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -397,10 +392,11 @@
   padding: 0;
   overflow: hidden;
 }
+/* 悬停整块浮起、指针变手形：这块图能点进去 */
 .zj-thumb-card:is(:hover, [data-state="hover"]) {
-  transform: none;
+  transform: translateY(var(--zj-obj-card-lift));
   border-color: var(--zj-obj-line-strong);
-  box-shadow: var(--zj-obj-shadow-card);
+  box-shadow: var(--zj-obj-shadow-float);
 }
 
 /* 开局引导：一行可收起的卡片 + 六步 */

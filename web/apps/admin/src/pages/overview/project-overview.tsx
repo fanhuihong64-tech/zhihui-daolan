@@ -193,29 +193,54 @@ function SpaceThumb({
           viewBox={`0 0 ${basemap.width} ${basemap.height}`}
           className="absolute inset-0 size-full"
         >
+          {/* 点位：Logo 的「终点圆点 + 细环」；终端：一块立着的小屏幕。两种形状本身就分得开 */}
           {pois.map((p) => (
-            <circle
-              key={p.id}
-              cx={p.pixel.x}
-              cy={p.pixel.y}
-              r={r}
-              className="fill-(--zj-map-marker-default-fill) stroke-(--zj-map-marker-default-ring)"
-              strokeWidth={r / 2}
-            />
-          ))}
-          {devices.map((d) =>
-            d.position ? (
-              <rect
-                key={d.id}
-                x={d.position.pixel.x - r * 1.5}
-                y={d.position.pixel.y - r * 1.5}
-                width={r * 3}
-                height={r * 3}
-                className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
-                strokeWidth={r * 0.8}
+            <g key={p.id}>
+              <circle
+                cx={p.pixel.x}
+                cy={p.pixel.y}
+                r={r * 1.2}
+                fill="none"
+                className="stroke-(--zj-map-marker-default-ring)"
+                strokeWidth={r * 0.4}
               />
-            ) : null,
-          )}
+              <circle
+                cx={p.pixel.x}
+                cy={p.pixel.y}
+                r={r * 0.6}
+                className="fill-(--zj-map-marker-default-fill)"
+              />
+            </g>
+          ))}
+          {devices.map((d) => {
+            if (!d.position) return null
+            const w = r * 2.6
+            const h = r * 1.7
+            const x = d.position.pixel.x - w / 2
+            const y = d.position.pixel.y - h / 2
+            return (
+              <g
+                key={d.id}
+                className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
+                strokeWidth={r * 0.35}
+                strokeLinecap="round"
+              >
+                <rect x={x} y={y} width={w} height={h} rx={r * 0.4} />
+                <line
+                  x1={d.position.pixel.x}
+                  y1={y + h}
+                  x2={d.position.pixel.x}
+                  y2={y + h + r * 0.7}
+                />
+                <line
+                  x1={d.position.pixel.x - r * 0.8}
+                  y1={y + h + r * 0.7}
+                  x2={d.position.pixel.x + r * 0.8}
+                  y2={y + h + r * 0.7}
+                />
+              </g>
+            )
+          })}
         </svg>
       </Thumb>
     </Link>
@@ -228,13 +253,11 @@ function KeyFigure({
   label,
   value,
   of,
-  note,
   tone = 'plain',
 }: {
   label: string
   value: number | undefined
   of?: number | undefined
-  note: string
   tone?: 'plain' | 'alert'
 }) {
   return (
@@ -244,7 +267,6 @@ function KeyFigure({
         {value === undefined ? '—' : <Count value={value} />}
         {of !== undefined && <span className="zj-figure__of">/ {of}</span>}
       </dd>
-      <dd className="zj-figure__note">{note}</dd>
     </div>
   )
 }
@@ -447,11 +469,7 @@ export function OverviewPage() {
           <div className="zj-grid zj-grid--main">
             <Panel
               title="底图与点位分布"
-              meta={
-                space
-                  ? `${space.name.zh} · 墨点是点位，方块是终端，点图进入空间与点位`
-                  : '项目的底图，点位和终端都画在上面'
-              }
+              meta={space?.name.zh}
               action={<MoreLink to="/space">空间与点位</MoreLink>}
             >
               <div className="zj-panel-pad">
@@ -475,34 +493,18 @@ export function OverviewPage() {
               </div>
             </Panel>
 
-            <Panel label="关键数字" title="关键数字" meta="内容做到哪了、终端在不在线">
+            <Panel label="关键数字" title="关键数字">
               <dl className="zj-figure-grid">
-                <KeyFigure label="点位" value={pr?.pois} note="底图上落好的位置" />
-                <KeyFigure
-                  label="已写介绍"
-                  value={pr?.poisWithIntro}
-                  of={pr?.pois}
-                  note="有默认语种介绍的点位"
-                />
-                <KeyFigure
-                  label="已生成讲解"
-                  value={pr?.poisWithAudio}
-                  of={pr?.pois}
-                  note="有讲解音频的点位"
-                />
-                <KeyFigure label="设备位" value={pr?.slots} note="规划好要装终端的位置" />
+                <KeyFigure label="点位" value={pr?.pois} />
+                <KeyFigure label="已写介绍" value={pr?.poisWithIntro} of={pr?.pois} />
+                <KeyFigure label="已生成讲解" value={pr?.poisWithAudio} of={pr?.pois} />
+                <KeyFigure label="设备位" value={pr?.slots} />
                 <KeyFigure
                   label="在线"
                   value={devices.data ? online : undefined}
                   of={devices.data ? list.length : undefined}
-                  note="5 分钟内有心跳"
                 />
-                <KeyFigure
-                  label="离线"
-                  value={devices.data ? offline : undefined}
-                  tone="alert"
-                  note={offline ? '已激活但没有心跳' : '没有离线终端'}
-                />
+                <KeyFigure label="离线" value={devices.data ? offline : undefined} tone="alert" />
               </dl>
             </Panel>
           </div>
