@@ -513,9 +513,7 @@
   color: var(--zj-obj-ink-3);
   text-wrap: pretty;
 }
-.zj-guide__steps > li[data-state="current"] {
-  box-shadow: inset 0 2px 0 var(--zj-obj-accent);
-}
+/* 当前步骤只靠 StepDot 的朱砂环表示；格线保持一整条，别被一截红线割断 */
 
 /* 设备行：每行一张卡片，离线的排前面；组内 4、组外 16 */
 .zj-device-list {
@@ -614,8 +612,7 @@
     overflow: visible;
     border-top: 0;
   }
-  .zj-guide__steps > li,
-  .zj-guide__steps > li:first-child {
+  .zj-guide__steps > li:nth-child(n) {
     border: 0;
   }
   .zj-guide__step {
@@ -628,9 +625,6 @@
     bottom: -10px;
     width: var(--zj-obj-hairline);
     background: var(--zj-obj-line-strong);
-  }
-  .zj-guide__steps > li[data-state="current"] {
-    box-shadow: none;
   }
 }
 

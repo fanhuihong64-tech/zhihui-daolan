@@ -223,9 +223,9 @@ function SpaceThumb({
           ))}
           {devices.map((d) => {
             if (!d.position) return null
-            const w = r * 2.6
-            const h = r * 1.7
-            const stand = r * 0.7
+            const w = r * 3
+            const h = r * 2
+            const stand = r * 0.9
             const x = d.position.pixel.x - w / 2
             const y = d.position.pixel.y - stand - h
             return (
@@ -240,12 +240,29 @@ function SpaceThumb({
                   className="stroke-(--zj-obj-page)"
                   strokeWidth={r * 0.5}
                 />
-                <g
+                {/* 深色边框 + 浅色屏面：小尺寸下也能看出是一块屏幕 */}
+                <rect
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  rx={r * 0.4}
                   className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
                   strokeWidth={r * 0.35}
+                />
+                <rect
+                  x={x + r * 0.5}
+                  y={y + r * 0.45}
+                  width={w - r}
+                  height={h - r * 0.9}
+                  rx={r * 0.2}
+                  className="fill-(--zj-obj-card)"
+                />
+                <g
+                  className="stroke-(--zj-map-marker-device-fill)"
+                  strokeWidth={r * 0.4}
                   strokeLinecap="round"
                 >
-                  <rect x={x} y={y} width={w} height={h} rx={r * 0.4} />
                   <line
                     x1={d.position.pixel.x}
                     y1={y + h}
