@@ -114,6 +114,7 @@ data class PackageDevice(
     val slotId: String? = null,
     val orientation: PackageDeviceOrientation? = null,
     val routes: List<PackageDeviceRoute>? = null,
+    val routeOrigin: PackageDeviceRouteOrigin? = null,
     val notices: List<PackageNotice>? = null,
     val terminal: PackageTerminalConfig? = null,
 )
@@ -147,6 +148,13 @@ data class PackageDeviceRoute(
     val meters: Double? = null,
     val minutes: Long? = null,
     val hasStairs: Boolean,
+)
+
+@Serializable
+data class PackageDeviceRouteOrigin(
+    val x: Double,
+    val y: Double,
+    val anchorNodeId: String? = null,
 )
 
 /** 最远可见档 */
