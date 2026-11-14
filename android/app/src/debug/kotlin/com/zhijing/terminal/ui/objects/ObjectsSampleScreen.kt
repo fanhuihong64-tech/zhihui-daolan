@@ -108,12 +108,12 @@ private fun PaperSection(showCaptions: Boolean) {
         SectionTitle("纸面")
         Row(horizontalArrangement = Arrangement.spacedBy(m.scaled(24.dp))) {
             Specimen("白面", showCaptions) {
-                ZjSurface(Modifier.widthIn(min = m.scaled(240.dp)).height(m.scaled(96.dp))) {
+                ZjSurface(Modifier.widthIn(min = m.scaled(240.dp)).height(m.scaled(88.dp))) {
                     Txt("点位名称", TerminalType.item, c.textPrimary)
                 }
             }
             Specimen("分组", showCaptions) {
-                ZjSurface(Modifier.widthIn(min = m.scaled(240.dp)).height(m.scaled(96.dp))) {
+                ZjSurface(Modifier.widthIn(min = m.scaled(240.dp)).height(m.scaled(88.dp))) {
                     Column {
                         Txt("主题", TerminalType.item, c.textPrimary)
                         Txt("二层展厅", TerminalType.label, c.textSecondary)
