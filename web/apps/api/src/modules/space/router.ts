@@ -17,6 +17,7 @@ function actorOf(context: RequestContext): SpaceActor {
     tenantId: principal.tenantId,
     userId: principal.userId,
     scope: projectScopeOf(principal),
+    permissions: principal.permissions,
     ip: context.ip,
     userAgent: context.userAgent,
     traceId: context.traceId,

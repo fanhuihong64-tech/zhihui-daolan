@@ -3,7 +3,14 @@ import { createWriteStream } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { BasemapProgress, BasemapVersion, EventType, I18nText, Space } from '@zhijing/contract'
+import type {
+  BasemapProgress,
+  BasemapVersion,
+  EventType,
+  I18nText,
+  Permission,
+  Space,
+} from '@zhijing/contract'
 import {
   BASEMAP_ZOOM_OFFSET,
   basemapMaxLevel,
@@ -47,6 +54,8 @@ export interface SpaceActor {
   tenantId: string
   userId: string | null
   scope: ProjectScope | undefined
+  /** 调用者的权限点（路由层从会话填入；内部系统调用不传）。撤回设备位操作时再校验一次 */
+  permissions?: ReadonlySet<Permission> | undefined
   ip?: string | undefined
   userAgent?: string | undefined
   traceId?: string | undefined

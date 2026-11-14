@@ -219,22 +219,27 @@ export class SpaceOperations {
       : []
     const poiNow = new Map(currentPois.map((r) => [r.id, r] as const))
     const slotNow = new Map(currentSlots.map((r) => [r.id, r] as const))
+    const canSlot = this.#canManageSlots(actor)
     const items = rows.map((row) =>
-      this.#toContract(row, row.targetType === 'poi' ? poiNow : slotNow),
+      this.#toContract(row, row.targetType === 'poi' ? poiNow : slotNow, canSlot),
     )
     const latestUndoable =
       items.find((item) => item.canUndo && item.actorUserId === actor.userId)?.id ?? null
     return { items, latestUndoableId: latestUndoable }
   }
 
-  /** 撤回本人在这个空间最近一次操作 */
+  /** 撤回本人在这个空间最近一次操作（跳过本人无权撤回的设备位操作） */
   async undoLatest(actor: SpaceActor, spaceId: string): Promise<UndoResult> {
     const space = await this.#spaces.space(actor, spaceId)
     const actorUserId = actor.userId
     if (!actorUserId) throw contractError('OPERATION_NOT_FOUND')
-    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+    const canSlot = this.#canManageSlots(actor)
+    const rows = await withTenant(this.#db, actor.tenantId, (tx) =>
       tx
-        .select({ id: spaceEditOperations.id })
+        .select({
+          id: spaceEditOperations.id,
+          targetType: spaceEditOperations.targetType,
+        })
         .from(spaceEditOperations)
         .where(
           and(
@@ -244,11 +249,17 @@ export class SpaceOperations {
             sql`${spaceEditOperations.kind} <> 'undo'`,
           ),
         )
-        .orderBy(desc(spaceEditOperations.createdAt))
-        .limit(1),
+        .orderBy(desc(spaceEditOperations.createdAt), desc(spaceEditOperations.id))
+        .limit(50),
     )
+    const row = rows.find((r) => r.targetType !== 'slot' || canSlot)
     if (!row) throw contractError('OPERATION_NOT_FOUND')
     return this.#undo(actor, space.id, row.id)
+  }
+
+  /** 设备位操作沿用设备位权限；点位操作沿用空间编辑权限（路由层已校验） */
+  #canManageSlots(actor: SpaceActor): boolean {
+    return actor.permissions?.has('device.slot.manage') ?? false
   }
 
   /** 撤回指定操作（整批一起回） */
@@ -265,6 +276,8 @@ export class SpaceOperations {
         .where(and(eq(spaceEditOperations.id, id), eq(spaceEditOperations.spaceId, spaceId)))
         .for('update')
       if (!op) throw contractError('OPERATION_NOT_FOUND')
+      if (op.targetType === 'slot' && !this.#canManageSlots(actor))
+        throw contractError('PERMISSION_DENIED', { permission: 'device.slot.manage' })
       if (op.kind === 'undo')
         throw contractError('VALIDATION_FAILED', {
           issues: [{ path: ['id'], message: '撤回记录不能再撤回（重做暂未开放）' }],
@@ -372,7 +385,7 @@ export class SpaceOperations {
         ...(actor.traceId ? { traceId: actor.traceId } : {}),
       })
       if (!undoRow) throw contractError('INTERNAL_ERROR')
-      const resultItems = await this.#reload(tx, [op.id, undoRow.id])
+      const resultItems = await this.#reload(tx, [op.id, undoRow.id], this.#canManageSlots(actor))
       const operation = resultItems.find((r) => r.id === op.id)
       const undoDone = resultItems.find((r) => r.id === undoRow.id)
       if (!operation || !undoDone) throw contractError('INTERNAL_ERROR')
@@ -562,7 +575,7 @@ export class SpaceOperations {
     )
   }
 
-  async #reload(tx: Transaction, ids: string[]) {
+  async #reload(tx: Transaction, ids: string[], canSlot: boolean) {
     const rows = await tx
       .select()
       .from(spaceEditOperations)
@@ -587,12 +600,15 @@ export class SpaceOperations {
       : []
     const poiNow = new Map(currentPois.map((r) => [r.id, r] as const))
     const slotNow = new Map(currentSlots.map((r) => [r.id, r] as const))
-    return rows.map((row) => this.#toContract(row, row.targetType === 'poi' ? poiNow : slotNow))
+    return rows.map((row) =>
+      this.#toContract(row, row.targetType === 'poi' ? poiNow : slotNow, canSlot),
+    )
   }
 
   #toContract(
     row: typeof spaceEditOperations.$inferSelect,
     current: Map<string, { version: number; deletedAt: Date | null }>,
+    canSlot: boolean,
   ): SpaceOperation {
     const undone = row.undoneAt !== null
     const after = row.after as SpaceOperationSnapshot[]
@@ -606,6 +622,9 @@ export class SpaceOperations {
     } else if (undone) {
       canUndo = false
       reason = 'already_undone'
+    } else if (row.targetType === 'slot' && !canSlot) {
+      canUndo = false
+      reason = 'forbidden'
     } else if (
       !after.length ||
       after.some((snap) => !sameSnapshot(snap, current.get(snap.id), expectDeleted))
