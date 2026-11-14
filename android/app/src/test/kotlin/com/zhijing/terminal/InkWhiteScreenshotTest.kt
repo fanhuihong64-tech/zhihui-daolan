@@ -164,6 +164,12 @@ class InkWhiteScreenshotTest {
         MaintenanceScreen(true, "", unlocked = true, wrongPin = false, deviceOwner = false, info = info("1920×1080"), actions = maintenance)
     }
 
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun maintenanceUnlockedPortrait() = shoot("maintenance-unlocked-portrait") {
+        MaintenanceScreen(true, "", unlocked = true, wrongPin = false, deviceOwner = false, info = info("1080×1920"), actions = maintenance)
+    }
+
     /** 径印三版：浅底墨印（本主题）、深底反白印，各配顶栏 */
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
