@@ -46,6 +46,7 @@ import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
+import com.zhijing.terminal.ui.theme.ZjObject
 import android.graphics.BitmapFactory
 import java.io.File
 import kotlin.math.roundToInt
@@ -152,14 +153,14 @@ fun MarkerPlate(
                 contentAlignment = Alignment.Center,
             ) { Txt(count.toString(), TerminalType.item.copy(fontFamily = ZjMono), MapInk.icon) }
         } else {
-            val outer = RoundedCornerShape(if (size > 60.dp) 18.dp else 14.dp)
+            val outer = RoundedCornerShape(if (size > 60.dp) ZjObject.card else ZjObject.grip)
             Box(
                 Modifier
                     .size(size)
                     .clip(outer)
                     .background(MapInk.stroke)
                     .padding(stroke)
-                    .clip(RoundedCornerShape(if (size > 60.dp) 14.dp else 11.dp))
+                    .clip(RoundedCornerShape(if (size > 60.dp) ZjObject.grip else ZjObject.control))
                     .background(color),
                 contentAlignment = Alignment.Center,
             ) {
@@ -179,10 +180,10 @@ fun MarkerPlate(
 fun NamePlate(text: String, color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(ZjObject.grip))
             .background(MapInk.stroke)
             .padding(2.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(ZjObject.control))
             .background(color)
             .padding(horizontal = 18.dp, vertical = 6.dp),
     ) { Txt(text, TerminalType.body.copy(lineHeight = TerminalType.body.fontSize * 1.3f), MapInk.stroke, maxLines = 1) }
@@ -202,10 +203,10 @@ fun YouAreHere(label: String, modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .offset(y = (-6).dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(ZjObject.control))
                 .background(MapInk.stroke)
                 .padding(2.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(ZjObject.tag))
                 .background(MapInk.here)
                 .padding(horizontal = 14.dp, vertical = 4.dp),
         ) { Txt(label, TerminalType.label, MapInk.stroke, maxLines = 1) }

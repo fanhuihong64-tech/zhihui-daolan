@@ -73,4 +73,8 @@ object ZjObject {
     /** 晨光渐变：朱砂 → 赭金，135°（左上到右下）。只给主按钮、重点卡描边、Logo */
     fun sweep(start: Color, end: Color): Brush =
         Brush.linearGradient(listOf(start, end), start = Offset.Zero, end = Offset.Infinite)
+
+    /** 按路径坐标铺的渐变（Logo 用）：起点 / 终点跟着图形自己的坐标系，不随画布缩放跑偏 */
+    fun sweepBetween(start: Offset, end: Offset, from: Color, to: Color): Brush =
+        Brush.linearGradient(listOf(from, to), start = start, end = end)
 }
