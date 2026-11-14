@@ -41,6 +41,7 @@ import type { Principal } from '../../context.js'
 import { recordTimingMark } from '../../observability/request-timing.js'
 import { assetKey, recordAsset } from '../content/store.js'
 import type { ContentActor, ContentService } from '../content/texts.pg.js'
+import { isFingerprint } from './fingerprint.js'
 import type { MediaLibrary } from './library.pg.js'
 import { needsTranscode } from './library.pg.js'
 
@@ -131,13 +132,16 @@ export class MediaUploads {
     if (input.size <= 0 || input.size > MEDIA_MAX_BYTES)
       throw contractError('MEDIA_INVALID', { detail: '文件大小超出范围' })
     const now = new Date()
-    // 同一文件（同哈希）上次没传完：复用那条，received > 0 就是续传点
+    // 同一文件（同哈希）上次没传完：复用那条，received > 0 就是续传点。
+    // >200MB 的文件前端传的是抽样指纹（sha256 列里带指纹标记），匹配口径是「项目 + 指纹 + 大小 + 文件名」；
+    // 大小分开再比一次，指纹抽样漏掉的改字节也至少不会串到别的文件上。
     const pending = input.sha256
       ? await this.#find(
           actor,
           and(
             eq(mediaUploadSessions.projectId, input.projectId),
             eq(mediaUploadSessions.sha256, input.sha256),
+            eq(mediaUploadSessions.size, input.size),
             eq(mediaUploadSessions.status, 'uploading'),
             eq(mediaUploadSessions.createdBy, actor.userId as string),
             eq(mediaUploadSessions.name, input.name.slice(0, 200)),
@@ -146,40 +150,61 @@ export class MediaUploads {
         )
       : undefined
     if (pending) return sessionOut(pending)
-    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) => {
-      const inserted = await tx
-        .insert(mediaUploadSessions)
-        .values({
-          tenantId: actor.tenantId,
-          projectId: input.projectId,
-          name: input.name.slice(0, 200),
-          size: input.size,
-          contentType: input.contentType.slice(0, 120),
-          sha256: input.sha256 ?? null,
-          chunkSize: this.#chunkSize,
-          ...(input.title ? { title: input.title.slice(0, 100) } : {}),
-          tags: [...new Set(input.tags ?? [])].slice(0, 20),
-          createdBy: actor.userId,
-          expiresAt: sessionExpiry(now),
-        })
-        // 两个标签页同时点上传同一文件：撞唯一索引时返回已有那条（下面重新查）
-        .onConflictDoNothing()
-        .returning()
-      return inserted
-    })
+    const insert = () =>
+      withTenant(this.#db, actor.tenantId, async (tx) => {
+        const inserted = await tx
+          .insert(mediaUploadSessions)
+          .values({
+            tenantId: actor.tenantId,
+            projectId: input.projectId,
+            name: input.name.slice(0, 200),
+            size: input.size,
+            contentType: input.contentType.slice(0, 120),
+            sha256: input.sha256 ?? null,
+            chunkSize: this.#chunkSize,
+            ...(input.title ? { title: input.title.slice(0, 100) } : {}),
+            tags: [...new Set(input.tags ?? [])].slice(0, 20),
+            createdBy: actor.userId,
+            expiresAt: sessionExpiry(now),
+          })
+          // 两个标签页同时点上传同一文件：撞唯一索引时返回已有那条（下面重新查）
+          .onConflictDoNothing()
+          .returning()
+        return inserted
+      })
+    const [row] = await insert()
     if (row) return sessionOut(row)
-    const again = input.sha256
-      ? await this.#find(
-          actor,
-          and(
-            eq(mediaUploadSessions.projectId, input.projectId),
-            eq(mediaUploadSessions.sha256, input.sha256),
-            eq(mediaUploadSessions.status, 'uploading'),
-            eq(mediaUploadSessions.createdBy, actor.userId as string),
-            eq(mediaUploadSessions.name, input.name.slice(0, 200)),
+    // 撞上了同键的未完成会话：拿回来（这里不过滤过期，过期的那条要当场让位）
+    const lookupAgain = () =>
+      input.sha256
+        ? this.#find(
+            actor,
+            and(
+              eq(mediaUploadSessions.projectId, input.projectId),
+              eq(mediaUploadSessions.sha256, input.sha256),
+              eq(mediaUploadSessions.size, input.size),
+              eq(mediaUploadSessions.status, 'uploading'),
+              eq(mediaUploadSessions.createdBy, actor.userId as string),
+              eq(mediaUploadSessions.name, input.name.slice(0, 200)),
+            ),
+          )
+        : Promise.resolve(undefined)
+    let again = await lookupAgain()
+    const stale = again && again.expiresAt.getTime() <= now.getTime() ? again : null
+    if (stale) {
+      // 过期但清理任务还没跑到：标成 expired 让新会话从头开始（分片对象由清理任务收）
+      await withTenant(this.#db, actor.tenantId, (tx) =>
+        tx
+          .update(mediaUploadSessions)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(eq(mediaUploadSessions.id, stale.id), eq(mediaUploadSessions.status, 'uploading')),
           ),
-        )
-      : undefined
+      )
+      const [fresh] = await insert()
+      if (fresh) return sessionOut(fresh)
+      again = await lookupAgain()
+    }
     if (!again) throw contractError('MEDIA_INVALID', { detail: '上传会话没建起来，请重试' })
     return sessionOut(again)
   }
@@ -264,7 +289,9 @@ export class MediaUploads {
       throw contractError('MEDIA_UPLOAD_NOT_FOUND')
     await this.#content.project(actor, session.projectId)
     if (session.status === 'done') {
-      if (!session.sha256) throw contractError('MEDIA_UPLOAD_NOT_FOUND')
+      // 大文件传的是指纹不是内容哈希：没法按内容找回已入库的那条（与 sha256 为空时同口径）
+      if (!session.sha256 || isFingerprint(session.sha256))
+        throw contractError('MEDIA_UPLOAD_NOT_FOUND')
       const found = await this.#media.lookup(actor, {
         projectId: session.projectId,
         sha256: session.sha256,
@@ -287,7 +314,8 @@ export class MediaUploads {
           received: assembled.byteSize,
           size: Number(session.size),
         })
-      if (session.sha256 && assembled.sha256 !== session.sha256)
+      // 内容哈希会话照旧核对；大文件会话里存的是抽样指纹，不参与内容比对（大小已核过）
+      if (session.sha256 && !isFingerprint(session.sha256) && assembled.sha256 !== session.sha256)
         throw contractError('MEDIA_HASH_MISMATCH', {
           expected: session.sha256,
           actual: assembled.sha256,

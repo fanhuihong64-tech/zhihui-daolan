@@ -1,5 +1,6 @@
 import type { Media } from '@zhijing/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FINGERPRINT_MARKER, type PendingStore, type PendingUpload } from '../src/upload/resume.ts'
 import { retryDelayMs, type UploadDeps, UploadRunner } from '../src/upload/uploader.ts'
 
 type Plan = Array<
@@ -122,6 +123,39 @@ function fileOf(size: number, name = 'photo.jpg') {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const FINGERPRINT = `${FINGERPRINT_MARKER}${'a'.repeat(48)}`
+
+function pendingRecord(patch: Partial<PendingUpload> = {}): PendingUpload {
+  return {
+    uploadId: 'u-old',
+    projectId: 'p1',
+    fingerprint: FINGERPRINT,
+    name: 'walkthrough.mp4',
+    contentType: 'video/mp4',
+    size: 30,
+    received: 20,
+    originalName: 'walkthrough.mp4',
+    originalSize: 30,
+    keepOriginal: false,
+    updatedAt: Date.now(),
+    ...patch,
+  }
+}
+
+function memoryPending(initial: PendingUpload[] = []) {
+  const records = new Map(initial.map((item) => [item.uploadId, item]))
+  const store: PendingStore = {
+    list: () => [...records.values()],
+    save: (item) => {
+      records.set(item.uploadId, item)
+    },
+    remove: (uploadId) => {
+      records.delete(uploadId)
+    },
+  }
+  return { store, records }
+}
+
 describe('分片上传调度（B4-1）', () => {
   beforeEach(() => {
     FakeXhr.plans = []
@@ -208,5 +242,132 @@ describe('分片上传调度（B4-1）', () => {
 
   it('退避间隔递增（400 / 800 / 1600ms）', () => {
     expect([0, 1, 2].map((n) => retryDelayMs(n, () => 0))).toEqual([400, 800, 1600])
+  })
+})
+
+describe('大文件刷新后续传（T34 P1）', () => {
+  beforeEach(() => {
+    FakeXhr.plans = []
+    FakeXhr.calls = []
+    vi.stubGlobal('XMLHttpRequest', FakeXhr)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('超过阈值的大文件用抽样指纹建会话，传完清掉本地记录', async () => {
+    const memory = memoryPending()
+    const saved: PendingUpload[] = []
+    const store: PendingStore = {
+      list: memory.store.list,
+      save: (item) => {
+        saved.push(item)
+        memory.store.save(item)
+      },
+      remove: memory.store.remove,
+    }
+    const started: Parameters<UploadDeps['uploadStart']>[0][] = []
+    const r = runner({
+      pending: store,
+      largeBytes: 5,
+      fingerprint: async () => FINGERPRINT,
+      uploadStart: async (input) => {
+        started.push(input)
+        return { uploadId: 'u1', chunkSize: CHUNK, received: 0, size: input.size }
+      },
+    })
+    const id = r.add({ file: fileOf(25, 'walkthrough.mp4'), projectId: 'p1' })
+    await expect(r.waitFor(id)).resolves.toMatchObject({ id: 'm1' })
+    // 指纹借 sha256 入参传给服务端（同为 64 位 hex），服务端按它找回会话
+    expect(started[0]?.sha256).toBe(FINGERPRINT)
+    expect(saved.length).toBeGreaterThan(0)
+    expect(memory.store.list()).toHaveLength(0)
+  })
+
+  it('有本地记录 + 服务端 received=20：从 20 接着传，不重头来', async () => {
+    const memory = memoryPending([pendingRecord()])
+    const completed: string[] = []
+    const r = runner({
+      pending: memory.store,
+      fingerprint: async () => FINGERPRINT,
+      uploadStart: async (input) => ({
+        uploadId: 'u-old',
+        chunkSize: CHUNK,
+        received: 20,
+        size: input.size,
+      }),
+      uploadComplete: async (input) => {
+        completed.push(input.uploadId)
+        return media('m1')
+      },
+    })
+    r.restorePending()
+    const paused = r.tasks()[0]
+    expect(paused?.status).toBe('paused')
+    expect(paused?.received).toBe(20)
+
+    await r.resume(paused?.id as string, fileOf(30, 'walkthrough.mp4'))
+    expect(FakeXhr.calls.map((call) => call.offset)).toEqual([20])
+    expect(completed).toEqual(['u-old'])
+    expect(r.tasks()[0]?.status).toBe('done')
+    expect(memory.store.list()).toHaveLength(0)
+  })
+
+  it('会话已被清理（received 归零）：换新会话从头传，给一行提示不报错', async () => {
+    const memory = memoryPending([pendingRecord()])
+    const r = runner({
+      pending: memory.store,
+      fingerprint: async () => FINGERPRINT,
+      uploadStart: async (input) => ({
+        uploadId: 'u-new',
+        chunkSize: CHUNK,
+        received: 0,
+        size: input.size,
+      }),
+    })
+    r.restorePending()
+    const id = r.tasks()[0]?.id as string
+    await r.resume(id, fileOf(30, 'walkthrough.mp4'))
+    expect(FakeXhr.calls[0]?.offset).toBe(0)
+    const task = r.tasks()[0]
+    expect(task?.status).toBe('done')
+    expect(task?.notice).toBe('上次的进度已失效，从头传')
+  })
+
+  it('选的不是同一个文件：只提示，不传字节，原记录保留', async () => {
+    const memory = memoryPending([pendingRecord()])
+    const r = runner({
+      pending: memory.store,
+      fingerprint: async () => `${FINGERPRINT_MARKER}${'b'.repeat(48)}`,
+    })
+    r.restorePending()
+    const id = r.tasks()[0]?.id as string
+    await r.resume(id, fileOf(30, 'walkthrough.mp4'))
+    expect(FakeXhr.calls).toHaveLength(0)
+    expect(r.tasks()[0]).toMatchObject({
+      status: 'paused',
+      error: '不是同一个文件',
+      received: 20,
+    })
+    expect(memory.store.list()).toHaveLength(1)
+  })
+
+  it('取消未传完的任务：本地记录一起清掉', () => {
+    const memory = memoryPending([pendingRecord()])
+    const r = runner({ pending: memory.store })
+    r.restorePending()
+    const id = r.tasks()[0]?.id as string
+    r.cancel(id)
+    expect(r.tasks()[0]?.status).toBe('cancelled')
+    expect(memory.store.list()).toHaveLength(0)
+  })
+
+  it('200MB 以下的文件不写本地记录（仍走 sha256 秒传 + 服务端会话续传）', async () => {
+    const memory = memoryPending()
+    const r = runner({ pending: memory.store, hash: async () => 'a'.repeat(64) })
+    const id = r.add({ file: fileOf(25), projectId: 'p1' })
+    await expect(r.waitFor(id)).resolves.toMatchObject({ id: 'm1' })
+    expect(memory.store.list()).toHaveLength(0)
   })
 })
