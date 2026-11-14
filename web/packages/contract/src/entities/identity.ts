@@ -54,6 +54,53 @@ export const roleRefSchema = z
   .object({ key: z.string(), name: z.string() })
   .meta({ id: 'RoleRef', title: '角色（引用）' })
 
+/** 数据范围内可进入的项目（访问视图用；最多返回 ACCESS_PROJECT_LIMIT 个）。 */
+export const accessProjectSchema = z
+  .object({
+    id: idSchema,
+    name: z.string(),
+    roleKey: z.string().meta({ description: '进入这个项目时使用的角色' }),
+  })
+  .meta({ id: 'AccessProject', title: '可进入的项目' })
+
+/** 登录后落在哪一层：系统层，或某个项目。没有任何可进入的项目时为 null。 */
+export const accessLandingSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('system') }),
+    z.object({ kind: z.literal('project'), projectId: idSchema }),
+  ])
+  .meta({ id: 'AccessLanding', title: '登录落地层' })
+
+/**
+ * 访问视图（二期 2B）：告诉后台「这个账号现在在哪一层、能不能回系统、能进哪些项目、登录该落到哪」。
+ * 项目列表只含数据范围内的项目；只有项目级权限的账号 canEnterSystem=false，landing 指向项目。
+ */
+export const accessViewSchema = z
+  .object({
+    level: z
+      .enum(['system', 'project'])
+      .meta({ description: '当前所在层：system=系统层，project=项目层' }),
+    canEnterSystem: z
+      .boolean()
+      .meta({ description: '能不能进入系统层：生效权限里至少有一个系统级权限点' }),
+    activeProjectId: idSchema
+      .nullable()
+      .meta({ description: '当前所在的项目；level=system 时为 null' }),
+    projects: z
+      .array(accessProjectSchema)
+      .meta({ description: '数据范围内可进入的项目（按名称排序，最多 200 个）' }),
+    landing: accessLandingSchema
+      .nullable()
+      .meta({ description: '登录后应落到哪里；没有任何可进入的项目时为 null' }),
+  })
+  .meta({ id: 'AccessView', title: '访问视图' })
+
+export type AccessProject = z.infer<typeof accessProjectSchema>
+export type AccessView = z.infer<typeof accessViewSchema>
+
+/** 一次最多返回多少个可进入的项目（切换器够用；完整项目列表走 project.list）。 */
+export const ACCESS_PROJECT_LIMIT = 200
+
 /** 当前会话：账号、当前租户与可切换的租户、角色、生效权限点（已按套餐过滤）、数据范围。 */
 export const sessionSchema = z
   .object({
@@ -77,6 +124,9 @@ export const sessionSchema = z
     preview: roleRefSchema
       .nullable()
       .meta({ description: '正在以哪个角色的视角预览（只读）；null 表示没有预览' }),
+    access: accessViewSchema
+      .optional()
+      .meta({ description: '访问视图：当前层、能否回系统、可进入的项目、登录落地层' }),
     stepUpValidUntil: timestampSchema
       .nullable()
       .meta({ description: '二次验证有效期；过期后敏感操作需重新验证' }),
@@ -141,6 +191,8 @@ export const AUDIT_ACTIONS = [
   'auth.login.locked',
   'auth.logout',
   'auth.tenant.switched',
+  'auth.project.entered',
+  'auth.system.entered',
   'auth.password.reset_requested',
   'auth.password.reset',
   'auth.two_factor.enabled',

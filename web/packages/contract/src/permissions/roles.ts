@@ -4,6 +4,7 @@
  */
 
 import { type DataScopeKind, PERMISSIONS, type Permission } from './catalog.js'
+import { PROJECT_PERMISSIONS } from './levels.js'
 
 /** 角色所属层级：决定哪类租户可以使用这个模板。 */
 export type RoleLevel = 'platform' | 'agent' | 'tenant' | 'field'
@@ -115,6 +116,14 @@ export const ROLE_TEMPLATES = [
     description: '管理本单位成员与角色，不能超出套餐',
     permissions: TENANT_ALL,
     defaultScope: 'all',
+  }),
+  template({
+    key: 'project.admin',
+    name: '项目管理员',
+    level: 'tenant',
+    description: '管理被分配项目里的空间、点位、内容、设备与发布；看不到系统设置和别人的项目',
+    permissions: PROJECT_PERMISSIONS,
+    defaultScope: 'projects',
   }),
   template({
     key: 'tenant.editor',

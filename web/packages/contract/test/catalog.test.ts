@@ -68,10 +68,11 @@ describe('内置角色模板', () => {
     expect(template.name.length).toBeGreaterThan(0)
   })
 
-  it('覆盖计划里的 11 个模板，客户租户看不到平台与代理商角色', () => {
-    expect(ROLE_TEMPLATES).toHaveLength(11)
+  it('覆盖计划里的 12 个模板（含二期新增的项目管理员），客户租户看不到平台与代理商角色', () => {
+    expect(ROLE_TEMPLATES).toHaveLength(12)
     const keys = templatesForTenant('customer').map((t) => t.key)
     expect(keys).toContain('tenant.admin')
+    expect(keys).toContain('project.admin')
     expect(keys.some((k) => k.startsWith('platform.') || k.startsWith('agent.'))).toBe(false)
   })
 

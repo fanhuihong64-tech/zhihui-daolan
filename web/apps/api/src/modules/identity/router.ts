@@ -81,6 +81,14 @@ export function createIdentityRouters({
         auth().switchTenant(principalOf(context), input.tenantId, originOf(context)),
       ),
 
+      enterProject: guarded.auth.enterProject.handler(async ({ input, context }) =>
+        auth().enterProject(principalOf(context), input.projectId, originOf(context)),
+      ),
+
+      enterSystem: guarded.auth.enterSystem.handler(async ({ context }) =>
+        auth().enterSystem(principalOf(context), originOf(context)),
+      ),
+
       stepUp: guarded.auth.stepUp.handler(async ({ input, context }) => {
         const validUntil = await auth().stepUp(principalOf(context), input, originOf(context))
         return { validUntil: validUntil.toISOString() }

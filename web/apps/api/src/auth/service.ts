@@ -1,13 +1,17 @@
 import {
+  ACCESS_PROJECT_LIMIT,
+  type AccessView,
   AUTH_POLICY,
   checkPasswordStrength,
   type Feature,
+  hasSystemAccess,
   ROLE_TEMPLATE_BY_KEY,
   type Session,
   type TenantKind,
 } from '@zhijing/contract'
 import {
   and,
+  asc,
   type Database,
   eq,
   gt,
@@ -15,6 +19,7 @@ import {
   memberships,
   normalizeIdentifier,
   passwordResetTokens,
+  projects,
   type SessionRow,
   sessions,
   sql,
@@ -24,6 +29,7 @@ import {
   withTenant,
 } from '@zhijing/db'
 import type { Principal } from '../context.js'
+import { projectScopeCondition } from '../modules/project/repository.pg.js'
 import {
   type AuditEntry,
   appendAudit,
@@ -472,6 +478,7 @@ export class AuthService {
         features: new Set<Feature>(['core', ...tenant.features]),
         dataScope: parseDataScope(dataScopeRaw),
         previewRoleKey: preview?.key ?? null,
+        activeProjectId: row.activeProjectId ?? null,
         stepUpAt: row.stepUpAt,
         onBehalf,
       }
@@ -489,14 +496,19 @@ export class AuthService {
     const platformTenant = platform
       ? tenants.find((t) => t.tenantId === platform.tenantId)
       : undefined
-    const { tenant, role, preview } = await withTenant(this.#db, principal.tenantId, async (tx) => {
-      const tenant = (await readTenant(tx, principal.tenantId)) as TenantInfo
-      const role = await resolveRole(tx, tenant, principal.roleKey)
-      const preview = principal.previewRoleKey
-        ? await resolveRole(tx, tenant, principal.previewRoleKey)
-        : null
-      return { tenant, role, preview }
-    })
+    const { tenant, role, preview, access } = await withTenant(
+      this.#db,
+      principal.tenantId,
+      async (tx) => {
+        const tenant = (await readTenant(tx, principal.tenantId)) as TenantInfo
+        const role = await resolveRole(tx, tenant, principal.roleKey)
+        const preview = principal.previewRoleKey
+          ? await resolveRole(tx, tenant, principal.previewRoleKey)
+          : null
+        const access = await this.#accessView(tx, principal, user.lastProjectId)
+        return { tenant, role, preview, access }
+      },
+    )
     const stepUpUntil = principal.stepUpAt
       ? new Date(principal.stepUpAt.getTime() + seconds(AUTH_POLICY.stepUpSeconds))
       : null
@@ -529,10 +541,129 @@ export class AuthService {
       permissions: [...principal.permissions].sort(),
       features: [...principal.features].sort(),
       dataScope: principal.dataScope,
+      access,
       preview: preview ? { key: preview.key, name: preview.name } : null,
       stepUpValidUntil: stepUpUntil && stepUpUntil > this.#now() ? stepUpUntil.toISOString() : null,
       expiresAt: session.expiresAt.toISOString(),
     }
+  }
+
+  /**
+   * 访问视图（二期 2B）：当前层、能不能回系统、数据范围内可进入的项目、登录落地层。
+   * - 系统级账号：落地永远是系统层；当前层由会话的 active_project_id 决定。
+   * - 只有项目级权限的账号：canEnterSystem=false，永远算在项目层；没显式进入项目时，
+   *   用登录落地项目（上次进入的、否则唯一/第一个）作为当前项目。
+   * 项目列表只含数据范围内的项目，最多 ACCESS_PROJECT_LIMIT 个（完整列表走 project.list）。
+   */
+  async #accessView(
+    tx: Transaction,
+    principal: Principal,
+    lastProjectId: string | null,
+  ): Promise<AccessView> {
+    const rows = await tx
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.tenantId, principal.tenantId),
+          isNull(projects.deletedAt),
+          projectScopeCondition({ ...principal.dataScope, userId: principal.userId }),
+        ),
+      )
+      .orderBy(asc(projects.name), asc(projects.id))
+      .limit(ACCESS_PROJECT_LIMIT)
+    const canEnterSystem = hasSystemAccess(principal.permissions)
+    const ids = new Set(rows.map((r) => r.id))
+    const remembered = lastProjectId && ids.has(lastProjectId) ? lastProjectId : null
+    const landingProjectId = remembered ?? rows[0]?.id ?? null
+    const landing: AccessView['landing'] = canEnterSystem
+      ? { kind: 'system' }
+      : landingProjectId
+        ? { kind: 'project', projectId: landingProjectId }
+        : null
+    const stored =
+      principal.activeProjectId && ids.has(principal.activeProjectId)
+        ? principal.activeProjectId
+        : null
+    const activeProjectId = canEnterSystem ? stored : (stored ?? landingProjectId)
+    return {
+      level: activeProjectId ? 'project' : canEnterSystem ? 'system' : 'project',
+      canEnterSystem,
+      activeProjectId,
+      projects: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        // 角色预览期间权限取自被预览的角色，这里也保持一致
+        roleKey: principal.previewRoleKey ?? principal.roleKey,
+      })),
+      landing,
+    }
+  }
+
+  /**
+   * 进入项目（二期 2B）：项目必须存在且在数据范围内，否则 PROJECT_ACCESS_DENIED（403）。
+   * 会话记住当前项目；账号记住「上次进入的项目」，下次登录优先落到这里。
+   */
+  async enterProject(principal: Principal, projectId: string, origin: Origin): Promise<Session> {
+    if (!principal.sessionId) throw contractError('UNAUTHENTICATED')
+    const [project] = await withTenant(this.#db, principal.tenantId, (tx) =>
+      tx
+        .select({ id: projects.id, name: projects.name })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.tenantId, principal.tenantId),
+            eq(projects.id, projectId),
+            isNull(projects.deletedAt),
+            projectScopeCondition({ ...principal.dataScope, userId: principal.userId }),
+          ),
+        ),
+    )
+    if (!project) throw contractError('PROJECT_ACCESS_DENIED', { projectId })
+    const [row] = await this.#db
+      .update(sessions)
+      .set({ activeProjectId: projectId })
+      .where(eq(sessions.id, principal.sessionId))
+      .returning()
+    const resolved = row ? await this.#resolveRow(row) : null
+    if (!resolved) throw contractError('NOT_A_MEMBER')
+    await this.#db
+      .update(users)
+      .set({ lastProjectId: projectId })
+      .where(eq(users.id, principal.userId))
+    await this.#audit({
+      tenantId: principal.tenantId,
+      actorUserId: principal.userId,
+      action: 'auth.project.entered',
+      targetType: 'project',
+      targetId: projectId,
+      targetLabel: project.name,
+      before: { projectId: principal.activeProjectId },
+      after: { projectId },
+      ...originFields(origin),
+    })
+    return this.describe(resolved)
+  }
+
+  /** 返回系统层：只有拥有系统级权限点的账号可以；项目管理员收到 SYSTEM_ACCESS_DENIED（403）。 */
+  async enterSystem(principal: Principal, origin: Origin): Promise<Session> {
+    if (!hasSystemAccess(principal.permissions)) throw contractError('SYSTEM_ACCESS_DENIED')
+    if (!principal.sessionId) throw contractError('UNAUTHENTICATED')
+    const [row] = await this.#db
+      .update(sessions)
+      .set({ activeProjectId: null })
+      .where(eq(sessions.id, principal.sessionId))
+      .returning()
+    const resolved = row ? await this.#resolveRow(row) : null
+    if (!resolved) throw contractError('NOT_A_MEMBER')
+    await this.#audit({
+      tenantId: principal.tenantId,
+      actorUserId: principal.userId,
+      action: 'auth.system.entered',
+      before: { projectId: principal.activeProjectId },
+      ...originFields(origin),
+    })
+    return this.describe(resolved)
   }
 
   async logout(principal: Principal, origin: Origin): Promise<void> {
@@ -614,7 +745,13 @@ export class AuthService {
     if (!principal.sessionId) throw contractError('NOT_A_MEMBER')
     const [row] = await this.#db
       .update(sessions)
-      .set({ activeTenantId: tenantId, previewRoleKey: null, stepUpAt: null })
+      .set({
+        activeTenantId: tenantId,
+        // 换单位必然换项目：当前项目清零，账号记住的「上次进入的项目」保留（落地时会校验范围）
+        activeProjectId: null,
+        previewRoleKey: null,
+        stepUpAt: null,
+      })
       .where(eq(sessions.id, principal.sessionId))
       .returning()
     const resolved = row ? await this.#resolveRow(row) : null
