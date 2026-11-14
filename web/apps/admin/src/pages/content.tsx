@@ -1,9 +1,10 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Button, Tabs } from '@zhijing/ui'
 import { FileUp, Languages } from 'lucide-react'
 import { useState } from 'react'
 import { useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
+import { ObjButton } from '../objects/components.tsx'
+import { ObjectTabs } from '../objects/tabs.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { ImportWizard } from './content/import-wizard.tsx'
 import { ProjectLanguagesSheet } from './content/languages-sheet.tsx'
@@ -62,24 +63,18 @@ export function ContentPage() {
       description={project?.name ?? '—'}
       actions={
         tab === 'texts' ? (
-          <div className="flex gap-2">
+          <div className="zj-page__actions">
             {can(session, 'project.language.update') && project && (
-              <Button
-                variant="secondary"
-                leading={<Languages className="size-4" aria-hidden />}
-                onClick={() => setLangsOpen(true)}
-              >
+              <ObjButton variant="secondary" onPress={() => setLangsOpen(true)}>
+                <Languages className="size-4" aria-hidden />
                 项目语种
-              </Button>
+              </ObjButton>
             )}
             {can(session, 'content.translation.import') && (
-              <Button
-                variant="secondary"
-                leading={<FileUp className="size-4" aria-hidden />}
-                onClick={() => setTab('import')}
-              >
+              <ObjButton variant="secondary" onPress={() => setTab('import')}>
+                <FileUp className="size-4" aria-hidden />
                 导入介绍表
-              </Button>
+              </ObjButton>
             )}
           </div>
         ) : undefined
@@ -93,7 +88,7 @@ export function ContentPage() {
         />
       )}
       <RequirePermission permission="content.translation.read">
-        <Tabs aria-label="内容分区" items={items} value={tab} onValueChange={setTab} />
+        <ObjectTabs label="内容分区" items={items} value={tab} onValueChange={setTab} />
         {!project ? (
           <RowsSkeleton rows={4} />
         ) : tab === 'import' ? (
@@ -120,11 +115,11 @@ export function ContentPage() {
         ) : (
           <div className="flex flex-col gap-4">
             {todoFilter && (
-              <div className="flex items-center justify-between gap-2 text-small">
-                <span className="text-text-secondary">{TODO_FILTER_LABEL[todoFilter]}</span>
-                <Button variant="ghost" size="sm" onClick={clearTodo}>
+              <div className="zj-todo-note">
+                <span>{TODO_FILTER_LABEL[todoFilter]}</span>
+                <ObjButton variant="secondary" size="sm" onPress={clearTodo}>
                   看全部
-                </Button>
+                </ObjButton>
               </div>
             )}
             <ContentMatrixView

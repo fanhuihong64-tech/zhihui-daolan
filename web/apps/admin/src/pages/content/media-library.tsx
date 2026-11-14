@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Media } from '@zhijing/contract'
-import { Button, cx, EmptyState, focusRing, Input, icon, Sheet, useToast } from '@zhijing/ui'
+import { cx, focusRing, Input, icon, Sheet, useToast } from '@zhijing/ui'
 import { FileAudio, Film, ImageIcon, Search, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { MediaThumb } from '../../media/media-thumb.tsx'
 import { MediaViewer, toViewerItem } from '../../media/media-viewer.tsx'
+import { Button } from '../../objects/button.tsx'
+import { Choice, EmptySlot, Field, ObjButton } from '../../objects/components.tsx'
 import { useUpload } from '../../upload/UploadTray.tsx'
 import { LoadError, RowsSkeleton, toUserMessage } from '../states.tsx'
 import { formatBytes, formatDuration } from './shared.tsx'
@@ -75,47 +77,29 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        {/* biome-ignore lint/a11y/useSemanticElements: 一组切换按钮，不是表单字段集 */}
-        <div className="flex gap-1" role="group" aria-label="类型">
+        <div className="zj-tabs" role="toolbar" aria-label="类型">
           {KINDS.map((k) => (
-            <button
-              key={k.value}
-              type="button"
-              aria-pressed={kind === k.value}
-              onClick={() => setKind(k.value)}
-              className={cx(
-                focusRing,
-                'h-(--zj-control-sm) rounded-control border px-3 text-small transition-colors',
-                kind === k.value
-                  ? 'border-text-primary bg-surface-inverse text-text-inverse'
-                  : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
-              )}
-            >
+            <Choice key={k.value} selected={kind === k.value} onSelect={() => setKind(k.value)}>
               {k.label}
-            </button>
+            </Choice>
           ))}
         </div>
-        <div className="relative w-full tablet:w-(--zj-layout-tooltip)">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-muted"
-            aria-hidden
-          />
-          <Input
-            aria-label="按标题搜索"
-            placeholder="搜索标题"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="pl-8"
-          />
-        </div>
-        <Button
+        <Field
+          className="zj-media-search"
+          label="按标题搜索"
+          placeholder="搜索标题"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          icon={<Search {...icon} aria-hidden />}
+        />
+        <ObjButton
           className="tablet:ml-auto"
-          leading={<Upload className="size-4" aria-hidden />}
           loading={uploading}
-          onClick={() => input.current?.click()}
+          onPress={() => input.current?.click()}
         >
+          <Upload className="size-4" aria-hidden />
           上传
-        </Button>
+        </ObjButton>
         <input
           ref={input}
           type="file"
@@ -128,23 +112,15 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
       </div>
       {list.data && list.data.tags.length > 0 && (
         // biome-ignore lint/a11y/useSemanticElements: 一组切换按钮，不是表单字段集
-        <div className="flex flex-wrap gap-2" role="group" aria-label="标签">
+        <div className="zj-tabs" role="toolbar" aria-label="标签">
           {list.data.tags.map((t) => (
-            <button
+            <Choice
               key={t.tag}
-              type="button"
-              aria-pressed={tag === t.tag}
-              onClick={() => setTag(tag === t.tag ? '' : t.tag)}
-              className={cx(
-                focusRing,
-                'rounded-control px-2 py-1 text-small',
-                tag === t.tag
-                  ? 'bg-surface-inverse text-text-inverse'
-                  : 'bg-surface-raised text-text-secondary hover:bg-surface-hover',
-              )}
+              selected={tag === t.tag}
+              onSelect={() => setTag(tag === t.tag ? '' : t.tag)}
             >
-              {t.tag} <span className="font-mono text-caption opacity-70">{t.count}</span>
-            </button>
+              {t.tag} <span className="zj-choice__count">{t.count}</span>
+            </Choice>
           ))}
         </div>
       )}
@@ -153,12 +129,12 @@ export function MediaLibraryView({ projectId }: { projectId: string }) {
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => list.refetch()} />
       ) : !list.data.items.length ? (
-        <EmptyState
-          icon={<ImageIcon {...icon} aria-hidden />}
-          title="媒体库是空的"
-          description="上传点位照片、讲解视频或真人录音；图片会自动生成多尺寸缩略图"
-          action={<Button onClick={() => input.current?.click()}>上传</Button>}
-        />
+        <EmptySlot title="媒体">
+          <ObjButton variant="secondary" onPress={() => input.current?.click()}>
+            <Upload className="size-4" aria-hidden />
+            上传
+          </ObjButton>
+        </EmptySlot>
       ) : (
         <ul
           className="grid grid-cols-2 gap-3 tablet:grid-cols-4 desktop:grid-cols-6"

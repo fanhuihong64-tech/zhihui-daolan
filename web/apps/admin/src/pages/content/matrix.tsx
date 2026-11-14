@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { ContentMatrix, ProjectLanguage } from '@zhijing/contract'
-import { Button, cx, EmptyState, focusRing, icon, Tabs, useBreakpoint } from '@zhijing/ui'
+import { cx, icon, useBreakpoint } from '@zhijing/ui'
 import { FileSpreadsheet, MapPinOff } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
+import { Choice, EmptySlot, ObjButton } from '../../objects/components.tsx'
+import { ObjectTabs } from '../../objects/tabs.tsx'
 import { TextSheet } from '../space-editor/narration-panel.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { matrixRowMatchesTodo, type TodoKey } from '../todo-filter.ts'
@@ -71,11 +73,8 @@ function MatrixCell({
       type="button"
       onClick={onOpen}
       aria-label={label}
-      className={cx(
-        focusRing,
-        'flex h-full min-h-16 w-full flex-col justify-between gap-1 rounded-control px-3 py-2 text-left transition-colors hover:bg-surface-hover',
-        !text && 'border border-dashed border-line-strong',
-      )}
+      data-filled={text ? '' : undefined}
+      className={cx('zj-matrix-cell')}
     >
       {text ? (
         <>
@@ -94,7 +93,7 @@ function MatrixCell({
           </span>
         </>
       ) : (
-        <span className="text-small text-text-muted">缺 · 点击填写</span>
+        <span className="text-small text-text-muted">填写</span>
       )}
     </button>
   )
@@ -149,21 +148,18 @@ export function ContentMatrixView({
   if (query.isError) return <LoadError error={query.error} onRetry={() => query.refetch()} />
   if (!matrix?.rows.length)
     return (
-      <EmptyState
-        icon={<FileSpreadsheet {...icon} aria-hidden />}
-        title="还没有点位内容"
-        description="导入一张介绍表，每个点位的每种语言会自动归位"
-        action={<Button onClick={onImport}>导入介绍表</Button>}
-      />
+      <EmptySlot title="内容">
+        <ObjButton variant="primary" onPress={onImport}>
+          <FileSpreadsheet {...icon} aria-hidden />
+          导入介绍表
+        </ObjButton>
+      </EmptySlot>
     )
   const total = matrix.rows.length
   const mobile = bp === 'mobile'
   return (
     <div className="flex flex-col gap-4">
-      <section
-        aria-label="覆盖率"
-        className="grid grid-cols-2 gap-4 rounded-card border border-line-hairline bg-surface-card p-4 tablet:grid-cols-4 tablet:p-6"
-      >
+      <section aria-label="覆盖率" className="zj-coverage">
         {langs.map((l) => {
           const c = matrix.coverage[l.lang]
           return (
@@ -181,38 +177,23 @@ export function ContentMatrixView({
           )
         })}
       </section>
-      {/* biome-ignore lint/a11y/useSemanticElements: 一组切换按钮，不是表单字段集 */}
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="筛选">
+      <div className="zj-matrix-filters" role="toolbar" aria-label="筛选">
         {FILTERS.map((f) => (
-          <button
-            key={f.value}
-            type="button"
-            aria-pressed={filter === f.value}
-            onClick={() => setFilter(f.value)}
-            className={cx(
-              focusRing,
-              'h-(--zj-control-sm) rounded-control border px-3 text-small transition-colors',
-              filter === f.value
-                ? 'border-text-primary bg-surface-inverse text-text-inverse'
-                : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
-            )}
-          >
+          <Choice key={f.value} selected={filter === f.value} onSelect={() => setFilter(f.value)}>
             {f.label}
-          </button>
+          </Choice>
         ))}
-        <span className="ml-auto font-mono text-caption text-text-muted tabular-nums">
-          {rows.length} 个点位
-        </span>
+        <span className="zj-matrix-count">{rows.length} 个点位</span>
       </div>
       {mobile ? (
         <div className="flex flex-col gap-2">
-          <Tabs
-            aria-label="语种"
+          <ObjectTabs
+            label="语种"
             items={langs.map((l) => ({ value: l.lang, label: langName(l.lang) }))}
             value={mobileLang}
             onValueChange={setMobileLang}
           />
-          <ul className="flex flex-col divide-y divide-line-hairline rounded-card border border-line-hairline bg-surface-card">
+          <ul className="zj-matrix-list">
             {rows.map((r) => (
               <li key={r.poiId} className="flex flex-col gap-1 px-3 py-2">
                 <span className="flex items-center gap-2 text-small text-text-secondary">
@@ -231,7 +212,7 @@ export function ContentMatrixView({
           </ul>
         </div>
       ) : (
-        <div className="overflow-auto rounded-card border border-line-hairline bg-surface-card">
+        <div className="zj-matrix-table">
           <table className="w-full border-collapse text-left" aria-label="多语言内容表">
             <thead className="sticky top-0 z-(--zj-z-raised) bg-surface-card">
               <tr className="border-b border-line-hairline">
@@ -248,9 +229,7 @@ export function ContentMatrixView({
                     className="min-w-(--zj-layout-tooltip) px-3 py-3 text-small font-normal text-text-muted"
                   >
                     {langName(l.lang, l.displayName)}
-                    {l.isDefault && (
-                      <span className="ml-2 text-caption text-accent-secondary">默认</span>
-                    )}
+                    {l.isDefault && <span className="zj-tag ml-2">默认</span>}
                   </th>
                 ))}
               </tr>
