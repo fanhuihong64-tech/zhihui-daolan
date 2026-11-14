@@ -50,6 +50,7 @@ import { PlatformService } from './modules/platform/service.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { DownloadSigner } from './modules/release/downloads.js'
 import { NoticeService } from './modules/release/notices.pg.js'
+import { PublishService } from './modules/release/publish.pg.js'
 import { ReleaseService } from './modules/release/service.pg.js'
 import { loadSigningKey } from './modules/release/signing.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
@@ -385,6 +386,7 @@ deviceFleet.setDeviceLayersChangedHook((info) =>
 deviceFleet.setDeviceReplacedHook((tx, info) =>
   releaseService.inheritOnReplace(tx, info.oldDeviceId, info.newDeviceId),
 )
+const publishService = new PublishService({ db: infra.db })
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
 /** AI 底层框架：默认不注册任何提供者（开关也默认关）；以后接模型、语音只在这里注册。 */
@@ -433,6 +435,7 @@ const app = await buildApp({
   deviceFleet,
   releases: releaseService,
   notices: noticeService,
+  publish: publishService,
   insight: insightService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   brand: new BrandService({ db: infra.db, storage: infra.storage }),

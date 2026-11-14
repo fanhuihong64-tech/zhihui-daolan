@@ -2,6 +2,7 @@ import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
 import type { NoticeService } from './notices.pg.js'
+import type { PublishService } from './publish.pg.js'
 import type { ReleaseActor, ReleaseService } from './service.pg.js'
 
 function actorOf(context: RequestContext): ReleaseActor {
@@ -26,10 +27,16 @@ function needNotices(service: NoticeService | undefined): NoticeService {
   return service
 }
 
+function needPublish(service: PublishService | undefined): PublishService {
+  if (!service) throw contractError('SERVICE_UNAVAILABLE')
+  return service
+}
+
 /** 发布、下发、设备组（M3 I1）。业务规则都在 ReleaseService，这里只做调用者身份转换。 */
 export function createReleaseRouters(
   service: ReleaseService | undefined,
   noticeService?: NoticeService | undefined,
+  publishService?: PublishService | undefined,
 ) {
   const release = {
     list: guarded.release.list.handler(({ input, context }) =>
@@ -116,5 +123,10 @@ export function createReleaseRouters(
       need(service).runScheduleNow(actorOf(context), input.id),
     ),
   }
-  return { release, rollout, deviceGroup, notice, scheduledPublish }
+  const publish = {
+    pending: guarded.publish.pending.handler(({ input, context }) =>
+      needPublish(publishService).pending(actorOf(context), input.projectId),
+    ),
+  }
+  return { release, rollout, deviceGroup, notice, scheduledPublish, publish }
 }

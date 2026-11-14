@@ -1343,6 +1343,8 @@ export const poiMedia = pgTable(
     /** 播放顺序（迁移 0017 起所有角色共用一个序列：封面、图集、视频按这个排） */
     sort: integer('sort').notNull().default(0),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
+    /** 最后改动时间（迁移 0042：发布水位要能发现说明、停留、排序的改动） */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
     /** 每项说明：语种 → 文字（迁移 0017；可留空） */
     caption: jsonb('caption').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     /** 图片停留毫秒；null = 用点位的默认停留 */
