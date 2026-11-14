@@ -67,8 +67,9 @@ fun SpaceRail(content: GuideContent, session: GuideSession, modifier: Modifier =
             for (space in spaces) {
                 val current = space.id == content.space.id
                 val name = content.spaceName(space, session.lang)
+                // 选中格现在是「朱砂细边卡片」，不是朱砂实底，字用主文字色才看得见
                 val ink by animateColorAsState(
-                    if (current) c.actionOnFill else c.textSecondary,
+                    if (current) c.textPrimary else c.textSecondary,
                     tween(180, easing = ZjEase),
                     label = "spaceInk",
                 )
