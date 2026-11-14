@@ -1,10 +1,18 @@
 package com.zhijing.terminal
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -173,6 +181,72 @@ class ObjectsScreenshotTest {
             info,
             now,
         )
+    }
+
+    // ── 返工一：图标与主标的放大对比 ────────────────────────────
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun iconCompare() = shoot("r1-icon-compare") {
+        val c = LocalTerminalColors.current
+        Column(
+            Modifier.fillMaxSize().background(c.surfacePage).padding(48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(32.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.Bottom) {
+                IconWithLabel(48, true, c)
+                IconWithLabel(48, false, c)
+                Spacer(Modifier.width(48.dp))
+                IconWithLabel(192, true, c)
+                IconWithLabel(192, false, c)
+            }
+        }
+    }
+
+    @Composable
+    private fun IconWithLabel(size: Int, round: Boolean, colors: com.zhijing.core.design.TerminalColors) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ZjAppIcon(size = size.dp, round = round)
+            Spacer(Modifier.height(12.dp))
+            com.zhijing.terminal.ui.components.Txt(
+                "$size " + if (round) "圆" else "方",
+                com.zhijing.terminal.ui.theme.TerminalType.monoCaption,
+                colors.textMuted,
+            )
+        }
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun logoCompare() = shoot("r1-logo-compare") {
+        Column(
+            Modifier.fillMaxSize().background(LocalTerminalColors.current.surfacePage).padding(48.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            LogoRow(com.zhijing.core.design.TerminalTokens.Light, "浅底")
+            CompositionLocalProvider(LocalTerminalColors provides com.zhijing.core.design.TerminalTokens.Dark) {
+                LogoRow(com.zhijing.core.design.TerminalTokens.Dark, "深底")
+            }
+        }
+    }
+
+    @Composable
+    private fun LogoRow(colors: com.zhijing.core.design.TerminalColors, name: String) {
+        com.zhijing.terminal.ui.components.Txt(
+            name,
+            com.zhijing.terminal.ui.theme.TerminalType.monoCaption,
+            colors.textMuted,
+        )
+        Row(
+            Modifier.fillMaxWidth().background(colors.surfacePage).padding(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            com.zhijing.terminal.ui.components.ZjLogoMark(height = 24.dp)
+            com.zhijing.terminal.ui.components.ZjLogoMark(height = 48.dp)
+            com.zhijing.terminal.ui.components.ZjLogoMark(height = 192.dp)
+        }
     }
 
     // ── App 图标：48 / 192 dp，圆形 / 方形遮罩 ──────────────────
