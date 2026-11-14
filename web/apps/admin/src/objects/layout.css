@@ -30,8 +30,31 @@
 .zj-sidebar__brand {
   display: flex;
   align-items: center;
+  gap: 8px;
   height: var(--zj-layout-topbar);
   padding: 0 24px;
+}
+/* 「径」字主标：与「知径」字同一视觉高度，不用红底方块 */
+.zj-sidebar__logo {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 26px;
+}
+.zj-sidebar__brand-name {
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-topbar__logo {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 24px;
 }
 .zj-sidebar__nav {
   display: flex;

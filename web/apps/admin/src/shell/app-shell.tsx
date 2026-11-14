@@ -7,7 +7,6 @@ import {
   useRouterState,
 } from '@tanstack/react-router'
 import type { Intent, Session } from '@zhijing/contract'
-import { Logo, LogoMark } from '@zhijing/icons'
 import type { FrecencyStore } from '@zhijing/intent'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
@@ -40,6 +39,7 @@ import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { ObjButton } from '../objects/components.tsx'
+import { LogoMark } from '../objects/logo-mark.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
 import { UploadProvider } from '../upload/UploadTray.tsx'
 import { AssistAlert } from './assist-alert.tsx'
@@ -179,11 +179,8 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
   return (
     <nav aria-label="主导航" className={cx('zj-sidebar', rail && 'zj-sidebar--rail')}>
       <div className={cx('zj-sidebar__brand', rail && 'zj-sidebar__brand--rail')}>
-        {rail ? (
-          <LogoMark title="知径" className="size-8" />
-        ) : (
-          <Logo variant="inline" title="知径" className="h-6 w-auto" />
-        )}
+        <LogoMark className="zj-sidebar__logo" />
+        {!rail && <span className="zj-sidebar__brand-name">知径</span>}
       </div>
       <div className="zj-sidebar__nav">
         {items.map((d) => (
@@ -788,7 +785,7 @@ function Shell() {
       {!mobile && <Sidebar module={module} rail={bp === 'tablet'} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="zj-topbar">
-          {mobile && <LogoMark title="知径" className="size-6 shrink-0" />}
+          {mobile && <LogoMark className="zj-topbar__logo" />}
           <UnitBar compact={mobile} />
           {!isPlatformSession(session) && <ProjectSwitcher compact={mobile} />}
           {bp === 'desktop' && <Breadcrumbs crumbs={crumbs} />}
