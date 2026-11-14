@@ -1,0 +1,95 @@
+/*
+ * 物件语法的数值层（2A-1）：纸面 / 卡片 / 按钮 / 抓手件 / 凹槽各自的影、边、圆角、按下深度、光标与动效
+ * 只在这里定义一次，components.css 与 objects-page.css 只引用变量。
+ *
+ * 色值取自《知径设计规范 v2》与《形状即用法》2A-1 的取值：页面底更暖、线一律墨黑 8%。
+ * tokens 包本期不动（任务书要求），因此写成 .zj-objects 作用域内的局部变量；基件只在样板页里使用。
+ * 行尾的 check-styles-ignore 与 customize/terminal-preview.css 同一做法：局部调色板在这里集中说明来处。
+ */
+.zj-objects {
+  /* 面与字（warm 墨白） */
+  --zj-obj-page: #f7f4ee; /* check-styles-ignore 物件语法 2A-1：页面底 */
+  --zj-obj-card: #fdfbf7; /* check-styles-ignore 物件语法 2A-1：卡片底 */
+  --zj-obj-raised: #efe9df; /* check-styles-ignore 物件语法 2A-1：抬起的浅底 / 凹槽底 */
+  --zj-obj-ink: #1f1b16; /* check-styles-ignore 物件语法 2A-1：主文字墨黑 */
+  --zj-obj-ink-2: #5e554a; /* check-styles-ignore 物件语法 2A-1：次文字 */
+  --zj-obj-ink-3: #7b7266; /* check-styles-ignore 物件语法 2A-1：弱文字 */
+  --zj-obj-line: rgb(31 27 22 / 0.08); /* check-styles-ignore 细线 = 墨黑 8% */
+  --zj-obj-line-strong: rgb(31 27 22 / 0.14); /* check-styles-ignore 握纹 / 空心记号用的稍深线 */
+
+  /* 品牌与状态（晨光渐变只给主按钮、重点卡描边、系统面板高光线） */
+  --zj-obj-accent: #c0462c; /* check-styles-ignore 朱砂：选中、当前、关键数字、发布 */
+  --zj-obj-gold: #c98a3e; /* check-styles-ignore 赭金：晨光渐变终点 */
+  --zj-obj-danger: #c62f48; /* check-styles-ignore 危险色 */
+  --zj-obj-on-accent: #ffffff; /* check-styles-ignore 主按钮 / 危险按钮上的白字 */
+
+  /* 深色系统面板 */
+  --zj-obj-dark: #12110f; /* check-styles-ignore 系统面板深色底 */
+  --zj-obj-dark-panel: #161513; /* check-styles-ignore 系统面板面 */
+  --zj-obj-dark-raised: #1c1a18; /* check-styles-ignore 系统面板抬起 */
+  --zj-obj-dark-ink: #f2eee7; /* check-styles-ignore 深色面板主文字 */
+  --zj-obj-dark-ink-2: #a39b8e; /* check-styles-ignore 深色面板次文字 */
+  --zj-obj-dark-accent: #db6848; /* check-styles-ignore 深色上的关键数字朱砂 */
+  --zj-obj-dark-line: rgb(242 238 231 / 0.1); /* check-styles-ignore 深色面板细线 */
+
+  /* 形状：卡片 16、面板 20、按钮胶囊 999、tag 6 */
+  --zj-obj-radius-card: 16px;
+  --zj-obj-radius-panel: 20px;
+  --zj-obj-radius-tag: 6px;
+  --zj-obj-radius-pill: 999px;
+  --zj-obj-hairline: 1px;
+  --zj-obj-stroke: 1.75px;
+  --zj-obj-slot-stroke: 1.5px;
+
+  /* 按钮厚度：底部 2px 暗边，按下下沉 2px、缩 0.98、暗边消失 */
+  --zj-obj-btn-edge: 2px;
+  --zj-obj-btn-press: 2px;
+  --zj-obj-btn-scale: 0.98;
+  --zj-obj-edge-primary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #a33a24; /* check-styles-ignore 主按钮底部暗边（朱砂压深） */
+  --zj-obj-edge-secondary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 rgb(31 27 22 / 0.12); /* check-styles-ignore 次按钮底部暗边（墨黑 12%） */
+  --zj-obj-edge-danger: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #9e2138; /* check-styles-ignore 危险按钮底部暗边 */
+  --zj-obj-hold: 1000ms;
+
+  /* 影：卡片取 token 包同一组浅影；抓手件拖起与凹槽内凹另写 */
+  --zj-obj-shadow-card: var(--zj-shadow-sm);
+  --zj-obj-shadow-float: var(--zj-shadow-lg);
+  --zj-obj-shadow-grip: 0 12px 28px rgb(31 27 22 / 0.12); /* check-styles-ignore 抓手件拖起后加深的投影 */
+  --zj-obj-shadow-slot: inset 0 1px 3px rgb(31 27 22 / 0.06); /* check-styles-ignore 凹槽内凹 */
+  --zj-obj-slot-line: rgb(31 27 22 / 0.22); /* check-styles-ignore 凹槽虚线描边 */
+
+  /* 光标：一种外观对应一种用法，光标也由物件决定 */
+  --zj-obj-cursor-surface: default;
+  --zj-obj-cursor-card: pointer;
+  --zj-obj-cursor-grip: grab;
+  --zj-obj-cursor-grip-active: grabbing;
+  --zj-obj-cursor-disabled: not-allowed;
+
+  /* 动效：唯一曲线 cubic-bezier(0.22,1,0.36,1)，悬停 / 按下 150ms */
+  --zj-obj-dur: 150ms;
+  --zj-obj-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --zj-obj-card-lift: -1px;
+  --zj-obj-grip-tilt: -0.8deg;
+  --zj-obj-grip-scale: 1.02;
+  --zj-obj-slot-near-scale: 1.01;
+
+  /* 晨光渐变：三处用途，别处禁用。下面三条必须一行写完：样式门按行识别色值与渐变，格式器不许拆行 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-obj-sweep: linear-gradient(135deg, #c0462c 0%, #c98a3e 100%); /* check-styles-ignore 晨光渐变：主按钮 / 重点卡 1px 描边 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-obj-card-fill: linear-gradient(var(--zj-obj-card), var(--zj-obj-card)); /* check-styles-ignore 重点卡描边技术的底色层，不是装饰渐变 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-obj-panel-line: linear-gradient(90deg, var(--zj-obj-accent), var(--zj-obj-gold)); /* check-styles-ignore 系统面板顶边高光线（晨光渐变） */
+}
+
+/* 减弱动效：位移与缩放归零，只留颜色 / 影的短过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .zj-objects {
+    --zj-obj-dur: 1ms;
+    --zj-obj-card-lift: 0px;
+    --zj-obj-btn-press: 0px;
+    --zj-obj-btn-scale: 1;
+    --zj-obj-grip-tilt: 0deg;
+    --zj-obj-grip-scale: 1;
+    --zj-obj-slot-near-scale: 1;
+  }
+}

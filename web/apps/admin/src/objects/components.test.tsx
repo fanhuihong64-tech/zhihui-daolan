@@ -1,0 +1,162 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Card, Grip, ObjButton, Slot, StepDot, Surface } from './components.tsx'
+
+/**
+ * 基件单测：状态属性、禁用不可点、危险按钮按住 1 秒、松手取消、抓手件拖进凹槽。
+ * 不引 @testing-library（admin 没装），直接在 jsdom 里用 react-dom/client 渲染并派发原生事件。
+ */
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.useRealTimers()
+  Reflect.deleteProperty(document, 'elementFromPoint')
+})
+
+function render(node: ReactNode) {
+  act(() => root.render(node))
+}
+
+function pointer(target: Element, type: string, x = 0, y = 0) {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    clientX: x,
+    clientY: y,
+  })
+  Object.defineProperty(event, 'pointerId', { value: 1 })
+  act(() => {
+    target.dispatchEvent(event)
+  })
+}
+
+const one = (selector: string) => {
+  const el = container.querySelector(selector)
+  if (!el) throw new Error(`没有找到 ${selector}`)
+  return el
+}
+
+describe('物件基件', () => {
+  it('五种物件与 StepDot 生成，并接受强制状态', () => {
+    render(
+      <div>
+        <Surface state="active">纸面</Surface>
+        <Card state="hover">卡片</Card>
+        <ObjButton variant="secondary" state="active">
+          按钮
+        </ObjButton>
+        <Grip id="g1" state="active">
+          抓手件
+        </Grip>
+        <Slot id="s1" state="over">
+          凹槽
+        </Slot>
+        <StepDot status="current" />
+      </div>,
+    )
+
+    expect(container.textContent).toContain('纸面')
+    expect(one('.zj-obj-surface').getAttribute('data-state')).toBe('active')
+    expect(one('.zj-obj-card').getAttribute('data-state')).toBe('hover')
+    expect(one('.zj-obj-btn').getAttribute('data-state')).toBe('active')
+    expect(one('.zj-obj-grip').getAttribute('data-state')).toBe('active')
+    expect(one('.zj-obj-slot').getAttribute('data-state')).toBe('over')
+    expect(one('.zj-obj-step').getAttribute('data-status')).toBe('current')
+  })
+
+  it('禁用的卡片与按钮点不动', () => {
+    const onClick = vi.fn()
+    render(
+      <div>
+        <Card disabled onClick={onClick}>
+          卡片
+        </Card>
+        <ObjButton disabled onPress={onClick}>
+          按钮
+        </ObjButton>
+      </div>,
+    )
+
+    expect(one('.zj-obj-card').getAttribute('data-state')).toBe('disabled')
+    expect(one('.zj-obj-btn').getAttribute('data-state')).toBe('disabled')
+    act(() => one('.zj-obj-card').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    act(() => one('.zj-obj-btn').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('危险按钮按住 1 秒才执行', () => {
+    vi.useFakeTimers()
+    const onPress = vi.fn()
+    render(
+      <ObjButton variant="danger" holdMs={1000} onPress={onPress}>
+        移除
+      </ObjButton>,
+    )
+    const button = one('.zj-obj-btn')
+
+    pointer(button, 'pointerdown')
+    expect(button.getAttribute('data-holding')).toBe('true')
+    act(() => vi.advanceTimersByTime(999))
+    expect(onPress).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(1))
+    expect(onPress).toHaveBeenCalledTimes(1)
+    expect(button.getAttribute('data-holding')).toBeNull()
+  })
+
+  it('危险按钮松手就回退', () => {
+    vi.useFakeTimers()
+    const onPress = vi.fn()
+    render(
+      <ObjButton variant="danger" holdMs={1000} onPress={onPress}>
+        移除
+      </ObjButton>,
+    )
+    const button = one('.zj-obj-btn')
+
+    pointer(button, 'pointerdown')
+    act(() => vi.advanceTimersByTime(900))
+    pointer(button, 'pointerup')
+    expect(button.getAttribute('data-holding')).toBeNull()
+    act(() => vi.advanceTimersByTime(5000))
+    expect(onPress).not.toHaveBeenCalled()
+  })
+
+  it('抓手件拖进凹槽触发 onDrop，拖近时凹槽亮起', () => {
+    const onDrop = vi.fn()
+    render(
+      <div>
+        <Grip id="g1" onDrop={onDrop}>
+          导览屏-01
+        </Grip>
+        <Slot id="shaoshan">韶山红色记忆城</Slot>
+      </div>,
+    )
+    const grip = one('.zj-obj-grip')
+    const slot = one('.zj-obj-slot')
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => slot,
+    })
+
+    pointer(grip, 'pointerdown', 0, 0)
+    pointer(grip, 'pointermove', 24, 16)
+    expect(slot.getAttribute('data-state')).toBe('over')
+    pointer(grip, 'pointerup', 24, 16)
+    expect(onDrop).toHaveBeenCalledWith('shaoshan')
+    expect(slot.getAttribute('data-state')).toBeNull()
+  })
+})
