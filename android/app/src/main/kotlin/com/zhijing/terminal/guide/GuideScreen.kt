@@ -109,13 +109,14 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     } else {
         0f
     }
-    // 取景让位（设计单位 → 屏幕像素）：右下按钮列整列让出，四周再留 [MapChrome.FIT_PAD]，
-    // 底图上印刷的点位名称不贴边被裁（T13 c/d 档 GATE A、VIEW C 被裁、被按钮盖）。
+    // 取景让位（设计单位 → 屏幕像素）：右下按钮列整列让出，多空间时竖屏左侧再让出切换条；
+    // 四周留 [MapChrome.FIT_PAD]，底图上印刷的点位名称不贴边被裁（T13 c/d 档 GATE A、VIEW C 被裁、被按钮盖）。
     val pad = (MapChrome.FIT_PAD * density).toDouble()
-    val insets = remember(navigating, labelRoom, density) {
+    val railInset = if (portrait && content.multiSpace) ((MapChrome.SPACE_RAIL_WIDTH + MapChrome.MARGIN) * density).toDouble() else 0.0
+    val insets = remember(navigating, labelRoom, density, portrait, content.multiSpace) {
         ViewInsets(
             top = pad,
-            left = pad,
+            left = pad + railInset,
             bottom = pad,
             right = (maxOf(labelRoom, MapChrome.DOCK_INSET) * density).toDouble() + pad,
         )
@@ -131,8 +132,7 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     }
     LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight, insets) {
         if (!navigating || camera.viewWidth <= 0) return@LaunchedEffect
-        val pts = nav!!.lines.flatten() + nav.stops.map { it.x to it.y } + listOfNotNull(content.here)
-        camera.fit(content, pts, insets)
+        camera.fit(content, nav!!.fitPoints(content), insets)
         camera.initialized = true
     }
     // 无操作 N 秒自动回中（默认视角 / 路线整段进视野），规则在 :core MapViewport
@@ -141,7 +141,11 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     // GL 标记的数据通道：MarkerLayer 写、引擎读（后备渲染器不读，照旧自己画）
     val markerFeed = remember { MarkerFeed() }
     Box(modifier.background(camera.edgeColor?.let { edgeFill(it) } ?: c.surfacePage).trackMapTouches(camera)) {
-        CompositionLocalProvider(LocalRouteLine provides lines, LocalMarkerFeed provides markerFeed) {
+        CompositionLocalProvider(
+            LocalRouteLine provides lines,
+            LocalRouteConnector provides nav?.connector,
+            LocalMarkerFeed provides markerFeed,
+        ) {
             engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
         }
         if (navigating) RouteLayer(nav!!, camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
@@ -173,17 +177,36 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
         // 不进 GL 是因为这行字属于界面提示而非地图内容，且后备渲染器也要一致显示。
         // 语言面板 / 扫码面板是盖住下半屏的浮层：浮层打开时收起贴底的按钮与说明，免得被面板切一半。
         val overlay = session.langPanelOpen || session.takeawayOpen
-        if (content.here == null && !overlay) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(MapChrome.MARGIN.dp)
-                    .clip(RoundedCornerShape(TerminalTokens.Radius.control))
-                    .background(c.surfacePanel.copy(alpha = 0.92f))
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-            ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
+        if (portrait) {
+            // 竖屏：切换条贴地图左下，无位置提示叠在它上面
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(MapChrome.MARGIN.dp),
+                verticalArrangement = Arrangement.spacedBy(MapChrome.SPACE_RAIL_GAP.dp),
+            ) {
+                if (content.here == null && !overlay) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(TerminalTokens.Radius.control))
+                            .background(c.surfacePanel.copy(alpha = 0.92f))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
+                }
+                if (!overlay) SpaceRail(content, session)
+            }
+        } else {
+            if (content.here == null && !overlay) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(MapChrome.MARGIN.dp)
+                        .clip(RoundedCornerShape(TerminalTokens.Radius.control))
+                        .background(c.surfacePanel.copy(alpha = 0.92f))
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
+            }
         }
-        // 右下按钮列：三颗独立浮层按钮（各 96），外边距与间隔同 MapChrome
+        // 右下控件列：多空间时切换条并入这一列（定位按钮上方，同宽同间距），下面是定位/放大/缩小三颗按钮。
+        // 一列控件只占一条竖带，横屏不再单独悬在地图右缘中间压地图内容。
         Column(
             Modifier
                 .align(Alignment.BottomEnd)
@@ -191,6 +214,7 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
             verticalArrangement = Arrangement.spacedBy(MapChrome.GAP.dp),
         ) {
             if (!overlay) {
+                if (portrait) Unit else SpaceRail(content, session)
                 val far = camera.distanceFromHereOnScreen(content)?.let { it > camera.viewWidth / 3 } == true
                 if (content.here != null) {
                     MapButton(GuideGlyph.LOCATE, s.locate, if (far) MapInk.here else c.textPrimary) { camera.home(content, portrait, insets) }

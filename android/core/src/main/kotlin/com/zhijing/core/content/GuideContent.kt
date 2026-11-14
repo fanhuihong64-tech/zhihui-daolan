@@ -96,11 +96,46 @@ data class Nearby(
 
 /**
  * 终端读内容的入口：一个已校验的内容版本 + 语种回退、分类、搜索、附近。
- * v1 只读包里的第一个空间（多空间 / 楼层切换随场景引擎做）。
+ *
+ * 一个内容版本可以带多个空间（楼层 / 馆区）。实例代表「其中一个空间」：[spaceId] 不传时取本设备位所在空间
+ * （「您在这里」或设备位挂的路网节点所在的那一个），都没有时取第一个；[inSpace] 换到另一个空间，
+ * 包级的东西（语种、定制、公告、常用语、图标）不变。地图、附近、路网、导航都只认当前空间；
+ * 列表与搜索另外能看到别的空间的点位（[elsewhere]、[poi]），点了由界面切过去。
  */
-class GuideContent(val pkg: LoadedPackage) {
+class GuideContent(val pkg: LoadedPackage, spaceId: String? = null) {
     val manifest = pkg.manifest
-    val space: PackageSpace = pkg.spaces.spaces.first()
+
+    /** 全部空间（spaces.json 顺序，切换条按这个顺序排） */
+    val spaces: List<PackageSpace> = pkg.spaces.spaces
+
+    /** 本设备位所在空间：设备层标了「您在这里」的空间，否则设备位挂的路网节点所在的空间，否则第一个 */
+    val defaultSpaceId: String = defaultSpaceId(pkg)
+
+    /** 当前空间 */
+    val space: PackageSpace = spaces.firstOrNull { it.id == spaceId }
+        ?: spaces.firstOrNull { it.id == defaultSpaceId }
+        ?: spaces.first()
+
+    /** 多于一个空间才出切换控件（单空间时界面与以前完全一样） */
+    val multiSpace: Boolean get() = spaces.size > 1
+
+    /** 换到另一个空间（同一个包）；空间不存在时回到默认空间 */
+    fun inSpace(id: String): GuideContent = if (id == space.id) this else GuideContent(pkg, id)
+
+    /** 文档里写的空间名（按语种回退链）；没写时用 id，界面切换条只放前两个字 */
+    fun spaceName(space: PackageSpace, lang: String): String =
+        pick(space.names, lang)?.text?.takeIf { it.isNotBlank() } ?: space.id
+
+    /** 包里全部空间的点位（跨空间列表 / 搜索 / 按 id 找点位） */
+    val allPois: List<PackagePoi> = pkg.pois.pois
+
+    /** 按 id 找点位（可以不是当前空间；界面据此切空间再选中） */
+    fun poi(id: String): PackagePoi? = allPois.firstOrNull { it.id == id }
+
+    /** 其他空间里当前分类的点位（列表排在当前空间之后；地图上不画） */
+    fun elsewhere(categoryKey: String? = null): List<PackagePoi> =
+        allPois.filter { it.spaceId != space.id && inCategory(it, categoryKey) }
+
     val basemap: PackageBasemap = space.basemap
     val basemapFile: File = pkg.file(basemap.file)
     val georef: PackageGeoref? = space.georef
@@ -129,11 +164,12 @@ class GuideContent(val pkg: LoadedPackage) {
     /** 界面默认语言（定制的默认语言；没定制时 = 项目默认语种） */
     val uiDefaultLanguage: String = custom.defaultLanguage
 
-    /** 「您在这里」（只认本空间；未设定返回 null，不显示朱砂标记） */
+    /** 「您在这里」（只认本空间；设备层没标空间时算在默认空间；未设定返回 null，不显示朱砂标记） */
     val here: Pair<Double, Double>? = pkg.device?.let { d ->
         val x = d.hereX
         val y = d.hereY
-        if (x != null && y != null && (d.hereSpaceId == null || d.hereSpaceId == space.id)) x to y else null
+        val sameSpace = d.hereSpaceId?.let { it == space.id } ?: (space.id == defaultSpaceId)
+        if (x != null && y != null && sameSpace) x to y else null
     }
 
     /** 路网（v1.2 routes.json，本空间）；v1.0 / v1.1 包为空 */
@@ -357,7 +393,8 @@ class GuideContent(val pkg: LoadedPackage) {
 
     fun inCategory(poi: PackagePoi, key: String?): Boolean = key == null || categoryOf(poi)?.key == key
 
-    fun countIn(key: String): Int = pois.count { categoryOf(it)?.key == key }
+    /** 分类里的点位数（按整个包算：别的空间有这类点位时分类仍然可点） */
+    fun countIn(key: String): Int = allPois.count { categoryOf(it)?.key == key }
 
     /** 每像素米数：只有配准过的底图才有，没有就不显示距离（不编数据） */
     fun metersBetween(x1: Double, y1: Double, x2: Double, y2: Double): Double? = georef?.let { hypot(x2 - x1, y2 - y1) * it.metersPerPixel }
@@ -396,12 +433,13 @@ class GuideContent(val pkg: LoadedPackage) {
 
     /**
      * 本地搜索：名称（任一语种）、别名、打包时生成的全拼与首字母（searchKeys）。
-     * 例：「LSLY」→ 烈士陵园；「ga」→ GATE A。结果按：标题前缀 > 标题包含 > 检索键前缀 > 检索键包含。
+     * 例：「LSLY」→ 烈士陵园；「ga」→ GATE A。结果按：标题前缀 > 标题包含 > 检索键前缀 > 检索键包含；
+     * 同分时当前空间的点位在前（别的空间的点位也能搜到，点了界面切过去）。
      */
     fun search(query: String, lang: String, categoryKey: String? = null): List<SearchHit> {
         val q = normalize(query)
         if (q.isEmpty()) return emptyList()
-        return pois.filter { inCategory(it, categoryKey) }.mapNotNull { poi ->
+        return allPois.filter { inCategory(it, categoryKey) }.mapNotNull { poi ->
             val title = title(poi, lang)
             val names = poi.texts.map { it.title } + poi.aliases
             val normTitle = normalize(title.text)
@@ -414,11 +452,28 @@ class GuideContent(val pkg: LoadedPackage) {
                 else -> return@mapNotNull null
             }
             SearchHit(poi, title, highlightRange(title.text, q, poi.searchKeys), score)
-        }.sortedWith(compareBy<SearchHit> { it.score }.thenBy { it.title.text.length })
+        }.sortedWith(
+            compareBy<SearchHit> { it.score }
+                .thenBy { it.poi.spaceId != space.id }
+                .thenBy { it.title.text.length },
+        )
     }
 
     companion object {
         const val HIGHLIGHT_MAX = 12
+
+        /** 默认空间：设备层标了「您在这里」的空间 → 设备位挂的路网节点所在的空间 → 第一个空间 */
+        fun defaultSpaceId(pkg: LoadedPackage): String {
+            val spaces = pkg.spaces.spaces
+            val here = pkg.device?.hereSpaceId
+            if (here != null && spaces.any { it.id == here }) return here
+            val slot = pkg.device?.slotId
+            if (slot != null) {
+                val node = pkg.routes.nodes.firstOrNull { it.slotId == slot }
+                if (node != null && spaces.any { it.id == node.spaceId }) return node.spaceId
+            }
+            return spaces.first().id
+        }
 
         fun normalize(s: String): String = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
