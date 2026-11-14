@@ -113,14 +113,16 @@ function makeColumns(
   /** 平板（820 左右）：表格放不下六列，次要列先让位，别把字压成竖排 */
   compact = false,
 ): Column<FleetRow>[] {
+  // 侧板打开（桌面）或平板隐藏次要列时，列表只剩设备位 / 状态 / 实际版本：
+  // 设备位与状态各让一点，把宽度留给版本，避免「App ZJ1.0 · 内容 …」被截断
+  const narrow = Boolean(openId) || compact
   const cols: Column<FleetRow>[] = [
     {
       key: 'name',
       header: '设备位',
-      // 返工一：侧板打开时设备名列收窄，把宽度让给「实际版本」，1440 下版本不再被截成省略号
-      grow: openId ? 1.2 : 2,
+      grow: narrow ? 1.2 : 2,
       // B1-1c：详情抽屉打开时列表变窄，名称列保底宽度，名字单行省略（悬停看全名），不再折成两三行
-      minWidth: openId ? '140px' : '224px',
+      minWidth: narrow ? '140px' : '224px',
       mobile: 'title',
       cell: (r) => (
         <span className="flex min-w-0 items-center gap-2">
@@ -166,9 +168,9 @@ function makeColumns(
     {
       key: 'status',
       header: '状态',
-      grow: openId ? 1.2 : 2,
+      grow: narrow ? 1.2 : 2,
       // R7 返工：「离线 · 11月9日 08:36」整串放得下，不再溢出压到求助列
-      minWidth: openId ? '128px' : '152px',
+      minWidth: narrow ? '128px' : '152px',
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
@@ -230,10 +232,10 @@ function makeColumns(
       key: 'version',
       // 终端实际装的（心跳上报），不是后台期望下发的
       header: '实际版本',
-      grow: openId ? 2 : 1.3,
+      grow: narrow ? 2 : 1.3,
       // B1-1d：「App 0.8.0 · 内容 v3」一行放得下，不再被压成「App 0.2.…」
-      // 返工一：抽屉打开时保底 188，1440 下「App ZJ1.0 · 内容 v1」完整显示
-      minWidth: openId ? '188px' : '176px',
+      // 返工一：只剩三列时保底 188，1440 与 820 下版本都完整显示
+      minWidth: narrow ? '188px' : '176px',
       mono: true,
       // 手机卡片放次行（一行排开），现场拿手机也能核对终端装的是哪一版
       mobile: 'meta',
