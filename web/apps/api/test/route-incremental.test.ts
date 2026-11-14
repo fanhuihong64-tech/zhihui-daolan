@@ -237,4 +237,59 @@ describe('路网增量重算与全量逐项一致', () => {
     expect(r.mode).toBe('full')
     expect(r.fallbackReason).toBe('cache_stale')
   })
+
+  it('真实规模（50 点位 × 20 设备位）连通网：单点挪动增量 vs 全量耗时对照', () => {
+    const nodes: RouteNode[] = []
+    const edges: RouteEdge[] = []
+    for (let i = 0; i < 100; i++) nodes.push(node(`b${i}`, i * 10, 0))
+    for (let i = 0; i < 99; i++) edges.push(edge(`be${i}`, `b${i}`, `b${i + 1}`))
+    const benchPois: RoutePoint[] = Array.from({ length: 50 }, (_, i) => ({
+      id: `bp${i}`,
+      x: i * 18 + 5,
+      y: 8,
+    }))
+    const benchSlots: RoutePoint[] = Array.from({ length: 20 }, (_, i) => ({
+      id: `bs${i}`,
+      x: i * 45 + 3,
+      y: 3,
+    }))
+    const before = { graph: { nodes, edges }, pois: benchPois, slots: benchSlots }
+    const first = computeFullRoutes({
+      graph: before.graph,
+      networkVersion: 1,
+      pois: before.pois,
+      slots: before.slots,
+      ...opt,
+    })
+    // 只挪一个点位（垂足在同一段路上移动 2 像素）
+    const moved = benchPois.map((p, i) => (i === 0 ? { ...p, x: p.x + 2, y: 40 } : p))
+    const after = { ...before, pois: moved }
+
+    const fullStarted = performance.now()
+    const full = computeFullRoutes({
+      graph: after.graph,
+      networkVersion: 2,
+      pois: after.pois,
+      slots: after.slots,
+      ...opt,
+    })
+    const fullMs = performance.now() - fullStarted
+    const incStarted = performance.now()
+    const inc = computeRoutes({
+      graph: after.graph,
+      before: before.graph,
+      networkVersion: 2,
+      pois: after.pois,
+      slots: after.slots,
+      ...opt,
+      previous: first.slots,
+    })
+    const incMs = performance.now() - incStarted
+    // 仅供报告记录；不断言绝对耗时（机器负载会变），只断言结果与全量一致且确实是增量
+    console.info(
+      `[bench] 1000 对：全量 ${fullMs.toFixed(1)} ms，增量 ${incMs.toFixed(1)} ms，受影响 ${inc.affectedPairs}/${inc.totalPairs}`,
+    )
+    expect(inc.mode).toBe('incremental')
+    expect(normalize(inc.slots)).toEqual(normalize(full.slots))
+  }, 30_000)
 })

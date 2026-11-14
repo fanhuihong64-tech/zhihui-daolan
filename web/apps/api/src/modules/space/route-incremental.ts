@@ -13,16 +13,22 @@
 import { createHash } from 'node:crypto'
 import {
   components,
+  DEFAULT_ACCESSIBLE_SPEED,
+  DEFAULT_WALK_SPEED,
   diffGraph,
   indexNodes,
   type PrecomputedRoute,
   type PrecomputeOptions,
+  pathOf,
   prepareOriginRouting,
+  prepareRouting,
   projectOnSegment,
   type RouteEdge,
   type RouteGraph,
   type RouteScale,
+  reattachAnchor,
   routesFromPrepared,
+  singleSource,
 } from '@zhijing/core'
 
 export interface RoutePairRoute extends PrecomputedRoute {
@@ -176,6 +182,87 @@ export function computeFullRoutes(input: Omit<ComputeRoutesInput, 'previous' | '
   return { slots, totalPairs: input.slots.length * input.pois.length }
 }
 
+/** 设备位到「指定点位子集」的路线：只跑这几个目标（singleSource 早停），路径复原与全量同一套 */
+function selectRoutes(
+  prepared: ReturnType<typeof prepareOriginRouting>,
+  slot: RoutePoint,
+  pois: RoutePoint[],
+  wanted: ReadonlySet<string>,
+): {
+  unit: 'm' | 'px'
+  originOnNetwork: boolean
+  originNodeId: string | null
+  routes: PrecomputedRoute[]
+} {
+  const options = prepared.options
+  const anchored = reattachAnchor(
+    prepared.graph,
+    { id: slot.id, kind: 'slot', x: slot.x, y: slot.y },
+    {
+      maxDistancePx: options.maxSnapPx,
+      nearPx: options.originNearPx ?? 0,
+      newId: prepared.nextId,
+    },
+  )
+  const graph = anchored.skipped ? prepared.graph : anchored.graph
+  const start = anchored.skipped ? null : anchored.entryNodeId
+  const rg = prepareRouting(graph, prepared.scale, options)
+  const speed = options.accessible
+    ? (options.accessibleSpeed ?? DEFAULT_ACCESSIBLE_SPEED)
+    : (options.walkSpeed ?? DEFAULT_WALK_SPEED)
+  const targets = pois.filter((p) => wanted.has(p.id))
+  const goalIds = targets
+    .map((p) => prepared.targetNode.get(p.id))
+    .filter((id): id is string => Boolean(id) && rg.index.has(id as string))
+  const ss = start ? singleSource(rg, start, goalIds) : null
+  const startIdx = start === null ? undefined : rg.index.get(start)
+  const routes = targets.map((target): PrecomputedRoute => {
+    const off = (reason: NonNullable<PrecomputedRoute['reason']>): PrecomputedRoute => ({
+      poiId: target.id,
+      reachable: false,
+      reason,
+      path: [],
+      meters: null,
+      minutes: null,
+      lengthPx: 0,
+      hasStairs: false,
+    })
+    if (!ss || startIdx === undefined) return off('origin_off_network')
+    const goalId = prepared.targetNode.get(target.id)
+    if (!goalId) return off('target_off_network')
+    const goal = rg.index.get(goalId)
+    if (goal === undefined) return off('target_off_network')
+    const cost = ss.dist[goal] as number
+    if (!Number.isFinite(cost)) return off('no_path')
+    const p = pathOf(rg, startIdx, goal, cost, ss.prevArc)
+    // 与 @zhijing/core routesFromPrepared 完全相同的取整与去重
+    const path: number[] = []
+    let lengthPx = 0
+    for (let i = 0; i < p.points.length; i++) {
+      const [x, y] = p.points[i] as [number, number]
+      const px = path.at(-2)
+      const py = path.at(-1)
+      if (px !== undefined && py !== undefined) {
+        const d = Math.hypot(x - px, y - py)
+        if (d < 0.05) continue
+        lengthPx += d
+      }
+      path.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10)
+    }
+    const meters = rg.unit === 'm' ? Math.round(p.length * 10) / 10 : null
+    return {
+      poiId: target.id,
+      reachable: true,
+      path,
+      meters,
+      minutes: meters === null ? null : Math.max(1, Math.ceil(meters / speed / 60)),
+      lengthPx: Math.round(lengthPx * 10) / 10,
+      hasStairs: p.hasStairs,
+    }
+  })
+  return { unit: rg.unit, originOnNetwork: start !== null, originNodeId: start, routes }
+}
+
 type Pt = { x: number; y: number }
 
 interface Attachment {
@@ -225,8 +312,23 @@ function previousAttachment(rows: readonly CachedSlotRoutes[], poiId: string): A
   return null
 }
 
-/** 折线是否经过某个点（顶点或在某段上） */
+/** 折线是否经过某个点（顶点或在某段上）。先看包围盒，避免对每条路线逐段算投影 */
 function pathTouchesPoint(path: readonly number[], point: Pt): boolean {
+  if (path.length < 2) return false
+  let minX = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (let i = 0; i + 1 < path.length; i += 2) {
+    const x = path[i] as number
+    const y = path[i + 1] as number
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  if (point.x < minX - 0.5 || point.x > maxX + 0.5) return false
+  if (point.y < minY - 0.5 || point.y > maxY + 0.5) return false
   for (let i = 0; i + 3 < path.length; i += 2) {
     const p = { x: path[i] as number, y: path[i + 1] as number }
     const q = { x: path[i + 2] as number, y: path[i + 3] as number }
@@ -501,10 +603,19 @@ export function computeRoutes(input: ComputeRoutesInput): ComputeRoutesOutput {
   }
   if (affectedKeys.size > Math.ceil(totalPairs * maxRatio)) return fallback('affected_too_many')
 
+  // 内容包「边上自带米数」模式要按比例重分摊，复用的路线米数不能直接沿用 → 退回全量
+  if (prepared.perEdge) return fallback('edge_meters_unsupported')
+
   const slots = input.slots.map((slot) => {
     const previous = prevBySlot.get(slot.id)
-    const affected = input.pois.some((poi) => affectedKeys.has(`${slot.id}:${poi.id}`))
-    if (previous && !affected)
+    const affectedPois = input.pois.filter((poi) => affectedKeys.has(`${slot.id}:${poi.id}`))
+    const stamp = (route: PrecomputedRoute, poi: RoutePoint): RoutePairRoute => ({
+      ...route,
+      inputHash: pairInputHash(slot, poi, optionHash),
+      poiX: poi.x,
+      poiY: poi.y,
+    })
+    if (previous && !affectedPois.length)
       return {
         ...previous,
         networkVersion: input.networkVersion,
@@ -513,24 +624,38 @@ export function computeRoutes(input: ComputeRoutesInput): ComputeRoutesOutput {
         originY: slot.y,
         routes: input.pois.flatMap((poi) => {
           const route = previous.routes.find((r) => r.poiId === poi.id)
-          return route ? [route] : []
+          return route ? [stamp(route, poi)] : []
         }),
       }
-    const fresh = toCached(
-      slot,
-      routesFromPrepared(prepared, { slotId: slot.id, x: slot.x, y: slot.y }),
-      input.pois,
-      optionHash,
-      graphHash,
-      input.networkVersion,
-    )
-    if (!previous) return fresh
+
+    // 整台设备都受影响（新设备位 / 起点挪动 / 图里真实路段变了）→ 直接全量一遍这台
+    if (!previous || affectedPois.length === input.pois.length)
+      return toCached(
+        slot,
+        routesFromPrepared(prepared, { slotId: slot.id, x: slot.x, y: slot.y }),
+        input.pois,
+        optionHash,
+        graphHash,
+        input.networkVersion,
+      )
+
+    // 只重算受影响的几个目标；其余路线原样复用
+    const subset = selectRoutes(prepared, slot, input.pois, new Set(affectedPois.map((p) => p.id)))
+    const fresh = new Map(subset.routes.map((r) => [r.poiId, r] as const))
     const old = new Map(previous.routes.map((r) => [r.poiId, r] as const))
     return {
-      ...fresh,
-      routes: fresh.routes.map((route) =>
-        affectedKeys.has(`${slot.id}:${route.poiId}`) ? route : (old.get(route.poiId) ?? route),
-      ),
+      slotId: slot.id,
+      networkVersion: input.networkVersion,
+      graphHash,
+      unit: subset.unit,
+      originOnNetwork: subset.originOnNetwork,
+      originNodeId: subset.originNodeId,
+      originX: slot.x,
+      originY: slot.y,
+      routes: input.pois.flatMap((poi) => {
+        const route = fresh.get(poi.id) ?? old.get(poi.id)
+        return route ? [stamp(route, poi)] : []
+      }),
     }
   })
   return {
