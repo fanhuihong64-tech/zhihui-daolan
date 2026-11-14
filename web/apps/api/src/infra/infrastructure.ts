@@ -14,6 +14,7 @@ import {
   purgeExpiredIdempotencyKeys,
   purgeExpiredMediaUploads,
   purgePublishedOutbox,
+  purgeSpaceEditOperations,
   QUEUES,
 } from '@zhijing/db'
 import { createObjectStorage, type ObjectStorage } from '@zhijing/storage'
@@ -211,6 +212,10 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
           const keys = await purgeExpiredIdempotencyKeys(relayPool)
           const tombstones = await purgeExpiredCredentialTombstones(relayPool)
           // 过期没传完的分片：先删分片对象，再让行随之消失（行已在上面删掉，这里按返回的清单清对象）
+          const operations = await purgeSpaceEditOperations(relayPool, {
+            retentionDays: config.editOperationRetentionDays,
+            keepPerSpace: config.editOperationKeepPerSpace,
+          })
           const uploads = await purgeExpiredMediaUploads(relayPool)
           let uploadParts = 0
           for (const upload of uploads) {
@@ -223,7 +228,14 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
             }
           }
           workerLogger.info(
-            { outbox, idempotencyKeys: keys, tombstones, uploads: uploads.length, uploadParts },
+            {
+              outbox,
+              idempotencyKeys: keys,
+              tombstones,
+              operations,
+              uploads: uploads.length,
+              uploadParts,
+            },
             '定时清理完成',
           )
         })

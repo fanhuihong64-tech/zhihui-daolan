@@ -44,10 +44,12 @@ import type { PublishService } from './modules/release/publish.pg.js'
 import { createReleaseRouters } from './modules/release/router.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
+import type { SpaceOperations } from './modules/space/operations.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import type { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import type { SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import type { RouteRecomputeService } from './modules/space/route-recompute.pg.js'
 import { createSpaceRouters } from './modules/space/router.js'
 import { createSystemRouter, type SystemDeps, type SystemInfo } from './modules/system/router.js'
 import { createTakeawayRouter } from './modules/takeaway/router.js'
@@ -68,6 +70,10 @@ export interface RouterDeps {
   poiEditor?: PoiEditor | undefined
   poiIcons?: PoiIconLibrary | undefined
   routeNetwork?: RouteNetworkEditor | undefined
+  /** 空间编辑操作记录与撤回（二期 2C）；不传时这些接口返回 SERVICE_UNAVAILABLE */
+  spaceOperations?: SpaceOperations | undefined
+  /** 路网重算记录（二期 2C）；不传时重算记录接口返回 SERVICE_UNAVAILABLE */
+  routeRecompute?: RouteRecomputeService | undefined
   devices: DeviceRepository
   /** 设备闭环（M1）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   deviceFleet?: DeviceFleetService | undefined
@@ -126,6 +132,8 @@ export function createRouter(deps: RouterDeps) {
     deps.poiEditor,
     deps.routeNetwork,
     deps.poiIcons,
+    deps.spaceOperations,
+    deps.routeRecompute,
   )
   const identity = createIdentityRouters({ auth: deps.auth, directory: deps.directory })
   const fleet = createDeviceFleetRouters(deps.deviceFleet, deps.deviceGuards, {
@@ -155,6 +163,7 @@ export function createRouter(deps: RouterDeps) {
     poiIcon: spatial.poiIcon,
     route: spatial.route,
     routeNetwork: spatial.routeNetwork,
+    spaceOperation: spatial.spaceOperation,
     device: {
       ...createDeviceRouter(deps.devices, deps.deviceFleet, deps.projects),
       ...fleet.deviceOps,

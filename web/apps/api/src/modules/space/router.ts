@@ -4,10 +4,12 @@ import { type Principal, projectScopeOf, type RequestContext } from '../../conte
 import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
+import type { SpaceOperations } from './operations.pg.js'
 import type { PoiEditor } from './poi-editor.pg.js'
 import type { PoiIconLibrary } from './poi-icons.pg.js'
 import type { SpaceRepository } from './repository.js'
 import type { RouteNetworkEditor } from './route-network.pg.js'
+import type { RouteRecomputeService } from './route-recompute.pg.js'
 
 function actorOf(context: RequestContext): SpaceActor {
   const principal = context.principal as Principal
@@ -43,6 +45,8 @@ export function createSpaceRouters(
   poiEditor?: PoiEditor,
   routeNetwork?: RouteNetworkEditor,
   poiIcons?: PoiIconLibrary,
+  operations?: SpaceOperations,
+  recompute?: RouteRecomputeService,
 ) {
   const iconsNeed = () => {
     if (!poiIcons) throw contractError('SERVICE_UNAVAILABLE')
@@ -51,6 +55,14 @@ export function createSpaceRouters(
   const routesNeed = () => {
     if (!routeNetwork) throw contractError('SERVICE_UNAVAILABLE')
     return routeNetwork
+  }
+  const opsNeed = () => {
+    if (!operations) throw contractError('SERVICE_UNAVAILABLE')
+    return operations
+  }
+  const recomputeNeed = () => {
+    if (!recompute) throw contractError('SERVICE_UNAVAILABLE')
+    return recompute
   }
   const poiNeed = () => {
     if (!poiEditor) throw contractError('SERVICE_UNAVAILABLE')
@@ -274,6 +286,20 @@ export function createSpaceRouters(
       ),
       plan: guarded.routeNetwork.plan.handler(({ input, context }) =>
         routesNeed().plan(actorOf(context), input),
+      ),
+      recomputeRuns: guarded.routeNetwork.recomputeRuns.handler(async ({ input, context }) => ({
+        items: await recomputeNeed().runs(actorOf(context), input.spaceId, input.limit),
+      })),
+    },
+    spaceOperation: {
+      list: guarded.spaceOperation.list.handler(({ input, context }) =>
+        opsNeed().list(actorOf(context), input.spaceId, input.limit),
+      ),
+      undo: guarded.spaceOperation.undo.handler(({ input, context }) =>
+        opsNeed().undo(actorOf(context), input.spaceId, input.id),
+      ),
+      undoLatest: guarded.spaceOperation.undoLatest.handler(({ input, context }) =>
+        opsNeed().undoLatest(actorOf(context), input.spaceId),
       ),
     },
   }
