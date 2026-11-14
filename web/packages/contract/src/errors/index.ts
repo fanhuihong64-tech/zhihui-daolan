@@ -135,6 +135,17 @@ export const errorCatalog = {
     reason: '这项操作只能在平台总控里进行',
     action: '回到平台总控后再操作',
   },
+  SYSTEM_ACCESS_DENIED: {
+    status: 403,
+    reason: '当前账号没有系统层访问权',
+    action: '回到你负责的项目；需要看系统设置或成员时联系管理员调整角色',
+  },
+  PROJECT_ACCESS_DENIED: {
+    status: 403,
+    reason: '这个项目不在你的数据范围里',
+    action: '从你负责的项目里选一个；需要进入其他项目时联系管理员调整数据范围',
+    data: z.object({ projectId: z.string() }),
+  },
   SPACE_NOT_FOUND: {
     status: 404,
     reason: '空间不存在或已被删除',
