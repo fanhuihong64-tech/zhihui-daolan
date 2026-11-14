@@ -94,18 +94,29 @@
 }
 .obj-variant {
   display: grid;
-  gap: 8px;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
 }
 .obj-variant__name {
+  padding-top: 13px;
   font-family: var(--zj-font-mono);
   font-size: 12px;
   letter-spacing: 0.06em;
-  color: var(--zj-obj-ink-3);
+  color: var(--zj-obj-ink-2);
 }
 .obj-variant__row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
+}
+/* 按钮行的节奏与其他物件一致：按钮 → 10px → 状态名，行高不再撑到 104 */
+.obj-variant__row .obj-specimen__stage {
+  min-height: 44px;
+  align-items: flex-start;
+}
+.obj-variant__row .obj-specimen__label {
+  margin-top: 10px;
 }
 
 /* 按住中的静态展示：进度停在 62%，不动画 */
@@ -296,9 +307,16 @@
   .zj-objects {
     padding: 16px 16px 48px;
   }
-  .obj-block__row,
-  .obj-variant__row {
+  .obj-block__row {
     gap: 12px;
+  }
+  .obj-variant {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .obj-variant__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
   }
   .obj-specimen {
     flex: 1 1 132px;
