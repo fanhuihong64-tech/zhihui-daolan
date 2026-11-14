@@ -701,9 +701,9 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     const file = new File([new Uint8Array(png)], 'cover.png', { type: 'image/png' })
     const m = await client.media.upload({ projectId: ids.project, file, tags: ['封面'] })
     expect(m.kind).toBe('image')
+    // B4-1：一次解码出三档 WebP（320 / 960 / 1920，不超过原图宽），不再生成 AVIF
     expect(m.variants.map((v) => `${v.format}${v.width}`).sort()).toEqual([
-      'avif320',
-      'avif960',
+      'webp1200',
       'webp320',
       'webp960',
     ])
