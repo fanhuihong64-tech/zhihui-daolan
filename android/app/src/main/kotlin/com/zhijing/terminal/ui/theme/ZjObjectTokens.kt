@@ -57,9 +57,8 @@ object ZjObject {
     val gripGlyphWidth = 20.dp
     val gripGlyphHeight = 26.dp
 
-    /** 流程记号：16dp 圆，实心 8 / 带环内点 10 / 空心 */
+    /** 流程记号：三态同外径 16dp；做完实心整圆、正在带环内点 10、未到空心 */
     val stepSize = 16.dp
-    val stepDoneDot = 8.dp
     val stepCurrentDot = 10.dp
 
     /** 唯一曲线 cubic-bezier(0.22, 1, 0.36, 1)，无弹跳 */

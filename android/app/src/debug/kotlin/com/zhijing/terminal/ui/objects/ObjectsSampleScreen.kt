@@ -171,42 +171,43 @@ private fun ButtonSection(showCaptions: Boolean) {
         SectionTitle("按钮")
         Row(horizontalArrangement = Arrangement.spacedBy(m.scaled(12.dp))) {
             Specimen("常态", showCaptions) {
-                ZjButton(ZjButtonVariant.Primary, onClick = {}) { ZjButtonLabel("主按钮") }
+                ZjButton(ZjButtonVariant.Primary, onClick = {}, modifier = Modifier.fillMaxWidth()) { ZjButtonLabel("主按钮") }
             }
             Specimen("按下", showCaptions) {
-                ZjButton(ZjButtonVariant.Primary, onClick = {}, state = ZjObjectState.Active) { ZjButtonLabel("主按钮") }
+                ZjButton(ZjButtonVariant.Primary, onClick = {}, modifier = Modifier.fillMaxWidth(), state = ZjObjectState.Active) { ZjButtonLabel("主按钮") }
             }
             Specimen("禁用", showCaptions) {
-                ZjButton(ZjButtonVariant.Primary, onClick = {}, enabled = false) { ZjButtonLabel("主按钮") }
+                ZjButton(ZjButtonVariant.Primary, onClick = {}, modifier = Modifier.fillMaxWidth(), enabled = false) { ZjButtonLabel("主按钮") }
             }
         }
         Spacer(Modifier.height(m.scaled(4.dp)))
         Row(horizontalArrangement = Arrangement.spacedBy(m.scaled(12.dp))) {
             Specimen("常态", showCaptions) {
-                ZjButton(ZjButtonVariant.Secondary, onClick = {}) { ZjButtonLabel("次按钮") }
+                ZjButton(ZjButtonVariant.Secondary, onClick = {}, modifier = Modifier.fillMaxWidth()) { ZjButtonLabel("次按钮") }
             }
             Specimen("按下", showCaptions) {
-                ZjButton(ZjButtonVariant.Secondary, onClick = {}, state = ZjObjectState.Active) { ZjButtonLabel("次按钮") }
+                ZjButton(ZjButtonVariant.Secondary, onClick = {}, modifier = Modifier.fillMaxWidth(), state = ZjObjectState.Active) { ZjButtonLabel("次按钮") }
             }
             Specimen("禁用", showCaptions) {
-                ZjButton(ZjButtonVariant.Secondary, onClick = {}, enabled = false) { ZjButtonLabel("次按钮") }
+                ZjButton(ZjButtonVariant.Secondary, onClick = {}, modifier = Modifier.fillMaxWidth(), enabled = false) { ZjButtonLabel("次按钮") }
             }
         }
         Spacer(Modifier.height(m.scaled(4.dp)))
         Row(horizontalArrangement = Arrangement.spacedBy(m.scaled(12.dp))) {
             Specimen("常态", showCaptions) {
-                ZjButton(ZjButtonVariant.Danger, onClick = {}) { ZjButtonLabel("危险按钮") }
+                ZjButton(ZjButtonVariant.Danger, onClick = {}, modifier = Modifier.fillMaxWidth()) { ZjButtonLabel("危险按钮") }
             }
             Specimen("按住", showCaptions) {
                 ZjButton(
                     ZjButtonVariant.Danger,
                     onClick = {},
+                    modifier = Modifier.fillMaxWidth(),
                     state = ZjObjectState.Active,
-                    holdProgress = 0.62f,
+                    holdProgress = 0.6f,
                 ) { ZjButtonLabel("危险按钮") }
             }
             Specimen("禁用", showCaptions) {
-                ZjButton(ZjButtonVariant.Danger, onClick = {}, enabled = false) { ZjButtonLabel("危险按钮") }
+                ZjButton(ZjButtonVariant.Danger, onClick = {}, modifier = Modifier.fillMaxWidth(), enabled = false) { ZjButtonLabel("危险按钮") }
             }
         }
     }

@@ -216,7 +216,8 @@ enum class ZjButtonVariant { Primary, Secondary, Danger }
  * - Secondary 是卡片色实心 + 细边，按下改抬升色；
  * - Danger 同形危险色，按住 1 秒才执行：底部有一条按住进度，松手退回。
  *
- * [enabled] = false 时是「平」的：没有厚度、没有影，只留 45% 的形，不是灰按钮。
+ * [enabled] = false 时是「平」的：三种变体统一成纸面同色底 + 1dp 细线框 + 弱色字，
+ * 没有渐变、色底、厚度、影，也没有按压反馈。
  * [holdProgress] 只给样板页静态展示按住进度用，正常运行由手指按住驱动。
  */
 @Composable
@@ -283,9 +284,14 @@ fun ZjButton(
         ZjButtonVariant.Secondary -> c.lineHairline
         ZjButtonVariant.Danger -> c.dangerEdge
     }
-    val labelColor = if (variant == ZjButtonVariant.Secondary) c.textPrimary else c.actionOnFill
+    val labelColor = when {
+        disabled -> c.textMuted
+        variant == ZjButtonVariant.Secondary -> c.textPrimary
+        else -> c.actionOnFill
+    }
     val edgeDp = if (disabled || active) 0.dp else m.scaled(ZjObject.buttonEdge)
     val shape = RoundedCornerShape(percent = 50)
+    val hairlinePx = with(density) { m.scaled(ZjObject.hairline).toPx() }
 
     Box(
         modifier = modifier
@@ -294,10 +300,22 @@ fun ZjButton(
                 scaleX = scale
                 scaleY = scale
                 translationY = sink
-                alpha = if (disabled) 0.45f else 1f
             }
             .clip(shape)
             .drawBehind {
+                if (disabled) {
+                    // 禁用：三种变体同一副平的样子（纸面同色底 + 细线框 + 弱色字），没有厚度和影
+                    val r = CornerRadius(size.height / 2, size.height / 2)
+                    drawRoundRect(c.surfacePanel, size = size, cornerRadius = r)
+                    drawRoundRect(
+                        color = c.lineHairline,
+                        topLeft = Offset(hairlinePx / 2, hairlinePx / 2),
+                        size = Size(size.width - hairlinePx, size.height - hairlinePx),
+                        cornerRadius = CornerRadius((size.height - hairlinePx) / 2, (size.height - hairlinePx) / 2),
+                        style = Stroke(width = hairlinePx),
+                    )
+                    return@drawBehind
+                }
                 val edge = edgeDp.toPx()
                 if (edge > 0f) {
                     drawRoundRect(edgeColor, size = size, cornerRadius = CornerRadius(size.height / 2, size.height / 2))
@@ -313,26 +331,31 @@ fun ZjButton(
                 if (variant == ZjButtonVariant.Secondary) {
                     drawRoundRect(
                         color = c.lineHairline,
-                        topLeft = Offset(0.5f, 0.5f),
-                        size = Size(size.width - 1f, fillHeight - 1f),
+                        topLeft = Offset(hairlinePx / 2, hairlinePx / 2),
+                        size = Size(size.width - hairlinePx, fillHeight - hairlinePx),
                         cornerRadius = radius,
-                        style = Stroke(width = m.scaled(ZjObject.hairline).toPx()),
+                        style = Stroke(width = hairlinePx),
                     )
+                }
+                if (active) {
+                    // 按下：整块压暗一档（主按钮渐变约 8%），与下沉 / 缩 0.98 / 暗边消失一起看出「按下去了」
+                    drawRect(Color.Black.copy(alpha = 0.08f))
                 }
             }
             .drawWithContent {
                 drawContent()
-                if (danger) {
-                    // 按住进度：沿胶囊底部走一条，松手退回
-                    val p = holdProgress ?: hold.value
+                if (danger && !disabled) {
+                    // 按住进度：胶囊底部一条 ≥4dp 的圆头进度条，长度按进度占满内宽
+                    val p = (holdProgress ?: hold.value).coerceIn(0f, 1f)
                     if (p > 0f) {
-                        val inset = m.scaled(20.dp).toPx()
-                        val y = size.height - m.scaled(6.dp).toPx()
+                        val inset = m.scaled(16.dp).toPx()
+                        val bar = m.scaled(4.dp).toPx()
+                        val y = size.height - bar - m.scaled(8.dp).toPx()
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.6f),
+                            color = Color.White.copy(alpha = 0.65f),
                             topLeft = Offset(inset, y),
-                            size = Size((size.width - inset * 2) * p.coerceIn(0f, 1f), m.scaled(2.dp).toPx()),
-                            cornerRadius = CornerRadius(1f, 1f),
+                            size = Size((size.width - inset * 2) * p, bar),
+                            cornerRadius = CornerRadius(bar / 2, bar / 2),
                         )
                     }
                 }
@@ -693,10 +716,8 @@ fun ZjStepDot(
             )
         }
         when (status) {
-            ZjStepStatus.Done -> drawCircle(
-                color = c.textPrimary,
-                radius = radius * (m.scaled(ZjObject.stepDoneDot).toPx() / size.minDimension),
-            )
+            // 做完 = 与「正在 / 未到」同外径的实心墨圆（不是列表小圆点）
+            ZjStepStatus.Done -> drawCircle(color = c.textPrimary, radius = radius)
             ZjStepStatus.Current -> {
                 drawCircle(c.actionFill, radius = radius - stroke / 2, style = Stroke(width = stroke))
                 drawCircle(
