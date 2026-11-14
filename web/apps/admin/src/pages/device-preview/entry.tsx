@@ -3,9 +3,10 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Button, buttonClass, icon, Menu } from '@zhijing/ui'
+import { cx, icon, Menu } from '@zhijing/ui'
 import { MonitorSmartphone } from 'lucide-react'
 import { api } from '../../api/client.ts'
+import { ObjButton } from '../../objects/components.tsx'
 
 export function PreviewDeviceLink({
   projectId,
@@ -22,7 +23,8 @@ export function PreviewDeviceLink({
     <Link
       to="/devices/preview"
       search={{ p: projectId, slot: slotId, ...(source ? { source } : {}) } as never}
-      className={className ?? buttonClass('secondary', 'md')}
+      className={cx('zj-obj-btn', className)}
+      data-variant="secondary"
       data-testid="preview-device-link"
     >
       <MonitorSmartphone {...icon} aria-hidden />
@@ -73,9 +75,10 @@ export function PreviewDevicePicker({
       aria-label="预览哪台设备"
       align="end"
       trigger={
-        <Button variant="secondary" leading={<MonitorSmartphone {...icon} aria-hidden />}>
+        <ObjButton variant="secondary">
+          <MonitorSmartphone {...icon} aria-hidden />
           预览这台设备
-        </Button>
+        </ObjButton>
       }
       items={items.map((s) => ({ label: s.name, onSelect: () => open(s.id) }))}
     />

@@ -13,18 +13,14 @@ import {
 import { toUserFacingError } from '@zhijing/sdk'
 import {
   Badge,
-  Button,
-  buttonClass,
   Checkbox,
   cx,
   Dialog,
   Field,
-  IconButton,
   Input,
   icon,
   Menu,
   Notice,
-  Tabs,
   useToast,
 } from '@zhijing/ui'
 import {
@@ -63,6 +59,9 @@ import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
 import { MediaThumb } from '../../media/media-thumb.tsx'
 import { MediaViewer, type ViewerItem } from '../../media/media-viewer.tsx'
+import { Button } from '../../objects/button.tsx'
+import { ObjButton } from '../../objects/components.tsx'
+import { ObjectTabs } from '../../objects/tabs.tsx'
 import { appVersionLabel, formatMoment, splitContentVersion } from '../format.ts'
 import { AssistCapability, capabilityDetail } from './assist-capability.tsx'
 import {
@@ -772,8 +771,8 @@ export function Heartbeats({ device, now }: { device: Device; now: Date }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <Tabs
-          aria-label="指标"
+        <ObjectTabs
+          label="指标"
           value={metric}
           onValueChange={(v) => setMetric(v as Metric)}
           items={METRICS.map((x) => ({ value: x.key, label: x.label }))}
@@ -1312,13 +1311,15 @@ export function DeviceDetail({
         to="/devices/$deviceId"
         params={{ deviceId: device.id }}
         search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
-        className={cx(buttonClass('secondary', 'sm'), 'self-start')}
+        className={cx('zj-obj-btn', 'self-start')}
+        data-variant="secondary"
+        data-size="sm"
       >
         <PanelTopOpen {...icon} aria-hidden />
         查看完整配置
       </Link>
-      <Tabs
-        aria-label="设备详情"
+      <ObjectTabs
+        label="设备详情"
         value={tab}
         onValueChange={setTab}
         items={[
@@ -1534,9 +1535,9 @@ export function DeviceActions({
           side="top"
           items={more}
           trigger={
-            <IconButton label="更多指令" variant="secondary">
+            <ObjButton variant="secondary" ariaLabel="更多指令">
               <Ellipsis {...icon} aria-hidden />
-            </IconButton>
+            </ObjButton>
           }
         />
       )}
