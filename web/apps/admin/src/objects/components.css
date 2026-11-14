@@ -3,12 +3,13 @@
  * 一种外观只对应一种用法，状态由 data-state 驱动（样板页可强制，真实交互由基件自己写）。
  */
 
-/* ── 纸面：平、无阴影、无边，只能看 ─────────────────────────────── */
+/* ── 纸面：就是页面本身，无底色、无圆角、无边框、无阴影，只能看 ───── */
 .zj-obj-surface {
-  padding: 16px;
+  padding: 0 0 0 12px;
   border: 0;
-  border-radius: var(--zj-obj-radius-card);
-  background: var(--zj-obj-card);
+  border-left: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
   color: var(--zj-obj-ink);
   cursor: var(--zj-obj-cursor-surface);
@@ -42,8 +43,9 @@
   transform: translateY(var(--zj-obj-card-lift));
 }
 .zj-obj-card[data-state="active"] {
-  box-shadow: var(--zj-obj-shadow-card);
-  transform: translateY(0);
+  background-color: var(--zj-obj-raised);
+  box-shadow: none;
+  transform: scale(0.99);
 }
 .zj-obj-card[data-state="selected"] {
   border-color: var(--zj-obj-accent);
@@ -166,14 +168,14 @@
 .zj-obj-grip {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: stretch;
   width: 100%;
-  padding: 12px 16px;
+  height: var(--zj-obj-grip-height);
+  padding: 0;
   border: var(--zj-obj-hairline) solid var(--zj-obj-line);
-  border-radius: var(--zj-obj-radius-card);
+  border-radius: var(--zj-obj-radius-grip);
   background: var(--zj-obj-card);
-  box-shadow: var(--zj-obj-shadow-card);
+  box-shadow: var(--zj-obj-shadow-grip);
   color: var(--zj-obj-ink);
   cursor: var(--zj-obj-cursor-grip);
   user-select: none;
@@ -190,7 +192,7 @@
 .zj-obj-grip[data-state="active"] {
   z-index: 5;
   cursor: var(--zj-obj-cursor-grip-active);
-  box-shadow: var(--zj-obj-shadow-grip);
+  box-shadow: var(--zj-obj-shadow-grip-lift);
   transform: translate(var(--zj-drag-x, 0px), var(--zj-drag-y, 0px)) rotate(var(--zj-obj-grip-tilt))
     scale(var(--zj-obj-grip-scale));
 }
@@ -207,14 +209,25 @@
   transform: none;
 }
 .zj-obj-grip__handle {
+  box-sizing: border-box;
   display: flex;
   flex: none;
-  color: var(--zj-obj-ink-3);
-}
-.zj-obj-grip[data-state="active"] .zj-obj-grip__handle {
+  align-items: center;
+  justify-content: center;
+  width: var(--zj-obj-grip-handle);
+  border-right: var(--zj-obj-hairline) solid var(--zj-obj-line);
   color: var(--zj-obj-ink-2);
 }
+.zj-obj-grip[data-state="hover"] .zj-obj-grip__handle,
+.zj-obj-grip[data-state="active"] .zj-obj-grip__handle {
+  color: var(--zj-obj-ink);
+}
 .zj-obj-grip__label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 16px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -267,8 +280,9 @@
 }
 /* 已放入：凹槽满了，描边退成一条细线 */
 .zj-obj-slot[data-filled] {
-  background: var(--zj-obj-card);
-  box-shadow: var(--zj-obj-shadow-card);
+  gap: 8px;
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
 }
 .zj-obj-slot[data-filled] .zj-obj-slot__outline rect {
   stroke: var(--zj-obj-line);

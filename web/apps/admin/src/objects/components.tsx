@@ -274,9 +274,9 @@ export function Grip({ id, state, disabled, onDrop, className, children }: GripP
       onPointerCancel={cancel}
     >
       <span className="zj-obj-grip__handle" aria-hidden="true">
-        <svg width="8" height="20" viewBox="0 0 8 20" aria-hidden="true" focusable="false">
+        <svg width="14" height="20" viewBox="0 0 14 20" aria-hidden="true" focusable="false">
           <path
-            d="M1 4h6M1 10h6M1 16h6"
+            d="M1 5h12M1 10h12M1 15h12"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.75"

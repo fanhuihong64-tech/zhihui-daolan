@@ -1,7 +1,7 @@
-import { LogoMark } from '@zhijing/icons'
 import { Eye, Send, Trash2 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Card, Grip, ObjButton, type ObjectState, Slot, StepDot, Surface } from './components.tsx'
+import { LogoMark } from './logo-mark.tsx'
 import './objects-page.css'
 
 /**
@@ -26,27 +26,6 @@ const SLOTS = [
 ] as const
 
 type Placement = Record<string, string | null>
-
-function Specimen({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <figure className="obj-specimen">
-      <div className="obj-specimen__stage">{children}</div>
-      <figcaption className="obj-specimen__label">{label}</figcaption>
-    </figure>
-  )
-}
-
-function Block({ index, name, children }: { index: string; name: string; children: ReactNode }) {
-  return (
-    <section className="obj-block">
-      <header className="obj-block__head">
-        <span className="obj-block__index">{index}</span>
-        <h2 className="obj-block__name">{name}</h2>
-      </header>
-      <div className="obj-block__row">{children}</div>
-    </section>
-  )
-}
 
 const CARD_STATES: Array<[string, ObjectState | undefined]> = [
   ['常态', undefined],
@@ -76,12 +55,34 @@ const SURFACE_STATES: Array<[string, ObjectState | undefined]> = [
   ['按下', 'active'],
 ]
 
-const SLOT_STATES: Array<[string, ObjectState | undefined]> = [
-  ['常态', undefined],
-  ['靠近', 'over'],
-  ['已放入', undefined],
-  ['禁用', 'disabled'],
-]
+function Specimen({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <figure className={className ? `obj-specimen ${className}` : 'obj-specimen'}>
+      <div className="obj-specimen__stage">{children}</div>
+      <figcaption className="obj-specimen__label">{label}</figcaption>
+    </figure>
+  )
+}
+
+function Block({ index, name, children }: { index: string; name: string; children: ReactNode }) {
+  return (
+    <section className="obj-block">
+      <header className="obj-block__head">
+        <span className="obj-block__index">{index}</span>
+        <h2 className="obj-block__name">{name}</h2>
+      </header>
+      <div className="obj-block__row">{children}</div>
+    </section>
+  )
+}
 
 export function ObjectsPage() {
   const [placed, setPlaced] = useState<Placement>({ shaoshan: null, blank: null })
@@ -122,13 +123,59 @@ export function ObjectsPage() {
         </Block>
 
         <Block index="03" name="按钮">
-          {BUTTON_STATES.map(([label, state]) => (
-            <Specimen key={label} label={label}>
-              <ObjButton variant="secondary" state={state}>
-                预览
-              </ObjButton>
-            </Specimen>
-          ))}
+          <div className="obj-variants">
+            <div className="obj-variant">
+              <span className="obj-variant__name">主</span>
+              <div className="obj-variant__row">
+                {BUTTON_STATES.map(([label, state]) => (
+                  <Specimen key={label} label={label}>
+                    <ObjButton variant="primary" state={state}>
+                      <Send size={16} strokeWidth={1.75} aria-hidden="true" />
+                      发布
+                    </ObjButton>
+                  </Specimen>
+                ))}
+              </div>
+            </div>
+
+            <div className="obj-variant">
+              <span className="obj-variant__name">次</span>
+              <div className="obj-variant__row">
+                {BUTTON_STATES.map(([label, state]) => (
+                  <Specimen key={label} label={label}>
+                    <ObjButton variant="secondary" state={state}>
+                      <Eye size={16} strokeWidth={1.75} aria-hidden="true" />
+                      预览
+                    </ObjButton>
+                  </Specimen>
+                ))}
+              </div>
+            </div>
+
+            <div className="obj-variant">
+              <span className="obj-variant__name">危险</span>
+              <div className="obj-variant__row">
+                <Specimen label="常态">
+                  <ObjButton variant="danger">
+                    <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+                    移除
+                  </ObjButton>
+                </Specimen>
+                <Specimen label="按住中" className="obj-specimen--hold">
+                  <ObjButton variant="danger" state="active">
+                    <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+                    移除
+                  </ObjButton>
+                </Specimen>
+                <Specimen label="禁用">
+                  <ObjButton variant="danger" disabled>
+                    <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+                    移除
+                  </ObjButton>
+                </Specimen>
+              </div>
+            </div>
+          </div>
         </Block>
 
         <Block index="04" name="抓手件">
@@ -142,21 +189,29 @@ export function ObjectsPage() {
         </Block>
 
         <Block index="05" name="凹槽">
-          {SLOT_STATES.map(([label, state], i) => (
-            <Specimen key={label} label={label}>
-              <Slot id={`slot-${label}`} state={state} filled={i === 2}>
-                <span className="zj-obj-slot__name">空白项目</span>
-                <span className="zj-obj-slot__body">
-                  {i === 2 ? (
-                    <>
-                      <StepDot status="done" />
-                      导览屏-04
-                    </>
-                  ) : null}
-                </span>
-              </Slot>
-            </Specimen>
-          ))}
+          <Specimen label="常态">
+            <Slot id="slot-normal">
+              <span className="zj-obj-slot__name">空白项目</span>
+            </Slot>
+          </Specimen>
+          <Specimen label="靠近">
+            <Slot id="slot-over" state="over">
+              <span className="zj-obj-slot__name">空白项目</span>
+            </Slot>
+          </Specimen>
+          <Specimen label="已放入">
+            <Slot id="slot-filled" filled>
+              <span className="zj-obj-slot__name">空白项目</span>
+              <Grip id="grip-filled" className="obj-slot__grip">
+                导览屏-04
+              </Grip>
+            </Slot>
+          </Specimen>
+          <Specimen label="禁用">
+            <Slot id="slot-disabled" disabled>
+              <span className="zj-obj-slot__name">空白项目</span>
+            </Slot>
+          </Specimen>
         </Block>
 
         <section className="obj-scene">
@@ -173,14 +228,11 @@ export function ObjectsPage() {
                 {SLOTS.map((slot) => (
                   <Slot key={slot.id} id={slot.id} filled={Boolean(placed[slot.id])}>
                     <span className="zj-obj-slot__name">{slot.name}</span>
-                    <span className="zj-obj-slot__body">
-                      {placed[slot.id] ? (
-                        <>
-                          <StepDot status="done" />
-                          {DEVICE_NAME.get(placed[slot.id] ?? '')}
-                        </>
-                      ) : null}
-                    </span>
+                    {placed[slot.id] ? (
+                      <Grip id={`placed-${slot.id}`} className="obj-slot__grip">
+                        {DEVICE_NAME.get(placed[slot.id] ?? '')}
+                      </Grip>
+                    ) : null}
                   </Slot>
                 ))}
               </div>
@@ -230,7 +282,7 @@ export function ObjectsPage() {
               <span className="obj-dark__line" aria-hidden="true" />
               <div className="obj-dark__numbers">
                 <div>
-                  <span className="obj-dark__value">2</span>
+                  <span className="obj-dark__value obj-dark__value--accent">2</span>
                   <span className="obj-dark__label">台待发布</span>
                 </div>
                 <div>

@@ -18,7 +18,7 @@
   margin: 0 auto;
 }
 
-/* ── 页头 ─────────────────────────────────────────────────────── */
+/* ── 页头（主标按 ref/logo-c2.png 复刻） ───────────────────────── */
 .obj-head {
   display: flex;
   align-items: center;
@@ -28,8 +28,8 @@
 }
 .obj-head__logo {
   display: block;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: auto;
 }
 
 /* ── 物件分组 ─────────────────────────────────────────────────── */
@@ -69,7 +69,7 @@
 .obj-specimen__stage {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   min-height: 104px;
 }
 .obj-specimen__stage > .zj-obj-surface,
@@ -84,6 +84,34 @@
   font-size: 12px;
   letter-spacing: 0.06em;
   color: var(--zj-obj-ink-3);
+}
+
+/* 按钮三个变体各占一行，变体名在行首 */
+.obj-variants {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+}
+.obj-variant {
+  display: grid;
+  gap: 8px;
+}
+.obj-variant__name {
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-ink-3);
+}
+.obj-variant__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* 按住中的静态展示：进度停在 62%，不动画 */
+.obj-specimen--hold .zj-obj-btn__hold {
+  transform: scaleX(0.62);
+  transition: none;
 }
 
 /* ── 物件里的文字 ─────────────────────────────────────────────── */
@@ -115,13 +143,24 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: var(--zj-obj-radius-tag);
-  background: var(--zj-accent-subtle);
   color: var(--zj-obj-accent);
+  font-family: var(--zj-font-mono);
   font-size: 12px;
-  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+/* 凹槽里缩小一档的抓手件 */
+.obj-slot__grip {
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: var(--zj-obj-shadow-card);
+}
+.obj-slot__grip .zj-obj-grip__handle {
+  width: 20px;
+}
+.obj-slot__grip .zj-obj-grip__label {
+  padding: 0 12px;
+  font-size: 13px;
 }
 
 /* ── 组合场景 ─────────────────────────────────────────────────── */
@@ -192,21 +231,22 @@
   gap: 12px;
 }
 
-/* 深色系统面板：顶边一条晨光高光线（渐变只在这一处、主按钮、重点卡与 Logo 出现） */
+/* 深色系统面板：内缩 20px 的 2px 晨光高光线 + 顶部内高光 */
 .obj-dark {
   position: relative;
   overflow: hidden;
-  padding: 24px 16px 16px;
+  padding: 28px 16px 16px;
   border-radius: var(--zj-obj-radius-panel);
   background: var(--zj-obj-dark-panel);
+  box-shadow: var(--zj-obj-dark-inset);
   color: var(--zj-obj-dark-ink);
 }
 .obj-dark__line {
   position: absolute;
   top: 0;
-  right: 0;
-  left: 0;
-  height: 1px;
+  right: 20px;
+  left: 20px;
+  height: 2px;
   background: var(--zj-obj-panel-line);
 }
 .obj-dark__numbers {
@@ -219,6 +259,9 @@
   font-family: var(--zj-font-mono);
   font-size: 32px;
   line-height: 1.1;
+  color: var(--zj-obj-dark-ink);
+}
+.obj-dark__value--accent {
   color: var(--zj-obj-dark-accent);
 }
 .obj-dark__label {
@@ -253,7 +296,8 @@
   .zj-objects {
     padding: 16px 16px 48px;
   }
-  .obj-block__row {
+  .obj-block__row,
+  .obj-variant__row {
     gap: 12px;
   }
   .obj-specimen {
@@ -289,7 +333,7 @@
   }
 }
 
-/* ── 无字测试（?notext=1）：除物件名外文字一律透明，保留占位 ───── */
+/* ── 无字测试（?notext=1）：只遮文字，图标与图形保留 ────────────── */
 .zj-objects--notext
   :is(p, span, figcaption, button, h1, h2, h3, strong, em, small, code, dd, dt, li) {
   color: transparent;
@@ -299,10 +343,18 @@
 .zj-objects--notext .zj-obj-btn[data-variant] {
   color: transparent;
 }
+/* 图标不是字：按变体保留白 / 墨色 */
+.zj-objects--notext .zj-obj-btn[data-variant="primary"] svg,
+.zj-objects--notext .zj-obj-btn[data-variant="danger"] svg {
+  color: var(--zj-obj-on-accent);
+}
+.zj-objects--notext .zj-obj-btn[data-variant="secondary"] svg {
+  color: var(--zj-obj-ink);
+}
 .zj-objects--notext .obj-block__name {
   color: var(--zj-obj-ink);
 }
 /* 握纹是图形不是字：无字测试里仍在，否则抓手件看不出能拖 */
 .zj-objects--notext .zj-obj-grip__handle {
-  color: var(--zj-obj-ink-3);
+  color: var(--zj-obj-ink-2);
 }

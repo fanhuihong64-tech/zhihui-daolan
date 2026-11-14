@@ -34,6 +34,7 @@
 
   /* 形状：卡片 16、面板 20、按钮胶囊 999、tag 6 */
   --zj-obj-radius-card: 16px;
+  --zj-obj-radius-grip: 12px;
   --zj-obj-radius-panel: 20px;
   --zj-obj-radius-tag: 6px;
   --zj-obj-radius-pill: 999px;
@@ -46,14 +47,16 @@
   --zj-obj-btn-press: 2px;
   --zj-obj-btn-scale: 0.98;
   --zj-obj-edge-primary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #a33a24; /* check-styles-ignore 主按钮底部暗边（朱砂压深） */
-  --zj-obj-edge-secondary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 rgb(31 27 22 / 0.12); /* check-styles-ignore 次按钮底部暗边（墨黑 12%） */
+  --zj-obj-edge-secondary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 rgb(31 27 22 / 0.14); /* check-styles-ignore 次按钮底部暗边（墨黑 14%） */
   --zj-obj-edge-danger: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #9e2138; /* check-styles-ignore 危险按钮底部暗边 */
   --zj-obj-hold: 1000ms;
 
   /* 影：卡片取 token 包同一组浅影；抓手件拖起与凹槽内凹另写 */
   --zj-obj-shadow-card: var(--zj-shadow-sm);
   --zj-obj-shadow-float: var(--zj-shadow-lg);
-  --zj-obj-shadow-grip: 0 12px 28px rgb(31 27 22 / 0.12); /* check-styles-ignore 抓手件拖起后加深的投影 */
+  --zj-obj-shadow-grip: 0 2px 6px rgb(31 27 22 / 0.08); /* check-styles-ignore 抓手件常态：比卡片深一级 */
+  --zj-obj-shadow-grip-lift: 0 12px 28px rgb(31 27 22 / 0.12); /* check-styles-ignore 抓手件拖起后加深的投影 */
+  --zj-obj-dark-inset: inset 0 1px 0 rgb(255 255 255 / 0.12); /* check-styles-ignore 深色面板顶部内高光（规范唯一例外） */
   --zj-obj-shadow-slot: inset 0 1px 3px rgb(31 27 22 / 0.06); /* check-styles-ignore 凹槽内凹 */
   --zj-obj-slot-line: rgb(31 27 22 / 0.22); /* check-styles-ignore 凹槽虚线描边 */
 
@@ -68,6 +71,8 @@
   --zj-obj-dur: 150ms;
   --zj-obj-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --zj-obj-card-lift: -1px;
+  --zj-obj-grip-height: 48px;
+  --zj-obj-grip-handle: 24px;
   --zj-obj-grip-tilt: -0.8deg;
   --zj-obj-grip-scale: 1.02;
   --zj-obj-slot-near-scale: 1.01;
