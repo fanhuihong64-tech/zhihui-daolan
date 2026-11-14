@@ -77,6 +77,15 @@ describe('二期 2C：增量重算 / 操作记录 / 批量语音 契约', () => 
     expect(parsed.targetIds).toHaveLength(2)
     expect(() => spaceOperationSchema.parse({ ...op, kind: 'poi_paint' })).toThrow()
     expect(() => spaceOperationSchema.parse({ ...op, undoBlockedReason: 'later' })).toThrow()
+    // 没有设备位管理权限：条目仍可见，但不能撤回
+    expect(
+      spaceOperationSchema.parse({
+        ...op,
+        targetType: 'slot',
+        undoBlockedReason: 'forbidden',
+        canUndo: false,
+      }),
+    ).toMatchObject({ targetType: 'slot', canUndo: false, undoBlockedReason: 'forbidden' })
     expect(
       spaceOperationUndoResultSchema.parse({
         operation: { ...op, undoneAt: now, canUndo: false, undoBlockedReason: 'already_undone' },

@@ -192,10 +192,10 @@ export const spaceOperationSnapshotSchema = z
 export type SpaceOperationSnapshot = z.infer<typeof spaceOperationSnapshotSchema>
 
 export const spaceOperationUndoBlockSchema = z
-  .enum(['already_undone', 'conflict', 'superseded'])
+  .enum(['already_undone', 'conflict', 'superseded', 'forbidden'])
   .meta({
     description:
-      '为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）',
+      '为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）· 没有设备位管理权限',
   })
 
 export const spaceOperationSchema = z
