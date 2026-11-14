@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -133,8 +132,7 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     }
     LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight, insets) {
         if (!navigating || camera.viewWidth <= 0) return@LaunchedEffect
-        val pts = nav!!.lines.flatten() + nav.stops.map { it.x to it.y } + listOfNotNull(content.here)
-        camera.fit(content, pts, insets)
+        camera.fit(content, nav!!.fitPoints(content), insets)
         camera.initialized = true
     }
     // 无操作 N 秒自动回中（默认视角 / 路线整段进视野），规则在 :core MapViewport
@@ -143,7 +141,11 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     // GL 标记的数据通道：MarkerLayer 写、引擎读（后备渲染器不读，照旧自己画）
     val markerFeed = remember { MarkerFeed() }
     Box(modifier.background(camera.edgeColor?.let { edgeFill(it) } ?: c.surfacePage).trackMapTouches(camera)) {
-        CompositionLocalProvider(LocalRouteLine provides lines, LocalMarkerFeed provides markerFeed) {
+        CompositionLocalProvider(
+            LocalRouteLine provides lines,
+            LocalRouteConnector provides nav?.connector,
+            LocalMarkerFeed provides markerFeed,
+        ) {
             engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
         }
         if (navigating) RouteLayer(nav!!, camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
@@ -202,19 +204,9 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                 ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
             }
-            // 横屏：切换条贴地图右缘居中（与右下按钮列同一列，按钮列在下方，两者不重叠）
-            if (!overlay) {
-                SpaceRail(
-                    content,
-                    session,
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .offset(y = (-MapChrome.SPACE_RAIL_LIFT).dp)
-                        .padding(end = MapChrome.MARGIN.dp),
-                )
-            }
         }
-        // 右下按钮列：三颗独立浮层按钮（各 96），外边距与间隔同 MapChrome
+        // 右下控件列：多空间时切换条并入这一列（定位按钮上方，同宽同间距），下面是定位/放大/缩小三颗按钮。
+        // 一列控件只占一条竖带，横屏不再单独悬在地图右缘中间压地图内容。
         Column(
             Modifier
                 .align(Alignment.BottomEnd)
@@ -222,6 +214,7 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
             verticalArrangement = Arrangement.spacedBy(MapChrome.GAP.dp),
         ) {
             if (!overlay) {
+                if (portrait) Unit else SpaceRail(content, session)
                 val far = camera.distanceFromHereOnScreen(content)?.let { it > camera.viewWidth / 3 } == true
                 if (content.here != null) {
                     MapButton(GuideGlyph.LOCATE, s.locate, if (far) MapInk.here else c.textPrimary) { camera.home(content, portrait, insets) }

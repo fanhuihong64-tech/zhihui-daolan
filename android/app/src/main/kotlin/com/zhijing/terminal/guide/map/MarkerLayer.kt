@@ -246,7 +246,13 @@ fun MarkerLayer(
     val viewH = (camera.viewHeight / d).toFloat()
     // 地图上浮着的控件（右下按钮列、多空间切换条、左上北向标、左下提示）占的矩形：
     // 标记与名称牌都让开，取景边距（MapPane）也读同一组位置，不会出现「按钮换了位置、避让还停在旧值」
-    val chrome = chromeBoxes(viewW, viewH, LocalTerminalMetrics.current.layout.isPortraitFamily, content.multiSpace, content.here == null)
+    val chrome = chromeBoxes(
+        viewW,
+        viewH,
+        LocalTerminalMetrics.current.layout.isPortraitFamily,
+        if (content.multiSpace) content.spaces.size else 0,
+        content.here == null,
+    )
     if (LocalMapEngine.current.drawsMarkers) {
         val feed = LocalMarkerFeed.current
         val glItems = if (!showPois) emptyList() else content.pois
@@ -375,7 +381,7 @@ fun MarkerLayer(
  * 地图上浮层控件占的矩形（设计单位）：右下按钮列、多空间切换条、左上北向标、左下的无位置提示。
  * 标记避让与取景边距都从这里取；同一份位置算两处，改布局不会漏改一处。
  */
-fun chromeBoxes(viewW: Float, viewH: Float, portrait: Boolean, multiSpace: Boolean, noHereHint: Boolean): List<FloatArray> {
+fun chromeBoxes(viewW: Float, viewH: Float, portrait: Boolean, spaceCount: Int, noHereHint: Boolean): List<FloatArray> {
     val boxes = mutableListOf(
         // 右下按钮列
         floatArrayOf(
@@ -387,10 +393,10 @@ fun chromeBoxes(viewW: Float, viewH: Float, portrait: Boolean, multiSpace: Boole
         // 左上北向标（图标 36 + 文字 + 内边距）
         floatArrayOf(MapChrome.MARGIN, MapChrome.MARGIN, MapChrome.MARGIN + 130, MapChrome.MARGIN + 116),
     )
-    if (multiSpace) boxes += MapChrome.spaceRailRect(viewW, viewH, portrait, Int.MAX_VALUE)
+    if (spaceCount > 1) boxes += MapChrome.spaceRailRect(viewW, viewH, portrait, spaceCount)
     if (noHereHint) {
         // 无位置提示贴底：多空间时切换条在左下，提示条叠在它上面
-        val lift = if (portrait && multiSpace) MapChrome.spaceRailHeight(MapChrome.SPACE_RAIL_MAX) + MapChrome.SPACE_RAIL_GAP else 0f
+        val lift = if (portrait && spaceCount > 1) MapChrome.spaceRailHeight(minOf(spaceCount, MapChrome.SPACE_RAIL_MAX)) + MapChrome.SPACE_RAIL_GAP else 0f
         boxes += floatArrayOf(MapChrome.MARGIN, viewH - MapChrome.MARGIN - lift - 84, MapChrome.MARGIN + 330, viewH - MapChrome.MARGIN - lift)
     }
     return boxes

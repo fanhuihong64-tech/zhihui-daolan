@@ -26,8 +26,8 @@ object MapChrome {
     // —— 空间 / 楼层切换条（多空间时才有）——
     // 形状即用法：一条竖排小条，每格一个空间短名；当前那个朱砂实心，其余描边。没有说明文字。
 
-    /** 切换条外宽（= 左右内边距 6 + 按钮宽 56，按钮触控宽 ≥ 48） */
-    const val SPACE_RAIL_WIDTH = 68f
+    /** 切换条外宽：与右下按钮列同宽（96），横屏并入同一列时对齐 */
+    const val SPACE_RAIL_WIDTH = BUTTON
 
     /** 一格的高度（≥ 48 的触控下限） */
     const val SPACE_RAIL_ITEM = 52f
@@ -41,24 +41,24 @@ object MapChrome {
     /** 超过这个数就滚动 */
     const val SPACE_RAIL_MAX = 5
 
-    /** 横屏时整条往中心上方抬一点：5 格时条底刚好让开右下的按钮列 */
-    const val SPACE_RAIL_LIFT = 12f
-
     /** 切换条总高：n 格 + 间隔 + 上下内边距（滚动时按 [SPACE_RAIL_MAX] 格算） */
     fun spaceRailHeight(items: Int): Float {
         val n = items.coerceAtLeast(1)
         return SPACE_RAIL_PAD * 2 + n * SPACE_RAIL_ITEM + (n - 1) * SPACE_RAIL_GAP
     }
 
-    /** 切换条占的矩形（设计单位，[l, t, r, b]）：横屏贴地图右缘居中，竖屏贴地图左下 */
+    /**
+     * 切换条占的矩形（设计单位，[l, t, r, b]）：横屏并入右下控件列、在定位按钮上方（同宽同间距），
+     * 竖屏贴地图左下。避让、取景边距与按钮列读同一组位置。
+     */
     fun spaceRailRect(viewW: Float, viewH: Float, portrait: Boolean, items: Int): FloatArray {
         val h = spaceRailHeight(items.coerceIn(1, SPACE_RAIL_MAX))
         return if (portrait) {
             val t = viewH - MARGIN - h
             floatArrayOf(MARGIN, t, MARGIN + SPACE_RAIL_WIDTH, t + h)
         } else {
-            val t = (viewH - h) / 2 - SPACE_RAIL_LIFT
-            floatArrayOf(viewW - MARGIN - SPACE_RAIL_WIDTH, t, viewW - MARGIN, t + h)
+            val bottom = viewH - MARGIN - DOCK_HEIGHT - GAP
+            floatArrayOf(viewW - MARGIN - SPACE_RAIL_WIDTH, bottom - h, viewW - MARGIN, bottom)
         }
     }
 }

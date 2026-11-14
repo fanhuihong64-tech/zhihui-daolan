@@ -59,6 +59,37 @@ data class ViewportInput(
     val insets: ViewInsets = ViewInsets.NONE,
 )
 
+/**
+ * 默认取景（进入空间 / 切层 / 闲置回首页 / 导航全程预览）的输入：
+ * 把所有点位（或路线起终点）连同它们周围的印刷字缓冲区整段放进控件安全区。
+ */
+data class FitAllInput(
+    val basemapWidth: Double,
+    val basemapHeight: Double,
+    val viewWidth: Double,
+    val viewHeight: Double,
+    /** 要整段放进安全区的点（底图像素） */
+    val points: List<ViewPoint>,
+    /** 被界面控件挡住的四边（屏幕像素） */
+    val insets: ViewInsets = ViewInsets.NONE,
+    /** 最大清晰缩放（每底图像素最多占几个屏幕像素） */
+    val maxScale: Double = 2.0,
+    /** 每个点的印刷字缓冲区（底图像素），见 [PRINT_LABEL_BUFFER_X] 等常量 */
+    val bufferX: Double = PRINT_LABEL_BUFFER_X,
+    val bufferAbove: Double = PRINT_LABEL_BUFFER_ABOVE,
+    val bufferBelow: Double = PRINT_LABEL_BUFFER_BELOW,
+)
+
+/**
+ * 印刷字缓冲区估算（底图像素）：底图上的点位名是烘在栅格里的，拿不到文字位置，按经验给每个点位留一圈：
+ * 左右各 [PRINT_LABEL_BUFFER_X]（约 80dp）、上方 [PRINT_LABEL_BUFFER_ABOVE]（约一个字高）、
+ * 下方 [PRINT_LABEL_BUFFER_BELOW]（两个字高，名字一般印在点位下方）。宁可多留一点，也不让默认画面裁字。
+ */
+const val PRINT_LABEL_BUFFER_X = 80.0
+const val PRINT_LABEL_BUFFER_ABOVE = 60.0
+const val PRINT_LABEL_BUFFER_BELOW = 120.0
+
+
 enum class ViewportReason(val wire: String) { HERE("here"), FIT("fit"), OVERVIEW("overview") }
 
 data class CameraView(val cx: Double, val cy: Double, val scale: Double)
@@ -90,6 +121,7 @@ object MapViewport {
     const val RECENTER_ANIMATION_MS = 600
     private const val MIN_FIT_SPAN = 40.0
     private const val REFERENCE_SHORT_MM = 400.0
+    private const val MIN_FIT_SCALE = 0.1
 
     private fun clamp(v: Double, lo: Double, hi: Double) = if (v < lo) lo else if (v > hi) hi else v
 
@@ -231,6 +263,75 @@ object MapViewport {
             hereOnScreen = here?.let { ViewPoint((it.x - ax.center) * scale + vw / 2, (it.y - ay.center) * scale + vh / 2) },
             conflict = ax.conflict || ay.conflict,
             reason = reason,
+        )
+    }
+
+    /**
+     * 默认取景：把所有点连同印刷字缓冲区整段放进控件安全区（进入空间 / 切层 / 闲置回首页 / 导航全程预览共用）。
+     * 放不下就继续缩小——可以小于「铺满屏幕」的下限，宁可四周露出底图外的底色，也不裁掉印刷字、不压控件。
+     */
+    fun fitAll(input: FitAllInput): ViewportResult {
+        val bw = input.basemapWidth
+        val bh = input.basemapHeight
+        val vw = input.viewWidth
+        val vh = input.viewHeight
+        val insets = input.insets
+        val range = scaleRange(bw, bh, vw, vh, input.maxScale)
+        val pts = input.points
+        if (pts.isEmpty() || vw <= 0 || vh <= 0) {
+            val ax = placeAxisForBox(bw, vw, range.min, bw / 2, bw / 2, insets.left, insets.right)
+            val ay = placeAxisForBox(bh, vh, range.min, bh / 2, bh / 2, insets.top, insets.bottom)
+            return ViewportResult(
+                cx = ax.center, cy = ay.center, scale = range.min,
+                minScale = range.min, maxScale = range.max,
+                bleed = ViewInsets(top = ay.bleedStart, right = ax.bleedEnd, bottom = ay.bleedEnd, left = ax.bleedStart),
+                hereOnScreen = null, conflict = false, reason = ViewportReason.FIT,
+            )
+        }
+        val minX = pts.minOf { it.x } - input.bufferX
+        val maxX = pts.maxOf { it.x } + input.bufferX
+        val minY = pts.minOf { it.y } - input.bufferAbove
+        val maxY = pts.maxOf { it.y } + input.bufferBelow
+        val spanW = max(maxX - minX, 1.0)
+        val spanH = max(maxY - minY, 1.0)
+        val availW = max(1.0, vw - insets.left - insets.right)
+        val availH = max(1.0, vh - insets.top - insets.bottom)
+        val scale = min(availW / spanW, availH / spanH).coerceIn(MIN_FIT_SCALE, range.max)
+        val ax = placeAxisForBox(bw, vw, scale, minX, maxX, insets.left, insets.right)
+        val ay = placeAxisForBox(bh, vh, scale, minY, maxY, insets.top, insets.bottom)
+        return ViewportResult(
+            cx = ax.center, cy = ay.center, scale = scale,
+            minScale = range.min, maxScale = range.max,
+            bleed = ViewInsets(top = ay.bleedStart, right = ax.bleedEnd, bottom = ay.bleedEnd, left = ax.bleedStart),
+            hereOnScreen = null, conflict = false, reason = ViewportReason.FIT,
+        )
+    }
+
+    /**
+     * 一轴的落位：先要求 [boxMin, boxMax] 这段（点位 + 印刷字缓冲区）落在安全区内，
+     * 再在里面挑最接近「底图居中」的位置：地图比视口大时不露边；比视口小时优先居中而不是硬贴着盒子。
+     */
+    private fun placeAxisForBox(
+        length: Double,
+        view: Double,
+        scale: Double,
+        boxMin: Double,
+        boxMax: Double,
+        insetStart: Double,
+        insetEnd: Double,
+    ): AxisResult {
+        val span = length * scale
+        // 盒子右边不超过安全区右边 / 左边不超过安全区左边，反推相机中心的范围
+        val boxLo = boxMax - (view - insetEnd - view / 2) / scale
+        val boxHi = boxMin - (insetStart - view / 2) / scale
+        val lo = if (span <= view + 1e-9) boxLo else max(boxLo, view / 2 / scale)
+        val hi = if (span <= view + 1e-9) boxHi else min(boxHi, length - view / 2 / scale)
+        val center = if (lo <= hi) clamp(length / 2, lo, hi) else (boxLo + boxHi) / 2
+        return AxisResult(
+            center,
+            max(0.0, view / 2 - center * scale),
+            max(0.0, view / 2 - (length - center) * scale),
+            false,
         )
     }
 

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.PhraseBoard
 import com.zhijing.core.map.CameraView
+import com.zhijing.core.map.FitAllInput
 import com.zhijing.core.map.MapViewport
 import com.zhijing.core.map.ScaleRange
 import com.zhijing.core.map.ViewInsets
@@ -463,29 +464,50 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
     }
 
     /**
+     * 默认取景 / 「回到这里」按钮 / 闲置回中 / 导航全程预览：把所有点连同印刷字缓冲区放进控件安全区。
+     * 见 [MapViewport.fitAll]：放不下允许比「铺满」更小，宁可四周露底色也不裁字、不压控件。
+     */
+    fun cleanView(content: GuideContent, extra: List<Pair<Double, Double>> = emptyList(), insets: ViewInsets = ViewInsets.NONE): ViewportResult {
+        val pts = ArrayList<ViewPoint>(content.pois.size + extra.size + 1)
+        content.pois.forEach { pts += ViewPoint(it.x, it.y) }
+        content.here?.let { pts += ViewPoint(it.first, it.second) }
+        extra.forEach { pts += ViewPoint(it.first, it.second) }
+        return MapViewport.fitAll(
+            FitAllInput(
+                basemapWidth = basemapWidth,
+                basemapHeight = basemapHeight,
+                viewWidth = viewWidth,
+                viewHeight = viewHeight,
+                points = pts,
+                insets = insets,
+            ),
+        )
+    }
+
+    /**
      * 首页视野 / 「回到您在这里」按钮：立即摆到默认视角。
-     * 「您在这里」放在去掉右下按钮列之后的可用区中心（不是整幅地图中心），右侧按钮列不压住右边点位的名称牌。
+     * 取景包含当前空间全部点位与它们周围的印刷字缓冲区，右下按钮列与切换条整段让出。
      */
     @Suppress("UNUSED_PARAMETER")
     fun home(content: GuideContent, portrait: Boolean, insets: ViewInsets = ViewInsets.NONE) {
         if (viewWidth <= 0) return
-        val ax = if (viewWidth > 0) (insets.left + (viewWidth - insets.right)) / 2 / viewWidth else 0.5
-        val ay = if (viewHeight > 0) (insets.top + (viewHeight - insets.bottom)) / 2 / viewHeight else 0.5
-        place(
-            defaultView(
-                content,
-                insets = insets,
-                anchorX = ax.coerceIn(0.2, 0.8),
-                anchorY = ay.coerceIn(0.2, 0.8),
-            ).camera,
-        )
+        place(cleanView(content, emptyList(), insets).camera)
         initialized = true
     }
 
-    /** 导航：把全程（路线、各站、您在这里）整段放进视野，并让出界面挡住的四边 */
+    /**
+     * 导航全程预览：当前空间全部点位（连同印刷字缓冲区）加上路线起终点、沿途点，整段放进安全区。
+     * 与首页同一套取景规则：宁可小一点也不裁字、不压控件。
+     */
     fun fit(content: GuideContent, points: List<Pair<Double, Double>>, insets: ViewInsets = ViewInsets.NONE) {
-        if (points.isEmpty() || viewWidth <= 0) return
-        place(defaultView(content, points, insets).camera)
+        if (viewWidth <= 0) return
+        place(cleanView(content, points, insets).camera)
+    }
+
+    /** 导航取景的目标视角（自动回中用，不直接摆相机）；视口未定时返回 null */
+    fun fitCamera(content: GuideContent, points: List<Pair<Double, Double>>, insets: ViewInsets = ViewInsets.NONE): CameraView? {
+        if (viewWidth <= 0) return null
+        return cleanView(content, points, insets).camera
     }
 
     /** 自动回中：600 ms 缓动飞到目标（已经在附近就不动）；触摸会打断 */

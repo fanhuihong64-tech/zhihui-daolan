@@ -56,12 +56,15 @@ fun MapRecenter(
         if (seconds <= 0 || camera.lastTouchMs == 0L) return@LaunchedEffect
         delay(seconds * 1000L)
         if (camera.viewWidth <= 0) return@LaunchedEffect
-        val fit = when {
-            navigating -> nav!!.lines.flatten() + nav.stops.map { it.x to it.y } + listOfNotNull(content.here)
-            detail -> listOfNotNull(session.selected?.let { it.x to it.y }, content.here)
-            else -> emptyList()
+        val target = when {
+            // 导航回中：全程 + 起终点（连同印刷字缓冲区，见 MapViewport.fitAll）
+            navigating -> camera.fitCamera(content, nav!!.fitPoints(content), insets)
+            // 点位详情：选中点位与「您在这里」一起放进视野
+            detail -> camera.defaultView(content, listOfNotNull(session.selected?.let { it.x to it.y }, content.here), insets).camera
+            // 首页：当前空间全部点位 + 印字缓冲区
+            else -> camera.cleanView(content, emptyList(), insets).camera
         }
-        camera.recenter(camera.defaultView(content, fit, insets).camera)
+        if (target != null) camera.recenter(target)
     }
 }
 

@@ -25,7 +25,9 @@ import com.zhijing.core.map.MarkerGeoJson
 import com.zhijing.core.map.MarkerGl
 import com.zhijing.core.map.MarkerImages
 import com.zhijing.core.map.TargetBounds
+import com.zhijing.terminal.guide.LocalRouteConnector
 import com.zhijing.terminal.guide.LocalRouteLine
+import com.zhijing.terminal.guide.RouteConnector
 import com.zhijing.terminal.guide.MapCamera
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -62,6 +64,8 @@ object MapLibreEngine : MapEngine {
     override val drawsMarkers: Boolean get() = true
 
     private const val ROUTE_SOURCE = "zj-route"
+    private const val ROUTE_CONNECTOR_SOURCE = "zj-route-connector"
+    private const val ROUTE_END_SOURCE = "zj-route-end"
 
     /** 导航路线 GeoJSON（伪经纬度，与底图同一投影）：每段一条 LineString */
     fun routeGeoJson(content: GuideContent, lines: List<List<Pair<Double, Double>>>): String {
@@ -81,6 +85,26 @@ object MapLibreEngine : MapEngine {
      * 路线宽度按设计单位 12 / 22 换算（终端体验设计 §6.1）。
      * [iconSize]：标记位图的尺寸补偿（位图按 max(Compose 密度, 系统密度) 生成，符号层按此缩放回设计尺寸）。
      */
+    /** 终点引线：节点 → 点位标记的一段（虚线）；没有引线时为空集合 */
+    fun connectorGeoJson(content: GuideContent, connector: RouteConnector?): String {
+        val line = connector ?: return EMPTY_GEOJSON
+        val b = content.basemap
+        val (lng1, lat1) = BasemapProjection.pixelToPseudo(b, line.node.first, line.node.second)
+        val (lng2, lat2) = BasemapProjection.pixelToPseudo(b, line.target.first, line.target.second)
+        return "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{}," +
+            "\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[$lng1,$lat1],[$lng2,$lat2]]}}]}"
+    }
+
+    /** 终点引线起点（路网最后一个节点）的小圆点；没有引线时为空集合 */
+    fun endGeoJson(content: GuideContent, connector: RouteConnector?): String {
+        val line = connector ?: return EMPTY_GEOJSON
+        val (lng, lat) = BasemapProjection.pixelToPseudo(content.basemap, line.node.first, line.node.second)
+        return "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{}," +
+            "\"geometry\":{\"type\":\"Point\",\"coordinates\":[$lng,$lat]}}]}"
+    }
+
+    private const val EMPTY_GEOJSON = "{\"type\":\"FeatureCollection\",\"features\":[]}"
+
     fun styleJson(
         content: GuideContent,
         unitDp: Double = 1.0,
@@ -113,6 +137,8 @@ object MapLibreEngine : MapEngine {
         return """
             {"version":8,"sources":{"basemap":{"type":"raster","url":"$url","tileSize":${BasemapProjection.TILE_SIZE}},
                                      "$ROUTE_SOURCE":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
+                                     "$ROUTE_CONNECTOR_SOURCE":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
+                                     "$ROUTE_END_SOURCE":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
                                      "${MarkerGl.POI_SOURCE}":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
                                      "${MarkerGl.HERE_SOURCE}":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
                                      "${MarkerGl.SELECTED_SOURCE}":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}},
@@ -122,6 +148,10 @@ object MapLibreEngine : MapEngine {
                         "paint":{"line-color":"#FFFFFF","line-width":$casingWidth,"line-opacity":0.35}},
                        {"id":"route-line","type":"line","source":"$ROUTE_SOURCE","layout":{"line-cap":"round","line-join":"round"},
                         "paint":{"line-color":"#2B5F92","line-width":$lineWidth,"line-opacity":0.78}},
+                       {"id":"route-connector","type":"line","source":"$ROUTE_CONNECTOR_SOURCE","layout":{"line-cap":"round"},
+                        "paint":{"line-color":"#2B5F92","line-width":${"%.2f".format(java.util.Locale.ROOT, 6 * unitDp)},"line-opacity":0.78,"line-dasharray":[2,2]}},
+                       {"id":"route-end","type":"circle","source":"$ROUTE_END_SOURCE",
+                        "paint":{"circle-radius":${"%.2f".format(java.util.Locale.ROOT, 7 * unitDp)},"circle-color":"#2B5F92","circle-stroke-color":"#FFFFFF","circle-stroke-width":${"%.2f".format(java.util.Locale.ROOT, 2 * unitDp)}}},
                        {"id":"${MarkerGl.LAYER_CLUSTER_BG}","type":"circle","source":"${MarkerGl.POI_SOURCE}",
                         "filter":["has","point_count"],
                         "paint":{"circle-color":"#1F2A37","circle-radius":$clusterRadius}},
@@ -147,6 +177,7 @@ object MapLibreEngine : MapEngine {
         val density = context.resources.displayMetrics.density.toDouble()
         val unitDp = LocalDensity.current.density / density
         val lines = LocalRouteLine.current
+        val connector = LocalRouteConnector.current
         val b = content.basemap
         // GL 标记：数据从 feed 读（MarkerLayer 写）；位图按 Compose 密度与系统密度的较大者生成保清晰，
         // 符号层 icon-size 再补偿回设计尺寸
@@ -231,10 +262,12 @@ object MapLibreEngine : MapEngine {
             }
         }
         // 导航路线：换 GeoJSON 源的数据（line 层在样式里，石青 12 + 白描边 22）
-        LaunchedEffect(map, lines) {
+        LaunchedEffect(map, lines, connector) {
             val m = map ?: return@LaunchedEffect
             m.getStyle { style ->
                 style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE)?.setGeoJson(routeGeoJson(content, lines))
+                style.getSourceAs<GeoJsonSource>(ROUTE_CONNECTOR_SOURCE)?.setGeoJson(connectorGeoJson(content, connector))
+                style.getSourceAs<GeoJsonSource>(ROUTE_END_SOURCE)?.setGeoJson(endGeoJson(content, connector))
             }
         }
         // GL 标记同步：feed 数据变了就按内容指纹增量注册图片（样式重载后注册表作废重来），再换两个源的数据

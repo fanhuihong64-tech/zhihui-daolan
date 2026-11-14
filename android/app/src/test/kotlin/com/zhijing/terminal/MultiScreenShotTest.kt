@@ -138,10 +138,10 @@ class MultiScreenShotTest {
                 labelPrinted = false,
                 texts = listOf(PackagePoiText("zh-Hans", title), PackagePoiText("en", en)),
             )
-        // 位置按首页默认视角的可视范围挑：贴右缘（名牌要翻到左边）、右下按钮列附近、普通位置各一个
+        // 位置贴底图右缘 / 中部 / 左上：默认取景要连同印刷字缓冲区把它们都放进安全区
         val second = listOf(
-            moved("HALL B", "2F 观景平台东侧入口", "2F East entrance", 1190.0, 260.0),
-            moved("GATE A", "东南出口", "Southeast exit", 1000.0, 620.0),
+            moved("HALL B", "2F 观景平台东侧入口", "2F East entrance", 1420.0, 260.0),
+            moved("GATE A", "东南出口", "Southeast exit", 1120.0, 760.0),
             moved("VIEW C", "观景台", "Viewpoint", 700.0, 250.0),
         )
         val spaces = PackageSpaces(listOf(f1, f2))
@@ -175,10 +175,16 @@ class MultiScreenShotTest {
             val vw = camera.viewWidth
             val vh = camera.viewHeight
             if (vw > 0 && vh > 0) {
-                val scale = minOf(camera.maxScale, camera.minScale * 1.5)
-                val tx = vw * 0.86
-                val ty = vh * 0.32
-                camera.moveTo(poi.x - (tx - vw / 2) / scale, poi.y - (ty - vh / 2) / scale, scale)
+                // 靠边摆拍：4K 档的清晰缩放下限就是上限（min == max），缩小会被夹回去，
+                // 所以整图取景（contain）让所有印刷名完整，再由 MID 档挂名牌；其余档放到最大清晰缩放、
+                // 把长名字点位摆到屏幕右缘（周围的印刷名落不进视口，不会出现半截字）。
+                if (camera.maxScale > camera.minScale) {
+                    val scale = camera.maxScale
+                    camera.moveTo(poi.x - (vw * 0.75 - vw / 2) / scale, poi.y - (vh * 0.5 - vh / 2) / scale, scale)
+                } else {
+                    val scale = minOf(camera.maxScale, minOf(vw / camera.basemapWidth, vh / camera.basemapHeight))
+                    camera.place(com.zhijing.core.map.CameraView(camera.basemapWidth / 2, camera.basemapHeight / 2, scale))
+                }
                 camera.initialized = true
             }
         }
@@ -452,6 +458,18 @@ class MultiScreenShotTest {
     @Test
     @Config(sdk = [35], qualifiers = E)
     fun eEdge() = edge("e")
+
+    @Test
+    @Config(sdk = [35], qualifiers = F)
+    fun fSpace1() = space1("f")
+
+    @Test
+    @Config(sdk = [35], qualifiers = F)
+    fun fSpace2() = space2("f")
+
+    @Test
+    @Config(sdk = [35], qualifiers = F)
+    fun fEdge() = edge("f")
 
     /** 单空间：界面上没有切换条（与以前完全一样） */
     @Test
