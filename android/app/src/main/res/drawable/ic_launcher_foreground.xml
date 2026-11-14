@@ -1,24 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「径」字 App 图标前景：按 ref/logo-a2.png 重画（两段圆滑弧的 S 形路程 + 终点细环/圆点），栅格 108。
-     笔画 10.5（108 视口约 10%），S 横向填满可见区；圆环中心 (72,36)、外径 16、细环 3.2。 -->
+<!-- 「径」字 App 图标前景：按 ref/logo-a2.png 重画（两段圆滑弧 S + 细颈 + 终点细环/圆点），栅格 108。
+     S 笔画 10.5；粗路末端停在环外，用 3.0 宽的细颈接到环外沿；环外径 16、环线 2.6、
+     圆点 2.5，环内半径 5.4 与点之间留 2.9 的底色空隙。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M65.6,36 C55,36 46,36.5 41,40 C34,44 30,50 36,56 C44,63 60,62.5 68,67 C75,71 73,77 62,78.5 C53,79.5 44,79 39,77"
+        android:pathData="M55,37 C50,37 46,37.5 41,40.5 C34,44 30,50 36,56 C44,63 60,62.5 68,67 C75,71 73,77 62,78.5 C53,79.5 44,79 39,77"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="10.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:fillColor="@android:color/transparent" />
     <path
-        android:pathData="M72,36 m-6.4,0 a6.4,6.4 0 1,0 12.8,0 a6.4,6.4 0 1,0 -12.8,0"
+        android:pathData="M55,37 L62.2,37"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.2"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
         android:fillColor="@android:color/transparent" />
     <path
-        android:pathData="M72,36 m-3.8,0 a3.8,3.8 0 1,0 7.6,0 a3.8,3.8 0 1,0 -7.6,0"
+        android:pathData="M71,37 m-6.7,0 a6.7,6.7 0 1,0 13.4,0 a6.7,6.7 0 1,0 -13.4,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.6"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M71,37 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0"
         android:fillColor="#FFFFFFFF" />
 </vector>
