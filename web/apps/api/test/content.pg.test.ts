@@ -523,6 +523,101 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     expect(lex.staled).toBe(1)
   }, 120_000)
 
+  it('语音批量：单个 / 多选 / 空间全部、幂等键同一任务、取消未开始项、只重试失败项', async () => {
+    const gen = new VoiceService({ ...deps, edgeUrl: 'http://edge.test', factory: () => sine })
+    const actor = { tenantId: TENANT, userId: null, scope: undefined }
+    const scope = {
+      projectId: ids.project,
+      mode: 'selected' as const,
+      poiIds: [ids.gate, ids.hall],
+      langs: ['en'],
+      spaceId: ids.space,
+      force: true,
+    }
+    const estimate = await gen.estimate(actor, scope)
+    expect(estimate.toSynthesize + estimate.skipped).toBe(estimate.items)
+    expect(estimate.skipped).toBeGreaterThanOrEqual(0)
+
+    // 幂等键：同一个键重复提交返回同一个批次，不重复建条目
+    const key = `test-batch-${Date.now()}`
+    const first = await gen.generate(actor, { ...scope, idempotencyKey: key })
+    expect(first.outcome).toBe('queued')
+    const again = await gen.generate(actor, { ...scope, idempotencyKey: key })
+    expect(again.job?.id).toBe(first.job?.id)
+    const itemCount = await admin.query<{ n: number }>(
+      'select count(*)::int as n from tts_job_items where job_id = $1',
+      [first.job?.id],
+    )
+    expect(itemCount.rows[0]?.n).toBe(first.job?.total)
+
+    // 取消：还没开始的条目作废计跳过；重复取消不出错
+    const cancelled = await gen.cancel(actor, first.job?.id as string)
+    expect(cancelled.status).toBe('cancelled')
+    expect(cancelled.cancelledAt).not.toBeNull()
+    expect(cancelled.cancellable).toBe(false)
+    expect(cancelled.skipped).toBe(first.job?.total)
+    expect((await gen.cancel(actor, first.job?.id as string)).status).toBe('cancelled')
+
+    // 空间全部：生成并跑完
+    const all = await gen.generate(actor, {
+      projectId: ids.project,
+      mode: 'all',
+      langs: ['en'],
+      spaceId: ids.space,
+      force: true,
+    })
+    expect(all.outcome).toBe('queued')
+    // 整个项目（不带 spaceId）：total 等于项目里这个语种、有讲解稿的条目数
+    const expectedAll = await admin.query<{ n: number }>(
+      `select count(*)::int as n from poi_texts
+        where project_id = $1 and lang = 'en' and deleted_at is null
+          and (length(btrim(script)) > 0 or length(btrim(body)) > 0)`,
+      [ids.project],
+    )
+    const projectAll = await gen.generate(actor, {
+      projectId: ids.project,
+      mode: 'all',
+      langs: ['en'],
+      force: true,
+    })
+    expect(projectAll.outcome).toBe('queued')
+    expect(projectAll.job?.total).toBe(expectedAll.rows[0]?.n)
+    expect(projectAll.job?.poiIds).toBeNull()
+    await gen.cancel(actor, projectAll.job?.id as string)
+    await gen.drain(TENANT, all.job?.id as string)
+    const done = await gen.job(actor, all.job?.id as string)
+    expect(done.status).toBe('done')
+    expect(done.retryable).toBe(false)
+
+    // 只重试失败项：手工把一条标成失败（模拟提供方挂了），重试后重新跑完
+    const item = await admin.query<{ id: string }>(
+      'select id from tts_job_items where job_id = $1 limit 1',
+      [all.job?.id],
+    )
+    await admin.query(
+      `update tts_job_items set status = 'failed', error_key = 'TTS_PROVIDER_DOWN' where id = $1`,
+      [item.rows[0]?.id],
+    )
+    await admin.query(
+      `update tts_jobs set failed = 1, status = 'done', finished_at = now() where id = $1`,
+      [all.job?.id],
+    )
+    const retried = await gen.retryFailed(actor, all.job?.id as string)
+    expect(retried.status).toBe('running')
+    expect(retried.failed).toBe(0)
+    expect(retried.lastRetriedAt).not.toBeNull()
+    await gen.drain(TENANT, all.job?.id as string)
+    const finished = await gen.job(actor, all.job?.id as string)
+    expect(finished.status).toBe('done')
+    expect(finished.failed).toBe(0)
+
+    // 语音服务没开启：明确报 TTS_NOT_CONFIGURED，不是 500
+    const off = new VoiceService(deps)
+    await expect(off.retryFailed(actor, all.job?.id as string)).rejects.toMatchObject({
+      code: 'TTS_NOT_CONFIGURED',
+    })
+  }, 120_000)
+
   it('语音：部署了 Edge 朗读边车就用 Edge（免费、不计额度、出 opus + mp3）', async () => {
     const fake = await startFakeTtsEdge()
     try {
@@ -895,5 +990,54 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     await expect(client.contentImport.get({ id: uuidv7() })).rejects.toMatchObject({
       code: 'IMPORT_NOT_FOUND',
     })
+  })
+
+  it('语音：已有成品不重复合成，estimate 与任务 skipped 都正确', async () => {
+    const gen = new VoiceService({ ...deps, edgeUrl: 'http://edge.test', factory: () => sine })
+    const actor = { tenantId: TENANT, userId: null, scope: undefined }
+    const script = 'Test text: the same line for both stops.'
+    await client.poiText.upsert({ poiId: ids.gate, lang: 'en', script })
+    await client.poiText.upsert({ poiId: ids.hall, lang: 'en', script })
+
+    // 先生成其中一个（同文本同音色，两条共用一个去重键）
+    const one = await gen.generate(actor, {
+      projectId: ids.project,
+      mode: 'selected',
+      poiIds: [ids.gate],
+      langs: ['en'],
+    })
+    await gen.drain(TENANT, one.job?.id as string)
+    const callsAfterOne = sine.calls
+
+    // 再提交两条：已有一条成品 → 全部计入跳过、不重新合成；新任务只有 1 条待办
+    const both = {
+      projectId: ids.project,
+      mode: 'selected' as const,
+      poiIds: [ids.gate, ids.hall],
+      langs: ['en'],
+    }
+    const estimate = await gen.estimate(actor, both)
+    expect(estimate.skipped).toBeGreaterThan(0)
+    expect(estimate.toSynthesize).toBe(0)
+    const job = await gen.generate(actor, both)
+    expect(job.outcome).toBe('queued')
+    await gen.drain(TENANT, job.job?.id as string)
+    const done = await gen.job(actor, job.job?.id as string)
+    expect(done.skipped).toBe(estimate.items)
+    expect(sine.calls).toBe(callsAfterOne)
+
+    // 同范围再提交：全部已是最新 → 没有要生成的
+    expect((await gen.generate(actor, both)).outcome).toBe('nothing')
+  }, 120_000)
+
+  it('语音：未开服务时 generate 返回 unconfigured、job=null、不建任务', async () => {
+    const off = new VoiceService(deps)
+    const actor = { tenantId: TENANT, userId: null, scope: undefined }
+    const before = await admin.query<{ n: number }>('select count(*)::int as n from tts_jobs')
+    const r = await off.generate(actor, { projectId: ids.project, mode: 'all', langs: ['en'] })
+    expect(r.outcome).toBe('unconfigured')
+    expect(r.job).toBeNull()
+    const after = await admin.query<{ n: number }>('select count(*)::int as n from tts_jobs')
+    expect(after.rows[0]?.n).toBe(before.rows[0]?.n)
   })
 })

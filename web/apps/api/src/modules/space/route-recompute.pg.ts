@@ -1,27 +1,28 @@
-import type { RouteNetwork, Space } from '@zhijing/contract'
+import type { RouteNetwork, RouteRecomputeRun, Space } from '@zhijing/contract'
 import {
   checkGraph,
   defaultMaxSnapPx,
   diffGraph,
   diffSize,
-  prepareOriginRouting,
   type ReattachDriftedReport,
-  type RouteGraph,
-  routesFromPrepared,
+  type RouteScale,
 } from '@zhijing/core'
 import {
   and,
   type Database,
+  desc,
   deviceSlots,
   eq,
   isNull,
   pois,
+  routeRecomputeResults,
   routeRecomputeRuns,
   spaces,
   sql,
   withTenant,
 } from '@zhijing/db'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
+import { type CachedSlotRoutes, computeRoutes } from './route-incremental.js'
 import {
   graphInputs,
   nearNodesPx,
@@ -76,6 +77,8 @@ export class RouteRecomputeService {
   readonly #log: RouteRecomputeDeps['log']
   readonly #now: () => Date
   #enqueue: ((job: RouteRecomputeJob) => Promise<void>) | undefined
+  /** 同一空间串行跑：连续快速编辑时后一个任务等前一个落完，最后结果等于最后一次编辑后的全量 */
+  readonly #running = new Map<string, Promise<void>>()
 
   constructor(deps: RouteRecomputeDeps) {
     this.#db = deps.db
@@ -111,8 +114,21 @@ export class RouteRecomputeService {
     }
   }
 
-  /** 跑一次重算。失败写 failed 行但不重抛以外的副作用；重抛交给 pg-boss 重试。 */
+  /** 跑一次重算（同一空间串行）。失败写 failed 行并重抛，交给 pg-boss 重试。 */
   async run(job: RouteRecomputeJob): Promise<void> {
+    const previous = this.#running.get(job.spaceId) ?? Promise.resolve()
+    const next = previous.then(
+      () => this.#run(job),
+      () => this.#run(job),
+    )
+    const tracked = next.finally(() => {
+      if (this.#running.get(job.spaceId) === tracked) this.#running.delete(job.spaceId)
+    })
+    this.#running.set(job.spaceId, tracked)
+    return tracked
+  }
+
+  async #run(job: RouteRecomputeJob): Promise<void> {
     const started = Date.now()
     const actor = SYSTEM_ACTOR(job.tenantId)
     let network: RouteNetwork
@@ -164,7 +180,24 @@ export class RouteRecomputeService {
         })
       }
       const graph = RouteNetworkEditor.graphOf(current)
-      const summary = this.#routesSummary(space, graph, current, poiRows, slotRows)
+      const previousResults = await this.#previousResults(job.tenantId, space.id)
+      const compute = computeRoutes({
+        graph,
+        before,
+        networkVersion: current.version,
+        pois: poiRows.map((p) => ({ id: p.id, x: p.x, y: p.y })),
+        slots: slotRows.map((s) => ({ id: s.id, x: s.x as number, y: s.y as number })),
+        ...this.#routeOptions(space, current),
+        previous: previousResults,
+      })
+      let reachable = 0
+      let total = 0
+      for (const row of compute.slots) {
+        reachable += row.routes.filter((r) => r.reachable).length
+        total += row.routes.length
+      }
+      // 结果只在事务里落库；落库时按版本复核，旧任务不会盖掉新结果
+      await this.#saveResults(job.tenantId, space.id, current.version, compute.slots)
       const issues = checkGraph(graph, {
         pois: poiRows,
         slots: slotRows.map((s) => ({ id: s.id, x: s.x as number, y: s.y as number })),
@@ -173,12 +206,16 @@ export class RouteRecomputeService {
       await this.#writeRun(job, {
         status: 'ok',
         networkVersion: current.version,
+        mode: compute.mode,
+        affectedPairs: compute.affectedPairs,
+        totalPairs: compute.totalPairs,
+        fallbackReason: compute.fallbackReason,
         changedNodes,
         changedEdges,
         reattached: report.reattached.length,
         issues: issues.length,
-        reachable: summary.reachable,
-        total: summary.total,
+        reachable,
+        total,
         durationMs: Date.now() - started,
         details: {
           reattached: report.reattached.map((r) => ({
@@ -209,6 +246,7 @@ export class RouteRecomputeService {
         .select({ id: pois.id, x: pois.x, y: pois.y })
         .from(pois)
         .where(and(eq(pois.spaceId, spaceId), isNull(pois.deletedAt), eq(pois.status, 'active')))
+        .orderBy(pois.id)
       const slotRows = await tx
         .select({ id: deviceSlots.id, x: deviceSlots.x, y: deviceSlots.y })
         .from(deviceSlots)
@@ -220,46 +258,114 @@ export class RouteRecomputeService {
             sql`${deviceSlots.x} is not null and ${deviceSlots.y} is not null`,
           ),
         )
+        .orderBy(deviceSlots.id)
       return { poiRows, slotRows }
     })
   }
 
-  #routesSummary(
-    space: Space,
-    graph: RouteGraph,
-    network: RouteNetwork,
-    poiRows: { id: string; x: number; y: number }[],
-    slotRows: { id: string; x: number | null; y: number | null }[],
-  ) {
-    if (!graph.edges.length || !poiRows.length || !slotRows.length)
-      return { reachable: 0, total: 0 }
-    const { scale } =
+  /** 尺度与寻路参数：重算与路线检查共用同一份口径 */
+  #routeOptions(space: Space, network: RouteNetwork) {
+    const scale: RouteScale =
       network.scale === 'georef'
-        ? { scale: { georef: space.georef?.transform ?? null } }
+        ? { georef: space.georef?.transform ?? null }
         : network.scale === 'manual'
-          ? { scale: { metersPerPixel: network.settings.metersPerPixel } }
-          : { scale: {} }
-    const options = {
-      walkSpeed: network.settings.walkSpeed,
-      accessibleSpeed: network.settings.accessibleSpeed,
-      stairsPenalty: network.settings.stairsPenalty,
-      maxSnapPx: defaultMaxSnapPx(space.basemap?.width ?? 0, space.basemap?.height ?? 0),
-    }
-    const prepared = prepareOriginRouting(
-      graph,
-      poiRows.map((p) => ({ poiId: p.id, x: p.x, y: p.y })),
+          ? { metersPerPixel: network.settings.metersPerPixel }
+          : {}
+    return {
       scale,
-      options,
-    )
-    let reachable = 0
-    let total = 0
-    for (const s of slotRows) {
-      if (s.x == null || s.y == null) continue
-      const r = routesFromPrepared(prepared, { slotId: s.id, x: s.x, y: s.y })
-      reachable += r.routes.filter((x) => x.reachable).length
-      total += r.routes.length
+      options: {
+        walkSpeed: network.settings.walkSpeed,
+        accessibleSpeed: network.settings.accessibleSpeed,
+        stairsPenalty: network.settings.stairsPenalty,
+        maxSnapPx: defaultMaxSnapPx(space.basemap?.width ?? 0, space.basemap?.height ?? 0),
+      },
     }
-    return { reachable, total }
+  }
+
+  /** 上次落库的结果（增量复用的来源） */
+  async #previousResults(tenantId: string, spaceId: string): Promise<CachedSlotRoutes[]> {
+    const rows = await withTenant(this.#db, tenantId, (tx) =>
+      tx.select().from(routeRecomputeResults).where(eq(routeRecomputeResults.spaceId, spaceId)),
+    )
+    return rows.map((row) => ({
+      slotId: row.slotId,
+      networkVersion: row.networkVersion,
+      graphHash: row.graphHash,
+      unit: row.unit as 'm' | 'px',
+      originOnNetwork: row.originOnNetwork,
+      originNodeId: row.originNodeId,
+      originX: row.originX ?? 0,
+      originY: row.originY ?? 0,
+      routes: row.routes as CachedSlotRoutes['routes'],
+    }))
+  }
+
+  /**
+   * 结果落库：按 (spaceId, slotId) upsert；只在新结果不比库里旧时覆盖（net_version 复核），
+   * 同时删掉已经没有设备位的行。写在事务里，失败不影响本次 run 的其它记录。
+   */
+  async #saveResults(
+    tenantId: string,
+    spaceId: string,
+    networkVersion: number,
+    slots: CachedSlotRoutes[],
+  ): Promise<void> {
+    try {
+      await withTenant(this.#db, tenantId, async (tx) => {
+        const [space] = await tx
+          .select({ projectId: spaces.projectId })
+          .from(spaces)
+          .where(eq(spaces.id, spaceId))
+        if (!space) return
+        const [network] = await tx
+          .select({ version: routeRecomputeResults.networkVersion })
+          .from(routeRecomputeResults)
+          .where(eq(routeRecomputeResults.spaceId, spaceId))
+          .limit(1)
+        // 库里已有更新版本的结果（另一实例刚写完）：这次不覆盖
+        if (network && network.version > networkVersion) return
+        // 本次结果就是全量清单：删掉旧行（含已删除的设备位），再整批写入
+        await tx.delete(routeRecomputeResults).where(eq(routeRecomputeResults.spaceId, spaceId))
+        for (let i = 0; i < slots.length; i += 500) {
+          const batch = slots.slice(i, i + 500)
+          await tx
+            .insert(routeRecomputeResults)
+            .values(
+              batch.map((row) => ({
+                tenantId,
+                projectId: space.projectId,
+                spaceId,
+                slotId: row.slotId,
+                networkVersion,
+                graphHash: row.graphHash,
+                unit: row.unit,
+                originOnNetwork: row.originOnNetwork,
+                originNodeId: row.originNodeId,
+                originX: row.originX,
+                originY: row.originY,
+                routes: row.routes as never,
+                updatedAt: new Date(),
+              })),
+            )
+            .onConflictDoUpdate({
+              target: [routeRecomputeResults.spaceId, routeRecomputeResults.slotId],
+              set: {
+                networkVersion,
+                graphHash: sql`excluded.graph_hash`,
+                unit: sql`excluded.unit`,
+                originOnNetwork: sql`excluded.origin_on_network`,
+                originNodeId: sql`excluded.origin_node_id`,
+                originX: sql`excluded.origin_x`,
+                originY: sql`excluded.origin_y`,
+                routes: sql`excluded.routes`,
+                updatedAt: sql`excluded.updated_at`,
+              },
+            })
+        }
+      })
+    } catch (error) {
+      this.#log?.warn({ err: error, spaceId }, '路网增量结果落库失败')
+    }
   }
 
   async #writeRun(
@@ -267,6 +373,10 @@ export class RouteRecomputeService {
     row: {
       status: 'ok' | 'deferred' | 'failed'
       networkVersion: number
+      mode?: 'incremental' | 'full'
+      affectedPairs?: number
+      totalPairs?: number
+      fallbackReason?: string | null
       changedNodes?: number
       changedEdges?: number
       reattached?: number
@@ -292,6 +402,10 @@ export class RouteRecomputeService {
           networkVersion: row.networkVersion,
           trigger: job.trigger,
           status: row.status,
+          mode: row.mode ?? 'full',
+          affectedPairs: row.affectedPairs ?? 0,
+          totalPairs: row.totalPairs ?? 0,
+          fallbackReason: row.fallbackReason ?? null,
           changedNodes: row.changedNodes ?? 0,
           changedEdges: row.changedEdges ?? 0,
           reattached: row.reattached ?? 0,
@@ -319,16 +433,36 @@ export class RouteRecomputeService {
   }
 
   /** 后台看板：某空间最近的重算记录（默认 20 条） */
-  async runs(actor: SpaceActor, spaceId: string, limit = 20) {
+  async runs(actor: SpaceActor, spaceId: string, limit = 20): Promise<RouteRecomputeRun[]> {
     await this.#spaces.space(actor, spaceId)
-    return withTenant(this.#db, actor.tenantId, (tx) =>
+    const rows = await withTenant(this.#db, actor.tenantId, (tx) =>
       tx
         .select()
         .from(routeRecomputeRuns)
         .where(eq(routeRecomputeRuns.spaceId, spaceId))
-        .orderBy(sql`${routeRecomputeRuns.createdAt} desc`)
+        .orderBy(desc(routeRecomputeRuns.createdAt), desc(routeRecomputeRuns.id))
         .limit(Math.max(1, Math.min(100, limit))),
     )
+    return rows.map((row) => ({
+      id: row.id,
+      spaceId: row.spaceId,
+      networkVersion: row.networkVersion,
+      trigger: row.trigger as RouteRecomputeRun['trigger'],
+      status: row.status as RouteRecomputeRun['status'],
+      mode: row.mode as RouteRecomputeRun['mode'],
+      affectedPairs: row.affectedPairs,
+      totalPairs: row.totalPairs,
+      fallbackReason: row.fallbackReason,
+      changedNodes: row.changedNodes,
+      changedEdges: row.changedEdges,
+      reattached: row.reattached,
+      issues: row.issues,
+      reachable: row.reachable,
+      total: row.total,
+      durationMs: row.durationMs,
+      error: row.error,
+      createdAt: row.createdAt.toISOString(),
+    }))
   }
 
   /** 失败 / deferred 后手动重试：重新排一个 manual 任务 */

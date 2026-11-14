@@ -31,6 +31,11 @@ import { contractError } from '../../auth/errors.js'
 import { buildEvent } from '../../events.js'
 import type { AssetRepository } from '../content/repository.js'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
+import {
+  operationSnapshotChanged,
+  poiOperationSnapshot,
+  recordSpaceOperation,
+} from './operations.pg.js'
 import { toPoi } from './repository.pg.js'
 
 type PoiPatch = {
@@ -247,6 +252,16 @@ export class PoiEditor {
         await this.#audit(tx, actor, 'poi.created', row, {
           after: { spaceId: space.id, x: row.x, y: row.y, iconKey: row.iconKey },
         })
+        await recordSpaceOperation(tx, {
+          tenantId: actor.tenantId,
+          projectId: space.projectId,
+          spaceId: space.id,
+          kind: 'poi_create',
+          targetType: 'poi',
+          actorUserId: actor.userId,
+          before: [],
+          after: [poiOperationSnapshot(row)],
+        })
         await appendToOutbox(tx, [this.#event(actor, 'created', [row])])
         return row
       })
@@ -354,6 +369,7 @@ export class PoiEditor {
       )
     try {
       const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+        const [beforeRow] = await tx.select().from(pois).where(eq(pois.id, input.id))
         const [updated] = await tx
           .update(pois)
           .set({ ...patch, version: sql`${pois.version} + 1` })
@@ -377,6 +393,21 @@ export class PoiEditor {
           before: { name: current.name, pixel: current.pixel, iconKey: current.iconKey },
           after: { ...patch, location: undefined },
         })
+        if (beforeRow) {
+          const before = poiOperationSnapshot(beforeRow)
+          const after = poiOperationSnapshot(updated)
+          if (operationSnapshotChanged(before, after))
+            await recordSpaceOperation(tx, {
+              tenantId: actor.tenantId,
+              projectId: space.projectId,
+              spaceId: space.id,
+              kind: input.pixel ? 'poi_move' : 'poi_update',
+              targetType: 'poi',
+              actorUserId: actor.userId,
+              before: [before],
+              after: [after],
+            })
+        }
         await appendToOutbox(tx, [this.#event(actor, 'updated', [updated])])
         return updated
       })
@@ -422,6 +453,24 @@ export class PoiEditor {
         .set({ deletedAt: now })
         .where(and(eq(poiAliases.poiId, input.id), isNull(poiAliases.deletedAt)))
       await this.#audit(tx, actor, 'poi.deleted', row)
+      const [deletedRow] = await tx.select().from(pois).where(eq(pois.id, input.id))
+      if (deletedRow)
+        await recordSpaceOperation(tx, {
+          tenantId: actor.tenantId,
+          projectId: deletedRow.projectId,
+          spaceId: deletedRow.spaceId,
+          kind: 'poi_delete',
+          targetType: 'poi',
+          actorUserId: actor.userId,
+          before: [
+            poiOperationSnapshot({
+              ...deletedRow,
+              deletedAt: null,
+              version: deletedRow.version - 1,
+            }),
+          ],
+          after: [poiOperationSnapshot(deletedRow)],
+        })
       await appendToOutbox(tx, [this.#event(actor, 'deleted', [row])])
     })
     return { id: input.id }
@@ -529,6 +578,30 @@ export class PoiEditor {
         })
         out.push(next as PoiRow)
       }
+      if (out.length) {
+        const first = out[0] as PoiRow
+        const moved = items.some((item) => item.pixel)
+        const changed = out
+          .map((row) => {
+            const beforeRow = rows.find((r) => r.id === row.id)
+            return beforeRow
+              ? { before: poiOperationSnapshot(beforeRow), after: poiOperationSnapshot(row) }
+              : null
+          })
+          .filter((pair): pair is NonNullable<typeof pair> => pair !== null)
+          .filter((pair) => operationSnapshotChanged(pair.before, pair.after))
+        if (changed.length)
+          await recordSpaceOperation(tx, {
+            tenantId: actor.tenantId,
+            projectId: first.projectId,
+            spaceId: first.spaceId,
+            kind: moved ? 'poi_batch_move' : 'poi_update',
+            targetType: 'poi',
+            actorUserId: actor.userId,
+            before: changed.map((pair) => pair.before),
+            after: changed.map((pair) => pair.after),
+          })
+      }
       const bySpace = Map.groupBy(out, (r) => r.spaceId)
       await appendToOutbox(
         tx,
@@ -564,6 +637,21 @@ export class PoiEditor {
       }
       for (const row of deleted)
         await this.#audit(tx, actor, 'poi.deleted', row, { after: { batch: true } })
+      if (deleted.length) {
+        const first = deleted[0] as PoiRow
+        await recordSpaceOperation(tx, {
+          tenantId: actor.tenantId,
+          projectId: first.projectId,
+          spaceId: first.spaceId,
+          kind: 'poi_delete',
+          targetType: 'poi',
+          actorUserId: actor.userId,
+          before: deleted.map((r) =>
+            poiOperationSnapshot({ ...r, deletedAt: null, version: r.version - 1 }),
+          ),
+          after: deleted.map((r) => poiOperationSnapshot(r)),
+        })
+      }
       const bySpace = Map.groupBy(deleted, (r) => r.spaceId)
       await appendToOutbox(
         tx,

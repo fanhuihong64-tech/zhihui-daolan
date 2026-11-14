@@ -192,6 +192,23 @@ export const errorCatalog = {
     action: '至少给两个不重合的点；三个及以上时不要放在一条直线上',
     data: z.object({ detail: z.string() }),
   },
+  // ── 空间编辑撤回（二期 2C） ──
+  OPERATION_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条操作记录',
+    action: '刷新地图后重新操作；记录可能已超过保留期限被清理',
+  },
+  OPERATION_ALREADY_UNDONE: {
+    status: 409,
+    reason: '这次操作已经撤回过了',
+    action: '刷新地图查看当前状态，不要重复撤回',
+  },
+  OPERATION_CONFLICT: {
+    status: 409,
+    reason: '这些对象在这次操作之后又被改过，不能直接撤回',
+    action: '先确认地图上的最新位置；确实要回到更早的状态，请手动调整',
+    data: z.object({ targetIds: z.array(z.string()) }),
+  },
   POI_NOT_FOUND: {
     status: 404,
     reason: '点位不存在或已被删除',

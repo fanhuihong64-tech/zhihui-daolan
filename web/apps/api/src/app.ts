@@ -49,10 +49,12 @@ import type { NoticeService } from './modules/release/notices.pg.js'
 import type { PublishService } from './modules/release/publish.pg.js'
 import type { ReleaseService } from './modules/release/service.pg.js'
 import type { SpaceEditor } from './modules/space/editor.pg.js'
+import type { SpaceOperations } from './modules/space/operations.pg.js'
 import type { PoiEditor } from './modules/space/poi-editor.pg.js'
 import type { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import { InMemorySpaceRepository, type SpaceRepository } from './modules/space/repository.js'
 import type { RouteNetworkEditor } from './modules/space/route-network.pg.js'
+import type { RouteRecomputeService } from './modules/space/route-recompute.pg.js'
 import { registerTakeawayFiles } from './modules/takeaway/router.js'
 import type { TakeawayService } from './modules/takeaway/service.pg.js'
 import type { SpeechTranslateService } from './modules/translate/service.pg.js'
@@ -100,6 +102,9 @@ export interface BuildAppOptions {
   poiIcons?: PoiIconLibrary
   /** 路网（M2 I3）；不传时路网接口返回 SERVICE_UNAVAILABLE（仅单测） */
   routeNetwork?: RouteNetworkEditor
+  /** 空间编辑操作记录与撤回（二期 2C） */
+  spaceOperations?: SpaceOperations
+  routeRecompute?: RouteRecomputeService
   /** 设备仓储：生产为 PgDeviceRepository；不传时为空（仅单测） */
   devices?: DeviceRepository
   /** 设备闭环服务（设备位、激活、指令、匿名期接口）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -285,6 +290,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
     poiEditor: options.poiEditor,
     poiIcons: options.poiIcons,
     routeNetwork: options.routeNetwork,
+    spaceOperations: options.spaceOperations,
+    routeRecompute: options.routeRecompute,
     devices: options.devices ?? new InMemoryDeviceRepository(),
     deviceFleet: options.deviceFleet,
     releases: options.releases,

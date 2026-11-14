@@ -28,7 +28,7 @@ import { deviceType, platform } from './platform.js'
 import { project } from './project.js'
 import { realtime } from './realtime.js'
 import { role } from './role.js'
-import { poi, poiIcon, route, routeNetwork, space } from './space.js'
+import { poi, poiIcon, route, routeNetwork, space, spaceOperation } from './space.js'
 import { speechTranslate } from './speech-translate.js'
 import { system } from './system.js'
 import { takeaway } from './takeaway.js'
@@ -76,6 +76,7 @@ export const contract = {
   poiIcon,
   route,
   routeNetwork,
+  spaceOperation,
   device,
   deviceSlot,
   devicePreview,

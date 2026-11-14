@@ -267,6 +267,27 @@
       "when": 1796300000001,
       "tag": "0043_scope_layers",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796300000002,
+      "tag": "0044_space_edit_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796300000003,
+      "tag": "0045_tts_batch_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796300000004,
+      "tag": "0046_route_incremental",
+      "breakpoints": true
     }
   ]
 }

@@ -150,3 +150,85 @@ export const spaceSchema = z
   .meta({ id: 'Space', title: '空间' })
 
 export type Space = z.infer<typeof spaceSchema>
+
+// ───────────────────────── 空间编辑操作记录（二期 2C 撤回） ─────────────────────────
+
+export const spaceOperationKindSchema = z
+  .enum([
+    'poi_move',
+    'poi_batch_move',
+    'poi_update',
+    'poi_create',
+    'poi_delete',
+    'slot_move',
+    'slot_update',
+    'undo',
+  ])
+  .meta({
+    description: '操作类型：点位移动 / 批量移动 / 修改 / 新建 / 删除 / 设备位移动或修改 / 撤回',
+  })
+
+export const spaceOperationTargetSchema = z.enum(['poi', 'slot'])
+
+/** 操作快照：只留能还原与判冲突的字段（点位与设备位共用；没有的字段不出现） */
+export const spaceOperationSnapshotSchema = z
+  .object({
+    id: idSchema,
+    version: z.int().nonnegative(),
+    x: z.number().nullable().optional(),
+    y: z.number().nullable().optional(),
+    floor: z.int().optional(),
+    heading: z.number().nullable().optional(),
+    spaceId: idSchema.nullable().optional(),
+    name: z.union([z.string(), i18nTextSchema]).optional(),
+    status: z.string().optional(),
+    typeId: idSchema.nullable().optional(),
+    iconKey: z.string().nullable().optional(),
+    displayLevel: z.string().optional(),
+    deletedAt: timestampSchema.nullable().optional(),
+  })
+  .meta({ id: 'SpaceOperationSnapshot', title: '操作快照' })
+
+export type SpaceOperationSnapshot = z.infer<typeof spaceOperationSnapshotSchema>
+
+export const spaceOperationUndoBlockSchema = z
+  .enum(['already_undone', 'conflict', 'superseded', 'forbidden'])
+  .meta({
+    description:
+      '为什么现在不能撤回：已撤回过 · 对象在这次操作之后又被改过 · 已有更新的一次操作（只能撤最近一次）· 没有设备位管理权限',
+  })
+
+export const spaceOperationSchema = z
+  .object({
+    id: idSchema,
+    spaceId: idSchema,
+    batchId: idSchema.meta({ description: '同一次用户操作（批量移动 / 批量改）共用的批次 id' }),
+    kind: spaceOperationKindSchema,
+    targetType: spaceOperationTargetSchema,
+    targetIds: z.array(idSchema),
+    before: z.array(spaceOperationSnapshotSchema),
+    after: z.array(spaceOperationSnapshotSchema),
+    actorUserId: idSchema.nullable(),
+    undoneAt: timestampSchema.nullable(),
+    undoneBy: idSchema.nullable(),
+    undoOf: idSchema.nullable().meta({ description: '撤回记录指回被撤回的那条；普通操作为 null' }),
+    createdAt: timestampSchema,
+    canUndo: z
+      .boolean()
+      .meta({ description: '现在能不能撤回（已撤回、被后改、或不是最近一次时为 false）' }),
+    undoBlockedReason: spaceOperationUndoBlockSchema.nullable(),
+  })
+  .meta({ id: 'SpaceOperation', title: '空间编辑操作' })
+
+export type SpaceOperation = z.infer<typeof spaceOperationSchema>
+
+export const spaceOperationUndoResultSchema = z
+  .object({
+    operation: spaceOperationSchema.meta({ description: '被撤回的那条操作（已标记 undoneAt）' }),
+    undo: spaceOperationSchema.meta({ description: '这次撤回本身记的一行，便于以后重做' }),
+    restored: z.object({
+      poiIds: z.array(idSchema),
+      slotIds: z.array(idSchema),
+    }),
+  })
+  .meta({ id: 'SpaceOperationUndoResult', title: '撤回结果' })

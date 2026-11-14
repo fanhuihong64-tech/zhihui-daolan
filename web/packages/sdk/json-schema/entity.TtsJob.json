@@ -70,6 +70,38 @@
             }
           ]
         },
+        "cancelledAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601 时间"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "取消时间；没取消为 null"
+        },
+        "lastRetriedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601 时间"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次「只重试失败项」的时间"
+        },
+        "cancellable": {
+          "type": "boolean",
+          "description": "还有排队中的条目，可以取消"
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "有失败条目，可以只重试失败项"
+        },
         "failures": {
           "type": "array",
           "items": {
@@ -158,6 +190,10 @@
         "charsBilled",
         "createdAt",
         "finishedAt",
+        "cancelledAt",
+        "lastRetriedAt",
+        "cancellable",
+        "retryable",
         "failures",
         "byLang",
         "poiIds"

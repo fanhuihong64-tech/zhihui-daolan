@@ -74,6 +74,11 @@ import { contractError } from '../../auth/errors.js'
 import type { ProjectScope } from '../../context.js'
 import { buildEvent } from '../../events.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
+import {
+  operationSnapshotChanged,
+  recordSpaceOperation,
+  slotOperationSnapshot,
+} from '../space/operations.pg.js'
 import { parseIdCursor } from '../space/repository.js'
 import { type DeviceBus, kickMessage, NullDeviceBus } from './bus.js'
 import { randomCode, randomToken, sameHash, sha256Hex } from './codes.js'
@@ -1415,6 +1420,20 @@ export class DeviceFleetService {
           current.y !== updated.y ||
           current.floor !== updated.floor ||
           current.heading !== updated.heading
+        const opSpaceId = updated.spaceId ?? current.spaceId
+        const beforeSnap = slotOperationSnapshot(current)
+        const afterSnap = slotOperationSnapshot(updated)
+        if (opSpaceId && operationSnapshotChanged(beforeSnap, afterSnap))
+          await recordSpaceOperation(tx, {
+            tenantId: actor.tenantId,
+            projectId: updated.projectId,
+            spaceId: opSpaceId,
+            kind: positionChanged ? 'slot_move' : 'slot_update',
+            targetType: 'slot',
+            actorUserId: actor.userId,
+            before: [beforeSnap],
+            after: [afterSnap],
+          })
         // 设备层还带名称、朝向、屏幕与设备类型：这些变了也要重建覆盖，不能只看坐标。
         const layerChanged =
           positionChanged ||
@@ -1467,6 +1486,11 @@ export class DeviceFleetService {
         await this.#lockSlot(tx, slotId)
       const out: (typeof deviceSlots.$inferSelect)[] = []
       const changed: string[] = []
+      const recorded: {
+        before: typeof deviceSlots.$inferSelect
+        after: typeof deviceSlots.$inferSelect
+      }[] = []
+      const batchId = uuidv7()
       // 位置变了的设备位所在项目（绑没绑设备都算）：合并覆盖里有全部设备位的层，
       // 挪未绑定的位也会改别的设备的期望哈希（R2）
       const projects = new Set<string>()
@@ -1522,6 +1546,29 @@ export class DeviceFleetService {
           userAgent: actor.userAgent,
         })
         out.push(updated)
+        recorded.push({ before: current, after: updated })
+      }
+      // 批量挪设备位 = 一条操作记录（按空间分组；同一批次 id，撤回时整批一起回）
+      const bySpace = new Map<string, typeof recorded>()
+      for (const pair of recorded) {
+        const spaceId = pair.after.spaceId ?? pair.before.spaceId
+        if (!spaceId) continue
+        const list = bySpace.get(spaceId)
+        if (list) list.push(pair)
+        else bySpace.set(spaceId, [pair])
+      }
+      for (const [spaceId, group] of bySpace) {
+        await recordSpaceOperation(tx, {
+          tenantId: actor.tenantId,
+          projectId: group[0]?.after.projectId ?? '',
+          spaceId,
+          kind: 'slot_move',
+          targetType: 'slot',
+          actorUserId: actor.userId,
+          before: group.map((pair) => slotOperationSnapshot(pair.before)),
+          after: group.map((pair) => slotOperationSnapshot(pair.after)),
+          batchId,
+        })
       }
       await appendToOutbox(
         tx,

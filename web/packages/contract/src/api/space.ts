@@ -23,10 +23,17 @@ import {
   routeNetworkSettingsSchema,
   routeNodeSchema,
   routePlanSchema,
+  routeRecomputeRunSchema,
   routeSchema,
   slotRoutesSchema,
 } from '../entities/route.js'
-import { georefControlPointSchema, spaceKindSchema, spaceSchema } from '../entities/space.js'
+import {
+  georefControlPointSchema,
+  spaceKindSchema,
+  spaceOperationSchema,
+  spaceOperationUndoResultSchema,
+  spaceSchema,
+} from '../entities/space.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -661,6 +668,88 @@ export const routeNetwork = {
       }),
     )
     .output(routePlanSchema),
+
+  recomputeRuns: base
+    .meta({ permission: 'space.route.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-recompute/runs`,
+      summary: '最近的路网重算记录',
+      description:
+        '新的在前。每条记着这次是只重算了受影响的路线（mode = incremental）还是整张路网（full）、受影响多少条、为什么退回全量、耗时与结果摘要。后台据此显示「只重算了 N 条」。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema, limit: z.int().min(1).max(100).optional() }))
+    .output(z.object({ items: z.array(routeRecomputeRunSchema) })),
+}
+
+/** 空间编辑的操作记录与撤回（二期 2C）：点位 / 设备位移动、批量移动、增删与关键字段修改。 */
+export const spaceOperation = {
+  list: base
+    .meta({ permission: 'space.poi.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/operations`,
+      summary: '最近的空间编辑操作',
+      description:
+        '新的在前（默认 50 条，最多 200）。每条带 canUndo / undoBlockedReason，界面据此决定撤回按钮能不能点。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema, limit: z.int().min(1).max(200).optional() }))
+    .output(
+      z.object({
+        items: z.array(spaceOperationSchema),
+        latestUndoableId: idSchema.nullable().meta({
+          description: '当前可撤回的最近一条（按本人、本空间）；没有时为 null',
+        }),
+      }),
+    ),
+
+  undo: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{spaceId}/operations/{id}/undo`,
+      summary: '撤回一次操作',
+      description:
+        '整批一起回（批量移动撤一次就全回去）。对象在这次操作之后又被别人或自己改过时拒绝撤回，返回 OPERATION_CONFLICT，不会静默覆盖。撤回后自动重算受影响的路网。',
+      tags: ['space'],
+    })
+    .errors(
+      errorsFor(
+        'SPACE_NOT_FOUND',
+        'OPERATION_NOT_FOUND',
+        'OPERATION_ALREADY_UNDONE',
+        'OPERATION_CONFLICT',
+        'VERSION_CONFLICT',
+      ),
+    )
+    .input(z.object({ spaceId: idSchema, id: idSchema }))
+    .output(spaceOperationUndoResultSchema),
+
+  undoLatest: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{spaceId}/operations/undo-latest`,
+      summary: '撤回本人在这个空间最近一次操作',
+      description:
+        '等价于对「本人在本空间最近一次可撤回的操作」调 undo；没有可撤回的操作时返回 OPERATION_NOT_FOUND。',
+      tags: ['space'],
+    })
+    .errors(
+      errorsFor(
+        'SPACE_NOT_FOUND',
+        'OPERATION_NOT_FOUND',
+        'OPERATION_ALREADY_UNDONE',
+        'OPERATION_CONFLICT',
+        'VERSION_CONFLICT',
+      ),
+    )
+    .input(z.object({ spaceId: idSchema }))
+    .output(spaceOperationUndoResultSchema),
 }
 
 /** 单个图标文件上限 512 KB */

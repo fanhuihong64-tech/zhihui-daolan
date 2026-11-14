@@ -54,6 +54,7 @@ import { PublishService } from './modules/release/publish.pg.js'
 import { ReleaseService } from './modules/release/service.pg.js'
 import { loadSigningKey } from './modules/release/signing.js'
 import { SpaceEditor } from './modules/space/editor.pg.js'
+import { SpaceOperations } from './modules/space/operations.pg.js'
 import { PoiEditor } from './modules/space/poi-editor.pg.js'
 import { PoiIconLibrary } from './modules/space/poi-icons.pg.js'
 import { PgSpaceRepository } from './modules/space/repository.pg.js'
@@ -219,6 +220,8 @@ const poiIcons = new PoiIconLibrary({
   spaces: spaceEditor,
 })
 const routeNetwork = new RouteNetworkEditor({ db: infra.db, spaces: spaceEditor })
+// 空间编辑操作记录与撤回（二期 2C）：点位 / 设备位移动、批量移动、增删与关键字段修改
+const spaceOperations = new SpaceOperations({ db: infra.db, spaces: spaceEditor })
 // 路网自动重算（B3-3）：设备位 / 点位挪动、路网保存后按空间去抖排队；worker 只在跑 worker 的实例上消费
 const routeRecompute = new RouteRecomputeService({
   db: infra.db,
@@ -423,6 +426,8 @@ const app = await buildApp({
   poiEditor,
   poiIcons,
   routeNetwork,
+  spaceOperations,
+  routeRecompute,
   content,
   importer,
   voice,

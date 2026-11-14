@@ -19,6 +19,7 @@ import {
   inArray,
   isNull,
   lexiconEntries,
+  pois,
   poiTexts,
   speechProviderConfigs,
   sql,
@@ -101,6 +102,10 @@ const CIRCUIT_FAILURES = 5
 const CIRCUIT_OPEN_MS = 5 * 60_000
 
 const period = (d = new Date()) => d.toISOString().slice(0, 7)
+
+const isUniqueViolation = (error: unknown) =>
+  (error as { code?: string }).code === '23505' ||
+  (error as { cause?: { code?: string } }).cause?.code === '23505'
 
 type LangRow = Awaited<ReturnType<ContentService['languagesOf']>>[number]
 
@@ -523,6 +528,7 @@ export class VoiceService {
       projectId: string
       mode: 'selected' | 'stale' | 'missing' | 'all'
       poiIds?: string[] | undefined
+      spaceId?: string | undefined
       langs?: string[] | undefined
       force?: boolean | undefined
     },
@@ -547,6 +553,9 @@ export class VoiceService {
             isNull(poiTexts.deletedAt),
             inArray(poiTexts.lang, enabled.length ? enabled.map((l) => l.lang) : ['-']),
             scope.poiIds?.length ? inArray(poiTexts.poiId, scope.poiIds) : undefined,
+            scope.spaceId
+              ? sql`exists (select 1 from ${pois} p where p.id = ${poiTexts.poiId} and p.space_id = ${scope.spaceId})`
+              : undefined,
           ),
         )
       const lexicon = await tx
@@ -649,6 +658,7 @@ export class VoiceService {
       items: targets.length,
       toSynthesize: toSynthesize.length,
       deduped: targets.length - toSynthesize.length,
+      skipped: targets.length - toSynthesize.length,
       chars,
       usedChars: used,
       provider: status.active,
@@ -660,50 +670,87 @@ export class VoiceService {
     input: Parameters<VoiceService['targets']>[1] & {
       voice?: string | undefined
       rate?: number | undefined
+      idempotencyKey?: string | undefined
     },
   ) {
     const estimate = await this.estimate(actor, input)
+    // 幂等键：同一个键重复提交返回同一个批次，不重复排队（与 Idempotency-Key 请求头同一语义）
+    const idempotencyKey = input.idempotencyKey
+    if (idempotencyKey) {
+      const [existing] = await withTenant(this.#db, actor.tenantId, (tx) =>
+        tx
+          .select({ id: ttsJobs.id })
+          .from(ttsJobs)
+          .where(
+            and(eq(ttsJobs.tenantId, actor.tenantId), eq(ttsJobs.idempotencyKey, idempotencyKey)),
+          ),
+      )
+      if (existing)
+        return { outcome: 'queued' as const, job: await this.job(actor, existing.id), estimate }
+    }
     const provider = await this.#provider(actor.tenantId)
     if (!provider) return { outcome: 'unconfigured' as const, job: null, estimate }
     const targets = await this.targets(actor, input, { voice: input.voice, rate: input.rate })
     if (!targets.length) return { outcome: 'nothing' as const, job: null, estimate }
     const jobId = uuidv7()
     const items = targets.map((t) => ({ id: uuidv7(), textId: t.textId, synth: t.synth }))
-    await withTenant(this.#db, actor.tenantId, async (tx) => {
-      await tx.insert(ttsJobs).values({
-        id: jobId,
-        tenantId: actor.tenantId,
-        projectId: input.projectId,
-        scope: {
-          ...input,
-          voice: input.voice ?? null,
-          rate: input.rate ?? null,
-          voiceIsDefault: input.voice !== undefined && (await this.#isDefaultVoice(actor, input)),
-        },
-        requestedBy: actor.userId,
-        provider: provider.config.kind,
-        total: items.length,
-        charsEstimated: estimate.chars,
-      })
-      for (let i = 0; i < items.length; i += 500)
-        await tx.insert(ttsJobItems).values(
-          items.slice(i, i + 500).map((it) => ({
-            id: it.id,
-            tenantId: actor.tenantId,
-            jobId,
-            poiTextId: it.textId,
-            format: 'opus',
-            synthHash: it.synth,
-          })),
-        )
-      await appendToOutbox(tx, [
-        buildEvent('content.voice.job_created', {
+    try {
+      await withTenant(this.#db, actor.tenantId, async (tx) => {
+        await tx.insert(ttsJobs).values({
+          id: jobId,
           tenantId: actor.tenantId,
-          traceId: actor.traceId,
-          payload: { jobId, projectId: input.projectId, items: items.length },
-        }),
-      ])
-    })
+          projectId: input.projectId,
+          scope: {
+            projectId: input.projectId,
+            mode: input.mode,
+            ...(input.poiIds ? { poiIds: input.poiIds } : {}),
+            ...(input.spaceId ? { spaceId: input.spaceId } : {}),
+            ...(input.langs ? { langs: input.langs } : {}),
+            ...(input.force ? { force: true } : {}),
+            voice: input.voice ?? null,
+            rate: input.rate ?? null,
+            voiceIsDefault: input.voice !== undefined && (await this.#isDefaultVoice(actor, input)),
+          },
+          requestedBy: actor.userId,
+          provider: provider.config.kind,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+          total: items.length,
+          charsEstimated: estimate.chars,
+        })
+        for (let i = 0; i < items.length; i += 500)
+          await tx.insert(ttsJobItems).values(
+            items.slice(i, i + 500).map((it) => ({
+              id: it.id,
+              tenantId: actor.tenantId,
+              jobId,
+              poiTextId: it.textId,
+              format: 'opus',
+              synthHash: it.synth,
+            })),
+          )
+        await appendToOutbox(tx, [
+          buildEvent('content.voice.job_created', {
+            tenantId: actor.tenantId,
+            traceId: actor.traceId,
+            payload: { jobId, projectId: input.projectId, items: items.length },
+          }),
+        ])
+      })
+    } catch (error) {
+      // 同一个幂等键并发提交：唯一索引挡住后，返回先建好的那个批次
+      if (idempotencyKey && isUniqueViolation(error)) {
+        const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+          tx
+            .select({ id: ttsJobs.id })
+            .from(ttsJobs)
+            .where(
+              and(eq(ttsJobs.tenantId, actor.tenantId), eq(ttsJobs.idempotencyKey, idempotencyKey)),
+            ),
+        )
+        if (row) return { outcome: 'queued' as const, job: await this.job(actor, row.id), estimate }
+      }
+      throw error
+    }
     return { outcome: 'queued' as const, job: await this.job(actor, jobId), estimate }
   }
 
@@ -782,8 +829,9 @@ export class VoiceService {
         .set({
           [status]: sql`${col} + 1`,
           charsBilled: sql`${ttsJobs.charsBilled} + ${patch.billed ?? 0}`,
-          status: sql`case when ${ttsJobs.done} + ${ttsJobs.skipped} + ${ttsJobs.failed} + 1 >= ${ttsJobs.total} then 'done' else 'running' end`,
-          finishedAt: sql`case when ${ttsJobs.done} + ${ttsJobs.skipped} + ${ttsJobs.failed} + 1 >= ${ttsJobs.total} then now() else null end`,
+          // 已取消的批次保持 cancelled：正在合成的那条做完只计数，不把状态改回 done / running
+          status: sql`case when ${ttsJobs.status} = 'cancelled' then 'cancelled' when ${ttsJobs.done} + ${ttsJobs.skipped} + ${ttsJobs.failed} + 1 >= ${ttsJobs.total} then 'done' else 'running' end`,
+          finishedAt: sql`case when ${ttsJobs.status} = 'cancelled' then ${ttsJobs.finishedAt} when ${ttsJobs.done} + ${ttsJobs.skipped} + ${ttsJobs.failed} + 1 >= ${ttsJobs.total} then now() else null end`,
           startedAt: sql`coalesce(${ttsJobs.startedAt}, now())`,
         } as never)
         .where(eq(ttsJobs.id, jobId))
@@ -1026,6 +1074,87 @@ export class VoiceService {
     })
   }
 
+  // ───────────────────────── 取消 / 只重试失败项 ─────────────────────────
+
+  /** 取消批次：未开始的条目作废（计入跳过），正在合成的做完就停；已结束的批次原样返回。 */
+  async cancel(actor: ContentActor, id: string) {
+    await this.#jobRow(actor, id)
+    await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [row] = await tx.select().from(ttsJobs).where(eq(ttsJobs.id, id)).for('update')
+      if (!row) throw contractError('AUDIO_NOT_FOUND')
+      if (row.status === 'done' || row.status === 'cancelled') return
+      const cancelled = await tx
+        .update(ttsJobItems)
+        .set({ status: 'skipped', errorKey: 'cancelled', updatedAt: new Date() })
+        .where(and(eq(ttsJobItems.jobId, id), eq(ttsJobItems.status, 'queued')))
+        .returning({ id: ttsJobItems.id })
+      const n = cancelled.length
+      await tx
+        .update(ttsJobs)
+        .set({
+          status: 'cancelled',
+          cancelledAt: new Date(),
+          skipped: sql`${ttsJobs.skipped} + ${n}`,
+          finishedAt: sql`coalesce(${ttsJobs.finishedAt}, now())`,
+        })
+        .where(eq(ttsJobs.id, id))
+      const { appendAudit } = await import('../../auth/access.js')
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'voice.job_cancelled',
+        targetType: 'tts_job',
+        targetId: id,
+        after: { cancelledItems: n },
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+    })
+    return this.job(actor, id)
+  }
+
+  /**
+   * 只重试失败项：失败的条目重新排队（成功 / 跳过的保持原样），计数归位后继续跑。
+   * 没有失败项时原样返回；语音服务没开启时抛 TTS_NOT_CONFIGURED（与单项失败的原因一致）。
+   */
+  async retryFailed(actor: ContentActor, id: string) {
+    await this.#jobRow(actor, id)
+    const provider = await this.#provider(actor.tenantId)
+    if (!provider) throw contractError('TTS_NOT_CONFIGURED')
+    const requeued = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [row] = await tx.select().from(ttsJobs).where(eq(ttsJobs.id, id)).for('update')
+      if (!row) throw contractError('AUDIO_NOT_FOUND')
+      if (row.status === 'cancelled') return 0
+      const failed = await tx
+        .update(ttsJobItems)
+        .set({ status: 'queued', attempts: 0, errorKey: null, updatedAt: new Date() })
+        .where(and(eq(ttsJobItems.jobId, id), eq(ttsJobItems.status, 'failed')))
+        .returning({ id: ttsJobItems.id })
+      if (!failed.length) return 0
+      await tx
+        .update(ttsJobs)
+        .set({
+          failed: 0,
+          status: 'running',
+          finishedAt: null,
+          lastRetriedAt: new Date(),
+          startedAt: sql`coalesce(${ttsJobs.startedAt}, now())`,
+        })
+        .where(eq(ttsJobs.id, id))
+      return failed.length
+    })
+    if (requeued) await this.dispatchJob(actor.tenantId, id)
+    return this.job(actor, id)
+  }
+
+  async #jobRow(actor: ContentActor, id: string) {
+    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx.select().from(ttsJobs).where(eq(ttsJobs.id, id)),
+    )
+    if (!row) throw contractError('AUDIO_NOT_FOUND')
+    await this.#content.project(actor, row.projectId)
+    return row
+  }
+
   // ───────────────────────── 读取 ─────────────────────────
 
   async job(actor: ContentActor, id: string): Promise<TtsJob> {
@@ -1052,6 +1181,12 @@ export class VoiceService {
         .innerJoin(poiTexts, eq(poiTexts.id, ttsJobItems.poiTextId))
         .where(eq(ttsJobItems.jobId, id))
         .groupBy(poiTexts.lang, ttsJobItems.status),
+    )
+    const [queued] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(ttsJobItems)
+        .where(and(eq(ttsJobItems.jobId, id), eq(ttsJobItems.status, 'queued'))),
     )
     const project = await this.#content.project(actor, row.projectId)
     const order = (
@@ -1082,6 +1217,10 @@ export class VoiceService {
       charsBilled: row.charsBilled,
       createdAt: row.createdAt.toISOString(),
       finishedAt: row.finishedAt?.toISOString() ?? null,
+      cancelledAt: row.cancelledAt?.toISOString() ?? null,
+      lastRetriedAt: row.lastRetriedAt?.toISOString() ?? null,
+      cancellable: (queued?.n ?? 0) > 0 && row.status !== 'cancelled' && row.status !== 'done',
+      retryable: row.status !== 'cancelled' && row.failed > 0,
       failures: failures.map((f) => ({
         poiTextId: f.poiTextId,
         format: f.format as 'opus',

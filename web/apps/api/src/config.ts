@@ -64,6 +64,15 @@ export interface ApiConfig {
   ttsEdgeUrl: string | null
   /** 对外证书文件路径（CERT_FILE，PEM）；配置后系统状态页读它，否则对对外域名做 TLS 握手 */
   certFile: string | null
+  /** 空间编辑操作记录保留天数（EDIT_OPERATION_RETENTION_DAYS，默认 30） */
+  editOperationRetentionDays: number
+  /** 每个空间只保留最近多少条操作记录（EDIT_OPERATION_KEEP_PER_SPACE，默认 100） */
+  editOperationKeepPerSpace: number
+}
+
+const positiveInt = (value: string | undefined, fallback: number) => {
+  const n = Number.parseInt(value ?? '', 10)
+  return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -114,5 +123,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     h5PublicUrl: env.H5_PUBLIC_URL || env.API_PUBLIC_URL || `http://127.0.0.1:${env.PORT || 3000}`,
     ttsEdgeUrl: env.TTS_EDGE_URL?.trim() || null,
     certFile: env.CERT_FILE?.trim() || null,
+    editOperationRetentionDays: positiveInt(env.EDIT_OPERATION_RETENTION_DAYS, 30),
+    editOperationKeepPerSpace: positiveInt(env.EDIT_OPERATION_KEEP_PER_SPACE, 100),
   }
 }
