@@ -54,15 +54,14 @@
   font-size: 14px;
   font-weight: 500;
 }
+/* 五列共用一条网格：所有物件的状态、按钮变体都落在同一组竖线上 */
 .obj-block__row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
 }
 
 .obj-specimen {
-  flex: 1 1 176px;
-  max-width: 220px;
   min-width: 0;
   margin: 0;
 }
@@ -86,43 +85,28 @@
   color: var(--zj-obj-ink-3);
 }
 
-/* 按钮三个变体各占一行，变体名在行首 */
-.obj-variants {
-  display: grid;
-  gap: 16px;
-  width: 100%;
-}
-.obj-variant {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.obj-variant__name {
-  padding-top: 13px;
-  font-family: var(--zj-font-mono);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: var(--zj-obj-ink-2);
-}
-.obj-variant__row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
-/* 按钮行的节奏与其他物件一致：按钮 → 10px → 状态名，行高不再撑到 104 */
-.obj-variant__row .obj-specimen__stage {
-  min-height: 44px;
-  align-items: flex-start;
-}
-.obj-variant__row .obj-specimen__label {
-  margin-top: 10px;
-}
-
+/* 按钮的三种长相 × 四种状态直接落进上面那条五列网格：
+   状态列与其他物件的列对齐，变体名写在状态名前（主 · 悬停） */
 /* 按住中的静态展示：进度停在 62%，不动画 */
-.obj-specimen--hold .zj-obj-btn__hold {
+.obj-specimen--hold .zj-obj-btn__hold-fill {
   transform: scaleX(0.62);
   transition: none;
+}
+
+@media (max-width: 1100px) {
+  .obj-block__row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .obj-block__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 430px) {
+  .obj-block__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ── 物件里的文字 ─────────────────────────────────────────────── */

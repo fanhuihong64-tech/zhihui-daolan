@@ -1,5 +1,5 @@
 import { Eye, Send, Trash2 } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { Fragment, type ReactNode, useState } from 'react'
 import { Card, Grip, ObjButton, type ObjectState, Slot, StepDot, Surface } from './components.tsx'
 import { LogoMark } from './logo-mark.tsx'
 import './objects-page.css'
@@ -40,6 +40,36 @@ const BUTTON_STATES: Array<[string, ObjectState | undefined]> = [
   ['悬停', 'hover'],
   ['按下', 'active'],
   ['禁用', 'disabled'],
+]
+
+const BUTTON_VARIANTS = [
+  {
+    name: '主',
+    variant: 'primary' as const,
+    label: '发布',
+    icon: Send,
+    states: BUTTON_STATES,
+  },
+  {
+    name: '次',
+    variant: 'secondary' as const,
+    label: '预览',
+    icon: Eye,
+    states: BUTTON_STATES,
+  },
+  {
+    name: '危险',
+    variant: 'danger' as const,
+    label: '移除',
+    icon: Trash2,
+    // 危险按钮的第三态是「按住中」——它的慢就是它的样子
+    states: [
+      ['常态', undefined],
+      ['悬停', 'hover'],
+      ['按住中', 'active'],
+      ['禁用', 'disabled'],
+    ] as Array<[string, ObjectState | undefined]>,
+  },
 ]
 
 const GRIP_STATES: Array<[string, ObjectState | undefined]> = [
@@ -123,59 +153,24 @@ export function ObjectsPage() {
         </Block>
 
         <Block index="03" name="按钮">
-          <div className="obj-variants">
-            <div className="obj-variant">
-              <span className="obj-variant__name">主</span>
-              <div className="obj-variant__row">
-                {BUTTON_STATES.map(([label, state]) => (
-                  <Specimen key={label} label={label}>
-                    <ObjButton variant="primary" state={state}>
-                      <Send size={16} strokeWidth={1.75} aria-hidden="true" />
-                      发布
-                    </ObjButton>
-                  </Specimen>
-                ))}
-              </div>
-            </div>
-
-            <div className="obj-variant">
-              <span className="obj-variant__name">次</span>
-              <div className="obj-variant__row">
-                {BUTTON_STATES.map(([label, state]) => (
-                  <Specimen key={label} label={label}>
-                    <ObjButton variant="secondary" state={state}>
-                      <Eye size={16} strokeWidth={1.75} aria-hidden="true" />
-                      预览
-                    </ObjButton>
-                  </Specimen>
-                ))}
-              </div>
-            </div>
-
-            <div className="obj-variant">
-              <span className="obj-variant__name">危险</span>
-              <div className="obj-variant__row">
-                <Specimen label="常态">
-                  <ObjButton variant="danger">
-                    <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                    移除
+          {BUTTON_VARIANTS.map((v) => (
+            <Fragment key={v.name}>
+              {v.states.map(([label, state]) => (
+                <Specimen
+                  key={`${v.name}-${label}`}
+                  label={`${v.name} · ${label}`}
+                  className={
+                    v.variant === 'danger' && label === '按住中' ? 'obj-specimen--hold' : undefined
+                  }
+                >
+                  <ObjButton variant={v.variant} state={state}>
+                    <v.icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                    {v.label}
                   </ObjButton>
                 </Specimen>
-                <Specimen label="按住中" className="obj-specimen--hold">
-                  <ObjButton variant="danger" state="active">
-                    <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                    移除
-                  </ObjButton>
-                </Specimen>
-                <Specimen label="禁用">
-                  <ObjButton variant="danger" disabled>
-                    <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                    移除
-                  </ObjButton>
-                </Specimen>
-              </div>
-            </div>
-          </div>
+              ))}
+            </Fragment>
+          ))}
         </Block>
 
         <Block index="04" name="抓手件">

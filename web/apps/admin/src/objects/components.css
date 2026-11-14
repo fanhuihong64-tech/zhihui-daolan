@@ -112,6 +112,23 @@
   color: var(--zj-obj-on-accent);
   box-shadow: var(--zj-obj-edge-primary);
 }
+/* 主按钮是这一屏最该按的：悬停整颗抬 1px、叠一层更厚的白纱；
+   按下压回 2px、缩 0.98、暗边消失、再压一层墨色，与常态分得开 */
+.zj-obj-btn[data-variant="primary"][data-state="hover"] {
+  transform: translateY(-1px);
+  box-shadow: var(--zj-obj-edge-primary), var(--zj-obj-shadow-float);
+}
+.zj-obj-btn[data-variant="primary"][data-state="hover"]::after {
+  opacity: 0.16;
+}
+.zj-obj-btn[data-variant="primary"][data-state="active"] {
+  transform: translateY(var(--zj-obj-btn-press)) scale(var(--zj-obj-btn-scale));
+  box-shadow: none;
+}
+.zj-obj-btn[data-variant="primary"][data-state="active"]::after {
+  background: var(--zj-obj-ink);
+  opacity: 0.18;
+}
 .zj-obj-btn[data-variant="secondary"] {
   border: var(--zj-obj-hairline) solid var(--zj-obj-line);
   background: var(--zj-obj-card);
@@ -144,22 +161,30 @@
   transform: none;
 }
 
-/* 危险按钮：按住时沿胶囊底部走一条进度，松手退回 */
+/* 危险按钮：按住时沿胶囊底部走一条进度，松手退回。
+   进度是「慢下来」这件事本身，所以要看得见：4px 粗、白 85%，底下一层淡轨标出去向 */
 .zj-obj-btn__hold {
   position: absolute;
   right: 12px;
-  bottom: 4px;
+  bottom: 5px;
   left: 12px;
-  height: 2px;
+  height: 4px;
+  overflow: hidden;
   border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-line-strong);
+  pointer-events: none;
+}
+.zj-obj-btn__hold-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--zj-obj-on-accent);
-  opacity: 0.6;
+  opacity: 0.92;
   transform: scaleX(0);
   transform-origin: left center;
-  pointer-events: none;
   transition: transform var(--zj-obj-dur) var(--zj-obj-ease);
 }
-.zj-obj-btn[data-holding="true"] .zj-obj-btn__hold {
+.zj-obj-btn[data-holding="true"] .zj-obj-btn__hold-fill {
   transform: scaleX(1);
   transition: transform var(--zj-obj-hold) linear;
 }
@@ -184,10 +209,16 @@
   transition:
     transform var(--zj-obj-dur) var(--zj-obj-ease),
     box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
+    border-color var(--zj-obj-dur) var(--zj-obj-ease),
+    background-color var(--zj-obj-dur) var(--zj-obj-ease),
     opacity var(--zj-obj-dur) var(--zj-obj-ease);
 }
+/* 悬停：整件抬起 1px、边线加深、握纹那格提亮——「能拎起来」要先在悬停里预告 */
 .zj-obj-grip[data-state="hover"] {
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-card);
   box-shadow: var(--zj-obj-shadow-float);
+  transform: translateY(-1px);
 }
 .zj-obj-grip[data-state="active"] {
   z-index: 5;
@@ -221,6 +252,7 @@
 .zj-obj-grip[data-state="hover"] .zj-obj-grip__handle,
 .zj-obj-grip[data-state="active"] .zj-obj-grip__handle {
   color: var(--zj-obj-ink);
+  background: var(--zj-obj-raised);
 }
 .zj-obj-grip__label {
   display: flex;

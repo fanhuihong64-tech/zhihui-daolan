@@ -197,7 +197,11 @@ export function ObjButton({
       onPointerCancel={release}
     >
       {children}
-      {danger ? <span className="zj-obj-btn__hold" aria-hidden="true" /> : null}
+      {danger ? (
+        <span className="zj-obj-btn__hold" aria-hidden="true">
+          <span className="zj-obj-btn__hold-fill" />
+        </span>
+      ) : null}
     </button>
   )
 }
