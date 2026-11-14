@@ -52,6 +52,7 @@
   --zj-checker-tile: var(--zj-surface-raised);
   background-color: var(--zj-checker-bg);
   /* 棋盘底表示透明，不是装饰渐变 */
+  /* biome-ignore format: 样式检查的忽略注释必须与渐变同一行 */
   background-image: repeating-conic-gradient(var(--zj-checker-tile) 0% 25%, transparent 0% 50%); /* check-styles-ignore */
   background-size: 16px 16px;
 }
