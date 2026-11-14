@@ -422,6 +422,11 @@
   box-shadow: var(--zj-obj-shadow-float);
 }
 
+/* 提示条里只有一行字 + 一个按钮：按钮和文字垂直居中，负边距让按钮不把条撑高 */
+.zj-notice-center {
+  align-items: center;
+}
+
 /* 底图上的记号：点位 12px 圆点 + 细环，终端 14×11 小屏幕 + 站脚。
    尺寸按屏幕像素固定，不跟着底图缩放；外面一圈底色描边，压到印刷字边上也能分开 */
 .zj-map-markers {

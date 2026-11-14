@@ -23,11 +23,12 @@ export function TenantHealthBar() {
   return (
     <Notice
       tone="warning"
+      className="zj-notice-center"
       action={
         <Link
           to={issues[0]?.link === '/release' ? '/release' : '/space'}
           search={keepP}
-          {...objButtonAttrs('secondary', undefined, 'sm')}
+          {...objButtonAttrs('secondary', '-my-1', 'sm')}
         >
           去处理
         </Link>
