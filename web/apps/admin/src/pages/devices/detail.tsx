@@ -177,7 +177,7 @@ export function ReactivateSection({ slot, now }: { slot: DeviceSlot; now: Date }
   return (
     <section
       aria-label="重新激活本位置"
-      className="flex flex-col gap-2 rounded-card border border-line-hairline bg-surface-page p-4"
+      className="flex flex-col gap-2 border-t border-line-hairline pt-4"
     >
       <span className="text-small font-medium text-text-primary">重新激活本位置</span>
       <p className="text-small text-text-muted">
@@ -273,7 +273,7 @@ export function SlotDetail({
   const code = slot.activationCode
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2 rounded-card border border-line-hairline bg-surface-page p-4">
+      <div className="flex flex-col gap-2 border-t border-line-hairline pt-4">
         <span className="inline-flex items-center gap-1 text-small text-text-secondary">
           <CircleDashed {...icon} aria-hidden />
           待安装：终端还没激活到这个设备位
@@ -872,10 +872,10 @@ export function Upkeep({ device, now }: { device: Device; now: Date }) {
   return (
     <section
       aria-label="内容与凭据"
-      className="flex flex-col rounded-card border border-line-hairline [&>*+*]:border-t [&>*+*]:border-line-hairline"
+      className="flex flex-col border-t border-line-hairline [&>*+*]:border-t [&>*+*]:border-line-hairline"
     >
       <div
-        className="flex items-start justify-between gap-3 p-4"
+        className="flex items-start justify-between gap-3 py-4"
         data-testid="content-state"
         data-state={state ?? 'loading'}
       >
@@ -938,7 +938,7 @@ export function Upkeep({ device, now }: { device: Device; now: Date }) {
             </Button>
           ))}
       </div>
-      <div className="flex items-start justify-between gap-3 p-4" data-testid="credential-state">
+      <div className="flex items-start justify-between gap-3 py-4" data-testid="credential-state">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-caption text-text-muted">凭据</span>
           <span className="text-small text-text-primary">
@@ -1045,7 +1045,7 @@ export function ConfigSync({ device }: { device: Device }) {
   return (
     <section
       aria-label="配置同步"
-      className="flex flex-col gap-3 rounded-card border border-line-hairline bg-surface-page p-4"
+      className="flex flex-col gap-3 border-t border-line-hairline pt-4"
     >
       <div className="flex items-center justify-between gap-3">
         <span className="text-small font-medium text-text-primary">终端配置</span>
@@ -1124,10 +1124,7 @@ function Overview({
   }[health.tone]
   return (
     <div className="flex flex-col gap-6">
-      <section
-        aria-label="健康"
-        className="flex flex-col gap-3 rounded-card border border-line-hairline bg-surface-page p-4"
-      >
+      <section aria-label="健康" className="flex flex-col gap-3 border-t border-line-hairline pt-4">
         <p className={cx('inline-flex items-center gap-1 text-small font-medium', toneClass)}>
           {health.tone === 'ok' ? (
             <CircleCheck {...icon} aria-hidden />
