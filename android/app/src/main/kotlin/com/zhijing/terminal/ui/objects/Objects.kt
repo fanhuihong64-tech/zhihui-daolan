@@ -31,16 +31,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +64,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -116,6 +117,7 @@ fun ZjCard(
     accent: Boolean = false,
     enabled: Boolean = true,
     state: ZjObjectState? = null,
+    description: String? = null,
     contentPadding: Dp = 24.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -195,10 +197,16 @@ fun ZjCard(
             )
             .graphicsLayer { alpha = if (disabled) 0.45f else 1f }
             .then(
-                if (onClick != null && enabled) {
-                    Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClick() }
-                } else {
-                    Modifier
+                when {
+                    onClick != null && enabled -> Modifier
+                        // 合并成一个节点：读屏读到一个完整的卡片，而不是散落的几段文字
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            if (description != null) contentDescription = description
+                        }
+                        .clickable(interactionSource = interaction, indication = null) { onClick() }
+                    description != null -> Modifier.semantics { contentDescription = description }
+                    else -> Modifier
                 },
             )
             .padding(m.scaled(contentPadding)),
@@ -210,15 +218,30 @@ fun ZjCard(
 
 enum class ZjButtonVariant { Primary, Secondary, Danger }
 
+/** 按钮的外形几何：厚度（底部暗边）、影、是否胶囊。禁用态统一是平的，与可按的胶囊一眼分开。 */
+internal data class ZjButtonGeometry(
+    val edge: Dp,
+    val shadow: Dp,
+    val pill: Boolean,
+)
+
+/** 按钮几何只由「可用 / 按下」决定，页面和样板页共用；单测直接验这里。 */
+internal fun zjButtonGeometry(enabled: Boolean, active: Boolean): ZjButtonGeometry = when {
+    !enabled -> ZjButtonGeometry(edge = 0.dp, shadow = 0.dp, pill = false)
+    active -> ZjButtonGeometry(edge = 0.dp, shadow = 0.dp, pill = true)
+    else -> ZjButtonGeometry(edge = ZjObject.buttonEdge, shadow = 0.dp, pill = true)
+}
+
 /**
  * 按钮：实心胶囊 + 底部 2dp 暗边（厚度），按下暗边消失、下沉 2dp、缩 0.98。
  * - Primary 用晨光渐变，一屏只许一个（最该按的那一个）；
  * - Secondary 是卡片色实心 + 细边，按下改抬升色；
  * - Danger 同形危险色，按住 1 秒才执行：底部有一条按住进度，松手退回。
  *
- * [enabled] = false 时是「平」的：三种变体统一成纸面同色底 + 1dp 细线框 + 弱色字，
- * 没有渐变、色底、厚度、影，也没有按压反馈。
+ * [enabled] = false 时是「平」的：三种变体统一成 10dp 圆角的抬升色实底 + 弱色字，
+ * 没有渐变、色底、描边、厚度、影，也没有按压反馈——它不再长得像一颗能按的胶囊。
  * [holdProgress] 只给样板页静态展示按住进度用，正常运行由手指按住驱动。
+ * [height] / [horizontalPadding] 给键盘键、地图小键这类固定尺寸的按钮用。
  */
 @Composable
 fun ZjButton(
@@ -229,6 +252,9 @@ fun ZjButton(
     state: ZjObjectState? = null,
     holdMs: Int = ZjObject.holdMs,
     holdProgress: Float? = null,
+    height: Dp = TerminalTokens.Touch.regular,
+    horizontalPadding: Dp = TerminalTokens.Space.block,
+    contentSpacing: Dp = 12.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
     val c = LocalTerminalColors.current
@@ -289,13 +315,15 @@ fun ZjButton(
         variant == ZjButtonVariant.Secondary -> c.textPrimary
         else -> c.actionOnFill
     }
-    val edgeDp = if (disabled || active) 0.dp else m.scaled(ZjObject.buttonEdge)
-    val shape = RoundedCornerShape(percent = 50)
+    val geometry = zjButtonGeometry(enabled = enabled && s != ZjObjectState.Disabled, active = active)
+    val edgeDp = if (geometry.edge == 0.dp) 0.dp else m.scaled(geometry.edge)
+    // 禁用是 10dp 圆角的平实底，不是胶囊：形状本身就和次按钮分开，不靠一句说明
+    val shape = if (geometry.pill) RoundedCornerShape(percent = 50) else RoundedCornerShape(m.scaled(ZjObject.control))
     val hairlinePx = with(density) { m.scaled(ZjObject.hairline).toPx() }
 
     Box(
         modifier = modifier
-            .heightIn(min = m.scaled(TerminalTokens.Touch.regular))
+            .heightIn(min = m.scaled(height))
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -303,16 +331,12 @@ fun ZjButton(
             }
             .clip(shape)
             .drawBehind {
-                if (disabled) {
-                    // 禁用：三种变体同一副平的样子（纸面同色底 + 细线框 + 弱色字），没有厚度和影
-                    val r = CornerRadius(size.height / 2, size.height / 2)
-                    drawRoundRect(c.surfacePanel, size = size, cornerRadius = r)
+                if (disabled || !geometry.pill) {
+                    // 禁用：平的一整块抬升色，无描边、无底边、无影；不挂点击，按压也没有反馈
                     drawRoundRect(
-                        color = c.lineHairline,
-                        topLeft = Offset(hairlinePx / 2, hairlinePx / 2),
-                        size = Size(size.width - hairlinePx, size.height - hairlinePx),
-                        cornerRadius = CornerRadius((size.height - hairlinePx) / 2, (size.height - hairlinePx) / 2),
-                        style = Stroke(width = hairlinePx),
+                        color = c.surfaceRaised,
+                        size = size,
+                        cornerRadius = CornerRadius(m.scaled(ZjObject.control).toPx(), m.scaled(ZjObject.control).toPx()),
                     )
                     return@drawBehind
                 }
@@ -361,7 +385,7 @@ fun ZjButton(
                 }
             }
             .then(
-                if (!enabled || onClick == null) {
+                if (!enabled || disabled || onClick == null) {
                     Modifier
                 } else if (danger) {
                     Modifier.pointerInput(enabled) {
@@ -377,7 +401,7 @@ fun ZjButton(
                     Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClick() }
                 },
             )
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = Role.Button
                 if (danger && enabled && onClick != null) {
                     // 读屏走单击动作（按住 1 秒对读屏用户不可用），视觉与触摸仍要按住
@@ -388,13 +412,13 @@ fun ZjButton(
                 }
                 if (disabled) disabled()
             }
-            .padding(horizontal = m.scaled(TerminalTokens.Space.block)),
+            .padding(horizontal = m.scaled(horizontalPadding)),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalButtonColor provides labelColor) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(m.scaled(12.dp)),
+                horizontalArrangement = Arrangement.spacedBy(m.scaled(contentSpacing)),
             ) { content() }
         }
     }
@@ -405,8 +429,8 @@ private val LocalButtonColor = staticCompositionLocalOf { Color.White }
 
 /** 按钮里的一行文字：字重 500，按当前变体取白字或墨字。 */
 @Composable
-fun ZjButtonLabel(text: String) {
-    Txt(text, TerminalType.item, LocalButtonColor.current, maxLines = 1)
+fun ZjButtonLabel(text: String, style: androidx.compose.ui.text.TextStyle = TerminalType.item) {
+    Txt(text, style, LocalButtonColor.current, maxLines = 1)
 }
 
 /* ── 抓手件 ───────────────────────────────────────────────────── */
@@ -598,6 +622,9 @@ fun ZjSlot(
     state: ZjObjectState? = null,
     filled: Boolean = false,
     enabled: Boolean = true,
+    minHeight: Dp = 96.dp,
+    horizontalPadding: Dp = 24.dp,
+    verticalPadding: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalTerminalColors.current
@@ -624,7 +651,7 @@ fun ZjSlot(
 
     Column(
         modifier = modifier
-            .heightIn(min = m.scaled(96.dp))
+            .heightIn(min = m.scaled(minHeight))
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -667,7 +694,7 @@ fun ZjSlot(
                     style = Stroke(width = stroke, pathEffect = effect, cap = StrokeCap.Round),
                 )
             }
-            .padding(horizontal = m.scaled(24.dp), vertical = m.scaled(20.dp)),
+            .padding(horizontal = m.scaled(horizontalPadding), vertical = m.scaled(verticalPadding)),
         verticalArrangement = Arrangement.spacedBy(m.scaled(4.dp), Alignment.CenterVertically),
     ) { content() }
 }
