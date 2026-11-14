@@ -193,21 +193,30 @@ function SpaceThumb({
           viewBox={`0 0 ${basemap.width} ${basemap.height}`}
           className="absolute inset-0 size-full"
         >
-          {/* 点位：Logo 的「终点圆点 + 细环」；终端：一块立着的小屏幕。两种形状本身就分得开 */}
+          {/* 点位：Logo 的「终点圆点 + 细环」；终端：一块立着的小屏幕，脚落在坐标上、机身抬起。
+              底图的印刷地名是烤进图片里的，改不了位置，所以记号避开字的落点并加一圈底色描边，字仍可读 */}
           {pois.map((p) => (
             <g key={p.id}>
               <circle
                 cx={p.pixel.x}
                 cy={p.pixel.y}
-                r={r * 1.2}
+                r={r * 1.35}
                 fill="none"
-                className="stroke-(--zj-map-marker-default-ring)"
-                strokeWidth={r * 0.4}
+                className="stroke-(--zj-obj-page)"
+                strokeWidth={r * 0.5}
               />
               <circle
                 cx={p.pixel.x}
                 cy={p.pixel.y}
-                r={r * 0.6}
+                r={r * 1.05}
+                fill="none"
+                className="stroke-(--zj-map-marker-default-ring)"
+                strokeWidth={r * 0.35}
+              />
+              <circle
+                cx={p.pixel.x}
+                cy={p.pixel.y}
+                r={r * 0.55}
                 className="fill-(--zj-map-marker-default-fill)"
               />
             </g>
@@ -216,28 +225,40 @@ function SpaceThumb({
             if (!d.position) return null
             const w = r * 2.6
             const h = r * 1.7
+            const stand = r * 0.7
             const x = d.position.pixel.x - w / 2
-            const y = d.position.pixel.y - h / 2
+            const y = d.position.pixel.y - stand - h
             return (
-              <g
-                key={d.id}
-                className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
-                strokeWidth={r * 0.35}
-                strokeLinecap="round"
-              >
-                <rect x={x} y={y} width={w} height={h} rx={r * 0.4} />
-                <line
-                  x1={d.position.pixel.x}
-                  y1={y + h}
-                  x2={d.position.pixel.x}
-                  y2={y + h + r * 0.7}
+              <g key={d.id}>
+                <rect
+                  x={x - r * 0.25}
+                  y={y - r * 0.25}
+                  width={w + r * 0.5}
+                  height={h + r * 0.5}
+                  rx={r * 0.5}
+                  fill="none"
+                  className="stroke-(--zj-obj-page)"
+                  strokeWidth={r * 0.5}
                 />
-                <line
-                  x1={d.position.pixel.x - r * 0.8}
-                  y1={y + h + r * 0.7}
-                  x2={d.position.pixel.x + r * 0.8}
-                  y2={y + h + r * 0.7}
-                />
+                <g
+                  className="fill-(--zj-map-marker-device-fill) stroke-(--zj-map-marker-device-ring)"
+                  strokeWidth={r * 0.35}
+                  strokeLinecap="round"
+                >
+                  <rect x={x} y={y} width={w} height={h} rx={r * 0.4} />
+                  <line
+                    x1={d.position.pixel.x}
+                    y1={y + h}
+                    x2={d.position.pixel.x}
+                    y2={d.position.pixel.y}
+                  />
+                  <line
+                    x1={d.position.pixel.x - r * 0.8}
+                    y1={d.position.pixel.y}
+                    x2={d.position.pixel.x + r * 0.8}
+                    y2={d.position.pixel.y}
+                  />
+                </g>
               </g>
             )
           })}
