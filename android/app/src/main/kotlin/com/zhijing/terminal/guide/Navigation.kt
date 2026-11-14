@@ -82,12 +82,15 @@ val LocalTakeaway = staticCompositionLocalOf<TakeawayLinks?> { null }
 /** MapLibre 引擎画路线 line 层时读它（底图像素折线，每段一条）；Compose 后备渲染器由 [RouteLayer] 自己画 */
 val LocalRouteLine = staticCompositionLocalOf<List<List<Pair<Double, Double>>>> { emptyList() }
 
-/** 路线配色（终端体验设计 §6.1 / §10.2）：石青 12 + 白描边 22，圆端圆角 */
+/**
+ * 路线配色（终端体验设计 §6.1 / §10.2，T35 调整）：石青主线半透明（78%），白描边改成很细的半透明，
+ * 让底图上印着的地名从线下面透出来；线宽 12（描边 16）。
+ */
 object RouteInk {
-    val line = Color(0xFF2B5F92) // azurite.600
-    val casing = Color.White
+    val line = Color(0xFF2B5F92).copy(alpha = 0.78f) // azurite.600
+    val casing = Color.White.copy(alpha = 0.35f)
     const val LINE_WIDTH = 12f
-    const val CASING_WIDTH = 22f
+    const val CASING_WIDTH = 16f
     /** 流动点间距（设计单位）与周期（终端体验设计 §10.5 慢动效例外：表达「往那边走」的实时信息） */
     const val FLOW_SPACING = 24f
     const val FLOW_PERIOD_MS = 2_400
@@ -120,7 +123,7 @@ class NavView(
 /** 规划当前会话的导航（目的地、顺游、路线选项）；[at] 为项目时区当地时间 HH:mm */
 fun planNav(content: GuideContent, session: GuideSession, at: String?): NavView? {
     if (session.navStops.isEmpty()) return null
-    val stops = session.navStops.mapNotNull { id -> content.pois.firstOrNull { it.id == id } }
+    val stops = session.navStops.mapNotNull { id -> content.poi(id) }
     val start = content.routeStart()
     val base = RouteOptions.of(content.routeNetwork, accessible = session.routeChoice == RouteChoice.STEP_FREE, at = at)
     val options = if (session.routeChoice == RouteChoice.SHORTEST) base.copy(stairsPenalty = 1.0) else base

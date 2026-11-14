@@ -52,10 +52,10 @@ object IdlePolicy {
 
 /**
  * 一次游客会话的全部状态。回首页（闲置或点「首页」）时 [resetToHome] 清空：搜索词、选中、分类、语言恢复默认
- * （终端体验设计 §3.2「闲置回收与隐私清理」）。
+ * （终端体验设计 §3.2「闲置回收与隐私清理」），空间回到本设备位所在的那个。
  */
 class GuideSession(initial: GuideContent, now: Long) {
-    /** 当前内容（热更新时换成新版本，会话与相机保留，见 [replaceContent]） */
+    /** 当前内容（热更新时换成新版本，会话与相机保留，见 [replaceContent]；切空间时换成同包的另一个空间） */
     var content by mutableStateOf(initial)
         private set
     var mode by mutableStateOf(GuideMode.HOME)
@@ -98,10 +98,20 @@ class GuideSession(initial: GuideContent, now: Long) {
     /** 每次开始导航 +1：地图相机据此缩放到能看全程 */
     var navRevision by mutableIntStateOf(0)
 
-    val selected get() = selectedId?.let { id -> content.pois.firstOrNull { it.id == id } }
+    val selected get() = selectedId?.let { id -> content.poi(id) }
+
+    /** 全部空间（切换条按这个顺序排） */
+    val spaces get() = content.spaces
+
+    /** 多于一个空间才出切换条 */
+    val multiSpace get() = content.multiSpace
+
+    /** 当前空间 id */
+    val spaceId get() = content.space.id
 
     val isClean get() = mode != GuideMode.ATTRACT && selectedId == null && query.isEmpty() && category == null && lang == content.uiDefaultLanguage && mode == GuideMode.HOME &&
-        trip.isEmpty() && !stepFree && navStops.isEmpty() && !takeawayOpen && !langPanelOpen && a11yAtDefaults
+        trip.isEmpty() && !stepFree && navStops.isEmpty() && !takeawayOpen && !langPanelOpen && a11yAtDefaults &&
+        content.space.id == content.defaultSpaceId
 
     private val a11yAtDefaults get() = content.custom.a11y.let { largeText == it.largeText && highContrast == it.highContrast && voice == it.voice }
 
@@ -111,10 +121,11 @@ class GuideSession(initial: GuideContent, now: Long) {
      * 首页是干净的（没人在用）时，无障碍选项跟着新定制的默认值走。
      */
     fun replaceContent(next: GuideContent) {
-        if (next === content) return
+        if (next.pkg === content.pkg) return
         val wasClean = isClean
-        content = next
-        val ids = next.pois.mapTo(HashSet()) { it.id }
+        val keepSpace = content.space.id
+        content = next.inSpace(keepSpace)
+        val ids = next.allPois.mapTo(HashSet()) { it.id }
         if (lang !in next.languages) lang = next.uiDefaultLanguage
         if (category != null && next.categories.none { it.key == category }) category = null
         trip = trip.filter { it in ids }
@@ -155,16 +166,56 @@ class GuideSession(initial: GuideContent, now: Long) {
         return false
     }
 
+    /**
+     * 选中点位（详情页）。别的空间的点位也能点：先把当前空间切到它所在的那一个，再选中并让相机飞过去
+     * （列表 / 搜索里跨空间的点位就走这条路）。
+     */
     fun select(id: String?) {
-        selectedId = id
         takeawayOpen = false
         langPanelOpen = false
-        mode = if (id == null) GuideMode.HOME else GuideMode.DETAIL
+        if (id == null) {
+            selectedId = null
+            mode = GuideMode.HOME
+            return
+        }
+        val poi = content.poi(id) ?: return
+        if (poi.spaceId != content.space.id) {
+            content = content.inSpace(poi.spaceId)
+            navStops = emptyList()
+            navTour = false
+            trip = emptyList()
+        }
+        selectedId = id
+        mode = GuideMode.DETAIL
     }
 
-    /** 「到这去」或「顺路游」：从「您在这里」出发；无障碍开着时默认无台阶路线 */
+    /**
+     * 切到另一个空间（切换条）：地图、附近、路网、导航都跟着换；导航与顺路游属于原空间，一并收起。
+     * 搜索词与分类留着（它们是全包的，换层后仍可继续看）。
+     */
+    fun switchSpace(id: String) {
+        if (id == content.space.id) return
+        val next = content.inSpace(id)
+        if (next.space.id != id) return
+        content = next
+        selectedId = null
+        navStops = emptyList()
+        navTour = false
+        trip = emptyList()
+        takeawayOpen = false
+        langPanelOpen = false
+        if (mode == GuideMode.NAV || mode == GuideMode.DETAIL) mode = GuideMode.HOME
+    }
+
+    /** 「到这去」或「顺路游」：从「您在这里」出发；无障碍开着时默认无台阶路线。目的地不在当前空间时先切过去 */
     fun startNav(stops: List<String>, tour: Boolean) {
         if (stops.isEmpty()) return
+        content.poi(stops.first())?.let { first ->
+            if (first.spaceId != content.space.id) {
+                content = content.inSpace(first.spaceId)
+                selectedId = null
+            }
+        }
         navStops = stops
         navTour = tour && stops.size > 1
         routeChoice = if (stepFree) RouteChoice.STEP_FREE else RouteChoice.RECOMMENDED
@@ -240,6 +291,8 @@ class GuideSession(initial: GuideContent, now: Long) {
 
     /** 回首页并清空（闲置清理也走这里：退出导航、清掉顺路游与无障碍选择、关掉二维码、清掉常用语页的方向与刚点的那条） */
     fun resetToHome() {
+        // 待机 / 闲置回首页时回到本设备位所在的空间（切过楼层也回默认那一层）
+        content = content.inSpace(content.defaultSpaceId)
         mode = GuideMode.HOME
         lang = content.uiDefaultLanguage
         largeText = content.custom.a11y.largeText

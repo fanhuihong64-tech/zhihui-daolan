@@ -369,8 +369,11 @@ fun PoiRow(
     val s = GuideStrings.of(lang)
     val title = content.title(poi, lang)
     val cat = content.categoryOf(poi)?.let { content.pick(it.names, lang)?.text }
+    // 距离只在同一空间里有意义：别的空间的点位右侧改挂它所在空间的名字（点了会切过去）
+    val sameSpace = poi.spaceId == content.space.id
     val here = content.here
-    val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
+    val meters = if (sameSpace) here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) } else null
+    val spaceName = if (sameSpace) null else content.spaces.firstOrNull { it.id == poi.spaceId }?.let { content.spaceName(it, lang) }
     // 临时关闭：整行变灰，副行写明「临时关闭 · 原因」
     val closed = poi.closed == true
     val closedNote = if (closed) {
@@ -400,6 +403,9 @@ fun PoiRow(
             if (meters != null) {
                 Spacer(Modifier.width(TerminalTokens.Space.row))
                 Txt("${(meters / 10).roundToInt() * 10} m", TerminalType.monoLabel, c.textSecondary)
+            } else if (spaceName != null) {
+                Spacer(Modifier.width(TerminalTokens.Space.row))
+                Txt(spaceName, TerminalType.label, c.textSecondary, maxLines = 1)
             }
             Spacer(Modifier.width(TerminalTokens.Space.row))
             Glyph(GuideGlyph.CHEVRON, 32.dp, c.textMuted)
@@ -429,12 +435,16 @@ fun RowDivider(insetStart: Dp = 72.dp) {
     )
 }
 
-/** 附近：有预计算路线时按步行路线远近，否则按离「您在这里」的地图直线远近 */
+/** 附近：有预计算路线时按步行路线远近，否则按离「您在这里」的地图直线远近；别的空间的点位接在后面（右侧挂楼层名） */
 @Composable
 fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang)
     val items = content.nearby(session.category).take(max)
+    // 别的空间的点位补在后面，总数不超过 [max]（列表高度与以前一致，不会把面板撑长）；右侧挂楼层名
+    val others = content.elsewhere(session.category)
+        .sortedBy { content.title(it, session.lang).text }
+        .take(maxOf(1, max - items.size))
     Column(modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Txt(s.nearby, TerminalType.item, c.textPrimary)
@@ -445,6 +455,10 @@ fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier:
         for ((i, n) in items.withIndex()) {
             if (i > 0) RowDivider()
             PoiRow(content, n.poi, session.lang, onClick = { session.select(n.poi.id) })
+        }
+        for ((i, poi) in others.withIndex()) {
+            if (items.isNotEmpty() || i > 0) RowDivider()
+            PoiRow(content, poi, session.lang, onClick = { session.select(poi.id) })
         }
     }
 }

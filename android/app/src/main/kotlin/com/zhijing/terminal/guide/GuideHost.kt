@@ -90,9 +90,11 @@ private fun GuideHostBody(
     notices: RolloutNoticeCenter? = null,
 ) {
     // 会话与相机按「地图身份」（空间 + 底图哈希）保留：新内容包只改了定制、点位或文字时不重建地图，
-    // 游客正在看的东西也留着（终端体验设计 §12.3「收到新配置热更新」）；换了底图才整体重来
+    // 游客正在看的东西也留着（终端体验设计 §12.3「收到新配置热更新」）；换了底图才整体重来。
+    // 会话只在包的「默认空间」地图身份变化时重建（热更新换了底图）；切空间只重建相机，会话（搜索、语言、模式）留着。
     val session = remember(content.mapKey) { GuideSession(content, System.currentTimeMillis()) }
-    val camera = remember(content.mapKey) { MapCamera(content.basemap.width.toDouble(), content.basemap.height.toDouble()) }
+    val active = session.content
+    val camera = remember(active.mapKey) { MapCamera(active.basemap.width.toDouble(), active.basemap.height.toDouble()) }
     SideEffect { session.replaceContent(content) }
     // ── 数据统计埋点（规则在 :core 的 UsageRecorder / UsageNarrationTracker；这里只接线）──
     val narrationTracker = remember(usage) { usage?.let { UsageNarrationTracker(it) } }
@@ -247,7 +249,7 @@ private fun GuideHostBody(
                     StandbyScreen(content, standby, now, dark = tone == ThemeTone.DARK)
                 } else {
                     GuideScreen(
-                        content, session, camera, now, idle,
+                        active, session, camera, now, idle,
                         topBarAssist = if (assist != null) {
                             { AssistBarButton(session) { assistChoosing = true } }
                         } else {
@@ -257,7 +259,7 @@ private fun GuideHostBody(
                 }
                 // 现场求助：顶栏求助按钮与求助页（待机画面上由求助层自带常驻按钮）
                 if (assist != null) {
-                    AssistLayer(content, session, assist, assistChoosing, { assistChoosing = it }, embeddedButton = guideSurface)
+                    AssistLayer(active, session, assist, assistChoosing, { assistChoosing = it }, embeddedButton = guideSurface)
                 }
             }
             val s = GuideStrings.of(session.lang)

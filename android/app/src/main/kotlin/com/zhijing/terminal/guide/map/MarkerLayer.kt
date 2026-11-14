@@ -43,6 +43,7 @@ import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.terminal.R
 import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
 import android.graphics.BitmapFactory
@@ -243,18 +244,19 @@ fun MarkerLayer(
     val fontScale = density.fontScale
     val viewW = (camera.viewWidth / d).toFloat()
     val viewH = (camera.viewHeight / d).toFloat()
-    // 右下按钮列（回到您在这里 / 放大 / 缩小）：标记与名称牌让开，不压到按钮下面
-    val buttonBox = buttonColumn(viewW, viewH)
+    // 地图上浮着的控件（右下按钮列、多空间切换条、左上北向标、左下提示）占的矩形：
+    // 标记与名称牌都让开，取景边距（MapPane）也读同一组位置，不会出现「按钮换了位置、避让还停在旧值」
+    val chrome = chromeBoxes(viewW, viewH, LocalTerminalMetrics.current.layout.isPortraitFamily, content.multiSpace, content.here == null)
     if (LocalMapEngine.current.drawsMarkers) {
         val feed = LocalMarkerFeed.current
         val glItems = if (!showPois) emptyList() else content.pois
             .filter { content.inCategory(it, categoryKey) || it.id == selectedId }
             .filter { poi ->
-                poi.id == selectedId || !insideButtonColumn(
-                    (camera.screenX(poi.x) / d).toFloat(),
-                    (camera.screenY(poi.y) / d).toFloat(),
-                    buttonBox,
-                )
+                if (poi.id == selectedId) return@filter true
+                val sx = (camera.screenX(poi.x) / d).toFloat()
+                val sy = (camera.screenY(poi.y) / d).toFloat()
+                val lw = labelWidth(content.title(poi, lang).text, fontScale)
+                !hitsChrome(sx, sy, lw, viewW, chrome)
             }
             .map { poi ->
                 MarkerItem(
@@ -284,8 +286,8 @@ fun MarkerLayer(
     }
     val tier = MarkerPlanner.tier(camera.scale, camera.minScale, camera.maxScale)
     val here = content.here
-    val obstacles = remember(here, camera.cx, camera.cy, camera.scale, viewW, viewH) {
-        val boxes = mutableListOf(buttonBox)
+    val obstacles = remember(here, camera.cx, camera.cy, camera.scale, viewW, viewH, content.multiSpace) {
+        val boxes = chrome.toMutableList()
         if (here != null) {
             val hx = (camera.screenX(here.first) / d).toFloat()
             val hy = (camera.screenY(here.second) / d).toFloat()
@@ -345,19 +347,19 @@ fun MarkerLayer(
                             }
                             .semantics { contentDescription = title },
                     )
-                    if (m.showLabel) {
-                        NamePlate(
-                            title,
-                            when {
-                                m.selected -> MapInk.selected
-                                poi.closed == true -> MapInk.closed
-                                else -> MapInk.plate
-                            },
-                            Modifier
-                                .padding(start = MarkerPlanner.LABEL_GAP.dp)
-                                .offset(y = ((size - MarkerPlanner.LABEL_HEIGHT) / 2).dp),
-                        )
-                    }
+                }
+            }
+            if (m.showLabel) {
+                // 名称牌按规划好的左上角画：右侧放不下时规划器已把它翻到左边 / 往里挪，整块都不会被裁
+                Anchored(m.labelX * d, m.labelY * d, 0f, 0f) {
+                    NamePlate(
+                        title,
+                        when {
+                            m.selected -> MapInk.selected
+                            poi.closed == true -> MapInk.closed
+                            else -> MapInk.plate
+                        },
+                    )
                 }
             }
         }
@@ -369,17 +371,54 @@ fun MarkerLayer(
     }
 }
 
-/** 右下按钮列占位（设计单位）：边距、按钮、间隔都读 [MapChrome]，与按钮实际位置同源 */
-private fun buttonColumn(viewW: Float, viewH: Float): FloatArray =
-    floatArrayOf(
-        viewW - MapChrome.MARGIN - MapChrome.BUTTON,
-        viewH - MapChrome.MARGIN - MapChrome.DOCK_HEIGHT,
-        viewW - MapChrome.MARGIN,
-        viewH - MapChrome.MARGIN,
+/**
+ * 地图上浮层控件占的矩形（设计单位）：右下按钮列、多空间切换条、左上北向标、左下的无位置提示。
+ * 标记避让与取景边距都从这里取；同一份位置算两处，改布局不会漏改一处。
+ */
+fun chromeBoxes(viewW: Float, viewH: Float, portrait: Boolean, multiSpace: Boolean, noHereHint: Boolean): List<FloatArray> {
+    val boxes = mutableListOf(
+        // 右下按钮列
+        floatArrayOf(
+            viewW - MapChrome.MARGIN - MapChrome.BUTTON,
+            viewH - MapChrome.MARGIN - MapChrome.DOCK_HEIGHT,
+            viewW - MapChrome.MARGIN,
+            viewH - MapChrome.MARGIN,
+        ),
+        // 左上北向标（图标 36 + 文字 + 内边距）
+        floatArrayOf(MapChrome.MARGIN, MapChrome.MARGIN, MapChrome.MARGIN + 130, MapChrome.MARGIN + 116),
     )
+    if (multiSpace) boxes += MapChrome.spaceRailRect(viewW, viewH, portrait, Int.MAX_VALUE)
+    if (noHereHint) {
+        // 无位置提示贴底：多空间时切换条在左下，提示条叠在它上面
+        val lift = if (portrait && multiSpace) MapChrome.spaceRailHeight(MapChrome.SPACE_RAIL_MAX) + MapChrome.SPACE_RAIL_GAP else 0f
+        boxes += floatArrayOf(MapChrome.MARGIN, viewH - MapChrome.MARGIN - lift - 84, MapChrome.MARGIN + 330, viewH - MapChrome.MARGIN - lift)
+    }
+    return boxes
+}
 
-/** 标记底板（含下尖角）是否压到按钮列：按未选中尺寸算，宁可多让一点 */
-private fun insideButtonColumn(x: Float, y: Float, box: FloatArray): Boolean {
+/** 标记底板（含下尖角）是否压到某个浮层控件：按未选中尺寸算，宁可多让一点 */
+private fun insideChrome(x: Float, y: Float, box: FloatArray): Boolean {
     val half = MarkerPlanner.MARKER / 2
     return x + half > box[0] && x - half < box[2] && y > box[1] && y - MarkerPlanner.MARKER - MarkerPlanner.TIP < box[3]
+}
+
+/**
+ * GL 标记是否会被浮层控件盖住：底板本身、或它的名称牌（右侧放不下时算左侧，与 [MarkerPlanner] 同一套规则）
+ * 压到任何一个控件矩形时这一帧就不摆放，等镜头挪开再出现；选中的那一个不在这里挡（相机取景已把它留在安全区）。
+ */
+private fun hitsChrome(x: Float, y: Float, labelWidth: Float, viewW: Float, chrome: List<FloatArray>): Boolean {
+    if (chrome.any { insideChrome(x, y, it) }) return true
+    if (labelWidth <= 0f) return false
+    val size = MarkerPlanner.MARKER
+    val top = y - size + (size - MarkerPlanner.LABEL_HEIGHT) / 2
+    val right = x + size / 2 + MarkerPlanner.LABEL_GAP
+    val left = x - size / 2 - MarkerPlanner.LABEL_GAP - labelWidth
+    val box = if (right + labelWidth > viewW - MarkerPlanner.LABEL_EDGE) left else right
+    val l = floatArrayOf(
+        box.coerceAtLeast(MarkerPlanner.LABEL_EDGE),
+        top.coerceAtLeast(MarkerPlanner.LABEL_EDGE),
+        box.coerceAtLeast(MarkerPlanner.LABEL_EDGE) + labelWidth,
+        top.coerceAtLeast(MarkerPlanner.LABEL_EDGE) + MarkerPlanner.LABEL_HEIGHT,
+    )
+    return chrome.any { l[0] < it[2] && it[0] < l[2] && l[1] < it[3] && it[1] < l[3] }
 }

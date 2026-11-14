@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -109,13 +110,14 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     } else {
         0f
     }
-    // 取景让位（设计单位 → 屏幕像素）：右下按钮列整列让出，四周再留 [MapChrome.FIT_PAD]，
-    // 底图上印刷的点位名称不贴边被裁（T13 c/d 档 GATE A、VIEW C 被裁、被按钮盖）。
+    // 取景让位（设计单位 → 屏幕像素）：右下按钮列整列让出，多空间时竖屏左侧再让出切换条；
+    // 四周留 [MapChrome.FIT_PAD]，底图上印刷的点位名称不贴边被裁（T13 c/d 档 GATE A、VIEW C 被裁、被按钮盖）。
     val pad = (MapChrome.FIT_PAD * density).toDouble()
-    val insets = remember(navigating, labelRoom, density) {
+    val railInset = if (portrait && content.multiSpace) ((MapChrome.SPACE_RAIL_WIDTH + MapChrome.MARGIN) * density).toDouble() else 0.0
+    val insets = remember(navigating, labelRoom, density, portrait, content.multiSpace) {
         ViewInsets(
             top = pad,
-            left = pad,
+            left = pad + railInset,
             bottom = pad,
             right = (maxOf(labelRoom, MapChrome.DOCK_INSET) * density).toDouble() + pad,
         )
@@ -173,15 +175,44 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
         // 不进 GL 是因为这行字属于界面提示而非地图内容，且后备渲染器也要一致显示。
         // 语言面板 / 扫码面板是盖住下半屏的浮层：浮层打开时收起贴底的按钮与说明，免得被面板切一半。
         val overlay = session.langPanelOpen || session.takeawayOpen
-        if (content.here == null && !overlay) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(MapChrome.MARGIN.dp)
-                    .clip(RoundedCornerShape(TerminalTokens.Radius.control))
-                    .background(c.surfacePanel.copy(alpha = 0.92f))
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-            ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
+        if (portrait) {
+            // 竖屏：切换条贴地图左下，无位置提示叠在它上面
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(MapChrome.MARGIN.dp),
+                verticalArrangement = Arrangement.spacedBy(MapChrome.SPACE_RAIL_GAP.dp),
+            ) {
+                if (content.here == null && !overlay) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(TerminalTokens.Radius.control))
+                            .background(c.surfacePanel.copy(alpha = 0.92f))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
+                }
+                if (!overlay) SpaceRail(content, session)
+            }
+        } else {
+            if (content.here == null && !overlay) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(MapChrome.MARGIN.dp)
+                        .clip(RoundedCornerShape(TerminalTokens.Radius.control))
+                        .background(c.surfacePanel.copy(alpha = 0.92f))
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                ) { Txt(s.noPositionHint, TerminalType.caption, c.textSecondary) }
+            }
+            // 横屏：切换条贴地图右缘居中（与右下按钮列同一列，按钮列在下方，两者不重叠）
+            if (!overlay) {
+                SpaceRail(
+                    content,
+                    session,
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .offset(y = (-MapChrome.SPACE_RAIL_LIFT).dp)
+                        .padding(end = MapChrome.MARGIN.dp),
+                )
+            }
         }
         // 右下按钮列：三颗独立浮层按钮（各 96），外边距与间隔同 MapChrome
         Column(

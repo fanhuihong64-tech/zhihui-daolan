@@ -52,7 +52,7 @@ fun MapRecenter(
     }
     val navigating = session.mode == GuideMode.NAV && nav != null
     val detail = session.mode == GuideMode.DETAIL && session.selected != null
-    LaunchedEffect(camera.lastTouchMs, seconds, session.mode, session.selectedId, nav?.reachable, navigating) {
+    LaunchedEffect(camera.lastTouchMs, seconds, session.mode, session.selectedId, nav?.reachable, navigating, content.mapKey) {
         if (seconds <= 0 || camera.lastTouchMs == 0L) return@LaunchedEffect
         delay(seconds * 1000L)
         if (camera.viewWidth <= 0) return@LaunchedEffect

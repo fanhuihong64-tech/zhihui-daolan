@@ -89,7 +89,7 @@ object MapLibreEngine : MapEngine {
     ): String {
         val url = "pmtiles://file://" + content.basemapFile.absolutePath
         val lineWidth = "%.2f".format(java.util.Locale.ROOT, 12 * unitDp)
-        val casingWidth = "%.2f".format(java.util.Locale.ROOT, 22 * unitDp)
+        val casingWidth = "%.2f".format(java.util.Locale.ROOT, 16 * unitDp)
         val clusterRadius = "%.2f".format(java.util.Locale.ROOT, 28 * unitDp)
         val iconSizeText = "%.4f".format(java.util.Locale.ROOT, iconSize)
         // 底图外的留白：底图边缘主色；还没取到时用黛蓝页面底 dai.950
@@ -119,9 +119,9 @@ object MapLibreEngine : MapEngine {
              "layers":[{"id":"bg","type":"background","paint":{"background-color":"$bg"}},
                        {"id":"basemap","type":"raster","source":"basemap","paint":{"raster-fade-duration":0}},
                        {"id":"route-casing","type":"line","source":"$ROUTE_SOURCE","layout":{"line-cap":"round","line-join":"round"},
-                        "paint":{"line-color":"#FFFFFF","line-width":$casingWidth}},
+                        "paint":{"line-color":"#FFFFFF","line-width":$casingWidth,"line-opacity":0.35}},
                        {"id":"route-line","type":"line","source":"$ROUTE_SOURCE","layout":{"line-cap":"round","line-join":"round"},
-                        "paint":{"line-color":"#2B5F92","line-width":$lineWidth}},
+                        "paint":{"line-color":"#2B5F92","line-width":$lineWidth,"line-opacity":0.78}},
                        {"id":"${MarkerGl.LAYER_CLUSTER_BG}","type":"circle","source":"${MarkerGl.POI_SOURCE}",
                         "filter":["has","point_count"],
                         "paint":{"circle-color":"#1F2A37","circle-radius":$clusterRadius}},
