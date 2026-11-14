@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -137,18 +138,21 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     }
     // 无操作 N 秒自动回中（默认视角 / 路线整段进视野），规则在 :core MapViewport
     MapRecenter(content, session, camera, nav, insets)
-    val lines = if (navigating) nav!!.lines else emptyList()
+    // 终点收尾几何：按缩放 0.05 一档算（拖动 / 缩放中不必逐帧重算），实线截在印字区外，虚线最短指到标记锚点
+    val endScale by remember(camera) { derivedStateOf { (camera.scale * 20).roundToInt() / 20.0 } }
+    val routeEnd = remember(nav, endScale, density) { nav?.end(endScale, density.toDouble()) }
+    val lines = if (navigating) routeEnd?.lines ?: emptyList() else emptyList()
     // GL 标记的数据通道：MarkerLayer 写、引擎读（后备渲染器不读，照旧自己画）
     val markerFeed = remember { MarkerFeed() }
     Box(modifier.background(camera.edgeColor?.let { edgeFill(it) } ?: c.surfacePage).trackMapTouches(camera)) {
         CompositionLocalProvider(
             LocalRouteLine provides lines,
-            LocalRouteConnector provides nav?.connector,
+            LocalRouteConnector provides routeEnd?.connector,
             LocalMarkerFeed provides markerFeed,
         ) {
             engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
         }
-        if (navigating) RouteLayer(nav!!, camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
+        if (navigating) RouteLayer(nav!!, routeEnd!!, camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
         CompositionLocalProvider(LocalMarkerFeed provides markerFeed) {
             MarkerLayer(
                 content = content,

@@ -13,6 +13,8 @@ import com.zhijing.core.content.PackageTrust
 import com.zhijing.core.content.RoutePlan
 import com.zhijing.core.content.TakeawayLink
 import com.zhijing.core.content.TakeawayLinks
+import com.zhijing.core.map.ConnectorRoute
+import com.zhijing.core.map.ViewPoint
 import com.zhijing.terminal.guide.GuideMode
 import com.zhijing.terminal.guide.GuideScreen
 import com.zhijing.terminal.guide.GuideSession
@@ -22,6 +24,7 @@ import com.zhijing.terminal.guide.RouteChoice
 import com.zhijing.terminal.guide.planNav
 import com.zhijing.terminal.ui.theme.TerminalTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -157,6 +160,43 @@ class GuideNavScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun homeRouteBarLandscape() = shoot("home-landscape") { c, s -> s.toggleTrip(poi(c, "VIEW C").id) }
+
+    /** 终点收尾（T38）：实线截在目的地印字区外，引线末端是标记锚点，两者都不穿印字区 */
+    @Test
+    @Config(sdk = [35])
+    fun navEndStopsOutsidePrintedLabel() {
+        val c = content()
+        val s = GuideSession(c, now)
+        val hall = poi(c, "HALL B")
+        s.startNav(listOf(hall.id), tour = false)
+        val nav = planNav(c, s, "10:30")!!
+        val scale = 0.78
+        val density = 2.0
+        val end = nav.end(scale, density)
+        val target = ViewPoint(hall.x, hall.y)
+        val margin = 8.0 * density / scale
+        val box = ConnectorRoute.labelBox(target).grown(margin, 0.0, margin, margin)
+        assertNotEquals("实线要截在印字区外", end.node, end.lines.last().last())
+        for (line in end.lines) {
+            line.zipWithNext().forEach { (a, b) ->
+                assertFalse(
+                    "实线段 $a→$b 压到印字区",
+                    ConnectorRoute.crossesInterior(ViewPoint(a.first, a.second), ViewPoint(b.first, b.second), box),
+                )
+            }
+        }
+        val connector = end.connector!!
+        assertEquals("引线末端是标记锚点", hall.x, connector.points.last().first, 1e-9)
+        assertEquals("引线末端是标记锚点", hall.y, connector.points.last().second, 1e-9)
+        connector.points.zipWithNext().forEach { (a, b) ->
+            assertFalse(
+                "引线段 $a→$b 压到印字区",
+                ConnectorRoute.crossesInterior(ViewPoint(a.first, a.second), ViewPoint(b.first, b.second), box),
+            )
+        }
+        val dot = connector.dot!!
+        assertFalse("端点圆点也要在印字区外", box.containsStrict(ViewPoint(dot.first, dot.second)))
+    }
 
     @Test
     @Config(sdk = [35])
