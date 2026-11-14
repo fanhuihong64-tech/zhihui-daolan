@@ -85,20 +85,23 @@ object MapLibreEngine : MapEngine {
      * 路线宽度按设计单位 12 / 22 换算（终端体验设计 §6.1）。
      * [iconSize]：标记位图的尺寸补偿（位图按 max(Compose 密度, 系统密度) 生成，符号层按此缩放回设计尺寸）。
      */
-    /** 终点引线：节点 → 点位标记的一段（虚线）；没有引线时为空集合 */
+    /** 终点引线：绕开终点印刷字缓冲区的折线（虚线）；没有引线时为空集合 */
     fun connectorGeoJson(content: GuideContent, connector: RouteConnector?): String {
         val line = connector ?: return EMPTY_GEOJSON
+        if (line.points.size < 2) return EMPTY_GEOJSON
         val b = content.basemap
-        val (lng1, lat1) = BasemapProjection.pixelToPseudo(b, line.node.first, line.node.second)
-        val (lng2, lat2) = BasemapProjection.pixelToPseudo(b, line.target.first, line.target.second)
+        val coords = line.points.joinToString(",") { (x, y) ->
+            val (lng, lat) = BasemapProjection.pixelToPseudo(b, x, y)
+            "[$lng,$lat]"
+        }
         return "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{}," +
-            "\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[$lng1,$lat1],[$lng2,$lat2]]}}]}"
+            "\"geometry\":{\"type\":\"LineString\",\"coordinates\":[$coords]}}]}"
     }
 
-    /** 终点引线起点（路网最后一个节点）的小圆点；没有引线时为空集合 */
+    /** 终点引线起点（路网最后一个节点）的小圆点；节点在字框里时不画，返回空集合 */
     fun endGeoJson(content: GuideContent, connector: RouteConnector?): String {
-        val line = connector ?: return EMPTY_GEOJSON
-        val (lng, lat) = BasemapProjection.pixelToPseudo(content.basemap, line.node.first, line.node.second)
+        val dot = connector?.dot ?: return EMPTY_GEOJSON
+        val (lng, lat) = BasemapProjection.pixelToPseudo(content.basemap, dot.first, dot.second)
         return "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{}," +
             "\"geometry\":{\"type\":\"Point\",\"coordinates\":[$lng,$lat]}}]}"
     }

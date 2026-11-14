@@ -64,6 +64,8 @@ import com.zhijing.core.content.RouteStep
 import com.zhijing.core.content.RouteSteps
 import com.zhijing.core.content.StepKind
 import com.zhijing.core.content.TakeawayLink
+import com.zhijing.core.map.ConnectorRoute
+import com.zhijing.core.map.ViewPoint
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackagePoi
@@ -104,10 +106,11 @@ object RouteInk {
 }
 
 /**
- * 终点引线：实线画到路网最后一个节点，再用小圆点 + 虚线短引线指向点位标记（减少压住底图印刷字）。
- * [node] 是路网最后一个节点，[target] 是点位标记位置。
+ * 终点引线：实线画到路网最后一个节点，再用小圆点 + 虚线短引线指向点位标记，折线绕开终点自己的印刷字缓冲区
+ * （几何在 :core 的 [com.zhijing.core.map.ConnectorRoute]）。[points] 是折线的全部点，
+ * [dot] 是画小圆点的位置（节点在字框里时不再画点，从框边起画）。
  */
-data class RouteConnector(val node: Pair<Double, Double>, val target: Pair<Double, Double>)
+data class RouteConnector(val points: List<Pair<Double, Double>>, val dot: Pair<Double, Double>?)
 
 /** 一次导航：目的地、选项、规划结果与步骤 */
 class NavView(
@@ -123,21 +126,38 @@ class NavView(
     /** 按访问顺序的目的地 */
     val ordered: List<PackagePoi> get() = reachable?.order?.map { stops[it] } ?: stops
 
+    private data class End(
+        val lines: List<List<Pair<Double, Double>>>,
+        val connector: RouteConnector?,
+        /** 最后一个路网节点（即使它在终点字框里）；没有导航结果时为 null */
+        val node: Pair<Double, Double>?,
+        /** 最后一个路网节点是否落在终点印刷字缓冲区里（里面的节点不再画转向点） */
+        val nodeInside: Boolean,
+    )
+
     /** 实线路线：终点那一段已截到路网最后一个节点（见 [connector]） */
-    val lines: List<List<Pair<Double, Double>>> get() = endInfo.first
+    val lines: List<List<Pair<Double, Double>>> get() = endInfo.lines
 
     /** 终点引线（虚线 + 小圆点）；终点就在路网节点上时为 null */
-    val connector: RouteConnector? get() = endInfo.second
+    val connector: RouteConnector? get() = endInfo.connector
 
-    private val endInfo: Pair<List<List<Pair<Double, Double>>>, RouteConnector?> by lazy { buildEnd() }
+    /** 最后一个路网节点（转向点/引线起点）；没有导航结果时为 null */
+    val endNode: Pair<Double, Double>? get() = endInfo.node
 
-    private fun buildEnd(): Pair<List<List<Pair<Double, Double>>>, RouteConnector?> {
-        val legs = reachable?.legs ?: return emptyList<List<Pair<Double, Double>>>() to null
-        if (legs.isEmpty()) return emptyList<List<Pair<Double, Double>>>() to null
-        val dest = ordered.lastOrNull() ?: return legs.map { it.path.points } to null
+    /** 最后一个路网节点在终点字框里：那里的转向点不画，免得压在印刷名上 */
+    val endNodeInside: Boolean get() = endInfo.nodeInside
+
+    private val endInfo: End by lazy { buildEnd() }
+
+    private fun buildEnd(): End {
+        val legs = reachable?.legs
+        if (legs.isNullOrEmpty()) return End(emptyList(), null, null, false)
+        val dest = ordered.lastOrNull() ?: return End(legs.map { it.path.points }, null, null, false)
         val destPt = dest.x to dest.y
         val solid = ArrayList<List<Pair<Double, Double>>>()
         var connector: RouteConnector? = null
+        var node: Pair<Double, Double>? = null
+        var nodeInside = false
         legs.forEachIndexed { i, leg ->
             val pts = leg.path.points
             if (i != legs.lastIndex || pts.size < 2) {
@@ -148,24 +168,33 @@ class NavView(
             val toMarker = hypot(last.first - destPt.first, last.second - destPt.second)
             if (toMarker <= 1.0) {
                 // 折线最后一点就是点位标记（预计算路线）：截掉最后一段，改虚线引线
-                connector = RouteConnector(pts[pts.size - 2], destPt)
+                node = pts[pts.size - 2]
+                val plan = connectorFor(node!!, destPt)
+                connector = plan.first
+                nodeInside = !plan.second
                 solid += pts.dropLast(1)
             } else {
                 // 折线停在路网节点（本地寻路）：实线全留，节点到标记补虚线
-                connector = RouteConnector(last, destPt)
+                node = last
+                val plan = connectorFor(last, destPt)
+                connector = plan.first
+                nodeInside = !plan.second
                 solid += pts
             }
         }
-        return solid.filter { it.size >= 2 } to connector
+        return End(solid.filter { it.size >= 2 }, connector, node, nodeInside)
     }
 
-    /** 导航取景要放进安全区的点：实线折线 + 终点引线两端 + 各站 + 「您在这里」 */
+    /** 终点引线：绕开终点自己的印刷字缓冲区（左右 ±80、上 60、下 120 底图像素）；第二个返回值是节点是否在框外 */
+    private fun connectorFor(node: Pair<Double, Double>, target: Pair<Double, Double>): Pair<RouteConnector, Boolean> {
+        val plan = ConnectorRoute.plan(ViewPoint(node.first, node.second), ViewPoint(target.first, target.second))
+        return RouteConnector(plan.points.map { it.x to it.y }, if (plan.fromNode) node else null) to plan.fromNode
+    }
+
+    /** 导航取景要放进安全区的点：实线折线 + 终点引线 + 各站 + 「您在这里」 */
     fun fitPoints(content: GuideContent): List<Pair<Double, Double>> = buildList {
         lines.forEach { addAll(it) }
-        connector?.let {
-            add(it.node)
-            add(it.target)
-        }
+        connector?.points?.forEach { add(it) }
         ordered.forEach { add(it.x to it.y) }
         content.here?.let { add(it) }
     }
@@ -245,21 +274,31 @@ fun RouteLayer(nav: NavView, camera: MapCamera, drawLine: Boolean, flowPhase: Fl
             }
             flow(path, unit, phase)
         }
-        // 终点引线：实线停在路网最后一个节点，小圆点 + 虚线短引线指向点位标记（GL 引擎自己画，这里只画后备渲染器）
+        // 终点引线：实线停在路网最后一个节点，小圆点 + 绕开印刷字框的虚线折线指向点位标记
+        // （GL 引擎自己画；这里画后备渲染器，折线几何来自 :core ConnectorRoute）
         nav.connector?.let { c ->
-            if (drawLine) {
-                val from = Offset(camera.screenX(c.node.first).toFloat(), camera.screenY(c.node.second).toFloat())
-                val to = Offset(camera.screenX(c.target.first).toFloat(), camera.screenY(c.target.second).toFloat())
-                drawLine(
+            if (drawLine && c.points.size >= 2) {
+                val path = Path()
+                c.points.forEachIndexed { i, (x, y) ->
+                    val sx = camera.screenX(x).toFloat()
+                    val sy = camera.screenY(y).toFloat()
+                    if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+                }
+                drawPath(
+                    path,
                     RouteInk.line,
-                    from,
-                    to,
-                    strokeWidth = RouteInk.CONNECTOR_WIDTH * unit,
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f * unit, 10f * unit)),
+                    style = Stroke(
+                        width = RouteInk.CONNECTOR_WIDTH * unit,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f * unit, 10f * unit)),
+                    ),
                 )
-                drawCircle(Color.White, radius = 9f * unit, center = from)
-                drawCircle(RouteInk.line, radius = 6f * unit, center = from)
+                c.dot?.let { (dx, dy) ->
+                    val center = Offset(camera.screenX(dx).toFloat(), camera.screenY(dy).toFloat())
+                    drawCircle(Color.White, radius = 9f * unit, center = center)
+                    drawCircle(RouteInk.line, radius = 6f * unit, center = center)
+                }
             }
         }
         // 转向点：路线折角处（用完整路径，终点截掉的最后一段没有折角）
@@ -275,6 +314,9 @@ fun RouteLayer(nav: NavView, camera: MapCamera, drawLine: Boolean, flowPhase: Fl
                 while (d > 180) d -= 360
                 while (d < -180) d += 360
                 if (kotlin.math.abs(d) > RouteSteps.TURN_DEGREES) {
+                    // 终点那个路网节点若在字框里（名字就印在旁边），不画转向点，免得压字
+                    val end = nav.endNode
+                    if (nav.endNodeInside && end != null && ax == end.first && ay == end.second) continue
                     val c = Offset(camera.screenX(ax).toFloat(), camera.screenY(ay).toFloat())
                     drawCircle(Color.White, radius = 9f * unit, center = c)
                     drawCircle(RouteInk.line, radius = 9f * unit, center = c, style = Stroke(3f * unit))
