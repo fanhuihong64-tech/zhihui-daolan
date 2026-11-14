@@ -22,14 +22,15 @@ import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.BackChevron
-import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.CharKeypad
 import com.zhijing.terminal.ui.components.CodeSlots
 import com.zhijing.terminal.ui.components.LineTone
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -142,24 +143,31 @@ private fun Keys(
         CharKeypad(ACTIVATION_KEY_ROWS, onKey, Modifier.fillMaxWidth(), keyHeight = keyHeight, enabled = canType)
         // 操作行与上面 8 列键盘同列线：四个按钮各占 2 列
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
-            TerminalButton(
-                stringResource(R.string.ac_back),
-                ButtonKind.SECONDARY,
+            ZjButton(
+                ZjButtonVariant.Secondary,
                 onBack,
                 Modifier.weight(2f),
-                keyHeight,
-                style = TerminalType.item,
-                leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
-            )
-            TerminalButton(stringResource(R.string.ac_clear), ButtonKind.SECONDARY, if (canType) onClear else null, Modifier.weight(2f), keyHeight)
-            TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, if (canType) onDelete else null, Modifier.weight(2f), keyHeight)
-            TerminalButton(
-                stringResource(if (submitting) R.string.ac_submitting else R.string.ac_submit),
-                ButtonKind.PRIMARY,
+                height = keyHeight,
+                contentSpacing = 8.dp,
+            ) {
+                BackChevron(32.dp, LocalTerminalColors.current.textPrimary)
+                ZjButtonLabel(stringResource(R.string.ac_back))
+            }
+            ZjButton(ZjButtonVariant.Secondary, if (canType) onClear else null, Modifier.weight(2f), enabled = canType, height = keyHeight) {
+                ZjButtonLabel(stringResource(R.string.ac_clear))
+            }
+            ZjButton(ZjButtonVariant.Secondary, if (canType) onDelete else null, Modifier.weight(2f), enabled = canType, height = keyHeight) {
+                ZjButtonLabel(stringResource(R.string.ac_delete))
+            }
+            ZjButton(
+                ZjButtonVariant.Primary,
                 if (canType && complete) onSubmit else null,
                 Modifier.weight(2f),
-                keyHeight,
-            )
+                enabled = canType && complete,
+                height = keyHeight,
+            ) {
+                ZjButtonLabel(stringResource(if (submitting) R.string.ac_submitting else R.string.ac_submit))
+            }
         }
     }
 }

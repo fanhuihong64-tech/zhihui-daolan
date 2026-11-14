@@ -1,9 +1,7 @@
 package com.zhijing.terminal.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,21 +9,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,19 +31,18 @@ import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.BackChevron
 import com.zhijing.terminal.ui.components.BackspaceGlyph
-import com.zhijing.terminal.ui.components.ButtonKind
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.foundation.text.BasicTextField
 import com.zhijing.terminal.ui.components.CharKeypad
 import com.zhijing.terminal.ui.components.CodeSlots
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.KeyCap
 import com.zhijing.terminal.ui.components.LineTone
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjSlot
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -163,20 +157,26 @@ private fun PinSetup(state: ServerSettingsState, onClose: () -> Unit) {
     CodeSlots(value.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp)
     CharKeypad(listOf("123", "456", "789"), onDigit, Modifier.fillMaxWidth(), columns = 3)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
-        TerminalButton(
-            stringResource(R.string.ss_close),
-            ButtonKind.SECONDARY,
+        ZjButton(
+            ZjButtonVariant.Secondary,
             onClose,
             Modifier.weight(1f),
-            TerminalTokens.Touch.primary,
-            leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
-        )
-        TerminalButton("0", ButtonKind.SECONDARY, { onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
-        TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
+            height = TerminalTokens.Touch.primary,
+            contentSpacing = 8.dp,
+        ) {
+            BackChevron(32.dp, LocalTerminalColors.current.textPrimary)
+            ZjButtonLabel(stringResource(R.string.ss_close))
+        }
+        ZjButton(ZjButtonVariant.Secondary, { onDigit('0') }, Modifier.weight(1f), height = TerminalTokens.Touch.primary) {
+            ZjButtonLabel("0", TerminalType.keyLabel)
+        }
+        ZjButton(ZjButtonVariant.Secondary, onDelete, Modifier.weight(1f), height = TerminalTokens.Touch.primary) {
+            ZjButtonLabel(stringResource(R.string.ac_delete))
+        }
     }
-    TerminalButton(
-        stringResource(if (stage == 0) R.string.ss_pin_next else R.string.ss_pin_save),
-        ButtonKind.PRIMARY,
+    val ready = (stage == 0 && first.length in 4..6) || (stage == 1 && second.length in 4..6)
+    ZjButton(
+        ZjButtonVariant.Primary,
         when {
             stage == 0 && first.length in 4..6 -> ({ stage = 1 })
             stage == 1 && second.length in 4..6 -> {
@@ -195,7 +195,10 @@ private fun PinSetup(state: ServerSettingsState, onClose: () -> Unit) {
             else -> null
         },
         Modifier.fillMaxWidth(),
-    )
+        enabled = ready,
+    ) {
+        ZjButtonLabel(stringResource(if (stage == 0) R.string.ss_pin_next else R.string.ss_pin_save))
+    }
     Spacer(Modifier.height(8.dp))
     Txt(stringResource(R.string.ss_pin_note), TerminalType.caption, c.textMuted)
 }
@@ -212,18 +215,29 @@ private fun PinGate(state: ServerSettingsState, onClose: () -> Unit) {
     CodeSlots(state.pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp)
     CharKeypad(listOf("123", "456", "789"), state::onDigit, Modifier.fillMaxWidth(), columns = 3)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
-        TerminalButton(
-            stringResource(R.string.ss_close),
-            ButtonKind.SECONDARY,
+        ZjButton(
+            ZjButtonVariant.Secondary,
             onClose,
             Modifier.weight(1f),
-            TerminalTokens.Touch.primary,
-            leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
-        )
-        TerminalButton("0", ButtonKind.SECONDARY, { state.onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
-        TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, state::onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
+            height = TerminalTokens.Touch.primary,
+            contentSpacing = 8.dp,
+        ) {
+            BackChevron(32.dp, LocalTerminalColors.current.textPrimary)
+            ZjButtonLabel(stringResource(R.string.ss_close))
+        }
+        ZjButton(ZjButtonVariant.Secondary, { state.onDigit('0') }, Modifier.weight(1f), height = TerminalTokens.Touch.primary) {
+            ZjButtonLabel("0", TerminalType.keyLabel)
+        }
+        ZjButton(ZjButtonVariant.Secondary, state::onDelete, Modifier.weight(1f), height = TerminalTokens.Touch.primary) {
+            ZjButtonLabel(stringResource(R.string.ac_delete))
+        }
     }
-    TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (state.pin.length >= 4) state::onUnlock else null, Modifier.fillMaxWidth())
+    ZjButton(
+        ZjButtonVariant.Primary,
+        if (state.pin.length >= 4) state::onUnlock else null,
+        Modifier.fillMaxWidth(),
+        enabled = state.pin.length >= 4,
+    ) { ZjButtonLabel(stringResource(R.string.mt_unlock)) }
 }
 
 /** 地址表单：输入框 + 键盘 + 测试连接 / 恢复默认 / 保存 */
@@ -235,17 +249,16 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
     var symbols by remember { mutableStateOf(false) }
     val editable = !state.busy
 
-    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
     Txt(stringResource(R.string.ss_label), TerminalType.label, c.textMuted)
     Spacer(Modifier.height(12.dp))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = TerminalTokens.Touch.regular)
-            .clip(shape)
-            .background(c.surfacePanel)
-            .border(1.dp, c.lineHairline, shape)
-            .padding(horizontal = 28.dp, vertical = 20.dp),
+    // 地址栏是「能填进去」的凹槽：空着时虚线，填了字收成细线
+    ZjSlot(
+        id = "server-address",
+        modifier = Modifier.fillMaxWidth(),
+        filled = address.isNotEmpty(),
+        minHeight = TerminalTokens.Touch.regular,
+        horizontalPadding = 28.dp,
+        verticalPadding = 20.dp,
     ) {
         Txt(
             address.ifEmpty { stringResource(R.string.ss_hint) },
@@ -263,29 +276,29 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
     val tailWeight = if (symbols) 3f else 1f
     val deleteWeight = if (symbols) 2f else 1f
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
-        TerminalButton(
-            stringResource(if (symbols) R.string.wifi_letters else R.string.wifi_symbols),
-            ButtonKind.SECONDARY,
+        ZjButton(
+            ZjButtonVariant.Secondary,
             { symbols = !symbols },
             Modifier.weight(2f),
-            TerminalTokens.Touch.primary,
-        )
+            height = TerminalTokens.Touch.primary,
+        ) {
+            ZjButtonLabel(stringResource(if (symbols) R.string.wifi_letters else R.string.wifi_symbols))
+        }
         tail.forEach { ch ->
             KeyCap(ch.toString(), if (editable) ({ address += ch }) else null, Modifier.weight(tailWeight))
         }
-        TerminalButton(
-            text = deleteLabel,
-            kind = ButtonKind.SECONDARY,
-            onClick = if (editable) ({ address = address.dropLast(1) }) else null,
-            modifier = Modifier
+        ZjButton(
+            ZjButtonVariant.Secondary,
+            if (editable) ({ address = address.dropLast(1) }) else null,
+            Modifier
                 .weight(deleteWeight)
                 .semantics { contentDescription = deleteLabel },
+            enabled = editable,
             height = TerminalTokens.Touch.primary,
             horizontalPadding = TerminalTokens.Space.tight,
-            icon = {
-                BackspaceGlyph(40.dp, if (editable) LocalTerminalColors.current.textPrimary else LocalTerminalColors.current.textMuted)
-            },
-        )
+        ) {
+            BackspaceGlyph(40.dp, if (editable) LocalTerminalColors.current.textPrimary else LocalTerminalColors.current.textMuted)
+        }
     }
     state.status?.let { (notice, tone) ->
         ToneLine(
@@ -300,15 +313,32 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
         ToneLine(stringResource(R.string.ss_reactivate), LineTone.WARNING)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
-        TerminalButton(
-            stringResource(R.string.ss_close),
-            ButtonKind.SECONDARY,
+        ZjButton(
+            ZjButtonVariant.Secondary,
             onClose,
             Modifier.weight(1f),
-            leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
-        )
-        TerminalButton(stringResource(R.string.ss_test), ButtonKind.SECONDARY, if (editable) ({ scope.launch { state.test(address) } }) else null, Modifier.weight(1f))
-        TerminalButton(stringResource(R.string.ss_restore), ButtonKind.SECONDARY, if (editable) ({ scope.launch { state.restoreDefault() } }) else null, Modifier.weight(1f))
-        TerminalButton(stringResource(R.string.ss_save), ButtonKind.PRIMARY, if (editable) ({ scope.launch { state.save(address) } }) else null, Modifier.weight(1f))
+            contentSpacing = 8.dp,
+        ) {
+            BackChevron(32.dp, LocalTerminalColors.current.textPrimary)
+            ZjButtonLabel(stringResource(R.string.ss_close))
+        }
+        ZjButton(
+            ZjButtonVariant.Secondary,
+            if (editable) ({ scope.launch { state.test(address) } }) else null,
+            Modifier.weight(1f),
+            enabled = editable,
+        ) { ZjButtonLabel(stringResource(R.string.ss_test)) }
+        ZjButton(
+            ZjButtonVariant.Secondary,
+            if (editable) ({ scope.launch { state.restoreDefault() } }) else null,
+            Modifier.weight(1f),
+            enabled = editable,
+        ) { ZjButtonLabel(stringResource(R.string.ss_restore)) }
+        ZjButton(
+            ZjButtonVariant.Primary,
+            if (editable) ({ scope.launch { state.save(address) } }) else null,
+            Modifier.weight(1f),
+            enabled = editable,
+        ) { ZjButtonLabel(stringResource(R.string.ss_save)) }
     }
 }

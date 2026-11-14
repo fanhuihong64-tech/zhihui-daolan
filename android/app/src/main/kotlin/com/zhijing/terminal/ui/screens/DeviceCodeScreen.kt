@@ -23,19 +23,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
 import com.zhijing.core.activation.ActivationUi
-import com.zhijing.core.design.TerminalTokens
 import com.zhijing.hal.NetworkStatus
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
-import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
 import com.zhijing.terminal.ui.components.QrCode
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -94,7 +94,9 @@ fun DeviceCodeScreen(
             }
             Spacer(Modifier.weight(0.6f))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                TerminalButton(stringResource(R.string.code_use_activation_code), ButtonKind.SECONDARY, onUseActivationCode)
+                ZjButton(ZjButtonVariant.Secondary, onUseActivationCode) {
+                    ZjButtonLabel(stringResource(R.string.code_use_activation_code))
+                }
             }
         } else {
             Row(Modifier.weight(1f).padding(top = 40.dp)) {
@@ -113,7 +115,9 @@ fun DeviceCodeScreen(
                 }
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                TerminalButton(stringResource(R.string.code_use_activation_code), ButtonKind.SECONDARY, onUseActivationCode)
+                ZjButton(ZjButtonVariant.Secondary, onUseActivationCode) {
+                    ZjButtonLabel(stringResource(R.string.code_use_activation_code))
+                }
             }
         }
     }

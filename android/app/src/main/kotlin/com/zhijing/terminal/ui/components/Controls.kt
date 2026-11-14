@@ -1,148 +1,39 @@
 package com.zhijing.terminal.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjObjectState
+import com.zhijing.terminal.ui.objects.ZjSlot
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
-import com.zhijing.terminal.ui.theme.ZjEase
-import com.zhijing.terminal.ui.theme.ZjObject
-
-enum class ButtonKind {
-    /** 中性反色（深底浅字反过来）：一屏一个主操作 */
-    PRIMARY,
-
-    /** 抬起面 + 细线 */
-    SECONDARY,
-
-    /** 只有文字，用于返回 */
-    QUIET,
-}
-
-/** 按下只轻微变深（不闪不弹），160 ms 缓出；抬起面与透明底都用同一条叠加色。 */
-internal fun pressedFill(fill: Color, pressed: Boolean, enabled: Boolean): Color =
-    if (pressed && enabled) androidx.compose.ui.graphics.lerp(fill, Color.Black, 0.10f) else fill
-
-/**
- * 终端按钮：≥96 高（常规），按下轻微变深 + 缩到 0.98，160 ms。
- * [leading] 放一个前置图标（返回箭头一类），图标与文字一起垂直居中；[icon] 是纯图标键（键盘上的退格）。
- */
-@Composable
-fun TerminalButton(
-    text: String,
-    kind: ButtonKind,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    height: Dp = TerminalTokens.Touch.regular,
-    style: TextStyle = TerminalType.item,
-    horizontalPadding: Dp = TerminalTokens.Space.block,
-    leading: (@Composable () -> Unit)? = null,
-    icon: (@Composable () -> Unit)? = null,
-) {
-    val c = LocalTerminalColors.current
-    val m = LocalTerminalMetrics.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val enabled = onClick != null
-    // 主按钮全胶囊 + 晨光渐变（v2）；次按钮与返回仍是 10 圆角的实心面
-    val primary = kind == ButtonKind.PRIMARY
-    val shape = if (primary) RoundedCornerShape(percent = 50) else RoundedCornerShape(m.scaled(TerminalTokens.Radius.control))
-    val fill = when {
-        !enabled -> c.surfacePanel
-        primary -> c.actionFill
-        kind == ButtonKind.SECONDARY -> c.surfaceRaised
-        else -> Color.Transparent
-    }
-    val content = when {
-        !enabled -> c.textMuted
-        primary -> c.actionOnFill
-        else -> c.textPrimary
-    }
-    val animatedFill by animateColorAsState(
-        pressedFill(fill, pressed, enabled),
-        tween(ZjObject.durationPressMs, easing = ZjEase),
-        label = "fill",
-    )
-    Box(
-        modifier = modifier
-            .heightIn(min = m.scaled(height))
-            .scale(if (pressed) ZjObject.pressScale else 1f)
-            .clip(shape)
-            .then(
-                if (primary && enabled) {
-                    Modifier.background(ZjObject.sweep(c.actionFill, c.actionGold))
-                } else {
-                    Modifier.background(animatedFill)
-                },
-            )
-            .then(
-                if (primary && pressed && enabled) Modifier.background(Color.Black.copy(alpha = 0.08f)) else Modifier,
-            )
-            .then(
-                if (kind == ButtonKind.SECONDARY || !enabled) {
-                    Modifier.border(m.scaled(TerminalTokens.Stroke.hairline), c.lineHairline, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (enabled) {
-                    Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClick?.invoke() }
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = m.scaled(horizontalPadding)),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            icon != null -> icon()
-            leading != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                leading()
-                Spacer(Modifier.width(m.scaled(TerminalTokens.Space.tight)))
-                Txt(text, style, content, maxLines = 1)
-            }
-            else -> Txt(text, style, content, maxLines = 1)
-        }
-    }
-}
 
 /**
  * 字符键盘：固定 [columns] 列（缺省取最长一行的字数），空位居同宽占位，所以每一行、每一列的键宽都相同，
@@ -173,6 +64,7 @@ fun CharKeypad(
     }
 }
 
+/** 键盘键：一颗次按钮（实心胶囊 + 厚度），按下会沉；同尺寸同内边距，列线对得整齐。 */
 @Composable
 fun KeyCap(
     label: String,
@@ -181,15 +73,16 @@ fun KeyCap(
     height: Dp = TerminalTokens.Touch.primary,
     style: TextStyle = TerminalType.keyLabel,
 ) {
-    TerminalButton(
-        text = label,
-        kind = ButtonKind.SECONDARY,
+    ZjButton(
+        variant = ZjButtonVariant.Secondary,
         onClick = onClick,
         modifier = modifier.semantics { contentDescription = label },
+        enabled = onClick != null,
         height = height,
-        style = style,
         horizontalPadding = 8.dp,
-    )
+    ) {
+        ZjButtonLabel(label, style)
+    }
 }
 
 /**
@@ -224,20 +117,19 @@ fun CodeSlots(
                 }
                 val ch = value.getOrNull(i)
                 val active = i == value.length
-                val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.tag))
-                Box(
-                    Modifier
-                        .size(width, height)
-                        .clip(shape)
-                        .background(if (active) c.surfaceRaised else c.surfacePanel)
-                        .border(
-                            m.scaled(if (active) TerminalTokens.Stroke.focus else TerminalTokens.Stroke.hairline),
-                            if (active) c.textSecondary else c.lineHairline,
-                            shape,
-                        ),
-                    contentAlignment = Alignment.Center,
+                // 码位是「能放进一个字符」的凹槽：空位虚线、填入后收成细线，当前位亮起
+                ZjSlot(
+                    id = "code-slot-$i",
+                    modifier = Modifier.size(width, height),
+                    state = if (active) ZjObjectState.Over else null,
+                    filled = ch != null,
+                    minHeight = 0.dp,
+                    horizontalPadding = 0.dp,
+                    verticalPadding = 0.dp,
                 ) {
-                    if (ch != null) Txt(ch.toString(), TerminalType.slot, c.keyFigure, maxLines = 1)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (ch != null) Txt(ch.toString(), TerminalType.slot, c.keyFigure, maxLines = 1)
+                    }
                 }
             }
         }
