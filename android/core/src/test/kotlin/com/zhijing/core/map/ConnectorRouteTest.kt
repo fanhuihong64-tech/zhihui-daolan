@@ -196,6 +196,31 @@ class ConnectorRouteTest {
         return best
     }
 
+    /** 途经点的底图印字：路线在字框处断开，两段都不进框，字完整露出来 */
+    @Test
+    fun splitAtCutsLineAtPrintedLabel() {
+        val line = listOf(ViewPoint(600.0, 500.0), ViewPoint(800.0, 500.0), ViewPoint(1000.0, 500.0))
+        val labelBox = ConnectorRoute.Box(760.0, 470.0, 840.0, 540.0)
+        val out = ConnectorRoute.splitAt(listOf(line), listOf(labelBox), margin = 4.0)
+        assertEquals("断开成两段", 2, out.size)
+        assertEquals(756.0, out[0].last().x, 1e-6)
+        assertEquals(844.0, out[1].first().x, 1e-6)
+        assertEquals(1000.0, out[1].last().x, 1e-6)
+        for (part in out) {
+            part.zipWithNext().forEach { (a, b) -> assertFalse(ConnectorRoute.crossesInterior(a, b, labelBox)) }
+        }
+    }
+
+    /** 整段都在字框里：什么都不画；完全不在框里的线原样保留 */
+    @Test
+    fun splitAtKeepsLinesClearOfLabels() {
+        val inside = listOf(ViewPoint(780.0, 500.0), ViewPoint(820.0, 500.0))
+        val outside = listOf(ViewPoint(100.0, 100.0), ViewPoint(200.0, 100.0))
+        val box = ConnectorRoute.Box(760.0, 470.0, 840.0, 540.0)
+        assertTrue(ConnectorRoute.splitAt(listOf(inside), listOf(box)).isEmpty())
+        assertEquals(listOf(outside), ConnectorRoute.splitAt(listOf(outside), listOf(box)))
+    }
+
     /** 与 :core 无关的独立判定：密集采样，点严格落在框内才算穿框 */
     private fun visibleBySampling(a: ViewPoint, b: ViewPoint, box: ConnectorRoute.Box): Boolean {
         val steps = 2000

@@ -72,7 +72,9 @@ import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackageAttractMode
 import com.zhijing.core.generated.pkg.PackagePoi
+import com.zhijing.core.map.ConnectorRoute
 import com.zhijing.core.map.ViewInsets
+import com.zhijing.core.map.ViewPoint
 import com.zhijing.terminal.guide.map.LocalMapEngine
 import com.zhijing.terminal.guide.map.LocalMarkerFeed
 import com.zhijing.terminal.guide.map.MapChrome
@@ -141,7 +143,24 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
     // 终点收尾几何：按缩放 0.05 一档算（拖动 / 缩放中不必逐帧重算），实线截在印字区外，虚线最短指到标记锚点
     val endScale by remember(camera) { derivedStateOf { (camera.scale * 20).roundToInt() / 20.0 } }
     val routeEnd = remember(nav, endScale, density) { nav?.end(endScale, density.toDouble()) }
-    val lines = if (navigating) routeEnd?.lines ?: emptyList() else emptyList()
+    // 途经点的底图印字也要让路线断开：所有名字已印在底图上的点位，在字框（+4dp 安全边）处断开。
+    // t38 只保护终点；去 VIEW C 会路过 HALL B，不处理就会从「HALL B」中间穿过去。
+    val printedLabelBoxes = remember(content, endScale, density) {
+        val margin = if (endScale > 0.0) 4.0 * density / endScale else 0.0
+        content.pois.filter { it.labelPrinted }.map {
+            ConnectorRoute.labelBox(ViewPoint(it.x, it.y)).grown(margin)
+        }
+    }
+    val lines = if (navigating) {
+        routeEnd?.let { end ->
+            ConnectorRoute.splitAt(
+                lines = end.lines.map { line -> line.map { ViewPoint(it.first, it.second) } },
+                boxes = printedLabelBoxes,
+            ).map { line -> line.map { it.x to it.y } }
+        } ?: emptyList()
+    } else {
+        emptyList()
+    }
     // GL 标记的数据通道：MarkerLayer 写、引擎读（后备渲染器不读，照旧自己画）
     val markerFeed = remember { MarkerFeed() }
     Box(modifier.background(camera.edgeColor?.let { edgeFill(it) } ?: c.surfacePage).trackMapTouches(camera)) {
@@ -152,7 +171,7 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
         ) {
             engine.Basemap(content, camera, interactive = true, modifier = Modifier.fillMaxSize())
         }
-        if (navigating) RouteLayer(nav!!, routeEnd!!, camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
+        if (navigating) RouteLayer(nav!!, routeEnd!!.copy(lines = lines), camera, drawLine = !engine.drawsRoute, flowPhase = flowPhase)
         CompositionLocalProvider(LocalMarkerFeed provides markerFeed) {
             MarkerLayer(
                 content = content,

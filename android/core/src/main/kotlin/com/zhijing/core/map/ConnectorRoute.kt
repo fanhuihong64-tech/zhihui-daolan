@@ -140,6 +140,62 @@ object ConnectorRoute {
     /** 线段是否穿过框内部（贴边不算） */
     fun crossesInterior(from: ViewPoint, to: ViewPoint, box: Box): Boolean = interiorRange(from, to, box) != null
 
+    /**
+     * 把折线在若干印刷字框（各外扩 [margin]）处断开，返回若干段（每段 ≥ 2 点）。
+     * 导航路线避让途经点的底图印字用：路线在字框里消失，名字完整露出来；不在字框处绕行，
+     * 免得线在字旁拐一个难看的弯。框与 [plan] 的 [Box] 同一坐标系（底图像素）。
+     */
+    fun splitAt(
+        lines: List<List<ViewPoint>>,
+        boxes: List<Box>,
+        margin: Double = 0.0,
+    ): List<List<ViewPoint>> {
+        if (boxes.isEmpty()) return lines
+        val grown = boxes.map { it.grown(margin) }
+        val out = ArrayList<List<ViewPoint>>()
+        for (line in lines) {
+            if (line.size < 2) continue
+            var current = ArrayList<ViewPoint>()
+            for (i in 0 until line.size - 1) {
+                val a = line[i]
+                val b = line[i + 1]
+                val inside = grown.mapNotNull { interiorRange(a, b, it) }.sortedBy { it.first }
+                val merged = ArrayList<Pair<Double, Double>>()
+                for (r in inside) {
+                    val last = merged.lastOrNull()
+                    if (last != null && r.first <= last.second + EPS) {
+                        merged[merged.size - 1] = last.first to max(last.second, r.second)
+                    } else {
+                        merged += r
+                    }
+                }
+                fun visiblePart(t0: Double, t1: Double) {
+                    val p0 = at(a, b, t0)
+                    val p1 = at(a, b, t1)
+                    if (t0 <= EPS) {
+                        if (current.isEmpty()) current += p0
+                        current += p1
+                    } else {
+                        if (current.size >= 2) out += dedupe(current)
+                        current = arrayListOf(p0, p1)
+                    }
+                    if (t1 < 1 - EPS) {
+                        if (current.size >= 2) out += dedupe(current)
+                        current = ArrayList()
+                    }
+                }
+                var t = 0.0
+                for (r in merged) {
+                    if (r.first > t + EPS) visiblePart(t, r.first)
+                    t = max(t, r.second)
+                }
+                if (t < 1 - EPS) visiblePart(t, 1.0)
+            }
+            if (current.size >= 2) out += dedupe(current)
+        }
+        return out.filter { it.size >= 2 }
+    }
+
     /** 折线长度（底图像素） */
     fun length(path: List<ViewPoint>): Double = path.zipWithNext().sumOf { (a, b) -> hypot(b.x - a.x, b.y - a.y) }
 
