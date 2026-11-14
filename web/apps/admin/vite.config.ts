@@ -167,6 +167,13 @@ function loginChunkPreload(): Plugin {
   }
 }
 
+/** 仓库版本（web/package.json 的 version，版本号唯一来源） */
+const repoVersion = (
+  JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
+    version: string
+  }
+).version.trim()
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), glyphs(), precompress(), fontPreload(), loginChunkPreload()],
   define: {
@@ -175,15 +182,11 @@ export default defineConfig({
     // 回退到仓库根 package.json 的 version 并加 -dev 后缀（R8 返工：未发版构建显示
     // ZJ1.0-dev，不许冒充正式版；发版口径见 docs/版本与发布规范.md）
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(
-      process.env.VITE_APP_VERSION?.trim() ||
-        `${
-          (
-            JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
-              version: string
-            }
-          ).version
-        }-dev`,
+      process.env.VITE_APP_VERSION?.trim() || `${repoVersion}-dev`,
     ),
+    // 仓库版本单独注入：部署脚本传 `dev-<提交>` 时，左下角用这个号显示 ZJ1.0.2
+    // （不再只剩一个 dev），见 src/shell/build-info.ts 的 describeBuild
+    'import.meta.env.VITE_REPO_VERSION': JSON.stringify(repoVersion),
   },
   server: { port: 5173, proxy: api },
   preview: { port: 4173, host: '127.0.0.1', proxy: api },

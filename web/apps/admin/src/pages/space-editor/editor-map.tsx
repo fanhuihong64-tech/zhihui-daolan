@@ -19,6 +19,7 @@ import {
   type MapMouseEvent,
   type MapTouchEvent,
   type StyleSpecification,
+  type SymbolLayerSpecification,
   setWorkerUrl,
 } from 'maplibre-gl'
 // MapLibre 的 worker 默认按自己模块的相对路径找，打包后不存在；交给 Vite 单独打成 worker 文件
@@ -34,7 +35,7 @@ import {
   pixelToLngLat,
   zoomTiers,
 } from './map-shared.ts'
-import { buildSprites, readMapColors } from './markers.ts'
+import { buildSprites, readMapColors, type SpriteImage } from './markers.ts'
 import { pickSlotAt, SLOT_LONG_PRESS, SLOT_LONG_PRESS_CANCEL, SLOT_MOVE_MIN } from './slot-move.ts'
 import { tileUrlsAround } from './tile-prefetch.ts'
 
@@ -144,6 +145,24 @@ export function EditorMap(props: EditorMapProps) {
   const latest = useRef(props)
   latest.current = props
   const [ready, setReady] = useState(false)
+  /** 拖动中的设备位单独放一个数据源：静止的标记不再每帧 setData/重排（200 台帧率） */
+  const draggedIds = useRef(new WeakMap<MapLibreMap, string>())
+  /** 指针事件每帧最多画一次（rAF 合并），拖动高频事件不会排队堆积 */
+  const dragFrame = useRef(0)
+  const pendingDrag = useRef<{
+    map: MapLibreMap
+    props: EditorMapProps
+    moving: Map<string, Pixel>
+  } | null>(null)
+  /** 拖动中按 id 找设备位，避免每帧遍历全部 200 台 */
+  const dragLookup = useRef<Map<string, EditorMapProps['slots'][number]> | null>(null)
+  const dragLookupFor = useRef<EditorMapProps['slots'] | null>(null)
+  /** 单台拖动用 DOM 标记跟随指针（transform 合成，不触发地图重绘与布局） */
+  const deviceSprites = useRef<{ device?: string; here?: string }>({})
+  const dragMarker = useRef<HTMLDivElement | null>(null)
+  const dragMarkerImg = useRef<HTMLImageElement | null>(null)
+  const dragMarkerName = useRef<HTMLSpanElement | null>(null)
+  const hiddenDragId = useRef<string | null>(null)
   /** 底图状态：加载中 / 好了 / 失败（可重试）/ 显卡上下文丢了（自动恢复中） */
   const [status, setStatus] = useState<MapStatus>('loading')
   const [attempt, setAttempt] = useState(0)
@@ -161,6 +180,111 @@ export function EditorMap(props: EditorMapProps) {
   const toLngLat = (p: Pixel) => pixelToLngLat(frame, p)
   const toPixel = (lng: number, lat: number) => lngLatToPixel(frame, lng, lat)
 
+  /** 设备位精灵图留一份 data URL：单台拖动时用 DOM 标记跟随指针，颜色与地图上的标记一致 */
+  const rememberDeviceSprites = (sprites: SpriteImage[]) => {
+    for (const sprite of sprites) {
+      if (sprite.id !== 'device' && sprite.id !== 'device-here') continue
+      const canvas = document.createElement('canvas')
+      canvas.width = sprite.data.width
+      canvas.height = sprite.data.height
+      canvas.getContext('2d')?.putImageData(sprite.data, 0, 0)
+      deviceSprites.current[sprite.id === 'device' ? 'device' : 'here'] = canvas.toDataURL()
+    }
+  }
+
+  /** 一台设备位的 GeoJSON 要素（静态源与拖动小源共用） */
+  function slotFeature(
+    s: EditorMapProps,
+    slot: EditorMapProps['slots'][number],
+    pixel: Pixel | null | undefined,
+  ) {
+    if (!pixel) return null
+    return {
+      type: 'Feature' as const,
+      properties: {
+        id: slot.id,
+        name: slot.name,
+        label: s.mode === 'move',
+        here: slot.id === s.selectedSlotId || (s.selectedSlotIds?.has(slot.id) ?? false),
+        // 命中和吸附都用原图像素：屏幕上按投影后的距离判，不受缩放影响
+        x: pixel.x,
+        y: pixel.y,
+      },
+      geometry: { type: 'Point' as const, coordinates: toLngLat(pixel) },
+    }
+  }
+
+  /** 单台拖动的跟随标记：只改 transform（合成层），不触发布局、不触发地图重绘 */
+  const showDragMarker = (
+    point: { x: number; y: number },
+    slot: EditorMapProps['slots'][number] | undefined,
+    here: boolean,
+    withLabel: boolean,
+  ) => {
+    const host = container.current
+    if (!host) return
+    if (!dragMarker.current) {
+      const el = document.createElement('div')
+      el.setAttribute('data-testid', 'drag-slot-marker')
+      el.style.cssText =
+        'position:absolute;left:0;top:0;display:none;pointer-events:none;z-index:5;will-change:transform'
+      const img = document.createElement('img')
+      img.alt = ''
+      img.style.cssText = 'display:block;width:28px;height:28px;margin:-14px 0 0 -14px'
+      const name = document.createElement('span')
+      name.style.cssText = [
+        'position:absolute',
+        'left:0',
+        'top:15px',
+        'transform:translateX(-50%)',
+        'white-space:nowrap',
+        'font-size:12px',
+        'line-height:1.2',
+        'color:var(--zj-map-poi)',
+      ].join(';')
+      el.append(img, name)
+      host.append(el)
+      dragMarker.current = el
+      dragMarkerImg.current = img
+      dragMarkerName.current = name
+    }
+    const el = dragMarker.current
+    const img = dragMarkerImg.current
+    const name = dragMarkerName.current
+    if (!el || !img || !name) return
+    const url = here ? deviceSprites.current.here : deviceSprites.current.device
+    if (url && img.getAttribute('src') !== url) img.setAttribute('src', url)
+    const size = here ? 32 : 28
+    img.style.width = `${size}px`
+    img.style.height = `${size}px`
+    img.style.marginLeft = `${-size / 2}px`
+    img.style.marginTop = `${-size / 2}px`
+    name.textContent = withLabel ? (slot?.name ?? '') : ''
+    el.style.display = 'block'
+    el.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`
+  }
+
+  const hideDragMarker = () => {
+    if (dragMarker.current) dragMarker.current.style.display = 'none'
+  }
+
+  /** 单台拖动开始：把这一台从地图数据源里摘掉，交给 DOM 标记跟随 */
+  const hideSlotForDrag = (map: MapLibreMap, s: EditorMapProps, id: string) => {
+    if (hiddenDragId.current === id) return
+    hiddenDragId.current = id
+    const source = map.getSource('slots') as GeoJSONSource | undefined
+    if (!source) return
+    const features = s.slots
+      .map((slot) => slotFeature(s, slot, slot.position?.pixel))
+      .filter((f) => f !== null && f.properties.id !== id)
+    source.setData({ type: 'FeatureCollection', features } as GeoData)
+    ;(map.getSource('slots-drag') as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: [],
+    } as GeoData)
+    draggedIds.current.delete(map)
+  }
+
   // 项目换了图标：重画点位精灵图（底板、选中态照旧）
   const overridesKey = JSON.stringify(props.iconOverrides ?? {})
   useEffect(() => {
@@ -174,6 +298,7 @@ export function EditorMap(props: EditorMapProps) {
       latest.current.iconOverrides,
     ).then((sprites) => {
       if (cancelled) return
+      rememberDeviceSprites(sprites)
       for (const sprite of sprites)
         if (map.hasImage(sprite.id)) map.updateImage(sprite.id, sprite.data)
         else map.addImage(sprite.id, sprite.data, { pixelRatio: sprite.pixelRatio })
@@ -369,7 +494,9 @@ export function EditorMap(props: EditorMapProps) {
       }
 
     map.on('load', async () => {
-      for (const sprite of await buildSprites(colors, undefined, latest.current.iconOverrides))
+      const sprites = await buildSprites(colors, undefined, latest.current.iconOverrides)
+      rememberDeviceSprites(sprites)
+      for (const sprite of sprites)
         if (!map.hasImage(sprite.id))
           map.addImage(sprite.id, sprite.data, { pixelRatio: sprite.pixelRatio })
       map.addSource('routes', { type: 'geojson', data: empty })
@@ -379,6 +506,7 @@ export function EditorMap(props: EditorMapProps) {
       map.addSource('mark', { type: 'geojson', data: empty })
       map.addSource('pois', { type: 'geojson', data: empty })
       map.addSource('slots', { type: 'geojson', data: empty })
+      map.addSource('slots-drag', { type: 'geojson', data: empty })
       map.addSource('guides', { type: 'geojson', data: empty })
       map.addSource('marks', { type: 'geojson', data: empty })
       map.addSource('check', { type: 'geojson', data: empty })
@@ -623,10 +751,10 @@ export function EditorMap(props: EditorMapProps) {
         ['all', ['==', ['get', 'level'], 'near'], ['!', ['get', 'selected']]],
         tiers.near,
       )
-      map.addLayer({
-        id: 'slots',
-        type: 'symbol',
-        source: 'slots',
+      const slotLayer = (id: string, source: string): SymbolLayerSpecification => ({
+        id,
+        type: 'symbol' as const,
+        source,
         layout: {
           'icon-image': ['case', ['get', 'here'], 'device-here', 'device'],
           'icon-allow-overlap': true,
@@ -642,6 +770,9 @@ export function EditorMap(props: EditorMapProps) {
         },
         paint: { 'text-color': colors.poi, 'text-halo-color': colors.ring, 'text-halo-width': 1.6 },
       })
+      map.addLayer(slotLayer('slots', 'slots'))
+      // 拖动中的设备位：单独一层压在静态标记之上，只喂被拖的几台
+      map.addLayer(slotLayer('slots-drag', 'slots-drag'))
       layerFor('poi-selected', ['==', ['get', 'selected'], true], 0)
       map.addLayer({
         id: 'plan-stops',
@@ -805,6 +936,16 @@ export function EditorMap(props: EditorMapProps) {
       | { kind: 'box'; x0: number; y0: number; additive: boolean; slotsOnly: boolean }
       | null = null
 
+    /** 地图自身在平移/缩放：这期间不做悬停命中（queryRenderedFeatures），停下再算 */
+    let cameraMoving = false
+    map.on('movestart', () => {
+      cameraMoving = true
+      setHover(null)
+    })
+    map.on('moveend', () => {
+      cameraMoving = false
+    })
+
     /** 一次拖动的目标位置：单台吸附路网垂足，多台保持相对位置整体平移 */
     const slotTargets = (d: SlotDrag, here: Pixel, alt: boolean) => {
       const dx = here.x - d.startPix.x
@@ -947,14 +1088,32 @@ export function EditorMap(props: EditorMapProps) {
         const dx = e.point.x - d.start.x
         const dy = e.point.y - d.start.y
         if (!d.moved && Math.hypot(dx, dy) < SLOT_MOVE_MIN) return
+        if (!d.moved) setHover(null)
         d.moved = true
         const here = toPixel(e.lngLat.lng, e.lngLat.lat)
         const targets = slotTargets(d, here, e.originalEvent.altKey)
         d.last = targets
-        renderSlots(map, st, targets)
+        if (d.ids.length === 1) {
+          // 单台：用 DOM 标记跟随（transform），地图数据源在拖动期间不动，不重绘整张图
+          const id = d.ids[0] as string
+          const slot = st.slots.find((x) => x.id === id)
+          hideSlotForDrag(map, st, id)
+          const target = targets.get(id) ?? here
+          showDragMarker(
+            map.project(toLngLat(target)),
+            slot,
+            id === st.selectedSlotId || (st.selectedSlotIds?.has(id) ?? false),
+            st.mode === 'move',
+          )
+        } else {
+          hideDragMarker()
+          renderSlots(map, st, targets)
+        }
         map.getCanvas().style.cursor = 'grabbing'
         return
       }
+      // 地图自己在平移/缩放：这期间不做悬停命中，停下再把指针状态算回来
+      if (cameraMoving && !drag) return
       const slotHover = !drag ? slotAt(e.point) : null
       const hit = !drag ? poiAt(e) : undefined
       map.getCanvas().style.cursor = drag
@@ -1059,6 +1218,11 @@ export function EditorMap(props: EditorMapProps) {
               .filter(([id]) => targets.has(id))
               .map(([id, from]) => ({ id, from, to: targets.get(id) as Pixel })),
           )
+          hideDragMarker()
+          // 乐观更新会把新位置写进缓存、触发数据 effect 重画；保存失败或批量拖动时兜底清掉拖动源
+          window.setTimeout(() => {
+            if (!drag) paintSlots(map, latest.current)
+          }, 800)
         } else if (s.mode === 'move' && e.originalEvent.shiftKey) {
           s.onSelectSlots?.(d.ids, true)
         } else s.onSelectSlot(d.ids[0] ?? null)
@@ -1236,7 +1400,22 @@ export function EditorMap(props: EditorMapProps) {
       const targets = slotTargets(d, here, false)
       d.moved = true
       d.last = targets
-      renderSlots(map, latest.current, targets)
+      const s = latest.current
+      if (d.ids.length === 1) {
+        const id = d.ids[0] as string
+        const slot = s.slots.find((x) => x.id === id)
+        hideSlotForDrag(map, s, id)
+        const target = targets.get(id) ?? here
+        showDragMarker(
+          map.project(toLngLat(target)),
+          slot,
+          id === s.selectedSlotId || (s.selectedSlotIds?.has(id) ?? false),
+          s.mode === 'move',
+        )
+      } else {
+        hideDragMarker()
+        renderSlots(map, s, targets)
+      }
     })
 
     map.on('touchend', (e) => {
@@ -1244,12 +1423,17 @@ export function EditorMap(props: EditorMapProps) {
       const d = touch
       endTouch()
       if (d?.kind === 'drag') {
-        if (d.moved && d.last)
+        if (d.moved && d.last) {
           latest.current.onMoveSlots(
             [...d.origin]
               .filter(([id]) => d.last?.has(id))
               .map(([id, from]) => ({ id, from, to: d.last?.get(id) as Pixel })),
           )
+          hideDragMarker()
+          window.setTimeout(() => {
+            if (!drag) paintSlots(map, latest.current)
+          }, 800)
+        }
         return
       }
       if (d?.kind === 'pending') {
@@ -1268,6 +1452,8 @@ export function EditorMap(props: EditorMapProps) {
 
     map.on('touchcancel', () => {
       endTouch()
+      hideDragMarker()
+      if (hiddenDragId.current) paintSlots(map, latest.current)
     })
 
     const ro = new ResizeObserver(() => map.resize())
@@ -1277,9 +1463,17 @@ export function EditorMap(props: EditorMapProps) {
       clearTimeout(slowTimer)
       clearTimeout(lostTimer)
       clearTimeout(prefetchTimer)
+      if (dragFrame.current) cancelAnimationFrame(dragFrame.current)
+      dragFrame.current = 0
+      pendingDrag.current = null
       const c = map.getCenter()
       camera.current = { key: basemapKey, center: [c.lng, c.lat], zoom: map.getZoom() }
       if (props.apiRef) props.apiRef.current = null
+      hideDragMarker()
+      dragMarker.current?.remove()
+      dragMarker.current = null
+      dragMarkerImg.current = null
+      dragMarkerName.current = null
       map.remove()
       mapRef.current = null
       setReady(false)
@@ -1298,8 +1492,13 @@ export function EditorMap(props: EditorMapProps) {
     renderSlots(map, props)
     renderNetwork(map, props)
     // 移动设备模式：设备位图层置顶，按下先拿到设备位；退出后回到点位选中层之下
-    if (props.mode === 'move') map.moveLayer('slots')
-    else if (map.getLayer('poi-selected')) map.moveLayer('slots', 'poi-selected')
+    if (props.mode === 'move') {
+      map.moveLayer('slots')
+      if (map.getLayer('slots-drag')) map.moveLayer('slots-drag')
+    } else if (map.getLayer('poi-selected')) {
+      map.moveLayer('slots', 'poi-selected')
+      if (map.getLayer('slots-drag')) map.moveLayer('slots-drag', 'poi-selected')
+    }
     if (props.mode === 'draw') map.doubleClickZoom.disable()
     else map.doubleClickZoom.enable()
     if (props.mode !== 'draw' || !props.drawFrom)
@@ -1568,29 +1767,70 @@ export function EditorMap(props: EditorMapProps) {
   }
 
   function renderSlots(map: MapLibreMap, s: EditorMapProps, moving?: Map<string, Pixel>) {
-    const moveMode = s.mode === 'move'
-    ;(map.getSource('slots') as GeoJSONSource | undefined)?.setData({
-      type: 'FeatureCollection',
-      features: s.slots
-        .map((slot) => {
-          const pixel = moving?.get(slot.id) ?? slot.position?.pixel
-          if (!pixel) return null
-          return {
-            type: 'Feature' as const,
-            properties: {
-              id: slot.id,
-              name: slot.name,
-              label: moveMode,
-              here: slot.id === s.selectedSlotId || (s.selectedSlotIds?.has(slot.id) ?? false),
-              // 命中和吸附都用原图像素：屏幕上按投影后的距离判，不受缩放影响
-              x: pixel.x,
-              y: pixel.y,
-            },
-            geometry: { type: 'Point' as const, coordinates: toLngLat(pixel) },
-          }
+    // 拖动中：指针事件可能一帧来好几次，合并到下一帧画一次
+    if (moving && moving.size) {
+      pendingDrag.current = { map, props: s, moving }
+      if (!dragFrame.current)
+        dragFrame.current = requestAnimationFrame(() => {
+          dragFrame.current = 0
+          const pending = pendingDrag.current
+          if (pending) paintSlots(pending.map, pending.props, pending.moving)
         })
-        .filter((f) => f !== null),
-    } as GeoData)
+      return
+    }
+    if (dragFrame.current) cancelAnimationFrame(dragFrame.current)
+    dragFrame.current = 0
+    pendingDrag.current = null
+    paintSlots(map, s)
+  }
+
+  /**
+   * 设备位图层：静止的标记与拖动中的标记分两个数据源。
+   * 单台拖动由 DOM 标记跟随指针（showDragMarker，地图不重绘）；
+   * 批量拖动只把小源（被拖的那几台）每帧 setData，主源在拖动开始时摘掉它们一次，
+   * 其余 199 台的符号不再每帧重新排版——200 台在场也不掉帧。
+   */
+  function paintSlots(map: MapLibreMap, s: EditorMapProps, moving?: Map<string, Pixel>) {
+    const source = map.getSource('slots') as GeoJSONSource | undefined
+    if (!source) return
+    const dragSource = map.getSource('slots-drag') as GeoJSONSource | undefined
+    if (!moving || !moving.size) {
+      const features = s.slots
+        .map((slot) => slotFeature(s, slot, slot.position?.pixel))
+        .filter((f) => f !== null)
+      source.setData({ type: 'FeatureCollection', features } as GeoData)
+      dragSource?.setData({ type: 'FeatureCollection', features: [] } as GeoData)
+      draggedIds.current.delete(map)
+      dragLookup.current = null
+      dragLookupFor.current = null
+      hiddenDragId.current = null
+      hideDragMarker()
+      return
+    }
+    const moved = new Set(moving.keys())
+    const key = [...moved].sort().join(',')
+    let lookup = dragLookup.current
+    if (draggedIds.current.get(map) !== key || dragLookupFor.current !== s.slots) {
+      // 拖动开始（或换了一批 / 设备位列表变了）：主源只更新一次，把被拖的几台摘出去
+      lookup = new Map(s.slots.map((slot) => [slot.id, slot]))
+      dragLookup.current = lookup
+      dragLookupFor.current = s.slots
+      const features = s.slots
+        .map((slot) => slotFeature(s, slot, slot.position?.pixel))
+        .filter((f) => f !== null)
+      source.setData({
+        type: 'FeatureCollection',
+        features: features.filter((f) => !moved.has(f.properties.id)),
+      } as GeoData)
+      draggedIds.current.set(map, key)
+    }
+    // 每帧只构造被拖的这几台，不动其余 199 台（200 台在场也不掉帧）
+    const dragFeatures = [...moving].flatMap(([id, pixel]) => {
+      const slot = lookup?.get(id)
+      const feature = slot ? slotFeature(s, slot, pixel) : null
+      return feature ? [feature] : []
+    })
+    dragSource?.setData({ type: 'FeatureCollection', features: dragFeatures } as GeoData)
   }
 }
 
