@@ -74,6 +74,15 @@ const designRoute = createRoute({
     : notFound,
 })
 
+/** 物件样板页 /_objects（2A-1）：与 /_design 一样只在开发与 design 构建里存在 */
+const objectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/_objects',
+  component: DESIGN_ENABLED
+    ? lazyRouteComponent(() => import('./objects/objects-page.tsx'), 'ObjectsPage')
+    : notFound,
+})
+
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
@@ -317,6 +326,7 @@ export const routeTree = rootRoute.addChildren([
   loginRoute,
   resetRoute,
   designRoute,
+  objectsRoute,
   appRoute.addChildren([
     homeRoute,
     projectsRoute,

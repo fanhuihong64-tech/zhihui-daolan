@@ -1,0 +1,341 @@
+/*
+ * 五种物件与 StepDot 的外观。数值全部来自 tokens.css 的 --zj-obj-* 变量：
+ * 一种外观只对应一种用法，状态由 data-state 驱动（样板页可强制，真实交互由基件自己写）。
+ */
+
+/* ── 纸面：就是页面本身，无底色、无圆角、无边框、无阴影，只能看 ───── */
+.zj-obj-surface {
+  padding: 0 0 0 12px;
+  border: 0;
+  border-left: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--zj-obj-ink);
+  cursor: var(--zj-obj-cursor-surface);
+}
+
+/* 纸面的悬停、按下、选中都不改变外观——碰了没反应，正是它的意思 */
+
+/* ── 卡片：微浮起 + 1px 细边，点开看里面 ───────────────────────── */
+.zj-obj-card {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 16px;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-card);
+  background: var(--zj-obj-card);
+  box-shadow: var(--zj-obj-shadow-card);
+  color: var(--zj-obj-ink);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+  cursor: var(--zj-obj-cursor-card);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--zj-obj-dur) var(--zj-obj-ease),
+    box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
+    opacity var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-card[data-state="hover"] {
+  box-shadow: var(--zj-obj-shadow-float);
+  transform: translateY(var(--zj-obj-card-lift));
+}
+.zj-obj-card[data-state="active"] {
+  background-color: var(--zj-obj-raised);
+  box-shadow: none;
+  transform: scale(0.99);
+}
+.zj-obj-card[data-state="selected"] {
+  border-color: var(--zj-obj-accent);
+}
+.zj-obj-card[data-state="disabled"] {
+  box-shadow: none;
+  opacity: 0.45;
+  cursor: var(--zj-obj-cursor-disabled);
+  transform: none;
+}
+
+/* 重点卡：晨光渐变 1px 描边（渐变只在这一处与主按钮、Logo、系统面板高光线出现） */
+.zj-obj-card[data-accent] {
+  border-color: transparent;
+  background:
+    var(--zj-obj-card-fill) padding-box,
+    var(--zj-obj-sweep) border-box;
+}
+
+/* ── 按钮：实心胶囊 + 底部 2px 暗边，按下就执行 ──────────────────── */
+.zj-obj-btn {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--zj-obj-radius-pill);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--zj-obj-dur) var(--zj-obj-ease),
+    box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
+    opacity var(--zj-obj-dur) var(--zj-obj-ease);
+}
+
+/* 悬停的提亮：一层白纱（次按钮是浅底，改用底面提一阶） */
+.zj-obj-btn::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--zj-obj-on-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-btn[data-state="hover"]::after {
+  opacity: 0.08;
+}
+
+.zj-obj-btn[data-variant="primary"] {
+  background-image: var(--zj-obj-sweep);
+  color: var(--zj-obj-on-accent);
+  box-shadow: var(--zj-obj-edge-primary);
+}
+.zj-obj-btn[data-variant="secondary"] {
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-obj-card);
+  color: var(--zj-obj-ink);
+  box-shadow: var(--zj-obj-edge-secondary);
+}
+.zj-obj-btn[data-variant="secondary"]::after {
+  background: var(--zj-obj-ink);
+}
+.zj-obj-btn[data-variant="secondary"][data-state="hover"] {
+  background: var(--zj-obj-raised);
+}
+.zj-obj-btn[data-variant="danger"] {
+  background: var(--zj-obj-danger);
+  color: var(--zj-obj-on-accent);
+  box-shadow: var(--zj-obj-edge-danger);
+}
+.zj-obj-btn[data-variant="danger"][data-state="hover"]::after {
+  opacity: 0.12;
+}
+
+.zj-obj-btn[data-state="active"] {
+  transform: translateY(var(--zj-obj-btn-press)) scale(var(--zj-obj-btn-scale));
+  box-shadow: none;
+}
+.zj-obj-btn[data-state="disabled"],
+.zj-obj-btn:disabled {
+  opacity: 0.45;
+  cursor: var(--zj-obj-cursor-disabled);
+  transform: none;
+}
+
+/* 危险按钮：按住时沿胶囊底部走一条进度，松手退回 */
+.zj-obj-btn__hold {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  left: 12px;
+  height: 2px;
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-on-accent);
+  opacity: 0.6;
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+  transition: transform var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-btn[data-holding="true"] .zj-obj-btn__hold {
+  transform: scaleX(1);
+  transition: transform var(--zj-obj-hold) linear;
+}
+
+/* ── 抓手件：浮起 + 左侧握纹，能拖走 ───────────────────────────── */
+.zj-obj-grip {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: var(--zj-obj-grip-height);
+  padding: 0;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-grip);
+  background: var(--zj-obj-card);
+  box-shadow: var(--zj-obj-shadow-grip);
+  color: var(--zj-obj-ink);
+  cursor: var(--zj-obj-cursor-grip);
+  user-select: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--zj-obj-dur) var(--zj-obj-ease),
+    box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
+    opacity var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-grip[data-state="hover"] {
+  box-shadow: var(--zj-obj-shadow-float);
+}
+.zj-obj-grip[data-state="active"] {
+  z-index: 5;
+  cursor: var(--zj-obj-cursor-grip-active);
+  box-shadow: var(--zj-obj-shadow-grip-lift);
+  transform: translate(var(--zj-drag-x, 0px), var(--zj-drag-y, 0px)) rotate(var(--zj-obj-grip-tilt))
+    scale(var(--zj-obj-grip-scale));
+}
+/* 跟手拖动时 transform 不补间，其余状态照常过渡；抓手件从指针下让开，命中测试才能看到凹槽 */
+.zj-obj-grip[data-dragging] {
+  pointer-events: none;
+  transition:
+    box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
+    opacity var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-grip[data-state="disabled"] {
+  opacity: 0.45;
+  cursor: var(--zj-obj-cursor-disabled);
+  transform: none;
+}
+.zj-obj-grip__handle {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--zj-obj-grip-handle);
+  border-right: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  color: var(--zj-obj-ink-2);
+}
+.zj-obj-grip[data-state="hover"] .zj-obj-grip__handle,
+.zj-obj-grip[data-state="active"] .zj-obj-grip__handle {
+  color: var(--zj-obj-ink);
+}
+.zj-obj-grip__label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ── 凹槽：内凹浅底 + 1.5px 圆头虚线，能放进来 ─────────────────── */
+.zj-obj-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 96px;
+  padding: 16px;
+  border-radius: var(--zj-obj-radius-card);
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+  color: var(--zj-obj-ink);
+  transition:
+    transform var(--zj-obj-dur) var(--zj-obj-ease),
+    box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
+    opacity var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-obj-slot__outline {
+  position: absolute;
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  overflow: visible;
+  pointer-events: none;
+}
+.zj-obj-slot__outline rect {
+  fill: none;
+  stroke: var(--zj-obj-slot-line);
+  stroke-width: var(--zj-obj-slot-stroke);
+  stroke-dasharray: 6 7;
+  stroke-linecap: round;
+}
+/* 有东西拖近：虚线变实线、底色变亮、轻微放大示意吸附 */
+.zj-obj-slot[data-state="over"] {
+  background: var(--zj-obj-card);
+  box-shadow: none;
+  transform: scale(var(--zj-obj-slot-near-scale));
+}
+.zj-obj-slot[data-state="over"] .zj-obj-slot__outline rect {
+  stroke: var(--zj-obj-ink-2);
+  stroke-dasharray: none;
+}
+/* 已放入：凹槽满了，描边退成一条细线 */
+.zj-obj-slot[data-filled] {
+  gap: 8px;
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+}
+.zj-obj-slot[data-filled] .zj-obj-slot__outline rect {
+  stroke: var(--zj-obj-line);
+  stroke-dasharray: none;
+}
+.zj-obj-slot[data-state="disabled"] {
+  opacity: 0.45;
+  cursor: var(--zj-obj-cursor-disabled);
+  transform: none;
+}
+.zj-obj-slot__name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.zj-obj-slot__body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+
+/* ── StepDot：实心=做完，带环=正在这步，空心=还没到 ─────────────── */
+.zj-obj-step {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--zj-obj-radius-pill);
+}
+.zj-obj-step[data-status="done"] {
+  border: 0;
+}
+.zj-obj-step[data-status="done"]::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-ink);
+}
+.zj-obj-step[data-status="current"] {
+  border: var(--zj-obj-stroke) solid var(--zj-obj-accent);
+}
+.zj-obj-step[data-status="current"]::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-accent);
+}
+.zj-obj-step[data-status="todo"] {
+  border: var(--zj-obj-slot-stroke) solid var(--zj-obj-line-strong);
+}

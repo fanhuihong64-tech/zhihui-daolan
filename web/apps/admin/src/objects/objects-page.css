@@ -1,0 +1,378 @@
+/*
+ * 物件样板页的排版：五行物件状态 + 组合场景。颜色与尺寸只引用 tokens.css 的变量，
+ * 字重只用 400 / 500，状态名与数字用等宽字体。
+ */
+
+.zj-objects {
+  min-height: 100dvh;
+  padding: 32px 24px 64px;
+  background: var(--zj-obj-page);
+  color: var(--zj-obj-ink);
+  font-family: var(--zj-font-sans);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.obj-wrap {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* ── 页头（主标按 ref/logo-c2.png 复刻） ───────────────────────── */
+.obj-head {
+  display: flex;
+  align-items: center;
+  padding-bottom: 24px;
+  margin-bottom: 8px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.obj-head__logo {
+  display: block;
+  width: 44px;
+  height: auto;
+}
+
+/* ── 物件分组 ─────────────────────────────────────────────────── */
+.obj-block {
+  padding: 24px 0 8px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.obj-block__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.obj-block__index {
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-ink-3);
+}
+.obj-block__name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.obj-block__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.obj-specimen {
+  flex: 1 1 176px;
+  max-width: 220px;
+  min-width: 0;
+  margin: 0;
+}
+.obj-specimen__stage {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 104px;
+}
+.obj-specimen__stage > .zj-obj-surface,
+.obj-specimen__stage > .zj-obj-card,
+.obj-specimen__stage > .zj-obj-grip,
+.obj-specimen__stage > .zj-obj-slot {
+  width: 100%;
+}
+.obj-specimen__label {
+  margin-top: 8px;
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-ink-3);
+}
+
+/* 按钮三个变体各占一行，变体名在行首 */
+.obj-variants {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+}
+.obj-variant {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.obj-variant__name {
+  padding-top: 13px;
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-ink-2);
+}
+.obj-variant__row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+/* 按钮行的节奏与其他物件一致：按钮 → 10px → 状态名，行高不再撑到 104 */
+.obj-variant__row .obj-specimen__stage {
+  min-height: 44px;
+  align-items: flex-start;
+}
+.obj-variant__row .obj-specimen__label {
+  margin-top: 10px;
+}
+
+/* 按住中的静态展示：进度停在 62%，不动画 */
+.obj-specimen--hold .zj-obj-btn__hold {
+  transform: scaleX(0.62);
+  transition: none;
+}
+
+/* ── 物件里的文字 ─────────────────────────────────────────────── */
+.obj-surface__title {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+.obj-surface__meta,
+.obj-card__meta {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+}
+.obj-card__title {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 500;
+}
+.obj-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.obj-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--zj-obj-accent);
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+/* 凹槽里缩小一档的抓手件 */
+.obj-slot__grip {
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: var(--zj-obj-shadow-card);
+}
+.obj-slot__grip .zj-obj-grip__handle {
+  width: 20px;
+}
+.obj-slot__grip .zj-obj-grip__label {
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* ── 组合场景 ─────────────────────────────────────────────────── */
+.obj-scene {
+  display: grid;
+  gap: 24px;
+  padding-top: 32px;
+}
+.obj-scene__main,
+.obj-scene__side {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+}
+.obj-scene__side {
+  gap: 16px;
+}
+
+.obj-dnd {
+  display: grid;
+  gap: 24px;
+}
+.obj-dnd__grips,
+.obj-dnd__slots {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+/* 流程：圆点 + 等宽编号 + 步骤名，线是进度 */
+.obj-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.obj-flow__step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.obj-flow__line {
+  flex: 1 1 16px;
+  min-width: 12px;
+  height: var(--zj-obj-stroke);
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-line-strong);
+}
+.obj-flow__line[data-done="true"] {
+  background: var(--zj-obj-ink);
+}
+.obj-flow__index {
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-ink-3);
+}
+.obj-flow__name {
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+
+.obj-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 深色系统面板：内缩 20px 的 2px 晨光高光线 + 顶部内高光 */
+.obj-dark {
+  position: relative;
+  overflow: hidden;
+  padding: 28px 16px 16px;
+  border-radius: var(--zj-obj-radius-panel);
+  background: var(--zj-obj-dark-panel);
+  box-shadow: var(--zj-obj-dark-inset);
+  color: var(--zj-obj-dark-ink);
+}
+.obj-dark__line {
+  position: absolute;
+  top: 0;
+  right: 20px;
+  left: 20px;
+  height: 2px;
+  background: var(--zj-obj-panel-line);
+}
+.obj-dark__numbers {
+  display: flex;
+  gap: 32px;
+  margin-top: 8px;
+}
+.obj-dark__value {
+  display: block;
+  font-family: var(--zj-font-mono);
+  font-size: 32px;
+  line-height: 1.1;
+  color: var(--zj-obj-dark-ink);
+}
+.obj-dark__value--accent {
+  color: var(--zj-obj-dark-accent);
+}
+.obj-dark__label {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--zj-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--zj-obj-dark-ink-2);
+}
+
+/* ── 自适应：电脑 1440 / 手机 390 ─────────────────────────────── */
+@media (min-width: 720px) {
+  .obj-dnd {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+  .obj-dnd__slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .zj-objects {
+    padding: 48px 64px 96px;
+  }
+  .obj-scene {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+@media (max-width: 640px) {
+  .zj-objects {
+    padding: 16px 16px 48px;
+  }
+  .obj-block__row {
+    gap: 12px;
+  }
+  .obj-variant {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .obj-variant__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+  }
+  .obj-specimen {
+    flex: 1 1 132px;
+  }
+  .obj-specimen__stage {
+    min-height: 92px;
+  }
+  /* 手机：组合场景竖排，按钮触控高度 ≥ 44px，主按钮独占一行 */
+  .obj-scene {
+    gap: 20px;
+    padding-top: 24px;
+  }
+  .obj-dnd {
+    gap: 20px;
+  }
+  .obj-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .obj-actions > :first-child {
+    grid-column: 1 / -1;
+  }
+  .obj-actions .zj-obj-btn {
+    width: 100%;
+  }
+  .obj-flow {
+    gap: 4px;
+  }
+  .obj-flow__name {
+    font-size: 12px;
+  }
+}
+
+/* ── 无字测试（?notext=1）：只遮文字，图标与图形保留 ────────────── */
+.zj-objects--notext
+  :is(p, span, figcaption, button, h1, h2, h3, strong, em, small, code, dd, dt, li) {
+  color: transparent;
+}
+/* 按钮变体的颜色选择器更重，单独压一层 */
+.zj-objects--notext .zj-obj-btn,
+.zj-objects--notext .zj-obj-btn[data-variant] {
+  color: transparent;
+}
+/* 图标不是字：按变体保留白 / 墨色 */
+.zj-objects--notext .zj-obj-btn[data-variant="primary"] svg,
+.zj-objects--notext .zj-obj-btn[data-variant="danger"] svg {
+  color: var(--zj-obj-on-accent);
+}
+.zj-objects--notext .zj-obj-btn[data-variant="secondary"] svg {
+  color: var(--zj-obj-ink);
+}
+.zj-objects--notext .obj-block__name {
+  color: var(--zj-obj-ink);
+}
+/* 握纹是图形不是字：无字测试里仍在，否则抓手件看不出能拖 */
+.zj-objects--notext .zj-obj-grip__handle {
+  color: var(--zj-obj-ink-2);
+}
