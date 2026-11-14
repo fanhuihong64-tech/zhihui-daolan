@@ -1,9 +1,12 @@
+import { PERMISSIONS } from '@zhijing/contract'
 import { createDatabase, createPool } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
 import { MemoryObjectStorage } from '@zhijing/storage'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PgAssetRepository } from '../src/modules/content/repository.pg.js'
+import { DeviceFleetService } from '../src/modules/device/fleet.pg.js'
+import { DeviceTokenSigner } from '../src/modules/device/tokens.js'
 import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 import { SpaceEditor } from '../src/modules/space/editor.pg.js'
 import { SpaceOperations } from '../src/modules/space/operations.pg.js'
@@ -29,8 +32,17 @@ describe.skipIf(!hasTestDatabase())('空间编辑撤回（PostgreSQL）', () => 
   let network: RouteNetworkEditor
   let recompute: RouteRecomputeService
   let spaceEditor: SpaceEditor
-  const actor = { tenantId: TENANT, userId: USER, scope: undefined }
-  const ids = {} as Record<'project' | 'space' | 'poi1' | 'poi2' | 'poi3' | 'slot', string>
+  let fleet: DeviceFleetService
+  const actor = {
+    tenantId: TENANT,
+    userId: USER,
+    scope: undefined,
+    permissions: new Set(PERMISSIONS),
+  }
+  const ids = {} as Record<
+    'project' | 'space' | 'poi1' | 'poi2' | 'poi3' | 'slot' | 'slot2',
+    string
+  >
   const netId = '019a5d00-0000-7000-8000-000000000e00'
 
   beforeAll(async () => {
@@ -69,6 +81,11 @@ describe.skipIf(!hasTestDatabase())('空间编辑撤回（PostgreSQL）', () => 
     ids.slot = await one(
       `insert into device_slots (tenant_id, project_id, name, space_id, x, y, floor, heading, status)
        values ($1, $2, '大厅屏', $3, 20, 200, 0, 0, 'active') returning id`,
+      [TENANT, ids.project, ids.space],
+    )
+    ids.slot2 = await one(
+      `insert into device_slots (tenant_id, project_id, name, space_id, x, y, floor, heading, status)
+       values ($1, $2, '侧门屏', $3, 60, 200, 0, 0, 'active') returning id`,
       [TENANT, ids.project, ids.space],
     )
     // 构造路网：一条直线 + 点位 / 设备位各一个入口
@@ -113,6 +130,7 @@ describe.skipIf(!hasTestDatabase())('空间编辑撤回（PostgreSQL）', () => 
     ops = new SpaceOperations({ db, spaces: spaceEditor })
     network = new RouteNetworkEditor({ db, spaces: spaceEditor })
     recompute = new RouteRecomputeService({ db, spaces: spaceEditor, network })
+    fleet = new DeviceFleetService({ db, signer: DeviceTokenSigner.ephemeral('t1') })
   }, 120_000)
 
   afterAll(async () => {
@@ -247,5 +265,72 @@ describe.skipIf(!hasTestDatabase())('空间编辑撤回（PostgreSQL）', () => 
         .map(({ inputHash: _hash, poiX: _x, poiY: _y, ...rest }) => rest)
         .sort((a, b) => String(a.poiId).localeCompare(String(b.poiId))),
     ).toEqual([...full.routes].sort((a, b) => a.poiId.localeCompare(b.poiId)))
+  }, 120_000)
+
+  it('设备位单个撤回：坐标 / 楼层 / 朝向回到改前', async () => {
+    const slot = await fleet.getSlot(actor, ids.slot)
+    await fleet.updateSlot(actor, {
+      id: ids.slot,
+      expectedVersion: slot.version,
+      position: { pixel: { x: 30, y: 210 }, floor: 1 },
+      heading: 90,
+    })
+    const item = (await ops.list(actor, ids.space)).items.find(
+      (i) => i.targetType === 'slot' && i.targetIds.includes(ids.slot) && i.canUndo,
+    )
+    expect(item?.kind).toBe('slot_move')
+    await ops.undo(actor, ids.space, item?.id as string)
+    const back = await admin.query<{ x: number; y: number; floor: number; heading: number }>(
+      'select x, y, floor, heading from device_slots where id = $1',
+      [ids.slot],
+    )
+    expect(back.rows[0]).toMatchObject({ x: 20, y: 200, floor: 0, heading: 0 })
+  })
+
+  it('批量挪设备位撤回：一条批次记录，整批一起回；撤回后重算与全量一致', async () => {
+    const s1 = await fleet.getSlot(actor, ids.slot)
+    const s2 = await fleet.getSlot(actor, ids.slot2)
+    await fleet.placeSlots(actor, [
+      {
+        id: ids.slot,
+        expectedVersion: s1.version,
+        spaceId: ids.space,
+        pixel: { x: 25, y: 205 },
+        floor: 0,
+      },
+      {
+        id: ids.slot2,
+        expectedVersion: s2.version,
+        spaceId: ids.space,
+        pixel: { x: 65, y: 205 },
+        floor: 0,
+      },
+    ])
+    const batch = (await ops.list(actor, ids.space)).items.find(
+      (i) => i.targetType === 'slot' && i.targetIds.length === 2 && i.canUndo,
+    )
+    expect(batch?.kind).toBe('slot_move')
+    await ops.undo(actor, ids.space, batch?.id as string)
+    const back = await admin.query<{ id: string; x: number }>(
+      'select id, x from device_slots where id = any($1::uuid[]) order by id',
+      [[ids.slot, ids.slot2]],
+    )
+    expect(back.rows.map((r) => r.x)).toEqual([20, 60])
+
+    // 撤回后跑一次增量重算：缓存结果与现算全量逐项一致（两台设备位）
+    await recompute.run({ tenantId: TENANT, spaceId: ids.space, trigger: 'retry' })
+    for (const slotId of [ids.slot, ids.slot2]) {
+      const full = await network.slotRoutes(actor, ids.space, slotId)
+      const { rows } = await admin.query<{ routes: unknown[] }>(
+        `select routes from route_recompute_results where space_id = $1 and slot_id = $2`,
+        [ids.space, slotId],
+      )
+      const cached = (rows[0]?.routes ?? []) as Array<Record<string, unknown>>
+      expect(
+        cached
+          .map(({ inputHash: _hash, poiX: _x, poiY: _y, ...rest }) => rest)
+          .sort((a, b) => String(a.poiId).localeCompare(String(b.poiId))),
+      ).toEqual([...full.routes].sort((a, b) => a.poiId.localeCompare(b.poiId)))
+    }
   }, 120_000)
 })
