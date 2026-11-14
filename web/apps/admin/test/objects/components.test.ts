@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react'
+import { act, createElement as h, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Card, Grip, ObjButton, Slot, StepDot, Surface } from './components.tsx'
+import { Card, Grip, ObjButton, Slot, StepDot, Surface } from '../../src/objects/components.tsx'
 
 /**
  * 基件单测：状态属性、禁用不可点、危险按钮按住 1 秒、松手取消、抓手件拖进凹槽。
+ * 放在 test/objects（admin 的默认 include 只收 test 目录下的 .test.ts），所以用 createElement 而不是 JSX；
  * 不引 @testing-library（admin 没装），直接在 jsdom 里用 react-dom/client 渲染并派发原生事件。
  */
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -53,20 +54,16 @@ const one = (selector: string) => {
 describe('物件基件', () => {
   it('五种物件与 StepDot 生成，并接受强制状态', () => {
     render(
-      <div>
-        <Surface state="active">纸面</Surface>
-        <Card state="hover">卡片</Card>
-        <ObjButton variant="secondary" state="active">
-          按钮
-        </ObjButton>
-        <Grip id="g1" state="active">
-          抓手件
-        </Grip>
-        <Slot id="s1" state="over">
-          凹槽
-        </Slot>
-        <StepDot status="current" />
-      </div>,
+      h(
+        'div',
+        null,
+        h(Surface, { state: 'active' }, '纸面'),
+        h(Card, { state: 'hover' }, '卡片'),
+        h(ObjButton, { variant: 'secondary', state: 'active' }, '按钮'),
+        h(Grip, { id: 'g1', state: 'active' }, '抓手件'),
+        h(Slot, { id: 's1', state: 'over' }, '凹槽'),
+        h(StepDot, { status: 'current' }),
+      ),
     )
 
     expect(container.textContent).toContain('纸面')
@@ -81,14 +78,12 @@ describe('物件基件', () => {
   it('禁用的卡片与按钮点不动', () => {
     const onClick = vi.fn()
     render(
-      <div>
-        <Card disabled onClick={onClick}>
-          卡片
-        </Card>
-        <ObjButton disabled onPress={onClick}>
-          按钮
-        </ObjButton>
-      </div>,
+      h(
+        'div',
+        null,
+        h(Card, { disabled: true, onClick }, '卡片'),
+        h(ObjButton, { disabled: true, onPress: onClick }, '按钮'),
+      ),
     )
 
     expect(one('.zj-obj-card').getAttribute('data-state')).toBe('disabled')
@@ -101,11 +96,7 @@ describe('物件基件', () => {
   it('危险按钮按住 1 秒才执行', () => {
     vi.useFakeTimers()
     const onPress = vi.fn()
-    render(
-      <ObjButton variant="danger" holdMs={1000} onPress={onPress}>
-        移除
-      </ObjButton>,
-    )
+    render(h(ObjButton, { variant: 'danger', holdMs: 1000, onPress }, '移除'))
     const button = one('.zj-obj-btn')
 
     pointer(button, 'pointerdown')
@@ -120,11 +111,7 @@ describe('物件基件', () => {
   it('危险按钮松手就回退', () => {
     vi.useFakeTimers()
     const onPress = vi.fn()
-    render(
-      <ObjButton variant="danger" holdMs={1000} onPress={onPress}>
-        移除
-      </ObjButton>,
-    )
+    render(h(ObjButton, { variant: 'danger', holdMs: 1000, onPress }, '移除'))
     const button = one('.zj-obj-btn')
 
     pointer(button, 'pointerdown')
@@ -138,12 +125,12 @@ describe('物件基件', () => {
   it('抓手件拖进凹槽触发 onDrop，拖近时凹槽亮起', () => {
     const onDrop = vi.fn()
     render(
-      <div>
-        <Grip id="g1" onDrop={onDrop}>
-          导览屏-01
-        </Grip>
-        <Slot id="shaoshan">韶山红色记忆城</Slot>
-      </div>,
+      h(
+        'div',
+        null,
+        h(Grip, { id: 'g1', onDrop }, '导览屏-01'),
+        h(Slot, { id: 'shaoshan' }, '韶山红色记忆城'),
+      ),
     )
     const grip = one('.zj-obj-grip')
     const slot = one('.zj-obj-slot')
