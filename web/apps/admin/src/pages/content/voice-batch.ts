@@ -81,16 +81,54 @@ export interface EstimateLike {
   provider: string | null
 }
 
-/** 主按钮写结果：生成 12 条语音；下一行：跳过 3 条已有 */
-export function estimateCopy(estimate: EstimateLike | null | undefined): {
+/** 主按钮写结果：生成 12 条语音；下一行：跳过 3 条已有（含服务端去重与本地已有成品） */
+export function estimateCopy(
+  estimate: EstimateLike | null | undefined,
+  alreadyReady = 0,
+): {
   primary: string
   skip: string | null
 } {
   if (!estimate) return { primary: '生成语音', skip: null }
+  const skipped = estimate.skipped + alreadyReady
   return {
     primary: `生成 ${estimate.toSynthesize} 条语音`,
-    skip: estimate.skipped > 0 ? `跳过 ${estimate.skipped} 条已有` : null,
+    skip: skipped > 0 ? `跳过 ${skipped} 条已有` : null,
   }
+}
+
+export interface MatrixCellLike {
+  text: unknown
+  audio: { status: string }
+}
+export interface MatrixRowLike {
+  poiId: string
+  spaceId: string
+  cells: Record<string, MatrixCellLike>
+}
+
+/**
+ * 范围里已经能直接用的成品条数。估算接口的 items 只算「要处理的」，
+ * 已有 ready 音频不会出现在里面，所以「跳过 N 条已有」要按内容表自己数。
+ * 只数选中的语种；没有文字或音频不是 ready/locked 的不算。
+ */
+export function alreadyReadyCount(rows: readonly MatrixRowLike[], state: BatchScopeState): number {
+  const inScope = (row: MatrixRowLike) => {
+    if (state.scope === 'single') return row.poiId === state.currentPoiId
+    if (state.scope === 'selected') return state.poiIds.includes(row.poiId)
+    if (state.scope === 'space') return row.spaceId === state.spaceId
+    return true
+  }
+  let count = 0
+  for (const row of rows) {
+    if (!inScope(row)) continue
+    for (const lang of state.langs) {
+      const cell = row.cells[lang]
+      if (!cell?.text) continue
+      if (cell.audio.status === 'ready' || cell.audio.status === 'locked') count += 1
+    }
+  }
+  return count
 }
 
 export type VoiceButtonBlock = 'nothing' | 'running' | 'unconfigured' | 'no-estimate' | null

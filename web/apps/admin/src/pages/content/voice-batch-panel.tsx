@@ -13,6 +13,7 @@ import { Choice, Field, ObjButton, ObjSelect, objButtonAttrs } from '../../objec
 import { useContentMatrix } from './matrix.tsx'
 import { langName } from './shared.tsx'
 import {
+  alreadyReadyCount,
   type BatchScope,
   type BatchScopeState,
   canEstimate,
@@ -180,7 +181,8 @@ export function VoiceBatchPanel({
     unconfigured: unconfigured || isUnconfigured(est),
     running: running || generate.isPending,
   })
-  const copy = estimateCopy(est)
+  const alreadyReady = useMemo(() => alreadyReadyCount(rows, state), [rows, state])
+  const copy = estimateCopy(est, alreadyReady)
   const failures = failureRows(job, (id) => described.get(id) ?? null)
   const canConfigure = can(session, 'content.voice.provider')
 

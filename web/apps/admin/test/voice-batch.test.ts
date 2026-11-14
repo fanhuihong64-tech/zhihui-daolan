@@ -1,6 +1,7 @@
 import type { TtsJob } from '@zhijing/contract'
 import { describe, expect, it } from 'vitest'
 import {
+  alreadyReadyCount,
   type BatchScopeState,
   canEstimate,
   estimateCopy,
@@ -9,6 +10,7 @@ import {
   jobActions,
   jobNumbers,
   jobStatusLabel,
+  type MatrixRowLike,
   scopeFingerprint,
   toggleLang,
   voiceButtonBlock,
@@ -83,7 +85,14 @@ describe('估算与主按钮', () => {
 
   it('主按钮直接写结果，旁边写跳过几条', () => {
     expect(estimateCopy(estimate)).toEqual({ primary: '生成 12 条语音', skip: '跳过 3 条已有' })
-    expect(estimateCopy({ ...estimate, skipped: 0 }).skip).toBeNull()
+    expect(estimateCopy({ ...estimate, skipped: 0 })).toEqual({
+      primary: '生成 12 条语音',
+      skip: null,
+    })
+    expect(estimateCopy(estimate, 2)).toEqual({
+      primary: '生成 12 条语音',
+      skip: '跳过 5 条已有',
+    })
     expect(estimateCopy(null)).toEqual({ primary: '生成语音', skip: null })
   })
 
@@ -95,6 +104,50 @@ describe('估算与主按钮', () => {
     expect(voiceButtonBlock({ ...baseInput, estimate: null })).toBe('no-estimate')
     expect(voiceButtonBlock({ ...baseInput, estimate, running: true })).toBe('running')
     expect(voiceButtonBlock({ ...baseInput, estimate })).toBeNull()
+  })
+
+  it('跳过数要算上范围里已有 ready 的成品（估算接口不算它们）', () => {
+    const rows: MatrixRowLike[] = [
+      {
+        poiId: 'poi-1',
+        spaceId: 'space-1',
+        cells: {
+          'zh-Hans': { text: { id: 't1' }, audio: { status: 'ready' } },
+          ja: { text: { id: 't2' }, audio: { status: 'stale' } },
+        },
+      },
+      {
+        poiId: 'poi-2',
+        spaceId: 'space-1',
+        cells: {
+          'zh-Hans': { text: { id: 't3' }, audio: { status: 'locked' } },
+        },
+      },
+      {
+        poiId: 'poi-3',
+        spaceId: 'space-2',
+        cells: {
+          'zh-Hans': { text: { id: 't4' }, audio: { status: 'ready' } },
+        },
+      },
+    ]
+    expect(
+      alreadyReadyCount(rows, {
+        ...base,
+        scope: 'selected',
+        poiIds: ['poi-1', 'poi-2'],
+        langs: ['zh-Hans'],
+      }),
+    ).toBe(2)
+    expect(
+      alreadyReadyCount(rows, {
+        ...base,
+        scope: 'space',
+        spaceId: 'space-1',
+        langs: ['zh-Hans'],
+      }),
+    ).toBe(2)
+    expect(alreadyReadyCount(rows, { ...base, scope: 'project', langs: ['zh-Hans', 'ja'] })).toBe(3)
   })
 
   it('语音服务没开：provider 为空，按钮呈不可用形状', () => {
