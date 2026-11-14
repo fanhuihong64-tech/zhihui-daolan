@@ -381,7 +381,10 @@ describe.skipIf(!dbAvailable)(
     })
 
     it('0043 会话层级两列：up 后是两列可空列，down 删掉，再 up 恢复（旧数据不受影响）', async () => {
-      const migrator = new Migrator(admin, await loadMigrations())
+      const migrations = await loadMigrations()
+      const migrator = new Migrator(admin, migrations)
+      const tags = migrations.map((m) => m.tag)
+      const fromScope = tags.slice(tags.indexOf('0043_scope_layers'))
       const columns = async () =>
         (
           await admin.query<{ table_name: string; column_name: string; is_nullable: string }>(
@@ -413,10 +416,14 @@ describe.skipIf(!dbAvailable)(
         { constraint_name: 'sessions_active_project_id_projects_id_fk', delete_rule: 'SET NULL' },
         { constraint_name: 'users_last_project_id_projects_id_fk', delete_rule: 'SET NULL' },
       ])
+      // 先回退比 0043 新的迁移，再单独验证 0043 的回退与重做
+      for (const newer of fromScope.slice(1).reverse()) {
+        expect(await migrator.down()).toEqual([newer])
+      }
       expect(await migrator.down()).toEqual(['0043_scope_layers'])
       expect(await columns()).toEqual([])
       expect(await foreignKeys()).toEqual([])
-      expect(await migrator.up()).toEqual(['0043_scope_layers'])
+      expect(await migrator.up()).toEqual(fromScope)
       expect(await columns()).toHaveLength(2)
       expect((await foreignKeys()).map((fk) => fk.delete_rule)).toEqual(['SET NULL', 'SET NULL'])
     })
