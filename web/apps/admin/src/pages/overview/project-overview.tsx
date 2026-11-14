@@ -133,11 +133,11 @@ function StartGuide({ progress }: { progress: ProjectProgress }) {
                   aria-current={isCurrent ? 'step' : undefined}
                 >
                   <Link to={s.to} search={keepP(s.search)} className="zj-guide__step">
-                    <span className="zj-guide__step-head">
+                    <span className="zj-guide__step-rail">
                       <StepDot status={s.done ? 'done' : isCurrent ? 'current' : 'todo'} />
-                      <span className={cx('zj-guide__step-title', s.done && 'is-done')}>
-                        {s.title}
-                      </span>
+                    </span>
+                    <span className={cx('zj-guide__step-title', s.done && 'is-done')}>
+                      {s.title}
                       {s.done && <span className="sr-only">（已完成）</span>}
                     </span>
                     <span className="zj-guide__step-detail">{s.detail}</span>
