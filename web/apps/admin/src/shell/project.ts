@@ -1,7 +1,14 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import type { Project } from '@zhijing/contract'
+import { useToast } from '@zhijing/ui'
 import { useCallback, useSyncExternalStore } from 'react'
+import { authApi } from '../api/auth-client.ts'
 import { useProjects } from '../api/queries.ts'
+import { activeProjectId } from '../auth/access.ts'
+import { enterProjectFlow } from '../auth/access-switch.ts'
+import { applySession, sessionKey } from '../auth/apply-session.ts'
+import { useSession } from '../auth/session.tsx'
 
 /**
  * 当前项目进 URL（?p=<项目 ID>）：分享链接、刷新、前进后退都保留；切换项目时停留在原模块。
@@ -72,13 +79,16 @@ export interface CurrentProject {
   refetch: () => void
 }
 
-/** 当前项目：URL 里的 p → 最近使用 → 列表第一个 */
+/** 当前项目：会话里的当前项目 → URL 的 p → 最近使用 → 列表第一个 */
 export function useCurrentProject(scope = projectScope()): CurrentProject {
   const search = useSearch({ strict: false }) as { p?: string }
+  const session = useSession()
+  const active = activeProjectId(session)
   const recent = useRecentProjects(scope)
   const query = useProjects()
   const projects = query.data ?? NONE
   const project =
+    projects.find((p) => p.id === active) ??
     projects.find((p) => p.id === search.p) ??
     recent.map((id) => projects.find((p) => p.id === id)).find(Boolean) ??
     projects[0]
@@ -91,18 +101,39 @@ export function useCurrentProject(scope = projectScope()): CurrentProject {
   }
 }
 
-/** 切换项目：只改 URL 里的 p，停留在当前模块 */
+/**
+ * 切换项目：调 enter-project 让服务端把当前项目记进会话，再用返回的会话整体替换本地会话，
+ * 然后跳到该项目首页。项目已不在数据范围（403）时提示并刷新会话，不显示错误码。
+ */
 export function useSwitchProject(scope = projectScope()) {
   const navigate = useNavigate()
+  const client = useQueryClient()
+  const { toast } = useToast()
+  const session = useSession()
+  const hasAccess = Boolean(session.access)
   return useCallback(
     (id: string) => {
-      pushRecent(scope, id)
-      void navigate({
-        to: '.',
-        search: (prev: Record<string, unknown>) => ({ ...dropProjectBound(prev), p: id }),
-      } as never)
+      // 旧服务端没有 access 也没有 enter-project：只改 URL 的 p，停留在当前模块
+      if (!hasAccess) {
+        pushRecent(scope, id)
+        void navigate({
+          to: '.',
+          search: (prev: Record<string, unknown>) => ({ ...dropProjectBound(prev), p: id }),
+        } as never)
+        return
+      }
+      void enterProjectFlow(id, {
+        enterProject: async (projectId) => authApi.enterProject({ projectId }),
+        apply: async (session) => {
+          await applySession(client, session)
+          pushRecent(scope, id)
+        },
+        refresh: () => client.invalidateQueries({ queryKey: sessionKey }),
+        notify: ({ title, description }) => toast({ title, description, tone: 'danger' }),
+        go: (target) => void navigate({ to: target.to, search: target.search } as never),
+      })
     },
-    [navigate, scope],
+    [navigate, client, toast, scope, hasAccess],
   )
 }
 

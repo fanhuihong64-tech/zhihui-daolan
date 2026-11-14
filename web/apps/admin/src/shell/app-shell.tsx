@@ -23,20 +23,11 @@ import {
   useCommandPaletteHotkey,
   useToast,
 } from '@zhijing/ui'
-import {
-  Check,
-  ChevronRight,
-  ChevronsUpDown,
-  Ellipsis,
-  LogOut,
-  Moon,
-  RotateCw,
-  Search,
-  Sun,
-} from 'lucide-react'
+import { ChevronRight, Ellipsis, LogOut, Moon, Search, Sun } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
+import { deniedSystemRoute, levelTarget } from '../auth/access.ts'
 import { useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { ObjButton } from '../objects/components.tsx'
 import { LogoMark } from '../objects/logo-mark.tsx'
@@ -44,6 +35,8 @@ import { updateSettings, useSettings } from '../settings.ts'
 import { UploadProvider } from '../upload/UploadTray.tsx'
 import { AssistAlert } from './assist-alert.tsx'
 import { BUILD, buildLabel } from './build-info.ts'
+import { NoProjectLanding, NoSystemAccess } from './layer-states.tsx'
+import { LayerSwitch } from './layer-switch.tsx'
 import {
   type Access,
   accessOf,
@@ -51,11 +44,12 @@ import {
   isPlatformSession,
   MOBILE_PLATFORM,
   MOBILE_PRIMARY,
+  MOBILE_SYSTEM,
   type ModuleId,
-  NAV,
+  moduleLayer,
   NAV_INTENTS,
   type NavDef,
-  PLATFORM_NAV,
+  navForLayer,
   SETTINGS_NAV,
   settingsEntry,
   splitMobileNav,
@@ -65,14 +59,7 @@ import { NotificationBell, NotificationDrawer, useMarkRead } from './notificatio
 import { useIntentContext } from './palette/context.ts'
 import { execute } from './palette/execute.ts'
 import { IntentPalette, loadIntentEngine } from './palette/intent-palette.tsx'
-import {
-  orderProjects,
-  pushRecent,
-  setProjectScope,
-  useCurrentProject,
-  useRecentProjects,
-  useSwitchProject,
-} from './project.ts'
+import { pushRecent, setProjectScope, useCurrentProject, useSwitchProject } from './project.ts'
 import { useRealtime } from './realtime.ts'
 import { UnitBar } from './unit-bar.tsx'
 
@@ -172,15 +159,19 @@ function SideItem({
 
 function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
   const session = useSession()
+  const nav = navForLayer(session)
   const settings = settingsEntry(session)
-  const platform = isPlatformSession(session)
-  const items = visibleNav(session, platform ? PLATFORM_NAV : NAV)
+  const items = visibleNav(session, nav.items)
   const path = useRouterState({ select: (s) => s.location.pathname })
+  const showSettings = nav.system && settings.access.state === 'ok'
   return (
     <nav aria-label="主导航" className={cx('zj-sidebar', rail && 'zj-sidebar--rail')}>
       <div className={cx('zj-sidebar__brand', rail && 'zj-sidebar__brand--rail')}>
         <LogoMark className="zj-sidebar__logo" />
         {!rail && <span className="zj-sidebar__brand-name">知径</span>}
+      </div>
+      <div className="zj-sidebar__layer">
+        <LayerSwitch rail={rail} />
       </div>
       <div className="zj-sidebar__nav">
         {items.map((d) => (
@@ -195,15 +186,19 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
         ))}
       </div>
       <div className="zj-sidebar__foot">
-        {settings.access.state === 'ok' && (
+        {showSettings && (
           <SideItem
-            def={platform ? { ...settings.def, label: '账号与权限' } : settings.def}
+            def={
+              nav.system && isPlatformSession(session)
+                ? { ...settings.def, label: '账号与权限' }
+                : settings.def
+            }
             current={module === 'settings' && rail}
             rail={rail}
             access={settings.access}
           />
         )}
-        {!rail && module === 'settings' && (
+        {!rail && nav.system && module === 'settings' && (
           <div className="zj-sidebar__subnav">
             {SETTINGS_NAV.map((d) => {
               const access = accessOf(session, d)
@@ -239,12 +234,24 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
   )
 }
 
-/** 手机底部：5 个常用入口 + 更多（其余模块、设置、主题） */
-function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void }) {
+/** 手机底部：5 个常用入口 + 更多（其余模块、设置、主题）；入口按当前层取 */
+function BottomNav({
+  module,
+  onMore,
+  blocked,
+}: {
+  module: ModuleId
+  onMore: () => void
+  blocked: boolean
+}) {
   const session = useSession()
-  const platform = isPlatformSession(session)
-  const ids = platform ? MOBILE_PLATFORM : MOBILE_PRIMARY
-  const shown = visibleNav(session, platform ? PLATFORM_NAV : NAV)
+  const nav = navForLayer(session)
+  const shown = visibleNav(session, [...nav.items, ...nav.settings])
+  const ids = nav.system
+    ? isPlatformSession(session)
+      ? MOBILE_PLATFORM
+      : MOBILE_SYSTEM
+    : MOBILE_PRIMARY
   const { primary } = splitMobileNav(shown, ids)
   return (
     <nav
@@ -277,7 +284,7 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
         type="button"
         onClick={onMore}
         className={cx(focusRing, 'zj-obj-nav')}
-        aria-current={!primary.some((d) => d.id === module) ? 'page' : undefined}
+        aria-current={!blocked && !primary.some((d) => d.id === module) ? 'page' : undefined}
       >
         <Ellipsis {...iconLg} aria-hidden />
         更多
@@ -316,10 +323,17 @@ function MoreSheet({
 }) {
   const session = useSession()
   const settings = useSettings()
-  const platform = isPlatformSession(session)
-  const ids = platform ? MOBILE_PLATFORM : MOBILE_PRIMARY
-  const { rest: navRest } = splitMobileNav(visibleNav(session, platform ? PLATFORM_NAV : NAV), ids)
-  const rest = [...navRest, ...visibleNav(session, SETTINGS_NAV)]
+  const nav = navForLayer(session)
+  const ids = nav.system
+    ? isPlatformSession(session)
+      ? MOBILE_PLATFORM
+      : MOBILE_SYSTEM
+    : MOBILE_PRIMARY
+  const { rest: navRest } = splitMobileNav(
+    visibleNav(session, [...nav.items, ...nav.settings]),
+    ids,
+  )
+  const rest = navRest
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="更多">
       <ul className="flex flex-col gap-1" aria-label="更多入口">
@@ -358,81 +372,6 @@ function MoreSheet({
         {buildLabel(BUILD)}
       </p>
     </Sheet>
-  )
-}
-
-function ProjectSwitcher({ compact }: { compact: boolean }) {
-  const session = useSession()
-  const scope = `${session.user.id}.${session.tenant.id}`
-  const { project, projects, isPending, error, refetch } = useCurrentProject(scope)
-  const recent = useRecentProjects(scope)
-  const switchProject = useSwitchProject(scope)
-  const navigate = useNavigate()
-  const ordered = orderProjects(projects, recent)
-  const recentCount = ordered.filter((p) => recent.includes(p.id)).length
-  const label = project?.name ?? (isPending ? '加载项目…' : error ? '项目加载失败' : '还没有项目')
-  const items = isPending
-    ? [{ label: '正在加载项目…', disabled: true, onSelect: () => {} }]
-    : error
-      ? [
-          { type: 'label' as const, label: '项目列表没加载出来' },
-          { label: '重新加载', icon: <RotateCw {...icon} aria-hidden />, onSelect: refetch },
-        ]
-      : projects.length === 0
-        ? [
-            { type: 'label' as const, label: '这个单位还没有项目' },
-            { label: '去项目页', onSelect: () => void navigate({ to: '/projects' } as never) },
-          ]
-        : [
-            ...(recentCount ? [{ type: 'label' as const, label: '最近使用' }] : []),
-            ...ordered.flatMap((p, i) => [
-              ...(i === recentCount && recentCount > 0 && i < ordered.length
-                ? [{ type: 'separator' as const }, { type: 'label' as const, label: '全部项目' }]
-                : []),
-              {
-                label: p.name,
-                icon:
-                  p.id === project?.id ? (
-                    <Check {...icon} aria-hidden className="text-accent-primary" />
-                  ) : (
-                    <span aria-hidden className="size-4" />
-                  ),
-                onSelect: () => switchProject(p.id),
-              },
-            ]),
-            { type: 'separator' as const },
-            {
-              label: '全部项目与项目设置',
-              icon: <span aria-hidden className="size-4" />,
-              onSelect: () =>
-                void navigate({
-                  to: '/projects',
-                  search: ((prev: Record<string, unknown>) => ({ p: prev.p })) as never,
-                } as never),
-            },
-          ]
-  return (
-    <Menu
-      aria-label="切换项目"
-      items={items}
-      trigger={
-        <button
-          type="button"
-          data-testid="zj-project-switcher"
-          data-variant="secondary"
-          data-size="sm"
-          className={cx(focusRing, 'zj-obj-btn')}
-        >
-          <span className="truncate">{label}</span>
-          {!compact && project && (
-            <span className="zj-obj-btn__code font-mono text-small text-text-muted">
-              {project.code}
-            </span>
-          )}
-          <ChevronsUpDown {...icon} aria-hidden className="shrink-0" />
-        </button>
-      }
-    />
   )
 }
 
@@ -559,7 +498,7 @@ function useFrecency(session: Session): FrecencyStore | undefined {
   return store
 }
 
-/** 空输入时的建议：可进的页面 + 常用设置 */
+/** 空输入时的建议：可进的页面 + 常用设置（按当前层给，见 navForLayer） */
 function useSuggestions(session: Session, projectName: string | undefined): Intent[] {
   return useMemo(() => {
     const out: Intent[] = []
@@ -573,8 +512,9 @@ function useSuggestions(session: Session, projectName: string | undefined): Inte
         explanation,
         sources: ['rules'],
       })
-    // 平台总控里不出项目模块的跳转；平台页面没有对应意图（NAV_INTENTS 只穷举项目与设置模块）
-    for (const d of isPlatformSession(session) ? [] : visibleNav(session, NAV)) {
+    const layer = navForLayer(session)
+    // 平台页面没有对应意图（NAV_INTENTS 只穷举项目与设置模块）
+    for (const d of visibleNav(session, layer.items)) {
       const id = d.id
       if (id === 'settings' || isPlatformNavId(id)) continue
       const [action, object] = NAV_INTENTS[id]
@@ -586,7 +526,7 @@ function useSuggestions(session: Session, projectName: string | undefined): Inte
           : d.label,
       )
     }
-    for (const d of SETTINGS_NAV) {
+    for (const d of layer.settings) {
       const id = d.id
       if (id === 'settings' || isPlatformNavId(id) || accessOf(session, d).state !== 'ok') continue
       const [action, object] = NAV_INTENTS[id]
@@ -648,14 +588,42 @@ function Shell() {
   const ctx = useIntentContext(session, current, frecency, palette)
   const suggestions = useSuggestions(session, current.project?.name)
 
-  // 平台总控与项目工作区各走各的页面：平台会话打开项目页 → 回总控；客户会话打开平台页 → 回项目一览
+  // 层与路由对齐：系统账号在项目层页面（刷新 / 手输网址）→ 回系统首页；
+  // 旧会话没有 access 时照旧按平台方 / 客户单位跳。
   const platform = isPlatformSession(session)
+  const access = session.access
+  const routeLayer = moduleLayer(module)
+  const target = levelTarget(session)
+  const blocked = deniedSystemRoute(session, routeLayer)
+  const platformOnly = module.startsWith('platform') && !isPlatformSession(session)
+  const redirecting =
+    Boolean(access) &&
+    !blocked &&
+    ((target.kind === 'system' && routeLayer === 'project') || platformOnly)
   useEffect(() => {
+    if (access) {
+      const next = levelTarget(session)
+      if (next.kind === 'system' && moduleLayer(module) === 'project') {
+        void navigate({ to: next.to, search: next.search, replace: true } as never)
+        return
+      }
+      // 客户单位的系统账号打开平台总控的网址：回系统首页；项目管理员由 blocked 落空状态
+      if (
+        module.startsWith('platform') &&
+        !isPlatformSession(session) &&
+        !deniedSystemRoute(session, 'system')
+      ) {
+        void navigate(
+          (next.kind === 'empty' ? { to: '/' } : { to: next.to, search: next.search }) as never,
+        )
+      }
+      return
+    }
     const inPlatform = module.startsWith('platform')
     if (platform && !inPlatform && module !== 'settings')
       void navigate({ to: '/platform', replace: true } as never)
     else if (!platform && inPlatform) void navigate({ to: '/', replace: true } as never)
-  }, [platform, module, navigate])
+  }, [access, session, module, navigate, platform])
 
   // 当前项目记进"最近使用"
   useEffect(() => {
@@ -780,6 +748,9 @@ function Shell() {
       },
     })
 
+  // 没有任何可进入的项目：整页空状态（只有退出登录），侧栏与顶栏都不出现
+  if (access && access.landing === null) return <NoProjectLanding />
+
   return (
     <div data-testid="zj-shell" className="zj-objects zj-shell">
       {!mobile && <Sidebar module={module} rail={bp === 'tablet'} />}
@@ -787,7 +758,7 @@ function Shell() {
         <header className="zj-topbar">
           {mobile && <LogoMark className="zj-topbar__logo" />}
           <UnitBar compact={mobile} />
-          {!isPlatformSession(session) && <ProjectSwitcher compact={mobile} />}
+          {mobile && <LayerSwitch compact />}
           {bp === 'desktop' && <Breadcrumbs crumbs={crumbs} />}
           <div className="zj-topbar__actions">
             {mobile ? (
@@ -824,11 +795,15 @@ function Shell() {
         <div className="zj-content" data-testid="zj-main">
           {/* 页面切换：新页面淡入并上移几像素（CSS zj-rise，与 motion rise 预设同口径，
               减弱动效时只淡入）；不做退场，避免两段等待 */}
-          <div key={path} className="zj-rise h-full">
-            <Outlet />
-          </div>
+          {blocked ? (
+            <NoSystemAccess />
+          ) : redirecting ? null : (
+            <div key={path} className="zj-rise h-full">
+              <Outlet />
+            </div>
+          )}
         </div>
-        {mobile && <BottomNav module={module} onMore={() => setMore(true)} />}
+        {mobile && <BottomNav module={module} onMore={() => setMore(true)} blocked={blocked} />}
       </div>
       <IntentPalette
         open={palette}

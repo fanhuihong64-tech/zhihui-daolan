@@ -68,6 +68,8 @@
   --zj-obj-row-height: 56px;
   --zj-obj-tab-height: 36px;
   --zj-obj-nav-height: var(--zj-layout-nav-item);
+  /* 层切换面板里的项目列表高度：四行半，滚动不顶满屏 */
+  --zj-layer-list: 320px;
 
   /* 光标：一种外观对应一种用法，光标也由物件决定 */
   --zj-obj-cursor-surface: default;
