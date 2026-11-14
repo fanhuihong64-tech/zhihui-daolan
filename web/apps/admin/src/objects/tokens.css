@@ -3,10 +3,11 @@
  * 只在这里定义一次，components.css 与 objects-page.css 只引用变量。
  *
  * 色值取自《知径设计规范 v2》与《形状即用法》2A-1 的取值：页面底更暖、线一律墨黑 8%。
- * tokens 包本期不动（任务书要求），因此写成 .zj-objects 作用域内的局部变量；基件只在样板页里使用。
+ * tokens 包本期不动（任务书要求），因此写成这里的局部变量。挂在 :root 而不是 .zj-objects：
+ * 手机抽屉、弹窗都 portal 到 body，离开 .zj-objects 后按钮会丢面、边和底部暗边。
  * 行尾的 check-styles-ignore 与 customize/terminal-preview.css 同一做法：局部调色板在这里集中说明来处。
  */
-.zj-objects {
+:root {
   /* 面与字（warm 墨白） */
   --zj-obj-page: #f7f4ee; /* check-styles-ignore 物件语法 2A-1：页面底 */
   --zj-obj-card: #fdfbf7; /* check-styles-ignore 物件语法 2A-1：卡片底 */
@@ -96,7 +97,7 @@
 
 /* 深色主题：同一组语义换成深色面阶（设计规范 v2 的深色面板三档）。
    只换面与字，形状与手感不动；跟着 <html data-theme> 或系统偏好翻面。 */
-[data-theme="dark"] .zj-objects {
+[data-theme="dark"] {
   --zj-obj-page: var(--zj-obj-dark);
   --zj-obj-card: var(--zj-obj-dark-panel);
   --zj-obj-raised: var(--zj-obj-dark-raised);
@@ -114,7 +115,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .zj-objects {
+  :root:not([data-theme="light"]) {
     --zj-obj-page: var(--zj-obj-dark);
     --zj-obj-card: var(--zj-obj-dark-panel);
     --zj-obj-raised: var(--zj-obj-dark-raised);
