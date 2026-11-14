@@ -17,7 +17,6 @@ import {
   IconButton,
   icon,
   Textarea,
-  textLink,
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
@@ -33,6 +32,7 @@ import {
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
 import { can, useSession } from '../auth/session.tsx'
+import { objButtonAttrs } from '../objects/components.tsx'
 import { formatSeconds, statusTone, useNow, waitedSeconds } from '../pages/assist/format.ts'
 import { Num } from '../pages/assist/num.tsx'
 import { AssistPosition } from '../pages/assist/position.tsx'
@@ -448,7 +448,7 @@ export function AssistRequestPanel({
             <Link
               to="/assist"
               search={((prev: Record<string, unknown>) => ({ p: prev.p, request: r.id })) as never}
-              className={cx(textLink, 'self-start text-small')}
+              {...objButtonAttrs('secondary', 'self-start', 'sm')}
             >
               在求助记录里查看
             </Link>

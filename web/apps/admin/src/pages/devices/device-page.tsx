@@ -26,6 +26,7 @@ import {
   useSpaces,
 } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { objButtonAttrs } from '../../objects/components.tsx'
 import { LAYER_LABEL, sourceText, valueText } from '../customize/model.ts'
 import { appVersionLabel, formatMoment, splitContentVersion, statusLabel } from '../format.ts'
 import { screenText } from '../platform/shared.tsx'
@@ -570,14 +571,7 @@ export function DevicePage() {
   const space = spaces.data?.find((s) => s.id === (slot?.spaceId ?? d?.spaceId))
 
   const back = (
-    <Link
-      to="/devices"
-      search={keepP}
-      className={cx(
-        focusRing,
-        'inline-flex items-center gap-1 self-start rounded-control text-small text-text-secondary transition-colors hover:text-text-primary',
-      )}
-    >
+    <Link to="/devices" search={keepP} {...objButtonAttrs('secondary', 'self-start', 'sm')}>
       <ArrowLeft {...icon} aria-hidden />
       全部设备
     </Link>
@@ -681,10 +675,7 @@ export function DevicePage() {
                       id: d.id,
                     })) as never
                   }
-                  className={cx(
-                    focusRing,
-                    'shrink-0 rounded-tag text-small whitespace-nowrap text-(--zj-link-fg) hover:text-(--zj-link-hover-fg)',
-                  )}
+                  {...objButtonAttrs('secondary', 'shrink-0', 'sm')}
                 >
                   改这台的定制
                 </Link>

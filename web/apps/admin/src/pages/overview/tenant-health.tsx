@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
-import { cx, focusRing, Notice } from '@zhijing/ui'
+import { Notice } from '@zhijing/ui'
 import { useTenantHealth } from '../../api/brain.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { objButtonAttrs } from '../../objects/components.tsx'
 import { useCurrentProject } from '../../shell/project.ts'
 
 /**
@@ -26,10 +27,7 @@ export function TenantHealthBar() {
         <Link
           to={issues[0]?.link === '/release' ? '/release' : '/space'}
           search={keepP}
-          className={cx(
-            focusRing,
-            'text-small whitespace-nowrap underline-offset-4 hover:underline',
-          )}
+          {...objButtonAttrs('secondary', undefined, 'sm')}
         >
           去处理
         </Link>
