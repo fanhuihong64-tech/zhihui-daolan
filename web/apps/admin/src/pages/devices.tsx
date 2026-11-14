@@ -117,11 +117,10 @@ function makeColumns(
     {
       key: 'name',
       header: '设备位',
-      grow: 2,
+      // 返工一：侧板打开时设备名列收窄，把宽度让给「实际版本」，1440 下版本不再被截成省略号
+      grow: openId ? 1.2 : 2,
       // B1-1c：详情抽屉打开时列表变窄，名称列保底宽度，名字单行省略（悬停看全名），不再折成两三行
-      // 返工二 P3：抽屉打开时降到 160——各列最小宽之和还要算上表格行内边距
-      // （px-2 共 16px）与边框，176 时 1280 宽下仍溢出 6px（实测坐实）
-      minWidth: openId ? '160px' : '224px',
+      minWidth: openId ? '140px' : '224px',
       mobile: 'title',
       cell: (r) => (
         <span className="flex min-w-0 items-center gap-2">
@@ -167,10 +166,9 @@ function makeColumns(
     {
       key: 'status',
       header: '状态',
-      grow: 2,
+      grow: openId ? 1.2 : 2,
       // R7 返工：「离线 · 11月9日 08:36」整串放得下，不再溢出压到求助列
-      // 返工二 P3：抽屉打开时降到 136（状态串本体约 110px，够用），给总宽松绑
-      minWidth: openId ? '136px' : '152px',
+      minWidth: openId ? '128px' : '152px',
       mobile: 'trailing',
       cell: (r) => <RowStatus row={r} now={now} />,
     },
@@ -232,10 +230,10 @@ function makeColumns(
       key: 'version',
       // 终端实际装的（心跳上报），不是后台期望下发的
       header: '实际版本',
-      grow: 1.3,
+      grow: openId ? 2 : 1.3,
       // B1-1d：「App 0.8.0 · 内容 v3」一行放得下，不再被压成「App 0.2.…」
-      // 返工二 P3：抽屉打开时降到 140（单元格本身 truncate＋title 全串，见 ActualVersion）
-      minWidth: openId ? '140px' : '176px',
+      // 返工一：抽屉打开时保底 188，1440 下「App ZJ1.0 · 内容 v1」完整显示
+      minWidth: openId ? '188px' : '176px',
       mono: true,
       // 手机卡片放次行（一行排开），现场拿手机也能核对终端装的是哪一版
       mobile: 'meta',
