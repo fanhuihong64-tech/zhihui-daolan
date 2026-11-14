@@ -346,6 +346,70 @@ export const pois = pgTable(
   ],
 )
 
+/** 一条操作快照（撤回用）：只留能还原与判冲突的字段 */
+export interface SpaceOperationSnapshot {
+  id: string
+  version: number
+  x?: number | null
+  y?: number | null
+  floor?: number
+  heading?: number | null
+  spaceId?: string | null
+  name?: string | { zh: string; en?: string }
+  status?: string
+  typeId?: string | null
+  iconKey?: string | null
+  displayLevel?: string
+  deletedAt?: string | null
+}
+
+/**
+ * 空间编辑操作记录（二期 2C，0050）：点位 / 设备位的移动（单个与批量）、增删与关键字段修改各记一行。
+ * 批量移动 = 一行，一条批次 id；before / after 是对象快照数组，撤回按它还原。
+ * 撤回本身也记一行（kind = undo，undo_of 指向被撤回的那条），为以后「重做」留位置。
+ */
+export const spaceEditOperations = pgTable(
+  'space_edit_operations',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    /** 一次用户操作（批量移动 / 批量改）共用一个批次 id；单条操作也有一条 */
+    batchId: uuid('batch_id').notNull(),
+    /** poi_move / poi_batch_move / poi_update / poi_create / poi_delete / slot_move / slot_update / undo */
+    kind: text('kind').notNull(),
+    /** poi / slot */
+    targetType: text('target_type').notNull(),
+    targetIds: uuid('target_ids').array().notNull(),
+    before: jsonb('before').$type<SpaceOperationSnapshot[]>().notNull().default(sql`'[]'::jsonb`),
+    after: jsonb('after').$type<SpaceOperationSnapshot[]>().notNull().default(sql`'[]'::jsonb`),
+    actorUserId: uuid('actor_user_id'),
+    undoneAt: timestamptz('undone_at'),
+    undoneBy: uuid('undone_by'),
+    /** 撤回记录指回被撤回的那条；普通操作为空 */
+    undoOf: uuid('undo_of'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('space_edit_operations_space_idx').on(t.spaceId, t.createdAt.desc()),
+    index('space_edit_operations_actor_idx').on(t.spaceId, t.actorUserId, t.createdAt.desc()),
+    index('space_edit_operations_tenant_idx').on(t.tenantId, t.createdAt.desc()),
+    index('space_edit_operations_batch_idx').on(t.batchId),
+    check(
+      'space_edit_operations_kind_check',
+      sql`${t.kind} in ('poi_move', 'poi_batch_move', 'poi_update', 'poi_create', 'poi_delete', 'slot_move', 'slot_update', 'undo')`,
+    ),
+    check('space_edit_operations_target_check', sql`${t.targetType} in ('poi', 'slot')`),
+  ],
+)
+
 /**
  * 路网（M2 I3，0007）：每个空间一张节点 / 边图。整图保存（编辑器本地撤销重做，保存时整张替换，version 乐观锁）。
  * 像素坐标为准；lng / lat 是保存时按生效底图算的伪经纬度（终端 MapLibre 直接用，换底图版本时重算）。
@@ -491,6 +555,13 @@ export const routeRecomputeRuns = pgTable(
     trigger: text('trigger').notNull(),
     /** queued / running / ok / deferred / failed */
     status: text('status').notNull().default('running'),
+    /** 本次是增量还是全量（0052）；旧记录按全量看 */
+    mode: text('mode').notNull().default('full'),
+    /** 本次重算的「设备位 → 点位」配对数，totalPairs 是全部配对数 */
+    affectedPairs: integer('affected_pairs').notNull().default(0),
+    totalPairs: integer('total_pairs').notNull().default(0),
+    /** 退回全量的原因（受影响范围过大、缓存指纹对不上等） */
+    fallbackReason: text('fallback_reason'),
     changedNodes: integer('changed_nodes').notNull().default(0),
     changedEdges: integer('changed_edges').notNull().default(0),
     reattached: integer('reattached').notNull().default(0),
@@ -509,6 +580,47 @@ export const routeRecomputeRuns = pgTable(
       'route_recompute_runs_status_check',
       sql`${t.status} in ('queued', 'running', 'ok', 'deferred', 'failed')`,
     ),
+    check('route_recompute_runs_mode_check', sql`${t.mode} in ('incremental', 'full')`),
+  ],
+)
+
+/**
+ * 路网重算结果缓存（二期 2C，0052）：每台设备位一行，存「到全部点位」的路线 JSON。
+ * 增量重算复用未受影响的配对；graphHash 是算这一行时的整图指纹，对不上就退回全量。
+ */
+export const routeRecomputeResults = pgTable(
+  'route_recompute_results',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    slotId: uuid('slot_id')
+      .notNull()
+      .references(() => deviceSlots.id, { onDelete: 'cascade' }),
+    networkVersion: integer('network_version').notNull().default(0),
+    /** 算这一行时的整图指纹（节点/边/设置规范化后 SHA-256） */
+    graphHash: text('graph_hash').notNull(),
+    /** m / px */
+    unit: text('unit').notNull().default('px'),
+    originOnNetwork: boolean('origin_on_network').notNull().default(false),
+    originNodeId: text('origin_node_id'),
+    originX: doublePrecision('origin_x'),
+    originY: doublePrecision('origin_y'),
+    /** PrecomputedRoute[]（契约外的内部缓存） */
+    routes: jsonb('routes').$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('route_recompute_results_slot_key').on(t.spaceId, t.slotId),
+    index('route_recompute_results_tenant_idx').on(t.tenantId, t.updatedAt.desc()),
+    check('route_recompute_results_unit_check', sql`${t.unit} in ('m', 'px')`),
   ],
 )
 
@@ -1631,11 +1743,20 @@ export const ttsJobs = pgTable(
     charsEstimated: integer('chars_estimated').notNull().default(0),
     charsBilled: integer('chars_billed').notNull().default(0),
     status: text('status').notNull().default('queued'),
+    /** 提交方带的幂等键（0051）：同键重复提交返回同一个批次，不再排队 */
+    idempotencyKey: text('idempotency_key'),
     startedAt: timestamptz('started_at'),
     finishedAt: timestamptz('finished_at'),
+    /** 取消时间（0051）；取消时未开始的条目一并作废 */
+    cancelledAt: timestamptz('cancelled_at'),
+    /** 最近一次「只重试失败项」的时间（0051） */
+    lastRetriedAt: timestamptz('last_retried_at'),
   },
   (t) => [
     index('tts_jobs_project_idx').on(t.tenantId, t.projectId, t.id),
+    uniqueIndex('tts_jobs_idempotency_key')
+      .on(t.tenantId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null`),
     check(
       'tts_jobs_status_check',
       sql`${t.status} in ('queued', 'running', 'paused_quota', 'done', 'cancelled')`,

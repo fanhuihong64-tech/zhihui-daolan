@@ -24,6 +24,7 @@ export * from './env.ts'
 export * from './idempotency.ts'
 export * from './identity.ts'
 export * from './migrator.ts'
+export * from './operations.ts'
 export * from './outbox.ts'
 export * from './roles.ts'
 export * from './rollback-check.ts'
@@ -63,6 +64,7 @@ export type {
   RouteRow,
   SessionRow,
   SpaceGeorefValue,
+  SpaceOperationSnapshot,
   SpaceRow,
   SpeechProviderConfigRow,
   SystemHealthCheckRow,
@@ -110,9 +112,11 @@ export {
   routeEdges,
   routeNetworks,
   routeNodes,
+  routeRecomputeResults,
   routeRecomputeRuns,
   routes,
   sessions,
+  spaceEditOperations,
   spaces,
   speechProviderConfigs,
   systemHealthChecks,
