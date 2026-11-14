@@ -154,6 +154,12 @@ export function createContentRouters(deps: {
         v().generate(a(context), input),
       ),
       job: guarded.voice.job.handler(({ input, context }) => v().job(a(context), input.id)),
+      cancel: guarded.voice.cancel.handler(({ input, context }) =>
+        v().cancel(a(context), input.id),
+      ),
+      retryFailed: guarded.voice.retryFailed.handler(({ input, context }) =>
+        v().retryFailed(a(context), input.id),
+      ),
       progress: guarded.voice.progress.handler(async function* ({ input, context, signal }) {
         const actor = a(context)
         let last = ''
