@@ -1,5 +1,5 @@
 import type { UpdateContentNoticeKind, UpdateContentParams } from '@zhijing/contract'
-import { formatZjVersion } from '@zhijing/core'
+import { formatZjVersion, parseContentVersion } from '@zhijing/core'
 
 /** 提示条默认标题（≤ 20 字，终端直接显示） */
 export const NOTICE_TITLE = '有新内容正在更新'
@@ -21,10 +21,9 @@ export function noticeKindOf(
   return hint === 'customize' || hint === 'standby' ? hint : 'content'
 }
 
-/** 终端心跳里的内容版本「v3 608a2806ea2e」→ 内容哈希；认不出来返回 null（按整包算） */
+/** 终端心跳里的内容版本「v3 608a2806ea2e」→ 内容哈希；没报哈希或认不出来返回 null（按整包算） */
 export function currentContentHash(contentVersion: string | null | undefined): string | null {
-  if (!contentVersion) return null
-  return /^v\d+\s+([0-9a-f]{6,64})$/i.exec(contentVersion.trim())?.[1] ?? null
+  return parseContentVersion(contentVersion)?.hash ?? null
 }
 
 /** 这台设备按差分/整包实际要下多少字节：差分基线对得上用差分大小，否则整包 */

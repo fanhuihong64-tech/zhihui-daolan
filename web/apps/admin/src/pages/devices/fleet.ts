@@ -436,7 +436,7 @@ export function batchProgress(
 
 // ── 内容版本 ──
 
-export type ContentState = 'none' | 'current' | 'update' | 'waiting' | 'failed'
+export type ContentState = 'none' | 'current' | 'update' | 'waiting' | 'failed' | 'unknown'
 
 export interface ContentStatusLike {
   current: string | null
@@ -454,17 +454,19 @@ export interface ContentStatusLike {
 
 /**
  * 设备内容是否最新（与终端「刷新内容」对账的结果同名）：
- * none 没有面向本机的下发；current 已是期望版本；
+ * none 没有面向本机的下发；current 已是期望版本（终端序号、哈希都能对上）；
  * waiting 有下发但还没轮到本机（本批未到、下发暂停、自动重发待派发）；
  * failed 下发失败且自动重发已用尽（I4：单独成态，不再混进 waiting 显示成
- * 「等待下发」，详情页要给出原因与重新下发入口）；update 正在或应当更新。
+ * 「等待下发」，详情页要给出原因与重新下发入口）；update 正在或应当更新；
+ * unknown 下发已标 active，但终端没报或版本串认不出——不能冒充「已是最新」。
  */
 export function contentState(s: ContentStatusLike): ContentState {
   if (!s.desired) return 'none'
   if (s.upToDate === true) return 'current'
-  if (s.desired.targetStatus === 'active' && s.upToDate !== false) return 'current'
   if (s.desired.targetStatus === 'failed') return 'failed'
   if (s.desired.targetStatus === 'pending' || s.desired.rolloutStatus === 'paused') return 'waiting'
+  if (s.upToDate === false) return 'update'
+  if (s.desired.targetStatus === 'active') return 'unknown'
   return 'update'
 }
 
@@ -474,6 +476,7 @@ export const CONTENT_STATE_LABEL: Record<ContentState, string> = {
   update: '待更新',
   waiting: '等待下发',
   failed: '下发失败',
+  unknown: '版本未知',
 }
 
 /** 刷新内容指令回执里的对账结果 → 一句话 */

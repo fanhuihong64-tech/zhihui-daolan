@@ -342,10 +342,9 @@ async function publishAndAwaitDevice(
     },
   })
   expect(rollout.ok(), `下发失败：${rollout.status()} ${await rollout.text()}`).toBe(true)
-  // 收敛证据用终端回执，不用后台 /content 的 upToDate：device-sim 心跳的 contentVersion
-  // 只有「v<序号>」不带哈希，upToDate 对 sim 恒为 null（真机心跳带哈希才有值）。
-  // updateContent 的 succeeded 回执带 result.contentHash——下载、验签、包内哈希校验、切换
-  // 全过了才有这条回执；哈希对不齐（HASH_MISMATCH）在校验步直接回 failed。
+  // 收敛证据用终端回执，不用后台 /content 的 upToDate：updateContent 的 succeeded 回执带
+  // result.contentHash——下载、验签、包内哈希校验、切换全过了才有这条回执；哈希对不齐
+  // （HASH_MISMATCH）在校验步直接回 failed。回执比心跳更直接，也更早。
   const hash = (release as ReleaseLite).contentHash
   await expect
     .poll(

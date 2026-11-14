@@ -1,5 +1,5 @@
 import type { Device, DeviceStatus, GeoPoint } from '@zhijing/contract'
-import { formatZjVersion } from '@zhijing/core'
+import { formatZjVersion, parseContentVersion } from '@zhijing/core'
 import type { StatusKind } from '@zhijing/ui'
 
 /** 后台展示统一按项目时区；目前只有一个时区，取 Asia/Shanghai */
@@ -142,15 +142,15 @@ export function formatContentVersion(v: string): string {
 
 /**
  * 终端心跳上报的内容版本拆成显示用的两段：「v3 608a2806ea2e」→ 序号 v3 + 内容哈希前缀。
- * 不是这个形状的（旧终端、其他写法）整串放在 label，hash 为 null。
+ * 只报序号（v3 / 3）也能拆；认不出的（旧终端、其他写法）整串放在 label，hash 为 null。
  */
 export function splitContentVersion(v: string | null | undefined): {
   label: string
   hash: string | null
 } | null {
   if (!v) return null
-  const m = /^(v\d+)\s+([0-9a-f]{6,64})$/i.exec(v.trim())
-  return m ? { label: m[1] ?? v, hash: m[2] ?? null } : { label: v, hash: null }
+  const parsed = parseContentVersion(v)
+  return parsed ? { label: `v${parsed.seq}`, hash: parsed.hash } : { label: v, hash: null }
 }
 
 /**

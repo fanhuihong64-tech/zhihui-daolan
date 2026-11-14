@@ -666,6 +666,39 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
       desired: { releaseId: release.id, rolloutId: rollout.id },
     })
 
+    // 只报序号（测试终端 / 旧终端）也认：序号对上即最新
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      `v${release.seq}`,
+    ])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: release.seq,
+      upToDate: true,
+    })
+    // 认不出的版本串、或终端没报：upToDate 为 null，后台显示「版本未知」而不是已是最新
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      '看不懂的版本',
+    ])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: null,
+      upToDate: null,
+    })
+    await admin.query('update devices set content_version = null where id = $1', [ids.dev2])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: null,
+      upToDate: null,
+    })
+    // 序号或哈希对不上才是明确的「待更新」
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      `v${release.seq} ffffffffffff`,
+    ])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: release.seq,
+      upToDate: false,
+    })
+
     // 旧终端不认识「刷新内容」：回执 rejected/not_implemented → 服务端按心跳哈希代它对账
     await ackAll(rollout.id, 'succeeded')
     await admin.query('update devices set content_version = $2 where id = $1', [

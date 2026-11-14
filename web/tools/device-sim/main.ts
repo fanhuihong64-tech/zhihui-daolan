@@ -319,7 +319,11 @@ const heartbeatPayload = () => ({
   brightness: state.brightness,
   screenOn: state.screenOn,
   appVersion: '0.0.0-sim',
-  contentVersion: content.releaseSeq ? `v${content.releaseSeq}` : null,
+  // 与真机一致：contentSync.versionLabel() 报「v<序号> <内容哈希前 12 位>」
+  contentVersion:
+    content.releaseSeq && content.contentHash
+      ? `v${content.releaseSeq} ${content.contentHash.slice(0, 12)}`
+      : null,
   clockSkewMs,
   ...(capabilities ? { capabilities } : {}),
 })
