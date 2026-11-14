@@ -7,15 +7,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.animateContentSize
@@ -35,8 +35,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,7 +53,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +85,11 @@ import com.zhijing.terminal.guide.map.edgeFill
 import com.zhijing.terminal.guide.map.labelWidth
 import com.zhijing.terminal.guide.map.trackMapTouches
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
+import com.zhijing.terminal.ui.objects.ZjSlot
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -252,11 +254,13 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
 @Composable
 private fun MapButton(glyph: GuideGlyph, label: String, tint: Color, enabled: Boolean = true, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
-    Pressable(
-        onClick = if (enabled) onClick else null,
-        modifier = Modifier.size(MapChrome.BUTTON.dp),
-        fill = c.surfacePanel.copy(alpha = 0.94f),
-        description = label,
+    ZjButton(
+        ZjButtonVariant.Secondary,
+        if (enabled) onClick else null,
+        Modifier.size(MapChrome.BUTTON.dp).semantics { contentDescription = label },
+        enabled = enabled,
+        height = MapChrome.BUTTON.dp,
+        horizontalPadding = 0.dp,
     ) { Glyph(glyph, 40.dp, if (enabled) tint else c.textMuted.copy(alpha = 0.5f)) }
 }
 
@@ -293,12 +297,15 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
     val audio = content.audio(poi, lang)
     Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pressable({ session.select(null) }, Modifier.height(TerminalTokens.Touch.regular), description = s.back) {
-                Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(GuideGlyph.BACK, 36.dp, c.textPrimary)
-                    Spacer(Modifier.width(8.dp))
-                    Txt(s.back, TerminalType.item, c.textPrimary)
-                }
+            ZjButton(
+                ZjButtonVariant.Secondary,
+                { session.select(null) },
+                Modifier.height(TerminalTokens.Touch.regular),
+                height = TerminalTokens.Touch.regular,
+                contentSpacing = 8.dp,
+            ) {
+                Glyph(GuideGlyph.BACK, 36.dp, c.textPrimary)
+                ZjButtonLabel(s.back)
             }
             Spacer(Modifier.weight(1f))
             if (cat != null) {
@@ -507,27 +514,28 @@ fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modif
     val duration = (if (mine && state.durationMs > 0) state.durationMs else audio.durationMs ?: 0L).coerceAtLeast(0L)
     val position = if (mine) state.positionMs.coerceIn(0L, duration.coerceAtLeast(0L)) else 0L
     val speed = state.speed
+    ZjCard(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = 12.dp,
+    ) {
     Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
-            .background(c.surfaceRaised)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
+        ZjButton(
+            ZjButtonVariant.Secondary,
+            {
+                val p = player ?: return@ZjButton
+                if (mine) p.toggle() else p.play(audio.file, key, audio.durationMs)
+            },
             Modifier
                 .size(TerminalTokens.Touch.regular)
-                .clip(CircleShape)
-                .background(c.actionFill)
-                .clickable(role = Role.Button) {
-                    val p = player ?: return@clickable
-                    if (mine) p.toggle() else p.play(audio.file, key, audio.durationMs)
-                }
                 .semantics { contentDescription = if (playing) s.pause else s.play },
-            contentAlignment = Alignment.Center,
+            height = TerminalTokens.Touch.regular,
+            horizontalPadding = 0.dp,
+            contentSpacing = 0.dp,
         ) {
-            Glyph(if (playing) GuideGlyph.PAUSE else GuideGlyph.PLAY, 44.dp, c.actionOnFill)
+            Glyph(if (playing) GuideGlyph.PAUSE else GuideGlyph.PLAY, 44.dp, c.textPrimary)
         }
         Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
@@ -553,12 +561,14 @@ fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modif
             }
         }
         Spacer(Modifier.width(16.dp))
-        Pressable(
+        ZjButton(
+            ZjButtonVariant.Secondary,
             { player?.setSpeed(NarrationPlayback.nextSpeed(speed)) },
-            Modifier.width(120.dp).height(TerminalTokens.Touch.min + 8.dp),
-            fill = c.surfacePanel,
-            description = s.speed,
-        ) { Txt(speedLabel(speed), TerminalType.monoLabel, c.textPrimary) }
+            Modifier.width(120.dp).semantics { contentDescription = s.speed },
+            height = TerminalTokens.Touch.min + 8.dp,
+            horizontalPadding = 0.dp,
+        ) { ZjButtonLabel(speedLabel(speed), TerminalType.monoLabel) }
+    }
     }
 }
 
@@ -605,14 +615,13 @@ fun SearchPanel(content: GuideContent, session: GuideSession, keyWidth: Dp, keyH
     val hits = content.search(session.query, session.lang, session.category)
     Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(TerminalTokens.Touch.primary)
-                    .clip(RoundedCornerShape(TerminalTokens.Radius.control))
-                    .background(c.surfaceRaised)
-                    .padding(horizontal = TerminalTokens.Space.block),
-                contentAlignment = Alignment.CenterStart,
+            ZjSlot(
+                id = "guide-search",
+                modifier = Modifier.weight(1f),
+                filled = session.query.isNotEmpty(),
+                minHeight = TerminalTokens.Touch.primary,
+                horizontalPadding = TerminalTokens.Space.block,
+                verticalPadding = 12.dp,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Glyph(GuideGlyph.SEARCH, 40.dp, c.textSecondary)
@@ -626,9 +635,15 @@ fun SearchPanel(content: GuideContent, session: GuideSession, keyWidth: Dp, keyH
                 }
             }
             Spacer(Modifier.width(16.dp))
-            Pressable({ session.closeSearch() }, Modifier.size(TerminalTokens.Touch.primary), description = s.done) {
-                Glyph(GuideGlyph.CLOSE, 40.dp, c.textPrimary)
-            }
+            ZjButton(
+                ZjButtonVariant.Secondary,
+                { session.closeSearch() },
+                Modifier
+                    .size(TerminalTokens.Touch.primary)
+                    .semantics { contentDescription = s.done },
+                height = TerminalTokens.Touch.primary,
+                horizontalPadding = 0.dp,
+            ) { Glyph(GuideGlyph.CLOSE, 40.dp, c.textPrimary) }
         }
         Spacer(Modifier.height(16.dp))
         Column(Modifier.weight(1f)) {
@@ -657,19 +672,37 @@ private fun Keyboard(keyWidth: Dp, keyHeight: Dp, s: GuideStrings, onKey: (Char)
         for ((i, row) in rows.withIndex()) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (ch in row) {
-                    Pressable({ onKey(ch.lowercaseChar()) }, Modifier.size(keyWidth, keyHeight), fill = c.surfaceRaised, border = false, description = ch.toString()) {
-                        Txt(ch.toString(), TerminalType.keyLabel, if (ch.isDigit()) c.textSecondary else c.textPrimary)
-                    }
+                    ZjButton(
+                        ZjButtonVariant.Secondary,
+                        { onKey(ch.lowercaseChar()) },
+                        Modifier
+                            .size(keyWidth, keyHeight)
+                            .semantics { contentDescription = ch.toString() },
+                        height = keyHeight,
+                        horizontalPadding = 0.dp,
+                    ) { ZjButtonLabel(ch.toString(), TerminalType.keyLabel) }
                 }
                 if (i == 1) {
-                    Pressable(onClear, Modifier.size(keyWidth, keyHeight), fill = c.surfacePanel, description = s.clear) {
-                        Txt(s.clear, TerminalType.label, c.textPrimary, maxLines = 1)
-                    }
+                    ZjButton(
+                        ZjButtonVariant.Secondary,
+                        onClear,
+                        Modifier
+                            .size(keyWidth, keyHeight)
+                            .semantics { contentDescription = s.clear },
+                        height = keyHeight,
+                        horizontalPadding = 0.dp,
+                    ) { ZjButtonLabel(s.clear, TerminalType.label) }
                 }
                 if (i == 2) {
-                    Pressable(onDelete, Modifier.size(keyWidth * 2 + gap, keyHeight), fill = c.surfacePanel, description = "⌫") {
-                        Glyph(GuideGlyph.DELETE, 40.dp, c.textPrimary)
-                    }
+                    ZjButton(
+                        ZjButtonVariant.Secondary,
+                        onDelete,
+                        Modifier
+                            .size(keyWidth * 2 + gap, keyHeight)
+                            .semantics { contentDescription = "⌫" },
+                        height = keyHeight,
+                        horizontalPadding = 0.dp,
+                    ) { Glyph(GuideGlyph.DELETE, 40.dp, c.textPrimary) }
                 }
             }
         }

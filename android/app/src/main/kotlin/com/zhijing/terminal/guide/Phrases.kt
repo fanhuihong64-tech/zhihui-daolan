@@ -1,13 +1,13 @@
 package com.zhijing.terminal.guide
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,18 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,6 +33,9 @@ import com.zhijing.core.content.PhraseBoard
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.TerminalType
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,9 +68,15 @@ fun PhrasePanel(content: GuideContent, session: GuideSession, modifier: Modifier
                 Txt(s.hint, TerminalType.label, c.textMuted, maxLines = 1)
             }
             Spacer(Modifier.width(16.dp))
-            Pressable({ session.closePhrases() }, Modifier.size(TerminalTokens.Touch.primary), description = s.close) {
-                Glyph(GuideGlyph.CLOSE, 40.dp, c.textPrimary)
-            }
+            ZjButton(
+                ZjButtonVariant.Secondary,
+                { session.closePhrases() },
+                Modifier
+                    .size(TerminalTokens.Touch.primary)
+                    .semantics { contentDescription = s.close },
+                height = TerminalTokens.Touch.primary,
+                horizontalPadding = 0.dp,
+            ) { Glyph(GuideGlyph.CLOSE, 40.dp, c.textPrimary) }
         }
         Spacer(Modifier.height(20.dp))
         DirectionSwitch(direction, lang, default) { session.switchPhraseDirection(it) }
@@ -86,27 +92,29 @@ fun PhrasePanel(content: GuideContent, session: GuideSession, modifier: Modifier
             ) {
                 for (sec in sections) {
                     val on = sec.key == current?.key
-                    Pressable(
-                        onClick = { session.phraseCategory = sec.key },
+                    ZjCard(
                         modifier = Modifier.height(TerminalTokens.Touch.regular),
-                        fill = if (on) c.inverseFill else c.surfaceRaised,
-                        border = false,
-                        description = sec.name?.text ?: sec.key,
+                        onClick = { session.phraseCategory = sec.key },
+                        selected = on,
+                        contentPadding = 20.dp,
                     ) {
-                        Box(Modifier.padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-                            Txt(sec.name?.text ?: sec.key, TerminalType.item, if (on) c.inverseOnFill else c.textPrimary, maxLines = 1)
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Txt(sec.name?.text ?: sec.key, TerminalType.item, c.textPrimary, maxLines = 1)
                         }
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
         }
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             val items = current?.items.orEmpty()
-            for ((i, item) in items.withIndex()) {
-                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
+            for (item in items) {
                 val on = item.phrase.id == session.phraseSpokenId
-                Pressable(
+                ZjCard(
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         session.phraseSpokenId = item.phrase.id
                         val said = content.phraseSpeak(item.phrase, direction, lang)
@@ -116,21 +124,17 @@ fun PhrasePanel(content: GuideContent, session: GuideSession, modifier: Modifier
                             if (audio != null) p.play(content.localFile(audio.ref), said.key!!, audio.ref.durationMs) else p.stop()
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = TerminalTokens.Touch.regular),
-                    fill = if (on) c.surfaceRaised else Color.Transparent,
-                    border = false,
-                    description = item.label.text,
+                    selected = on,
+                    contentPadding = 20.dp,
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                        Txt(item.label.text, TerminalType.item, c.textPrimary, maxLines = 2)
-                        if (item.label.fallback) {
-                            Txt(
-                                GuideStrings.of(lang).missingLang(GuideStrings.languageName(PhraseBoard.listLang(direction, lang, default), lang)),
-                                TerminalType.label,
-                                c.textMuted,
-                                maxLines = 1,
-                            )
-                        }
+                    Txt(item.label.text, TerminalType.item, c.textPrimary, maxLines = 2)
+                    if (item.label.fallback) {
+                        Txt(
+                            GuideStrings.of(lang).missingLang(GuideStrings.languageName(PhraseBoard.listLang(direction, lang, default), lang)),
+                            TerminalType.label,
+                            c.textMuted,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -158,17 +162,18 @@ private fun DirectionSwitch(direction: PhraseBoard.Direction, lang: String, defa
             Triple(PhraseBoard.Direction.STAFF, s.staff, d.staff),
         )) {
             val on = dir == direction
-            Pressable(
-                onClick = { onPick(dir) },
+            ZjCard(
                 modifier = Modifier.weight(1f).heightIn(min = TerminalTokens.Touch.regular),
-                fill = if (on) c.inverseFill else Color.Transparent,
-                radius = 16.dp,
-                border = false,
-                description = label,
+                onClick = { onPick(dir) },
+                selected = on,
+                contentPadding = 12.dp,
             ) {
-                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Txt(label, TerminalType.item, if (on) c.inverseOnFill else c.textSecondary, maxLines = 1)
-                    if (bilingual) Txt(sub, TerminalType.label, if (on) c.inverseOnFill else c.textMuted, maxLines = 1)
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Txt(label, TerminalType.item, c.textPrimary, maxLines = 1)
+                    if (bilingual) Txt(sub, TerminalType.label, c.textMuted, maxLines = 1)
                 }
             }
         }
@@ -186,12 +191,9 @@ private fun SpokenCard(content: GuideContent, spoken: PhraseBoard.Spoken, direct
     val key = spoken.key
     val mine = key != null && state.key == key
     val playing = mine && state.playing
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
-            .background(c.surfaceRaised)
-            .padding(horizontal = 28.dp, vertical = 24.dp),
+    ZjCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = 24.dp,
     ) {
         Txt(if (direction == PhraseBoard.Direction.VISITOR) s.forStaff else s.forVisitor, TerminalType.label, c.textMuted, maxLines = 1)
         Spacer(Modifier.height(8.dp))
@@ -204,19 +206,20 @@ private fun SpokenCard(content: GuideContent, spoken: PhraseBoard.Spoken, direct
         val audio = spoken.audio
         if (audio != null && key != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+                ZjButton(
+                    ZjButtonVariant.Primary,
+                    {
+                        val p = player ?: return@ZjButton
+                        if (mine) p.toggle() else p.play(content.localFile(audio.ref), key, audio.ref.durationMs)
+                    },
                     Modifier
                         .size(TerminalTokens.Touch.regular)
-                        .clip(CircleShape)
-                        .background(c.inverseFill)
-                        .clickable(role = Role.Button) {
-                            val p = player ?: return@clickable
-                            if (mine) p.toggle() else p.play(content.localFile(audio.ref), key, audio.ref.durationMs)
-                        }
                         .semantics { contentDescription = if (playing) s.pause else s.playAgain },
-                    contentAlignment = Alignment.Center,
+                    height = TerminalTokens.Touch.regular,
+                    horizontalPadding = 0.dp,
+                    contentSpacing = 0.dp,
                 ) {
-                    Glyph(if (playing) GuideGlyph.PAUSE else GuideGlyph.PLAY, 44.dp, c.inverseOnFill)
+                    Glyph(if (playing) GuideGlyph.PAUSE else GuideGlyph.PLAY, 44.dp, c.actionOnFill)
                 }
                 Spacer(Modifier.width(20.dp))
                 Txt(
@@ -238,14 +241,17 @@ fun PhrasesToggle(session: GuideSession) {
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang).phrases
     val on = session.mode == GuideMode.PHRASES
-    Pressable(
-        onClick = { if (on) session.closePhrases() else session.openPhrases() },
+    ZjCard(
         modifier = Modifier.height(TerminalTokens.Touch.min),
-        fill = if (on) c.inverseFill else c.surfacePanel,
-        description = s.title,
+        onClick = { if (on) session.closePhrases() else session.openPhrases() },
+        selected = on,
+        contentPadding = 0.dp,
     ) {
-        Box(Modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-            Txt(s.title, TerminalType.label, if (on) c.inverseOnFill else c.textSecondary, maxLines = 1)
+        Box(
+            Modifier.fillMaxHeight().padding(horizontal = TerminalTokens.Space.row),
+            contentAlignment = Alignment.Center,
+        ) {
+            Txt(s.title, TerminalType.label, c.textSecondary, maxLines = 1)
         }
     }
 }
