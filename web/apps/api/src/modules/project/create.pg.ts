@@ -1,6 +1,7 @@
 import type { Project } from '@zhijing/contract'
 import { err, type Result } from '@zhijing/core'
-import { randomProjectCode, shortNameFromName } from '../platform/service.pg.js'
+import { projectCodeFromName, randomSlugTail, suffixedCode } from '../platform/codes.js'
+import { shortNameFromName } from '../platform/service.pg.js'
 import type { ProjectRepository } from './repository.js'
 
 /**
@@ -19,11 +20,14 @@ import type { ProjectRepository } from './repository.js'
 const MAX_CODE_ATTEMPTS = 8
 
 /**
- * 生成候选编号（唯一的调用点）：与平台在客户页建项目共用同一个生成函数。
- * t2o 合并时整体换成它的 `codes.ts` / `projectCodeFromName`，调用方不用动。
+ * 生成候选编号（唯一的调用点）：与平台在客户页建项目共用 `platform/codes.ts`。
+ * 先用名称的可读编号（拼音首字母大写+数字），撞了依次加 -2、-3…；
+ * 最后两次退回 `P-` + 6 位随机，保证有上限地总能取到。
  */
-function nextCandidate(_name: string, _attempt: number): string {
-  return randomProjectCode()
+function nextCandidate(name: string, attempt: number): string {
+  if (attempt < MAX_CODE_ATTEMPTS - 2)
+    return suffixedCode(projectCodeFromName(name), attempt + 1, 32)
+  return `P-${randomSlugTail().toUpperCase()}`
 }
 
 export interface NewProjectInput {
