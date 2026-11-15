@@ -1,3 +1,6 @@
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { MemoryObjectStorage } from '@zhijing/storage'
 import { describe, expect, it } from 'vitest'
 import {
@@ -94,6 +97,7 @@ function makePatrol(options: {
   tracker?: JobTracker
   fetch?: typeof fetch
   startedAt?: number
+  storageDir?: string
 }) {
   const redis = options.redis ?? new FakeRedis()
   const boss = options.boss ?? new FakeBoss()
@@ -111,7 +115,7 @@ function makePatrol(options: {
       instance: 'test-1',
       gatewayUrl: options.gatewayUrl ?? null,
       signingConfigured: options.signingConfigured ?? true,
-      storageDir: '/tmp',
+      storageDir: options.storageDir ?? '/tmp',
       startedAt: options.startedAt ?? Date.now(),
     },
     fetch: options.fetch ?? ((async () => new Response('ok', { status: 200 })) as typeof fetch),
@@ -235,6 +239,26 @@ describe('B3-4 巡检', () => {
     expect(byKey.get('signing')?.status).toBe('error')
     expect(byKey.get('jobs')?.status).toBe('error')
     patrol.close()
+  })
+
+  it('磁盘检查只读：存储目录不存在或建不出来（容器里非 root）也不报错', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'zj-patrol-disk-'))
+    try {
+      // 用一个普通文件挡住路径：mkdir recursive 会 ENOTDIR（非 root 的 EACCES 同理），statfs 也不能直接量
+      const blocker = join(root, 'blocker')
+      await writeFile(blocker, 'x')
+      const patrol = makePatrol({ storageDir: join(blocker, 'objects') })
+      const run = await patrol.run()
+      const disk = run.results.find((item) => item.key === 'disk')
+      expect(disk?.status).toBe('ok')
+      expect(disk?.details?.path).toBe(join(blocker, 'objects'))
+      // 量的是最近存在的上级路径（文件本身也能 statfs），不是新建出来的目录
+      expect(disk?.details?.measuredPath).toBe(blocker)
+      await expect(stat(join(blocker, 'objects'))).rejects.toThrow()
+      patrol.close()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('网关地址换算与时长人话', () => {

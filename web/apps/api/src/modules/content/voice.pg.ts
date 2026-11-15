@@ -178,7 +178,9 @@ export class VoiceService {
       tx
         .select()
         .from(speechProviderConfigs)
-        .where(and(eq(speechProviderConfigs.kind, kind), isNull(speechProviderConfigs.deletedAt))),
+        .where(and(eq(speechProviderConfigs.kind, kind), isNull(speechProviderConfigs.deletedAt)))
+        .orderBy(asc(speechProviderConfigs.createdAt), asc(speechProviderConfigs.id))
+        .limit(1),
     )
     return row ?? null
   }
@@ -195,27 +197,14 @@ export class VoiceService {
     return { kind, edge }
   }
 
-  /** Edge 行：记录选择、熔断与用量；第一次用 Edge 时建（默认启用，不计额度） */
+  /**
+   * Edge 行：记录选择、熔断与用量；第一次用 Edge 时建（默认启用，不计额度）。
+   * 建行与读回在同一个事务里（insert … on conflict do update … returning），并发首次使用时每个调用都拿到同一行，
+   * 不会出现「另一个事务刚插入、本事务读不到」的空窗。
+   */
   async #ensureEdgeRow(tenantId: string, enabled?: boolean) {
-    await withTenant(this.#db, tenantId, async (tx) => {
-      const [existing] = await tx
-        .select({ id: speechProviderConfigs.id })
-        .from(speechProviderConfigs)
-        .where(
-          and(
-            eq(speechProviderConfigs.kind, 'edge-readaloud'),
-            isNull(speechProviderConfigs.deletedAt),
-          ),
-        )
-      if (existing) {
-        if (enabled !== undefined)
-          await tx
-            .update(speechProviderConfigs)
-            .set({ enabled })
-            .where(eq(speechProviderConfigs.id, existing.id))
-        return
-      }
-      await tx
+    const [row] = await withTenant(this.#db, tenantId, (tx) =>
+      tx
         .insert(speechProviderConfigs)
         .values({
           tenantId,
@@ -224,9 +213,15 @@ export class VoiceService {
           enabled: enabled ?? true,
           rateLimit: EDGE_RATE_LIMIT,
         })
-        .onConflictDoNothing()
-    })
-    return this.#config(tenantId, 'edge-readaloud')
+        .onConflictDoUpdate({
+          target: [speechProviderConfigs.tenantId, speechProviderConfigs.kind],
+          targetWhere: sql`${speechProviderConfigs.deletedAt} is null`,
+          // 没指定 enabled 时写回原值：DO UPDATE 只为了让 RETURNING 拿到这一行
+          set: { enabled: enabled === undefined ? sql`${speechProviderConfigs.enabled}` : enabled },
+        })
+        .returning(),
+    )
+    return row ?? null
   }
 
   async #provider(
