@@ -1,7 +1,10 @@
 import { createDatabase, createPool, sql, systemHealthChecks, withTenant } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
+import { MemoryObjectStorage } from '@zhijing/storage'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { BrainPatrol } from '../src/brain/patrol.js'
+import type { JobTracker } from '../src/brain/tracking.js'
 
 const PLATFORM = '019a5d00-0000-7000-8000-00000000b001'
 const CUSTOMER = '019a5d00-0000-7000-8000-00000000b002'
@@ -83,5 +86,44 @@ describe.skipIf(!hasTestDatabase())('B3-4 巡检结果表（PostgreSQL）', () =
         message: '非法状态',
       }),
     ).rejects.toThrow()
+  })
+
+  it('巡检的 outbox 检查用应用角色能读到本租户的待投递事件（迁移 0047）', async () => {
+    // 平台的待投递事件不在本次巡检的租户列表里；应用角色也不该靠 RLS 看到它
+    await admin.query(
+      `insert into outbox (tenant_id, type, payload) values ($1, 'test.event', '{}'::jsonb)`,
+      [PLATFORM],
+    )
+    await withTenant(db, CUSTOMER, async (tx) => {
+      await tx.execute(
+        sql`insert into outbox (tenant_id, type, payload) values (${CUSTOMER}, 'test.event', '{}'::jsonb)`,
+      )
+    })
+    const patrol = new BrainPatrol({
+      db,
+      redis: { isReady: true, ping: async () => 'PONG' },
+      storage: new MemoryObjectStorage(),
+      boss: { getQueueStats: async () => [] },
+      // 任务登记用的 Redis 不在这条用例的验证范围
+      tracker: { latest: async () => null, history: async () => [] } as unknown as JobTracker,
+      tenants: async () => [CUSTOMER],
+      options: {
+        version: 'test',
+        instance: 'test-1',
+        gatewayUrl: null,
+        signingConfigured: true,
+        storageDir: '/tmp',
+        startedAt: Date.now(),
+      },
+    })
+    try {
+      const run = await patrol.run()
+      const outbox = run.results.find((item) => item.key === 'outbox')
+      expect(outbox?.message).not.toContain('permission denied')
+      expect(outbox).toMatchObject({ status: 'ok', details: { pending: 1 } })
+    } finally {
+      patrol.close()
+      await admin.query(`delete from outbox where type = 'test.event'`)
+    }
   })
 })
