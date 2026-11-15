@@ -10,6 +10,7 @@ import {
   Input,
   icon,
   Sheet,
+  useBreakpoint,
   useToast,
 } from '@zhijing/ui'
 import { Copy, LayoutGrid, Settings2 } from 'lucide-react'
@@ -39,6 +40,9 @@ function ProjectList() {
   const [copying, setCopying] = useState<{ id: string; name: string } | null>(null)
   const canEdit = can(session, 'project.project.update')
   const canCopy = can(session, 'project.project.create')
+  // 手机档触控面积：ObjButton 的 md 是 44px；ui 按钮的 md 只有 36px，lg 才是 44px，
+  // 所以齿轮在手机上放大到 lg，平板与电脑保持行内的小号，外观不变
+  const mobile = useBreakpoint() === 'mobile'
   const now = new Date()
 
   if (summaries.error)
@@ -78,7 +82,7 @@ function ProjectList() {
                     {canCopy && (
                       <ObjButton
                         variant="secondary"
-                        size="sm"
+                        size={mobile ? 'md' : 'sm'}
                         ariaLabel={`复制项目：${p.name}`}
                         onPress={() => setCopying({ id: p.id, name: p.name })}
                       >
@@ -89,7 +93,7 @@ function ProjectList() {
                     {canEdit && full && (
                       <IconButton
                         label={`项目设置：${p.name}`}
-                        size="sm"
+                        size={mobile ? 'lg' : 'sm'}
                         variant="ghost"
                         onClick={() => setEditing(full)}
                       >
