@@ -114,6 +114,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
     idleTimeoutMillis: 60_000,
     connectionTimeoutMillis: 15_000,
     statementTimeoutMs: 15_000,
+    onError: (error) => logger.error({ err: error }, '应用连接池出错'),
   })
   const relayPool = createPool({
     url: config.database.relayUrl,
@@ -122,6 +123,7 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
     min: 1,
     idleTimeoutMillis: 60_000,
     connectionTimeoutMillis: 15_000,
+    onError: (error) => logger.error({ err: error }, '投递连接池出错'),
   })
   const db = createDatabase(appPool)
   // Server-Timing 的 DB 耗时归集（B2-3）：两个池的新连接都包一层查询计时
@@ -150,8 +152,8 @@ export function createInfrastructure(config: ApiConfig, logger: FastifyBaseLogge
   const boss = createBoss({
     url: config.database.relayUrl,
     applicationName: `${config.serviceName}-boss`,
+    onError: (error) => logger.error({ err: error }, 'pg-boss 出错'),
   })
-  boss.on('error', (error) => logger.error({ err: error }, 'pg-boss 出错'))
   let trackRun: (<T>(jobKey: string, fn: () => Promise<T>) => Promise<T>) | undefined
   const relay = new OutboxRelay({
     pool: relayPool,

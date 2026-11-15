@@ -51,10 +51,17 @@ export interface CreateBossOptions {
   supervise?: boolean
   schedule?: boolean
   max?: number
+  /** pg-boss 的池级错误：记录日志用，不抛到进程级；其内部连接池会按自身机制重连 */
+  onError?: (error: Error) => void
+}
+
+/** 默认只记一行，别把整条连接串带出来 */
+function logBossError(error: Error) {
+  console.error(`[db] pg-boss 出错（队列会按自身机制重连）：${error.message}`)
 }
 
 export function createBoss(options: CreateBossOptions): PgBoss {
-  return new PgBoss({
+  const boss = new PgBoss({
     connectionString: options.url,
     schema: BOSS_SCHEMA,
     application_name: options.applicationName ?? 'zhijing-boss',
@@ -65,6 +72,16 @@ export function createBoss(options: CreateBossOptions): PgBoss {
     supervise: options.supervise ?? true,
     schedule: options.schedule ?? true,
   })
+  // pg-boss 继承 EventEmitter：没挂 error 监听时，池被服务端掐断会直接炸掉进程。
+  // 这里只记录并让 pg-boss 自己重连；入队 / 取任务本身的错误仍按原样抛给调用方。
+  boss.on('error', (error: Error) => {
+    try {
+      ;(options.onError ?? logBossError)(error)
+    } catch {
+      // 日志本身出错也不能抛到进程级
+    }
+  })
+  return boss
 }
 
 /** 幂等创建全部队列（领域事件带指数退避重试与死信）。 */

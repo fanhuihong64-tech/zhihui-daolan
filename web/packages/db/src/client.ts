@@ -23,6 +23,16 @@ export interface PoolOptions {
   connectionTimeoutMillis?: number
   /** 单条语句超时（毫秒），防止慢查询拖垮连接池；0 = 不限 */
   statementTimeoutMs?: number
+  /**
+   * 池级错误（空闲连接被服务端断开等）。只用来记录日志：连接已由 pool 丢弃并换新，
+   * 不能把错误抛到进程级，也不能吞掉查询本身的错误（查询照常 reject）。
+   */
+  onError?: (error: Error) => void
+}
+
+/** 默认只记一行，别把整条连接串带出来 */
+function logPoolError(error: Error) {
+  console.error(`[db] 连接池出错（空闲连接可能被服务端断开，池会自动换新）：${error.message}`)
 }
 
 /**
@@ -39,8 +49,15 @@ export function createPool(options: PoolOptions): pg.Pool {
     options: '-c TimeZone=UTC',
     ...(options.statementTimeoutMs ? { statement_timeout: options.statementTimeoutMs } : {}),
   })
-  // 空闲连接被服务器断开时 pg 会在池上抛 error；不处理会让进程崩溃
-  pool.on('error', () => {})
+  // 空闲连接被服务器断开时 pg 会在池上抛 error；不处理会让进程崩溃。
+  // 记日志后交给 pg-pool：坏连接已被移出池子，下一次查询会换新连接。
+  pool.on('error', (error: Error) => {
+    try {
+      ;(options.onError ?? logPoolError)(error)
+    } catch {
+      // 日志本身出错也不能抛到进程级
+    }
+  })
   return pool
 }
 
