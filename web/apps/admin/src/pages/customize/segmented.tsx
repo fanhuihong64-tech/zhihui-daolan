@@ -38,7 +38,7 @@ export function Segmented<T extends string>({
       data-testid={testId}
       className={cx(
         'flex min-w-0 gap-1 rounded-control bg-surface-raised p-1',
-        disabled && 'opacity-50',
+        disabled && 'zj-obj-flat-disabled',
         className,
       )}
     >
@@ -48,7 +48,10 @@ export function Segmented<T extends string>({
           value={o.value}
           className={cx(
             focusRing,
-            'h-(--zj-control-sm) min-w-0 flex-1 truncate rounded-tag px-2 text-small text-text-secondary transition-colors hover:text-text-primary disabled:cursor-not-allowed data-[state=checked]:bg-surface-card data-[state=checked]:font-medium data-[state=checked]:text-text-primary data-[state=checked]:shadow-sm',
+            'h-(--zj-control-sm) min-w-0 flex-1 truncate rounded-tag px-2 text-small transition-colors',
+            disabled
+              ? 'cursor-not-allowed text-(--zj-obj-disabled-ink)'
+              : 'text-text-secondary hover:text-text-primary data-[state=checked]:bg-surface-card data-[state=checked]:font-medium data-[state=checked]:text-text-primary data-[state=checked]:shadow-sm',
           )}
         >
           {o.label}

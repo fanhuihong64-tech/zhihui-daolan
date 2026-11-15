@@ -128,10 +128,12 @@ function ToolButton({
         onClick={onClick}
         className={cx(
           focusRing,
-          'inline-flex size-(--zj-control-md) items-center justify-center rounded-control transition-colors disabled:pointer-events-none disabled:opacity-40',
-          pressed
-            ? 'bg-(--zj-map-marker-selected-fill) text-(--zj-map-poi-ring)'
-            : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+          'inline-flex size-(--zj-control-md) items-center justify-center rounded-control transition-colors',
+          disabled
+            ? 'zj-obj-flat-disabled'
+            : pressed
+              ? 'bg-(--zj-map-marker-selected-fill) text-(--zj-map-poi-ring)'
+              : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
         )}
       >
         {children}

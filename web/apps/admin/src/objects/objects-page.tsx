@@ -28,7 +28,7 @@ const SLOTS = [
 type Placement = Record<string, string | null>
 
 const CARD_STATES: Array<[string, ObjectState | undefined]> = [
-  ['常态', undefined],
+  ['可用', undefined],
   ['悬停', 'hover'],
   ['按下', 'active'],
   ['选中', 'selected'],
@@ -36,7 +36,7 @@ const CARD_STATES: Array<[string, ObjectState | undefined]> = [
 ]
 
 const BUTTON_STATES: Array<[string, ObjectState | undefined]> = [
-  ['常态', undefined],
+  ['可用', undefined],
   ['悬停', 'hover'],
   ['按下', 'active'],
   ['禁用', 'disabled'],
@@ -64,7 +64,7 @@ const BUTTON_VARIANTS = [
     icon: Trash2,
     // 危险按钮的第三态是「按住中」——它的慢就是它的样子
     states: [
-      ['常态', undefined],
+      ['可用', undefined],
       ['悬停', 'hover'],
       ['按住中', 'active'],
       ['禁用', 'disabled'],
@@ -73,16 +73,17 @@ const BUTTON_VARIANTS = [
 ]
 
 const GRIP_STATES: Array<[string, ObjectState | undefined]> = [
-  ['常态', undefined],
+  ['可用', undefined],
   ['悬停', 'hover'],
   ['按住', 'active'],
   ['禁用', 'disabled'],
 ]
 
 const SURFACE_STATES: Array<[string, ObjectState | undefined]> = [
-  ['常态', undefined],
+  ['可用', undefined],
   ['悬停', 'hover'],
   ['按下', 'active'],
+  ['禁用', 'disabled'],
 ]
 
 function Specimen({
@@ -186,7 +187,7 @@ export function ObjectsPage() {
         </Block>
 
         <Block index="05" name="凹槽">
-          <Specimen label="常态">
+          <Specimen label="可用">
             <Slot id="slot-normal">
               <span className="zj-obj-slot__name">空白项目</span>
             </Slot>

@@ -128,6 +128,11 @@
   font-size: 14px;
   font-weight: 500;
 }
+/* 禁用卡 / 纸面上的元信息也换成禁用弱字，保证 4.5:1，不再用整体透明度 */
+.obj-specimen .zj-obj-card[data-state="disabled"] .obj-card__meta,
+.obj-specimen .zj-obj-surface[data-state="disabled"] .obj-surface__meta {
+  color: var(--zj-obj-disabled-ink);
+}
 .obj-card__head {
   display: flex;
   align-items: center;
@@ -352,6 +357,11 @@
 }
 .zj-objects--notext .zj-obj-btn[data-variant="secondary"] svg {
   color: var(--zj-obj-ink);
+}
+/* 禁用按钮是浅底平块：图标要换成禁用弱字，无字测试里不能是白图标落在浅底上 */
+.zj-objects--notext .zj-obj-btn[data-variant="primary"][data-state="disabled"] svg,
+.zj-objects--notext .zj-obj-btn[data-variant="danger"][data-state="disabled"] svg {
+  color: var(--zj-obj-disabled-ink);
 }
 .zj-objects--notext .obj-block__name {
   color: var(--zj-obj-ink);

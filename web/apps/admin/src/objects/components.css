@@ -16,6 +16,10 @@
 }
 
 /* 纸面的悬停、按下、选中都不改变外观——碰了没反应，正是它的意思 */
+.zj-obj-surface[data-state="disabled"] {
+  color: var(--zj-obj-disabled-ink);
+  cursor: var(--zj-obj-cursor-disabled);
+}
 
 /* ── 卡片：微浮起 + 1px 细边，点开看里面 ───────────────────────── */
 .zj-obj-card {
@@ -50,9 +54,12 @@
 .zj-obj-card[data-state="selected"] {
   border-color: var(--zj-obj-accent);
 }
+/* 禁用：平的一整块，没有浮起、没有影；字用弱色而不是整体半透明 */
 .zj-obj-card[data-state="disabled"] {
+  border-color: var(--zj-obj-line);
+  background: var(--zj-obj-disabled-face);
   box-shadow: none;
-  opacity: 0.45;
+  color: var(--zj-obj-disabled-ink);
   cursor: var(--zj-obj-cursor-disabled);
   transform: none;
 }
@@ -63,6 +70,11 @@
   background:
     var(--zj-obj-card-fill) padding-box,
     var(--zj-obj-sweep) border-box;
+}
+/* 重点卡禁用时也不留晨光描边：禁用就是平块 */
+.zj-obj-card[data-accent][data-state="disabled"] {
+  border-color: var(--zj-obj-line);
+  background: var(--zj-obj-disabled-face);
 }
 
 /* 行卡片：整行都能点开（设备、项目这类列表）。仍是卡片：细边、指针、悬停抬一阶，
@@ -77,7 +89,7 @@
   box-shadow: none;
   text-decoration: none;
 }
-.zj-obj-card--row:is(:hover, [data-state="hover"]) {
+.zj-obj-card--row:not(:disabled):not([data-state="disabled"]):is(:hover, [data-state="hover"]) {
   border-color: var(--zj-obj-line-strong);
   background: var(--zj-obj-raised);
   box-shadow: none;
@@ -425,9 +437,19 @@ a.zj-obj-btn:active {
 }
 .zj-obj-btn[data-state="disabled"],
 .zj-obj-btn:disabled {
-  opacity: 0.45;
+  border-color: transparent;
+  border-radius: var(--zj-obj-radius-input);
+  background: var(--zj-obj-disabled-face);
+  background-image: none;
+  box-shadow: none;
+  color: var(--zj-obj-disabled-ink);
   cursor: var(--zj-obj-cursor-disabled);
   transform: none;
+}
+/* 禁用时悬停白纱也不出现：它已经不能按了 */
+.zj-obj-btn[data-state="disabled"]::after,
+.zj-obj-btn:disabled::after {
+  opacity: 0;
 }
 
 /* 危险按钮：按住时沿胶囊底部走一条进度，松手退回。
@@ -503,8 +525,12 @@ a.zj-obj-btn:active {
     box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
     opacity var(--zj-obj-dur) var(--zj-obj-ease);
 }
+/* 禁用：不浮起、不握、不拖——握纹收起，变成一块平的标签 */
 .zj-obj-grip[data-state="disabled"] {
-  opacity: 0.45;
+  border-color: var(--zj-obj-line);
+  background: var(--zj-obj-disabled-face);
+  box-shadow: none;
+  color: var(--zj-obj-disabled-ink);
   cursor: var(--zj-obj-cursor-disabled);
   transform: none;
 }
@@ -517,6 +543,9 @@ a.zj-obj-btn:active {
   width: var(--zj-obj-grip-handle);
   border-right: var(--zj-obj-hairline) solid var(--zj-obj-line);
   color: var(--zj-obj-ink-2);
+}
+.zj-obj-grip[data-state="disabled"] .zj-obj-grip__handle {
+  display: none;
 }
 .zj-obj-grip[data-state="hover"] .zj-obj-grip__handle,
 .zj-obj-grip[data-state="active"] .zj-obj-grip__handle {
@@ -589,10 +618,17 @@ a.zj-obj-btn:active {
   stroke: var(--zj-obj-line);
   stroke-dasharray: none;
 }
+/* 禁用：不能放东西，就收掉虚线凹槽的「放这里」暗示，留一块平底 */
 .zj-obj-slot[data-state="disabled"] {
-  opacity: 0.45;
+  background: var(--zj-obj-disabled-face);
+  box-shadow: none;
+  color: var(--zj-obj-disabled-ink);
   cursor: var(--zj-obj-cursor-disabled);
   transform: none;
+}
+.zj-obj-slot[data-state="disabled"] .zj-obj-slot__outline rect {
+  stroke: var(--zj-obj-line);
+  stroke-dasharray: none;
 }
 .zj-obj-slot__name {
   font-size: 14px;
@@ -677,4 +713,19 @@ a.zj-obj-btn:active {
   justify-content: center;
   gap: 8px;
   min-width: 0;
+}
+
+/* ── 自写控件借用的平面禁用态 ─────────────────────────────────────
+   图标钮、星期格、分段控件这类改不成基件形状的控件，禁用时也落成同一块平面：
+   无影、无按压、无整体透明度，字用弱色。 */
+.zj-obj-flat-disabled {
+  border-color: transparent;
+  background: var(--zj-obj-disabled-face);
+  color: var(--zj-obj-disabled-ink);
+  box-shadow: none;
+  cursor: var(--zj-obj-cursor-disabled);
+  transform: none;
+}
+.zj-obj-flat-disabled::after {
+  opacity: 0;
 }

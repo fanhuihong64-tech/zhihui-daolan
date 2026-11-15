@@ -15,6 +15,10 @@
   --zj-obj-ink: #1f1b16; /* check-styles-ignore 物件语法 2A-1：主文字墨黑 */
   --zj-obj-ink-2: #5e554a; /* check-styles-ignore 物件语法 2A-1：次文字 */
   --zj-obj-ink-3: #7b7266; /* check-styles-ignore 物件语法 2A-1：弱文字 */
+  /* 禁用：平面一块 + 弱字。禁用不整体降透明度（透明度会让图标和文字一起发灰）；
+     ink-3 在 raised 上只有 3.9:1，这里取 ink-2（约 6:1），读得清但弱于主文字 */
+  --zj-obj-disabled-face: var(--zj-obj-raised);
+  --zj-obj-disabled-ink: var(--zj-obj-ink-2);
   --zj-obj-line: rgb(31 27 22 / 0.08); /* check-styles-ignore 细线 = 墨黑 8% */
   --zj-obj-line-strong: rgb(31 27 22 / 0.14); /* check-styles-ignore 握纹 / 空心记号用的稍深线 */
 

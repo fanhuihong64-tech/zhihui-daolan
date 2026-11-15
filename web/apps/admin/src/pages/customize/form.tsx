@@ -701,10 +701,12 @@ function WeekdaysRow({ ctx }: { ctx: Ctx }) {
                 }
                 className={cx(
                   focusRing,
-                  'size-8 rounded-control border text-small transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                  on
-                    ? 'border-surface-inverse bg-surface-inverse text-text-inverse'
-                    : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
+                  'size-8 rounded-control border text-small transition-colors',
+                  ctx.readOnly
+                    ? 'zj-obj-flat-disabled'
+                    : on
+                      ? 'border-surface-inverse bg-surface-inverse text-text-inverse'
+                      : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
                 )}
               >
                 {w}
