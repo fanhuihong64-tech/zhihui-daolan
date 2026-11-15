@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { RouteRecomputeRun, SpaceOperation } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import { cx, Sheet, useToast } from '@zhijing/ui'
-import { History, Undo2 } from 'lucide-react'
+import { History } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
@@ -65,30 +65,6 @@ function useMemberNames() {
   const names: Record<string, string> = {}
   for (const member of query.data?.items ?? []) names[member.userId] = member.displayName
   return { names, selfId: session.user.id }
-}
-
-/** 顶栏次按钮：没有可撤回的操作时是禁用形状，不解释 */
-export function UndoLatestButton({
-  enabled,
-  busy,
-  onPress,
-}: {
-  enabled: boolean
-  busy: boolean
-  onPress: () => void
-}) {
-  return (
-    <ObjButton
-      variant="secondary"
-      disabled={!enabled || busy}
-      loading={busy}
-      onPress={onPress}
-      ariaLabel="撤回上一次"
-    >
-      <Undo2 className="size-4" strokeWidth={1.75} aria-hidden />
-      撤回上一次
-    </ObjButton>
-  )
 }
 
 /** 记录抽屉的打开按钮（图标 + 文字，手机只留图标） */

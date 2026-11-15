@@ -8,6 +8,7 @@ import {
   conflictTargetIds,
   IdempotencyKeeper,
   isTypingTarget,
+  latestUndoableOperation,
   operationTitle,
   operationUndoView,
   recomputeHint,
@@ -173,6 +174,23 @@ describe('撤回冲突与重算说明', () => {
 })
 
 describe('快捷键走哪条撤销栈', () => {
+  it('服务端最近一条可撤回操作：按 id 找到它，按钮据此写步骤名', () => {
+    const first = op({ id: 'op-1' })
+    const second = op({
+      id: 'op-2',
+      kind: 'slot_move',
+      targetType: 'slot',
+      targetIds: ['slot-1'],
+      before: [{ id: 'slot-1', version: 1, name: '东门导览屏' }],
+      after: [{ id: 'slot-1', version: 2, name: '东门导览屏' }],
+    })
+    const found = latestUndoableOperation([first, second], 'op-2')
+    expect(found?.id).toBe('op-2')
+    expect(operationTitle(found as SpaceOperation)).toBe('挪了设备位「东门导览屏」')
+    expect(latestUndoableOperation([first], 'op-2')).toBeNull()
+    expect(latestUndoableOperation([first], null)).toBeNull()
+  })
+
   it('画路时先撤路网', () => {
     expect(undoTarget({ roadsActive: true, canLocalUndo: true, canServerUndo: true })).toBe('road')
   })

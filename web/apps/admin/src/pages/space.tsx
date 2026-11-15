@@ -20,16 +20,7 @@ import {
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import {
-  MapPinned,
-  MapPinPlus,
-  MousePointer2,
-  Move,
-  Redo2,
-  Route,
-  Search,
-  Undo2,
-} from 'lucide-react'
+import { MapPinned, MapPinPlus, MousePointer2, Move, Route, Search } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client.ts'
 import {
@@ -51,12 +42,16 @@ import { type BasemapSource, basemapSourceOf, type Pixel } from './space-editor/
 import { MovePanel } from './space-editor/move-panel.tsx'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
-import { undoShortcut, undoTarget } from './space-editor/operations.ts'
+import {
+  latestUndoableOperation,
+  operationTitle,
+  undoShortcut,
+  undoTarget,
+} from './space-editor/operations.ts'
 import {
   OperationsDrawer,
   OperationsOpenButton,
   RecomputeNote,
-  UndoLatestButton,
   useRecomputeRun,
   useSpaceOperations,
   useUndoOperations,
@@ -79,6 +74,7 @@ import type { RouteCheckView } from './space-editor/route-check.tsx'
 import { alignMoves, rotateMoves, translateMoves } from './space-editor/slot-move.ts'
 import { StickyPreviewShell } from './space-editor/sticky-preview.tsx'
 import { TypesManager } from './space-editor/types-manager.tsx'
+import { UndoRedoButtons } from './space-editor/undo-bar.tsx'
 import { type SlotMove, useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
@@ -328,6 +324,10 @@ function SpacePage() {
   )
 
   const undoOperations = useUndoOperations({ spaceId: space?.id, onConflict: highlightConflict })
+  const undoableOperation = latestUndoableOperation(
+    operations.data?.items ?? [],
+    operations.data?.latestUndoableId,
+  )
   // 分类筛选（R26）：按项目类型筛（value = 类型 ID），不再按旧的图标大类
   const inCategory = useCallback((p: Poi) => !category || p.typeId === category, [category])
   const shownPois = useMemo(() => spacePois.filter(inCategory), [spacePois, inCategory])
@@ -530,6 +530,25 @@ function SpacePage() {
       .then((label) => label && toast.toast({ title: `已重做：${label}` }))
       .catch(fail)
   }
+
+  // 一套撤销：有本地未保存改动先撤本地（画路时撤路网），本地空了撤服务端最近一次；
+  // 重做只做本地（后端没有重做接口），所以撤了服务端那一步后重做是禁用平块。
+  const canRedo = roadsActive ? net.canRedo : actions.canRedo
+  const performUndo = () => {
+    const target = undoTarget({
+      roadsActive,
+      canLocalUndo: roadsActive ? net.canUndo : actions.canUndo && !actions.busy,
+      canServerUndo: Boolean(undoableOperation),
+    })
+    if (target === 'server' && undoableOperation) {
+      void undoOperations.undo({ id: undoableOperation.id })
+      return
+    }
+    if (target === 'road' || target === 'local') undo()
+  }
+  const performRedo = () => {
+    if (canRedo) redo()
+  }
   const startDraw = () => {
     setMode((m) => {
       if (m === 'draw') {
@@ -578,19 +597,12 @@ function SpacePage() {
       const shortcut = undoShortcut(e)
       if (shortcut === 'undo') {
         e.preventDefault()
-        const latest = operations.data?.latestUndoableId
-        const target = undoTarget({
-          roadsActive,
-          canLocalUndo: actions.canUndo && !actions.busy,
-          canServerUndo: Boolean(latest),
-        })
-        if (target === 'server' && latest) void undoOperations.undo({ id: latest })
-        else if (target !== 'none') undo()
+        performUndo()
         return
       }
       if (shortcut === 'redo') {
         e.preventDefault()
-        redo()
+        performRedo()
         return
       }
       const mod = e.metaKey || e.ctrlKey
@@ -936,31 +948,6 @@ function SpacePage() {
           }}
         >
           <Move {...icon} aria-hidden />
-        </ToolButton>
-        <span aria-hidden className="mx-1 h-4 w-px bg-line-hairline" />
-        <ToolButton
-          label={
-            (roadsActive ? net.undoLabel : actions.undoLabel)
-              ? `撤销：${roadsActive ? net.undoLabel : actions.undoLabel}`
-              : '撤销'
-          }
-          keys={['mod', 'Z']}
-          disabled={roadsActive ? !net.canUndo : !actions.canUndo || actions.busy}
-          onClick={undo}
-        >
-          <Undo2 {...icon} aria-hidden />
-        </ToolButton>
-        <ToolButton
-          label={
-            (roadsActive ? net.redoLabel : actions.redoLabel)
-              ? `重做：${roadsActive ? net.redoLabel : actions.redoLabel}`
-              : '重做'
-          }
-          keys={['mod', 'shift', 'Z']}
-          disabled={roadsActive ? !net.canRedo : !actions.canRedo || actions.busy}
-          onClick={redo}
-        >
-          <Redo2 {...icon} aria-hidden />
         </ToolButton>
       </div>
       <Switch label="吸附" checked={snap} onCheckedChange={setSnap} />
@@ -1360,17 +1347,30 @@ function SpacePage() {
             <RecomputeNote run={recompute.data} />
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            {space && <OperationsOpenButton onPress={() => setOperationsOpen(true)} />}
             {space && (
-              <UndoLatestButton
-                enabled={Boolean(operations.data?.latestUndoableId)}
-                busy={undoOperations.busyId !== null}
-                onPress={() => {
-                  const latest = operations.data?.latestUndoableId
-                  if (latest) void undoOperations.undo({ id: latest })
-                }}
+              <UndoRedoButtons
+                canUndo={
+                  roadsActive
+                    ? net.canUndo
+                    : (actions.canUndo && !actions.busy) || Boolean(undoableOperation)
+                }
+                undoLabel={
+                  roadsActive
+                    ? net.undoLabel
+                    : actions.canUndo
+                      ? actions.undoLabel
+                      : undoableOperation
+                        ? operationTitle(undoableOperation)
+                        : undefined
+                }
+                undoBusy={actions.busy || undoOperations.busyId !== null}
+                canRedo={roadsActive ? net.canRedo : actions.canRedo && !actions.busy}
+                redoLabel={roadsActive ? net.redoLabel : actions.redoLabel}
+                onUndo={performUndo}
+                onRedo={performRedo}
               />
             )}
+            {space && <OperationsOpenButton onPress={() => setOperationsOpen(true)} />}
             {!mobile && basemap && mode !== 'place' && (
               <Button
                 variant="primary"

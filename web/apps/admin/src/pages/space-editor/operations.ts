@@ -154,6 +154,18 @@ export function undoShortcut(event: ShortcutEvent): 'undo' | 'redo' | null {
 }
 
 /**
+ * 服务端「最近一次可撤回」对应的操作本体：按钮据此写「撤销：挪了点位「X」」。
+ * 列表还没回来或该条已不可撤回时返回 null。
+ */
+export function latestUndoableOperation(
+  items: readonly SpaceOperation[],
+  latestId: string | null | undefined,
+): SpaceOperation | null {
+  if (!latestId) return null
+  return items.find((op) => op.id === latestId) ?? null
+}
+
+/**
  * Ctrl/⌘+Z 先走谁：画路时是本地路网栈；本次会话有改动走本地命令栈；
  * 否则撤回服务端最近一次（刷新过页面、别人改的都能撤）。
  */
