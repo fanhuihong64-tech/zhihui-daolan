@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.activation.ActivationCodes
+import com.zhijing.core.activation.CodeCheck
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
@@ -34,6 +35,9 @@ import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
+
+/** 竖屏键盘键高：屏幕大，键再高一点更好按，也把标题与码位往上提 */
+private val PORTRAIT_KEY_HEIGHT = 144.dp
 
 /** 激活码输入后的反馈 */
 sealed interface CodeFeedback {
@@ -54,7 +58,8 @@ fun clockLabel(ms: Long): String {
 }
 
 /**
- * 激活码页（docs/M1-实施计划.md §9.2）：分组码位 + 大号字符键盘（键高 ≥96）。输错 5 次进入 10 分钟冷却，冷却中如实显示剩余时间。
+ * 激活码页（docs/M1-实施计划.md §9.2）：默认 6 个凹槽（3+3）；继续输到第 7 位时就地展开成 12 个（4-4-4），
+ * 删回 6 位以内再收回。键盘键高 ≥96，输错 5 次进入 10 分钟冷却，冷却中如实显示剩余时间。
  */
 @Composable
 fun ActivationCodeScreen(
@@ -72,7 +77,12 @@ fun ActivationCodeScreen(
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
     val cooling = (feedback as? CodeFeedback.Cooling)?.takeIf { it.untilMs > nowMs }
-    val complete = ActivationCodes.normalize(input).length == ActivationCodes.LENGTH
+    val expanded = ActivationCodes.normalize(input).length > ActivationCodes.SHORT_LENGTH
+    val slotCount = if (expanded) ActivationCodes.LENGTH else ActivationCodes.SHORT_LENGTH
+    val slotGroup = if (expanded) ActivationCodes.GROUP else ActivationCodes.SHORT_GROUP
+    val slotWidth = if (expanded) 64.dp else 76.dp
+    val slotStyle = if (expanded) TerminalType.slotCompact else TerminalType.slot
+    val complete = ActivationCodes.check(input) is CodeCheck.Complete
     val canType = cooling == null && !submitting
     val (line, tone) = feedbackLine(feedback, cooling, nowMs)
 
@@ -84,18 +94,18 @@ fun ActivationCodeScreen(
     ) {
         TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(0.55f))
             Txt(stringResource(R.string.ac_title), TerminalType.title, c.textPrimary)
             Spacer(Modifier.height(20.dp))
             Txt(stringResource(R.string.ac_subtitle), TerminalType.body, c.textSecondary)
             Spacer(Modifier.height(56.dp))
-            CodeSlots(input, ActivationCodes.LENGTH, ActivationCodes.GROUP, slotWidth = 68.dp)
+            CodeSlots(input, slotCount, slotGroup, slotWidth = slotWidth, slotStyle = slotStyle)
             Spacer(Modifier.height(TerminalTokens.Space.section))
             ToneLine(line, tone)
             Spacer(Modifier.height(48.dp))
-            Keys(canType, complete, submitting, TerminalTokens.Touch.primary, onKey, onDelete, onClear, onSubmit, onBack)
-            // 键盘压低到低位操作带（终端体验设计 §2.4），坐轮椅与儿童也够得到
-            Spacer(Modifier.height(48.dp))
+            Keys(canType, complete, submitting, PORTRAIT_KEY_HEIGHT, onKey, onDelete, onClear, onSubmit, onBack)
+            // 键盘留在低位操作带（终端体验设计 §2.4），同时把标题与码位往上提
+            Spacer(Modifier.weight(0.45f))
         } else {
             Row(Modifier.weight(1f).padding(top = 40.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
@@ -103,7 +113,7 @@ fun ActivationCodeScreen(
                     Spacer(Modifier.height(20.dp))
                     Txt(stringResource(R.string.ac_subtitle), TerminalType.body, c.textSecondary)
                     Spacer(Modifier.height(64.dp))
-                    CodeSlots(input, ActivationCodes.LENGTH, ActivationCodes.GROUP, slotWidth = 60.dp)
+                    CodeSlots(input, slotCount, slotGroup, slotWidth = slotWidth, slotStyle = slotStyle)
                     Spacer(Modifier.height(TerminalTokens.Space.section))
                     ToneLine(line, tone)
                 }
@@ -141,33 +151,33 @@ private fun Keys(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
         CharKeypad(ACTIVATION_KEY_ROWS, onKey, Modifier.fillMaxWidth(), keyHeight = keyHeight, enabled = canType)
-        // 操作行与上面 8 列键盘同列线：四个按钮各占 2 列
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
             ZjButton(
                 ZjButtonVariant.Secondary,
                 onBack,
-                Modifier.weight(2f),
+                Modifier.weight(1f),
                 height = keyHeight,
                 contentSpacing = 8.dp,
             ) {
                 BackChevron(32.dp, LocalTerminalColors.current.textPrimary)
                 ZjButtonLabel(stringResource(R.string.ac_back))
             }
-            ZjButton(ZjButtonVariant.Secondary, if (canType) onClear else null, Modifier.weight(2f), enabled = canType, height = keyHeight) {
+            ZjButton(ZjButtonVariant.Secondary, if (canType) onClear else null, Modifier.weight(1f), enabled = canType, height = keyHeight) {
                 ZjButtonLabel(stringResource(R.string.ac_clear))
             }
-            ZjButton(ZjButtonVariant.Secondary, if (canType) onDelete else null, Modifier.weight(2f), enabled = canType, height = keyHeight) {
+            ZjButton(ZjButtonVariant.Secondary, if (canType) onDelete else null, Modifier.weight(1f), enabled = canType, height = keyHeight) {
                 ZjButtonLabel(stringResource(R.string.ac_delete))
             }
-            ZjButton(
-                ZjButtonVariant.Primary,
-                if (canType && complete) onSubmit else null,
-                Modifier.weight(2f),
-                enabled = canType && complete,
-                height = keyHeight,
-            ) {
-                ZjButtonLabel(stringResource(if (submitting) R.string.ac_submitting else R.string.ac_submit))
-            }
+        }
+        // 本页唯一的主按钮：整行渐变胶囊，6 或 12 位输满才可按；没输满时是平的禁用块
+        ZjButton(
+            ZjButtonVariant.Primary,
+            if (canType && complete) onSubmit else null,
+            Modifier.fillMaxWidth(),
+            enabled = canType && complete,
+            height = keyHeight,
+        ) {
+            ZjButtonLabel(stringResource(if (submitting) R.string.ac_submitting else R.string.ac_submit))
         }
     }
 }

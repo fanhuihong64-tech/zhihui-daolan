@@ -2997,6 +2997,15 @@
                     "type": "string",
                     "description": "激活码末 4 位"
                   },
+                  "format": {
+                    "enum": [
+                      "long",
+                      "short"
+                    ],
+                    "type": "string",
+                    "title": "激活码形态",
+                    "description": "long 12 位标签码；short 6 位后台短码"
+                  },
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
@@ -3017,6 +3026,7 @@
                 },
                 "required": [
                   "hint",
+                  "format",
                   "expiresAt",
                   "usedAt"
                 ]
@@ -3943,7 +3953,16 @@
           },
           "code": {
             "type": "string",
-            "description": "激活码明文，展示为 XXXX-XXXX-XXXX"
+            "description": "激活码明文：short 展示为 XXX-XXX，long 展示为 XXXX-XXXX-XXXX"
+          },
+          "format": {
+            "enum": [
+              "long",
+              "short"
+            ],
+            "type": "string",
+            "title": "激活码形态",
+            "description": "long 12 位标签码；short 6 位后台短码"
           },
           "expiresAt": {
             "type": "string",
@@ -3955,6 +3974,7 @@
           "slotId",
           "slotName",
           "code",
+          "format",
           "expiresAt"
         ],
         "title": "激活码（明文，仅此一次）"
@@ -75839,7 +75859,7 @@
       "post": {
         "operationId": "deviceSlot.reissueCode",
         "summary": "重发激活码",
-        "description": "作废旧码并生成新码；也用于换机（终端输入新码即绑定到该设备位，旧设备自动退役）。",
+        "description": "作废旧码并生成新码；也用于换机（终端输入新码即绑定到该设备位，旧设备自动退役）。format = short 发 6 位短码（按分钟有效），默认 long 发 12 位长码。",
         "tags": [
           "device"
         ],
@@ -75877,6 +75897,22 @@
                     "minimum": 1,
                     "maximum": 365,
                     "description": "激活码有效天数，默认 90"
+                  },
+                  "format": {
+                    "enum": [
+                      "long",
+                      "short"
+                    ],
+                    "type": "string",
+                    "description": "short：6 位短码，只作废旧短码；long：12 位长码（默认，作废全部未用旧码）",
+                    "default": "long"
+                  },
+                  "activationCodeTtlMinutes": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 1440,
+                    "default": 30,
+                    "description": "仅 format = short：短码有效分钟数，默认 30"
                   }
                 }
               }
@@ -77000,7 +77036,7 @@
       "post": {
         "operationId": "deviceSlot.claim",
         "summary": "用设备码认领终端",
-        "description": "路径 A：输入终端屏幕上的 8 位设备码，绑定到已有设备位（slotId）或当场新建（newSlot）。设备位已有在役设备时需 replace=true（换机）。",
+        "description": "路径 A：输入终端屏幕上的 6 位设备码，绑定到已有设备位（slotId）或当场新建（newSlot）。设备位已有在役设备时需 replace=true（换机）。",
         "tags": [
           "device"
         ],
@@ -77013,7 +77049,7 @@
                 "properties": {
                   "deviceCode": {
                     "type": "string",
-                    "minLength": 8,
+                    "minLength": 6,
                     "maxLength": 16
                   },
                   "slotId": {
@@ -87140,7 +87176,7 @@
                     },
                     "deviceCode": {
                       "type": "string",
-                      "description": "8 位设备码，显示在屏幕上"
+                      "description": "6 位设备码，显示在屏幕上"
                     },
                     "expiresAt": {
                       "type": "string",
@@ -88282,9 +88318,9 @@
                   },
                   "activationCode": {
                     "type": "string",
-                    "minLength": 12,
+                    "minLength": 6,
                     "maxLength": 20,
-                    "description": "允许带空格与连字符，大小写不敏感"
+                    "description": "6 位短码或 12 位长码；允许带空格与连字符，大小写不敏感"
                   }
                 },
                 "required": [

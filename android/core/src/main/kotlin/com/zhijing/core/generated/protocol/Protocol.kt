@@ -159,7 +159,7 @@ data class DeviceActivateRequest(
     /** UUIDv7 标识 */
     val registrationId: String,
     val pollToken: String,
-    /** 允许带空格与连字符，大小写不敏感 */
+    /** 6 位短码或 12 位长码；允许带空格与连字符，大小写不敏感 */
     val activationCode: String,
 )
 
@@ -599,7 +599,7 @@ data class DeviceRegisterResponse(
     val registrationId: String,
     /** 只给这台终端的轮询凭证（只返回这一次，终端本地保存） */
     val pollToken: String,
-    /** 8 位设备码，显示在屏幕上 */
+    /** 6 位设备码，显示在屏幕上 */
     val deviceCode: String,
     /** UTC ISO 8601 时间 */
     val expiresAt: String,

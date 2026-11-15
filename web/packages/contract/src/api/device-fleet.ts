@@ -22,9 +22,11 @@ import {
   deviceScreenSchema,
   deviceTokenRequestSchema,
   deviceTokenResponseSchema,
+  SHORT_ACTIVATION_CODE_DEFAULT_TTL_MINUTES,
 } from '../device/index.js'
 import { pixelPointSchema } from '../entities/common.js'
 import {
+  activationCodeFormatSchema,
   deviceCommandSchema,
   deviceCommandStatusSchema,
   deviceHeartbeatSchema,
@@ -249,11 +251,25 @@ export const deviceSlot = {
       path: `${API_PREFIX}/device-slots/{id}/activation-code`,
       summary: '重发激活码',
       description:
-        '作废旧码并生成新码；也用于换机（终端输入新码即绑定到该设备位，旧设备自动退役）。',
+        '作废旧码并生成新码；也用于换机（终端输入新码即绑定到该设备位，旧设备自动退役）。format = short 发 6 位短码（按分钟有效），默认 long 发 12 位长码。',
       tags: ['device'],
     })
     .errors(errorsFor('DEVICE_SLOT_NOT_FOUND'))
-    .input(z.object({ id: idSchema, activationCodeTtlDays: codeTtlDays }))
+    .input(
+      z.object({
+        id: idSchema,
+        activationCodeTtlDays: codeTtlDays,
+        format: activationCodeFormatSchema.default('long').meta({
+          description: 'short：6 位短码，只作废旧短码；long：12 位长码（默认，作废全部未用旧码）',
+        }),
+        activationCodeTtlMinutes: z
+          .int()
+          .min(5)
+          .max(1440)
+          .default(SHORT_ACTIVATION_CODE_DEFAULT_TTL_MINUTES)
+          .meta({ description: '仅 format = short：短码有效分钟数，默认 30' }),
+      }),
+    )
     .output(issuedActivationCodeSchema),
 
   voidCode: base
@@ -275,7 +291,7 @@ export const deviceSlot = {
       path: `${API_PREFIX}/device-slots/claim`,
       summary: '用设备码认领终端',
       description:
-        '路径 A：输入终端屏幕上的 8 位设备码，绑定到已有设备位（slotId）或当场新建（newSlot）。设备位已有在役设备时需 replace=true（换机）。',
+        '路径 A：输入终端屏幕上的 6 位设备码，绑定到已有设备位（slotId）或当场新建（newSlot）。设备位已有在役设备时需 replace=true（换机）。',
       tags: ['device'],
     })
     .errors(
@@ -291,7 +307,7 @@ export const deviceSlot = {
     .input(
       z
         .object({
-          deviceCode: z.string().min(8).max(16),
+          deviceCode: z.string().min(6).max(16),
           slotId: idSchema.optional(),
           newSlot: z
             .object({

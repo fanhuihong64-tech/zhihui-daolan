@@ -1,5 +1,7 @@
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from 'node:crypto'
 import {
+  ACTIVATION_CODE_LENGTH,
+  DEVICE_CODE_LENGTH,
   DEVICE_REDIS_KEYS,
   deviceCommandSchema,
   deviceRotateSigningInput,
@@ -7,6 +9,7 @@ import {
   deviceSlotSchema,
   deviceTokenSigningInput,
   PERMISSIONS,
+  SHORT_ACTIVATION_CODE_LENGTH,
 } from '@zhijing/contract'
 import { createDatabase, createPool } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
@@ -112,6 +115,13 @@ class Terminal {
   }
 }
 
+/** 按字母表与分组拼出完整码的正则（长度跟着 contract 常量走，不写死位数） */
+function codePattern(length: number, group: number): RegExp {
+  const chunk = '[2-9A-HJ-NP-Z]'
+  const groups = Math.ceil(length / group)
+  return new RegExp(`^${Array.from({ length: groups }, () => `${chunk}{${group}}`).join('-')}$`)
+}
+
 describe.skipIf(!hasTestDatabase() || !redisUrl)(
   '设备闭环：两种激活、凭据、指令、上行（PostgreSQL + Redis）',
   () => {
@@ -127,6 +137,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
     const storage = new MemoryObjectStorage()
     const uploadSigner = new UploadSigner('test-upload-secret', 'http://api.test')
     const ids: Record<string, string> = {}
+    let runId = ''
     let permissions = new Set(PERMISSIONS)
 
     const call = async (
@@ -187,7 +198,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
         uploads: uploadSigner,
       })
       const guards = new RedisDeviceGuards(redis)
-      const runId = randomBytes(4).toString('hex')
+      runId = randomBytes(4).toString('hex')
       uplink = new UplinkProcessor(fleet, { info() {}, warn() {}, error() {} })
       app = await buildApp({
         logger: false,
@@ -222,24 +233,34 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
 
     const ip = (n: number) => `${ids.ipBase}.${n}`
 
+    /** 某个设备位的全部激活码行：看哪些已用、哪些已作废 */
+    const codeRows = async (slotId: string) =>
+      (
+        await admin.query<{ format: string; used_at: Date | null; voided_at: Date | null }>(
+          `select format, used_at, voided_at from activation_codes where slot_id = $1 order by created_at`,
+          [slotId],
+        )
+      ).rows
+
+    /** inject 的来源 IP 都是 127.0.0.1；激活密集的用例先清掉 IP 计数，只验本用例要验的规则 */
+    const resetIpLimit = () => redis.del(`zj:rl:${runId}:act:ip:127.0.0.1`)
+
     it('路径 B：建设备位生成激活码 → 终端注册 → 输入激活码激活 → 拿到激活结果', async () => {
       const created = await call('POST', '/v1/device-slots', {
         projectId: ids.project,
         name: '东门导览屏',
         orientation: 'portrait',
       })
-      expect(created.status).toBe(200)
+      expect(created.status, JSON.stringify(created.body)).toBe(200)
       expect(deviceSlotSchema.parse(created.body.slot).activationCode?.hint).toHaveLength(4)
-      expect(created.body.activationCode.code).toMatch(
-        /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/,
-      )
+      expect(created.body.activationCode.code).toMatch(codePattern(ACTIVATION_CODE_LENGTH, 4))
       ids.slotB = created.body.slot.id
       ids.codeB = created.body.activationCode.code
 
       const t = new Terminal('SN-B-0001')
       const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT, ip(1))
       expect(reg.status).toBe(200)
-      expect(reg.body.deviceCode).toMatch(/^[2-9A-HJ-NP-Z]{8}$/)
+      expect(reg.body.deviceCode).toMatch(new RegExp(`^[2-9A-HJ-NP-Z]{${DEVICE_CODE_LENGTH}}$`))
       expect(reg.body.claimUrl).toContain(reg.body.deviceCode)
       Object.assign(t, reg.body)
 
@@ -427,7 +448,7 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
       const started = Date.now()
       await new Promise((r) => setTimeout(r, 300))
       const claimed = await call('POST', '/v1/device-slots/claim', {
-        deviceCode: `${t.deviceCode.slice(0, 4).toLowerCase()}-${t.deviceCode.slice(4)}`,
+        deviceCode: `${t.deviceCode.slice(0, 3).toLowerCase()}-${t.deviceCode.slice(3)}`,
         newSlot: { projectId: ids.project, name: '游客中心大屏' },
       })
       expect(claimed.status).toBe(200)
@@ -450,6 +471,353 @@ describe.skipIf(!hasTestDatabase() || !redisUrl)(
         slotId: ids.slotWest,
       })
       expect(again.body.code).toBe('DEVICE_CODE_INVALID')
+    })
+
+    it('激活码两种长度：后台发 6 位短码 → 终端激活；旧 12 位长码仍能用', async () => {
+      const slot = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '短码入口屏',
+      })
+      const short = await call('POST', `/v1/device-slots/${slot.body.slot.id}/activation-code`, {
+        format: 'short',
+        activationCodeTtlMinutes: 30,
+      })
+      expect(short.status).toBe(200)
+      expect(short.body.format).toBe('short')
+      expect(short.body.code).toMatch(codePattern(SHORT_ACTIVATION_CODE_LENGTH, 3))
+
+      const t = new Terminal('SN-SHORT-1')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT, ip(20))
+      Object.assign(t, reg.body)
+      // 小写 + 空格也认
+      const activated = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t.registrationId,
+          pollToken: t.pollToken,
+          activationCode: (short.body.code as string).toLowerCase().replace(/-/g, ' '),
+        },
+        TENANT,
+        ip(20),
+      )
+      expect(activated.status, JSON.stringify(activated.body)).toBe(200)
+      expect(activated.body.state).toBe('activated')
+      expect(activated.body.activation.slotId).toBe(slot.body.slot.id)
+
+      // 旧标签上印的 12 位长码继续有效
+      const oldSlot = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '旧标签入口屏',
+      })
+      expect(oldSlot.body.activationCode.format).toBe('long')
+      expect(oldSlot.body.activationCode.code).toMatch(codePattern(ACTIVATION_CODE_LENGTH, 4))
+      const t2 = new Terminal('SN-SHORT-2')
+      const reg2 = await call('POST', '/v1/device-auth/register', t2.registerBody(), TENANT, ip(21))
+      Object.assign(t2, reg2.body)
+      const longActivated = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t2.registrationId,
+          pollToken: t2.pollToken,
+          activationCode: oldSlot.body.activationCode.code,
+        },
+        TENANT,
+        ip(21),
+      )
+      expect(longActivated.status, JSON.stringify(longActivated.body)).toBe(200)
+      expect(longActivated.body.state).toBe('activated')
+      expect(longActivated.body.activation.slotId).toBe(oldSlot.body.slot.id)
+    })
+
+    it('激活码只收 6 位与 12 位：7 位、11 位、含 0/O/1/I 都拒绝', async () => {
+      const bad = async (serial: string, ipAddr: string, codes: string[]) => {
+        const t = new Terminal(serial)
+        const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT, ipAddr)
+        Object.assign(t, reg.body)
+        for (const code of codes) {
+          const res = await call(
+            'POST',
+            '/v1/device-auth/activate',
+            { registrationId: t.registrationId, pollToken: t.pollToken, activationCode: code },
+            TENANT,
+            ipAddr,
+          )
+          expect(res.status, `${code} ${JSON.stringify(res.body)}`).toBe(400)
+          expect(res.body.code).toBe('ACTIVATION_CODE_INVALID')
+        }
+      }
+      await bad('SN-LEN-1', ip(22), ['ABCDEFG', 'ABCDEFGHJKL', 'ABCDE1'])
+      // 每次注册只有 5 次激活额度，剩下几个易混字符换一台终端验
+      await bad('SN-LEN-2', ip(23), ['ABCDE0', 'ABCDEO', 'ABCDEI'])
+    })
+
+    it('长短码并存：发短码不作废标签长码，用哪张只消耗哪张', async () => {
+      await resetIpLimit()
+      const slot = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '长短码并存屏',
+      })
+      const slotId = slot.body.slot.id as string
+      const labelLong = slot.body.activationCode.code as string
+      const short = await call('POST', `/v1/device-slots/${slotId}/activation-code`, {
+        format: 'short',
+      })
+
+      // 发短码之后两张都活着
+      const live = await codeRows(slotId)
+      expect(live.map((r) => r.format).sort()).toEqual(['long', 'short'])
+      expect(live.every((r) => r.voided_at === null)).toBe(true)
+
+      // 先用短码激活：只消耗短码，长码仍有效
+      const t1 = new Terminal('SN-BOTH-1')
+      const reg1 = await call('POST', '/v1/device-auth/register', t1.registerBody(), TENANT, ip(24))
+      Object.assign(t1, reg1.body)
+      const byShort = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t1.registrationId,
+          pollToken: t1.pollToken,
+          activationCode: short.body.code,
+        },
+        TENANT,
+        ip(24),
+      )
+      expect(byShort.status, JSON.stringify(byShort.body)).toBe(200)
+      const afterShort = await codeRows(slotId)
+      const longRow = afterShort.find((r) => r.format === 'long')
+      expect(longRow?.voided_at).toBeNull()
+      expect(longRow?.used_at).toBeNull()
+
+      // 再用长码激活（设备位已绑定，沿用现有 replace=true 换机语义）：长码没有因短码作废
+      const t2 = new Terminal('SN-BOTH-2')
+      const reg2 = await call('POST', '/v1/device-auth/register', t2.registerBody(), TENANT, ip(25))
+      Object.assign(t2, reg2.body)
+      const byLong = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t2.registrationId,
+          pollToken: t2.pollToken,
+          activationCode: labelLong,
+        },
+        TENANT,
+        ip(25),
+      )
+      expect(byLong.status, JSON.stringify(byLong.body)).toBe(200)
+      const afterLong = await codeRows(slotId)
+      expect(afterLong.filter((r) => r.voided_at === null)).toHaveLength(2)
+      expect(afterLong.every((r) => r.used_at !== null)).toBe(true)
+
+      // 两张都用过：再用短码拒绝
+      const t3 = new Terminal('SN-BOTH-3')
+      const reg3 = await call('POST', '/v1/device-auth/register', t3.registerBody(), TENANT, ip(26))
+      Object.assign(t3, reg3.body)
+      const reused = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t3.registrationId,
+          pollToken: t3.pollToken,
+          activationCode: short.body.code,
+        },
+        TENANT,
+        ip(26),
+      )
+      expect(reused.body.code).toBe('ACTIVATION_CODE_INVALID')
+    })
+
+    it('连发两次短码：第一张短码被拒，标签长码仍有效', async () => {
+      await resetIpLimit()
+      const slot = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '连发短码屏',
+      })
+      const slotId = slot.body.slot.id as string
+      const labelLong = slot.body.activationCode.code as string
+      const firstShort = await call('POST', `/v1/device-slots/${slotId}/activation-code`, {
+        format: 'short',
+      })
+      const secondShort = await call('POST', `/v1/device-slots/${slotId}/activation-code`, {
+        format: 'short',
+      })
+
+      const rows = await codeRows(slotId)
+      expect(rows.map((r) => r.format)).toEqual(['long', 'short', 'short'])
+      expect(rows[0]?.voided_at).toBeNull()
+      expect(rows[1]?.voided_at).not.toBeNull()
+      expect(rows[2]?.voided_at).toBeNull()
+
+      const t1 = new Terminal('SN-TWICE-1')
+      const reg1 = await call('POST', '/v1/device-auth/register', t1.registerBody(), TENANT, ip(27))
+      Object.assign(t1, reg1.body)
+      const stale = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t1.registrationId,
+          pollToken: t1.pollToken,
+          activationCode: firstShort.body.code,
+        },
+        TENANT,
+        ip(27),
+      )
+      expect(stale.body.code).toBe('ACTIVATION_CODE_INVALID')
+
+      const t2 = new Terminal('SN-TWICE-2')
+      const reg2 = await call('POST', '/v1/device-auth/register', t2.registerBody(), TENANT, ip(28))
+      Object.assign(t2, reg2.body)
+      const fresh = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t2.registrationId,
+          pollToken: t2.pollToken,
+          activationCode: secondShort.body.code,
+        },
+        TENANT,
+        ip(28),
+      )
+      expect(fresh.status, JSON.stringify(fresh.body)).toBe(200)
+
+      // 长码没被短码动过，仍能激活（换机）
+      const t3 = new Terminal('SN-TWICE-3')
+      const reg3 = await call('POST', '/v1/device-auth/register', t3.registerBody(), TENANT, ip(29))
+      Object.assign(t3, reg3.body)
+      const byLong = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t3.registrationId,
+          pollToken: t3.pollToken,
+          activationCode: labelLong,
+        },
+        TENANT,
+        ip(29),
+      )
+      expect(byLong.status, JSON.stringify(byLong.body)).toBe(200)
+    })
+
+    it('发长码作废所有未用旧码：先前短码和旧长码都拒绝', async () => {
+      await resetIpLimit()
+      const slot = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '长码清场屏',
+      })
+      const slotId = slot.body.slot.id as string
+      const oldLong = slot.body.activationCode.code as string
+      const short = await call('POST', `/v1/device-slots/${slotId}/activation-code`, {
+        format: 'short',
+      })
+      const newLong = await call('POST', `/v1/device-slots/${slotId}/activation-code`, {})
+
+      const rows = await codeRows(slotId)
+      expect(rows.map((r) => r.format)).toEqual(['long', 'short', 'long'])
+      expect(rows[0]?.voided_at).not.toBeNull()
+      expect(rows[1]?.voided_at).not.toBeNull()
+      expect(rows[2]?.voided_at).toBeNull()
+
+      const t = new Terminal('SN-CLEAR-1')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT, ip(30))
+      Object.assign(t, reg.body)
+      for (const code of [oldLong, short.body.code]) {
+        const res = await call(
+          'POST',
+          '/v1/device-auth/activate',
+          { registrationId: t.registrationId, pollToken: t.pollToken, activationCode: code },
+          TENANT,
+          ip(30),
+        )
+        expect(res.body.code, `${code} ${JSON.stringify(res.body)}`).toBe('ACTIVATION_CODE_INVALID')
+      }
+      const ok = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t.registrationId,
+          pollToken: t.pollToken,
+          activationCode: newLong.body.code,
+        },
+        TENANT,
+        ip(30),
+      )
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200)
+    })
+
+    it('短码过期后拒绝；标签长码不受影响', async () => {
+      await resetIpLimit()
+      const slot = await call('POST', '/v1/device-slots', {
+        projectId: ids.project,
+        name: '过期短码屏',
+      })
+      const slotId = slot.body.slot.id as string
+      const labelLong = slot.body.activationCode.code as string
+      const expiring = await call('POST', `/v1/device-slots/${slotId}/activation-code`, {
+        format: 'short',
+        activationCodeTtlMinutes: 5,
+      })
+      await admin.query(
+        `update activation_codes set expires_at = now() - interval '1 minute' where slot_id = $1 and format = 'short'`,
+        [slotId],
+      )
+      const t = new Terminal('SN-EXP-1')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT, ip(31))
+      Object.assign(t, reg.body)
+      const expired = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t.registrationId,
+          pollToken: t.pollToken,
+          activationCode: expiring.body.code,
+        },
+        TENANT,
+        ip(31),
+      )
+      expect(expired.body.code).toBe('ACTIVATION_CODE_INVALID')
+
+      // 长码仍在有效期内，能正常激活
+      const ok = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        {
+          registrationId: t.registrationId,
+          pollToken: t.pollToken,
+          activationCode: labelLong,
+        },
+        TENANT,
+        ip(31),
+      )
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200)
+    })
+
+    it('短码输错计入同一限流：同一注册 5 次后第 6 次被拒', async () => {
+      // 让这次只由「同一注册 5 次」这条规则拦住，验的是短码与长码共用同一失败计数
+      await resetIpLimit()
+      const t = new Terminal('SN-RATE-1')
+      const reg = await call('POST', '/v1/device-auth/register', t.registerBody(), TENANT, ip(29))
+      Object.assign(t, reg.body)
+      for (const code of ['ABCDE2', 'ABCDE3', 'ABCDE4', 'ABCDE5', 'ABCDE6']) {
+        const res = await call(
+          'POST',
+          '/v1/device-auth/activate',
+          { registrationId: t.registrationId, pollToken: t.pollToken, activationCode: code },
+          TENANT,
+          ip(29),
+        )
+        expect(res.body.code, `${code} ${JSON.stringify(res.body)}`).toBe('ACTIVATION_CODE_INVALID')
+      }
+      const blocked = await call(
+        'POST',
+        '/v1/device-auth/activate',
+        { registrationId: t.registrationId, pollToken: t.pollToken, activationCode: 'ABCDE7' },
+        TENANT,
+        ip(29),
+      )
+      expect(blocked.status).toBe(429)
+      expect(blocked.body.code).toBe('RATE_LIMITED')
     })
 
     it('设备码轮换：同一硬件重新注册后旧码失效', async () => {

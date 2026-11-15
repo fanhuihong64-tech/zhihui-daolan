@@ -29,6 +29,8 @@ import {
   type IssuedActivationCode,
   isWellFormedCode,
   normalizeDeviceCode,
+  SHORT_ACTIVATION_CODE_DEFAULT_TTL_MINUTES,
+  SHORT_ACTIVATION_CODE_LENGTH,
 } from '@zhijing/contract'
 import { buildCursorPage, uuidv7 } from '@zhijing/core'
 import {
@@ -285,7 +287,7 @@ export class DeviceFleetService {
           pollWaitSeconds: 25,
         }
       } catch (error) {
-        // 设备码撞上另一台待认领终端（概率约 2^-40 × 在等数）：换一个重试
+        // 设备码撞上另一台待认领终端（6 位约 10 亿种，在等终端很少）：换一个重试
         if ((error as { code?: string }).code !== '23505') throw error
       }
     }
@@ -350,7 +352,11 @@ export class DeviceFleetService {
     if (this.#pollResult(registration).state !== 'pending')
       throw contractError('DEVICE_REGISTRATION_INVALID')
     const code = normalizeDeviceCode(input.activationCode)
-    if (!isWellFormedCode(code, ACTIVATION_CODE_LENGTH))
+    // 两种长度都收：后台刚发的 6 位短码，以及印在旧标签上的 12 位长码
+    if (
+      !isWellFormedCode(code, SHORT_ACTIVATION_CODE_LENGTH) &&
+      !isWellFormedCode(code, ACTIVATION_CODE_LENGTH)
+    )
       throw contractError('ACTIVATION_CODE_INVALID')
     const found = await this.#db.execute<{
       id: string
@@ -923,10 +929,17 @@ export class DeviceFleetService {
     slotId: string,
     ttlDays: number | undefined,
     userId: string | null,
-  ) {
+    options: { format?: 'long' | 'short'; ttlMinutes?: number } = {},
+  ): Promise<{ code: string; format: 'long' | 'short'; expiresAt: Date }> {
+    const short = options.format === 'short'
+    const format: 'long' | 'short' = short ? 'short' : 'long'
     const expiresAt = new Date(
-      this.#now().getTime() + (ttlDays ?? ACTIVATION_CODE_DEFAULT_TTL_DAYS) * 86_400_000,
+      this.#now().getTime() +
+        (short
+          ? (options.ttlMinutes ?? SHORT_ACTIVATION_CODE_DEFAULT_TTL_MINUTES) * 60_000
+          : (ttlDays ?? ACTIVATION_CODE_DEFAULT_TTL_DAYS) * 86_400_000),
     )
+    // 发短码只作废未用的旧短码，印在标签上的长码保持有效；发长码沿用「重发即作废」，所有未用旧码一起失效
     await tx
       .update(activationCodes)
       .set({ voidedAt: this.#now() })
@@ -935,10 +948,12 @@ export class DeviceFleetService {
           eq(activationCodes.slotId, slotId),
           isNull(activationCodes.usedAt),
           isNull(activationCodes.voidedAt),
+          short ? eq(activationCodes.format, 'short') : undefined,
         ),
       )
+    const length = short ? SHORT_ACTIVATION_CODE_LENGTH : ACTIVATION_CODE_LENGTH
     for (let attempt = 0; attempt < 5; attempt++) {
-      const code = randomCode(ACTIVATION_CODE_LENGTH)
+      const code = randomCode(length)
       const inserted = await tx
         .insert(activationCodes)
         .values({
@@ -946,12 +961,13 @@ export class DeviceFleetService {
           slotId,
           codeHash: sha256Hex(code),
           hint: code.slice(-4),
+          format,
           expiresAt,
           createdBy: userId,
         })
         .onConflictDoNothing()
         .returning({ id: activationCodes.id })
-      if (inserted.length) return { code: formatActivationCode(code), expiresAt }
+      if (inserted.length) return { code: formatActivationCode(code), format, expiresAt }
     }
     throw contractError('INTERNAL_ERROR')
   }
@@ -1131,7 +1147,10 @@ export class DeviceFleetService {
     const issued = await withTenant(this.#db, actor.tenantId, async (tx) => {
       await this.#assertProjectAndSpace(tx, actor, input.projectId, input.spaceId)
       await this.#assertDeviceType(tx, input.projectId, input.deviceTypeId)
-      const out: Array<{ slot: DeviceSlotRow; code: { code: string; expiresAt: Date } | null }> = []
+      const out: Array<{
+        slot: DeviceSlotRow
+        code: { code: string; format: 'long' | 'short'; expiresAt: Date } | null
+      }> = []
       for (const name of input.names) {
         const [slot] = await tx
           .insert(deviceSlots)
@@ -1192,6 +1211,7 @@ export class DeviceFleetService {
         slotId: item.slot.id,
         slotName: item.slot.name,
         code: item.code?.code ?? '',
+        format: item.code?.format ?? 'long',
         expiresAt: (item.code?.expiresAt ?? this.#now()).toISOString(),
       },
     }))
@@ -1271,7 +1291,12 @@ export class DeviceFleetService {
         deviceType: (r.deviceTypeId ? typeOf.get(r.deviceTypeId) : undefined) ?? fallbackType,
         currentDeviceId,
         activationCode: code
-          ? { hint: code.hint, expiresAt: code.expiresAt.toISOString(), usedAt: iso(code.usedAt) }
+          ? {
+              hint: code.hint,
+              format: code.format as 'long' | 'short',
+              expiresAt: code.expiresAt.toISOString(),
+              usedAt: iso(code.usedAt),
+            }
           : null,
         desiredConfig: (r.desiredConfig ?? {}) as DeviceSlot['desiredConfig'],
         configStatus: currentDeviceId ? (statusOf.get(currentDeviceId) ?? null) : null,
@@ -1590,11 +1615,26 @@ export class DeviceFleetService {
     return this.#decorateSlots(actor.tenantId, rows)
   }
 
-  async reissueCode(actor: Actor, id: string, ttlDays?: number): Promise<IssuedActivationCode> {
+  async reissueCode(
+    actor: Actor,
+    id: string,
+    options: {
+      activationCodeTtlDays?: number | undefined
+      format?: 'long' | 'short' | undefined
+      activationCodeTtlMinutes?: number | undefined
+    } = {},
+  ): Promise<IssuedActivationCode> {
     return withTenant(this.#db, actor.tenantId, async (tx) => {
       const slot = await this.#slotRow(tx, actor, id)
       if (slot.status === 'retired') throw contractError('DEVICE_SLOT_NOT_FOUND', { slotId: id })
-      const issued = await this.#issueCode(tx, actor.tenantId, id, ttlDays, actor.userId)
+      const issued = await this.#issueCode(
+        tx,
+        actor.tenantId,
+        id,
+        options.activationCodeTtlDays,
+        actor.userId,
+        { format: options.format, ttlMinutes: options.activationCodeTtlMinutes },
+      )
       await appendAudit(tx, {
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
@@ -1602,7 +1642,11 @@ export class DeviceFleetService {
         targetType: 'device_slot',
         targetId: id,
         targetLabel: slot.name,
-        after: { hint: issued.code.slice(-4), expiresAt: issued.expiresAt.toISOString() },
+        after: {
+          hint: issued.code.replace(/-/g, '').slice(-4),
+          format: issued.format,
+          expiresAt: issued.expiresAt.toISOString(),
+        },
         ...(actor.ip ? { ip: actor.ip } : {}),
         userAgent: actor.userAgent,
       })
@@ -1617,6 +1661,7 @@ export class DeviceFleetService {
         slotId: id,
         slotName: slot.name,
         code: issued.code,
+        format: issued.format,
         expiresAt: issued.expiresAt.toISOString(),
       }
     })
