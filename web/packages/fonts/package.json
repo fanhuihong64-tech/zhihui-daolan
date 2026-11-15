@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/fonts",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
   "description": "知径字体：Geist / Geist Mono（OFL）+ 思源黑体常用汉字子集（OFL），woff2 与 @font-face",
   "type": "module",
