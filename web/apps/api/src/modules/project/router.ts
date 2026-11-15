@@ -29,6 +29,8 @@ export function createProjectRouter(
         ...(input.shortName ? { shortName: input.shortName } : {}),
         ...(input.code ? { code: input.code } : {}),
         traceId: context.traceId,
+        ...(context.ip ? { ip: context.ip } : {}),
+        ...(context.userAgent ? { userAgent: context.userAgent } : {}),
       })
       // 平台方租户没有项目：客户的项目在客户页「新建项目」建
       if (!result.ok && result.error === 'PLATFORM_TENANT')

@@ -53,6 +53,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'poi.icon.uploaded': '换点位图标',
   'poi.icon.removed': '恢复内置图标',
   'route.network_saved': '保存路网',
+  'project.created': '新建项目',
   'project.languages_updated': '修改项目语种',
   'project.updated': '修改项目',
   'project.copied': '复制项目',

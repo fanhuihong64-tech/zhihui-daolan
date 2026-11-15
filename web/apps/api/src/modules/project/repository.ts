@@ -40,6 +40,9 @@ export interface CreateProjectInput {
   status?: Project['status'] | undefined
   /** 写进事件信封，便于从事件追溯到请求 */
   traceId?: string | undefined
+  /** 审计用：请求来源（与 actor 一起写进 project.created） */
+  ip?: string | undefined
+  userAgent?: string | undefined
 }
 
 /**

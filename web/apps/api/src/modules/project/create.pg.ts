@@ -12,6 +12,7 @@ import type { ProjectRepository } from './repository.js'
  * - shortName 不给：取名称去掉空白后的前 12 字（设备自动命名用）。
  * - createdBy 写新建者：数据范围「仅自己创建的」与新建者进入项目都靠它。
  * - 平台方租户不建项目：客户的项目由平台在客户页建，仓储在同一个事务里拒绝。
+ * - 审计与事件同一个事务：project.created，目标是项目，after 只有名称/短码/简称。
  *
  * 预置点位类型与 project.project.created 事件由仓储在同一个事务里写（与平台建项目一致）。
  */
@@ -49,6 +50,8 @@ export interface NewProjectInput {
   shortName?: string | undefined
   code?: string | undefined
   traceId?: string | undefined
+  ip?: string | undefined
+  userAgent?: string | undefined
 }
 
 /**
@@ -71,6 +74,8 @@ export async function createTenantProject(
       shortName,
       createdBy: input.userId,
       ...(input.traceId ? { traceId: input.traceId } : {}),
+      ...(input.ip ? { ip: input.ip } : {}),
+      ...(input.userAgent ? { userAgent: input.userAgent } : {}),
     })
     if (result.ok) return result
     // 平台方租户不是撞号，不重试

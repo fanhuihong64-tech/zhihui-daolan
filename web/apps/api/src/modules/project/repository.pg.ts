@@ -15,6 +15,7 @@ import {
   sql,
   withTenant,
 } from '@zhijing/db'
+import { appendAudit } from '../../auth/access.js'
 import { buildEvent } from '../../events.js'
 import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
 import {
@@ -148,6 +149,18 @@ export class PgProjectRepository implements ProjectRepository {
             payload: { projectId: created.id, name: created.name },
           }),
         ])
+        await appendAudit(tx, {
+          tenantId: input.tenantId,
+          actorUserId: input.createdBy ?? null,
+          action: 'project.created',
+          targetType: 'project',
+          targetId: created.id,
+          targetLabel: created.name,
+          after: { name: created.name, code: created.code, shortName: created.shortName },
+          ...(input.ip ? { ip: input.ip } : {}),
+          userAgent: input.userAgent,
+          ...(input.traceId ? { traceId: input.traceId } : {}),
+        })
         return created
       })
       return ok(project)

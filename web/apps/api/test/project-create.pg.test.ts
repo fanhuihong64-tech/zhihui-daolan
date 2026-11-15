@@ -107,6 +107,21 @@ describe.skipIf(!hasTestDatabase())('project.create（单位里新建项目，Po
       created.id,
     ])
     expect(outbox.rows).toEqual([{ type: 'project.project.created' }])
+
+    const audit = await admin.query(
+      `select action, target_type, target_id, target_label, after
+         from audit_events
+        where tenant_id = $1 and target_id = $2 and action = 'project.created'`,
+      [TENANT, created.id],
+    )
+    expect(audit.rows).toHaveLength(1)
+    expect(audit.rows[0]).toMatchObject({
+      action: 'project.created',
+      target_type: 'project',
+      target_id: created.id,
+      target_label: created.name,
+      after: { name: created.name, code: created.code, shortName: created.shortName },
+    })
   }, 60_000)
 
   it('短码自动生成：同一单位内不重复，已有项目不受影响', async () => {
