@@ -88,7 +88,7 @@ class NsdLanBrowser(
             synchronized(lock) { closed = true }
             runCatching { nsd.stopServiceDiscovery(discovery) }
         }
-        collector.snapshot()
+        synchronized(lock) { collector.snapshot() }
     }
 
     companion object {
