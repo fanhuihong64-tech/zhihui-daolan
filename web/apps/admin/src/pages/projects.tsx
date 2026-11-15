@@ -328,7 +328,7 @@ export function ProjectsPage() {
   return (
     <Page
       title="项目一览"
-      description={`${session.tenant.name} · 点卡片进入项目，右下角齿轮改名称、简称与设备类型`}
+      description={session.tenant.name}
       actions={
         hasProjects && !isPlatform && can(session, 'project.project.create') ? (
           <Link {...objButtonAttrs('primary', undefined, 'sm')} to="/projects/new">
