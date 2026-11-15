@@ -13,21 +13,21 @@ import kotlin.random.Random
 import kotlin.random.asKotlinRandom
 
 /**
- * 终端身份：设备 ID（UUID，终身不变，换机不换配置靠后台把配置挂到新设备 ID）与 8 位设备码（给人看、给后台输入）。
+ * 终端身份：设备 ID（UUID，终身不变，换机不换配置靠后台把配置挂到新设备 ID）与 6 位设备码（给人看、给后台输入）。
  */
 data class DeviceIdentity(val deviceId: String, val deviceCode: String) {
-    /** 「ABCD EFGH」分两组显示 */
-    val groupedCode: String get() = deviceCode.chunked(4).joinToString(" ")
+    /** 「ABC DEF」分两组显示 */
+    val groupedCode: String get() = deviceCode.chunked(3).joinToString(" ")
 }
 
-/** 8 位设备码生成器：去掉易混的 0 / O / 1 / I，32 个字符，每位 5 bit，共 40 bit。 */
+/** 6 位设备码生成器：去掉易混的 0 / O / 1 / I，32 个字符，每位 5 bit，共 30 bit。 */
 class DeviceCodeGenerator(private val random: Random = SecureRandom().asKotlinRandom()) {
     fun next(): String = buildString(LENGTH) {
         repeat(LENGTH) { append(ALPHABET[random.nextInt(ALPHABET.length)]) }
     }
 
     companion object {
-        const val LENGTH = 8
+        const val LENGTH = 6
         const val ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
         fun isValid(code: String): Boolean = code.length == LENGTH && code.all { it in ALPHABET }
