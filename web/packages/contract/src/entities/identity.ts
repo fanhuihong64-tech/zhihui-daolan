@@ -222,6 +222,7 @@ export const AUDIT_ACTIONS = [
   'space.updated',
   'project.languages_updated',
   'project.updated',
+  'project.copied',
   'content.text_saved',
   'content.status_changed',
   'content.glossary_saved',

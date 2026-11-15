@@ -41,6 +41,29 @@ export const project = {
     .input(projectListInputSchema)
     .output(projectListOutputSchema),
 
+  /**
+   * 复制项目：只带内容与结构（空间、点位、路网、分类、讲解内容与媒体引用），
+   * 不带设备、成员、审计与发布记录。新项目从草稿开始。
+   */
+  copy: base
+    .meta({ permission: 'project.project.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/projects/{id}/copy`,
+      summary: '把项目复制成新项目',
+      description:
+        '复制空间、点位、路网、分类、讲解内容与媒体引用；不复制设备、成员、审计与发布记录。新项目名必填，同一事务内完成。',
+      tags: ['project'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(
+      z.object({
+        id: idSchema,
+        name: z.string().trim().min(1).max(100),
+      }),
+    )
+    .output(projectSchema),
+
   get: base
     .meta({ permission: 'project.project.read' })
     .route({
