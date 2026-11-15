@@ -26,6 +26,7 @@ import {
 } from '../device/index.js'
 import { pixelPointSchema } from '../entities/common.js'
 import {
+  activationCodeFormatSchema,
   deviceCommandSchema,
   deviceCommandStatusSchema,
   deviceHeartbeatSchema,
@@ -258,8 +259,8 @@ export const deviceSlot = {
       z.object({
         id: idSchema,
         activationCodeTtlDays: codeTtlDays,
-        format: z.enum(['long', 'short']).default('long').meta({
-          description: 'short：6 位短码，给终端当场输入；long：12 位长码（默认，行为不变）',
+        format: activationCodeFormatSchema.default('long').meta({
+          description: 'short：6 位短码，只作废旧短码；long：12 位长码（默认，作废全部未用旧码）',
         }),
         activationCodeTtlMinutes: z
           .int()
