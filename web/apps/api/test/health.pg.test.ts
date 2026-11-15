@@ -9,7 +9,10 @@ import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { createPrincipal, type Principal } from '../src/context.js'
+import { PgDeviceRepository } from '../src/modules/device/repository.pg.js'
 import { HealthService } from '../src/modules/health/service.pg.js'
+import { CertificateMonitor } from '../src/modules/platform/certificate.js'
+import { PlatformService } from '../src/modules/platform/service.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000e1'
 const OTHER = '019a5d00-0000-7000-8000-0000000000e2'
@@ -41,6 +44,7 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
     | 'project'
     | 'projectBare'
     | 'spaceWithRoute'
+    | 'spaceRouteFailed'
     | 'spaceNoRoute'
     | 'poiNameMissing'
     | 'poiUnplaced'
@@ -48,9 +52,8 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
     | 'poiWithImage'
     | 'poiWithVideo'
     | 'poiNoEnglish'
-    | 'poiEnglishEmptyScript'
-    | 'poiRouteAttached'
-    | 'poiRouteUnattached'
+    | 'poiEnglishTitleOnly'
+    | 'poiNoDefaultBody'
     | 'poiNoNetwork'
     | 'poiHidden'
     | 'deviceOnline'
@@ -165,9 +168,14 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
        values ($1, $2, 'area', '{"zh-Hans":"有路网的园区"}'::jsonb) returning id`,
       [TENANT, ids.project],
     )
+    ids.spaceRouteFailed = await one(
+      `insert into spaces (tenant_id, project_id, kind, name)
+       values ($1, $2, 'area', '{"zh-Hans":"路网重算失败的园区"}'::jsonb) returning id`,
+      [TENANT, ids.project],
+    )
     ids.spaceNoRoute = await one(
       `insert into spaces (tenant_id, project_id, kind, name)
-       values ($1, $2, 'area', '{"zh-Hans":"没画路网的园区"}'::jsonb) returning id`,
+       values ($1, $2, 'area', '{"zh-Hans":"没问题园区"}'::jsonb) returning id`,
       [TENANT, ids.project],
     )
 
@@ -181,10 +189,9 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
     ids.poiWithImage = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '有图点位' })
     ids.poiWithVideo = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '有视频点位' })
     ids.poiNoEnglish = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '没英文点位' })
-    ids.poiEnglishEmptyScript = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '英文稿为空点位' })
-    ids.poiRouteAttached = await makePoi(ids.spaceWithRoute, { 'zh-Hans': '连上路网点位' })
-    ids.poiRouteUnattached = await makePoi(ids.spaceWithRoute, { 'zh-Hans': '没连上路网点位' })
-    ids.poiNoNetwork = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '无路网空间点位' })
+    ids.poiEnglishTitleOnly = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '只有英文标题点位' })
+    ids.poiNoDefaultBody = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '没默认语种正文点位' })
+    ids.poiNoNetwork = await makePoi(ids.spaceNoRoute, { 'zh-Hans': '没问题空间点位' })
     ids.poiHidden = await makePoi(
       ids.spaceNoRoute,
       { 'zh-Hans': '' },
@@ -194,52 +201,52 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
     // 6 个没有图、但资料齐全的点位：让缺图项超过概览的 5 条预览，验证翻页
     for (let i = 1; i <= 6; i++) await makePoi(ids.spaceNoRoute, { 'zh-Hans': `缺图景区点位 ${i}` })
 
-    // 每个点位都给英文讲解稿，只留两个反例
+    // 待办条 / progress 的 missing_en 要求默认语种正文非空；先给每个点位写一段默认语种正文
     await admin.query(
-      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, script, content_hash, script_hash)
-       select $1, $2, p.id, 'en-US', 'Title', 'English narration script',
-              repeat('a', 64), repeat('b', 64)
+      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, body, script, content_hash, script_hash)
+       select $1, $2, p.id, 'zh-Hans', '点位标题', '默认语种正文',
+              '', repeat('e', 64), repeat('f', 64)
        from pois p
-       where p.project_id = $2 and p.status = 'active' and p.id <> $3 and p.id <> $4`,
-      [TENANT, ids.project, ids.poiNoEnglish, ids.poiEnglishEmptyScript],
+       where p.project_id = $2 and p.id <> $3`,
+      [TENANT, ids.project, ids.poiNoDefaultBody],
+    )
+    // 英文：除了「没英文点位」和「只有英文标题点位」，其余都有英文正文。
+    // 只有标题的点位按 B10 算「有英文」，不应出现在没英文清单里。
+    await admin.query(
+      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, body, script, content_hash, script_hash)
+       select $1, $2, p.id, 'en-US', 'Title', 'English body',
+              'English narration script', repeat('a', 64), repeat('b', 64)
+       from pois p
+       where p.project_id = $2 and p.id <> $3 and p.id <> $4`,
+      [TENANT, ids.project, ids.poiNoEnglish, ids.poiEnglishTitleOnly],
     )
     await admin.query(
-      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, script, content_hash, script_hash)
-       values ($1, $2, $3, 'en-US', 'Only a title', '', repeat('c', 64), repeat('d', 64))`,
-      [TENANT, ids.project, ids.poiEnglishEmptyScript],
+      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, body, script, content_hash, script_hash)
+       values ($1, $2, $3, 'en-US', 'Title only', '', '', repeat('c', 64), repeat('d', 64))`,
+      [TENANT, ids.project, ids.poiEnglishTitleOnly],
     )
 
     await attachMedia(ids.poiWithImage, 'image', 'img-a')
     await attachMedia(ids.poiWithVideo, 'video', 'vid-a')
-    // 其余点位的图：只留「缺图点位」没有图片或视频
+    // 其余点位的图：缺照片 = 「缺照片点位」「有视频点位」、6 个缺口点位和隐藏点位
     const mediaPois = [
       ids.poiNameMissing,
       ids.poiUnplaced,
       ids.poiNoEnglish,
-      ids.poiEnglishEmptyScript,
-      ids.poiRouteAttached,
-      ids.poiRouteUnattached,
+      ids.poiEnglishTitleOnly,
+      ids.poiNoDefaultBody,
       ids.poiNoNetwork,
     ]
     for (const [index, poiId] of mediaPois.entries())
       await attachMedia(poiId, 'image', `img-b${index}`)
 
-    const network = await one(
-      `insert into route_networks (tenant_id, project_id, space_id)
-       values ($1, $2, $3) returning id`,
-      [TENANT, ids.project, ids.spaceWithRoute],
-    )
-    const attachedNode = uuidv7()
-    const otherNode = uuidv7()
+    // 路网：与概览运行提醒同一张 route_recompute_runs，每个空间只认最近一次
     await admin.query(
-      `insert into route_nodes (id, tenant_id, network_id, x, y, poi_id)
-       values ($1, $2, $3, 100, 200, $4), ($5, $2, $3, 140, 200, null)`,
-      [attachedNode, TENANT, network, ids.poiRouteAttached, otherNode],
-    )
-    await admin.query(
-      `insert into route_edges (id, tenant_id, network_id, from_node, to_node, length_px)
-       values ($1, $2, $3, $4, $5, 40)`,
-      [uuidv7(), TENANT, network, attachedNode, otherNode],
+      `insert into route_recompute_runs (tenant_id, project_id, space_id, status, issues, trigger)
+       values ($1, $2, $3, 'ok', 2, 'manual'),
+              ($1, $2, $4, 'failed', 0, 'manual'),
+              ($1, $2, $5, 'ok', 0, 'manual')`,
+      [TENANT, ids.project, ids.spaceWithRoute, ids.spaceRouteFailed, ids.spaceNoRoute],
     )
 
     await makeDevice('在线终端', { seenMinutesAgo: 1, contentVersion: 'v5 ffffff' })
@@ -310,12 +317,12 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
       'poi_info',
       'poi_media',
       'poi_english',
-      'poi_route',
+      'route',
       'device_offline',
       'device_version',
     ])
     expect(health.total).toBe(health.checks.reduce((sum, c) => sum + c.count, 0))
-    expect(health.checks.map((c) => c.count)).toEqual([2, 7, 2, 1, 2, 2])
+    expect(health.checks.map((c) => c.count)).toEqual([2, 9, 1, 2, 2, 2])
   })
 
   it('点位缺名称 / 未落位：只报在役点位，隐藏点位不算', async () => {
@@ -328,13 +335,13 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
     expect(check.items.find((i) => i.id === ids.poiNameMissing)?.label).toBe('未命名点位')
   })
 
-  it('缺图/视频：有图片或视频的点位不算；概览只带前 5 条并给游标', async () => {
+  it('缺照片：有图片的点位不算，只有视频也算缺照片；概览只带前 5 条并给游标', async () => {
     const check = healthCheck(await overview(), 'poi_media')
-    expect(check.count).toBe(7)
+    expect(check.count).toBe(9)
     expect(check.items).toHaveLength(5)
     expect(check.nextCursor).not.toBeNull()
     expect(check.items.map((i) => i.id)).not.toContain(ids.poiWithImage)
-    expect(check.items.map((i) => i.id)).not.toContain(ids.poiWithVideo)
+    expect(check.items.map((i) => i.id)).toContain(ids.poiWithVideo)
 
     const seen: string[] = []
     let cursor: string | undefined
@@ -348,29 +355,53 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
       seen.push(...page.items.map((i) => i.id))
       cursor = page.nextCursor ?? undefined
     } while (cursor)
-    expect(seen).toHaveLength(7)
-    expect(new Set(seen).size).toBe(7)
+    expect(seen).toHaveLength(9)
+    expect(new Set(seen).size).toBe(9)
     expect(seen).toContain(ids.poiNoMedia)
     expect(seen).not.toContain(ids.poiWithImage)
   })
 
-  it('英文讲解稿：只看讲解稿，正文或标题不算；项目没启用英文时该项为 0', async () => {
+  it('没英文：与待办条 / progress 同一个 B10 口径；标题也算有英文，项目没启用英文时为 0', async () => {
     const check = healthCheck(await overview(), 'poi_english')
-    expect(check.items.map((i) => i.id).sort()).toEqual(
-      [ids.poiNoEnglish, ids.poiEnglishEmptyScript].sort(),
-    )
+    expect(check.items.map((i) => i.id)).toEqual([ids.poiNoEnglish])
+    expect(check.items.map((i) => i.id)).not.toContain(ids.poiEnglishTitleOnly)
+    expect(check.items.map((i) => i.id)).not.toContain(ids.poiNoDefaultBody)
     const bare = await client.health.overview({ projectId: ids.projectBare })
     expect(healthCheck(bare, 'poi_english').count).toBe(0)
     expect(bare.status).toBe('ready')
     expect(bare.total).toBe(0)
   })
 
-  it('路网断开：只报已有路网空间里没连上的点位', async () => {
-    const check = healthCheck(await overview(), 'poi_route')
-    expect(check.items.map((i) => i.id)).toEqual([ids.poiRouteUnattached])
-    expect(check.items[0]?.detail).toBe('没连上路网')
-    expect(check.items[0]?.spaceName).toBe('有路网的园区')
-    expect(check.items.map((i) => i.id)).not.toContain(ids.poiNoNetwork)
+  it('缺照片、没英文与 progress（待办条的数据源）逐条一致', async () => {
+    const db = createDatabase(pool)
+    const platform = new PlatformService({
+      db,
+      version: 'test',
+      ttsEdgeUrl: null,
+      storageEnv: {},
+      certificate: new CertificateMonitor({
+        adminUrl: 'http://localhost:5173',
+        apiPublicUrl: 'http://localhost:3000',
+        certFile: null,
+      }),
+    })
+    const progress = await platform.progress({ tenantId: TENANT, userId: USER }, ids.project)
+    const health = await overview()
+    expect(progress.poisMissingPhoto).toBe(healthCheck(health, 'poi_media').count)
+    expect(progress.poisMissingEn).toBe(healthCheck(health, 'poi_english').count)
+    expect(progress.poisMissingPhoto).toBe(9)
+    expect(progress.poisMissingEn).toBe(1)
+  })
+
+  it('路网：与运行提醒同一张 route_recompute_runs，列出有问题的空间', async () => {
+    const check = healthCheck(await overview(), 'route')
+    expect(check.items.map((i) => i.id).sort()).toEqual(
+      [ids.spaceWithRoute, ids.spaceRouteFailed].sort(),
+    )
+    expect(check.items.find((i) => i.id === ids.spaceWithRoute)?.detail).toBe('路网检查有 2 处问题')
+    expect(check.items.find((i) => i.id === ids.spaceRouteFailed)?.detail).toBe('路网重算失败')
+    expect(check.items.find((i) => i.id === ids.spaceWithRoute)?.spaceName).toBe('有路网的园区')
+    expect(check.items.map((i) => i.id)).not.toContain(ids.spaceNoRoute)
   })
 
   it('设备离线：离线与从未上线都算，退役不算', async () => {
@@ -380,6 +411,31 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
     expect(check.items.find((i) => i.id === ids.deviceOffline)?.detail).toMatch(/^最后在线 /)
     expect(check.items.map((i) => i.id)).not.toContain(ids.deviceRetired)
     expect(check.items.map((i) => i.id)).not.toContain(ids.deviceOnline)
+
+    // 与设备列表（待办条「台屏离线」的数据源）同一口径：offline + never
+    const repo = new PgDeviceRepository(createDatabase(pool))
+    const now = new Date()
+    const offline = await repo.list({
+      tenantId: TENANT,
+      projectId: ids.project,
+      status: 'offline',
+      limit: 100,
+      now,
+    })
+    const never = await repo.list({
+      tenantId: TENANT,
+      projectId: ids.project,
+      status: 'never',
+      limit: 100,
+      now,
+    })
+    if (!offline.ok || !never.ok) throw new Error('设备列表读取失败')
+    // 概览页的「台屏离线」只数在役设备，退役设备不进待办；这里同样只取 active
+    const same = [...offline.value.items, ...never.value.items]
+      .filter((d) => d.lifecycle === 'active')
+      .map((d) => d.id)
+      .sort()
+    expect(check.items.map((i) => i.id).sort()).toEqual(same)
   })
 
   it('设备内容版本落后：按该设备最新下发目标比较，哈希对不上也算', async () => {
@@ -440,8 +496,8 @@ describe.skipIf(!hasTestDatabase())('项目健康检查（PostgreSQL）', () => 
       kind: 'poi_media',
       limit: 100,
     })
-    expect(page.count).toBe(7)
-    expect(page.items).toHaveLength(7)
+    expect(page.count).toBe(9)
+    expect(page.items).toHaveLength(9)
     expect(page.nextCursor).toBeNull()
   })
 

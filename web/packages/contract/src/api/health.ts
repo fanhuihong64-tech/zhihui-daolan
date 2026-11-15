@@ -23,7 +23,7 @@ export const health = {
       path: `${API_PREFIX}/projects/{projectId}/health`,
       summary: '项目健康检查',
       description:
-        `六项只读检查：点位名称与坐标、图片视频、英文讲解稿、路网挂接、设备离线、设备内容版本。` +
+        `六项只读检查：点位名称与坐标、缺照片、没英文、路网检查、设备离线、设备内容版本。` +
         `每项给总数与前 ${HEALTH_PREVIEW_LIMIT} 个对象；更多用单项接口按 ${HEALTH_PREVIEW_LIMIT} 条之后的游标翻页。`,
       tags,
     })

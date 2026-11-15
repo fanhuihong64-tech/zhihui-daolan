@@ -54,10 +54,10 @@ interface CheckContext {
 
 /**
  * 项目健康检查（只读）。所有口径都与现有页面一致：
- * - 点位只算未删除、状态 active 的；
- * - 缺图/视频看 poi_media 里是否有未删除的 image / video；
- * - 英文讲解稿看 poi_texts 的 script，只在项目启用英文语种时检查；
- * - 路网断开只检查已经有路网的空间，避免新项目还没画路网时把所有点位都报出来；
+ * - 点位资料只算未删除且在役的；缺照片 / 没英文与 progress 一致，隐藏与临时关闭也算；
+ * - 缺照片与 progress 的 missing_photo 同口径：只认未删除的图片，视频不算照片；
+ * - 没英文与 progress 的 missing_en 同口径（B10）：默认语种正文非空、所有 en* 语种没正文也没标题；
+ * - 路网取 route_recompute_runs 每个空间最近一次结果，与概览运行提醒同一数据源；
  * - 设备离线沿用 DEVICE_ONLINE_WINDOW_SECONDS；
  * - 内容版本与设备详情同一口径：拿该设备最新一张下发单上未被取消的目标。
  */
@@ -76,7 +76,7 @@ export class HealthService {
       const project = await this.#project(tx, actor.scope, projectId)
       const context: CheckContext = {
         projectId,
-        lang: project.languages[0] ?? 'zh-Hans',
+        lang: project.languages[0] ?? 'zh',
         hasEnglish: project.languages.some((lang) => lang.toLowerCase().startsWith('en')),
         timeZone: project.timeZone,
         now,
@@ -106,7 +106,7 @@ export class HealthService {
       const project = await this.#project(tx, actor.scope, input.projectId)
       const context: CheckContext = {
         projectId: input.projectId,
-        lang: project.languages[0] ?? 'zh-Hans',
+        lang: project.languages[0] ?? 'zh',
         hasEnglish: project.languages.some((lang) => lang.toLowerCase().startsWith('en')),
         timeZone: project.timeZone,
         now,
@@ -195,57 +195,53 @@ const poiJoin = sql`
   from pois p
   left join spaces s on s.id = p.space_id and s.deleted_at is null`
 
-const poiBase = (projectId: string) => sql`
-  p.project_id = ${projectId} and p.deleted_at is null and p.status = 'active'`
+const poiBaseAll = (projectId: string) => sql`
+  p.project_id = ${projectId} and p.deleted_at is null`
 
-const poiFilters: Record<
-  'poi_info' | 'poi_media' | 'poi_english' | 'poi_route',
-  (context: CheckContext) => SQL
-> = {
-  poi_info: (context) => sql`
+/** 点位资料只报在役点位；缺照片 / 没英文与 progress 同口径，包含隐藏与临时关闭的点位 */
+const poiBase = (kind: 'poi_info' | 'poi_media' | 'poi_english', projectId: string) =>
+  kind === 'poi_info'
+    ? sql`${poiBaseAll(projectId)} and p.status = 'active'`
+    : poiBaseAll(projectId)
+
+const poiFilters: Record<'poi_info' | 'poi_media' | 'poi_english', (context: CheckContext) => SQL> =
+  {
+    poi_info: (context) => sql`
     (${nameOf('p', context.lang)} is null or p.placed = false or p.location is null)`,
-  poi_media: () => sql`
+    // 与概览待办条 / progress 的 missing_photo 同口径：只认图片，视频不算照片
+    poi_media: () => sql`
     not exists (
       select 1 from poi_media m
       join media_assets a on a.id = m.media_id
-      where m.poi_id = p.id and a.deleted_at is null and a.kind in ('image', 'video')
+      where m.poi_id = p.id and a.deleted_at is null and a.kind = 'image'
     )`,
-  poi_english: () => sql`
-    not exists (
+    // B10 统一口径，逐条照抄 platform.service.progress 的 missing_en：
+    // 默认语种正文非空，且所有 en* 语种既没有正文也没有标题
+    poi_english: (context) => sql`
+    exists (
       select 1 from poi_texts t
-      where t.poi_id = p.id and t.deleted_at is null and t.lang like 'en%'
-        and btrim(t.script) <> ''
-    )`,
-  poi_route: () => sql`
-    p.placed = true
-    and exists (
-      select 1 from route_networks rn
-      where rn.space_id = p.space_id and rn.deleted_at is null
+      where t.poi_id = p.id and t.lang = ${context.lang}
+        and char_length(trim(t.body)) > 0
     )
     and not exists (
-      select 1 from route_nodes n
-      where n.poi_id = p.id
-        and exists (
-          select 1 from route_edges e where e.from_node = n.id or e.to_node = n.id
-        )
+      select 1 from poi_texts t
+      where t.poi_id = p.id and t.lang like 'en%'
+        and (char_length(trim(t.body)) > 0 or char_length(trim(t.title)) > 0)
     )`,
-}
+  }
 
-const poiDetails: Record<
-  'poi_info' | 'poi_media' | 'poi_english' | 'poi_route',
-  (context: CheckContext) => SQL
-> = {
-  poi_info: (context: CheckContext) => sql`
+const poiDetails: Record<'poi_info' | 'poi_media' | 'poi_english', (context: CheckContext) => SQL> =
+  {
+    poi_info: (context: CheckContext) => sql`
     case
       when ${nameOf('p', context.lang)} is null and p.placed = false then '缺名称，未落位'
       when ${nameOf('p', context.lang)} is null then '缺名称'
       when p.placed = false then '未落位'
       else '缺经纬度'
     end`,
-  poi_media: () => sql`'没有图片或视频'`,
-  poi_english: () => sql`'缺英文讲解稿'`,
-  poi_route: () => sql`'没连上路网'`,
-}
+    poi_media: () => sql`'缺照片'`,
+    poi_english: () => sql`'没英文正文或标题'`,
+  }
 
 function countSql(kind: HealthCheckKind, context: CheckContext) {
   if (kind.startsWith('poi_')) {
@@ -253,9 +249,10 @@ function countSql(kind: HealthCheckKind, context: CheckContext) {
     return sql`
       select count(*)::int as count
       ${poiJoin}
-      where ${poiBase(context.projectId)} and (${poiFilters[key](context)})
+      where ${poiBase(key, context.projectId)} and (${poiFilters[key](context)})
     `
   }
+  if (kind === 'route') return routeCountSql(context)
   if (kind === 'device_offline') return deviceOfflineCountSql(context)
   return deviceVersionCountSql(context)
 }
@@ -272,13 +269,60 @@ function rowsSql(
     return sql`
       select ${poiColumns(context)}, ${poiDetails[key](context)} as detail
       ${poiJoin}
-      where ${poiBase(context.projectId)} and (${poiFilters[key](context)}) ${after}
+      where ${poiBase(key, context.projectId)} and (${poiFilters[key](context)}) ${after}
       order by p.id
       limit ${limit}
     `
   }
+  if (kind === 'route') return routeRowsSql(context, cursor, limit)
   if (kind === 'device_offline') return deviceOfflineRowsSql(context, cursor, limit)
   return deviceVersionRowsSql(context, cursor, limit)
+}
+
+/**
+ * 路网：取每个空间最近一次重算记录，失败或检查有问题都算。
+ * 与概览运行提醒（brain.tenantHealth）完全同一张表、同一个 latest 口径；本接口只看当前项目。
+ */
+const latestRouteRuns = (projectId: string) => sql`
+  latest as (
+    select distinct on (rc.space_id) rc.space_id, rc.status, rc.issues
+    from route_recompute_runs rc
+    join spaces sp on sp.id = rc.space_id
+    where sp.project_id = ${projectId} and sp.deleted_at is null
+    order by rc.space_id, rc.created_at desc
+  )`
+
+const routeProblem = (latest = sql`latest`) => sql`
+  ${latest}.status = 'failed' or (${latest}.status = 'ok' and ${latest}.issues > 0)`
+
+function routeCountSql(context: CheckContext) {
+  return sql`
+    with ${latestRouteRuns(context.projectId)}
+    select count(*)::int as count
+    from latest
+    where ${routeProblem()}
+  `
+}
+
+function routeRowsSql(context: CheckContext, cursor: string | undefined, limit: number) {
+  const after = cursor === undefined ? sql`` : sql`and s.id > ${cursor}`
+  return sql`
+    with ${latestRouteRuns(context.projectId)}
+    select
+      s.id,
+      ${nameOf('s', context.lang)} as label,
+      case
+        when latest.status = 'failed' then '路网重算失败'
+        else '路网检查有 ' || latest.issues || ' 处问题'
+      end as detail,
+      s.id as space_id,
+      ${nameOf('s', context.lang)} as space_name
+    from latest
+    join spaces s on s.id = latest.space_id and s.deleted_at is null
+    where ${routeProblem()} ${after}
+    order by s.id
+    limit ${limit}
+  `
 }
 
 const offlineCondition = (now: Date, d = sql`d`) => sql`
