@@ -61,6 +61,18 @@ describe.skipIf(!dbAvailable)('平台跨客户汇总函数（迁移 0015）', ()
     expect(await asTenant(PLATFORM, sql`select * from app_platform_devices(50)`)).toEqual([])
   })
 
+  it('平台方读「各项目有没有待发布改动」不报列名歧义（0048 修 0042）', async () => {
+    const rows = await asTenant<{ project_id: string; pending: boolean }>(
+      PLATFORM,
+      sql`select project_id, pending from app_platform_publish_pending()`,
+    )
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(typeof row.pending).toBe('boolean')
+    expect(
+      await failureOf(asTenant(TENANT_A, sql`select * from app_platform_publish_pending()`)),
+    ).toMatch(/platform tenant required/)
+  })
+
   it('客户租户调用任何 app_platform_* 都被拒（42501），也不能开户', async () => {
     for (const query of [
       sql`select * from app_platform_customers()`,
