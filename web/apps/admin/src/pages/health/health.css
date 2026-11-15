@@ -11,14 +11,14 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
 .zj-health__summary-line {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 8px;
 }
 
 .zj-health__kinds {
@@ -118,7 +118,7 @@
   align-items: center;
   gap: 12px;
   min-height: 56px;
-  padding: 6px 0;
+  padding: 8px 0;
   border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
 }
 
@@ -126,7 +126,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
