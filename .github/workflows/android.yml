@@ -22,6 +22,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+        with:
+          # versionCode 按 git 提交数算，要完整历史
+          fetch-depth: 0
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v5
@@ -39,8 +42,16 @@ jobs:
       - name: 单元测试 + 竖横屏截图（Roborazzi / Robolectric）
         run: ./gradlew --stacktrace --continue testDebugUnitTest -Proborazzi.test.record=true
 
-      - name: 构建 APK（debug + release；release 暂用 debug 签名）
-        run: ./gradlew --stacktrace assembleDebug assembleRelease
+      - name: 构建 APK（debug；有内容包公钥时加 release 冒烟包，debug 签名）
+        env:
+          ZJ_PACKAGE_KEYS: ${{ vars.ZJ_PACKAGE_KEYS }}
+        run: |
+          ./gradlew --stacktrace assembleDebug
+          if [ -n "$ZJ_PACKAGE_KEYS" ]; then
+            ./gradlew --stacktrace assembleRelease -Pzhijing.allowDebugSignedRelease=true
+          else
+            echo "::notice::仓库变量 ZJ_PACKAGE_KEYS 为空，跳过 release 冒烟包（release 构建必须传平台发布公钥）"
+          fi
 
       - name: 上传截图
         if: always()
@@ -49,13 +60,16 @@ jobs:
           name: android-screens
           path: android/app/build/outputs/roborazzi/*.png
           if-no-files-found: warn
+          retention-days: 3
 
-      - name: 上传 APK
+      - name: 上传 APK（只在打标签发版时）
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v5
         with:
           name: android-apk
           path: android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+          retention-days: 3
 
       - name: 上传测试与 lint 报告
         if: failure()
@@ -66,3 +80,4 @@ jobs:
             android/**/build/reports/**
             android/**/build/test-results/**
           if-no-files-found: ignore
+          retention-days: 3

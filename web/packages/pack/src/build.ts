@@ -8,9 +8,11 @@ import type { KeyObject } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
+  ASSIST_EMERGENCY_PHONE,
   PACKAGE_FORMAT,
   PACKAGE_FORMAT_REVISION,
   PACKAGE_FORMAT_VERSION,
+  type PackageAssist,
   type PackageCategory,
   type PackageDevice,
   type PackageDeviceLayer,
@@ -19,15 +21,23 @@ import {
   type PackageManifest,
   type PackageMediaRef,
   type PackageMediaTier,
+  type PackageNotice,
+  type PackagePhrasebook,
+  type PackagePlaybackItem,
   type PackagePoi,
+  type PackagePoiIcon,
   type PackagePoiText,
   type PackageRoutes,
   type PackageSpaces,
   type PackageTerminalConfig,
+  type PackageText,
+  POI_MEDIA_DEFAULT_IMAGE_MS,
   packageManifestSchema,
 } from '@zhijing/contract'
+import { effectiveIconKey, fitDisplayText } from '@zhijing/core'
 import type { ObjectStorage } from '@zhijing/storage'
 import { pinyin } from 'pinyin-pro'
+import { collectBrand, makeStandbyFiller } from './brand.ts'
 import {
   contentHash,
   keyIdOf,
@@ -37,6 +47,7 @@ import {
   writeZip,
   type ZipEntry,
 } from './format.ts'
+import { precomputeSlotRoutes } from './routes.ts'
 import { deviceLayerPath } from './select.ts'
 
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
@@ -155,13 +166,42 @@ export interface CollectOptions {
   device?: PackageDevice | undefined
   /** v1.1 设备层：为项目里每个设备位生成 devices/<设备位>.json（发布服务用；默认 false） */
   deviceLayers?: boolean | undefined
+  /**
+   * B3-3：设备层路线用哪份路网 / 点位算。设备层覆盖（改位后现算）必须传版本包里那份
+   * 已发布的 routes.json / pois.json，不能把在编的草稿改动带进大屏；发布路径不传（用当次收集的）。
+   */
+  routeSource?:
+    | {
+        routes: PackageRoutes
+        pois: readonly Pick<PackagePoi, 'id' | 'spaceId' | 'x' | 'y'>[]
+      }
+    | undefined
   /** 讲解音频带哪些格式（默认 opus + mp3：终端用 opus，扫码带走的 H5 用 mp3） */
   audioFormats?: ReadonlyArray<'opus' | 'mp3'> | undefined
   /** 图片与视频档位（默认 standard） */
   mediaTier?: PackageMediaTier | undefined
+  /**
+   * 终端定制（M3）：common 进清单 terminal（缺省 = 平台默认）；forSlot 给出某个设备位合并到设备组 / 单台层后的完整定制，
+   * 与 common 不同时写进它的设备层 terminal（整体替换清单的）。合并规则在契约 customize/merge.ts，这里只填值。
+   */
+  terminal?:
+    | {
+        common: PackageTerminalConfig
+        forSlot?: (slot: {
+          id: string
+          deviceIds: string[]
+          deviceTypeId?: string | null
+        }) => PackageTerminalConfig | null
+      }
+    | undefined
   /** 底图上已印有名称的点位：all = 全部（点位名取自底图地名时），或点位 ID 列表 */
   labelPrinted?: 'all' | string[] | undefined
   generatedAt?: string | undefined
+  /**
+   * 项目自定义点位图标：SVG / PNG 转成终端用的小 PNG（长边 128，大图终端不用整张解码）。由调用方注入（api 用 sharp）；
+   * 不给时 PNG 原件直接当位图、SVG 的 rasterFile 为 null（终端回到内置图标，网页照样用原件）。
+   */
+  rasterizeIcon?: ((bytes: Uint8Array, format: 'svg' | 'png') => Promise<Uint8Array>) | undefined
 }
 
 export interface BuildOptions extends CollectOptions {
@@ -289,6 +329,8 @@ export async function collectPackage(
     loaded.set(key, out)
     return out
   }
+  // 0018：待机播放的媒体文件、项目品牌（Logo 与派生尺寸）
+  const fillStandby = makeStandbyFiller(db, opts.projectId, blobFromStorage, mediaTier)
 
   const spaceRows = (
     await db.query<{
@@ -362,10 +404,16 @@ export async function collectPackage(
       name: Record<string, string>
       intro: Record<string, string> | null
       aliases: string[]
+      status: string
+      tags: string[]
+      closed_reason: Record<string, string> | null
+      open_hours: { days: number[]; open: string; close: string }[] | null
+      blocks: { kind: string; mediaId?: string; mediaIds?: string[] }[] | null
     }>(
-      `select id, space_id, code, icon_key, x, y, display_level, name, intro, aliases
+      `select id, space_id, code, icon_key, x, y, display_level, name, intro, aliases,
+              status, tags, closed_reason, open_hours, blocks
          from pois
-        where project_id = $1 and deleted_at is null and status = 'active'
+        where project_id = $1 and deleted_at is null and status in ('active', 'closed')
           and x is not null and y is not null
         order by created_at, id`,
       [opts.projectId],
@@ -444,11 +492,13 @@ export async function collectPackage(
     audioByPoi.set(a.poi_id, list)
   }
 
-  // 图片与视频：poi_media → media_assets（缩略 WebP 按档位挑；视频带封面帧）
+  // 图片与视频：poi_media → media_assets（缩略 WebP 按档位挑；视频带封面帧；转好的 H.264 优先）。
+  // 查询按播放顺序（pm.sort）；images[] 仍把封面放第一张，旧终端看到的和以前一样
   const mediaRows = poiIds.length
     ? (
         await db.query<{
           poi_id: string
+          media_id: string
           role: 'cover' | 'gallery' | 'video'
           kind: 'image' | 'video' | 'audio'
           width: number | null
@@ -458,20 +508,43 @@ export async function collectPackage(
           storage_key: string
           content_type: string
           poster_key: string | null
+          playback_key: string | null
+          caption: Record<string, string> | null
+          dwell_ms: number | null
+          video_end: 'next' | 'loop' | null
+          muted: boolean | null
         }>(
-          `select pm.poi_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
-                  a.storage_key, a.content_type, pa.storage_key as poster_key
+          `select pm.poi_id, pm.media_id, pm.role, m.kind, m.width, m.height, m.duration_ms, m.variants,
+                  a.storage_key, a.content_type, pa.storage_key as poster_key,
+                  case when m.transcode_status = 'ready' then va.storage_key end as playback_key,
+                  pm.caption, pm.dwell_ms, pm.video_end, pm.muted
              from poi_media pm
              join media_assets m on m.id = pm.media_id and m.deleted_at is null
              join assets a on a.id = m.asset_id
              left join assets pa on pa.id = m.poster_asset_id
+             left join assets va on va.id = m.playback_asset_id
             where pm.project_id = $1 and pm.poi_id = any($2::uuid[])
-            order by pm.poi_id, case pm.role when 'cover' then 0 when 'gallery' then 1 else 2 end,
-                     pm.sort, pm.created_at, pm.id`,
+            order by pm.poi_id, pm.sort, pm.created_at, pm.id`,
           [opts.projectId, poiIds],
         )
       ).rows
     : []
+  const playbackRows = new Map(
+    poiIds.length
+      ? (
+          await db.query<{
+            poi_id: string
+            advance: 'auto' | 'manual'
+            image_ms: number
+            narration: 'pause_narration' | 'mute_video'
+          }>(
+            `select poi_id, advance, image_ms, narration from poi_playback
+              where project_id = $1 and poi_id = any($2::uuid[])`,
+            [opts.projectId, poiIds],
+          )
+        ).rows.map((r) => [r.poi_id, r])
+      : [],
+  )
   const variantIds = [
     ...new Set(mediaRows.flatMap((m) => (m.variants ?? []).map((v) => v.assetId))),
   ]
@@ -487,6 +560,14 @@ export async function collectPackage(
   )
   const imagesByPoi = new Map<string, PackageMediaRef[]>()
   const videosByPoi = new Map<string, PackageMediaRef[]>()
+  const itemsByPoi = new Map<string, PackagePlaybackItem[]>()
+  const captionsOf = (caption: Record<string, string> | null): PackageText[] =>
+    languages.flatMap((lang) => {
+      const text = Object.entries(caption ?? {}).find(
+        ([k, v]) => normalizeLang(k) === lang && v.trim(),
+      )?.[1]
+      return text ? [{ lang, text: text.trim() }] : []
+    })
   for (const m of mediaRows) {
     const webp = (m.variants ?? [])
       .filter((v) => v.format === 'webp' && variantKeys.has(v.assetId))
@@ -507,6 +588,7 @@ export async function collectPackage(
         : await blobFromStorage(m.storage_key, extOf(m.content_type, 'jpg'), 'image')
       const list = imagesByPoi.get(m.poi_id) ?? []
       list.push({
+        id: m.media_id,
         lang: null,
         file: main.path,
         sha256: main.sha,
@@ -520,16 +602,29 @@ export async function collectPackage(
         posterFile: null,
       })
       imagesByPoi.set(m.poi_id, list)
+      const items = itemsByPoi.get(m.poi_id) ?? []
+      items.push({
+        kind: 'image',
+        file: main.path,
+        durationMs:
+          m.dwell_ms ?? playbackRows.get(m.poi_id)?.image_ms ?? POI_MEDIA_DEFAULT_IMAGE_MS,
+        videoEnd: null,
+        captions: captionsOf(m.caption),
+      })
+      itemsByPoi.set(m.poi_id, items)
     } else if (m.kind === 'video' && mediaTier !== 'compact') {
-      const video = await blobFromStorage(m.storage_key, extOf(m.content_type, 'mp4'), 'video')
+      const video = m.playback_key
+        ? await blobFromStorage(m.playback_key, 'mp4', 'video')
+        : await blobFromStorage(m.storage_key, extOf(m.content_type, 'mp4'), 'video')
       const poster = m.poster_key ? await blobFromStorage(m.poster_key, 'webp', 'image') : null
       const list = videosByPoi.get(m.poi_id) ?? []
       list.push({
+        id: m.media_id,
         lang: null,
         file: video.path,
         sha256: video.sha,
         durationMs: m.duration_ms,
-        format: extOf(m.content_type, 'mp4'),
+        format: m.playback_key ? 'mp4' : extOf(m.content_type, 'mp4'),
         size: video.size,
         width: m.width,
         height: m.height,
@@ -538,9 +633,35 @@ export async function collectPackage(
         posterFile: poster?.path ?? null,
       })
       videosByPoi.set(m.poi_id, list)
+      const items = itemsByPoi.get(m.poi_id) ?? []
+      items.push({
+        kind: 'video',
+        file: video.path,
+        durationMs: m.duration_ms,
+        videoEnd: m.video_end ?? 'next',
+        muted: m.muted ?? false,
+        captions: captionsOf(m.caption),
+      })
+      itemsByPoi.set(m.poi_id, items)
     }
   }
+  // 旧终端按 images[0] 当头图：封面放第一张（播放顺序在 playback.items 里）
+  for (const list of imagesByPoi.values())
+    list.sort((a, b) => (a.role === 'cover' ? 0 : 1) - (b.role === 'cover' ? 0 : 1))
 
+  const playbackOf = (poiId: string): Pick<PackagePoi, 'playback'> => {
+    const items = itemsByPoi.get(poiId)
+    if (!items?.length) return {}
+    const row = playbackRows.get(poiId)
+    return {
+      playback: {
+        advance: row?.advance ?? 'auto',
+        imageMs: row?.image_ms ?? POI_MEDIA_DEFAULT_IMAGE_MS,
+        narration: row?.narration ?? 'pause_narration',
+        items,
+      },
+    }
+  }
   const pois: PackagePoi[] = included.map((p) => {
     const titles = i18n(p.name).filter((t) => enabled.has(t.lang))
     const intros = p.intro ? i18n(p.intro) : []
@@ -550,10 +671,12 @@ export async function collectPackage(
       const row = published.get(lang)
       const legacyTitle = titles.find((t) => t.lang === lang)?.text ?? ''
       const legacySummary = intros.find((i) => i.lang === lang)?.text ?? null
+      const rawSummary = (row ? row.summary.trim() || null : null) ?? legacySummary
       return {
         lang,
         title: row?.title.trim() || legacyTitle,
-        summary: (row ? row.summary.trim() || null : null) ?? legacySummary,
+        // 简介是屏上短文案：超长时按句末规则缩短显示（存量与正文不动）
+        summary: rawSummary ? fitDisplayText(rawSummary, 140) || null : null,
         body: row ? row.body.trim() || null : null,
         script: row ? row.script.trim() || null : null,
       }
@@ -562,7 +685,8 @@ export async function collectPackage(
       id: p.id,
       spaceId: p.space_id,
       code: p.code,
-      iconKey: p.icon_key ?? 'ic_poi_scenic',
+      // 没选图标的按名称猜（停车场 → 停车），与后台分类计数同一规则；猜不到才算景点
+      iconKey: effectiveIconKey(p.icon_key, p.name.zh ?? ''),
       x: p.x as number,
       y: p.y as number,
       displayLevel: p.display_level,
@@ -571,14 +695,107 @@ export async function collectPackage(
         (Array.isArray(opts.labelPrinted) && opts.labelPrinted.includes(p.id)),
       texts,
       aliases: p.aliases,
-      searchKeys: searchKeysOf([...texts.map((t) => t.title), ...p.aliases]),
-      openHours: [],
+      // 编号也能搜（SSGC）；名称拼音全拼与首字母由 searchKeysOf 生成
+      searchKeys: searchKeysOf([
+        ...texts.map((t) => t.title),
+        ...p.aliases,
+        ...(p.code ? [p.code] : []),
+      ]),
+      openHours: openHoursTexts(p.open_hours, languages),
+      ...(p.tags?.length ? { tags: p.tags } : {}),
+      ...(p.status === 'closed'
+        ? {
+            closed: true,
+            closedReason: p.closed_reason
+              ? i18n(p.closed_reason).filter((t) => enabled.has(t.lang))
+              : [],
+          }
+        : {}),
+      ...(p.blocks?.length
+        ? {
+            blocks: p.blocks
+              .filter(
+                (
+                  b,
+                ): b is {
+                  kind: 'text' | 'media' | 'audio' | 'gallery'
+                  mediaId?: string
+                  mediaIds?: string[]
+                } =>
+                  b.kind === 'text' ||
+                  b.kind === 'media' ||
+                  b.kind === 'audio' ||
+                  b.kind === 'gallery',
+              )
+              .map((b) => ({
+                kind: b.kind,
+                ...(b.mediaId ? { mediaId: b.mediaId } : {}),
+                ...(b.mediaIds?.length ? { mediaIds: b.mediaIds } : {}),
+              })),
+          }
+        : {}),
       images: imagesByPoi.get(p.id) ?? [],
       audio: audioByPoi.get(p.id) ?? [],
       videos: videosByPoi.get(p.id) ?? [],
+      ...playbackOf(p.id),
     }
   })
 
+  const routes = await collectRoutes(db, opts.projectId, spaceIds, new Set(pois.map((p) => p.id)))
+  // v1.5 公告：未删除的都进包，已过期超过 30 天的剔除（免得包越积越大）；
+  // notices.json 装全量，设备层按设备位预过滤（全部 / 设备组 / 单个设备位）
+  const generatedAtMs = new Date(opts.generatedAt ?? new Date().toISOString()).getTime()
+  const noticeCutoff = generatedAtMs - 30 * 24 * 3600 * 1000
+  const noticeRows = (
+    await db.query<{
+      id: string
+      title: Record<string, string>
+      body: Record<string, string>
+      level: 'normal' | 'important'
+      starts_at: Date | string
+      ends_at: Date | string | null
+      scope_kind: 'all' | 'group' | 'slot'
+      scope_group_id: string | null
+      scope_slot_id: string | null
+    }>(
+      `select id, title, body, level, starts_at, ends_at, scope_kind, scope_group_id, scope_slot_id
+         from notices
+        where project_id = $1 and deleted_at is null
+        order by starts_at, id`,
+      [opts.projectId],
+    )
+  ).rows.filter((r) => r.ends_at == null || new Date(r.ends_at).getTime() >= noticeCutoff)
+  const noticeItems = noticeRows.map((r) => ({
+    scopeKind: r.scope_kind,
+    scopeGroupId: r.scope_group_id,
+    scopeSlotId: r.scope_slot_id,
+    notice: {
+      id: r.id,
+      titles: i18n(r.title).filter((t) => enabled.has(t.lang)),
+      bodies: i18n(r.body).filter((t) => enabled.has(t.lang)),
+      level: r.level,
+      startsAt: isoWithTz(new Date(r.starts_at), project.time_zone),
+      endsAt: r.ends_at == null ? null : isoWithTz(new Date(r.ends_at), project.time_zone),
+    } satisfies PackageNotice,
+  }))
+  const groupDevices = new Map<string, Set<string>>(
+    (
+      await db.query<{ id: string; device_ids: string[] | null }>(
+        `select id, device_ids from device_groups where project_id = $1 and deleted_at is null`,
+        [opts.projectId],
+      )
+    ).rows.map((g) => [g.id, new Set(g.device_ids ?? [])]),
+  )
+  const noticesForSlot = (slotId: string, deviceIds: string[]): PackageNotice[] =>
+    noticeItems
+      .filter(
+        (n) =>
+          n.scopeKind === 'all' ||
+          n.scopeSlotId === slotId ||
+          (n.scopeGroupId != null &&
+            [...(groupDevices.get(n.scopeGroupId) ?? [])].some((id) => deviceIds.includes(id))),
+      )
+      .map((n) => n.notice)
   // 设备层：每个设备位一份（未设定位置的也发：屏幕方向与尺寸照样有用）
   const layers: Array<{ layer: PackageDeviceLayer; data: Uint8Array }> = []
   if (opts.deviceLayers) {
@@ -593,8 +810,12 @@ export async function collectPackage(
         orientation: 'portrait' | 'landscape' | 'auto'
         screen: { diagonalInches?: number | null; bottomHeightMm?: number | null } | null
         device_ids: string[] | null
+        device_type: string | null
+        device_type_id: string | null
       }>(
         `select s.id, s.name, s.space_id, s.x, s.y, s.heading, s.orientation, s.screen,
+                (select t.key from device_types t where t.id = s.device_type_id) as device_type,
+                s.device_type_id,
                 array(select d.id::text from devices d
                        where d.slot_id = s.id and d.deleted_at is null order by d.id) as device_ids
            from device_slots s
@@ -618,20 +839,101 @@ export async function collectPackage(
         slotId: s.id,
         orientation: s.orientation,
       }
+      // v1.4：这台设备到每个点位的路线（发布时预计算，终端直接画；没挂接的按垂足吸附）
+      // B3-3：设备层覆盖用版本包里已发布的 routes.json / pois.json（routeSource），
+      // 起点的入口若漂移在内存里按新坐标重挂，不把草稿改动带进大屏。
+      if (placed) {
+        const precomputed = precomputeSlotRoutes(
+          opts.routeSource?.routes ?? routes,
+          spaces,
+          opts.routeSource?.pois ?? pois,
+          {
+            slotId: s.id,
+            spaceId: s.space_id as string,
+            x: s.x as number,
+            y: s.y as number,
+          },
+        )
+        if (precomputed) {
+          device.routes = precomputed.routes
+          device.routeOrigin = precomputed.origin
+        }
+      }
+      // v1.5：作用到这个设备位的公告（全部 + 它所在的设备组 + 单个设备位）
+      const slotNotices = noticesForSlot(s.id, s.device_ids ?? [])
+      if (slotNotices.length) device.notices = slotNotices
+      const own = opts.terminal?.forSlot?.({
+        id: s.id,
+        deviceIds: s.device_ids ?? [],
+        deviceTypeId: s.device_type_id,
+      })
+      if (own && JSON.stringify(own) !== JSON.stringify(opts.terminal?.common))
+        device.terminal = await fillStandby(own)
       layers.push({
-        layer: { slotId: s.id, file: deviceLayerPath(s.id), deviceIds: s.device_ids ?? [] },
+        layer: {
+          slotId: s.id,
+          file: deviceLayerPath(s.id),
+          deviceIds: s.device_ids ?? [],
+          ...(s.device_type ? { deviceType: s.device_type } : {}),
+        },
         data: json(device),
       })
     }
   }
 
-  const routes: PackageRoutes = { nodes: [], edges: [] }
+  const icons = await collectPoiIcons(
+    db,
+    storage,
+    opts.projectId,
+    blobFromStorage,
+    addBlob,
+    opts.rasterizeIcon,
+  )
+
+  const phrasebook = await collectPhrasebook(db, opts.projectId, languages, async (key, format) => {
+    if (!audioFormats.has(format)) return null
+    return blobFromStorage(key, format, 'audio')
+  })
+  const commonTerminal = await fillStandby(opts.terminal?.common ?? DEFAULT_TERMINAL)
+  const brand = await collectBrand(db, opts.projectId, blobFromStorage)
+  // 单设备打包（device.json）：带上这个设备位的公告；不知道设备位时带全量（操作工具场景，终端按时间过滤照样对）
+  let rootDevice = opts.device
+  if (rootDevice && noticeItems.length) {
+    const forRoot = rootDevice.slotId
+      ? noticesForSlot(
+          rootDevice.slotId,
+          (
+            await db.query<{ device_ids: string[] | null }>(
+              `select array(select d.id::text from devices d
+                        where d.slot_id = $1 and d.deleted_at is null order by d.id) as device_ids`,
+              [rootDevice.slotId],
+            )
+          ).rows[0]?.device_ids ?? [],
+        )
+      : noticeItems.map((n) => n.notice)
+    if (forRoot.length) rootDevice = { ...rootDevice, notices: forRoot }
+  }
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
     { path: 'spaces.json', data: json(spaces), role: 'spaces' },
-    { path: 'pois.json', data: json({ pois }), role: 'pois' },
+    { path: 'pois.json', data: json(icons.length ? { pois, icons } : { pois }), role: 'pois' },
     { path: 'routes.json', data: json(routes), role: 'routes' },
-    ...(opts.device
-      ? [{ path: 'device.json', data: json(opts.device), role: 'device' as const }]
+    // v1.3 常用短语库：没有启用的短语时不出这个文件（老项目的内容哈希不变）。role 用 pois：files[].role 是 v1.0 的封闭枚举，
+    // 旧终端遇到不认识的值会整包拒收；终端按路径 phrases.json 识别它
+    ...(phrasebook
+      ? [{ path: 'phrases.json', data: json(phrasebook), role: 'pois' as const }]
+      : []),
+    // v1.5 公告：没有公告时不出这个文件（老项目的内容哈希不变）。role 用 pois，终端按路径 notices.json 识别
+    ...(noticeItems.length
+      ? [
+          {
+            path: 'notices.json',
+            data: json({ notices: noticeItems.map((n) => n.notice) }),
+            role: 'pois' as const,
+          },
+        ]
+      : []),
+    ...(rootDevice
+      ? [{ path: 'device.json', data: json(rootDevice), role: 'device' as const }]
       : []),
     ...layers.map((l) => ({ path: l.layer.file, data: l.data, role: 'device' as const })),
     ...[...blobs.values()],
@@ -640,6 +942,17 @@ export async function collectPackage(
     .map((e) => ({ path: e.path, sha256: sha256Hex(e.data), size: e.data.length, role: e.role }))
     .sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)))
 
+  // v1.6 现场求助：急救 120 与项目设置里的景区救援电话（没配为 null，终端只显示 120）
+  const assistRow = (
+    await db.query<{ rescue_phone: string | null }>(
+      'select rescue_phone from assist_settings where project_id = $1',
+      [opts.projectId],
+    )
+  ).rows[0]
+  const assist: PackageAssist = {
+    emergencyPhone: ASSIST_EMERGENCY_PHONE,
+    rescuePhone: assistRow?.rescue_phone ?? null,
+  }
   const manifest: PackageManifest = packageManifestSchema.parse({
     format: PACKAGE_FORMAT,
     formatVersion: PACKAGE_FORMAT_VERSION,
@@ -656,12 +969,14 @@ export async function collectPackage(
     defaultLanguage,
     fallbackLanguages,
     timeZone: project.time_zone,
-    terminal: DEFAULT_TERMINAL,
+    terminal: commonTerminal,
     files,
     formatRevision: PACKAGE_FORMAT_REVISION,
     languageSettings,
     mediaTier,
     ...(layers.length ? { deviceLayers: layers.map((l) => l.layer) } : {}),
+    ...(brand ? { brand } : {}),
+    assist,
   })
   const manifestBytes = json(manifest)
   const signature = signManifest(manifestBytes, opts.privateKey)
@@ -679,6 +994,284 @@ export async function collectPackage(
     spaces: spaces.spaces.length,
     devices: layers.length,
   }
+}
+
+/**
+ * v1.3 常用短语库（多语言与语音 §6.4）：启用的短语按分类顺序、分类内排序排好；文字只取终端语种；音频只取 ready 的
+ * （文字改过时服务端已清掉旧音频，所以包里的音频一定读的是当前文字；音色或读音词典变了的「过期」音频照样进包）。
+ * 没有任何带文字的启用短语时返回 null（不出 phrases.json）。
+ */
+/**
+ * 项目自定义点位图标（迁移 0016）：每个图标位一条，原件与终端位图都按内容哈希进 blobs/（同一张图给几个图标位只存一份）。
+ * 位图转换失败的那一张 rasterFile 为 null（终端用内置图标），不影响整包。
+ */
+export async function collectPoiIcons(
+  db: Queryable,
+  storage: ObjectStorage,
+  projectId: string,
+  fromStorage: (
+    key: string,
+    ext: string,
+    role: PackageFile['role'],
+  ) => Promise<{ path: string; sha: string; size: number }>,
+  addBlob: (
+    data: Uint8Array,
+    ext: string,
+    role: PackageFile['role'],
+  ) => { path: string; sha: string },
+  rasterize?: (bytes: Uint8Array, format: 'svg' | 'png') => Promise<Uint8Array>,
+): Promise<PackagePoiIcon[]> {
+  const rows = (
+    await db.query<{ icon_key: string; format: 'svg' | 'png'; storage_key: string }>(
+      `select i.icon_key, i.format, a.storage_key
+         from project_poi_icons i
+         join assets a on a.id = i.asset_id
+        where i.project_id = $1 and i.deleted_at is null
+        order by i.icon_key`,
+      [projectId],
+    )
+  ).rows
+  const rasters = new Map<string, { path: string; sha: string } | null>()
+  const out: PackagePoiIcon[] = []
+  for (const r of rows) {
+    const original = await fromStorage(r.storage_key, r.format, 'image')
+    let raster: { path: string; sha: string } | null = null
+    if (rasterize) {
+      if (!rasters.has(original.sha)) {
+        let made: { path: string; sha: string } | null = null
+        try {
+          const src = await storage.get(r.storage_key)
+          made = src ? addBlob(await rasterize(src.body, r.format), 'png', 'image') : null
+        } catch {
+          made = null
+        }
+        rasters.set(original.sha, made)
+      }
+      raster = rasters.get(original.sha) ?? null
+    }
+    // 没有转换器（离线打包工具）：PNG 原件直接给终端用，SVG 没有位图
+    if (!raster && !rasterize && r.format === 'png') raster = original
+    out.push({
+      iconKey: r.icon_key,
+      file: original.path,
+      sha256: original.sha,
+      format: r.format,
+      size: original.size,
+      rasterFile: raster?.path ?? null,
+      rasterSha256: raster?.sha ?? null,
+    })
+  }
+  return out
+}
+
+export async function collectPhrasebook(
+  db: Queryable,
+  projectId: string,
+  languages: readonly string[],
+  blob: (
+    storageKey: string,
+    format: 'opus' | 'mp3',
+  ) => Promise<{ path: string; sha: string; size: number } | null>,
+): Promise<PackagePhrasebook | null> {
+  const rank = new Map(languages.map((l, i) => [l, i]))
+  const categories = (
+    await db.query<{ id: string; key: string; names: Record<string, string> }>(
+      `select id, key, names from phrase_categories
+        where project_id = $1 and deleted_at is null
+        order by sort, key`,
+      [projectId],
+    )
+  ).rows
+  const phraseRows = (
+    await db.query<{ id: string; category_id: string; intent: string }>(
+      `select p.id, p.category_id, p.intent
+         from phrases p join phrase_categories c on c.id = p.category_id and c.deleted_at is null
+        where p.project_id = $1 and p.deleted_at is null and p.enabled
+        order by c.sort, c.key, p.sort, p.intent`,
+      [projectId],
+    )
+  ).rows
+  if (!phraseRows.length) return null
+  const texts = (
+    await db.query<{
+      phrase_id: string
+      lang: string
+      text: string
+      audio_status: string
+      duration_ms: number | null
+      opus_key: string | null
+      mp3_key: string | null
+    }>(
+      `select t.phrase_id, t.lang, t.text, t.audio_status, t.duration_ms,
+              o.storage_key as opus_key, m.storage_key as mp3_key
+         from phrase_texts t
+         left join assets o on o.id = t.opus_asset_id
+         left join assets m on m.id = t.mp3_asset_id
+        where t.project_id = $1 and t.deleted_at is null and t.phrase_id = any($2::uuid[])`,
+      [projectId, phraseRows.map((p) => p.id)],
+    )
+  ).rows
+  const byPhrase = new Map<string, typeof texts>()
+  for (const t of texts) {
+    const lang = normalizeLang(t.lang)
+    if (!rank.has(lang)) continue
+    byPhrase.set(t.phrase_id, [...(byPhrase.get(t.phrase_id) ?? []), { ...t, lang }])
+  }
+  const order = (a: { lang: string }, b: { lang: string }) =>
+    (rank.get(a.lang) ?? 0) - (rank.get(b.lang) ?? 0)
+  const keyOf = new Map(categories.map((c) => [c.id, c.key]))
+  const phrases: PackagePhrasebook['phrases'] = []
+  for (const p of phraseRows) {
+    const list = (byPhrase.get(p.id) ?? []).sort(order)
+    if (!list.length) continue
+    const audio: PackageMediaRef[] = []
+    for (const t of list) {
+      if (t.audio_status !== 'ready') continue
+      for (const [format, key] of [
+        ['opus', t.opus_key],
+        ['mp3', t.mp3_key],
+      ] as const) {
+        if (!key) continue
+        const b = await blob(key, format)
+        if (b)
+          audio.push({
+            lang: t.lang,
+            file: b.path,
+            sha256: b.sha,
+            durationMs: t.duration_ms,
+            format,
+            size: b.size,
+          })
+      }
+    }
+    phrases.push({
+      id: p.id,
+      categoryKey: keyOf.get(p.category_id) as string,
+      intent: p.intent,
+      texts: list.map((t) => ({ lang: t.lang, text: t.text })),
+      audio,
+    })
+  }
+  if (!phrases.length) return null
+  const used = new Set(phrases.map((p) => p.categoryKey))
+  return {
+    categories: categories
+      .filter((c) => used.has(c.key))
+      .map((c) => ({
+        key: c.key,
+        names: Object.entries(c.names ?? {})
+          .map(([lang, text]) => ({ lang: normalizeLang(lang), text }))
+          .filter((n) => rank.has(n.lang) && n.text.trim())
+          .sort(order),
+      })),
+    phrases,
+  }
+}
+
+/**
+ * v1.2 路网：每个空间一张（route_networks，迁移 0007），整张带进包。路段长度直接用保存时算好的 length_m
+ * （配准或手填比例尺），终端不必再带配准矩阵；一张网里只要有一条路段没有米数，整张按像素（unit = px），终端不报米数与用时。
+ * 挂接的点位不在本包里（未落位、已停用）时去掉挂接，节点照留（它仍是路网的一部分）。
+ */
+export async function collectRoutes(
+  db: Queryable,
+  projectId: string,
+  spaceIds: ReadonlySet<string>,
+  poiIds: ReadonlySet<string>,
+): Promise<PackageRoutes> {
+  const networks = (
+    await db.query<{
+      id: string
+      space_id: string
+      walk_speed: number
+      accessible_speed: number
+      stairs_penalty: number
+    }>(
+      `select id, space_id, walk_speed, accessible_speed, stairs_penalty
+         from route_networks
+        where project_id = $1 and deleted_at is null
+        order by space_id`,
+      [projectId],
+    )
+  ).rows.filter((n) => spaceIds.has(n.space_id))
+  const out: PackageRoutes = { nodes: [], edges: [], networks: [] }
+  if (networks.length === 0) return out
+  const ids = networks.map((n) => n.id)
+  const nodeRows = (
+    await db.query<{
+      id: string
+      network_id: string
+      x: number
+      y: number
+      lng: number | null
+      lat: number | null
+      poi_id: string | null
+      slot_id: string | null
+    }>(
+      `select id, network_id, x, y, lng, lat, poi_id, slot_id
+         from route_nodes where network_id = any($1::uuid[]) order by id`,
+      [ids],
+    )
+  ).rows
+  const edgeRows = (
+    await db.query<{
+      id: string
+      network_id: string
+      from_node: string
+      to_node: string
+      kind: 'walkway' | 'road' | 'stairs' | 'ramp'
+      accessible: boolean
+      oneway: boolean
+      length_m: number | null
+      open_from: string | null
+      open_to: string | null
+    }>(
+      `select id, network_id, from_node, to_node, kind, accessible, oneway, length_m, open_from, open_to
+         from route_edges where network_id = any($1::uuid[]) order by id`,
+      [ids],
+    )
+  ).rows
+  const spaceOf = new Map(networks.map((n) => [n.id, n.space_id]))
+  const nodeById = new Map(nodeRows.map((n) => [n.id, n]))
+  const round = (v: number) => Math.round(v * 100) / 100
+  for (const n of nodeRows)
+    out.nodes.push({
+      id: n.id,
+      spaceId: spaceOf.get(n.network_id) as string,
+      x: round(n.x),
+      y: round(n.y),
+      lng: n.lng,
+      lat: n.lat,
+      poiId: n.poi_id && poiIds.has(n.poi_id) ? n.poi_id : null,
+      slotId: n.slot_id,
+    })
+  for (const e of edgeRows) {
+    const a = nodeById.get(e.from_node)
+    const b = nodeById.get(e.to_node)
+    if (!a || !b) continue
+    out.edges.push({
+      id: e.id,
+      from: e.from_node,
+      to: e.to_node,
+      path: [round(a.x), round(a.y), round(b.x), round(b.y)],
+      lengthMeters: e.length_m === null ? null : Math.round(e.length_m * 1000) / 1000,
+      accessible: e.kind !== 'stairs' && e.accessible,
+      kind: e.kind,
+      oneway: e.oneway,
+      openHours: e.open_from && e.open_to ? { from: e.open_from, to: e.open_to } : null,
+    })
+  }
+  for (const n of networks) {
+    const edges = edgeRows.filter((e) => e.network_id === n.id)
+    out.networks?.push({
+      spaceId: n.space_id,
+      walkSpeed: n.walk_speed,
+      accessibleSpeed: n.accessible_speed,
+      stairsPenalty: n.stairs_penalty,
+      unit: edges.length > 0 && edges.every((e) => e.length_m !== null) ? 'm' : 'px',
+    })
+  }
+  return out
 }
 
 /** 语种自称（project_languages 缺行时的兜底，与迁移 0008 的默认值一致） */
@@ -707,4 +1300,64 @@ function i18n(value: Record<string, string>) {
   return Object.entries(value)
     .filter(([, text]) => typeof text === 'string' && text.trim() !== '')
     .map(([lang, text]) => ({ lang: normalizeLang(lang), text }))
+}
+
+const DAY_NAMES: Record<string, string[]> = {
+  zh: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+}
+
+/** 开放时间规则 → 各语种显示文案（内容包 openHours 是给人看的文本数组） */
+function openHoursTexts(
+  rules: { days: number[]; open: string; close: string }[] | null,
+  languages: string[],
+): { lang: string; text: string }[] {
+  if (!rules?.length) return []
+  return languages.map((lang) => {
+    const names = DAY_NAMES[lang.split('-')[0] as string] ?? DAY_NAMES.en
+    const parts = rules.map((r) => {
+      const days = [...r.days].sort((a, b) => a - b)
+      const label =
+        days.length === 7
+          ? lang.startsWith('zh')
+            ? '每天'
+            : 'Daily'
+          : days
+              .map((d) => (names as string[])[d] ?? '')
+              .filter(Boolean)
+              .join(lang.startsWith('zh') ? '、' : ', ')
+      return `${label} ${r.open}–${r.close}`
+    })
+    return { lang, text: parts.join(lang.startsWith('zh') ? '；' : '; ') }
+  })
+}
+
+/** 带时区偏移的 ISO 8601（如 2026-11-09T08:00:00+08:00）：偏移按给定时区在该时刻的实际偏移算（含夏令时） */
+function isoWithTz(value: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(value)
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0')
+  const asUTC = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second'),
+  )
+  const offsetMin = Math.round((asUTC - Math.floor(value.getTime() / 1000) * 1000) / 60000)
+  const shifted = new Date(value.getTime() + offsetMin * 60000)
+  const sign = offsetMin < 0 ? '-' : '+'
+  const abs = Math.abs(offsetMin)
+  const oh = String(Math.floor(abs / 60)).padStart(2, '0')
+  const om = String(abs % 60).padStart(2, '0')
+  return `${shifted.toISOString().replace(/\.\d{3}Z$/, '')}${sign}${oh}:${om}`
 }

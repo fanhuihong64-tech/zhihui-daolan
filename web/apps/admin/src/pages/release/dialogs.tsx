@@ -19,14 +19,13 @@ import { CircleAlert, TriangleAlert } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { useDeviceGroups, useDevices, useReleaseCheck } from '../../api/queries.ts'
-import { formatMoment } from '../format.ts'
+import { formatMoment, isoToZonedInput, zonedInputToIso } from '../format.ts'
 
 function IssueList({ issues }: { issues: readonly ReleaseCheckIssue[] }) {
   return (
     <ul className="flex flex-col gap-2" aria-label="发布前检查">
       {issues.map((i, n) => (
         <li
-          // biome-ignore lint/suspicious/noArrayIndexKey: 同一检查结果内顺序稳定
           key={n}
           data-severity={i.severity}
           className="flex items-start gap-2 text-small text-text-primary"
@@ -57,32 +56,88 @@ export function PublishDialog({
   project,
   nextSeq,
   deployAll,
+  initialNotes,
   onPublished,
+  onScheduled,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   project: Project
   nextSeq: number
   deployAll: boolean
+  /** 从公告页「去发布」进来时预填的发布说明（如「更新公告」） */
+  initialNotes?: string | undefined
   onPublished: (release: Release, rolloutId: string | null) => void
+  onScheduled?: () => void
 }) {
   const check = useReleaseCheck(project.id, open)
   const [notes, setNotes] = useState('')
   const [all, setAll] = useState(deployAll)
+  const [mode, setMode] = useState<'now' | 'later'>('now')
+  const [at, setAt] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const { toast } = useToast()
   const client = useQueryClient()
   useEffect(() => {
     if (open) {
       setAll(deployAll)
+      setNotes(initialNotes ?? '')
+      setMode('now')
+      setAt(isoToZonedInput(new Date(Date.now() + 3_600_000).toISOString(), project.timeZone))
       void check.refetch()
     }
-  }, [open, deployAll, check.refetch])
+  }, [open, deployAll, initialNotes, project.timeZone, check.refetch])
 
   const blocking = check.data?.blocking ?? true
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (blocking) return
+    if (mode === 'later') {
+      const iso = zonedInputToIso(at, project.timeZone)
+      if (!iso) {
+        toast({ tone: 'danger', title: '请先选好发布时间' })
+        return
+      }
+      const when = new Date(iso).getTime()
+      if (when <= Date.now()) {
+        toast({ tone: 'danger', title: '发布时间要晚于现在', description: '改一个晚一点的时间' })
+        return
+      }
+      if (when > Date.now() + 90 * 86_400_000) {
+        toast({
+          tone: 'danger',
+          title: '发布时间太远了',
+          description: '最多能约 90 天以内的发布',
+        })
+        return
+      }
+      setBusy('正在约定')
+      try {
+        await api.scheduledPublish.create({
+          projectId: project.id,
+          scheduledAt: iso,
+          notes,
+          rollout: all ? { targetKind: 'all' } : null,
+        })
+        void client.invalidateQueries({ queryKey: ['release'] })
+        toast({
+          tone: 'success',
+          title: `已约定 ${formatMoment(iso)} 发布`,
+          description: all
+            ? '到点自动生成版本并下发到全部设备；在这里能改时间、取消或提前发布'
+            : '到点自动生成版本；在这里能改时间、取消或提前发布',
+        })
+        setNotes('')
+        onScheduled?.()
+        onOpenChange(false)
+      } catch (error) {
+        const u = toUserFacingError(error)
+        toast({ tone: 'danger', title: u.reason, description: u.action })
+      } finally {
+        setBusy(null)
+      }
+      return
+    }
     setBusy('正在提交')
     try {
       let release = await api.release.create({ projectId: project.id, notes })
@@ -137,7 +192,12 @@ export function PublishDialog({
             loading={!!busy}
             disabled={check.isPending || blocking}
           >
-            {busy ?? (all ? `发布 v${nextSeq} 并下发` : `发布 v${nextSeq}`)}
+            {busy ??
+              (mode === 'later'
+                ? '约定时发布'
+                : all
+                  ? `发布 v${nextSeq} 并下发`
+                  : `发布 v${nextSeq}`)}
           </Button>
         </>
       }
@@ -179,11 +239,44 @@ export function PublishDialog({
             placeholder="例：新增游客中心，挪了东门停车场的位置"
           />
         </Field>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-small font-medium text-text-secondary">发布时间</legend>
+          <RadioGroup
+            value={mode}
+            onValueChange={(v) => setMode(v as typeof mode)}
+            aria-label="发布时间"
+            options={[
+              { value: 'now', label: '立即', description: '现在就生成新版本' },
+              {
+                value: 'later',
+                label: '定时',
+                description: '提前排好，到点自动生成；失败不会自动重试，会在这里写明原因',
+              },
+            ]}
+          />
+          {mode === 'later' && (
+            <Field
+              label="发布时间"
+              hint={`按项目时区（${project.timeZone}）填写；只能选现在起到 90 天内。执行前会重新核对你的发布权限`}
+            >
+              <Input
+                type="datetime-local"
+                value={at}
+                min={isoToZonedInput(new Date().toISOString(), project.timeZone)}
+                onChange={(e) => setAt(e.target.value)}
+              />
+            </Field>
+          )}
+        </fieldset>
         <Checkbox
           checked={all}
           onCheckedChange={(v) => setAll(v === true)}
           label="生成后下发到全部设备"
-          description="立即下发；离线的设备上线后补发"
+          description={
+            mode === 'later'
+              ? '到点生成后下发；离线的设备上线后补发'
+              : '立即下发；离线的设备上线后补发'
+          }
         />
       </form>
     </Dialog>

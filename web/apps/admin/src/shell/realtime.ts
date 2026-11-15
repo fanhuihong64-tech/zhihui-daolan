@@ -3,6 +3,7 @@ import type { RealtimeMessage } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
+import { receiveAssistSignal } from './assist-call-bus.ts'
 import { notificationKeys } from './notifications.tsx'
 import { backoffMs, keysForEvent } from './realtime-policy.ts'
 
@@ -12,12 +13,13 @@ export type RealtimeStatus = 'connecting' | 'live' | 'retrying' | 'paused'
 
 /**
  * 实时通道（SSE，见 ADR-006）：
- * - 收到事件按类型精确失效缓存；收到通知刷新铃铛与抽屉；
+ * - 收到事件按类型精确失效缓存；收到通知刷新铃铛与抽屉；收到通话信令交给通话模块；
  * - 连上（含重连）时全量失效一次，补上断线期间错过的变化；
  * - 页面隐藏时断开，改为每 60 秒拉一次未读数（降频），回到前台立即重连；
- * - 会话失效（被踢、登出）不重连，回登录页。
+ * - 会话失效（被踢、登出）不重连，回登录页；
+ * - 通道按会话所在单位订阅，切换单位（tenantKey 变化）时断开旧通道、按新会话重连。
  */
-export function useRealtime(enabled = true): RealtimeStatus {
+export function useRealtime(enabled = true, tenantKey?: string): RealtimeStatus {
   const client = useQueryClient()
   const [status, setStatus] = useState<RealtimeStatus>('connecting')
 
@@ -36,8 +38,11 @@ export function useRealtime(enabled = true): RealtimeStatus {
         void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'auth' })
       } else if (m.kind === 'notification') {
         void client.invalidateQueries({ queryKey: notificationKeys.all })
-      } else {
+      } else if (m.kind === 'event') {
         for (const key of keysForEvent(m.type)) void client.invalidateQueries({ queryKey: key })
+      } else if (m.kind === 'signal') {
+        // 现场求助通话信令：交给通话模块（assist-call.ts），这里不做别的
+        receiveAssistSignal(m.signal, m.deviceId)
       }
     }
 
@@ -88,7 +93,8 @@ export function useRealtime(enabled = true): RealtimeStatus {
       if (poll) clearInterval(poll)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [client, enabled])
+    // tenantKey 只用来在切换单位时重建通道
+  }, [client, enabled, tenantKey])
 
   return status
 }

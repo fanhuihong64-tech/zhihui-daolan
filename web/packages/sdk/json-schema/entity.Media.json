@@ -162,6 +162,12 @@
           "minimum": 0,
           "maximum": 9007199254740991
         },
+        "transcode": {
+          "$ref": "#/$defs/MediaTranscode"
+        },
+        "derive": {
+          "$ref": "#/$defs/MediaDerive"
+        },
         "version": {
           "type": "integer",
           "minimum": 0,
@@ -196,12 +202,48 @@
         "thumbAssetId",
         "variants",
         "refCount",
+        "transcode",
         "version",
         "createdAt",
         "updatedAt"
       ],
       "additionalProperties": false,
       "title": "媒体"
+    },
+    "MediaTranscode": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["none", "pending", "running", "ready", "failed"]
+        },
+        "progress": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "error": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["status", "progress", "error"],
+      "additionalProperties": false,
+      "title": "视频转码状态"
+    },
+    "MediaDerive": {
+      "title": "缩略图生成状态",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["none", "pending", "running", "ready", "failed"]
+        },
+        "error": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["status", "error"],
+      "additionalProperties": false
     }
   }
 }

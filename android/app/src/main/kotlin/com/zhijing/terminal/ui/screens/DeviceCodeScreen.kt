@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,19 +21,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withTimeoutOrNull
 import com.zhijing.core.activation.ActivationUi
-import com.zhijing.core.design.TerminalTokens
 import com.zhijing.hal.NetworkStatus
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
-import com.zhijing.terminal.ui.components.ButtonKind
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
 import com.zhijing.terminal.ui.components.QrCode
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -52,6 +56,7 @@ fun DeviceCodeScreen(
     network: NetworkStatus,
     info: TerminalInfo,
     nowMs: Long,
+    onServerSettings: () -> Unit,
     onUseActivationCode: () -> Unit,
 ) {
     val c = LocalTerminalColors.current
@@ -61,9 +66,19 @@ fun DeviceCodeScreen(
         Modifier
             .fillMaxSize()
             .background(c.surfacePage)
-            .padding(TerminalTokens.Safe.edge),
+            .padding(LocalTerminalMetrics.current.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
+        // 隐藏入口：按住品牌 Logo 5 秒进服务器设置（游客误触几乎不可能）
+        TerminalHeader(
+            stringResource(R.string.brand_name),
+            info.versionLine(),
+            modifier = Modifier.pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    // 按住满 5 秒（超时未松手）才触发；提前松手或移出都不算
+                    if (withTimeoutOrNull(SERVER_SETTINGS_HOLD_MS) { tryAwaitRelease() } == null) onServerSettings()
+                })
+            },
+        )
         if (m.layout.isPortraitFamily) {
             Spacer(Modifier.weight(1f))
             Txt(stringResource(R.string.code_title), TerminalType.title, c.textPrimary)
@@ -79,7 +94,9 @@ fun DeviceCodeScreen(
             }
             Spacer(Modifier.weight(0.6f))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                TerminalButton(stringResource(R.string.code_use_activation_code), ButtonKind.SECONDARY, onUseActivationCode)
+                ZjButton(ZjButtonVariant.Secondary, onUseActivationCode) {
+                    ZjButtonLabel(stringResource(R.string.code_use_activation_code))
+                }
             }
         } else {
             Row(Modifier.weight(1f).padding(top = 40.dp)) {
@@ -98,7 +115,9 @@ fun DeviceCodeScreen(
                 }
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                TerminalButton(stringResource(R.string.code_use_activation_code), ButtonKind.SECONDARY, onUseActivationCode)
+                ZjButton(ZjButtonVariant.Secondary, onUseActivationCode) {
+                    ZjButtonLabel(stringResource(R.string.code_use_activation_code))
+                }
             }
         }
     }
@@ -153,11 +172,14 @@ private fun ClaimQr(url: String?, size: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun InfoBlock(network: NetworkStatus, info: TerminalInfo, modifier: Modifier = Modifier) {
     val none = stringResource(R.string.info_none)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         InfoLine(stringResource(R.string.info_model), info.model)
         InfoLine(stringResource(R.string.info_resolution), info.resolution)
         InfoLine(stringResource(R.string.info_ip), network.ipv4 ?: none)
         InfoLine(stringResource(R.string.info_android), info.androidRelease)
-        InfoLine(stringResource(R.string.info_version), info.appVersion)
+        InfoLine(stringResource(R.string.info_version), info.versionLine())
     }
 }
+
+/** 隐藏入口：按住品牌 Logo 满 5 秒进服务器设置 */
+private const val SERVER_SETTINGS_HOLD_MS = 5_000L

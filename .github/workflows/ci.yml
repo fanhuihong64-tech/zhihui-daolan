@@ -64,6 +64,16 @@ jobs:
       - name: 迁移与种子数据（db:setup，可重复执行）
         run: |
           pnpm db:setup
+          # 平台超管自检：配了 E2E_PLATFORM_IDENTIFIER / E2E_PLATFORM_PASSWORD（仓库变量或本地 env）就用它；
+          # 没配就本地生成临时账号，只为验证 bootstrap --platform-admin 能跑通，没配也不让本步骤失败
+          platform_identifier="${E2E_PLATFORM_IDENTIFIER:-}"
+          platform_password="${E2E_PLATFORM_PASSWORD:-}"
+          if [ -z "$platform_identifier" ] || [ -z "$platform_password" ]; then
+            platform_identifier="e2e-platform@zhijing.test"
+            platform_password="$(openssl rand -hex 24)"
+            echo "未配置 E2E_PLATFORM_*，本次改用本地临时平台账号 $platform_identifier"
+          fi
+          BOOTSTRAP_ADMIN_PASSWORD="$platform_password" node packages/db/src/cli.ts bootstrap --platform-admin "$platform_identifier"
           pnpm db:setup
           pnpm db:status
 
@@ -137,6 +147,9 @@ jobs:
           {
             echo "DEV_ADMIN_IDENTIFIER=e2e-admin@zhijing.test"
             echo "DEV_ADMIN_PASSWORD=$password"
+            # @platform 冒烟：单独一个平台超级管理员（db:setup 之后用 bootstrap --platform-admin 建）
+            echo "E2E_PLATFORM_IDENTIFIER=e2e-platform@zhijing.test"
+            echo "E2E_PLATFORM_PASSWORD=$password"
             echo "AUTH_SECRET=$secret"
           } >> "$GITHUB_ENV"
           # 设备令牌密钥（一次性）：api 用私钥签发、网关用公钥验签（@devices 冒烟）
@@ -158,7 +171,7 @@ jobs:
           pnpm db:setup
           pnpm turbo run build --filter=@zhijing/api --filter=@zhijing/dataset-import^...
           # @devices 冒烟需要一个项目：只有一张纯色底图的测试数据集
-          # ZJ_TTS_TEST_TONE=1：@release 的讲解音频用 ffmpeg 测试音调代替 Azure（非生产才生效）
+          # ZJ_TTS_TEST_TONE=1：@release 的讲解音频用 ffmpeg 测试音调代替真实提供方（非生产才生效）
           pnpm dataset:import apps/admin/e2e/fixtures/dataset
           (cd apps/api && RUN_WORKERS=true LOG_LEVEL=warn ZJ_TTS_TEST_TONE=1 DEVICE_GATEWAY_URL=ws://127.0.0.1:8080/v1/device/connect nohup node dist/server.js > /tmp/zhijing-api.log 2>&1 &)
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/healthz > /dev/null && break; sleep 1; done
@@ -219,7 +232,11 @@ jobs:
 
       - name: 设备闭环冒烟（@devices：新建位 → 激活码 → device-sim 激活 → 在线 → 重启回执，375 / 820 / 1440）
         working-directory: web/apps/admin
-        run: pnpm exec playwright test --grep @devices
+        run: pnpm exec playwright test --grep "@devices(?!-field)"
+
+      - name: 真机反馈修复冒烟（@devices-field：未标位置与去标注、认领点位、删位、危险区删设备、重新激活回原位、拖动改位下发、配置三态、瓦片缓存头）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @devices-field
 
       - name: 空间编辑器冒烟（@space：上传底图切片 → 落点 → 拖动撤销 → 属性面板，1440；820 / 375 地图与列表）
         working-directory: web/apps/admin
@@ -229,17 +246,80 @@ jobs:
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @routes
 
+      - name: 路网引擎冒烟（@route-engine：撤销重做与自动成网 → 路线检查逐点位出路线与步行时间，依赖 @space / @routes）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @route-engine
+
       - name: 内容冒烟（@content：启用中英日韩 → 上传介绍表 → 对列 → 差异 → 导入 → 撤销；语音面板未配置态，1440）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @content
+
+      - name: 阶段一返工冒烟（@rework：待办计数对齐、导入红行拦截与重复行处理、类型删除撤销与拖动排序，依赖 @content 的语种设置）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @rework
+
+      - name: 点位媒体冒烟（@poi-media：点位传图与视频 → 排序与封面 → 内容包带媒体，依赖 @space 的点位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @poi-media
+
+      - name: 点位内容冒烟（@poi-content：多语种抽屉 → 混排拆分 → 多语对照补全，依赖 @content 的语种设置）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @poi-content
 
       - name: 发布与下发冒烟（@release：发布 → 下发到协议测试终端 → 已切换 → 改点位再发布走差分 → 回滚，依赖 @space 的底图与点位）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @release
 
+      - name: 定时发布与公告冒烟（@schedule-notices：公告新建 → 未发布提示 → 去发布预填说明；待发布改时间与取消）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @schedule-notices
+
+      - name: 数据统计冒烟（@insight：协议终端上报互动事件 → 汇总 → 数据页有数字；远古范围空状态）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @insight
+
+      - name: 终端预览冒烟（@device-preview：后台网页预览终端画面与定制效果，依赖 @devices 的设备位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @device-preview
+
       - name: 知识库冒烟（@knowledge：同步点位内容 → 新建 FAQ → 上传 md 看切块 → 试验台问「最近的厕所在哪」出路线，依赖 @routes 的路网与设备位）
         working-directory: web/apps/admin
         run: pnpm exec playwright test --grep @knowledge
+
+      - name: 扫码带走 H5 冒烟（@h5：终端身份生成短链 → 375 宽打开 /t/<token> → 路线图与讲解播放条，依赖 @routes / @devices / @release 的数据）
+        working-directory: web/apps/h5
+        env:
+          ZJ_H5_SHOTS: ${{ github.workspace }}/web/apps/h5/test-results/shots
+        run: pnpm exec playwright test --grep @h5
+
+      - name: 介绍与讲解冒烟（@narration，放在最后不影响前面冒烟的数据：点位面板四语种已审 → 一键生成音频（测试音调）→ 改讲解稿提示可更新；内容表跳转；讲解语音批量页 375 / 1440）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @narration
+
+      - name: 平台层冒烟（@platform：平台超管登录落到平台总控 → 开通客户带第一个项目 → 进入项目工作台 → 返回总控）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @platform
+
+      - name: 项目概览冒烟（@overview：项目一览与概览页数字、待办与快捷入口，依赖 @platform 开通的项目）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @overview
+
+      - name: 终端定制冒烟（@customize-v2：按设备位与类型改定制 → 待机播放与项目品牌，依赖 @devices 的设备位）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @customize-v2
+
+      - name: 设备类型冒烟（@device-types，放在最后：新建设备位选类型自动命名 → 同类型再建序号续号）
+        working-directory: web/apps/admin
+        run: pnpm exec playwright test --grep @device-types
+
+      - name: 上传 H5 截图
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: h5-screens
+          path: web/apps/h5/test-results/shots
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: 失败时输出 API 与网关日志
         if: failure()
@@ -255,7 +335,9 @@ jobs:
           path: |
             web/apps/admin/playwright-report
             web/apps/admin/test-results
-          retention-days: 7
+            web/apps/h5/playwright-report
+            web/apps/h5/test-results
+          retention-days: 3
 
   gateway:
     name: gateway（Go：fmt · vet · test · build）
@@ -330,11 +412,15 @@ jobs:
           for f in scripts/*.sh; do bash -n "$f"; done
           shellcheck -x -e SC1091 scripts/*.sh
 
-      - name: 构建 api、admin、gateway 镜像（只构建不推送，验证 Dockerfile）
+      - name: 构建 api、admin、h5、gateway 镜像（只构建不推送，验证 Dockerfile）
         working-directory: web
         run: |
           docker build -f infra/docker/api/Dockerfile -t zhijing-api:ci --build-arg APP_VERSION=ci .
           docker build -f infra/docker/admin/Dockerfile -t zhijing-admin:ci --build-arg APP_VERSION=ci .
+          docker build -f infra/docker/h5/Dockerfile -t zhijing-h5:ci --build-arg APP_VERSION=ci .
+          docker run --rm zhijing-h5:ci sh -c 'test -f /srv/h5/index.html && ls /srv/h5/assets/*.js > /dev/null'
+          docker run --rm zhijing-h5:ci caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm zhijing-admin:ci caddy validate --config /etc/caddy/Caddyfile
           docker build -f infra/docker/gateway/Dockerfile -t zhijing-gateway:ci --build-arg APP_VERSION=ci .
 
       - name: api 镜像冒烟（服务产物、数据库命令行与数据集导入都在）

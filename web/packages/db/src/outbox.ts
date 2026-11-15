@@ -58,6 +58,8 @@ export interface OutboxRelayOptions {
   baseBackoffMs?: number
   maxBackoffMs?: number
   logger?: RelayLogger
+  /** 运行追踪（B3-4）：把每次轮询包一层，失败仍按原逻辑重试 */
+  trackRun?: (<T>(run: () => Promise<T>) => Promise<T>) | undefined
 }
 
 interface OutboxDbRow {
@@ -82,8 +84,8 @@ export interface RelayRunResult {
  * - 事件在外部目标（如 Redis）已送达但提交失败时会被再次投递 → 消费端按事件 ID 去重
  */
 export class OutboxRelay {
-  readonly #options: Required<Omit<OutboxRelayOptions, 'validate' | 'logger'>> &
-    Pick<OutboxRelayOptions, 'validate' | 'logger'>
+  readonly #options: Required<Omit<OutboxRelayOptions, 'validate' | 'logger' | 'trackRun'>> &
+    Pick<OutboxRelayOptions, 'validate' | 'logger' | 'trackRun'>
   #timer: NodeJS.Timeout | undefined
   #running: Promise<unknown> | undefined
   #stopped = true
@@ -176,7 +178,9 @@ export class OutboxRelay {
       if (this.#stopped) return
       let full = false
       try {
-        const result = await this.runOnce()
+        const result = await (this.#options.trackRun
+          ? this.#options.trackRun(() => this.runOnce())
+          : this.runOnce())
         full = result.delivered + result.failed >= this.#options.batchSize
       } catch (error) {
         this.#options.logger?.error({ err: error }, 'Outbox 投递器出错，稍后重试')
@@ -204,4 +208,46 @@ export async function purgePublishedOutbox(pool: pg.Pool, retentionHours = 168):
     [retentionHours],
   )
   return rowCount ?? 0
+}
+
+/** 清理：超过保留期（默认 90 天）的设备凭据墓碑（0032，R3 返工）。返回删除行数。 */
+export async function purgeExpiredCredentialTombstones(
+  pool: pg.Pool,
+  retentionDays = 90,
+): Promise<number> {
+  const { rowCount } = await pool.query(
+    `delete from device_credential_tombstones where deleted_at < now() - make_interval(days => $1)`,
+    [retentionDays],
+  )
+  return rowCount ?? 0
+}
+
+/** 一条被清掉的分片上传会话：调用方按它删掉对象存储里的 .part 分片。 */
+export interface ExpiredMediaUpload {
+  tenantId: string
+  uploadId: string
+  received: number
+  chunkSize: number
+}
+
+/**
+ * 清理：过期（默认 24 小时）的分片上传会话（0040，B4-1）。返回被删的会话，调用方再删分片对象。
+ * 分片对象按 `序号` 平铺，序号数由 received / chunkSize 推出，不用列举目录。
+ */
+export async function purgeExpiredMediaUploads(pool: pg.Pool): Promise<ExpiredMediaUpload[]> {
+  const { rows } = await pool.query<{
+    tenant_id: string
+    id: string
+    received: string
+    chunk_size: number
+  }>(
+    `delete from media_upload_sessions where expires_at < now()
+     returning tenant_id, id, received, chunk_size`,
+  )
+  return rows.map((r) => ({
+    tenantId: r.tenant_id,
+    uploadId: r.id,
+    received: Number(r.received),
+    chunkSize: r.chunk_size,
+  }))
 }

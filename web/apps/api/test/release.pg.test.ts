@@ -24,6 +24,7 @@ import { createZhijingClient, toUserFacingError, type ZhijingClient } from '@zhi
 import { MemoryObjectStorage } from '@zhijing/storage'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
+import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { createPrincipal } from '../src/context.js'
@@ -55,6 +56,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
   let db: ReturnType<typeof createDatabase>
   let baseUrl = ''
   const storage = new MemoryObjectStorage()
+  const deviceSigner = DeviceTokenSigner.ephemeral('t1')
   const key = privateKeyFromSeed(SEED)
   const ids = {} as Record<'project' | 'space' | 'poiA' | 'poiB' | 'dev1' | 'dev2', string>
 
@@ -101,7 +103,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
 
     pool = createPool({ url: database.appUrl })
     db = createDatabase(pool)
-    const fleet = new DeviceFleetService({ db, signer: DeviceTokenSigner.ephemeral('t1') })
+    const fleet = new DeviceFleetService({ db, signer: deviceSigner })
     const downloads = new DownloadSigner('test-secret', 'http://placeholder')
     service = new ReleaseService({
       db,
@@ -151,13 +153,22 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
         error: null,
         result: { stage: 'downloading', via: 'full', bytes: 50, total: 100 },
       })
+      // 成功回执报的哈希必须是这条指令参数里的哈希（真机装完校验的就是它）：
+      // 服务端按 G3d 核对回执哈希与期望，编个假哈希会被判未收敛并重发
+      const [cmd] = await withTenant(db, TENANT, (tx) =>
+        tx
+          .select({ params: deviceCommands.params })
+          .from(deviceCommands)
+          .where(eq(deviceCommands.id, t.commandId as string)),
+      )
+      const commandedHash = (cmd?.params as { contentHash?: string } | undefined)?.contentHash
       await service.onCommandAck(TENANT, t.deviceId, {
         commandId: t.commandId,
         phase,
         error: phase === 'failed' ? { code: 'DISK_FULL', message: '剩余 12 MB' } : null,
         result:
           phase === 'succeeded'
-            ? { contentHash: 'a'.repeat(64), releaseSeq: 1, via: 'full' }
+            ? { contentHash: commandedHash as string, releaseSeq: 1, via: 'full' }
             : null,
       })
     }
@@ -237,6 +248,41 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     expect(v2.changes?.poisAdded).toEqual([])
   })
 
+  it('多空间时发布前检查提醒：终端只认第一个空间（B1-2c）', async () => {
+    // 第二个空间（底图复用第一个空间的测试资产），建好后清理，不影响后面的用例
+    const space2 = (
+      await admin.query<{ id: string }>(
+        `insert into spaces (tenant_id, project_id, kind, name) values ($1, $2, 'area', '{"zh":"二层空间"}') returning id`,
+        [TENANT, ids.project],
+      )
+    ).rows[0]?.id as string
+    const asset = (
+      await admin.query<{ archive_asset_id: string }>(
+        'select archive_asset_id from basemap_versions where space_id = $1',
+        [ids.space],
+      )
+    ).rows[0]?.archive_asset_id
+    const bm2 = (
+      await admin.query<{ id: string }>(
+        `insert into basemap_versions (tenant_id, project_id, space_id, seq, source_asset_id, archive_asset_id, width, height, max_level, zoom_offset, status)
+         values ($1, $2, $3, 1, $4, $4, 2000, 1000, 3, 10, 'ready') returning id`,
+        [TENANT, ids.project, space2, asset],
+      )
+    ).rows[0]?.id
+    await admin.query('update spaces set basemap_version_id = $1 where id = $2', [bm2, space2])
+    try {
+      const report = await client.release.check({ projectId: ids.project })
+      const warn = report.issues.find((i) => i.code === 'terminal_first_space_only')
+      expect(warn?.severity).toBe('warning')
+      expect(warn?.message).toContain('2 个空间')
+      expect(warn?.message).toContain('「园区」')
+      expect(report.blocking).toBe(false)
+    } finally {
+      await admin.query('delete from basemap_versions where space_id = $1', [space2])
+      await admin.query('delete from spaces where id = $1', [space2])
+    }
+  })
+
   it('下发到全部设备：签名链接可 Range 续传，回执推进到已切换', async () => {
     const [v1] = (await client.release.list({ projectId: ids.project })).items.slice(-1)
     const rollout = await client.rollout.create({ releaseId: v1?.id as string })
@@ -301,7 +347,17 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     expect(rollout.batches).toBe(2)
     expect(rollout.targets.filter((t) => t.status === 'queued')).toHaveLength(1)
     expect(rollout.targets.filter((t) => t.status === 'pending')).toHaveLength(1)
-    await ackAll(rollout.id, 'failed')
+    // I3：失败先进自动重发链——反复回失败并借对账提前补发，走完 5 次重发、
+    // 第 6 次失败才判最终失败并计入失败率，批次随即自动暂停
+    for (let round = 0; round < 6; round++) {
+      await ackAll(rollout.id, 'failed')
+      const ts = await withTenant(db, TENANT, (tx) =>
+        tx.select().from(rolloutTargets).where(eq(rolloutTargets.rolloutId, rollout.id)),
+      )
+      for (const t of ts)
+        if (t.status === 'pending' && t.errorCode === 'AUTO_RESEND')
+          await service.desiredFor(TENANT, t.deviceId, null)
+    }
     const paused = await client.rollout.get({ id: rollout.id })
     expect(paused.status).toBe('paused')
     expect(paused.pausedReason).toContain('自动暂停')
@@ -388,7 +444,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
       pitch: 0,
     })
     const zhSynth = synthHash(
-      'azure',
+      'edge-readaloud',
       zhVoice,
       buildSsml(scriptSource(zhA), zhVoice, []).ssmlHash,
       -16,
@@ -402,7 +458,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     for (const [textRow, lang, format, body, type, synth] of audio)
       await admin.query(
         `insert into audio_assets (tenant_id, project_id, poi_text_id, lang, provider, voice, voice_locale, lexicon_hash, ssml_hash, synth_hash, format, asset_id, duration_ms, status, is_current)
-         values ($1, $2, $3, $4, 'azure', 'v', 'zh-CN', $5, $5, $6, $7, $8, 1000, 'ready', true)`,
+         values ($1, $2, $3, $4, 'edge-readaloud', 'v', 'zh-CN', $5, $5, $6, $7, $8, 1000, 'ready', true)`,
         [
           TENANT,
           ids.project,
@@ -455,11 +511,11 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     const manifest = packageManifestSchema.parse(
       JSON.parse(Buffer.from(files.get('manifest.json') as Uint8Array).toString()),
     )
-    expect(manifest.formatRevision).toBe(1)
+    expect(manifest.formatRevision).toBe(7)
     expect(manifest.languages).toEqual(['zh-Hans', 'en', 'ja'])
     expect(manifest.languageSettings?.find((l) => l.lang === 'ja')?.fallbackLang).toBe('en')
     expect(manifest.deviceLayers).toEqual([
-      { slotId: slot, file: `devices/${slot}.json`, deviceIds: [ids.dev1] },
+      { slotId: slot, file: `devices/${slot}.json`, deviceType: 'guide', deviceIds: [ids.dev1] },
     ])
     const layer = JSON.parse(
       Buffer.from(files.get(`devices/${slot}.json`) as Uint8Array).toString(),
@@ -499,11 +555,223 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     await client.rollout.cancel({ id: rollout.id })
   })
 
+  it('期望内容版本：活指令复用、失效重下、失败自动重发且超限标失败后只在刷新指令时重下、一致记生效、漂移重下；旧终端拒绝刷新时服务端代为对账', async () => {
+    const [latest] = (await client.release.list({ projectId: ids.project })).items
+    const release = await client.release.get({ id: latest?.id as string })
+    const hash = release.contentHash as string
+    const rollout = await client.rollout.create({
+      releaseId: release.id,
+      targetKind: 'device',
+      targetDeviceId: ids.dev2,
+    })
+    const target = async () =>
+      (
+        await withTenant(db, TENANT, (tx) =>
+          tx.select().from(rolloutTargets).where(eq(rolloutTargets.rolloutId, rollout.id)),
+        )
+      )[0] as typeof rolloutTargets.$inferSelect
+    const first = await target()
+    expect(first.status).toBe('queued')
+
+    // 指令还活着：回同一条指令与参数
+    const live = await service.desiredFor(TENANT, ids.dev2, null)
+    expect(live).toMatchObject({
+      state: 'update',
+      commandId: first.commandId,
+      rolloutId: rollout.id,
+    })
+    expect((live.params as { contentHash: string }).contentHash).toBe(hash)
+
+    // 指令过期了（终端长期离线）：重连对账时目标重进队列并立即下发新指令
+    await withTenant(db, TENANT, (tx) =>
+      tx
+        .update(deviceCommands)
+        .set({ status: 'expired' })
+        .where(eq(deviceCommands.id, first.commandId as string)),
+    )
+    const redo = await service.desiredFor(TENANT, ids.dev2, null, 'reconnect')
+    expect(redo.state).toBe('update')
+    expect(redo.commandId).not.toBe(first.commandId)
+    const second = await target()
+    expect(second).toMatchObject({ status: 'queued', commandId: redo.commandId, attempts: 2 })
+
+    // 失败（I3）：先进自动重发链——回 pending 打重发标记、失败链计数 1；对账提前补发
+    await ackAll(rollout.id, 'failed')
+    expect(await target()).toMatchObject({
+      status: 'pending',
+      errorCode: 'AUTO_RESEND',
+      retryCount: 1,
+    })
+    const resent = await service.desiredFor(TENANT, ids.dev2, null, 'boot')
+    expect(resent.state).toBe('update')
+    expect((await target()).status).toBe('queued')
+    // 把失败链走完：再失败 5 次，第 6 次失败才标最终失败
+    for (let round = 0; round < 5; round++) {
+      await ackAll(rollout.id, 'failed')
+      if (round < 4) await service.desiredFor(TENANT, ids.dev2, null, 'boot')
+    }
+    expect(await target()).toMatchObject({ status: 'failed', retryCount: 5 })
+    // 标失败后：例行对账不越过后台的失败处理，「刷新内容」才重下且失败链清零
+    expect((await service.desiredFor(TENANT, ids.dev2, null, 'boot')).state).toBe('waiting')
+    const manual = await service.desiredFor(TENANT, ids.dev2, null, 'command')
+    expect(manual.state).toBe('update')
+    expect((await target()).commandId).toBe(manual.commandId)
+    expect((await target()).retryCount).toBe(0)
+
+    // 终端报告已是这个版本（回执丢了）：记为生效、无需下载
+    const current = await service.desiredFor(TENANT, ids.dev2, hash)
+    expect(current).toMatchObject({ state: 'current', commandId: null, params: null })
+    expect(await target()).toMatchObject({ status: 'active', via: 'none', progress: 100 })
+    // 心跳里的前 12 位也认
+    expect((await service.desiredFor(TENANT, ids.dev2, hash.slice(0, 12))).state).toBe('current')
+    expect((await service.desiredFor(TENANT, ids.dev2, hash.slice(0, 8))).state).toBe('update')
+
+    // 设备接口：令牌换期望版本；本机内容漂移（重装后没有内容）→ 重下
+    await withTenant(db, TENANT, (tx) =>
+      tx
+        .update(rolloutTargets)
+        .set({ status: 'active' })
+        .where(eq(rolloutTargets.rolloutId, rollout.id)),
+    )
+    const { token } = deviceSigner.sign(
+      { sub: ids.dev2, tid: TENANT, pid: ids.project, sid: null, cid: ids.dev2 },
+      600,
+      new Date(),
+    )
+    const viaApi = await fetch(`${baseUrl}/v1/device-auth/content`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ accessToken: token, contentHash: null, trigger: 'command' }),
+    })
+    const body = (await viaApi.json()) as { commandId: string | null }
+    expect(viaApi.status, JSON.stringify(body)).toBe(200)
+    expect(body).toMatchObject({ state: 'update', releaseId: release.id, releaseSeq: release.seq })
+    expect(body.commandId).toBe((await target()).commandId)
+    const forged = await fetch(`${baseUrl}/v1/device-auth/content`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ accessToken: `${token.slice(0, -4)}AAAA`, contentHash: null }),
+    })
+    expect(((await forged.json()) as { code: string }).code).toBe('DEVICE_AUTH_FAILED')
+
+    // 后台设备详情：当前版本来自心跳，期望版本来自最新下发
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      `v${release.seq} ${hash.slice(0, 12)}`,
+    ])
+    const status = await client.device.content({ id: ids.dev2 })
+    expect(status).toMatchObject({
+      currentSeq: release.seq,
+      upToDate: true,
+      desired: { releaseId: release.id, rolloutId: rollout.id },
+    })
+
+    // 只报序号（测试终端 / 旧终端）也认：序号对上即最新
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      `v${release.seq}`,
+    ])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: release.seq,
+      upToDate: true,
+    })
+    // 认不出的版本串、或终端没报：upToDate 为 null，后台显示「版本未知」而不是已是最新
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      '看不懂的版本',
+    ])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: null,
+      upToDate: null,
+    })
+    await admin.query('update devices set content_version = null where id = $1', [ids.dev2])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: null,
+      upToDate: null,
+    })
+    // 序号或哈希对不上才是明确的「待更新」
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      `v${release.seq} ffffffffffff`,
+    ])
+    expect(await client.device.content({ id: ids.dev2 })).toMatchObject({
+      currentSeq: release.seq,
+      upToDate: false,
+    })
+
+    // 旧终端不认识「刷新内容」：回执 rejected/not_implemented → 服务端按心跳哈希代它对账
+    await ackAll(rollout.id, 'succeeded')
+    await admin.query('update devices set content_version = $2 where id = $1', [
+      ids.dev2,
+      'v1 0123456789ab',
+    ])
+    const fleet = new DeviceFleetService({ db, signer: deviceSigner })
+    const refresh = await fleet.createCommand(
+      { tenantId: TENANT, userId: null, scope: undefined },
+      { deviceId: ids.dev2, kind: 'refreshContent', params: {} },
+    )
+    const before = (await target()).commandId
+    await service.onCommandAck(TENANT, ids.dev2, {
+      commandId: refresh.id,
+      phase: 'rejected',
+      error: { code: 'not_implemented', message: '内容同步尚未接入' },
+      result: null,
+    })
+    const after = await target()
+    expect(after.status).toBe('queued')
+    expect(after.commandId).not.toBe(before)
+    // 已完成的下发里重下的那台照常回执收尾（已完成的下发不能取消）
+    await ackAll(rollout.id, 'succeeded')
+    expect((await target()).status).toBe('active')
+  })
+
   it('越租户读不到发布与下发', async () => {
     const [v] = (await client.release.list({ projectId: ids.project })).items
     const error = await other.release.get({ id: v?.id as string }).catch((e) => e)
     expect(toUserFacingError(error).key).toBe('RELEASE_NOT_FOUND')
     const listError = await other.release.list({ projectId: ids.project }).catch((e) => e)
     expect(toUserFacingError(listError).key).toBe('PROJECT_NOT_FOUND')
+  })
+
+  it('项目自定义点位图标进包：原件 + 终端 128 位图（同一张图两个图标位只存一份）', async () => {
+    // 测试图形：一个方块（中性占位，不是任何真实标识）
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/></svg>',
+    )
+    const sha = sha256Hex(svg)
+    const keyPath = `t/${TENANT}/sha256/${sha.slice(0, 2)}/${sha}`
+    await storage.put(keyPath, svg, { contentType: 'image/svg+xml' })
+    const asset = (
+      await admin.query<{ id: string }>(
+        `insert into assets (tenant_id, sha256, storage_key, content_type, byte_size) values ($1, $2, $3, 'image/svg+xml', $4) returning id`,
+        [TENANT, sha, keyPath, svg.length],
+      )
+    ).rows[0]?.id
+    for (const iconKey of ['ic_poi_food', 'ic_poi_toilet'])
+      await admin.query(
+        `insert into project_poi_icons (tenant_id, project_id, icon_key, asset_id, format, file_name) values ($1, $2, $3, $4, 'svg', 'square.svg')`,
+        [TENANT, ids.project, iconKey, asset],
+      )
+    const v = await client.release.get({
+      id: (await client.release.create({ projectId: ids.project, notes: '换图标' })).id,
+    })
+    expect(v.status).toBe('ready')
+    const zip = (await storage.get(`t/${TENANT}/releases/${v.id}/full.zip`))?.body as Uint8Array
+    const files = new Map(readZip(Buffer.from(zip)).map((e) => [e.path, e.data]))
+    const icons =
+      packagePoisSchema.parse(JSON.parse(Buffer.from(files.get('pois.json') ?? []).toString()))
+        .icons ?? []
+    expect(icons.map((i) => i.iconKey)).toEqual(['ic_poi_food', 'ic_poi_toilet'])
+    expect(icons[0]?.file).toBe(`blobs/${sha}.svg`)
+    expect(icons[1]?.rasterFile).toBe(icons[0]?.rasterFile)
+    const raster = files.get(icons[0]?.rasterFile as string) as Uint8Array
+    const meta = await sharp(Buffer.from(raster)).metadata()
+    expect([meta.format, meta.width, meta.height]).toEqual(['png', 128, 128])
+    const manifest = packageManifestSchema.parse(
+      JSON.parse(Buffer.from(files.get('manifest.json') as Uint8Array).toString()),
+    )
+    expect(manifest.files.filter((f) => f.path === icons[0]?.file).map((f) => f.role)).toEqual([
+      'image',
+    ])
   })
 })

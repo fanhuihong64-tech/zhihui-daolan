@@ -2,10 +2,7 @@ package com.zhijing.terminal.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,34 +10,34 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
+import com.zhijing.terminal.versionLine
 import com.zhijing.terminal.provisioning.WifiNetwork
-import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.CharKeypad
 import com.zhijing.terminal.ui.components.KeyCap
 import com.zhijing.terminal.ui.components.LineTone
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
+import com.zhijing.terminal.ui.objects.ZjSlot
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -86,9 +83,9 @@ fun WifiScreen(ui: WifiUi, info: TerminalInfo, actions: WifiActions) {
         Modifier
             .fillMaxSize()
             .background(c.surfacePage)
-            .padding(TerminalTokens.Safe.edge),
+            .padding(LocalTerminalMetrics.current.edge),
     ) {
-        TerminalHeader(stringResource(R.string.brand_name), info.appVersion)
+        TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
             Spacer(Modifier.height(56.dp))
             Txt(stringResource(R.string.wifi_title), TerminalType.title, c.textPrimary)
@@ -125,26 +122,26 @@ private fun Networks(ui: WifiUi, actions: WifiActions, maxRows: Int) {
         }
         ui.networks.take(maxRows).forEach { n ->
             val selected = n.ssid == ui.selected
-            val shape = RoundedCornerShape(TerminalTokens.Radius.control)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 88.dp)
-                    .clip(shape)
-                    .background(if (selected) c.surfaceRaised else c.surfacePanel)
-                    .border(if (selected) 2.dp else 1.dp, if (selected) c.textSecondary else c.lineHairline, shape)
-                    .clickable(role = Role.Button) { actions.onSelect(n.ssid) }
-                    .padding(horizontal = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            ZjCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { actions.onSelect(n.ssid) },
+                selected = selected,
+                contentPadding = 28.dp,
             ) {
-                SignalBars(n.level)
-                Spacer(Modifier.width(24.dp))
-                Txt(n.ssid, TerminalType.item, c.textPrimary, Modifier.weight(1f), maxLines = 1)
-                if (n.secured) Txt(stringResource(R.string.wifi_secured), TerminalType.label, c.textMuted, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SignalBars(n.level)
+                    Spacer(Modifier.width(24.dp))
+                    Txt(n.ssid, TerminalType.item, c.textPrimary, Modifier.weight(1f), maxLines = 1)
+                    if (n.secured) Txt(stringResource(R.string.wifi_secured), TerminalType.label, c.textMuted, maxLines = 1)
+                }
             }
         }
         if (actions.onOpenSystem != null) {
-            TerminalButton(stringResource(R.string.wifi_open_system), ButtonKind.QUIET, actions.onOpenSystem, height = TerminalTokens.Touch.min, style = TerminalType.label)
+            ZjButton(
+                ZjButtonVariant.Secondary,
+                actions.onOpenSystem,
+                height = TerminalTokens.Touch.min,
+            ) { ZjButtonLabel(stringResource(R.string.wifi_open_system), TerminalType.label) }
         }
     }
 }
@@ -172,28 +169,26 @@ private fun Entry(ui: WifiUi, actions: WifiActions) {
     val label = ui.selected?.let { stringResource(R.string.wifi_password_for, it) } ?: stringResource(R.string.wifi_pick_first)
     Txt(label, TerminalType.label, c.textMuted, maxLines = 1)
     Spacer(Modifier.height(12.dp))
-    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = TerminalTokens.Touch.regular)
-            .clip(shape)
-            .background(c.surfacePanel)
-            .border(1.dp, c.lineHairline, shape)
-            .padding(start = 28.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val shown = if (ui.showPassword) ui.password else "•".repeat(ui.password.length)
-        Box(Modifier.weight(1f)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // 密码栏是「能填进去」的凹槽，旁边是能按的「显示/隐藏」按钮
+        ZjSlot(
+            id = "wifi-password",
+            modifier = Modifier.weight(1f),
+            filled = ui.password.isNotEmpty(),
+            minHeight = TerminalTokens.Touch.regular,
+            horizontalPadding = 28.dp,
+            verticalPadding = 12.dp,
+        ) {
+            val shown = if (ui.showPassword) ui.password else "•".repeat(ui.password.length)
             Txt(shown.ifEmpty { " " }, TerminalType.slotSmall, c.textPrimary, maxLines = 1)
         }
-        TerminalButton(
-            stringResource(if (ui.showPassword) R.string.wifi_hide else R.string.wifi_show),
-            ButtonKind.QUIET,
+        Spacer(Modifier.width(8.dp))
+        ZjButton(
+            ZjButtonVariant.Secondary,
             actions.onToggleShow,
             height = TerminalTokens.Touch.min,
-            style = TerminalType.label,
-        )
+            horizontalPadding = 20.dp,
+        ) { ZjButtonLabel(stringResource(if (ui.showPassword) R.string.wifi_hide else R.string.wifi_show), TerminalType.label) }
     }
     Spacer(Modifier.height(12.dp))
     ui.status?.let { (text, tone) -> ToneLine(text, tone) }
@@ -218,16 +213,20 @@ private fun Keyboard(ui: WifiUi, actions: WifiActions, keyHeight: Dp) {
             KeyCap(stringResource(R.string.ac_delete), if (canType) actions.onDelete else null, Modifier.weight(1.5f), keyHeight, TerminalType.item)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TerminalButton(stringResource(R.string.ac_back), ButtonKind.QUIET, actions.onBack, Modifier.weight(1.2f), keyHeight)
+            ZjButton(ZjButtonVariant.Secondary, actions.onBack, Modifier.weight(1.2f), height = keyHeight) {
+                ZjButtonLabel(stringResource(R.string.ac_back))
+            }
             KeyCap(stringResource(if (ui.symbols) R.string.wifi_letters else R.string.wifi_symbols), if (canType) actions.onToggleSymbols else null, Modifier.weight(1.2f), keyHeight, TerminalType.item)
             KeyCap(stringResource(R.string.wifi_space), if (canType) ({ actions.onKey(' ') }) else null, Modifier.weight(2f), keyHeight, TerminalType.item)
-            TerminalButton(
-                stringResource(if (ui.connecting) R.string.wifi_connecting else R.string.wifi_connect),
-                ButtonKind.PRIMARY,
+            ZjButton(
+                ZjButtonVariant.Primary,
                 if (canType && ui.selected != null) actions.onConnect else null,
                 Modifier.weight(2f),
-                keyHeight,
-            )
+                enabled = canType && ui.selected != null,
+                height = keyHeight,
+            ) {
+                ZjButtonLabel(stringResource(if (ui.connecting) R.string.wifi_connecting else R.string.wifi_connect))
+            }
         }
     }
 }

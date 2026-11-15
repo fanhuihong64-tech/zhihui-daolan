@@ -33,6 +33,9 @@ data class PlacedMarker(
     val count: Int,
     val memberIds: List<String>,
     val showLabel: Boolean,
+    /** 名称牌左上角（设计单位）：靠边时已翻到另一侧或往里挪，保证整块在可视区内 */
+    val labelX: Float = 0f,
+    val labelY: Float = 0f,
 )
 
 /**
@@ -48,6 +51,9 @@ object MarkerPlanner {
     const val CLUSTER_DISTANCE = 72f
     const val LABEL_HEIGHT = 52f
     const val LABEL_GAP = 12f
+
+    /** 名称牌离可视区边缘的最小距离（设计单位）：靠边时也不贴边被裁 */
+    const val LABEL_EDGE = 8f
 
     /** 按当前缩放在 [min, max] 之间的位置分三档 */
     fun tier(scale: Double, minScale: Double, maxScale: Double): ZoomTier {
@@ -69,7 +75,7 @@ object MarkerPlanner {
     private fun markerBox(x: Float, y: Float, size: Float) = Box(x - size / 2, y - size - TIP, x + size / 2, y)
 
     /**
-     * @param obstacles 已占用的区域（您在这里标记与名称牌、地图按钮），任何标记都不压它们
+     * @param obstacles 已占用的区域（您在这里标记与名称牌、地图按钮、空间切换条等浮层），任何标记都不压它们
      */
     fun plan(inputs: List<MarkerInput>, tier: ZoomTier, viewWidth: Float, viewHeight: Float, obstacles: List<FloatArray> = emptyList()): List<PlacedMarker> {
         val placed = mutableListOf<Triple<MarkerInput, Box, MutableList<String>>>()
@@ -93,25 +99,57 @@ object MarkerPlanner {
         }
         val result = mutableListOf<PlacedMarker>()
         for ((m, box, members) in placed) {
-            val wantsLabel = m.labelWidth > 0 && members.size == 1 &&
-                (m.selected || (tier != ZoomTier.FAR && !m.labelPrinted))
-            var show = false
-            if (wantsLabel) {
-                val size = box.r - box.l
-                val top = box.t + (size - LABEL_HEIGHT) / 2
-                val label = Box(box.r + LABEL_GAP, top, box.r + LABEL_GAP + m.labelWidth, top + LABEL_HEIGHT)
-                val clear = m.selected || (
-                    placed.none { it.second !== box && it.second.hits(label) } &&
-                        labels.none { it.hits(label) } && blocked.none { it.hits(label) } &&
-                        label.r <= viewWidth
-                    )
-                if (clear) {
-                    labels += label
-                    show = true
-                }
+            // 底图上已印着名字的点位不再贴第二张名称牌（含选中 / 导航目的地）：名字只出现一次
+            val wantsLabel = m.labelWidth > 0 && members.size == 1 && !m.labelPrinted &&
+                (m.selected || tier != ZoomTier.FAR)
+            if (!wantsLabel) {
+                result += PlacedMarker(m.id, m.x, m.y, m.selected, members.size, members.toList(), false)
+                continue
             }
-            result += PlacedMarker(m.id, m.x, m.y, m.selected, members.size, members.toList(), show)
+            val size = box.r - box.l
+            val top = box.t + (size - LABEL_HEIGHT) / 2
+            // 先放点位右侧（与原来一致）；右边放不下就翻到左侧；两边都放不下时往里挪，但不许出可视区
+            val gapRight = box.r + MarkerPlanner.LABEL_GAP
+            val gapLeft = box.l - MarkerPlanner.LABEL_GAP - m.labelWidth
+            val fitsRight = gapRight + m.labelWidth <= viewWidth - LABEL_EDGE
+            val fitsLeft = gapLeft >= LABEL_EDGE
+            val candidates = buildList {
+                if (fitsRight) add(labelBox(gapRight, top, m.labelWidth, viewWidth, viewHeight))
+                if (fitsLeft) add(labelBox(gapLeft, top, m.labelWidth, viewWidth, viewHeight))
+            }
+            fun free(l: Box) = placed.none { it.second !== box && it.second.hits(l) } &&
+                labels.none { it.hits(l) } && blocked.none { it.hits(l) }
+            val outward = if (box.r > viewWidth / 2) labelBox(gapLeft, top, m.labelWidth, viewWidth, viewHeight)
+            else labelBox(gapRight, top, m.labelWidth, viewWidth, viewHeight)
+            val chosen = when {
+                candidates.isNotEmpty() && candidates.firstOrNull(::free) != null -> candidates.first(::free)
+                // 选中的名牌永远挂牌：两份都压着东西时就近选一个（相机取景已让它落在安全区里）
+                m.selected -> (candidates + outward).minByOrNull { c ->
+                    (if (blocked.any { it.hits(c) }) 1 else 0) + (if (labels.any { it.hits(c) }) 1 else 0) +
+                        (if (placed.any { it.second !== box && it.second.hits(c) }) 1 else 0)
+                }
+                // 名牌比可视区还宽：横竖放不下，往里挪到边缘（整块尽量可见）
+                m.labelWidth + 2 * LABEL_EDGE > viewWidth -> outward
+                else -> null
+            }
+            if (chosen == null) {
+                result += PlacedMarker(m.id, m.x, m.y, m.selected, members.size, members.toList(), false)
+                continue
+            }
+            labels += chosen
+            result += PlacedMarker(m.id, m.x, m.y, m.selected, members.size, members.toList(), true, chosen.l, chosen.t)
         }
         return result
+    }
+
+    /** 名称牌框：左上角按需往里挪（不超出 [LABEL_EDGE] 与可视区另一边） */
+    private fun labelBox(l: Float, t: Float, width: Float, viewWidth: Float, viewHeight: Float): Box {
+        val loX = LABEL_EDGE
+        val hiX = maxOf(loX, viewWidth - LABEL_EDGE - width)
+        val loY = LABEL_EDGE
+        val hiY = maxOf(loY, viewHeight - LABEL_EDGE - LABEL_HEIGHT)
+        val x = l.coerceIn(loX, hiX)
+        val y = t.coerceIn(loY, hiY)
+        return Box(x, y, x + width, y + LABEL_HEIGHT)
     }
 }

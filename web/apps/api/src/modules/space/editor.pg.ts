@@ -3,7 +3,14 @@ import { createWriteStream } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { BasemapProgress, BasemapVersion, EventType, I18nText, Space } from '@zhijing/contract'
+import type {
+  BasemapProgress,
+  BasemapVersion,
+  EventType,
+  I18nText,
+  Permission,
+  Space,
+} from '@zhijing/contract'
 import {
   BASEMAP_ZOOM_OFFSET,
   basemapMaxLevel,
@@ -25,6 +32,7 @@ import {
   isNull,
   type OutboxEvent,
   pois,
+  projects,
   type SpaceGeorefValue,
   spaces,
   sql,
@@ -46,6 +54,8 @@ export interface SpaceActor {
   tenantId: string
   userId: string | null
   scope: ProjectScope | undefined
+  /** 调用者的权限点（路由层从会话填入；内部系统调用不传）。撤回设备位操作时再校验一次 */
+  permissions?: ReadonlySet<Permission> | undefined
   ip?: string | undefined
   userAgent?: string | undefined
   traceId?: string | undefined
@@ -76,6 +86,38 @@ class StorageSource implements Source {
 }
 
 /**
+ * 从缓存的 PMTiles 读一块瓦片。pmtiles 的 SharedPromiseCache 会把「读文件头 / 目录」的 Promise 连同失败一起缓存：
+ * 一次读失败（对象存储抖一下、切片刚写完还没落盘）之后这张底图的每块瓦片都会一直失败，后台看就是黑屏，
+ * 直到 api 重启。所以读失败时把这个归档整个丢掉、重新打开再试一次（第三轮 route-engine 修复）。
+ */
+export async function readArchiveTile(
+  archives: Map<string, PMTiles>,
+  key: string,
+  z: number,
+  x: number,
+  y: number,
+  open: () => Promise<PMTiles | null>,
+): Promise<Uint8Array | null> {
+  for (let attempt = 0; ; attempt++) {
+    let archive = archives.get(key)
+    if (!archive) {
+      const opened = await open()
+      if (!opened) return null
+      archive = opened
+      if (archives.size >= 32) archives.delete(archives.keys().next().value as string)
+      archives.set(key, archive)
+    }
+    try {
+      const tile = await archive.getZxy(z, x, y)
+      return tile ? new Uint8Array(tile.data) : null
+    } catch (error) {
+      if (archives.get(key) === archive) archives.delete(key)
+      if (attempt >= 1) throw error
+    }
+  }
+}
+
+/**
  * 空间编辑（M2）：空间树增删改与拖拽排序、控制点配准、底图上传 / 版本 / 切片 / 瓦片读取。
  * 写操作都在 withTenant 事务里（RLS 生效），同事务写审计与 Outbox 事件。
  */
@@ -87,6 +129,23 @@ export class SpaceEditor {
   readonly #projects: ProjectRepository
   /** 打开过的 PMTiles（目录缓存在实例里）；按资源 ID，最多留 32 个 */
   readonly #archives = new Map<string, PMTiles>()
+  /**
+   * 瓦片解析缓存（第七件·13）：底图版本 ID → 归档资源与所属项目（含 region / createdBy，
+   * 供命中时在内存里复核数据范围）。底图版本一旦就绪，归档永不变（重新切片是新版本新 ID），
+   * 故解析结果可缓存；TTL 60 秒兜住「版本被删 / 项目归属刚调整」的陈旧窗口。命中时一块
+   * 瓦片零查库——此前每块瓦片都要走 getBasemap 的约 4 个事务（版本行、空间行、资源描述、
+   * 项目范围校验），一张地图几十块瓦片就是几百次往返，全压在连接池与慢 CPU 上。
+   */
+  readonly #tileSources = new Map<
+    string,
+    {
+      archiveAssetId: string
+      projectId: string
+      region: string | null
+      createdBy: string | null
+      expiresAt: number
+    }
+  >()
 
   constructor(deps: {
     db: Database
@@ -103,6 +162,11 @@ export class SpaceEditor {
   }
 
   // ───────────────────────── 读取与范围 ─────────────────────────
+
+  /** 项目存在且在调用者数据范围内（点位图标等项目级接口用） */
+  async project(actor: SpaceActor, projectId: string) {
+    return this.#project(actor, projectId)
+  }
 
   async #project(actor: SpaceActor, projectId: string) {
     const project = await this.#projects.get(actor.tenantId, projectId, actor.scope)
@@ -653,21 +717,57 @@ export class SpaceEditor {
 
   // ───────────────────────── 瓦片读取 ─────────────────────────
 
-  async readTile(actor: SpaceActor, id: string, z: number, x: number, y: number) {
+  /** 数据范围内存复核：与 projectScopeCondition 同语义，只是对着缓存里的项目行判断。 */
+  #tileScopeAllows(
+    actor: SpaceActor,
+    entry: { projectId: string; region: string | null; createdBy: string | null },
+  ): boolean {
+    const scope = actor.scope
+    if (!scope || scope.kind === 'all') return true
+    if (scope.kind === 'projects') return scope.projectIds.includes(entry.projectId)
+    if (scope.kind === 'regions')
+      return entry.region !== null && scope.regions.includes(entry.region)
+    // own：仅自己创建的项目（范围为空集时 projectScopeCondition 给 false，这里同理）
+    return entry.createdBy !== null && entry.createdBy === scope.userId
+  }
+
+  /**
+   * 瓦片归档资源 ID：先查进程内解析缓存（命中且数据范围内存复核通过则零查库），
+   * 未命中走 getBasemap 全量校验（版本行 + 项目范围）后回填缓存。
+   */
+  async #tileAssetId(actor: SpaceActor, id: string): Promise<string> {
+    const cacheKey = `${actor.tenantId}:${id}`
+    const cached = this.#tileSources.get(cacheKey)
+    if (cached && cached.expiresAt > Date.now() && this.#tileScopeAllows(actor, cached))
+      return cached.archiveAssetId
     const version = await this.getBasemap(actor, id)
     if (!version.archive) throw contractError('TILE_NOT_FOUND')
-    let archive = this.#archives.get(version.archive.assetId)
-    if (!archive) {
-      const record = await this.#assets.get(actor.tenantId, version.archive.assetId)
-      if (!record) throw contractError('TILE_NOT_FOUND')
-      archive = new PMTiles(new StorageSource(this.#storage, record.storageKey))
-      if (this.#archives.size >= 32)
-        this.#archives.delete(this.#archives.keys().next().value as string)
-      this.#archives.set(version.archive.assetId, archive)
-    }
-    const tile = await archive.getZxy(z, x, y)
+    const [project] = await withTenant(this.#db, actor.tenantId, (tx) =>
+      tx
+        .select({ region: projects.region, createdBy: projects.createdBy })
+        .from(projects)
+        .where(eq(projects.id, version.projectId)),
+    )
+    if (this.#tileSources.size >= 256)
+      this.#tileSources.delete(this.#tileSources.keys().next().value as string)
+    this.#tileSources.set(cacheKey, {
+      archiveAssetId: version.archive.assetId,
+      projectId: version.projectId,
+      region: project?.region ?? null,
+      createdBy: project?.createdBy ?? null,
+      expiresAt: Date.now() + 60_000,
+    })
+    return version.archive.assetId
+  }
+
+  async readTile(actor: SpaceActor, id: string, z: number, x: number, y: number) {
+    const assetId = await this.#tileAssetId(actor, id)
+    const tile = await readArchiveTile(this.#archives, assetId, z, x, y, async () => {
+      const record = await this.#assets.get(actor.tenantId, assetId)
+      return record ? new PMTiles(new StorageSource(this.#storage, record.storageKey)) : null
+    })
     if (!tile) throw contractError('TILE_NOT_FOUND')
-    return new Uint8Array(tile.data)
+    return tile
   }
 
   // ───────────────────────── worker：切片 ─────────────────────────

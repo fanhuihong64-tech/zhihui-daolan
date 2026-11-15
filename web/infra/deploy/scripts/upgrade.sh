@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 # 升级到新版本：先备份，再拉新镜像、迁移、切换；任何一步失败自动回到上一版本（必要时用升级前的备份恢复数据库）。
-#   scripts/upgrade.sh <新版本标签，例如 v0.3.0>
+#   scripts/upgrade.sh <新版本标签，例如 v0.3.0> [--new-seed]
+#   --new-seed：.env 缺内容包签名种子时生成新种子；已有平台严禁使用（换种子全场终端验签失败），见 common.sh。
 source "$(dirname "$0")/common.sh"
 load_env
 
-NEW="${1:-}"
-[[ -n "$NEW" ]] || die "用法：scripts/upgrade.sh <新版本标签>"
+NEW=""
+ALLOW_NEW_PACKAGE_SEED=0
+for arg in "$@"; do
+  case "$arg" in
+    --new-seed) ALLOW_NEW_PACKAGE_SEED=1 ;;
+    -*) die "未知参数 $arg" ;;
+    *) [[ -z "$NEW" ]] || die "用法：scripts/upgrade.sh <新版本标签> [--new-seed]"; NEW="$arg" ;;
+  esac
+done
+export ALLOW_NEW_PACKAGE_SEED
+[[ -n "$NEW" ]] || die "用法：scripts/upgrade.sh <新版本标签，例如 v0.3.0> [--new-seed]"
+# 内容包签名种子缺失直接报错退出（已有则不动）：沿用平台已有种子，不自动生成
+ensure_package_signing_seed
 OLD="${ZJ_VERSION:?.env 里没有 ZJ_VERSION}"
 [[ "$NEW" != "$OLD" ]] || die "已经是 $NEW"
 

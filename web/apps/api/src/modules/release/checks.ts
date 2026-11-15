@@ -118,6 +118,41 @@ export async function checkProject(
     }
     readySpaces.set(s.id, { width: s.width ?? 0, height: s.height ?? 0 })
   }
+  // B1-2c：终端（含后台设备预览）只认内容包的第一个空间（按创建时间排序，与内容包组装同序），
+  // 多空间项目发布前把这件事说清楚，免得以为 N 个空间都会上终端。
+  if (spaceRows.length > 1) {
+    const firstName = displayName(spaceRows[0]?.name ?? null)
+    issues.push(
+      issue({
+        code: 'terminal_first_space_only',
+        severity: 'warning',
+        message: `项目有 ${spaceRows.length} 个空间，终端目前只认第一个空间「${firstName}」：其余空间的点位在终端上（包括后台的设备预览）看不到`,
+        targetType: 'project',
+        targetId: project.id,
+      }),
+    )
+  }
+
+  // B4-1：缩略图还在后台生成时发布会回退原图（包更大、终端加载慢），能等就等一下
+  const pendingDerive = (
+    (
+      await tx.execute(sql`
+      select count(*)::int as n
+        from media_assets
+       where project_id = ${project.id} and deleted_at is null
+         and derive_status in ('pending', 'running')`)
+    ).rows[0] as { n: number } | undefined
+  )?.n
+  if (pendingDerive && pendingDerive > 0)
+    issues.push(
+      issue({
+        code: 'media_derive_pending',
+        severity: 'warning',
+        message: `有 ${pendingDerive} 张图片的缩略图还在生成，这次发布会用原图（包更大、终端加载慢）；等一两分钟再发布就好`,
+        targetType: 'project',
+        targetId: project.id,
+      }),
+    )
 
   const poiRows = (
     await tx.execute(sql`

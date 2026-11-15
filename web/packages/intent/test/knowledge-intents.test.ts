@@ -40,3 +40,25 @@ describe('知识库意图（M2 I5）', () => {
     expect(r.intents[0]?.denied).toMatch(/查看知识库/)
   })
 })
+
+describe('常用短语意图（实时翻译）', () => {
+  it('「实时翻译」「常用短语」打开常用短语页；没有权限时置灰', async () => {
+    for (const q of ['实时翻译', '常用短语', '打开常用短语', '短语库']) {
+      expect((await engine.parse(q, ctx())).top?.action, q).toBe('phrasebook.open')
+    }
+    const r = await engine.parse('常用短语', { ...ctx(), permissions: new Set() })
+    expect(r.top).toBeUndefined()
+    expect(r.intents[0]?.action).toBe('phrasebook.open')
+  })
+})
+
+describe('求助记录意图（现场求助）', () => {
+  it('「求助记录」「现场求助」打开求助记录页；没有权限时置灰', async () => {
+    for (const q of ['求助记录', '现场求助', '打开求助记录']) {
+      expect((await engine.parse(q, ctx())).top?.action, q).toBe('assist.list')
+    }
+    const r = await engine.parse('求助记录', { ...ctx(), permissions: new Set() })
+    expect(r.top).toBeUndefined()
+    expect(r.intents[0]?.action).toBe('assist.list')
+  })
+})

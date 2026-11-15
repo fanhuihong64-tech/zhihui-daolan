@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # 首次安装（也可重复执行，幂等）：
-#   scripts/install.sh [--build] [--dataset <import 目录下的数据集子目录>]
+#   scripts/install.sh [--build] [--dataset <import 目录下的数据集子目录>] [--new-seed]
+#   --new-seed：.env 缺内容包签名种子时生成新种子；只有全新平台才用，已有平台必须沿用已有种子（见 common.sh）。
 # 步骤：生成缺失的密钥 → 校验许可证（私有化）→ 拉取镜像 → 起数据库/缓存/对象存储 → 建桶 →
 #       迁移 → 建首个客户与管理员 → （可选）导入数据集 → 起全部服务并等待就绪。
 source "$(dirname "$0")/common.sh"
 
 BUILD=0
 DATASET=""
+ALLOW_NEW_PACKAGE_SEED=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build) BUILD=1 ;;
     --dataset) DATASET="${2:?--dataset 需要目录名}"; shift ;;
+    --new-seed) ALLOW_NEW_PACKAGE_SEED=1 ;;
     *) die "未知参数 $1" ;;
   esac
   shift
 done
+export ALLOW_NEW_PACKAGE_SEED
 
 if [[ ! -f .env ]]; then
   cp .env.example .env
@@ -40,6 +44,7 @@ if [[ -z "${DEVICE_TOKEN_PRIVATE_KEY:-}" ]]; then
   set_env GATEWAY_TOKEN_PUBLIC_KEYS "${DEVICE_TOKEN_KID:-k1}:${pub}"
   info "已生成设备令牌密钥对"
 fi
+ensure_package_signing_seed
 GENERATED_ADMIN_PASSWORD=""
 if [[ -n "${BOOTSTRAP_ADMIN:-}" && -z "${BOOTSTRAP_ADMIN_PASSWORD:-}" ]]; then
   GENERATED_ADMIN_PASSWORD="Zj-$(random_secret 9)"
@@ -48,7 +53,19 @@ fi
 load_env
 
 [[ -n "${ZJ_VERSION:-}" ]] || die ".env 里 ZJ_VERSION 为空（要部署的版本标签，例如 v0.2.0）"
-[[ -n "${ADMIN_URL:-}" ]] || die ".env 里 ADMIN_URL 为空"
+[[ -n "${ZJ_SITE_ADDRESS:-}" ]] || die ".env 里 ZJ_SITE_ADDRESS 为空（协议 + 域名/IP，例如 https://zj.example.com）"
+[[ "$ZJ_SITE_ADDRESS" =~ ^https?://[^/]+$ ]] || die ".env 里 ZJ_SITE_ADDRESS 要写成 协议://域名或IP，不带结尾斜杠（例如 https://zj.example.com）"
+[[ ! "$ZJ_SITE_ADDRESS" =~ :[0-9]+$ ]] || die ".env 里 ZJ_SITE_ADDRESS 不要带端口（端口由 ZJ_PUBLIC_PORT 控制）"
+[[ "${ZJ_PUBLIC_PORT:-}" == "8443" || "${ZJ_PUBLIC_PORT:-}" == "443" ]] ||
+  die ".env 里 ZJ_PUBLIC_PORT 只能是 8443（现在）或 443（备案后）"
+if [[ -n "${ZJ_PUBLIC_PORT_ALT:-}" ]]; then
+  [[ "$ZJ_PUBLIC_PORT_ALT" == "8443" || "$ZJ_PUBLIC_PORT_ALT" == "443" ]] ||
+    die ".env 里 ZJ_PUBLIC_PORT_ALT 只能是 8443 或 443（或留空）"
+  [[ "$ZJ_PUBLIC_PORT_ALT" != "$ZJ_PUBLIC_PORT" ]] || die "ZJ_PUBLIC_PORT_ALT 不能与 ZJ_PUBLIC_PORT 相同"
+fi
+# 后台链接、邀请与设备二维码都从 ADMIN_URL 读。留空时由 compose 按 <ZJ_SITE_ADDRESS>:<ZJ_PUBLIC_PORT> 现算，
+# 这里只在安装结束提示里推导一份，不写回 .env——写回去改端口后链接会留在旧端口
+ADMIN_URL="${ADMIN_URL:-${ZJ_SITE_ADDRESS%/}:${ZJ_PUBLIC_PORT}}"
 if [[ "${DEPLOY_MODE:-saas}" == "private" ]]; then
   [[ -f license/license.json ]] || die "私有化部署需要许可证：放到 $DEPLOY_DIR/license/license.json"
   [[ -n "${LICENSE_PUBLIC_KEY:-}" ]] || die "私有化部署需要 LICENSE_PUBLIC_KEY（随许可证提供）"
@@ -83,9 +100,14 @@ if [[ -n "${BOOTSTRAP_TENANT_NAME:-}" ]]; then
   out="$("${DC[@]}" run --rm --no-deps -T -e BOOTSTRAP_ADMIN_PASSWORD api \
     node /app/packages/db/src/cli.ts bootstrap \
     --tenant-name "$BOOTSTRAP_TENANT_NAME" --tenant-slug "$BOOTSTRAP_TENANT_SLUG" \
-    --admin "$BOOTSTRAP_ADMIN" --features "${BOOTSTRAP_FEATURES:-}")"
+    --admin "$BOOTSTRAP_ADMIN" --features "${BOOTSTRAP_FEATURES:-}" \
+    ${BOOTSTRAP_PLATFORM_ADMIN:+--platform-admin "$BOOTSTRAP_PLATFORM_ADMIN"})"
   echo "$out"
   TENANT_ID="$(echo "$out" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)"
+elif [[ -n "${BOOTSTRAP_PLATFORM_ADMIN:-}" ]]; then
+  # 只建平台方（已有客户的升级场景）：已有账号不改密码
+  "${DC[@]}" run --rm --no-deps -T -e BOOTSTRAP_ADMIN_PASSWORD api \
+    node /app/packages/db/src/cli.ts bootstrap --platform-admin "$BOOTSTRAP_PLATFORM_ADMIN"
 fi
 
 if [[ -n "$DATASET" ]]; then

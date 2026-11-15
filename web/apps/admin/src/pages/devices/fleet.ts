@@ -62,7 +62,7 @@ export function mergeFleet(slots: readonly DeviceSlot[], devices: readonly Devic
   return rows
 }
 
-export type FleetFilter = 'all' | 'pending' | 'online' | 'offline' | 'alert'
+export type FleetFilter = 'all' | 'pending' | 'online' | 'offline' | 'alert' | 'retired'
 
 export const FILTER_LABEL: Record<FleetFilter, string> = {
   all: '全部',
@@ -70,6 +70,7 @@ export const FILTER_LABEL: Record<FleetFilter, string> = {
   online: '在线',
   offline: '离线',
   alert: '告警',
+  retired: '已退役',
 }
 
 export function matchesFilter(row: FleetRow, filter: FleetFilter): boolean {
@@ -84,11 +85,21 @@ export function matchesFilter(row: FleetRow, filter: FleetFilter): boolean {
       return row.state === 'offline' || row.state === 'never'
     case 'alert':
       return row.state === 'warning' || row.state === 'fault'
+    case 'retired':
+      // 已退役行不进主表（mergeFleet 本就不列），由页面用退役设备单独成行
+      return false
   }
 }
 
 export function countByFilter(rows: readonly FleetRow[]): Record<FleetFilter, number> {
-  const out: Record<FleetFilter, number> = { all: 0, pending: 0, online: 0, offline: 0, alert: 0 }
+  const out: Record<FleetFilter, number> = {
+    all: 0,
+    pending: 0,
+    online: 0,
+    offline: 0,
+    alert: 0,
+    retired: 0,
+  }
   for (const r of rows)
     for (const f of Object.keys(out) as FleetFilter[]) if (matchesFilter(r, f)) out[f] += 1
   return out
@@ -238,6 +249,7 @@ export const COMMAND_LABEL: Record<DeviceCommandKind, string> = {
   updateContent: '更新内容',
   screenOff: '关屏',
   screenOn: '开屏',
+  rotateCredentials: '轮换凭据',
 }
 
 export const COMMAND_STATUS_LABEL: Record<DeviceCommandStatus, string> = {
@@ -337,6 +349,9 @@ export function healthSummary(device: Device): {
   tone: 'ok' | 'warning' | 'critical' | 'unknown'
   text: string
 } {
+  // S4 返工二：已退役的机器不再体检——别再按 last_seen 把刚退役的算成
+  // 「还没收到心跳，上线后自动体检」，一律中性口径（灰色虚线圈）
+  if (device.lifecycle !== 'active') return { tone: 'unknown', text: '已退役，不再体检' }
   if (device.status !== 'online' && device.health === 'unknown')
     return { tone: 'unknown', text: '还没收到心跳，上线后自动体检' }
   switch (device.health) {
@@ -363,4 +378,128 @@ export function headingLabel(deg: number | null | undefined): string {
 export function formatMb(mb: number | null | undefined): string {
   if (mb === null || mb === undefined) return '—'
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`
+}
+
+// ── 批量指令 ──
+
+/** 设备页多选后能批量下发的指令（顺序即工具栏顺序） */
+export const BATCH_KINDS = ['reboot', 'refreshContent', 'screenshot', 'rotateCredentials'] as const
+export type BatchKind = (typeof BATCH_KINDS)[number]
+
+/** 批量确认框里的后果说明 */
+export const BATCH_COPY: Record<BatchKind, { body: string; danger: boolean }> = {
+  reboot: { body: '每台黑屏约 1 分钟，期间游客看不到导览', danger: true },
+  refreshContent: {
+    body: '终端按后台最新一次发布对账，版本不一致的会自动开始更新，已是最新的不动',
+    danger: false,
+  },
+  screenshot: { body: '截取终端当前画面，原图上传后可逐台查看', danger: false },
+  rotateCredentials: {
+    body: '终端生成新密钥并作废旧凭据，长连接不断；终端每 30 天也会自动轮换一次',
+    danger: false,
+  },
+}
+
+/** 指令已完结（不会再变） */
+export function isFinalStatus(status: DeviceCommandStatus): boolean {
+  return ['succeeded', 'failed', 'rejected', 'expired', 'cancelled'].includes(status)
+}
+
+export interface BatchProgress {
+  total: number
+  succeeded: number
+  failed: number
+  inFlight: number
+  /** 排队等设备上线 */
+  queued: number
+  done: boolean
+}
+
+/**
+ * 批量进度：建指令失败（command 为 null）算失败；排队中单列（离线设备上线后才执行），
+ * 其余未完结的算执行中。全部完结或只剩排队时 done。
+ */
+export function batchProgress(
+  items: readonly { command: Pick<DeviceCommand, 'status'> | null }[],
+): BatchProgress {
+  const p = { total: items.length, succeeded: 0, failed: 0, inFlight: 0, queued: 0 }
+  for (const it of items) {
+    const s = it.command?.status
+    if (!s || s === 'failed' || s === 'rejected' || s === 'expired') p.failed++
+    else if (s === 'succeeded') p.succeeded++
+    else if (s === 'cancelled') p.failed++
+    else if (s === 'queued') p.queued++
+    else p.inFlight++
+  }
+  return { ...p, done: p.inFlight === 0 }
+}
+
+// ── 内容版本 ──
+
+export type ContentState = 'none' | 'current' | 'update' | 'waiting' | 'failed' | 'unknown'
+
+export interface ContentStatusLike {
+  current: string | null
+  desired: {
+    releaseSeq: number
+    contentHash: string
+    rolloutStatus: string
+    targetStatus: string
+    targetErrorCode?: string | null
+    targetErrorMessage?: string | null
+    targetRetryCount?: number
+  } | null
+  upToDate: boolean | null
+}
+
+/**
+ * 设备内容是否最新（与终端「刷新内容」对账的结果同名）：
+ * none 没有面向本机的下发；current 已是期望版本（终端序号、哈希都能对上）；
+ * waiting 有下发但还没轮到本机（本批未到、下发暂停、自动重发待派发）；
+ * failed 下发失败且自动重发已用尽（I4：单独成态，不再混进 waiting 显示成
+ * 「等待下发」，详情页要给出原因与重新下发入口）；update 正在或应当更新；
+ * unknown 下发已标 active，但终端没报或版本串认不出——不能冒充「已是最新」。
+ */
+export function contentState(s: ContentStatusLike): ContentState {
+  if (!s.desired) return 'none'
+  if (s.upToDate === true) return 'current'
+  if (s.desired.targetStatus === 'failed') return 'failed'
+  if (s.desired.targetStatus === 'pending' || s.desired.rolloutStatus === 'paused') return 'waiting'
+  if (s.upToDate === false) return 'update'
+  if (s.desired.targetStatus === 'active') return 'unknown'
+  return 'update'
+}
+
+export const CONTENT_STATE_LABEL: Record<ContentState, string> = {
+  none: '没有下发',
+  current: '已是最新',
+  update: '待更新',
+  waiting: '等待下发',
+  failed: '下发失败',
+  unknown: '版本未知',
+}
+
+/** 刷新内容指令回执里的对账结果 → 一句话 */
+export function refreshResultText(result: Record<string, unknown> | null): string | null {
+  const state = result?.state
+  if (typeof state !== 'string') return null
+  const seq = typeof result?.releaseSeq === 'number' ? ` v${result.releaseSeq}` : ''
+  switch (state) {
+    case 'current':
+      return `已是最新${seq}`
+    case 'update':
+      return `已开始更新到${seq || '最新版'}`
+    case 'waiting':
+      return `等待下发${seq}`
+    case 'none':
+      return '还没有发布过内容'
+    default:
+      return null
+  }
+}
+
+/** 凭据下次自动轮换：上次轮换（没有则激活时间）+ 周期 */
+export function nextRotation(from: string | null, days: number): Date | null {
+  if (!from) return null
+  return new Date(Date.parse(from) + days * 86_400_000)
 }

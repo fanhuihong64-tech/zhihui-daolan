@@ -1,15 +1,19 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Button, Tabs } from '@zhijing/ui'
-import { FileUp } from 'lucide-react'
+import { Languages } from 'lucide-react'
+import { useState } from 'react'
 import { useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
+import { ObjButton } from '../objects/components.tsx'
+import { ObjectTabs } from '../objects/tabs.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { ImportWizard } from './content/import-wizard.tsx'
+import { ProjectLanguagesSheet } from './content/languages-sheet.tsx'
 import { ContentMatrixView, useContentMatrix } from './content/matrix.tsx'
 import { MediaLibraryView } from './content/media-library.tsx'
 import { VoicePanel } from './content/voice-panel.tsx'
 import { Page, RequirePermission } from './page.tsx'
 import { RowsSkeleton } from './states.tsx'
+import { parseTodo, TODO_FILTER_LABEL } from './todo-filter.ts'
 
 type Tab = 'texts' | 'import' | 'voice' | 'media'
 
@@ -20,8 +24,16 @@ type Tab = 'texts' | 'import' | 'voice' | 'media'
 export function ContentPage() {
   const { project } = useCurrentProject()
   const session = useSession()
-  const search = useSearch({ strict: false }) as { tab?: string; lang?: string }
+  const search = useSearch({ strict: false }) as { tab?: string; lang?: string; todo?: string }
   const navigate = useNavigate()
+  // 待办条跳过来时按行过滤（R02）：讲解未生成 / 没英文，只在内容表这一页生效
+  const todo = parseTodo(search.todo)
+  const todoFilter = todo === 'audio' || todo === 'en' ? todo : null
+  const clearTodo = () =>
+    void navigate({
+      to: '/content',
+      search: ((prev: Record<string, unknown>) => ({ ...prev, todo: undefined })) as never,
+    })
 
   const setTab = (next: string) =>
     void navigate({
@@ -32,6 +44,7 @@ export function ContentPage() {
       })) as never,
     })
   const matrix = useContentMatrix(project?.id)
+  const [langsOpen, setLangsOpen] = useState(false)
   const spaces = useSpaces(project?.id)
   const languages = matrix.data?.languages ?? []
   const items: { value: Tab; label: string }[] = [
@@ -49,19 +62,27 @@ export function ContentPage() {
       title="内容"
       description={project?.name ?? '—'}
       actions={
-        tab === 'texts' && can(session, 'content.translation.import') ? (
-          <Button
-            variant="secondary"
-            leading={<FileUp className="size-4" aria-hidden />}
-            onClick={() => setTab('import')}
-          >
-            导入介绍表
-          </Button>
+        tab === 'texts' ? (
+          <div className="zj-page__actions">
+            {can(session, 'project.language.update') && project && (
+              <ObjButton variant="secondary" onPress={() => setLangsOpen(true)}>
+                <Languages className="size-4" aria-hidden />
+                项目语种
+              </ObjButton>
+            )}
+          </div>
         ) : undefined
       }
     >
+      {project && (
+        <ProjectLanguagesSheet
+          projectId={project.id}
+          open={langsOpen}
+          onOpenChange={setLangsOpen}
+        />
+      )}
       <RequirePermission permission="content.translation.read">
-        <Tabs aria-label="内容分区" items={items} value={tab} onValueChange={setTab} />
+        <ObjectTabs label="内容分区" items={items} value={tab} onValueChange={setTab} />
         {!project ? (
           <RowsSkeleton rows={4} />
         ) : tab === 'import' ? (
@@ -71,16 +92,36 @@ export function ContentPage() {
               languages={languages.filter((l) => l.enabled)}
               spaces={(spaces.data ?? []).map((s) => ({ id: s.id, name: s.name.zh }))}
               onDone={() => setTab('texts')}
+              onVoice={can(session, 'content.voice.read') ? () => setTab('voice') : undefined}
             />
           ) : (
             <RowsSkeleton rows={4} />
           )
         ) : tab === 'voice' ? (
-          <VoicePanel projectId={project.id} languages={languages} initialLang={search.lang} />
+          <VoicePanel
+            projectId={project.id}
+            languages={languages}
+            initialLang={search.lang}
+            onImport={() => setTab('import')}
+          />
         ) : tab === 'media' ? (
           <MediaLibraryView projectId={project.id} />
         ) : (
-          <ContentMatrixView projectId={project.id} onImport={() => setTab('import')} />
+          <div className="flex flex-col gap-4">
+            {todoFilter && (
+              <div className="zj-todo-note">
+                <span>{TODO_FILTER_LABEL[todoFilter]}</span>
+                <ObjButton variant="secondary" size="sm" onPress={clearTodo}>
+                  看全部
+                </ObjButton>
+              </div>
+            )}
+            <ContentMatrixView
+              projectId={project.id}
+              onImport={() => setTab('import')}
+              todo={todoFilter}
+            />
+          </div>
         )}
       </RequirePermission>
     </Page>

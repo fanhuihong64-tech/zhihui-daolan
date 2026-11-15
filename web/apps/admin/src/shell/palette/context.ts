@@ -16,6 +16,7 @@ const MODULE_BY_PATH: [RegExp, IntentObject][] = [
   [/^\/content/, 'content'],
   [/^\/devices/, 'device'],
   [/^\/release/, 'release'],
+  [/^\/customize/, 'terminal'],
   [/^\/insight/, 'insight'],
   [/^\/settings\/members/, 'member'],
   [/^\/settings\/roles/, 'role'],

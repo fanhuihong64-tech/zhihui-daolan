@@ -65,17 +65,24 @@ export interface StatusProps {
   kind: StatusKind
   /** 覆盖默认文字（如"离线 3 小时"） */
   label?: ReactNode
+  /**
+   * 字号档（T3 返工三）：默认 small。cx 是纯拼接不做冲突合并，调用方
+   * 不能靠 className 再叠一个字号类去覆盖——那种写法两种字号同时在场、
+   * 谁生效看样式表顺序（设备页页头实测被压回 13px）。要正文字号显式传 body。
+   */
+  size?: 'small' | 'body'
   className?: string
 }
 
 /** 设备/任务状态：图标 + 文字，永远不只靠颜色 */
-export function Status({ kind, label, className }: StatusProps) {
+export function Status({ kind, label, size = 'small', className }: StatusProps) {
   const m = statusMeta[kind]
   return (
     <span
       data-status={kind}
       className={cx(
-        'inline-flex items-center gap-1 text-small whitespace-nowrap',
+        'inline-flex items-center gap-1 whitespace-nowrap',
+        size === 'body' ? 'text-body' : 'text-small',
         m.tone,
         className,
       )}

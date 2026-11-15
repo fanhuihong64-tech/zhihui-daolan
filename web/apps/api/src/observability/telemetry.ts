@@ -30,6 +30,7 @@ import {
   TraceIdRatioBasedSampler,
   TracerProvider,
 } from '@opentelemetry/sdk-trace'
+import { defaultServiceVersion } from '../config.js'
 
 export type TracesExporter = 'none' | 'console' | 'otlp'
 
@@ -55,7 +56,7 @@ export function startTelemetry(env: NodeJS.ProcessEnv = process.env): (() => Pro
   const provider = new TracerProvider({
     resource: resourceFromAttributes({
       'service.name': env.OTEL_SERVICE_NAME || 'zhijing-api',
-      'service.version': env.APP_VERSION ?? '0.1.0',
+      'service.version': env.APP_VERSION ?? defaultServiceVersion(),
       'deployment.environment.name': env.DEPLOY_MODE ?? 'saas',
     }),
     sampler: new ParentBasedSampler({

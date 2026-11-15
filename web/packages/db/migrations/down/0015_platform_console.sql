@@ -1,0 +1,21 @@
+-- 回退 0015：删平台汇总函数、账号上次单位、设备位类型、项目简称与隐藏类型、平台目录三张表与判定函数。
+DROP FUNCTION IF EXISTS app_platform_create_customer(text, text, text[]);
+DROP FUNCTION IF EXISTS app_platform_devices(integer);
+DROP FUNCTION IF EXISTS app_platform_projects();
+DROP FUNCTION IF EXISTS app_platform_customers();
+DROP FUNCTION IF EXISTS app_platform_tenant(uuid);
+DROP FUNCTION IF EXISTS app_user_platform_role(uuid);
+ALTER TABLE "users" DROP CONSTRAINT IF EXISTS "users_last_tenant_id_tenants_id_fk";
+ALTER TABLE "users" DROP COLUMN IF EXISTS "last_tenant_id";
+DROP TRIGGER IF EXISTS device_slots_default_type ON "device_slots";
+DROP FUNCTION IF EXISTS device_slots_default_type();
+DROP INDEX IF EXISTS "device_slots_type_idx";
+ALTER TABLE "device_slots" DROP CONSTRAINT IF EXISTS "device_slots_device_type_id_device_types_id_fk";
+ALTER TABLE "device_slots" DROP COLUMN IF EXISTS "device_type_id";
+ALTER TABLE "projects" DROP CONSTRAINT IF EXISTS "projects_short_name_check";
+ALTER TABLE "projects" DROP COLUMN IF EXISTS "hidden_device_types";
+ALTER TABLE "projects" DROP COLUMN IF EXISTS "short_name";
+DROP TABLE IF EXISTS "platform_templates";
+DROP TABLE IF EXISTS "platform_settings";
+DROP TABLE IF EXISTS "device_types";
+DROP FUNCTION IF EXISTS app_current_tenant_is_platform();

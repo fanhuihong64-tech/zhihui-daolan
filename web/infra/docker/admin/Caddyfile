@@ -1,7 +1,16 @@
-# ZJ_SITE_ADDRESS：有域名时填域名（Caddy 自动申请证书）；内网没有域名时用 :80，或 IP + tls internal（见 docs/部署与运维.md）
-{$ZJ_SITE_ADDRESS::80} {
+# 对外唯一入口：后台页面、/v1 API、/t H5、设备网关 wss 都按路径走这里。
+# ZJ_SITE_ADDRESS：协议 + 域名/IP，不带端口（例如 https://zj.example.com；内网无域名用 http://10.0.0.5）。
+# 容器内固定监听 8443 与 443（都走同一套路由与证书）；宿主机发布哪个端口由
+# ZJ_PUBLIC_PORT（默认 8443）/ ZJ_PUBLIC_PORT_ALT 决定，同号映射，见 docs/部署与运维.md「端口与备案切换」。
+{$ZJ_SITE_ADDRESS:http://} {
+	bind :8443 :443
 	encode zstd gzip
 
+	# 设备长连接（WebSocket）：转给设备网关，终端用 api 同域的 wss://<地址>/v1/device/connect 即可，
+	# 不用单独公开网关端口。比 /v1/* 更具体，Caddy 先匹配它；没启用 gateway 时这里返回 502
+	handle /v1/device/connect {
+		reverse_proxy {$ZJ_GATEWAY_UPSTREAM:gateway:8080}
+	}
 	# 业务接口与实时推送（SSE 不缓冲，flush_interval -1）
 	handle /v1/* {
 		reverse_proxy {$ZJ_API_UPSTREAM:api:3000} {
@@ -19,14 +28,34 @@
 		respond 404
 	}
 
-	# 后台单页应用：带哈希的静态资源长缓存，其余回退到 index.html
+	# 扫码带走 H5（/t/<token> 与它的 /t/assets/）：转给 h5 服务，二维码地址与后台同域
+	handle /t/* {
+		reverse_proxy {$ZJ_H5_UPSTREAM:h5:80}
+	}
+
+	# 带哈希的静态资源：存在就长缓存；不存在直接 404，绝不回退到 index.html。
+	# 发版后旧标签页还会按旧文件名去要页面包，回退成 index.html（200 text/html）浏览器只报
+	# “不是合法的 JavaScript MIME 类型”，前端认不出是版本过期；404 时前端会自动刷新载入新版本。
+	# 404 不带长缓存，避免发版过程中短暂缺文件被浏览器记住一年。
+	handle /assets/* {
+		root * /srv/admin
+		@found file
+		header @found Cache-Control "public, max-age=31536000, immutable"
+		@missing not file
+		header @missing Cache-Control "no-store"
+		file_server {
+			precompressed br gzip
+		}
+	}
+	# 后台单页应用：其余路径回退到 index.html。所有页面地址（含 /settings/roles 这类深链接）
+	# 都要求浏览器每次向服务器确认，发版后刷新就能拿到新的 index.html 与新的页面包
 	handle {
 		root * /srv/admin
-		@hashed path /assets/*
-		header @hashed Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
+		header Cache-Control "no-cache"
 		try_files {path} /index.html
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 
 	header {

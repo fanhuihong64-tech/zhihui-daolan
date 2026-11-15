@@ -32,6 +32,8 @@ export interface RouteEdge {
   oneway: boolean
   /** 通行时段（当地时间 HH:MM），为空表示全天 */
   openHours?: { from: string; to: string } | null
+  /** 保存时算好的米数（内容包 routes.json 的 lengthMeters）；RouteScale.edgeMeters 为真时寻路直接用它 */
+  lengthM?: number | null
 }
 
 export interface RouteGraph {
@@ -48,6 +50,11 @@ export interface Pt {
 export interface RouteScale {
   georef?: GeorefTransform | null
   metersPerPixel?: number | null
+  /**
+   * 用路段自带的 lengthM（终端与扫码带走读内容包时）：每条路段都有米数才按米，否则整张按像素。
+   * 与终端 Kotlin 端（RouteGraph.kt）同一规则。
+   */
+  edgeMeters?: boolean
 }
 
 export type IdGen = () => string
@@ -345,6 +352,333 @@ function nearestEdgeDistance(graph: RouteGraph, p: Pt) {
   return best === null ? null : Math.round(best)
 }
 
+// ───────────────────────── 挂接漂移与重挂（B3-3） ─────────────────────────
+
+/**
+ * 挂接漂移：设备位 / 点位挪了，但路网里的入口节点还留在老地方。
+ * 入口节点的坐标是派生值，以设备位 / 点位的当前坐标为准；距离 > nearPx 即漂移。
+ */
+export interface AnchorDrift {
+  id: string
+  kind: 'poi' | 'slot'
+  /** 当前的入口节点（挂接已经指向它，但坐标是老的） */
+  nodeId: string
+  /** 目标当前坐标 */
+  x: number
+  y: number
+  /** 入口节点到目标的距离（原图像素） */
+  distancePx: number
+}
+
+export function anchorDrifts(
+  graph: RouteGraph,
+  targets: readonly AttachTarget[],
+  nearPx: number,
+): AnchorDrift[] {
+  const out: AnchorDrift[] = []
+  for (const t of targets) {
+    const n = entryNodeOf(graph, t)
+    if (!n) continue
+    const d = dist(n, t)
+    if (d <= nearPx) continue
+    out.push({
+      id: t.id,
+      kind: t.kind,
+      nodeId: n.id,
+      x: t.x,
+      y: t.y,
+      distancePx: Math.round(d * 10) / 10,
+    })
+  }
+  return out
+}
+
+function entryNodeOf(graph: RouteGraph, t: { id: string; kind: 'poi' | 'slot' }) {
+  return graph.nodes.find((n) => (t.kind === 'poi' ? n.poiId === t.id : n.slotId === t.id))
+}
+
+const degreeOf = (graph: RouteGraph, nodeId: string) =>
+  graph.edges.filter((e) => e.from === nodeId || e.to === nodeId).length
+
+/** 两张图按 ID 的差（本文件内用，避免与 route-topology 形成循环依赖） */
+function diffOf(before: RouteGraph, after: RouteGraph) {
+  const bn = indexNodes(before)
+  const an = indexNodes(after)
+  const be = new Map(before.edges.map((e) => [e.id, e] as const))
+  const ae = new Map(after.edges.map((e) => [e.id, e] as const))
+  const sameNode = (a: RouteNode, b: RouteNode) =>
+    a.x === b.x &&
+    a.y === b.y &&
+    (a.poiId ?? null) === (b.poiId ?? null) &&
+    (a.slotId ?? null) === (b.slotId ?? null)
+  const sameEdge = (a: RouteEdge, b: RouteEdge) =>
+    a.from === b.from &&
+    a.to === b.to &&
+    a.kind === b.kind &&
+    a.accessible === b.accessible &&
+    a.oneway === b.oneway &&
+    (a.openHours?.from ?? null) === (b.openHours?.from ?? null) &&
+    (a.openHours?.to ?? null) === (b.openHours?.to ?? null)
+  return {
+    changedNodeIds: after.nodes.filter((n) => {
+      const o = bn.get(n.id)
+      return !o || !sameNode(o, n)
+    }).length,
+    changedEdgeIds: after.edges.filter((e) => {
+      const o = be.get(e.id)
+      return !o || !sameEdge(o, e)
+    }).length,
+    deletedNodeIds: before.nodes.filter((n) => !an.has(n.id)).map((n) => n.id),
+    deletedEdgeIds: before.edges.filter((e) => !ae.has(e.id)).map((e) => e.id),
+    upsertNodeIds: after.nodes
+      .filter((n) => {
+        const o = bn.get(n.id)
+        return !o || !sameNode(o, n)
+      })
+      .map((n) => n.id),
+    upsertEdgeIds: after.edges
+      .filter((e) => {
+        const o = be.get(e.id)
+        return !o || !sameEdge(o, e)
+      })
+      .map((e) => e.id),
+  }
+}
+
+/** 两条边在 node 处是否近乎共线（拆边产生的垂足一定共线；手工岔口不能愈合，否则会拉出斜线） */
+function collinearAt(graph: RouteGraph, nodeId: string): boolean {
+  const inc = graph.edges.filter((e) => e.from === nodeId || e.to === nodeId)
+  if (inc.length !== 2) return false
+  const nodes = indexNodes(graph)
+  const m = nodes.get(nodeId)
+  const [e1, e2] = inc as [RouteEdge, RouteEdge]
+  const p = nodes.get(e1.from === nodeId ? e1.to : e1.from)
+  const q = nodes.get(e2.from === nodeId ? e2.to : e2.from)
+  if (!m || !p || !q) return false
+  const v1 = { x: m.x - p.x, y: m.y - p.y }
+  const v2 = { x: q.x - m.x, y: q.y - m.y }
+  const n1 = Math.hypot(v1.x, v1.y)
+  const n2 = Math.hypot(v2.x, v2.y)
+  if (n1 === 0 || n2 === 0) return false
+  return Math.abs(v1.x * v2.y - v1.y * v2.x) / (n1 * n2) < 1e-6
+}
+
+/** 删掉度为 2 且共线的节点，两段接成一段（属性照抄前一段；单向方向不变） */
+function healCollinear(graph: RouteGraph, nodeId: string): RouteGraph {
+  const inc = graph.edges.filter((e) => e.from === nodeId || e.to === nodeId)
+  if (inc.length !== 2) return graph
+  const [e1, e2] = inc as [RouteEdge, RouteEdge]
+  const p = e1.from === nodeId ? e1.to : e1.from
+  const q = e2.from === nodeId ? e2.to : e2.from
+  if (p === q) return graph
+  const from = e1.oneway ? (e1.to === nodeId ? p : q) : p
+  const merged: RouteEdge = { ...e1, from, to: from === p ? q : p }
+  return {
+    nodes: graph.nodes.filter((n) => n.id !== nodeId),
+    edges: graph.edges.flatMap((e) => (e.id === e2.id ? [] : e.id === e1.id ? [merged] : [e])),
+  }
+}
+
+export interface ReattachOptions {
+  /** 垂足吸附的最大距离（原图像素），超过算没接上 */
+  maxDistancePx: number
+  /** 距离不超过它就当作没漂移（默认 0：位置有变化就重挂） */
+  nearPx?: number
+  newId: IdGen
+  /** 忽略 nearPx，强制重挂 */
+  force?: boolean
+}
+
+export interface ReattachResult {
+  graph: RouteGraph
+  /** 新的入口节点；没挂上（离路太远）时为 null */
+  entryNodeId: string | null
+  changed: boolean
+  /**
+   * 旧入口节点度为 2 以上（手工连了多段路）：路一段没删，只把挂接搬到新入口，
+   * 调用方应提示用户检查那段旧连线。
+   */
+  manual: boolean
+  /** 离路太远，没挂上（返回的图已摘掉旧入口，调用方不想删就别用） */
+  skipped: boolean
+  previousNodeId: string | null
+  removedEdgeIds: string[]
+}
+
+/**
+ * 按目标当前坐标重新挂接（B3-3 A）：删掉旧入口节点，若它是自动挂接产生的「专用短连线」
+ * （度为 1，另一端是拆边产生的垂足）就连线一起删并把垂足愈合，再按新坐标挂一次。
+ * 手工连了多段路的入口（度 ≥ 2）不删路，只把挂接搬到新入口并标记 manual。
+ */
+export function reattachAnchor(
+  graph: RouteGraph,
+  target: AttachTarget,
+  options: ReattachOptions,
+): ReattachResult {
+  const nearPx = options.nearPx ?? 0
+  const entry = entryNodeOf(graph, target)
+  if (entry && !options.force && dist(entry, target) <= nearPx)
+    return {
+      graph,
+      entryNodeId: entry.id,
+      changed: false,
+      manual: false,
+      skipped: false,
+      previousNodeId: entry.id,
+      removedEdgeIds: [],
+    }
+
+  let manual = false
+  let cleaned = graph
+  if (entry) {
+    const inc = graph.edges.filter((e) => e.from === entry.id || e.to === entry.id)
+    // 度 ≥ 3：手工岔口，路一段都不能动；度 2 但两段不共线：手工拐点，同样保留
+    if (inc.length >= 3 || (inc.length === 2 && !collinearAt(graph, entry.id))) {
+      manual = true
+      cleaned = {
+        ...graph,
+        nodes: graph.nodes.map((n) =>
+          n.id === entry.id
+            ? { ...n, ...(target.kind === 'poi' ? { poiId: null } : { slotId: null }) }
+            : n,
+        ),
+      }
+    } else if (inc.length === 2) {
+      // 正好落在路上（attachToNearest 拆边得到的度 2 节点）：摘掉挂接后把两段愈合回一整段
+      const stripped = {
+        ...graph,
+        nodes: graph.nodes.map((n) =>
+          n.id === entry.id
+            ? { ...n, ...(target.kind === 'poi' ? { poiId: null } : { slotId: null }) }
+            : n,
+        ),
+      }
+      cleaned = healCollinear(stripped, entry.id)
+    } else {
+      const link = inc[0]
+      const footId = link ? (link.from === entry.id ? link.to : link.from) : null
+      const footDegree = footId ? degreeOf(graph, footId) : 0
+      cleaned = {
+        nodes: graph.nodes.filter((n) => n.id !== entry.id),
+        edges: link ? graph.edges.filter((e) => e.id !== link.id) : graph.edges,
+      }
+      // 垂足是拆边产生的（度 3）：删掉短线后愈合，恢复成原来的一整段（仅共线时）
+      if (footId && footDegree === 3 && collinearAt(cleaned, footId))
+        cleaned = healCollinear(cleaned, footId)
+    }
+  }
+
+  const attached = attachToNearest(
+    cleaned,
+    [{ id: target.id, kind: target.kind, x: target.x, y: target.y }],
+    options.maxDistancePx,
+    options.newId,
+  )
+  const next = attached.graph.nodes.find((n) =>
+    target.kind === 'poi' ? n.poiId === target.id : n.slotId === target.id,
+  )
+  if (!next)
+    return {
+      graph: cleaned,
+      entryNodeId: null,
+      changed: entry !== undefined,
+      manual,
+      skipped: true,
+      previousNodeId: entry?.id ?? null,
+      removedEdgeIds: entry ? diffOf(graph, cleaned).deletedEdgeIds : [],
+    }
+  const diff = diffOf(graph, attached.graph)
+  return {
+    graph: attached.graph,
+    entryNodeId: next.id,
+    changed:
+      diff.changedNodeIds +
+        diff.changedEdgeIds +
+        diff.deletedNodeIds.length +
+        diff.deletedEdgeIds.length >
+      0,
+    manual,
+    skipped: false,
+    previousNodeId: entry?.id ?? null,
+    removedEdgeIds: diff.deletedEdgeIds,
+  }
+}
+
+export interface ReattachDriftedOptions {
+  /** 漂移阈值（原图像素）：入口节点离目标超过它才重挂 */
+  nearPx: number
+  /** 垂足吸附的最大距离（原图像素） */
+  maxDistancePx: number
+  newId: IdGen
+}
+
+export interface ReattachDriftedReport {
+  graph: RouteGraph
+  reattached: {
+    id: string
+    kind: 'poi' | 'slot'
+    fromNodeId: string | null
+    toNodeId: string
+    distancePx: number
+    manual: boolean
+  }[]
+  /** 离路太远、没挂上的（原图不变） */
+  skipped: { id: string; kind: 'poi' | 'slot'; distancePx: number | null }[]
+  changedNodeIds: string[]
+  changedEdgeIds: string[]
+  deletedNodeIds: string[]
+  deletedEdgeIds: string[]
+}
+
+/**
+ * 把全部漂移的入口按当前坐标重挂（B3-3 A）。纯函数：结果由调用方决定是否入库。
+ * 离路太远的目标保持原样（不删它的旧入口），由检查报告它没挂上。
+ */
+export function reattachDrifted(
+  graph: RouteGraph,
+  targets: readonly AttachTarget[],
+  options: ReattachDriftedOptions,
+): ReattachDriftedReport {
+  const drifts = anchorDrifts(graph, targets, options.nearPx)
+  const byId = new Map(targets.map((t) => [`${t.kind}:${t.id}`, t] as const))
+  let g = graph
+  const reattached: ReattachDriftedReport['reattached'] = []
+  const skipped: ReattachDriftedReport['skipped'] = []
+  for (const d of drifts) {
+    const target = byId.get(`${d.kind}:${d.id}`)
+    if (!target) continue
+    const r = reattachAnchor(g, target, {
+      maxDistancePx: options.maxDistancePx,
+      nearPx: options.nearPx,
+      newId: options.newId,
+    })
+    if (r.skipped) {
+      skipped.push({ id: d.id, kind: d.kind, distancePx: nearestEdgeDistance(g, target) })
+      continue
+    }
+    g = r.graph
+    if (!r.entryNodeId) continue
+    reattached.push({
+      id: d.id,
+      kind: d.kind,
+      fromNodeId: r.previousNodeId,
+      toNodeId: r.entryNodeId,
+      distancePx: d.distancePx,
+      manual: r.manual,
+    })
+  }
+  const diff = diffOf(graph, g)
+  return {
+    graph: g,
+    reattached,
+    skipped,
+    changedNodeIds: diff.upsertNodeIds,
+    changedEdgeIds: diff.upsertEdgeIds,
+    deletedNodeIds: diff.deletedNodeIds,
+    deletedEdgeIds: diff.deletedEdgeIds,
+  }
+}
+
 // ───────────────────────── 规则检查 ─────────────────────────
 
 export type RouteIssue =
@@ -353,6 +687,9 @@ export type RouteIssue =
   | { kind: 'unattached_slot'; slotId: string; at: Pt }
   | { kind: 'unreachable_poi'; poiId: string; at: Pt }
   | { kind: 'unreachable_slot'; slotId: string; at: Pt }
+  /** 入口节点还在老位置（点位挪了，路网没跟着变） */
+  | { kind: 'poi_anchor_drift'; poiId: string; nodeId: string; at: Pt; distancePx: number }
+  | { kind: 'slot_anchor_drift'; slotId: string; nodeId: string; at: Pt; distancePx: number }
   | { kind: 'near_nodes'; nodeIds: [string, string]; at: Pt; distancePx: number }
   | { kind: 'dead_end'; nodeId: string; at: Pt }
   | { kind: 'broken_edge'; edgeId: string }
@@ -363,6 +700,8 @@ export function issueSeverity(issue: RouteIssue): 'error' | 'warning' | 'hint' {
     case 'broken_edge':
     case 'unreachable_poi':
     case 'unreachable_slot':
+    case 'poi_anchor_drift':
+    case 'slot_anchor_drift':
       return 'error'
     case 'isolated':
     case 'unattached_poi':
@@ -406,6 +745,7 @@ export function components(graph: RouteGraph): string[][] {
  * 路网检查（规则版，保存前在编辑器里实时跑，服务端 routeNetwork.check 跑同一个函数）：
  * - isolated：不在最大连通片上的路段（孤岛）
  * - unattached_*：点位 / 设备位没挂上路网；unreachable_*：挂上了但不在主路网上
+ * - *_anchor_drift：挂接点还在老位置（点位 / 设备位挪过），距离 > nearPx（B3-3）
  * - near_nodes：两个节点距离 < nearPx 却没连在一起（多半是想连没连上）
  * - dead_end：度为 1 且没挂接任何东西的节点（断头路，可能是有意的）
  */
@@ -447,19 +787,35 @@ export function checkGraph(
     degree.set(e.from, (degree.get(e.from) ?? 0) + 1)
     degree.set(e.to, (degree.get(e.to) ?? 0) + 1)
   }
+  const nearPx = context.nearPx ?? 6
   for (const p of context.pois ?? []) {
     const n = graph.nodes.find((x) => x.poiId === p.id)
     if (!n) issues.push({ kind: 'unattached_poi', poiId: p.id, at: { x: p.x, y: p.y } })
     else if (!main.has(n.id) && comps.length)
       issues.push({ kind: 'unreachable_poi', poiId: p.id, at: { x: p.x, y: p.y } })
+    else if (dist(n, p) > nearPx)
+      issues.push({
+        kind: 'poi_anchor_drift',
+        poiId: p.id,
+        nodeId: n.id,
+        at: { x: p.x, y: p.y },
+        distancePx: Math.round(dist(n, p) * 10) / 10,
+      })
   }
   for (const s of context.slots ?? []) {
     const n = graph.nodes.find((x) => x.slotId === s.id)
     if (!n) issues.push({ kind: 'unattached_slot', slotId: s.id, at: { x: s.x, y: s.y } })
     else if (!main.has(n.id) && comps.length)
       issues.push({ kind: 'unreachable_slot', slotId: s.id, at: { x: s.x, y: s.y } })
+    else if (dist(n, s) > nearPx)
+      issues.push({
+        kind: 'slot_anchor_drift',
+        slotId: s.id,
+        nodeId: n.id,
+        at: { x: s.x, y: s.y },
+        distancePx: Math.round(dist(n, s) * 10) / 10,
+      })
   }
-  const nearPx = context.nearPx ?? 6
   const linked = new Set(valid.map((e) => `${e.from}|${e.to}`))
   const sorted = [...graph.nodes].sort((a, b) => a.x - b.x)
   for (let i = 0; i < sorted.length; i++) {
@@ -517,18 +873,26 @@ export function isOpenAt(hours: RouteEdge['openHours'], at: string | undefined) 
   return a <= b ? t >= a && t < b : t >= a || t < b
 }
 
-interface Arc {
-  to: string
-  edge: RouteEdge
-  /** 实际长度：米（有尺度）或像素 */
-  length: number
-  cost: number
-}
-
-/** 预处理好的寻路图：同一张图多次寻路时复用 */
+/** 预处理好的寻路图：同一张图多次寻路时复用（B3-3 D：整数下标 + 紧凑数组，字符串只在边界上换算） */
 export interface RoutingGraph {
   nodes: Map<string, RouteNode>
-  adj: Map<string, Arc[]>
+  /** 下标 → 节点 ID / 坐标 */
+  ids: string[]
+  index: Map<string, number>
+  xs: Float64Array
+  ys: Float64Array
+  /** CSR 邻接表：节点 i 的出弧是 offsets[i] … offsets[i+1]-1 */
+  offsets: Int32Array
+  to: Int32Array
+  /** 弧的起点节点下标 */
+  from: Int32Array
+  /** 实际长度：米（有尺度）或像素 */
+  length: Float64Array
+  /** 代价（含台阶惩罚） */
+  cost: Float64Array
+  /** 弧对应的路段 ID */
+  edge: string[]
+  stairs: Uint8Array
   /** 长度单位：有尺度时为米，否则为像素 */
   unit: 'm' | 'px'
   /** 启发函数用：每像素的最小代价（保证 A* 可采纳） */
@@ -541,61 +905,139 @@ export function prepareRouting(
   options: RouteOptions = {},
 ): RoutingGraph {
   const nodes = indexNodes(graph)
-  const unit = pixelDeltaMeters(1, 0, scale) === null ? 'px' : 'm'
+  const unit = scale.edgeMeters
+    ? graph.edges.length > 0 && graph.edges.every((e) => typeof e.lengthM === 'number')
+      ? 'm'
+      : 'px'
+    : pixelDeltaMeters(1, 0, scale) === null
+      ? 'px'
+      : 'm'
   const penalty = options.stairsPenalty ?? DEFAULT_STAIRS_PENALTY
-  const adj = new Map<string, Arc[]>(graph.nodes.map((n) => [n.id, []]))
+  const ids = graph.nodes.map((n) => n.id)
+  const index = new Map<string, number>(ids.map((id, i) => [id, i] as const))
+  const xs = new Float64Array(ids.length)
+  const ys = new Float64Array(ids.length)
+  graph.nodes.forEach((n, i) => {
+    xs[i] = n.x
+    ys[i] = n.y
+  })
+  const arcFrom: number[] = []
+  const arcTo: number[] = []
+  const arcLength: number[] = []
+  const arcCost: number[] = []
+  const arcEdge: string[] = []
+  const arcStairs: number[] = []
+  const degree = new Int32Array(ids.length)
   let minCostPerPx = Number.POSITIVE_INFINITY
+  const push = (a: number, b: number, e: RouteEdge, len: number, c: number) => {
+    arcFrom.push(a)
+    arcTo.push(b)
+    arcLength.push(len)
+    arcCost.push(c)
+    arcEdge.push(e.id)
+    arcStairs.push(e.kind === 'stairs' ? 1 : 0)
+    degree[a] = (degree[a] as number) + 1
+  }
   for (const e of graph.edges) {
-    const a = nodes.get(e.from)
-    const b = nodes.get(e.to)
-    if (!a || !b || a.id === b.id) continue
+    const a = index.get(e.from)
+    const b = index.get(e.to)
+    if (a === undefined || b === undefined || a === b) continue
     if (options.accessible && !isEdgeAccessible(e)) continue
     if (!isOpenAt(e.openHours, options.at)) continue
-    const px = dist(a, b)
-    const length = unit === 'm' ? (pixelDeltaMeters(b.x - a.x, b.y - a.y, scale) as number) : px
-    const cost = e.kind === 'stairs' ? length * penalty : length
-    if (px > 0) minCostPerPx = Math.min(minCostPerPx, length / px)
-    adj.get(a.id)?.push({ to: b.id, edge: e, length, cost })
-    if (!e.oneway) adj.get(b.id)?.push({ to: a.id, edge: e, length, cost })
+    const dx = (xs[b] as number) - (xs[a] as number)
+    const dy = (ys[b] as number) - (ys[a] as number)
+    const px = Math.hypot(dx, dy)
+    const len =
+      unit === 'px'
+        ? px
+        : scale.edgeMeters
+          ? (e.lengthM as number)
+          : (pixelDeltaMeters(dx, dy, scale) as number)
+    const c = e.kind === 'stairs' ? len * penalty : len
+    if (px > 0) minCostPerPx = Math.min(minCostPerPx, len / px)
+    push(a, b, e, len, c)
+    if (!e.oneway) push(b, a, e, len, c)
   }
-  return { nodes, adj, unit, minCostPerPx: Number.isFinite(minCostPerPx) ? minCostPerPx : 0 }
+  const offsets = new Int32Array(ids.length + 1)
+  for (let i = 0; i < ids.length; i++)
+    offsets[i + 1] = (offsets[i] as number) + (degree[i] as number)
+  const cursor = Int32Array.from(offsets.subarray(0, ids.length))
+  const arcCount = arcTo.length
+  const csrTo = new Int32Array(arcCount)
+  const csrFrom = new Int32Array(arcCount)
+  const csrLength = new Float64Array(arcCount)
+  const csrCost = new Float64Array(arcCount)
+  const csrStairs = new Uint8Array(arcCount)
+  const csrEdge = new Array<string>(arcCount)
+  for (let k = 0; k < arcCount; k++) {
+    const a = arcFrom[k] as number
+    const slot = cursor[a] as number
+    cursor[a] = slot + 1
+    csrTo[slot] = arcTo[k] as number
+    csrFrom[slot] = a
+    csrLength[slot] = arcLength[k] as number
+    csrCost[slot] = arcCost[k] as number
+    csrStairs[slot] = arcStairs[k] as number
+    csrEdge[slot] = arcEdge[k] as string
+  }
+  return {
+    nodes,
+    ids,
+    index,
+    xs,
+    ys,
+    offsets,
+    to: csrTo,
+    from: csrFrom,
+    length: csrLength,
+    cost: csrCost,
+    edge: csrEdge,
+    stairs: csrStairs,
+    unit,
+    minCostPerPx: Number.isFinite(minCostPerPx) ? minCostPerPx : 0,
+  }
 }
 
-/** 二叉堆（按优先级取最小） */
-class MinHeap {
-  #items: { key: string; p: number }[] = []
+/** 二叉堆（按节点的当前代价取最小；下标寻路用，不建对象） */
+class IndexHeap {
+  readonly nodes: number[] = []
+  readonly prio: number[] = []
   get size() {
-    return this.#items.length
+    return this.nodes.length
   }
-  push(key: string, p: number) {
-    const a = this.#items
-    a.push({ key, p })
+  push(node: number, p: number) {
+    const a = this.nodes
+    const q = this.prio
+    a.push(node)
+    q.push(p)
     let i = a.length - 1
     while (i > 0) {
       const parent = (i - 1) >> 1
-      if ((a[parent] as { p: number }).p <= p) break
-      ;[a[i], a[parent]] = [
-        a[parent] as { key: string; p: number },
-        a[i] as { key: string; p: number },
-      ]
+      if ((q[parent] as number) <= p) break
+      ;[a[i], a[parent]] = [a[parent] as number, a[i] as number]
+      ;[q[i], q[parent]] = [q[parent] as number, q[i] as number]
       i = parent
     }
   }
-  pop() {
-    const a = this.#items
-    const top = a[0]
-    const last = a.pop()
-    if (a.length && last) {
-      a[0] = last
+  pop(): number {
+    const a = this.nodes
+    const q = this.prio
+    const top = a[0] as number
+    const lastNode = a.pop() as number
+    const lastPrio = q.pop() as number
+    if (a.length) {
+      a[0] = lastNode
+      q[0] = lastPrio
       let i = 0
       for (;;) {
         const l = 2 * i + 1
         const r = l + 1
         let m = i
-        if (l < a.length && (a[l] as { p: number }).p < (a[m] as { p: number }).p) m = l
-        if (r < a.length && (a[r] as { p: number }).p < (a[m] as { p: number }).p) m = r
+        if (l < a.length && (q[l] as number) < (q[m] as number)) m = l
+        if (r < a.length && (q[r] as number) < (q[m] as number)) m = r
         if (m === i) break
-        ;[a[i], a[m]] = [a[m] as { key: string; p: number }, a[i] as { key: string; p: number }]
+        ;[a[i], a[m]] = [a[m] as number, a[i] as number]
+        ;[q[i], q[m]] = [q[m] as number, q[i] as number]
         i = m
       }
     }
@@ -615,61 +1057,121 @@ export interface PathResult {
   points: [number, number][]
 }
 
-/** A*：距离权重 + 台阶惩罚；启发 = 直线像素 × 每像素最小代价（可采纳，结果最优） */
-export function findPath(rg: RoutingGraph, fromId: string, toId: string): PathResult | null {
-  const goal = rg.nodes.get(toId)
-  if (!rg.nodes.has(fromId) || !goal) return null
-  const h = (id: string) => {
-    const n = rg.nodes.get(id) as RouteNode
-    return dist(n, goal) * rg.minCostPerPx
+/** 单源结果：dist 为代价，prevArc 为到达该节点用掉的弧下标（-1 = 起点 / 不可达） */
+export interface SingleSourceResult {
+  dist: Float64Array
+  prevArc: Int32Array
+}
+
+/**
+ * 单源 Dijkstra（B3-3 D①）：一次求出起点到全图的代价，给了 goals 就在全部目标出堆后早停。
+ * 与 A* 同一套权重（距离 + 台阶惩罚）；并列最短路可能选到不同的那条，长度一致。
+ */
+export function singleSource(
+  rg: RoutingGraph,
+  fromId: string,
+  goals?: readonly string[],
+): SingleSourceResult | null {
+  const start = rg.index.get(fromId)
+  if (start === undefined) return null
+  const n = rg.ids.length
+  const dist = new Float64Array(n).fill(Number.POSITIVE_INFINITY)
+  const prevArc = new Int32Array(n).fill(-1)
+  const done = new Uint8Array(n)
+  const pending = new Set<number>()
+  for (const id of goals ?? []) {
+    const i = rg.index.get(id)
+    if (i !== undefined) pending.add(i)
   }
-  const g = new Map<string, number>([[fromId, 0]])
-  const prev = new Map<string, Arc & { from: string }>()
-  const closed = new Set<string>()
-  const open = new MinHeap()
-  open.push(fromId, h(fromId))
-  while (open.size) {
-    const cur = (open.pop() as { key: string }).key
-    if (cur === toId) break
-    if (closed.has(cur)) continue
-    closed.add(cur)
-    const base = g.get(cur) as number
-    for (const arc of rg.adj.get(cur) ?? []) {
-      const next = base + arc.cost
-      if (next < (g.get(arc.to) ?? Number.POSITIVE_INFINITY)) {
-        g.set(arc.to, next)
-        prev.set(arc.to, { ...arc, from: cur })
-        open.push(arc.to, next + h(arc.to))
+  dist[start] = 0
+  const heap = new IndexHeap()
+  heap.push(start, 0)
+  while (heap.size) {
+    const cur = heap.pop()
+    if (done[cur]) continue
+    done[cur] = 1
+    pending.delete(cur)
+    if (goals && pending.size === 0) break
+    const base = dist[cur] as number
+    for (let a = rg.offsets[cur] as number; a < (rg.offsets[cur + 1] as number); a++) {
+      const next = rg.to[a] as number
+      const value = base + (rg.cost[a] as number)
+      if (value < (dist[next] as number)) {
+        dist[next] = value
+        prevArc[next] = a
+        heap.push(next, value)
       }
     }
   }
-  if (!g.has(toId)) return null
-  const nodeIds = [toId]
+  return { dist, prevArc }
+}
+
+/** A*（单对查询：试走、编辑器连线预览）：启发 = 直线像素 × 每像素最小代价（可采纳，结果最优） */
+export function findPath(rg: RoutingGraph, fromId: string, toId: string): PathResult | null {
+  const start = rg.index.get(fromId)
+  const goal = rg.index.get(toId)
+  if (start === undefined || goal === undefined) return null
+  const n = rg.ids.length
+  const dist = new Float64Array(n).fill(Number.POSITIVE_INFINITY)
+  const prevArc = new Int32Array(n).fill(-1)
+  const done = new Uint8Array(n)
+  const gx = rg.xs[goal] as number
+  const gy = rg.ys[goal] as number
+  const h = (i: number) =>
+    Math.hypot((rg.xs[i] as number) - gx, (rg.ys[i] as number) - gy) * rg.minCostPerPx
+  dist[start] = 0
+  const heap = new IndexHeap()
+  heap.push(start, h(start))
+  while (heap.size) {
+    const cur = heap.pop()
+    if (cur === goal) break
+    if (done[cur]) continue
+    done[cur] = 1
+    const base = dist[cur] as number
+    for (let a = rg.offsets[cur] as number; a < (rg.offsets[cur + 1] as number); a++) {
+      const next = rg.to[a] as number
+      const value = base + (rg.cost[a] as number)
+      if (value < (dist[next] as number)) {
+        dist[next] = value
+        prevArc[next] = a
+        heap.push(next, value + h(next))
+      }
+    }
+  }
+  const target = dist[goal] as number
+  if (!Number.isFinite(target)) return null
+  return pathOf(rg, start, goal, target, prevArc)
+}
+
+/** 由单源 / A* 的前驱复原一条路径 */
+export function pathOf(
+  rg: RoutingGraph,
+  start: number,
+  goal: number,
+  cost: number,
+  prevArc: Int32Array,
+): PathResult {
+  const nodeIds: string[] = [rg.ids[goal] as string]
   const edgeIds: string[] = []
+  const points: [number, number][] = [[rg.xs[goal] as number, rg.ys[goal] as number]]
   let length = 0
   let hasStairs = false
-  let at = toId
-  while (at !== fromId) {
-    const step = prev.get(at) as Arc & { from: string }
-    edgeIds.push(step.edge.id)
-    length += step.length
-    hasStairs ||= step.edge.kind === 'stairs'
-    at = step.from
-    nodeIds.push(at)
+  let at = goal
+  while (at !== start) {
+    const arc = prevArc[at] as number
+    if (arc < 0) break
+    const prev = rg.from[arc] as number
+    edgeIds.push(rg.edge[arc] as string)
+    length += rg.length[arc] as number
+    if (rg.stairs[arc]) hasStairs = true
+    at = prev
+    nodeIds.push(rg.ids[at] as string)
+    points.push([rg.xs[at] as number, rg.ys[at] as number])
   }
   nodeIds.reverse()
   edgeIds.reverse()
-  return {
-    nodeIds,
-    edgeIds,
-    length,
-    cost: g.get(toId) as number,
-    hasStairs,
-    points: nodeIds.map((id) => {
-      const n = rg.nodes.get(id) as RouteNode
-      return [n.x, n.y]
-    }),
-  }
+  points.reverse()
+  return { nodeIds, edgeIds, length, cost, hasStairs, points }
 }
 
 /** 点位 / 设备位 / 节点 → 路网节点 */

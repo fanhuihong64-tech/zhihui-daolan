@@ -15,6 +15,7 @@ import { PgAssetRepository } from '../src/modules/content/repository.pg.js'
 import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 import { SpaceEditor } from '../src/modules/space/editor.pg.js'
 import { PoiEditor } from '../src/modules/space/poi-editor.pg.js'
+import { PoiIconLibrary } from '../src/modules/space/poi-icons.pg.js'
 import { PgSpaceRepository } from '../src/modules/space/repository.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000f1'
@@ -81,6 +82,7 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
         spaces,
         spaceEditor: editor,
         poiEditor: new PoiEditor({ db, assets, spaces: editor }),
+        poiIcons: new PoiIconLibrary({ db, storage, assets, spaces: editor }),
         assets,
         storage,
         resolvePrincipal: () => createPrincipal({ userId: null as never, tenantId }),
@@ -290,9 +292,9 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
       [root.id],
     )
     const byName = Object.fromEntries(rows.map((r) => [r.name.zh, r]))
-    expect(byName['实测点']).toMatchObject({ lng: 100, lat: 10 })
-    expect(byName['推算点']?.lng).toBeGreaterThan(112.5)
-    expect(byName['推算点']?.lng).toBeLessThan(112.51)
+    expect(byName.实测点).toMatchObject({ lng: 100, lat: 10 })
+    expect(byName.推算点?.lng).toBeGreaterThan(112.5)
+    expect(byName.推算点?.lng).toBeLessThan(112.51)
 
     const bad = await client.space
       .setGeoref({
@@ -399,6 +401,161 @@ describe.skipIf(!hasTestDatabase())('空间树、底图切片、配准（Postgre
     await client.poi.batchDelete({ ids: [a.id, back.id] })
     const left = await client.poi.list({ projectId: ids.project as string, spaceId: root.id })
     expect(left.items.map((p) => p.name.zh).sort()).toEqual(['实测点', '推算点'])
+  })
+
+  it('C08 删点位级联：文本/别名同事务软删（同时间戳），撤销只恢复随点位一起删的', async () => {
+    const poi = await client.poi.create({
+      spaceId: ids.root as string,
+      name: { zh: '级联亭' },
+      pixel: { x: 640, y: 480 },
+    })
+    await admin.query(
+      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, body, content_hash, script_hash)
+       values ($1, $2, $3, 'zh-Hans', '级联亭', '正文', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`,
+      [TENANT, ids.project, poi.id],
+    )
+    // 事先被单独软删的 en 文本：删点位/撤销都不许动它
+    await admin.query(
+      `insert into poi_texts (tenant_id, project_id, poi_id, lang, title, body, content_hash, script_hash, deleted_at)
+       values ($1, $2, $3, 'en', 'Cascade', 'old', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '2026-01-01T00:00:00Z')`,
+      [TENANT, ids.project, poi.id],
+    )
+    await admin.query(
+      `insert into poi_aliases (tenant_id, project_id, poi_id, alias, alias_norm)
+       values ($1, $2, $3, '级联别名', '级联别名')`,
+      [TENANT, ids.project, poi.id],
+    )
+    const state = async () =>
+      (
+        await admin.query<{ p: Date | null; t: Date | null; a: Date | null; pre: Date | null }>(
+          `select
+             (select deleted_at from pois where id = $1) as p,
+             (select deleted_at from poi_texts where poi_id = $1 and lang = 'zh-Hans') as t,
+             (select deleted_at from poi_aliases where poi_id = $1) as a,
+             (select deleted_at from poi_texts where poi_id = $1 and lang = 'en') as pre`,
+          [poi.id],
+        )
+      ).rows[0]
+    const fresh = await client.poi.get({ id: poi.id })
+    await client.poi.delete({ id: poi.id, expectedVersion: fresh.version })
+    const deleted = await state()
+    expect(deleted?.p).not.toBeNull()
+    // 级联子行与点位共用同一删除时间戳
+    expect(deleted?.t?.toISOString()).toBe(deleted?.p?.toISOString())
+    expect(deleted?.a?.toISOString()).toBe(deleted?.p?.toISOString())
+    expect(deleted?.pre?.toISOString()).toBe(new Date('2026-01-01T00:00:00Z').toISOString())
+    await client.poi.restore({ id: poi.id })
+    const restored = await state()
+    expect(restored?.p).toBeNull()
+    expect(restored?.t).toBeNull()
+    expect(restored?.a).toBeNull()
+    expect(restored?.pre?.toISOString()).toBe(new Date('2026-01-01T00:00:00Z').toISOString())
+  })
+
+  it('编号：不传按名称拼音首字母生成，重复加序号；搜索词自动带拼音；按名称批量重新生成', async () => {
+    const root = await client.space.get({ id: ids.root as string })
+    // 名称取自韶山底图上印着的地名
+    const a = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '韶山广场' },
+      pixel: { x: 900, y: 500 },
+    })
+    expect(a.code).toBe('SSGC')
+    expect(a.searchTerms).toEqual(['韶山广场', 'SSGC', 'shaoshanguangchang', 'ssgc'])
+    const b = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '韶山广场' },
+      pixel: { x: 990, y: 560 },
+    })
+    expect(b.code).toBe('SSGC2')
+    const none = await client.poi.create({
+      spaceId: root.id,
+      name: { zh: '滴水洞' },
+      pixel: { x: 1000, y: 600 },
+      code: null,
+    })
+    expect(none.code).toBeNull()
+    const manual = await client.poi.update({ id: b.id, expectedVersion: b.version, code: 'X-9' })
+    expect(manual.code).toBe('X-9')
+
+    const preview = await client.poi.regenerateCodes({
+      spaceId: root.id,
+      ids: [none.id, b.id],
+      dryRun: true,
+    })
+    expect(preview.applied).toBe(false)
+    expect(preview.items.map((i) => [i.before, i.after])).toEqual([
+      ['X-9', 'SSGC2'],
+      [null, 'DSD'],
+    ])
+    expect((await client.poi.get({ id: b.id })).code).toBe('X-9')
+    const onlyEmpty = await client.poi.regenerateCodes({
+      spaceId: root.id,
+      ids: [none.id, b.id],
+      onlyEmpty: true,
+    })
+    expect(onlyEmpty.items.map((i) => i.after)).toEqual(['DSD'])
+    expect((await client.poi.get({ id: none.id })).code).toBe('DSD')
+    await client.poi.batchDelete({ ids: [a.id, b.id, none.id] })
+  })
+
+  it('自定义点位图标：传 SVG（清掉注释）、替换、拒收带脚本的、恢复内置；别家看不到', async () => {
+    const projectId = ids.project as string
+    // 测试用的简单图形，不是业务素材
+    const svg =
+      '<?xml version="1.0"?><!-- 注释 --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>t</title><circle cx="12" cy="12" r="8" fill="none" stroke="#000"/></svg>'
+    const up = await client.poiIcon.upload({
+      projectId,
+      iconKey: 'ic_poi_toilet',
+      file: new File([svg], '厕所.svg', { type: 'image/svg+xml' }),
+    })
+    expect(up).toMatchObject({ iconKey: 'ic_poi_toilet', format: 'svg', fileName: '厕所.svg' })
+    const stored = await storage.get(
+      (
+        await admin.query<{ storage_key: string }>('select storage_key from assets where id = $1', [
+          up.asset.assetId,
+        ])
+      ).rows[0]?.storage_key as string,
+    )
+    const text = new TextDecoder().decode(stored?.body)
+    expect(text.startsWith('<svg')).toBe(true)
+    expect(text).not.toContain('注释')
+    await client.poiIcon.upload({
+      projectId,
+      iconKey: 'ic_poi_toilet',
+      file: new File([svg.replace('r="8"', 'r="9"')], 'wc.svg'),
+    })
+    expect((await client.poiIcon.list({ projectId })).items.map((i) => i.fileName)).toEqual([
+      'wc.svg',
+    ])
+    const bad = await client.poiIcon
+      .upload({
+        projectId,
+        iconKey: 'ic_poi_parking',
+        file: new File(['<svg onload="alert(1)"></svg>'], 'p.svg'),
+      })
+      .catch((e) => e)
+    expect(toUserFacingError(bad).key).toBe('POI_ICON_INVALID')
+    const tiny = await client.poiIcon
+      .upload({
+        projectId,
+        iconKey: 'ic_poi_parking',
+        file: new File([await gradientPng(16, 16)], 'p.png'),
+      })
+      .catch((e) => e)
+    expect(toUserFacingError(tiny).key).toBe('POI_ICON_INVALID')
+    const png = await client.poiIcon.upload({
+      projectId,
+      iconKey: 'ic_poi_parking',
+      file: new File([await gradientPng(64, 64)], 'parking.png'),
+    })
+    expect(png.format).toBe('png')
+    const theirs = await other.poiIcon.list({ projectId }).catch((e) => e)
+    expect(toUserFacingError(theirs).key).toBe('PROJECT_NOT_FOUND')
+    await client.poiIcon.remove({ projectId, iconKey: 'ic_poi_toilet' })
+    expect((await client.poiIcon.list({ projectId })).items.map((i) => i.iconKey)).toEqual([
+      'ic_poi_parking',
+    ])
   })
 
   it('跨租户：别家看不到空间与底图版本，RLS 下读不到版本行', async () => {

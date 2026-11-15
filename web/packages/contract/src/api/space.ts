@@ -13,6 +13,7 @@ import {
   poiSchema,
   poiStatusSchema,
   poiTypeSchema,
+  projectPoiIconSchema,
 } from '../entities/poi.js'
 import {
   routeEdgeSchema,
@@ -22,9 +23,17 @@ import {
   routeNetworkSettingsSchema,
   routeNodeSchema,
   routePlanSchema,
+  routeRecomputeRunSchema,
   routeSchema,
+  slotRoutesSchema,
 } from '../entities/route.js'
-import { georefControlPointSchema, spaceKindSchema, spaceSchema } from '../entities/space.js'
+import {
+  georefControlPointSchema,
+  spaceKindSchema,
+  spaceOperationSchema,
+  spaceOperationUndoResultSchema,
+  spaceSchema,
+} from '../entities/space.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -174,6 +183,31 @@ const poiWritable = {
   status: poiStatusSchema.optional(),
   labelVisible: z.boolean().optional(),
   intro: i18nTextSchema.nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
+  typeUnconfirmed: z.boolean().optional(),
+  closedReason: i18nTextSchema.nullable().optional(),
+  openHours: z
+    .array(
+      z.object({
+        days: z.array(z.int().min(0).max(6)).min(1),
+        open: z.string().regex(/^\d{2}:\d{2}$/),
+        close: z.string().regex(/^\d{2}:\d{2}$/),
+      }),
+    )
+    .max(14)
+    .nullable()
+    .optional(),
+  blocks: z
+    .array(
+      z.object({
+        kind: z.enum(['text', 'media', 'audio', 'gallery']),
+        mediaId: idSchema.optional(),
+        mediaIds: z.array(idSchema).max(200).optional(),
+      }),
+    )
+    .max(200)
+    .nullable()
+    .optional(),
 }
 
 export const poiConflictsSchema = z
@@ -223,6 +257,104 @@ export const poi = {
         .meta({ id: 'PoiTypeList', title: '点位类型列表' }),
     ),
 
+  createType: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types`,
+      summary: '新建点位类型',
+      description: '点位编辑里打字即建也走这里；图标不给时按名称自动配。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'NAME_TAKEN'))
+    .input(
+      z.object({
+        projectId: idSchema,
+        name: i18nTextSchema,
+        iconKey: poiIconKeySchema.nullable().optional(),
+      }),
+    )
+    .output(poiTypeSchema),
+
+  updateType: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/poi-types/{id}`,
+      summary: '修改点位类型（名称、图标）',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND', 'VERSION_CONFLICT', 'NAME_TAKEN'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        name: i18nTextSchema.optional(),
+        iconKey: poiIconKeySchema.nullable().optional(),
+        iconAssetId: idSchema.nullable().optional(),
+      }),
+    )
+    .output(poiTypeSchema),
+
+  deleteType: base
+    .meta({ permission: 'space.poi.delete', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/poi-types/{id}`,
+      summary: '删除点位类型',
+      description: '该类型的点位自动转移：给了 transferToId 转到目标类型，不给则转未分类。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND', 'VERSION_CONFLICT'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        transferToId: idSchema.nullable().optional(),
+      }),
+    )
+    .output(z.object({ id: idSchema, movedPois: z.int().nonnegative() })),
+
+  mergeTypes: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types/merge`,
+      summary: '合并点位类型',
+      description: '源类型的点位全部转到目标类型，源类型删除。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND'))
+    .input(z.object({ fromId: idSchema, toId: idSchema }))
+    .output(z.object({ id: idSchema, movedPois: z.int().nonnegative() })),
+
+  reorderTypes: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types/reorder`,
+      summary: '点位类型排序',
+      description: 'ids 给全项目的类型按新顺序排列（拖动排序后一次提交）。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_TYPE_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema, ids: z.array(idSchema).min(1).max(200) }))
+    .output(z.object({ items: z.array(poiTypeSchema) })),
+
+  uploadTypeIcon: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/poi-types/{id}/icon`,
+      summary: '上传点位类型的自定义图标',
+      description:
+        'multipart 上传 SVG 或 PNG（≤ 512 KB，与图标位图标共用上限 POI_ICON_MAX_BYTES），给这个类型换上自定义图标（存入类型 icon 引用的资源，类型原 iconKey 保留作回退）。PNG：等比缩放并居中到 128×128 透明画布，再按原透明度转成纯黑单色剪影（单色化）；SVG：先按图标位图标同一套规则清理（拒脚本/事件/外链），再把 fill / stroke 的颜色统一改成 currentColor（fill="none" 与 stroke="none" 保留），根元素缺 fill 时补 currentColor。处理后的文件沿用现有资源存储（storeAsset），不接任何外部服务。成功返回更新后的完整类型（icon 为处理后资源的引用）。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('POI_TYPE_NOT_FOUND', 'POI_ICON_INVALID'))
+    .input(z.object({ id: idSchema, file: z.file() }))
+    .output(poiTypeSchema),
+
   get: base
     .meta({ permission: 'space.poi.read' })
     .route({ method: 'GET', path: `${API_PREFIX}/pois/{id}`, summary: '点位详情', tags: ['space'] })
@@ -237,7 +369,7 @@ export const poi = {
       path: `${API_PREFIX}/pois`,
       summary: '新建点位',
       description:
-        '在空间底图上落一个点位；空间已配准时按配准推算经纬度。重复与过近只提示（见 poi.check），不阻止。',
+        '在空间底图上落一个点位；空间已配准时按配准推算经纬度。重复与过近只提示（见 poi.check），不阻止。不传 code 时按名称拼音首字母自动生成编号（韶山广场 → SSGC，同空间重复加序号 SSGC2）；传 null 表示不要编号。',
       tags: ['space'],
     })
     .errors(errorsFor('SPACE_NOT_FOUND', 'POI_CODE_TAKEN'))
@@ -338,6 +470,41 @@ export const poi = {
     .input(z.object({ ids: z.array(idSchema).min(1).max(500) }))
     .output(z.object({ ids: z.array(idSchema) })),
 
+  regenerateCodes: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{spaceId}/pois/regenerate-codes`,
+      summary: '按名称重新生成编号',
+      description:
+        '把选中的点位（不传 ids 为本空间全部）编号改成名称拼音首字母，重复的加序号。onlyEmpty 只给还没有编号的点位生成；dryRun 只返回会怎么改、不写库。已有编号不会被自动改，只在这里由人确认后批量改。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'POI_NOT_FOUND'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        ids: z.array(idSchema).min(1).max(2000).optional(),
+        onlyEmpty: z.boolean().optional(),
+        dryRun: z.boolean().optional(),
+      }),
+    )
+    .output(
+      z
+        .object({
+          items: z.array(
+            z.object({
+              id: idSchema,
+              name: z.string(),
+              before: z.string().nullable(),
+              after: z.string(),
+            }),
+          ),
+          applied: z.boolean(),
+        })
+        .meta({ id: 'PoiCodeRegeneration', title: '重新生成编号的结果' }),
+    ),
+
   // 只读检测走 POST（入参含别名数组与像素点）；只读天然幂等，按契约约定声明（键可选，SDK 每次新操作自动带）
   check: base
     .meta({ permission: 'space.poi.read', idempotent: true })
@@ -422,6 +589,44 @@ export const routeNetwork = {
     )
     .output(routeNetworkSchema),
 
+  patch: base
+    .meta({ permission: 'space.route.manage', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network`,
+      summary: '保存路网（只发改动）',
+      description:
+        '编辑器只交上新增 / 改动的节点与路段和要删的 ID；服务端在同一事务里按 ID 增删改，只重算受影响路段的米数，校验整张图仍然完整（路段两端都在、点位与设备位一处一挂）。expectedVersion 对不上返回 VERSION_CONFLICT。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'VERSION_CONFLICT', 'ROUTE_NETWORK_INVALID'))
+    .input(
+      z.object({
+        spaceId: idSchema,
+        expectedVersion: expectedVersionSchema,
+        upsertNodes: z.array(routeNodeSchema).max(20_000),
+        upsertEdges: z.array(routeEdgeSchema).max(40_000),
+        deleteNodeIds: z.array(idSchema).max(20_000),
+        deleteEdgeIds: z.array(idSchema).max(40_000),
+        settings: routeNetworkSettingsSchema.partial().optional(),
+      }),
+    )
+    .output(routeNetworkSchema),
+
+  slotRoutes: base
+    .meta({ permission: 'space.route.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-network/slot-routes/{slotId}`,
+      summary: '设备位到全部点位的路线（路线检查）',
+      description:
+        '与发布时写进内容包设备层的是同一套计算：没挂上路网的设备位与点位按垂足临时吸附到最近的路（不入库），A* 求最短路线，按配准或比例尺换成米与步行分钟。到不了的点位给出原因。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND', 'DEVICE_SLOT_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema, slotId: idSchema }))
+    .output(slotRoutesSchema),
+
   check: base
     .meta({ permission: 'space.route.read' })
     .route({
@@ -463,4 +668,131 @@ export const routeNetwork = {
       }),
     )
     .output(routePlanSchema),
+
+  recomputeRuns: base
+    .meta({ permission: 'space.route.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/route-recompute/runs`,
+      summary: '最近的路网重算记录',
+      description:
+        '新的在前。每条记着这次是只重算了受影响的路线（mode = incremental）还是整张路网（full）、受影响多少条、为什么退回全量、耗时与结果摘要。后台据此显示「只重算了 N 条」。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema, limit: z.int().min(1).max(100).optional() }))
+    .output(z.object({ items: z.array(routeRecomputeRunSchema) })),
+}
+
+/** 空间编辑的操作记录与撤回（二期 2C）：点位 / 设备位移动、批量移动、增删与关键字段修改。 */
+export const spaceOperation = {
+  list: base
+    .meta({ permission: 'space.poi.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/spaces/{spaceId}/operations`,
+      summary: '最近的空间编辑操作',
+      description:
+        '新的在前（默认 50 条，最多 200）。每条带 canUndo / undoBlockedReason，界面据此决定撤回按钮能不能点。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('SPACE_NOT_FOUND'))
+    .input(z.object({ spaceId: idSchema, limit: z.int().min(1).max(200).optional() }))
+    .output(
+      z.object({
+        items: z.array(spaceOperationSchema),
+        latestUndoableId: idSchema.nullable().meta({
+          description: '当前可撤回的最近一条（按本人、本空间）；没有时为 null',
+        }),
+      }),
+    ),
+
+  undo: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{spaceId}/operations/{id}/undo`,
+      summary: '撤回一次操作',
+      description:
+        '整批一起回（批量移动撤一次就全回去）。对象在这次操作之后又被别人或自己改过时拒绝撤回，返回 OPERATION_CONFLICT，不会静默覆盖。撤回后自动重算受影响的路网。',
+      tags: ['space'],
+    })
+    .errors(
+      errorsFor(
+        'SPACE_NOT_FOUND',
+        'OPERATION_NOT_FOUND',
+        'OPERATION_ALREADY_UNDONE',
+        'OPERATION_CONFLICT',
+        'VERSION_CONFLICT',
+      ),
+    )
+    .input(z.object({ spaceId: idSchema, id: idSchema }))
+    .output(spaceOperationUndoResultSchema),
+
+  undoLatest: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/spaces/{spaceId}/operations/undo-latest`,
+      summary: '撤回本人在这个空间最近一次操作',
+      description:
+        '等价于对「本人在本空间最近一次可撤回的操作」调 undo；没有可撤回的操作时返回 OPERATION_NOT_FOUND。',
+      tags: ['space'],
+    })
+    .errors(
+      errorsFor(
+        'SPACE_NOT_FOUND',
+        'OPERATION_NOT_FOUND',
+        'OPERATION_ALREADY_UNDONE',
+        'OPERATION_CONFLICT',
+        'VERSION_CONFLICT',
+      ),
+    )
+    .input(z.object({ spaceId: idSchema }))
+    .output(spaceOperationUndoResultSchema),
+}
+
+/** 单个图标文件上限 512 KB */
+export const POI_ICON_MAX_BYTES = 512 * 1024
+
+export const poiIcon = {
+  list: base
+    .meta({ permission: 'space.poi.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons`,
+      summary: '项目自定义点位图标',
+      description: '换过的图标位；没列出的图标位用内置墨白线性图标。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema }))
+    .output(z.object({ items: z.array(projectPoiIconSchema) })),
+
+  upload: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons/{iconKey}`,
+      summary: '换一个图标位的图标',
+      description:
+        'multipart 上传 SVG 或 PNG（≤ 512 KB）。SVG 去掉注释与元数据，含脚本、事件属性或外链的拒收；PNG 至少 48×48。同一图标位再传就替换。批量导入在后台按文件名匹配好图标位后逐个调用。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_ICON_INVALID'))
+    .input(z.object({ projectId: idSchema, iconKey: poiIconKeySchema, file: z.file() }))
+    .output(projectPoiIconSchema),
+
+  remove: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons/{iconKey}`,
+      summary: '恢复内置图标',
+      description: '这个图标位不再用上传的图，回到内置墨白线性图标。',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema, iconKey: poiIconKeySchema }))
+    .output(z.object({ iconKey: poiIconKeySchema })),
 }

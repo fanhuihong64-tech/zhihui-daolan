@@ -2,21 +2,36 @@ package com.zhijing.core.design
 
 import kotlin.math.min
 
-/** 布局形态，按宽高比划分（终端体验设计 §2.3），不按像素。 */
+/**
+ * 布局形态，按宽高比划分（终端体验设计 §2.3），不按像素。
+ * 边界值集中在 [TerminalBreakpoints]，界面只用这一层分类，不各自比较宽高比。
+ */
 enum class TerminalLayout {
-    /** 宽/高 < 0.50：超高竖屏 */
-    TALL_PORTRAIT,
-    /** 0.50–0.80：竖屏基准 */
+    /** 宽/高 < 0.50：紧凑竖屏（超高竖屏、条形屏） */
+    COMPACT_PORTRAIT,
+    /** 0.50–0.80：普通竖屏（基准） */
     PORTRAIT,
     /** 0.80–1.25：方屏，用横屏布局、右栏收窄 */
     SQUARE,
-    /** 1.25–2.10：横屏基准 */
+    /** 1.25–1.60：紧凑横屏（4:3、5:4 一类） */
+    COMPACT_LANDSCAPE,
+    /** 1.60–2.10：普通横屏（16:9 基准） */
     LANDSCAPE,
-    /** > 2.10：超宽横屏 */
+    /** > 2.10：宽横屏（32:9 条形屏） */
     ULTRA_WIDE,
     ;
 
-    val isPortraitFamily: Boolean get() = this == TALL_PORTRAIT || this == PORTRAIT
+    val isPortraitFamily: Boolean get() = this == COMPACT_PORTRAIT || this == PORTRAIT
+    val isLandscapeFamily: Boolean get() = this == COMPACT_LANDSCAPE || this == LANDSCAPE || this == ULTRA_WIDE
+}
+
+/** 布局断点（宽/高）。改边界只改这里，[TerminalScale.layoutFor] 与界面都跟着变。 */
+object TerminalBreakpoints {
+    const val COMPACT_PORTRAIT_MAX_ASPECT = 0.50f
+    const val PORTRAIT_MAX_ASPECT = 0.80f
+    const val SQUARE_MAX_ASPECT = 1.25f
+    const val COMPACT_LANDSCAPE_MAX_ASPECT = 1.60f
+    const val LANDSCAPE_MAX_ASPECT = 2.10f
 }
 
 /**
@@ -66,16 +81,44 @@ object TerminalScale {
         return raw.coerceIn(MIN_FONT_COEFFICIENT, MAX_FONT_COEFFICIENT)
     }
 
+    /**
+     * 字号系数再乘定制的字体档（标准 ×1、大 ×1.25、特大 ×1.5，终端体验设计 §12.2）：物理尺寸系数先钳制，
+     * 字体档倍数在钳制之后乘，所以大字档在任何尺寸上都确实变大。
+     */
+    fun fontCoefficient(diagonalInches: Float?, override: Float?, tierMultiplier: Float): Float =
+        fontCoefficient(diagonalInches, override) * tierMultiplier.coerceIn(1f, 1.5f)
+
+    /**
+     * 低位操作带（离地 400–1200 mm，终端体验设计 §2）在屏幕上的位置：返回 (上沿, 下沿) 占屏高的比例（0 = 屏幕顶、1 = 屏幕底）。
+     * 需要设备位上填的对角线英寸与下沿离地高度；缺任何一个、或整块屏都在操作带以上时返回 null（界面不做调整）。
+     */
+    fun reachBand(widthPx: Int, heightPx: Int, diagonalInches: Double?, bottomHeightMm: Long?): Pair<Float, Float>? {
+        if (diagonalInches == null || diagonalInches <= 0 || bottomHeightMm == null || bottomHeightMm < 0) return null
+        if (widthPx <= 0 || heightPx <= 0) return null
+        val heightMm = diagonalInches * 25.4 * heightPx / kotlin.math.hypot(widthPx.toDouble(), heightPx.toDouble())
+        val bottom = bottomHeightMm.toDouble()
+        if (bottom >= REACH_TOP_MM) return null
+        val top = ((bottom + heightMm - REACH_TOP_MM) / heightMm).coerceIn(0.0, 1.0)
+        val low = ((bottom + heightMm - REACH_BOTTOM_MM) / heightMm).coerceIn(0.0, 1.0)
+        return top.toFloat() to low.toFloat()
+    }
+
+    const val REACH_BOTTOM_MM = 400.0
+    const val REACH_TOP_MM = 1200.0
+
     fun layoutFor(widthPx: Int, heightPx: Int): TerminalLayout {
         require(widthPx > 0 && heightPx > 0) { "屏幕尺寸必须为正：${widthPx}x$heightPx" }
-        val aspect = widthPx.toFloat() / heightPx
-        return when {
-            aspect < 0.50f -> TerminalLayout.TALL_PORTRAIT
-            aspect < 0.80f -> TerminalLayout.PORTRAIT
-            aspect <= 1.25f -> TerminalLayout.SQUARE
-            aspect <= 2.10f -> TerminalLayout.LANDSCAPE
-            else -> TerminalLayout.ULTRA_WIDE
-        }
+        return layoutForAspect(widthPx.toFloat() / heightPx)
+    }
+
+    /** 按宽高比取布局档；边界值见 [TerminalBreakpoints]（宽/高正好落在上限时归下一档）。 */
+    fun layoutForAspect(aspect: Float): TerminalLayout = when {
+        aspect < TerminalBreakpoints.COMPACT_PORTRAIT_MAX_ASPECT -> TerminalLayout.COMPACT_PORTRAIT
+        aspect < TerminalBreakpoints.PORTRAIT_MAX_ASPECT -> TerminalLayout.PORTRAIT
+        aspect <= TerminalBreakpoints.SQUARE_MAX_ASPECT -> TerminalLayout.SQUARE
+        aspect <= TerminalBreakpoints.COMPACT_LANDSCAPE_MAX_ASPECT -> TerminalLayout.COMPACT_LANDSCAPE
+        aspect <= TerminalBreakpoints.LANDSCAPE_MAX_ASPECT -> TerminalLayout.LANDSCAPE
+        else -> TerminalLayout.ULTRA_WIDE
     }
 
     private fun lerp(a: Pair<Float, Float>, b: Pair<Float, Float>, x: Float): Float {

@@ -5,12 +5,12 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import com.zhijing.core.device.DeviceSigner
+import com.zhijing.core.generated.protocol.DeviceCapabilities
 import com.zhijing.core.generated.protocol.DevicePublicKey
 import com.zhijing.core.generated.protocol.DevicePublicKeyAlgorithm
 import com.zhijing.core.generated.protocol.DeviceRegisterRequest
 import com.zhijing.core.generated.protocol.DeviceScreen
 import com.zhijing.hal.ScreenInfoProvider
-import com.zhijing.terminal.BuildConfig
 import com.zhijing.terminal.kiosk.KioskPolicy
 import java.security.MessageDigest
 import java.util.Base64
@@ -24,6 +24,7 @@ class RegistrationBuilder(
     private val context: Context,
     private val signer: DeviceSigner,
     private val screen: ScreenInfoProvider,
+    private val capabilities: () -> DeviceCapabilities? = { null },
 ) {
     fun build(): DeviceRegisterRequest {
         val serial = serial()
@@ -40,13 +41,14 @@ class RegistrationBuilder(
                 serialNumber = serial,
                 macAddress = mac,
                 osVersion = "Android ${Build.VERSION.RELEASE}" + if (board.isNotBlank()) " / $board" else "",
-                appVersion = BuildConfig.VERSION_NAME,
+                appVersion = com.zhijing.terminal.AppVersion.label,
                 screen = DeviceScreen(
                     widthPx = s.widthPx.toLong(),
                     heightPx = s.heightPx.toLong(),
                     densityDpi = s.densityDpi.toLong(),
                     diagonalInches = s.reportedDiagonalInches?.toDouble(),
                 ),
+                capabilities = capabilities(),
             ),
             publicKey = DevicePublicKey(DevicePublicKeyAlgorithm.ES256, Base64.getEncoder().encodeToString(signer.publicKeySpki())),
         )

@@ -1,0 +1,3385 @@
+{
+  "cases": [
+    {
+      "name": "base-only",
+      "terminal": {
+        "theme": "dark",
+        "brandColor": null,
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "厕所"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "food",
+            "iconKey": "ic_poi_food",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "餐饮购物"
+              },
+              {
+                "lang": "en",
+                "text": "Food & Shops"
+              },
+              {
+                "lang": "ja",
+                "text": "飲食・買い物"
+              },
+              {
+                "lang": "ko",
+                "text": "식당·쇼핑"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_food",
+              "ic_poi_shop",
+              "ic_poi_water",
+              "ic_poi_rest",
+              "ic_poi_charging"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 60,
+        "idleAttractSeconds": 180
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "dark",
+            "lightFrom": null,
+            "darkFrom": null
+          },
+          "brandColor": null,
+          "fontScale": "standard",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["scenic", "venue", "service", "toilet", "food", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 60,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["zh-Hans", "en", "ja", "ko"],
+            "default": "zh-Hans"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": null,
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "custom-common",
+      "terminal": {
+        "theme": "light",
+        "brandColor": "#2B5F92",
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "卫生间"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 90,
+        "idleAttractSeconds": 180,
+        "themeSchedule": null,
+        "fontScale": "standard",
+        "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+        "attractHighlights": false,
+        "idleRecenterSeconds": 15,
+        "attractCarouselMs": 8000,
+        "accessibility": {
+          "largeText": false,
+          "voice": false,
+          "highContrast": false,
+          "reachBand": true
+        },
+        "sound": {
+          "keySound": true,
+          "otherPercent": 0,
+          "periods": [
+            {
+              "from": "08:00",
+              "to": "18:00",
+              "percent": 60
+            }
+          ]
+        },
+        "power": null,
+        "guide": {
+          "enabled": false,
+          "persona": "导览员",
+          "tone": "warm",
+          "offline": "local"
+        }
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "light",
+            "lightFrom": null,
+            "darkFrom": null
+          },
+          "brandColor": "#2B5F92",
+          "fontScale": "standard",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["toilet", "scenic", "venue", "service", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 90,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["zh-Hans", "en", "ja", "ko"],
+            "default": "zh-Hans"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": {
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "custom-slot-1",
+      "terminal": {
+        "theme": "light",
+        "brandColor": "#2B5F92",
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "卫生间"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 90,
+        "idleAttractSeconds": 180,
+        "themeSchedule": null,
+        "fontScale": "standard",
+        "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+        "attractHighlights": false,
+        "idleRecenterSeconds": 15,
+        "attractCarouselMs": 8000,
+        "accessibility": {
+          "largeText": false,
+          "voice": false,
+          "highContrast": false,
+          "reachBand": true
+        },
+        "sound": {
+          "keySound": true,
+          "otherPercent": 0,
+          "periods": [
+            {
+              "from": "08:00",
+              "to": "18:00",
+              "percent": 60
+            }
+          ]
+        },
+        "power": null,
+        "guide": {
+          "enabled": false,
+          "persona": "导览员",
+          "tone": "warm",
+          "offline": "local"
+        }
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "light",
+            "lightFrom": null,
+            "darkFrom": null
+          },
+          "brandColor": "#2B5F92",
+          "fontScale": "standard",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["toilet", "scenic", "venue", "service", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 90,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["zh-Hans", "en", "ja", "ko"],
+            "default": "zh-Hans"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": {
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "custom-slot-2",
+      "terminal": {
+        "theme": "dark",
+        "brandColor": "#2B5F92",
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "卫生间"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 90,
+        "idleAttractSeconds": 180,
+        "themeSchedule": {
+          "lightFrom": "07:30",
+          "darkFrom": "18:00"
+        },
+        "fontScale": "standard",
+        "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+        "attractHighlights": false,
+        "idleRecenterSeconds": 15,
+        "attractCarouselMs": 8000,
+        "accessibility": {
+          "largeText": false,
+          "voice": false,
+          "highContrast": false,
+          "reachBand": true
+        },
+        "sound": {
+          "keySound": true,
+          "otherPercent": 0,
+          "periods": [
+            {
+              "from": "08:00",
+              "to": "18:00",
+              "percent": 60
+            }
+          ]
+        },
+        "power": null,
+        "guide": {
+          "enabled": false,
+          "persona": "导览员",
+          "tone": "warm",
+          "offline": "local"
+        }
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "timed",
+            "lightFrom": "07:30",
+            "darkFrom": "18:00"
+          },
+          "brandColor": "#2B5F92",
+          "fontScale": "standard",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["toilet", "scenic", "venue", "service", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 90,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["zh-Hans", "en", "ja", "ko"],
+            "default": "zh-Hans"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": {
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "custom-slot-3",
+      "terminal": {
+        "theme": "dark",
+        "brandColor": "#2B5F92",
+        "layoutPortrait": "large",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "卫生间"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 120,
+        "idleAttractSeconds": 180,
+        "themeSchedule": null,
+        "fontScale": "standard",
+        "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+        "attractHighlights": false,
+        "idleRecenterSeconds": 15,
+        "attractCarouselMs": 8000,
+        "accessibility": {
+          "largeText": true,
+          "voice": false,
+          "highContrast": false,
+          "reachBand": true
+        },
+        "sound": {
+          "keySound": true,
+          "otherPercent": 0,
+          "periods": [
+            {
+              "from": "08:00",
+              "to": "18:00",
+              "percent": 60
+            }
+          ]
+        },
+        "power": {
+          "on": "07:30",
+          "off": "22:00",
+          "offWeekdays": [1]
+        },
+        "guide": {
+          "enabled": false,
+          "persona": "导览员",
+          "tone": "warm",
+          "offline": "local"
+        }
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "dark",
+            "lightFrom": null,
+            "darkFrom": null
+          },
+          "brandColor": "#2B5F92",
+          "fontScale": "standard",
+          "layoutPortrait": "large",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["toilet", "scenic", "venue", "service", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 120,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["zh-Hans", "en", "ja", "ko"],
+            "default": "zh-Hans"
+          },
+          "accessibility": {
+            "largeText": true,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": {
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": {
+            "on": "07:30",
+            "off": "22:00",
+            "offWeekdays": [1]
+          },
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "dark",
+            "volume": 60,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "dark",
+            "volume": 60,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "dark",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "custom-slot-4",
+      "terminal": {
+        "theme": "light",
+        "brandColor": "#2B5F92",
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "卫生间"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 90,
+        "idleAttractSeconds": 180,
+        "themeSchedule": null,
+        "fontScale": "standard",
+        "moduleOrder": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+        "attractHighlights": false,
+        "idleRecenterSeconds": 15,
+        "attractCarouselMs": 8000,
+        "accessibility": {
+          "largeText": false,
+          "voice": false,
+          "highContrast": false,
+          "reachBand": true
+        },
+        "sound": {
+          "keySound": true,
+          "otherPercent": 0,
+          "periods": [
+            {
+              "from": "08:00",
+              "to": "18:00",
+              "percent": 60
+            }
+          ]
+        },
+        "power": null,
+        "guide": {
+          "enabled": false,
+          "persona": "导览员",
+          "tone": "warm",
+          "offline": "local"
+        }
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "light",
+            "lightFrom": null,
+            "darkFrom": null
+          },
+          "brandColor": "#2B5F92",
+          "fontScale": "standard",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["toilet", "scenic", "venue", "service", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 90,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["zh-Hans", "en", "ja", "ko"],
+            "default": "zh-Hans"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": {
+            "otherPercent": 0,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "18:00",
+                "percent": 60
+              }
+            ]
+          },
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "light",
+            "volume": 60,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "overnight-light",
+      "terminal": {
+        "theme": "dark",
+        "brandColor": "#E6B24F",
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": false,
+          "weather": true,
+          "notices": true
+        },
+        "categories": [
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "厕所"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "food",
+            "iconKey": "ic_poi_food",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "餐饮购物"
+              },
+              {
+                "lang": "en",
+                "text": "Food & Shops"
+              },
+              {
+                "lang": "ja",
+                "text": "飲食・買い物"
+              },
+              {
+                "lang": "ko",
+                "text": "식당·쇼핑"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_food",
+              "ic_poi_shop",
+              "ic_poi_water",
+              "ic_poi_rest",
+              "ic_poi_charging"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 60,
+        "idleAttractSeconds": 180,
+        "themeSchedule": {
+          "lightFrom": "20:00",
+          "darkFrom": "06:00"
+        },
+        "fontScale": "xlarge",
+        "moduleOrder": ["nearby", "search", "nearby", "weather"],
+        "attractHighlights": true,
+        "attractCarouselMs": 12000,
+        "uiLanguages": ["en", "fr", "ja"],
+        "uiDefaultLanguage": "ko",
+        "accessibility": {
+          "largeText": true,
+          "voice": true,
+          "highContrast": true,
+          "reachBand": false
+        },
+        "sound": {
+          "keySound": false,
+          "otherPercent": 20,
+          "periods": [
+            {
+              "from": "22:00",
+              "to": "07:00",
+              "percent": 0
+            },
+            {
+              "from": "07:00",
+              "to": "12:00",
+              "percent": 70
+            },
+            {
+              "from": "09:00",
+              "to": "18:00",
+              "percent": 90
+            },
+            {
+              "from": "13:00",
+              "to": "13:00",
+              "percent": 100
+            }
+          ]
+        },
+        "power": {
+          "on": "20:00",
+          "off": "07:30",
+          "offWeekdays": [7]
+        },
+        "guide": {
+          "enabled": true,
+          "persona": "小径",
+          "tone": "lively",
+          "offline": "hide"
+        }
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "timed",
+            "lightFrom": "20:00",
+            "darkFrom": "06:00"
+          },
+          "brandColor": null,
+          "fontScale": "xlarge",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["nearby", "search", "weather", "categories", "notices"],
+          "categories": ["scenic", "venue", "service", "toilet", "food", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": true,
+            "carouselMs": 12000
+          },
+          "idle": {
+            "homeSeconds": 60,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["en", "ja"],
+            "default": "en"
+          },
+          "accessibility": {
+            "largeText": true,
+            "voice": true,
+            "highContrast": true,
+            "reachBand": false
+          },
+          "keySound": false,
+          "volume": {
+            "otherPercent": 20,
+            "periods": [
+              {
+                "from": "22:00",
+                "to": "07:00",
+                "percent": 0
+              },
+              {
+                "from": "07:00",
+                "to": "12:00",
+                "percent": 70
+              },
+              {
+                "from": "09:00",
+                "to": "18:00",
+                "percent": 90
+              },
+              {
+                "from": "13:00",
+                "to": "13:00",
+                "percent": 100
+              }
+            ]
+          },
+          "power": {
+            "on": "20:00",
+            "off": "07:30",
+            "offWeekdays": [7]
+          },
+          "guide": {
+            "enabled": true,
+            "persona": "小径",
+            "tone": "lively",
+            "offline": "hide"
+          }
+        },
+        "fontMultiplier": 1.5,
+        "fontMultiplierLargeText": 1.5,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "dark",
+            "volume": 0,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "dark",
+            "volume": 70,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "dark",
+            "volume": 70,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "dark",
+            "volume": 90,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "dark",
+            "volume": 90,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "dark",
+            "volume": 20,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "dark",
+            "volume": 20,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "light",
+            "volume": 20,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "dark",
+            "volume": 70,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "dark",
+            "volume": 90,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "light",
+            "volume": 0,
+            "powerOff": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "other-zone",
+      "terminal": {
+        "theme": "dark",
+        "brandColor": "#2b5f92",
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "厕所"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "food",
+            "iconKey": "ic_poi_food",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "餐饮购物"
+              },
+              {
+                "lang": "en",
+                "text": "Food & Shops"
+              },
+              {
+                "lang": "ja",
+                "text": "飲食・買い物"
+              },
+              {
+                "lang": "ko",
+                "text": "식당·쇼핑"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_food",
+              "ic_poi_shop",
+              "ic_poi_water",
+              "ic_poi_rest",
+              "ic_poi_charging"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 60,
+        "idleAttractSeconds": 180,
+        "themeSchedule": {
+          "lightFrom": "07:00",
+          "darkFrom": "18:30"
+        },
+        "fontScale": "large",
+        "sound": {
+          "keySound": true,
+          "otherPercent": 40,
+          "periods": [
+            {
+              "from": "08:00",
+              "to": "17:00",
+              "percent": 80
+            }
+          ]
+        },
+        "power": {
+          "on": "07:30",
+          "off": "22:00",
+          "offWeekdays": [6, 7]
+        }
+      },
+      "ctx": {
+        "languages": [],
+        "defaultLanguage": "en",
+        "timeZone": "Europe/Berlin"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00",
+        "2026-11-09T17:59:00+08:00",
+        "2026-11-09T18:00:00+08:00",
+        "2026-11-09T18:30:00+08:00",
+        "2026-11-09T21:59:00+08:00",
+        "2026-11-09T22:00:00+08:00",
+        "2026-11-09T23:30:00+08:00",
+        "2026-11-10T00:30:00+08:00",
+        "2026-11-10T07:45:00+08:00",
+        "2026-11-15T12:00:00+08:00",
+        "2026-11-16T03:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "timed",
+            "lightFrom": "07:00",
+            "darkFrom": "18:30"
+          },
+          "brandColor": "#2B5F92",
+          "fontScale": "large",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["scenic", "venue", "service", "toilet", "food", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 60,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["en"],
+            "default": "en"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": {
+            "otherPercent": 40,
+            "periods": [
+              {
+                "from": "08:00",
+                "to": "17:00",
+                "percent": 80
+              }
+            ]
+          },
+          "power": {
+            "on": "07:30",
+            "off": "22:00",
+            "offWeekdays": [6, 7]
+          },
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1.25,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "light",
+            "volume": 40,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "dark",
+            "volume": 40,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "dark",
+            "volume": 40,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "dark",
+            "volume": 40,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "dark",
+            "volume": 40,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-09T17:59:00+08:00",
+            "theme": "light",
+            "volume": 80,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:00:00+08:00",
+            "theme": "light",
+            "volume": 80,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T18:30:00+08:00",
+            "theme": "light",
+            "volume": 80,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T21:59:00+08:00",
+            "theme": "light",
+            "volume": 80,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T22:00:00+08:00",
+            "theme": "light",
+            "volume": 80,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T23:30:00+08:00",
+            "theme": "light",
+            "volume": 80,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T00:30:00+08:00",
+            "theme": "light",
+            "volume": 40,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-10T07:45:00+08:00",
+            "theme": "dark",
+            "volume": 40,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-15T12:00:00+08:00",
+            "theme": "dark",
+            "volume": 40,
+            "powerOff": true
+          },
+          {
+            "at": "2026-11-16T03:00:00+08:00",
+            "theme": "dark",
+            "volume": 40,
+            "powerOff": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "degenerate",
+      "terminal": {
+        "theme": "light",
+        "brandColor": null,
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "厕所"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "food",
+            "iconKey": "ic_poi_food",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "餐饮购物"
+              },
+              {
+                "lang": "en",
+                "text": "Food & Shops"
+              },
+              {
+                "lang": "ja",
+                "text": "飲食・買い物"
+              },
+              {
+                "lang": "ko",
+                "text": "식당·쇼핑"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_food",
+              "ic_poi_shop",
+              "ic_poi_water",
+              "ic_poi_rest",
+              "ic_poi_charging"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 60,
+        "idleAttractSeconds": 180,
+        "themeSchedule": {
+          "lightFrom": "08:00",
+          "darkFrom": "08:00"
+        },
+        "power": {
+          "on": "08:00",
+          "off": "08:00",
+          "offWeekdays": []
+        },
+        "uiLanguages": ["de"]
+      },
+      "ctx": {
+        "languages": ["zh-Hans", "en", "ja", "ko"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "light",
+            "lightFrom": null,
+            "darkFrom": null
+          },
+          "brandColor": null,
+          "fontScale": "standard",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["scenic", "venue", "service", "toilet", "food", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 60,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["zh-Hans", "en", "ja", "ko"],
+            "default": "zh-Hans"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": null,
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "light",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "light",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "light",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "light",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "light",
+            "volume": null,
+            "powerOff": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "all-week-off",
+      "terminal": {
+        "theme": "dark",
+        "brandColor": null,
+        "layoutPortrait": "map",
+        "layoutLandscape": "map",
+        "modules": {
+          "search": true,
+          "categories": true,
+          "nearby": true,
+          "routes": false,
+          "time": true,
+          "weather": false,
+          "notices": false
+        },
+        "categories": [
+          {
+            "key": "scenic",
+            "iconKey": "ic_poi_scenic",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "景点"
+              },
+              {
+                "lang": "en",
+                "text": "Sights"
+              },
+              {
+                "lang": "ja",
+                "text": "見どころ"
+              },
+              {
+                "lang": "ko",
+                "text": "명소"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_scenic", "ic_poi_viewpoint", "ic_poi_photo"]
+          },
+          {
+            "key": "venue",
+            "iconKey": "ic_poi_exhibition",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "场馆"
+              },
+              {
+                "lang": "en",
+                "text": "Venues"
+              },
+              {
+                "lang": "ja",
+                "text": "施設"
+              },
+              {
+                "lang": "ko",
+                "text": "전시관"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_exhibition", "ic_poi_memorial"]
+          },
+          {
+            "key": "service",
+            "iconKey": "ic_poi_visitor_center",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "服务"
+              },
+              {
+                "lang": "en",
+                "text": "Services"
+              },
+              {
+                "lang": "ja",
+                "text": "サービス"
+              },
+              {
+                "lang": "ko",
+                "text": "서비스"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_visitor_center",
+              "ic_poi_info",
+              "ic_poi_ticket",
+              "ic_poi_medical"
+            ]
+          },
+          {
+            "key": "toilet",
+            "iconKey": "ic_poi_toilet",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "厕所"
+              },
+              {
+                "lang": "en",
+                "text": "Toilets"
+              },
+              {
+                "lang": "ja",
+                "text": "トイレ"
+              },
+              {
+                "lang": "ko",
+                "text": "화장실"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_toilet", "ic_poi_toilet_accessible", "ic_poi_nursery"]
+          },
+          {
+            "key": "food",
+            "iconKey": "ic_poi_food",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "餐饮购物"
+              },
+              {
+                "lang": "en",
+                "text": "Food & Shops"
+              },
+              {
+                "lang": "ja",
+                "text": "飲食・買い物"
+              },
+              {
+                "lang": "ko",
+                "text": "식당·쇼핑"
+              }
+            ],
+            "poiIconKeys": [
+              "ic_poi_food",
+              "ic_poi_shop",
+              "ic_poi_water",
+              "ic_poi_rest",
+              "ic_poi_charging"
+            ]
+          },
+          {
+            "key": "transport",
+            "iconKey": "ic_poi_entrance",
+            "names": [
+              {
+                "lang": "zh-Hans",
+                "text": "出入口交通"
+              },
+              {
+                "lang": "en",
+                "text": "Gates & Transport"
+              },
+              {
+                "lang": "ja",
+                "text": "出入口・交通"
+              },
+              {
+                "lang": "ko",
+                "text": "출입구·교통"
+              }
+            ],
+            "poiIconKeys": ["ic_poi_entrance", "ic_poi_parking", "ic_poi_bus", "ic_poi_accessible"]
+          }
+        ],
+        "attractMode": "drift",
+        "attractDriftMs": 50000,
+        "idleHomeSeconds": 60,
+        "idleAttractSeconds": 180,
+        "power": {
+          "on": "07:00",
+          "off": "19:00",
+          "offWeekdays": [1, 2, 3, 4, 5, 6, 7]
+        }
+      },
+      "ctx": {
+        "languages": ["en"],
+        "defaultLanguage": "zh-Hans",
+        "timeZone": "Asia/Shanghai"
+      },
+      "at": [
+        "2026-11-09T00:30:00+08:00",
+        "2026-11-09T06:59:00+08:00",
+        "2026-11-09T07:00:00+08:00",
+        "2026-11-09T07:30:00+08:00",
+        "2026-11-09T12:00:00+08:00"
+      ],
+      "expected": {
+        "runtime": {
+          "theme": {
+            "mode": "dark",
+            "lightFrom": null,
+            "darkFrom": null
+          },
+          "brandColor": null,
+          "fontScale": "standard",
+          "layoutPortrait": "map",
+          "layoutLandscape": "map",
+          "modules": ["search", "categories", "nearby", "time"],
+          "categories": ["scenic", "venue", "service", "toilet", "food", "transport"],
+          "attract": {
+            "mode": "drift",
+            "driftMs": 50000,
+            "highlights": false,
+            "carouselMs": 8000
+          },
+          "idle": {
+            "homeSeconds": 60,
+            "attractSeconds": 180
+          },
+          "languages": {
+            "enabled": ["en"],
+            "default": "en"
+          },
+          "accessibility": {
+            "largeText": false,
+            "voice": false,
+            "highContrast": false,
+            "reachBand": true
+          },
+          "keySound": true,
+          "volume": null,
+          "power": null,
+          "guide": {
+            "enabled": false,
+            "persona": "导览员",
+            "tone": "warm",
+            "offline": "local"
+          }
+        },
+        "fontMultiplier": 1,
+        "fontMultiplierLargeText": 1.25,
+        "at": [
+          {
+            "at": "2026-11-09T00:30:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T06:59:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T07:30:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          },
+          {
+            "at": "2026-11-09T12:00:00+08:00",
+            "theme": "dark",
+            "volume": null,
+            "powerOff": false
+          }
+        ]
+      }
+    }
+  ]
+}

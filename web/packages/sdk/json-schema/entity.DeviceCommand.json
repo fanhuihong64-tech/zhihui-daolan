@@ -172,7 +172,8 @@
         "refreshContent",
         "updateContent",
         "screenOff",
-        "screenOn"
+        "screenOn",
+        "rotateCredentials"
       ],
       "title": "指令种类"
     },

@@ -10,10 +10,15 @@ import {
 import {
   deviceActivateRequestSchema,
   deviceCommandKindSchema,
+  deviceContentDesiredRequestSchema,
+  deviceContentDesiredResponseSchema,
+  deviceHardwareSchema,
   devicePollRequestSchema,
   devicePollResponseSchema,
   deviceRegisterRequestSchema,
   deviceRegisterResponseSchema,
+  deviceRotateRequestSchema,
+  deviceRotateResponseSchema,
   deviceScreenSchema,
   deviceTokenRequestSchema,
   deviceTokenResponseSchema,
@@ -45,6 +50,7 @@ const slotFields = {
   orientation: deviceOrientationSchema.optional(),
   screen: deviceScreenSchema.nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(32)).max(20).optional(),
+  deviceTypeId: idSchema.optional().meta({ description: '设备类型；不传为「导览屏」' }),
 }
 
 const slotName = z.string().trim().min(1).max(100)
@@ -73,6 +79,7 @@ export const deviceSlot = {
       cursorPageInputSchema.extend({
         projectId: idSchema.optional(),
         status: deviceSlotStatusSchema.optional(),
+        deviceTypeId: idSchema.optional(),
       }),
     )
     .output(
@@ -103,7 +110,7 @@ export const deviceSlot = {
       description: '同时生成激活码；明文只在本次响应里出现。',
       tags: ['device'],
     })
-    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND'))
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND', 'DEVICE_TYPE_NOT_FOUND'))
     .input(
       z.object({
         projectId: idSchema,
@@ -124,7 +131,7 @@ export const deviceSlot = {
         '按名称列表，或「前缀 + 起始序号 + 数量」生成，一次最多 200 个；返回每个设备位的激活码明文，用于打印标签与导出。',
       tags: ['device'],
     })
-    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND'))
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'SPACE_NOT_FOUND', 'DEVICE_TYPE_NOT_FOUND'))
     .input(
       z
         .object({
@@ -137,6 +144,7 @@ export const deviceSlot = {
           orientation: deviceOrientationSchema.optional(),
           screen: deviceScreenSchema.nullable().optional(),
           tags: z.array(z.string().trim().min(1).max(32)).max(20).optional(),
+          deviceTypeId: idSchema.optional(),
           activationCodeTtlDays: codeTtlDays,
         })
         .refine((v) => (v.names ? !v.prefix && !v.count : Boolean(v.prefix && v.count)), {
@@ -153,7 +161,14 @@ export const deviceSlot = {
       summary: '修改设备位',
       tags: ['device'],
     })
-    .errors(errorsFor('DEVICE_SLOT_NOT_FOUND', 'SPACE_NOT_FOUND', 'VERSION_CONFLICT'))
+    .errors(
+      errorsFor(
+        'DEVICE_SLOT_NOT_FOUND',
+        'SPACE_NOT_FOUND',
+        'VERSION_CONFLICT',
+        'DEVICE_TYPE_NOT_FOUND',
+      ),
+    )
     .input(
       z.object({
         id: idSchema,
@@ -163,6 +178,41 @@ export const deviceSlot = {
       }),
     )
     .output(deviceSlotSchema),
+
+  suggestName: base
+    .meta({ permission: 'device.slot.read', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-slots/suggest-name`,
+      summary: '按命名规则给新设备位起名',
+      description:
+        '「<项目简称>-<位置名>-<类型名>-<两位序号>」（规则在平台总控可配）。位置名取所选底图位置最近的点位名，或用调用方给的 location；序号取同名前缀下一个空号。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'DEVICE_TYPE_NOT_FOUND'))
+    .input(
+      z.object({
+        projectId: idSchema,
+        deviceTypeId: idSchema.optional(),
+        spaceId: idSchema.nullable().optional(),
+        pixel: pixelPointSchema.nullable().optional(),
+        location: z.string().trim().max(40).optional(),
+        count: z.int().min(1).max(200).default(1),
+      }),
+    )
+    .output(
+      z
+        .object({
+          names: z.array(z.string()),
+          location: z.string().meta({ description: '用到的位置名（可能为空）' }),
+          nearestPoi: z.object({ id: idSchema, name: z.string() }).nullable(),
+          pattern: z.string(),
+          projectShortName: z.string(),
+          typeName: z.string(),
+          startSeq: z.int(),
+        })
+        .meta({ id: 'DeviceSlotNameSuggestion', title: '设备位建议名称' }),
+    ),
 
   place: base
     .meta({ permission: 'device.slot.manage', idempotent: true })
@@ -248,6 +298,18 @@ export const deviceSlot = {
               projectId: idSchema,
               name: slotName,
               spaceId: idSchema.nullable().optional(),
+              position: z
+                .object({ pixel: pixelPointSchema, floor: z.int() })
+                .nullable()
+                .optional()
+                .meta({ description: '当场落位（0029）：认领弹窗里在底图上点选的位置' }),
+              heading: z
+                .number()
+                .min(0)
+                .max(360)
+                .nullable()
+                .optional()
+                .meta({ description: '屏幕朝向角（0029）；与 position 一起在认领时选定' }),
             })
             .optional(),
           replace: z.boolean().default(false),
@@ -270,6 +332,28 @@ export const deviceSlot = {
     .errors(errorsFor('DEVICE_SLOT_NOT_FOUND', 'STEP_UP_REQUIRED'))
     .input(z.object({ id: idSchema }))
     .output(deviceSlotSchema),
+
+  delete: base
+    .meta({ permission: 'device.slot.manage', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/device-slots/{id}`,
+      summary: '删除设备位',
+      description:
+        '软删除（可由管理员恢复口径同其他实体）；有在役设备绑定时默认拒绝（DEVICE_SLOT_OCCUPIED）。传 retireBoundDevice=true 时同事务先退役绑定设备（吊销凭据、未执行指令作废）再删设备位，一步完成；带标记且确实绑着在役设备时，额外要求 device.unit.retire 权限与有效期内二次验证（与单独退役同口径），不满足分别返回 PERMISSION_DENIED / STEP_UP_REQUIRED 且零写入。删除事务内会复核绑定设备与权限预检时一致，不一致返回 DEVICE_SLOT_BINDING_CHANGED 且零写入。未用激活码一并作废。',
+      tags: ['device'],
+    })
+    .errors(
+      errorsFor(
+        'DEVICE_SLOT_NOT_FOUND',
+        'DEVICE_SLOT_OCCUPIED',
+        'DEVICE_SLOT_BINDING_CHANGED',
+        'PERMISSION_DENIED',
+        'STEP_UP_REQUIRED',
+      ),
+    )
+    .input(z.object({ id: idSchema, retireBoundDevice: z.boolean().optional() }))
+    .output(z.object({ id: idSchema })),
 }
 
 export const deviceCommand = {
@@ -331,6 +415,68 @@ export const deviceCommand = {
     .errors(errorsFor('COMMAND_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(deviceCommandSchema),
+
+  createBatch: base
+    .meta({ permission: 'device.command.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-commands/batch`,
+      summary: '批量下发指令',
+      description:
+        '一次请求给多台设备各建一条指令，按设备分别返回结果（某台失败不影响其他台）；权限要求同单台下发。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('INVALID_COMMAND_PARAMS'))
+    .input(
+      z.object({
+        deviceIds: z.array(idSchema).min(1).max(200),
+        kind: deviceCommandKindSchema,
+        params: z.record(z.string(), z.unknown()).default({}),
+        ttlSeconds: z
+          .int()
+          .min(10)
+          .max(7 * 86_400)
+          .optional(),
+      }),
+    )
+    .output(
+      z
+        .object({
+          items: z.array(
+            z
+              .object({
+                deviceId: idSchema,
+                command: deviceCommandSchema.nullable(),
+                error: z.object({ code: z.string(), message: z.string() }).nullable(),
+              })
+              .meta({ id: 'DeviceCommandBatchItem', title: '一台设备的下发结果' }),
+          ),
+        })
+        .meta({ id: 'DeviceCommandBatch', title: '批量下发结果' }),
+    ),
+
+  screenshot: base
+    .meta({ permission: 'device.command.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/device-commands/{id}/screenshot`,
+      summary: '截屏原图地址',
+      description:
+        '终端经签名地址上传的原图，返回 10 分钟有效的查看地址；没有原图（旧终端内联小图、上传失败）时 url 为 null。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('COMMAND_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(
+      z
+        .object({
+          url: z.string().nullable(),
+          expiresAt: timestampSchema.nullable(),
+          objectKey: z.string().nullable(),
+          bytes: z.int().nonnegative().nullable(),
+        })
+        .meta({ id: 'DeviceScreenshot', title: '截屏原图' }),
+    ),
 
   cancel: base
     .meta({ permission: 'device.command.create', idempotent: true })
@@ -403,10 +549,59 @@ export const deviceAuth = {
     )
     .input(deviceTokenRequestSchema)
     .output(deviceTokenResponseSchema),
+
+  rotate: base
+    .meta({ public: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-auth/rotate`,
+      summary: '轮换设备凭据',
+      description:
+        '旧私钥签名证明身份、新私钥签名证明持有新密钥；成功后原子换成新凭据，旧凭据立即吊销并通知网关（在线会话用新令牌续期即可，不断线）。',
+      tags: ['device-auth'],
+    })
+    .errors(
+      errorsFor(
+        'DEVICE_AUTH_FAILED',
+        'DEVICE_CLOCK_SKEW',
+        'DEVICE_CREDENTIAL_REVOKED',
+        'DEVICE_RETIRED',
+      ),
+    )
+    .input(deviceRotateRequestSchema)
+    .output(deviceRotateResponseSchema),
+
+  content: base
+    .meta({ public: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/device-auth/content`,
+      summary: '本机应有的内容版本',
+      description:
+        '按面向本机的最新一次下发（进行中、已暂停或已完成；回滚也是一次下发）算期望版本；与终端当前内容不一致时返回 updateContent 参数。终端收到「刷新内容」、开机与重连后调用。',
+      tags: ['device-auth'],
+    })
+    .errors(errorsFor('DEVICE_AUTH_FAILED'))
+    .input(deviceContentDesiredRequestSchema)
+    .output(deviceContentDesiredResponseSchema),
 }
 
-/** 设备详情页的附加接口（吊销、退役、心跳、会话）。 */
+/** 设备详情页的附加接口（吊销、退役、删除、心跳、会话）。 */
 export const deviceOps = {
+  delete: base
+    .meta({ permission: 'device.unit.delete', idempotent: true, stepUp: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/devices/{id}`,
+      summary: '删除设备（物理删除）',
+      description:
+        '彻底删除这台设备的记录：在线/在役的先吊销凭据并断开连接，绑定的设备位回到待安装；凭据、指令、心跳按外键级联一并删除，发布目标里的引用置空。删除写审计。区别于退役（保留记录）。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_NOT_FOUND', 'STEP_UP_REQUIRED'))
+    .input(z.object({ id: idSchema }))
+    .output(z.object({ id: idSchema })),
+
   revoke: base
     .meta({ permission: 'device.unit.revoke', idempotent: true, stepUp: true })
     .route({
@@ -451,6 +646,53 @@ export const deviceOps = {
     )
     .output(z.object({ items: z.array(deviceHeartbeatSchema) })),
 
+  content: base
+    .meta({ permission: 'device.unit.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/devices/{id}/content`,
+      summary: '当前内容版本与期望版本',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(
+      z
+        .object({
+          current: z.string().nullable().meta({
+            description: '终端心跳报的内容版本（v<序号> <哈希前 12 位>）；没有内容为 null',
+          }),
+          currentSeq: z.int().positive().nullable(),
+          desired: z
+            .object({
+              releaseId: idSchema,
+              releaseSeq: z.int().positive(),
+              contentHash: z.string(),
+              rolloutId: idSchema,
+              rolloutStatus: z.string(),
+              targetStatus: z.string(),
+              targetErrorCode: z
+                .string()
+                .nullable()
+                .meta({ description: '最新下发目标的错误码；没失败过为 null' }),
+              targetErrorMessage: z.string().nullable().meta({
+                description: '最新下发目标的失败原因（含已自动重发次数）；没失败过为 null',
+              }),
+              targetRetryCount: z
+                .int()
+                .nonnegative()
+                .meta({ description: '最新下发目标在本次失败链已自动重发的次数' }),
+            })
+            .nullable()
+            .meta({ description: '面向本机的最新一次下发；从没下发过为 null' }),
+          upToDate: z
+            .boolean()
+            .nullable()
+            .meta({ description: '当前与期望一致；任一方未知时为 null' }),
+        })
+        .meta({ id: 'DeviceContentStatus', title: '设备内容版本' }),
+    ),
+
   session: base
     .meta({ permission: 'device.unit.read' })
     .route({
@@ -462,4 +704,25 @@ export const deviceOps = {
     .errors(errorsFor('DEVICE_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(deviceSessionSchema),
+
+  hardware: base
+    .meta({ permission: 'device.unit.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/devices/{id}/hardware`,
+      summary: '激活时上报的硬件信息',
+      description:
+        '终端注册（拿设备码）时上报的硬件：厂商、型号、序列号、MAC、系统、APP 版本、屏幕。M1 之前登记、没走注册的设备返回 null。',
+      tags: ['device'],
+    })
+    .errors(errorsFor('DEVICE_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(
+      z
+        .object({
+          hardware: deviceHardwareSchema.omit({ fingerprint: true }).nullable(),
+          registeredAt: timestampSchema.nullable(),
+        })
+        .meta({ id: 'DeviceHardwareInfo', title: '设备硬件信息' }),
+    ),
 }

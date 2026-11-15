@@ -10,11 +10,18 @@ import com.zhijing.core.generated.protocol.DeviceCommandPhase
 import com.zhijing.core.generated.protocol.DeviceEnvelope
 import com.zhijing.core.generated.protocol.DeviceErrorInfo
 import com.zhijing.core.generated.protocol.DeviceErrorPayload
+import com.zhijing.core.generated.protocol.DeviceEventKind
 import com.zhijing.core.generated.protocol.DeviceEventPayload
+import com.zhijing.core.generated.protocol.DeviceEventPayloadLevel
 import com.zhijing.core.generated.protocol.DeviceHeartbeatPayload
 import com.zhijing.core.generated.protocol.DeviceHello
 import com.zhijing.core.generated.protocol.DeviceMessageType
+import com.zhijing.core.generated.protocol.DeviceOfflineSummary
+import com.zhijing.core.generated.protocol.DeviceRolloutNoticeShown
+import com.zhijing.core.generated.protocol.DeviceUsageBatch
+import com.zhijing.core.generated.protocol.RolloutNoticePayload
 import com.zhijing.core.protocol.DeviceProtocol
+import com.zhijing.core.usage.UsageQueue
 import com.zhijing.core.protocol.ServerClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -93,7 +100,9 @@ interface Telemetry {
  * - 令牌到期前 5 分钟换新令牌并发 `auth.refresh`；
  * - 断开按关闭码处理（[CloseCodePolicy]），重连指数退避 + 抖动，网络恢复时 [networkAvailable] 立即重连；
  * - 指令按 commandId 去重（[CommandLedger]，最近 500 条，落盘），过期指令回 rejected；
- * - 离线时回执与事件进本地队列（上限 [MAX_PENDING]），重连后先发回执再发事件；心跳不排队。
+ * - 离线时回执与事件进本地队列（上限 [MAX_PENDING]），重连后先发回执再发事件；心跳不排队，
+ *   改为按 [offlineSampleMs] 记离线样本（[OfflineHeartbeats]），重连后作为 offlineSummary 事件一次补交；
+ * - 每次连上（hello）后调 [onOnline]（内容对账）；凭据轮换后 [reauthenticate] 用新凭据换令牌并在线续期，不断线。
  * 令牌不进日志。
  */
 class GatewayClient(
@@ -107,6 +116,14 @@ class GatewayClient(
     private val onRevoked: suspend (reason: String) -> Unit,
     private val log: (String) -> Unit = {},
     random: Random = Random.Default,
+    private val offline: OfflineHeartbeats? = null,
+    private val offlineSampleMs: Long = OFFLINE_SAMPLE_MS,
+    private val onOnline: suspend (sessionId: String) -> Unit = {},
+    /** 现场求助下行（assist.ack / assist.reply / assist.signal），交给求助中心处理 */
+    private val onAssist: (DeviceMessageType, JsonObject) -> Unit = { _, _ -> },
+    /** 下发提示（rollout.notice）：新 App 收到即显示；旧 App 解不出类型时按未知消息忽略 */
+    private val onRolloutNotice: (RolloutNoticePayload) -> Unit = {},
+    private val usage: UsageQueue? = null,
 ) {
     private val client = http.newBuilder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -141,9 +158,46 @@ class GatewayClient(
         send(DeviceMessageType.EVENT, DeviceProtocol.payload(event))
     }
 
+    /** 下发提示真的显示出来了：后台据此把目标从「已送达」升级为「已通知」（离线排队，重连补发） */
+    fun reportNoticeShown(rolloutId: String) {
+        report(
+            DeviceEventPayload(
+                kind = DeviceEventKind.ROLLOUT_NOTICE_SHOWN,
+                level = DeviceEventPayloadLevel.INFO,
+                message = "已显示下发提示",
+                data = DeviceProtocol.payload(DeviceRolloutNoticeShown(rolloutId)),
+            ),
+        )
+    }
+
+    /** 立即补发心跳的唤醒口（与周期心跳共用序号，不另起节奏） */
+    private val heartbeatWake = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * 立即补发一次心跳（第七件·11：终端本地改了音量 / 亮度后，把实际值马上送上去，不等周期心跳）。
+     * 没有连接时（心跳循环不在跑）信号留在通道里，下次连上发完第一条周期心跳后顺带再对一次账，无副作用。
+     */
+    fun heartbeatNow() {
+        heartbeatWake.trySend(Unit)
+    }
+
+    /** 只在在线时发（不进通用离线队列）：现场求助自己排队、自己补发。发出去返回 true */
+    fun sendLive(type: DeviceMessageType, payload: JsonObject): Boolean {
+        val ws = live ?: return false
+        return ws.send(DeviceProtocol.encode(DeviceProtocol.envelope(type, payload, clock.nowMs())))
+    }
+
+    /** 凭据轮换后：用新凭据换令牌，在线时发 auth.refresh 续期（不断线）；离线时下次连接自然用新令牌 */
+    suspend fun reauthenticate() {
+        val next = tokens.token(forceNew = true)
+        grant = next
+        send(DeviceMessageType.AUTH_REFRESH, DeviceProtocol.payload(DeviceAuthRefresh(next.token)))
+    }
+
     /** 一直运行到凭据被吊销 / 退役（返回）或协程取消；被顶替（4409）时停一段时间后再试。 */
     suspend fun run(): Unit = coroutineScope {
         longScope = this
+        if (offline != null) launch { offlineLoop(offline) }
         try {
             runLoop()
         } finally {
@@ -164,12 +218,14 @@ class GatewayClient(
                     revoke(DeviceErrorText.of(e))
                     return
                 }
+                offline?.wentOffline(clock.localNow())
                 waitBackoff(0, "换令牌失败：${DeviceErrorText.of(e)}")
                 continue
             }
             grant = token
             refresh = false
             val end = connectOnce(token)
+            offline?.wentOffline(clock.localNow())
             if (end.wasOnline) backoff.reset()
             log("连接结束 code=${end.code}")
             when (val action = CloseCodePolicy.decide(end.code)) {
@@ -280,6 +336,11 @@ class GatewayClient(
                 live = socket
                 _state.value = GatewayState.Online(hello.sessionId, clock.localNow())
                 flushPending(socket)
+                offline?.drain(clock.localNow())?.let { report(offlineEvent(it)) }
+                scope.launch { runCatching { flushUsage(socket) } }
+                scope.launch {
+                    runCatching { onOnline(hello.sessionId) }.onFailure { if (it is CancellationException) throw it }
+                }
                 scope.launch { heartbeatLoop(hello.heartbeatSeconds.coerceIn(5, 300)) }
                 scope.launch { refreshLoop() }
                 return true
@@ -297,6 +358,17 @@ class GatewayClient(
                 val err = runCatching { DeviceProtocol.json.decodeFromJsonElement(DeviceErrorPayload.serializer(), env.payload) }.getOrNull()
                 log("网关错误 ${err?.code} close=${err?.closeCode}")
             }
+            DeviceMessageType.ASSIST_ACK, DeviceMessageType.ASSIST_REPLY, DeviceMessageType.ASSIST_SIGNAL ->
+                runCatching { onAssist(env.type, env.payload) }.onFailure { log("求助消息处理失败：${it.javaClass.simpleName}") }
+            DeviceMessageType.ROLLOUT_NOTICE -> {
+                // 新提示；解不出来（旧网关 / 以后新增的类型）按未知消息忽略，不断线
+                val notice = runCatching { DeviceProtocol.json.decodeFromJsonElement(RolloutNoticePayload.serializer(), env.payload) }
+                    .getOrElse {
+                        log("忽略无法解析的下发提示")
+                        return false
+                    }
+                runCatching { onRolloutNotice(notice) }.onFailure { log("下发提示处理失败：${it.javaClass.simpleName}") }
+            }
             else -> Unit
         }
         return false
@@ -307,12 +379,54 @@ class GatewayClient(
             try {
                 val hb = telemetry.heartbeat(++heartbeatSeq, clock.skewMs)
                 send(DeviceMessageType.HEARTBEAT, DeviceProtocol.payload(hb))
+                // 在线时顺带把互动事件队列排空（断线时 socket.send 返回 false 自动停，事件仍在队列里）
+                live?.let { runCatching { flushUsage(it) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log("心跳采集失败 ${e.javaClass.simpleName}")
             }
-            delay(seconds * 1000)
+            // 周期等待可被 heartbeatNow 打断：本地配置一变就立刻补发一条（遥测键仍是心跳载荷那一套，不改协议形状）
+            withTimeoutOrNull(seconds * 1000) { heartbeatWake.receive() }
+        }
+    }
+
+    /**
+     * 互动事件批量上报（数据统计）：从 [usage] 队列按批取（≤500 条且 ≤128 KB），直发当前连接，
+     * 发送成功才出队；服务端按事件 ID 幂等，重发不重复计数。不走 pendingEvents 排队，避免双份积压。
+     * 加锁：连上时与心跳时可能同时排空，不加锁两路会取到同一批、各出队一次，把下一批没发就丢了。
+     */
+    @Synchronized
+    private fun flushUsage(socket: WebSocket) {
+        val queue = usage ?: return
+        while (true) {
+            val batch = queue.peekBatch() ?: return
+            val payload = DeviceEventPayload(
+                kind = DeviceEventKind.USAGE_BATCH,
+                level = DeviceEventPayloadLevel.INFO,
+                message = "互动事件 ${batch.size} 条",
+                data = DeviceProtocol.payload(DeviceUsageBatch(batch)),
+            )
+            val text = DeviceProtocol.encode(
+                DeviceProtocol.envelope(DeviceMessageType.EVENT, DeviceProtocol.payload(payload), clock.nowMs()),
+            )
+            if (!socket.send(text)) return
+            queue.ack(batch.size)
+        }
+    }
+
+    /** 离线期按周期记心跳样本（只在失联且有记录起点时记） */
+    private suspend fun offlineLoop(recorder: OfflineHeartbeats) {
+        while (true) {
+            delay(offlineSampleMs)
+            if (live != null || !recorder.recording) continue
+            try {
+                recorder.record(clock.localNow(), telemetry.heartbeat(++heartbeatSeq, clock.skewMs))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("离线心跳采集失败 ${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -434,5 +548,21 @@ class GatewayClient(
         const val LONG_COMMAND_TIMEOUT_MS = 24 * 3_600_000L
         const val AFTER_ACK_DELAY_MS = 1_500L
         const val REFRESH_RETRY_MS = 30_000L
+
+        /** 离线样本间隔：5 分钟一条，288 条约 24 小时 */
+        const val OFFLINE_SAMPLE_MS = 5 * 60_000L
+
+        fun offlineEvent(summary: DeviceOfflineSummary): DeviceEventPayload {
+            val minutes = runCatching {
+                (DeviceProtocol.parseIso(summary.offlineTo) - DeviceProtocol.parseIso(summary.offlineFrom)) / 60_000
+            }.getOrDefault(0L)
+            return DeviceEventPayload(
+                kind = DeviceEventKind.OFFLINE_SUMMARY,
+                level = DeviceEventPayloadLevel.INFO,
+                message = "离线约 $minutes 分钟，补报 ${summary.samples.size} 条心跳" +
+                    if (summary.dropped > 0) "（更早的 ${summary.dropped} 条已丢弃）" else "",
+                data = DeviceProtocol.payload(summary),
+            )
+        }
     }
 }

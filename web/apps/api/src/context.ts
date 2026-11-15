@@ -24,8 +24,12 @@ export interface Principal {
   dataScope: DataScope
   /** 正在以哪个角色视角预览（只读）；null 表示没有 */
   previewRoleKey: string | null
+  /** 当前所在的项目（二期 2B）：null = 系统层。由会话的 active_project_id 解析。 */
+  activeProjectId: string | null
   /** 最近一次二次验证的时间 */
   stepUpAt: Date | null
+  /** 以平台方身份进入的客户单位（不是这个单位的成员）；缺省 false */
+  onBehalf?: boolean
 }
 
 /** 单测用：构造一个身份，缺省为全部权限、全部功能包、全部数据范围。 */
@@ -38,6 +42,7 @@ export function createPrincipal(partial: Partial<Principal> & { tenantId: string
     features: new Set(FEATURES),
     dataScope: { kind: 'all', projectIds: [], regions: [] },
     previewRoleKey: null,
+    activeProjectId: null,
     stepUpAt: null,
     ...partial,
   }

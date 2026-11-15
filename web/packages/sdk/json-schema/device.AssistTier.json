@@ -1,0 +1,12 @@
+{
+  "$id": "https://zhijing.dev/schema/device.AssistTier.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/AssistTier",
+  "$defs": {
+    "AssistTier": {
+      "type": "string",
+      "enum": ["video", "voice", "text", "alarm"],
+      "title": "求助能力档"
+    }
+  }
+}

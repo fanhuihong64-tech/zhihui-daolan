@@ -89,7 +89,7 @@
     <string name="code_placeholder">———— ————</string>
 
     <string name="ac_title">输入激活码</string>
-    <string name="ac_subtitle">设备位标签上的 12 位激活码，不区分大小写</string>
+    <string name="ac_subtitle">设备位标签上的 12 位激活码，不区分大小写；重装或换机时，也可用后台为原设备位生成的激活码，绑回原来的位置</string>
     <string name="ac_submit">激活</string>
     <string name="ac_submitting">正在激活</string>
     <string name="ac_back">返回</string>
@@ -103,8 +103,6 @@
     <string name="ac_too_long">激活码是 12 位，多输了</string>
 
     <string name="done_title">已激活</string>
-    <string name="done_project">项目</string>
-    <string name="done_slot">设备位</string>
     <string name="done_next">等待后台发布导览内容</string>
     <string name="gw_online">已连接设备网关</string>
     <string name="gw_connecting">正在连接设备网关</string>
@@ -115,6 +113,69 @@
     <string name="info_ip">IP 地址</string>
     <string name="info_android">系统</string>
     <string name="info_version">版本</string>
-    <string name="info_device_id">设备 ID</string>
+    <!-- 页面角落版本行：App 版本 · 内容版本 -->
+    <string name="info_version_line">%1$s · 内容 %2$s</string>
     <string name="info_none">—</string>
+    <!-- 下载 / 刷新内容进度页 -->
+    <string name="cs_title">更新导览内容</string>
+    <string name="cs_checking">正在向后台确认应有的内容版本</string>
+    <string name="cs_coming">后台已安排更新，等待下发</string>
+    <string name="cs_queued">分批更新中，还没轮到这台终端</string>
+    <string name="cs_downloading">正在下载</string>
+    <string name="cs_retrying">网络中断，第 %1$d 次重试，%2$s后继续，已下部分保留</string>
+    <string name="cs_verifying">正在逐个校验文件</string>
+    <string name="cs_waiting_idle">下载完成，等没人使用时切换</string>
+    <string name="cs_switching">正在切换到新内容</string>
+    <string name="cs_done_updated">已更新到 v%1$d</string>
+    <string name="cs_done_current">已是最新内容</string>
+    <string name="cs_done_no_release">后台还没有发布导览内容</string>
+    <string name="cs_failed_keep">更新没有完成：%1$s。当前内容照常可用</string>
+    <string name="cs_failed_first">更新没有完成：%1$s。后台重试时从已下部分继续</string>
+    <string name="cs_label_file">当前文件</string>
+    <string name="cs_label_bytes">已下载</string>
+    <string name="cs_label_speed">速度</string>
+    <string name="cs_label_eta">剩余时间</string>
+    <string name="cs_label_files">已校验</string>
+    <string name="cs_estimating">估算中</string>
+    <string name="cs_files_value">%1$d / %2$d 个文件</string>
+    <string name="cs_progress_desc">总进度 %1$d%%</string>
+    <string name="cs_err_download">网络下载失败</string>
+    <string name="cs_err_disk">存储空间不足</string>
+    <string name="cs_err_hash">文件校验不通过</string>
+    <string name="cs_err_switch">切换新内容失败</string>
+    <string name="cs_err_key">内容签名不受这台终端信任</string>
+    <string name="cs_err_reconcile">连不上后台</string>
+    <string name="cs_err_superseded">有更新的下发，本次已停止</string>
+    <string name="cs_close">返回</string>
+    <string name="mt_refresh_content">刷新内容</string>
+    <!-- 下发提示（维护页；安静下发只在这里显示） -->
+    <string name="mt_rollout_updating">有新内容正在更新 · %1$s</string>
+    <string name="mt_rollout_updating_plain">有新内容正在更新</string>
+    <string name="mt_rollout_percent">%1$d%%</string>
+    <string name="mt_rollout_ready">新内容已就绪，空闲时自动切换</string>
+    <string name="mt_rollout_done">已更新到 %1$s</string>
+    <string name="mt_rollout_failed">更新没有完成：%1$s</string>
+
+    <string name="ss_title">服务器地址</string>
+    <string name="ss_subtitle">换服务器时在这里改，不用重装。改完要先连上新服务器，通过检查才能保存</string>
+    <string name="ss_label">新地址</string>
+    <string name="ss_hint">例如 zhijing.example.com 或 10.0.0.5</string>
+    <string name="ss_current">当前地址</string>
+    <string name="ss_no_address">还没有（要填一个）</string>
+    <string name="ss_test">测试连接</string>
+    <string name="ss_save">保存</string>
+    <string name="ss_restore">恢复默认</string>
+    <string name="ss_close">返回</string>
+    <string name="ss_reactivate">保存新地址后，这台设备要重新激活：会回到设备码页，需要重新在后台认领</string>
+    <string name="ss_pin_setup">先设一个 4–6 位维护密码，进服务器设置、维护都要用</string>
+    <string name="ss_pin_confirm">再输一遍</string>
+    <string name="ss_pin_next">下一步</string>
+    <string name="ss_pin_save">保存密码</string>
+    <string name="ss_pin_note">密码只存在这台终端里，忘了要找现场管理员</string>
+    <string name="ss_bad_address">地址不对：填域名或 IP 就行，例如 zhijing.example.com 或 10.0.0.5</string>
+    <string name="ss_test_ok">连接成功，这是知径服务器</string>
+    <string name="ss_saved">已保存</string>
+    <string name="ss_restored">已恢复默认地址</string>
+    <string name="ss_save_failed">地址没存上，请再试一次</string>
+    <string name="ss_no_default">这台终端没有内置默认地址</string>
 </resources>

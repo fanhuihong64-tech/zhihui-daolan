@@ -33,8 +33,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 底图渲染引擎（终端体验设计 §11.3「MapEngine 接口」）：只负责底图与手势，点位、您在这里等叠加层由
- * MarkerLayer 按 [MapCamera] 统一画，所以换引擎不影响叠加层。
+ * 底图渲染引擎（终端体验设计 §11.3「MapEngine 接口」）：负责底图与手势。
+ * 叠加层分工：导航线路由 [drawsRoute] 决定谁画；点位标记与「您在这里」由 [drawsMarkers] 决定——
+ * MapLibre 引擎把标记画进 GL 符号层（与底图同一场景，拖动缩放零漂移，数据经 LocalMarkerFeed 喂入），
+ * 后备渲染器没有 GL，仍由 MarkerLayer 按 [MapCamera] 用 Compose 画在上面。
  *
  * - [MapLibreEngine]：正式渲染器（GPU 瓦片引擎，直接读本地 PMTiles）。
  * - [TileMapEngine]：Compose 后备渲染器（自己读 PMTiles 解码瓦片）。用于 JVM 截图测试（Robolectric 不能加载
@@ -43,6 +45,15 @@ import kotlin.math.roundToInt
 interface MapEngine {
     @Composable
     fun Basemap(content: GuideContent, camera: MapCamera, interactive: Boolean, modifier: Modifier)
+
+    /** 引擎自己画导航路线（line 层，读 LocalRouteLine）；为 false 时由 Compose 叠加层 RouteLayer 画 */
+    val drawsRoute: Boolean get() = false
+
+    /**
+     * 引擎自己画点位标记与「您在这里」（GL 符号层，读 LocalMarkerFeed）；为 true 时 MarkerLayer
+     * 只负责把标记数据写进 feed、不再画 Compose 覆盖层。为 false（后备渲染器）时 MarkerLayer 照旧画。
+     */
+    val drawsMarkers: Boolean get() = false
 }
 
 val LocalMapEngine = staticCompositionLocalOf<MapEngine> { TileMapEngine }
@@ -62,6 +73,13 @@ class TileSource(val basemap: PackageBasemap, file: File) {
         val image = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
         if (image == null) missing += key else cache.put(key, image)
         return image
+    }
+
+    /** 不进缓存地解一张瓦片（取底图边缘色用，调用方负责 recycle） */
+    fun decodeRaw(level: Int, tx: Int, ty: Int): android.graphics.Bitmap? {
+        val (z, x, y) = BasemapProjection.tileZxy(basemap, level, tx, ty)
+        val bytes = runCatching { tiles.tile(z, x, y) }.getOrNull() ?: return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
 
     fun close() = tiles.close()
@@ -100,6 +118,10 @@ fun DrawScope.drawBasemap(source: TileSource, camera: MapCamera) {
     if (wanted > 0) drawLevel(wanted)
 }
 
+/** #RRGGBB → Compose 颜色 */
+fun edgeFill(hex: String): androidx.compose.ui.graphics.Color =
+    androidx.compose.ui.graphics.Color(0xFF000000 or hex.substring(1).toLong(16))
+
 object TileMapEngine : MapEngine {
     @Composable
     override fun Basemap(content: GuideContent, camera: MapCamera, interactive: Boolean, modifier: Modifier) {
@@ -119,9 +141,13 @@ object TileMapEngine : MapEngine {
                     })
                 }
         }
+        AnimateCamera(camera)
+        val fill = camera.edgeColor?.let { edgeFill(it) }
         Canvas(gestures) {
             // 读这几个状态，让 Compose 在相机变化时重画
             camera.cx + camera.cy + camera.scale
+            // 底图外的留白（底图比屏幕小、或为保「您在这里」可见露的边）用底图边缘主色铺满，不出黑边
+            if (fill != null) drawRect(fill)
             drawBasemap(source, camera)
         }
     }

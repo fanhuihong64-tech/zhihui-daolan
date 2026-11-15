@@ -3,9 +3,15 @@ import {
   API_PREFIX,
   cursorPageInputSchema,
   cursorPageSchema,
+  expectedVersionSchema,
   idSchema,
 } from '../conventions/index.js'
-import { projectDetailSchema, projectSchema } from '../entities/project.js'
+import {
+  projectDetailSchema,
+  projectProgressSchema,
+  projectSchema,
+  projectSummarySchema,
+} from '../entities/project.js'
 import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
@@ -47,4 +53,52 @@ export const project = {
     .errors(errorsFor('PROJECT_NOT_FOUND'))
     .input(z.object({ id: idSchema }))
     .output(projectDetailSchema),
+
+  update: base
+    .meta({ permission: 'project.project.update', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/projects/{id}`,
+      summary: '修改项目（名称、简称、本项目隐藏的设备类型）',
+      tags: ['project'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'VERSION_CONFLICT', 'DEVICE_TYPE_NOT_FOUND'))
+    .input(
+      z.object({
+        id: idSchema,
+        expectedVersion: expectedVersionSchema,
+        name: z.string().trim().min(1).max(100).optional(),
+        shortName: z.string().trim().min(1).max(12).nullable().optional(),
+        hiddenDeviceTypes: z.array(idSchema).max(50).optional(),
+      }),
+    )
+    .output(projectSchema),
+
+  progress: base
+    .meta({ permission: 'project.project.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/projects/{id}/progress`,
+      summary: '项目进度（工作台「下一步」引导用）',
+      tags: ['project'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(projectProgressSchema),
+
+  summaries: base
+    .meta({ permission: 'project.project.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/project-summaries`,
+      summary: '本单位的项目一览',
+      description:
+        '登录后第一屏：每个项目的点位、设备位、在线/离线设备、最近发布、是否有未发布改动与封面底图。只含当前账号能看的项目。',
+      tags: ['project'],
+    })
+    .output(
+      z
+        .object({ items: z.array(projectSummarySchema) })
+        .meta({ id: 'ProjectSummaryList', title: '项目一览' }),
+    ),
 }

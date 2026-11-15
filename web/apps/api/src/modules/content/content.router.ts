@@ -2,6 +2,7 @@ import { contractError } from '../../auth/errors.js'
 import { type Principal, projectScopeOf, type RequestContext } from '../../context.js'
 import { guarded } from '../../orpc/implementer.js'
 import type { MediaLibrary } from '../media/library.pg.js'
+import type { MediaUploads } from '../media/uploads.pg.js'
 import type { ContentImporter } from './importer.pg.js'
 import type { ContentActor, ContentService } from './texts.pg.js'
 import type { VoiceService } from './voice.pg.js'
@@ -38,11 +39,13 @@ export function createContentRouters(deps: {
   importer?: ContentImporter | undefined
   voice?: VoiceService | undefined
   media?: MediaLibrary | undefined
+  mediaUploads?: MediaUploads | undefined
 }) {
   const c = () => need(deps.content)
   const imp = () => need(deps.importer)
   const v = () => need(deps.voice)
   const m = () => need(deps.media)
+  const mu = () => need(deps.mediaUploads)
   const a = contentActorOf
 
   return {
@@ -57,6 +60,9 @@ export function createContentRouters(deps: {
     poiText: {
       matrix: guarded.poiText.matrix.handler(({ input, context }) =>
         c().matrix(a(context), input.projectId),
+      ),
+      ofPoi: guarded.poiText.ofPoi.handler(({ input, context }) =>
+        c().ofPoi(a(context), input.poiId),
       ),
       upsert: guarded.poiText.upsert.handler(({ input, context }) =>
         c().upsertText(a(context), input),
@@ -122,12 +128,22 @@ export function createContentRouters(deps: {
       latest: guarded.contentImport.latest.handler(async ({ input, context }) => ({
         batch: await imp().latest(a(context), input.projectId),
       })),
+      template: guarded.contentImport.template.handler(({ input, context }) =>
+        imp().template(a(context), input.projectId),
+      ),
+      place: guarded.contentImport.place.handler(({ input, context }) =>
+        imp().place(a(context), input),
+      ),
     },
     voice: {
       status: guarded.voice.status.handler(({ context }) => v().status(a(context))),
-      configure: guarded.voice.configure.handler(({ input, context }) =>
-        v().configure(a(context), input),
+      select: guarded.voice.select.handler(({ input, context }) =>
+        v().select(a(context), input.kind),
       ),
+      health: guarded.voice.health.handler(({ context }) => v().health(a(context))),
+      jobs: guarded.voice.jobs.handler(async ({ input, context }) => ({
+        items: await v().jobs(a(context), input.projectId, input.poiId),
+      })),
       voices: guarded.voice.voices.handler(async ({ input, context }) => ({
         items: await v().voices(a(context), input.locale),
       })),
@@ -138,6 +154,12 @@ export function createContentRouters(deps: {
         v().generate(a(context), input),
       ),
       job: guarded.voice.job.handler(({ input, context }) => v().job(a(context), input.id)),
+      cancel: guarded.voice.cancel.handler(({ input, context }) =>
+        v().cancel(a(context), input.id),
+      ),
+      retryFailed: guarded.voice.retryFailed.handler(({ input, context }) =>
+        v().retryFailed(a(context), input.id),
+      ),
       progress: guarded.voice.progress.handler(async function* ({ input, context, signal }) {
         const actor = a(context)
         let last = ''
@@ -173,6 +195,16 @@ export function createContentRouters(deps: {
           tags: input.tags,
         }),
       ),
+      lookup: guarded.media.lookup.handler(({ input, context }) => m().lookup(a(context), input)),
+      uploadStart: guarded.media.uploadStart.handler(({ input, context }) =>
+        mu().start(a(context), input),
+      ),
+      uploadComplete: guarded.media.uploadComplete.handler(({ input, context }) =>
+        mu().complete(a(context), input.uploadId),
+      ),
+      deriveRetry: guarded.media.deriveRetry.handler(({ input, context }) =>
+        m().retryDerive(a(context), input.id),
+      ),
       list: guarded.media.list.handler(({ input, context }) => m().list(a(context), input)),
       get: guarded.media.get.handler(({ input, context }) => m().get(a(context), input.id)),
       update: guarded.media.update.handler(({ input, context }) => m().update(a(context), input)),
@@ -182,15 +214,20 @@ export function createContentRouters(deps: {
       remove: guarded.media.remove.handler(async ({ input, context }) => ({
         removed: await m().remove(a(context), input.id),
       })),
-      attach: guarded.media.attach.handler(async ({ input, context }) => ({
-        items: await m().attach(a(context), input),
-      })),
-      detach: guarded.media.detach.handler(async ({ input, context }) => ({
-        items: await m().detach(a(context), input),
-      })),
-      ofPoi: guarded.media.ofPoi.handler(async ({ input, context }) => ({
-        items: await m().ofPoi(a(context), input.poiId),
-      })),
+      attach: guarded.media.attach.handler(({ input, context }) => m().attach(a(context), input)),
+      detach: guarded.media.detach.handler(({ input, context }) => m().detach(a(context), input)),
+      ofPoi: guarded.media.ofPoi.handler(({ input, context }) =>
+        m().ofPoi(a(context), input.poiId),
+      ),
+      updatePoiItem: guarded.media.updatePoiItem.handler(({ input, context }) =>
+        m().updatePoiItem(a(context), input),
+      ),
+      reorderPoi: guarded.media.reorderPoi.handler(({ input, context }) =>
+        m().reorderPoi(a(context), input),
+      ),
+      setPlayback: guarded.media.setPlayback.handler(({ input, context }) =>
+        m().setPlayback(a(context), input),
+      ),
     },
   }
 }

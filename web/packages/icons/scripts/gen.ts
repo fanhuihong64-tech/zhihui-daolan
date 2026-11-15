@@ -130,10 +130,16 @@ res(
 const S = 54
 const off = (ADAPTIVE.size - S) / 2
 const k = S / MARK.size
-const sealVector =
-  `        <path\n            android:pathData="M${MARK.radius},0 H${MARK.size - MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 ${MARK.size},${MARK.radius} V${MARK.size - MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 ${MARK.size - MARK.radius},${MARK.size} H${MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 0,${MARK.size - MARK.radius} V${MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 ${MARK.radius},0 Z"\n            android:fillColor="${argb(seal)}" />\n` +
-  trailVector(argb(onSeal))
-res('drawable/splash_mark.xml', vector(group(sealVector, off, off, k)))
+const sealVector = (face: string, mark: string) =>
+  `        <path\n            android:pathData="M${MARK.radius},0 H${MARK.size - MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 ${MARK.size},${MARK.radius} V${MARK.size - MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 ${MARK.size - MARK.radius},${MARK.size} H${MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 0,${MARK.size - MARK.radius} V${MARK.radius} A${MARK.radius},${MARK.radius} 0 0,1 ${MARK.radius},0 Z"\n            android:fillColor="${argb(face)}" />\n` +
+  trailVector(argb(mark))
+// 朱砂印只给启动页；墨白页面用墨色印面白字，深色页面用反白（浅印面、黛蓝字）
+res('drawable/splash_mark.xml', vector(group(sealVector(seal, onSeal), off, off, k)))
+res('drawable/splash_mark_ink.xml', vector(group(sealVector(ink, onSeal), off, off, k)))
+res(
+  'drawable/splash_mark_inverse.xml',
+  vector(group(sealVector(D.text.primary, L.brand.night), off, off, k)),
+)
 
 const xml = (body: string) => `<?xml version="1.0" encoding="utf-8"?>\n<!-- ${HEADER} -->\n${body}`
 res(

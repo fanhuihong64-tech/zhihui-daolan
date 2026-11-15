@@ -9,7 +9,14 @@
   "files": {
     "ignoreUnknown": true,
     "maxSize": 4194304,
-    "includes": ["**", "!**/dist", "!**/coverage", "!**/.turbo", "!**/migrations/meta"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/coverage",
+      "!**/.turbo",
+      "!**/migrations/meta",
+      "!packages/sdk/openapi.json"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -25,7 +32,48 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "suspicious": {
+        "noUndeclaredEnvVars": {
+          "level": "warn",
+          "options": {
+            "allowedEnvVars": [
+              "ADMIN_ORIGIN",
+              "API_ORIGIN",
+              "API_URL",
+              "DWELL_MS",
+              "BOOTSTRAP_ADMIN_PASSWORD",
+              "DEV",
+              "DEV_ADMIN_IDENTIFIER",
+              "DEV_ADMIN_PASSWORD",
+              "DEVICE_TOKEN_KID",
+              "DEVICE_TOKEN_PRIVATE_KEY",
+              "E2E_PLATFORM_IDENTIFIER",
+              "E2E_PLATFORM_PASSWORD",
+              "GATEWAY_URL",
+              "INIT_CWD",
+              "MODE",
+              "PW_CHROMIUM",
+              "PW_CHROMIUM_PATH",
+              "ZJ_T29_SHOTS",
+              "PW_PORT",
+              "PROBE_ORIGIN",
+              "Q1_PROJECT_A",
+              "Q1_PROJECT_B",
+              "Q1_USER_B_IDENTIFIER",
+              "Q1_USER_B_PASSWORD",
+              "SCREENS_DIR",
+              "UPDATE_VECTORS",
+              "ZJ_API_URL",
+              "ZJ_BASEMAP_FILE",
+              "ZJ_H5_SHOTS",
+              "ZJ_PACKAGE_SIGNING_SEED",
+              "ZJ_SIM_USAGE_POI",
+              "ZJ_TTS_TEST_TONE"
+            ]
+          }
+        }
+      }
     }
   },
   "css": {

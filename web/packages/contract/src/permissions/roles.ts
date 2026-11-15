@@ -4,6 +4,7 @@
  */
 
 import { type DataScopeKind, PERMISSIONS, type Permission } from './catalog.js'
+import { PROJECT_PERMISSIONS } from './levels.js'
 
 /** 角色所属层级：决定哪类租户可以使用这个模板。 */
 export type RoleLevel = 'platform' | 'agent' | 'tenant' | 'field'
@@ -37,6 +38,7 @@ const READ_CONTENT: Permission[] = [
   'content.voice.read',
   'content.knowledge.read',
   'media.asset.read',
+  'release.notice.read',
 ]
 const TENANT_ALL = PERMISSIONS.filter((p) => !p.startsWith('platform.') && !p.startsWith('agent.'))
 
@@ -116,6 +118,14 @@ export const ROLE_TEMPLATES = [
     defaultScope: 'all',
   }),
   template({
+    key: 'project.admin',
+    name: '项目管理员',
+    level: 'tenant',
+    description: '管理被分配项目里的空间、点位、内容、设备与发布；看不到系统设置和别人的项目',
+    permissions: PROJECT_PERMISSIONS,
+    defaultScope: 'projects',
+  }),
+  template({
     key: 'tenant.editor',
     name: '内容编辑',
     level: 'tenant',
@@ -134,11 +144,14 @@ export const ROLE_TEMPLATES = [
       'content.voice.generate',
       'content.voice.lexicon',
       'content.knowledge.manage',
+      'ai.livetranslate.use',
       'media.asset.upload',
       'media.asset.manage',
       'release.version.read',
       'release.version.submit',
+      'release.customize.edit',
       'release.rollout.read',
+      'release.notice.manage',
     ],
     defaultScope: 'projects',
   }),
@@ -156,6 +169,9 @@ export const ROLE_TEMPLATES = [
       'release.rollout.read',
       'release.rollout.manage',
       'release.rollout.rollback',
+      'release.customize.edit',
+      'release.notice.manage',
+      'insight.stats.read',
     ],
     defaultScope: 'projects',
   }),
@@ -164,7 +180,7 @@ export const ROLE_TEMPLATES = [
     name: '只读查看',
     level: 'tenant',
     description: '看看板、报表、设备状态',
-    permissions: [...READ_CONTENT, 'ops.alert.read'],
+    permissions: [...READ_CONTENT, 'ops.alert.read', 'insight.stats.read'],
     defaultScope: 'all',
   }),
   template({
@@ -196,6 +212,8 @@ export const ROLE_TEMPLATES = [
       'device.command.read',
       'device.command.create',
       'release.rollout.read',
+      'ai.livetranslate.use',
+      'assist.request.handle',
     ],
     defaultScope: 'projects',
   }),

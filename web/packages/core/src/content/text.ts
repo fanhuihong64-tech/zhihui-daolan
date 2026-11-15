@@ -33,18 +33,168 @@ export function scriptSource(t: { body?: string | null; script?: string | null }
   return script || normalizeContent(t.body)
 }
 
+// ───────────────────────── 导入认值清洗 ─────────────────────────
+
+/** 去零宽与控制字符（保留换行/制表：名称清洗会把它们折成空格，正文要保住段落） */
+function stripZeroWidthAndControls(text: string): string {
+  let out = ''
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) as number
+    const bad =
+      cp <= 0x08 ||
+      cp === 0x0b ||
+      cp === 0x0c ||
+      (cp >= 0x0e && cp <= 0x1f) ||
+      (cp >= 0x7f && cp <= 0x9f) ||
+      (cp >= 0x200b && cp <= 0x200f) ||
+      (cp >= 0x202a && cp <= 0x202e) ||
+      cp === 0x2060 ||
+      cp === 0xfeff
+    if (!bad) out += ch
+  }
+  return out
+}
+
+/**
+ * 名称类清洗（导入的名称、别名、类型）：NFKC（全角字母数字转半角、兼容字转统一字）、
+ * 去零宽与控制字符、空白合并成一个空格、去首尾空白；部首区（U+2E80–U+2FDF）再逐字
+ * 查 RADICAL_UNIFIED 表转统一汉字——部首补充区多数字没有 NFKC 分解，光靠 NFKC 转不动
+ * （如 ⻓廊 不转成长廊，匹配/别名索引都会对不上）；表中没有的 ⺀、⺚ 保留原字。
+ */
+export function cleanImportName(text: string | null | undefined): string {
+  if (!text) return ''
+  const cleaned = stripZeroWidthAndControls(text.normalize('NFKC')).replace(/\s+/g, ' ').trim()
+  let out = ''
+  for (const ch of cleaned) {
+    const cp = ch.codePointAt(0) as number
+    out += cp >= 0x2e80 && cp <= 0x2fdf ? (RADICAL_UNIFIED.get(ch) ?? ch) : ch
+  }
+  return out
+}
+
+/**
+ * 部首区 → 统一汉字映射表（U+2E80–U+2FDF）。来源：Unicode 的 EquivalentUnifiedIdeograph
+ * 数据与康熙部首的 NFKC 兼容分解（两批数据零冲突，合并取并集），共 328 条，覆盖两区
+ * 全部已分配字。两串按码点一一对应（源串按码位升序）。U+2E80（⺀）与 U+2E9A（⺚）
+ * 在 Unicode 里没有对应的统一汉字，不在表中，清洗时保留原字。
+ */
+const RADICAL_FROM =
+  '⺁⺂⺃⺄⺅⺆⺇⺈⺉⺊⺋⺌⺍⺎⺏⺐⺑⺒⺓⺔⺕⺖⺗⺘⺙⺛⺜⺝⺞⺟⺠⺡⺢⺣⺤⺥⺦⺧' +
+  '⺨⺩⺪⺫⺬⺭⺮⺯⺰⺱⺲⺳⺴⺵⺶⺷⺸⺹⺺⺻⺼⺽⺾⺿⻀⻁⻂⻃⻄⻅⻆⻇⻈⻉⻊⻋⻌⻍' +
+  '⻎⻏⻐⻑⻒⻓⻔⻕⻖⻗⻘⻙⻚⻛⻜⻝⻞⻟⻠⻡⻢⻣⻤⻥⻦⻧⻨⻩⻪⻫⻬⻭⻮⻯⻰⻱⻲⻳' +
+  '⼀⼁⼂⼃⼄⼅⼆⼇⼈⼉⼊⼋⼌⼍⼎⼏⼐⼑⼒⼓⼔⼕⼖⼗⼘⼙⼚⼛⼜⼝⼞⼟⼠⼡⼢⼣⼤⼥' +
+  '⼦⼧⼨⼩⼪⼫⼬⼭⼮⼯⼰⼱⼲⼳⼴⼵⼶⼷⼸⼹⼺⼻⼼⼽⼾⼿⽀⽁⽂⽃⽄⽅⽆⽇⽈⽉⽊⽋' +
+  '⽌⽍⽎⽏⽐⽑⽒⽓⽔⽕⽖⽗⽘⽙⽚⽛⽜⽝⽞⽟⽠⽡⽢⽣⽤⽥⽦⽧⽨⽩⽪⽫⽬⽭⽮⽯⽰⽱' +
+  '⽲⽳⽴⽵⽶⽷⽸⽹⽺⽻⽼⽽⽾⽿⾀⾁⾂⾃⾄⾅⾆⾇⾈⾉⾊⾋⾌⾍⾎⾏⾐⾑⾒⾓⾔⾕⾖⾗' +
+  '⾘⾙⾚⾛⾜⾝⾞⾟⾠⾡⾢⾣⾤⾥⾦⾧⾨⾩⾪⾫⾬⾭⾮⾯⾰⾱⾲⾳⾴⾵⾶⾷⾸⾹⾺⾻⾼⾽' +
+  '⾾⾿⿀⿁⿂⿃⿄⿅⿆⿇⿈⿉⿊⿋⿌⿍⿎⿏⿐⿑⿒⿓⿔⿕'
+const RADICAL_TO =
+  '厂乛乚乙亻冂𠘨刀刂卜㔾小尐兀尣尢𡯂巳幺彑𫜹忄心扌攵旡日月歺母民氵氺灬爫爬丬牛' +
+  '犭王𤴔目示礻𥫗糹纟罓罒㓁冗𦉫羊𦍌𦍋耂肀聿肉𦥑艹艺艻虎衤覀西见角𧢲讠贝𧾷车辶辷' +
+  '辸邑钅長镸长门𨸏阝雨青韦页风飞食𩙿飠饣𩠐马骨鬼鱼鸟卤麦黄黾斉齐歯齿竜龙龜亀龟' +
+  '一丨丶丿乙亅二亠人儿入八冂冖冫几凵刀力勹匕匚匸十卜卩厂厶又口囗土士夂夊夕大女' +
+  '子宀寸小尢尸屮山巛工己巾干幺广廴廾弋弓彐彡彳心戈戶手支攴文斗斤方无日曰月木欠' +
+  '止歹殳毋比毛氏气水火爪父爻爿片牙牛犬玄玉瓜瓦甘生用田疋疒癶白皮皿目矛矢石示禸' +
+  '禾穴立竹米糸缶网羊羽老而耒耳聿肉臣自至臼舌舛舟艮色艸虍虫血行衣襾見角言谷豆豕' +
+  '豸貝赤走足身車辛辰辵邑酉釆里金長門阜隶隹雨靑非面革韋韭音頁風飛食首香馬骨高髟' +
+  '鬥鬯鬲鬼魚鳥鹵鹿麥麻黃黍黑黹黽鼎鼓鼠鼻齊齒龍龜龠'
+const RADICAL_FROM_CHARS = [...RADICAL_FROM]
+const RADICAL_TO_CHARS = [...RADICAL_TO]
+const RADICAL_UNIFIED: ReadonlyMap<string, string> = new Map(
+  RADICAL_FROM_CHARS.map((ch, i) => [ch, RADICAL_TO_CHARS[i] as string] as const),
+)
+
+/**
+ * 正文清洗：只做定向映射，不做整体 NFKC（整体转会把中文标点改成半角）。
+ * 部首区（U+2E80–U+2FDF）逐字查 RADICAL_UNIFIED 表转统一汉字（部首补充区多数字
+ * 没有 NFKC 分解、靠查表才转得动；表中没有的 ⺀、⺚ 无对应统一字，保留原字）、
+ * 兼容汉字（U+F900–U+FAFF）走 NFKC 逐字转统一汉字、
+ * 全角字母数字（U+FF10–U+FF19 / U+FF21–U+FF3A / U+FF41–U+FF5A）转半角、去零宽字符；
+ * 其余字符（包括中文标点）原样保留。
+ */
+export function cleanImportBody(text: string | null | undefined): string {
+  if (!text) return ''
+  let out = ''
+  for (const ch of stripZeroWidthAndControls(text)) {
+    const cp = ch.codePointAt(0) as number
+    if (cp >= 0x2e80 && cp <= 0x2fdf) {
+      out += RADICAL_UNIFIED.get(ch) ?? ch
+    } else if (cp >= 0xf900 && cp <= 0xfaff) {
+      out += ch.normalize('NFKC')
+    } else if (
+      (cp >= 0xff10 && cp <= 0xff19) ||
+      (cp >= 0xff21 && cp <= 0xff3a) ||
+      (cp >= 0xff41 && cp <= 0xff5a)
+    ) {
+      out += String.fromCodePoint(cp - 0xfee0)
+    } else out += ch
+  }
+  return out
+}
+
+/**
+ * 简介自动摘取：正文第一段压平空白后，优先在 maxChars 内最后一个句末收尾；没有句末就硬截并加省略号。
+ * 保存时简介为空才摘，摘完就是普通字段值，管理员可改。
+ */
+export function deriveSummary(body: string | null | undefined, maxChars = 120): string {
+  const first = (normalizeContent(body) || '')
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .find((p) => p.length > 0)
+  if (!first) return ''
+  if (first.length <= maxChars) return first
+  const window = first.slice(0, maxChars)
+  const ends = ['。', '！', '？', '.', '!', '?', '；', ';']
+  let cut = -1
+  for (const e of ends) cut = Math.max(cut, window.lastIndexOf(e))
+  if (cut >= Math.floor(maxChars * 0.4)) return window.slice(0, cut + 1)
+  return `${window}…`
+}
+
+/**
+ * 屏上放不下时缩短显示：与摘取同规则（句末优先），只影响显示、不改存量文本。
+ * 终端列表/卡片上的简介用它，详情页给全文。
+ */
+export function fitDisplayText(text: string | null | undefined, maxChars: number): string {
+  const flat = (normalizeContent(text) || '').replace(/\s+/g, ' ').trim()
+  if (flat.length <= maxChars) return flat
+  return deriveSummary(flat, maxChars)
+}
+
 // ───────────────────────── 列名映射 ─────────────────────────
 
-export type ImportField = 'code' | 'title' | 'summary' | 'body' | 'script' | 'lang' | 'alias'
+export type ImportField =
+  | 'code'
+  | 'title'
+  | 'summary'
+  | 'body'
+  | 'script'
+  | 'lang'
+  | 'alias'
+  | 'type'
 
 const FIELD_SYNONYMS: Record<ImportField, string[]> = {
   code: ['编号', '点位编号', '序号', 'id', 'no', 'code', '点位代码', '编码'],
-  title: ['名称', '点位名称', '景点名称', '标题', 'name', 'title', 'poi', '名字'],
+  title: [
+    '名称',
+    '点位名称',
+    '景点名称',
+    '景点名',
+    '地点名称',
+    '地点名',
+    '标题',
+    'name',
+    'title',
+    'poi',
+    '名字',
+  ],
   summary: ['简介', '摘要', '短介绍', '概述', 'summary', 'brief', 'shortdescription'],
   body: [
     '正文',
     '介绍',
     '详细介绍',
+    '详细说明',
+    '景点介绍',
     '详情',
     '内容',
     'description',
@@ -66,6 +216,7 @@ const FIELD_SYNONYMS: Record<ImportField, string[]> = {
   ],
   lang: ['语种', '语言', 'lang', 'language', 'locale'],
   alias: ['别名', '又名', '俗称', 'alias', 'aka'],
+  type: ['类型', '分类', '类别', '点位类型', '点位分类', 'type', 'category', 'kind'],
 }
 
 /** 表头里的语种写法 → 内容语种 */
@@ -129,6 +280,89 @@ export function looseKey(text: string): string {
 export interface HeaderGuess {
   field: ImportField | null
   lang: string | null
+}
+
+const median = (xs: number[]): number => {
+  if (!xs.length) return 0
+  const s = [...xs].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)] as number
+}
+
+/**
+ * 没有表头时按内容认列（批量导入 D2）：看每列的值长什么样——
+ * 语种词列 → lang；短而唯一的编码列 → code；取值明显重复而短的列 → type（类型，最多一列）；
+ * 其余文本列按中位长度分：最短的是名称 title、最长的是介绍 body、中间的是简介 summary。
+ * 认不出的返回 null（忽略）。纯启发式，认错了用户可在对列步改，改过的映射会被记住。
+ */
+export function inferColumnsByContent(
+  columns: readonly (readonly string[])[],
+): (ImportField | null)[] {
+  const stats = columns.map((cells) => {
+    const values = cells.map((c) => (c ?? '').trim()).filter(Boolean)
+    const distinct = new Set(values).size
+    return {
+      values,
+      distinct,
+      medianLen: median(values.map((v) => [...v].length)),
+      langHits: values.filter((v) => langCellValue(v)).length,
+    }
+  })
+  const out: (ImportField | null)[] = columns.map(() => null)
+  stats.forEach((s, i) => {
+    if (!s.values.length) return
+    if (s.langHits / s.values.length >= 0.7) out[i] = 'lang'
+  })
+  stats.forEach((s, i) => {
+    if (out[i] || !s.values.length) return
+    const codeLike =
+      s.values.filter((v) => /^[\p{L}\d][\w-]*$/u.test(v) && [...v].length <= 20).length /
+      s.values.length
+    if (codeLike >= 0.8 && s.distinct / s.values.length >= 0.8) out[i] = 'code'
+  })
+  // 类型列只认「取值明显重复的短列」：全是不同值的短列多半是名称，不能因为行数少就判类型
+  // （小表里名称列曾被误判成类型，导致标题全空、还多出一列类型）。且全表最多一列类型，
+  // 多列都像时取重复程度最高的一列，其余留给下面的文本列逻辑。
+  const typeCandidates: number[] = []
+  stats.forEach((s, i) => {
+    if (out[i] || !s.values.length) return
+    const ratio = s.distinct / s.values.length
+    const shortSet =
+      s.distinct <= 12 &&
+      s.values.every((v) => [...v].length <= 10 && !/[。！？.!?\n]/.test(v)) &&
+      s.distinct < s.values.length &&
+      ratio <= 0.7
+    if (shortSet) typeCandidates.push(i)
+  })
+  if (typeCandidates.length) {
+    typeCandidates.sort((a, b) => {
+      const sa = stats[a] as (typeof stats)[number]
+      const sb = stats[b] as (typeof stats)[number]
+      return (
+        sa.distinct / sa.values.length - sb.distinct / sb.values.length ||
+        sa.medianLen - sb.medianLen ||
+        a - b
+      )
+    })
+    out[typeCandidates[0] as number] = 'type'
+  }
+  const textCols = stats
+    .map((s, i) => ({ i, medianLen: s.medianLen, n: s.values.length }))
+    .filter((c) => !out[c.i] && c.n > 0)
+    .sort((a, b) => a.medianLen - b.medianLen)
+  if (textCols.length === 1) {
+    const c = textCols[0] as { i: number; medianLen: number }
+    out[c.i] = c.medianLen <= 40 ? 'title' : 'body'
+  } else if (textCols.length >= 2) {
+    const first = textCols[0] as { i: number }
+    const last = textCols[textCols.length - 1] as { i: number }
+    out[first.i] = 'title'
+    out[last.i] = 'body'
+    if (textCols.length >= 3) {
+      const mid = textCols[1] as { i: number }
+      out[mid.i] = 'summary'
+    }
+  }
+  return out
 }
 
 /** 解析一个表头：字段 + 语种标记（前缀、后缀、括号内都认） */
@@ -308,7 +542,100 @@ function isSubsequence(small: string, big: string): boolean {
   return i === s.length
 }
 
-/** 模糊相似度：Dice 与编辑距离各占一半（0–1） */
+const CN_DIGITS: Record<string, number> = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+}
+const CN_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 }
+
+function parseCnNumber(seq: string): number | null {
+  if (!seq) return null
+  let result = 0
+  let current = 0
+  let seen = false
+  for (const ch of seq) {
+    if (ch in CN_DIGITS) {
+      current = CN_DIGITS[ch] as number
+      seen = true
+    } else if (ch in CN_UNITS) {
+      const unit = CN_UNITS[ch] as number
+      result += (seen && current !== 0 ? current : 1) * unit
+      current = 0
+      seen = true
+    } else return null
+  }
+  return seen ? result + current : null
+}
+
+/** 名称里的数字（阿拉伯数字与中文数字都认，「六号」与「6号」记同一个数） */
+function extractNameNumbers(text: string): Set<number> {
+  const out = new Set<number>()
+  for (const m of text.matchAll(/\d+/g)) out.add(Number(m[0]))
+  for (const m of text.matchAll(/[零〇一二两三四五六七八九十百千万]+/g)) {
+    const n = parseCnNumber(m[0])
+    if (n !== null) out.add(n)
+  }
+  return out
+}
+
+const DIRECTION_SUFFIXES = '区门口侧岸馆厅部楼层台站场园桥亭洞室停入出'
+const DIRECTION_CHARS = '东南西北中'
+
+/**
+ * 名称里的方位词。单字方位在三处算数：
+ * ① 名称开头（「东停车场」「南入口」——开头方位不同就是不同点位）；
+ * ② 序号旁（紧挨着数字或「号」字：「1号东门」「东1门」「3号西出口」）；
+ * ③ 后接方位后缀（「北区」「东门」一类；用后缀表是为了避免误伤地名用字，
+ * 「停车场」的停、「入口」的入、「出口」的出都已入表）。
+ * 复合方位（东北/东南/西北/西南）出现即算。
+ */
+function extractNameDirections(text: string): Set<string> {
+  const out = new Set<string>()
+  for (const compound of ['东北', '东南', '西北', '西南'])
+    if (text.includes(compound)) out.add(compound)
+  const chars = [...text]
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i] as string
+    if (!DIRECTION_CHARS.includes(ch)) continue
+    const prev = chars[i - 1]
+    const next = chars[i + 1]
+    const atStart = i === 0 && chars.length > 1
+    const byNumber =
+      (prev !== undefined && /[\d零〇一二两三四五六七八九十号]/u.test(prev)) ||
+      (next !== undefined && /\d/u.test(next))
+    const withSuffix = next !== undefined && DIRECTION_SUFFIXES.includes(next)
+    if (atStart || byNumber || withSuffix) out.add(ch)
+  }
+  return out
+}
+
+/**
+ * 区分性成分冲突：两边都有数字（序号）且不同、或两边都有方位且不同，就不是同一个点位——
+ * 「六号卫生间」不是「三号卫生间」，「南区卫生间」也不是「北区卫生间」，哪怕其余字全同。
+ * 方位含名称开头与序号旁的位置（见 extractNameDirections）：「西停车场」与「东停车场」、
+ * 「南入口」与「北入口」同理。只有一边有时不算冲突（「卫生间」与「北区卫生间」仍可能是同一个）。
+ */
+export function hasConflictingQualifier(a: string, b: string): boolean {
+  const na = extractNameNumbers(a)
+  const nb = extractNameNumbers(b)
+  if (na.size && nb.size && ![...na].some((n) => nb.has(n))) return true
+  const da = extractNameDirections(a)
+  const db = extractNameDirections(b)
+  if (da.size && db.size && ![...da].some((d) => db.has(d))) return true
+  return false
+}
+
+/** 模糊相似度：Dice 与编辑距离各占一半（0–1）；数字/方位冲突的名字压到候选阈值以下 */
 export function fuzzyScore(a: string, b: string): number {
   if (!a || !b) return 0
   const len = Math.max([...a].length, [...b].length)
@@ -318,6 +645,7 @@ export function fuzzyScore(a: string, b: string): number {
   const short = Math.min([...a].length, [...b].length)
   if (short >= 2 && (isSubsequence(a, b) || isSubsequence(b, a)))
     score = Math.max(score, 0.6 + (0.3 * short) / len)
+  if (hasConflictingQualifier(a, b)) score = Math.min(score, 0.5)
   return Math.round(score * 1000) / 1000
 }
 

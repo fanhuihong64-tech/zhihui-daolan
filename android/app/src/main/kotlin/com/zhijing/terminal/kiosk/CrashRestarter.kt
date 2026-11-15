@@ -8,6 +8,7 @@ import android.os.Build
 import android.annotation.SuppressLint
 import android.os.Process
 import android.os.SystemClock
+import androidx.core.content.edit
 import com.zhijing.terminal.MainActivity
 import kotlin.system.exitProcess
 
@@ -41,7 +42,7 @@ object CrashRestarter {
         val history = prefs.getString(KEY_TIMES, "").orEmpty()
             .split(',').mapNotNull { it.toLongOrNull() }
         val decision = CrashLoopGuard.record(history, now)
-        prefs.edit().putString(KEY_TIMES, decision.history.joinToString(",")).commit()
+        prefs.edit(commit = true) { putString(KEY_TIMES, decision.history.joinToString(",")) }
         if (!decision.restart) return
 
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

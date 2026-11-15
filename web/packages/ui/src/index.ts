@@ -29,6 +29,7 @@ export {
   type IconButtonProps,
 } from './button.tsx'
 export { Checkbox, type CheckboxProps } from './checkbox.tsx'
+export { ColorPicker, type ColorPickerProps, type ColorSwatchOption } from './color-picker.tsx'
 export {
   Combobox,
   type ComboboxOption,
@@ -52,11 +53,22 @@ export {
   type TextareaProps,
 } from './field.tsx'
 export { Kbd, type KbdProps, keyLabel } from './kbd.tsx'
+export {
+  contrastOf,
+  darkenTo,
+  hexToHsv,
+  hsvToRgb,
+  normalizeHex,
+  rgbToHex,
+  WHITE,
+} from './lib/color.ts'
 export { cx } from './lib/cx.ts'
 export {
   type MotionPreference,
   usePresets,
   useReduceMotion,
+  ZjLightProvider,
+  type ZjLightProviderProps,
   ZjProvider,
   type ZjProviderProps,
 } from './lib/motion.tsx'

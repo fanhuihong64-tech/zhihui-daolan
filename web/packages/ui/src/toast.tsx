@@ -36,6 +36,9 @@ interface ToastApi {
   dismiss: (id: number) => void
 }
 
+/** 同一文案在这个窗口内重复触发只保留一条（批量保存的乐观回包与通知各弹一次时去重） */
+export const TOAST_DEDUPE_MS = 1500
+
 const ToastContext = createContext<ToastApi | null>(null)
 
 /** 发通知：const { toast } = useToast(); toast({ title: '已删除 3 个点位', onUndo }) */
@@ -54,12 +57,20 @@ const toneIcon: Record<ToastTone, ReactNode> = {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([])
   const seq = useRef(0)
+  /** 最近弹过的文案：同一条在 TOAST_DEDUPE_MS 内再来就不叠第二张 */
+  const recent = useRef(new Map<string, { id: number; at: number }>())
   const dismiss = useCallback((id: number) => {
     setItems((list) => list.filter((t) => t.id !== id))
   }, [])
   const toast = useCallback((input: ToastInput) => {
+    const now = Date.now()
+    const key = `${input.title}\u0000${input.description ?? ''}`
+    for (const [k, v] of recent.current) if (now - v.at >= TOAST_DEDUPE_MS) recent.current.delete(k)
+    const last = recent.current.get(key)
+    if (last) return last.id
     seq.current += 1
     const id = seq.current
+    recent.current.set(key, { id, at: now })
     // 最多同时 3 条，新的在下
     setItems((list) => [...list.slice(-2), { ...input, id }])
     return id

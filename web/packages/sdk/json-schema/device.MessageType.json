@@ -5,8 +5,22 @@
   "$defs": {
     "DeviceMessageType": {
       "type": "string",
-      "enum": ["hello", "heartbeat", "command", "command.ack", "auth.refresh", "event", "error"],
-      "title": "消息类型"
+      "enum": [
+        "hello",
+        "heartbeat",
+        "command",
+        "command.ack",
+        "auth.refresh",
+        "event",
+        "error",
+        "assist.raise",
+        "assist.ack",
+        "assist.reply",
+        "assist.signal",
+        "rollout.notice"
+      ],
+      "title": "消息类型",
+      "description": "assist.raise 终端 → 网关：游客求助（含离线补发）；assist.ack 网关 → 终端：已受理与状态变化；assist.reply 网关 → 终端：管理员文字回复；assist.signal 双向：通话信令（WebRTC：响铃、SDP、ICE 候选、降级、挂断；后台浏览器 ↔ api ↔ 网关 ↔ 终端）；rollout.notice 网关 → 终端：有新内容正在更新（B3-5，旧 App 按未知类型忽略，不回执）"
     }
   }
 }

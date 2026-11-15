@@ -147,6 +147,34 @@ export const auth = {
     .input(z.object({ tenantId: idSchema }))
     .output(sessionSchema),
 
+  enterProject: base
+    .meta({ session: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/auth/enter-project`,
+      summary: '进入项目',
+      description:
+        '把会话切到某个项目（项目必须在你的数据范围内）。进入后服务端记住这个项目，下次登录优先落到这里。',
+      tags,
+    })
+    .errors(errorsFor('PROJECT_ACCESS_DENIED', 'NOT_A_MEMBER'))
+    .input(z.object({ projectId: idSchema }))
+    .output(sessionSchema),
+
+  enterSystem: base
+    .meta({ session: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/auth/enter-system`,
+      summary: '返回系统',
+      description:
+        '从项目层回到系统层。只有拥有系统级权限点的账号可以回到系统；项目管理员会收到 SYSTEM_ACCESS_DENIED。',
+      tags,
+    })
+    .errors(errorsFor('SYSTEM_ACCESS_DENIED', 'NOT_A_MEMBER'))
+    .input(z.object({}).optional())
+    .output(sessionSchema),
+
   stepUp: base
     .meta({ session: true })
     .route({

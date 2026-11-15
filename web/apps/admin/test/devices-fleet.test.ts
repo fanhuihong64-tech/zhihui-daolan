@@ -1,16 +1,21 @@
-import type { Device, DeviceSlot } from '@zhijing/contract'
+import type { Device, DeviceCommand, DeviceSlot } from '@zhijing/contract'
 import { describe, expect, it } from 'vitest'
 import {
   batchNames,
+  batchProgress,
+  contentState,
   countByFilter,
   daysLabel,
   describeCommand,
   filterFromStatus,
   formatCode,
   headingLabel,
+  isFinalStatus,
   matchesQuery,
   mergeFleet,
+  nextRotation,
   parseDeviceCodeInput,
+  refreshResultText,
 } from '../src/pages/devices/fleet.ts'
 import { buildXlsx, crc32, zipStore } from '../src/pages/devices/xlsx.ts'
 
@@ -93,7 +98,14 @@ describe('设备位 + 设备合表', () => {
     expect(rows.map((r) => r.state)).toEqual(['pending', 'online', 'warning', 'offline'])
   })
   it('计数：告警也算在线', () => {
-    expect(countByFilter(rows)).toEqual({ all: 4, pending: 1, online: 2, offline: 1, alert: 1 })
+    expect(countByFilter(rows)).toEqual({
+      all: 4,
+      pending: 1,
+      online: 2,
+      offline: 1,
+      alert: 1,
+      retired: 0,
+    })
   })
   it('搜索名称、序列号、IP、激活码末 4 位', () => {
     expect(rows.filter((r) => matchesQuery(r, 'sn-d9')).map((r) => r.id)).toEqual(['d9'])
@@ -188,5 +200,94 @@ describe('xlsx', () => {
     expect(text).toContain('xl/worksheets/sheet1.xml')
     expect(text).toContain('北门 &lt;1&gt;')
     expect(text).toContain('ABCD-2345-EFGH')
+  })
+})
+
+describe('批量指令进度', () => {
+  const at = (status: DeviceCommand['status'] | null) => ({
+    command: status ? ({ status } as Pick<DeviceCommand, 'status'>) : null,
+  })
+  it('成功、失败、执行中、排队分开计，只剩排队也算完成', () => {
+    expect(batchProgress([at('succeeded'), at('rejected'), at(null), at('queued')])).toEqual({
+      total: 4,
+      succeeded: 1,
+      failed: 2,
+      inFlight: 0,
+      queued: 1,
+      done: true,
+    })
+    expect(batchProgress([at('delivered'), at('acknowledged')]).done).toBe(false)
+    expect(isFinalStatus('expired')).toBe(true)
+    expect(isFinalStatus('delivered')).toBe(false)
+  })
+})
+
+describe('内容版本对账状态', () => {
+  const desired = (targetStatus: string, rolloutStatus = 'running') => ({
+    releaseSeq: 3,
+    contentHash: 'abcdef0123456789',
+    rolloutStatus,
+    targetStatus,
+  })
+  it('没有下发为 none，哈希一致为 current', () => {
+    expect(contentState({ current: null, desired: null, upToDate: null })).toBe('none')
+    expect(
+      contentState({ current: 'v3 abcdef012345', desired: desired('active'), upToDate: true }),
+    ).toBe('current')
+  })
+  it('当前与期望一致：带哈希、只报序号都算；expected 未知不算', () => {
+    expect(
+      contentState({ current: 'v3 abcdef012345', desired: desired('active'), upToDate: true }),
+    ).toBe('current')
+    expect(contentState({ current: 'v3', desired: desired('active'), upToDate: true })).toBe(
+      'current',
+    )
+  })
+
+  it('下发已 active 但终端版本未知时不是 current，显示版本未知', () => {
+    expect(contentState({ current: null, desired: desired('active'), upToDate: null })).toBe(
+      'unknown',
+    )
+    expect(
+      contentState({ current: '看不懂的版本', desired: desired('active'), upToDate: null }),
+    ).toBe('unknown')
+  })
+
+  it('本批未到、暂停为 waiting，失败单独成态，其余未到期望版本为 update', () => {
+    expect(contentState({ current: null, desired: desired('pending'), upToDate: null })).toBe(
+      'waiting',
+    )
+    expect(
+      contentState({ current: null, desired: desired('queued', 'paused'), upToDate: null }),
+    ).toBe('waiting')
+    expect(
+      contentState({ current: 'v2 aaaaaaaaaaaa', desired: desired('failed'), upToDate: false }),
+    ).toBe('failed')
+    // 终端已报告与期望一致（回执丢了等场景）时，失败态不能盖过 current
+    expect(
+      contentState({ current: 'v3 abcdef012345', desired: desired('failed'), upToDate: true }),
+    ).toBe('current')
+    expect(
+      contentState({
+        current: 'v2 aaaaaaaaaaaa',
+        desired: desired('downloading'),
+        upToDate: false,
+      }),
+    ).toBe('update')
+    expect(
+      contentState({ current: 'v2 aaaaaaaaaaaa', desired: desired('active'), upToDate: false }),
+    ).toBe('update')
+  })
+  it('刷新内容回执说成一句话', () => {
+    expect(refreshResultText({ state: 'current', releaseSeq: 3 })).toBe('已是最新 v3')
+    expect(refreshResultText({ state: 'update', releaseSeq: 4 })).toBe('已开始更新到 v4')
+    expect(refreshResultText({ state: 'none', releaseSeq: null })).toBe('还没有发布过内容')
+    expect(refreshResultText(null)).toBeNull()
+  })
+  it('下次自动轮换按 30 天算', () => {
+    expect(nextRotation('2026-11-01T00:00:00.000Z', 30)?.toISOString()).toBe(
+      '2026-12-01T00:00:00.000Z',
+    )
+    expect(nextRotation(null, 30)).toBeNull()
   })
 })

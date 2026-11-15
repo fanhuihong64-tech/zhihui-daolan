@@ -1,0 +1,13 @@
+{
+  "$id": "https://zhijing.dev/schema/device.ContentTrigger.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceContentTrigger",
+  "$defs": {
+    "DeviceContentTrigger": {
+      "type": "string",
+      "enum": ["command", "boot", "reconnect"],
+      "title": "查询期望版本的起因",
+      "description": "command：收到「刷新内容」指令（会把上次失败的本机目标重新下发）；boot / reconnect：开机、重连后的例行对账（只补发进行中且指令已失效的、或本机内容与已完成版本不一致的）"
+    }
+  }
+}

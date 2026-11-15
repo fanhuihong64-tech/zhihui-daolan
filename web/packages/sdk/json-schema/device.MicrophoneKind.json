@@ -1,0 +1,12 @@
+{
+  "$id": "https://zhijing.dev/schema/device.MicrophoneKind.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceMicrophoneKind",
+  "$defs": {
+    "DeviceMicrophoneKind": {
+      "type": "string",
+      "enum": ["none", "builtin", "usb"],
+      "title": "麦克风来源"
+    }
+  }
+}

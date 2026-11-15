@@ -1,4 +1,4 @@
-import type { IssuedActivationCode, Space } from '@zhijing/contract'
+import type { DeviceType, IssuedActivationCode, Space } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
   Button,
@@ -9,15 +9,17 @@ import {
   icon,
   Notice,
   Select,
+  Sheet,
   Tabs,
   useToast,
 } from '@zhijing/ui'
 import { Check, Copy, FileSpreadsheet, Printer } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
+import { useDeviceTypes } from '../../api/queries.ts'
 import { batchNames, codeSheetRows, formatCode } from './fleet.ts'
 import { LabelPreview, LabelSheet, usePrintLabels } from './labels.tsx'
-import { HEADING_OPTIONS, type PixelPoint, PositionPicker } from './position-picker.tsx'
+import { HEADING_OPTIONS, type PixelPoint, PositionMap } from './position-map.tsx'
 import { buildXlsx, downloadBytes, XLSX_MIME } from './xlsx.ts'
 
 const ORIENTATION_OPTIONS = [
@@ -38,7 +40,11 @@ export interface CreateSlotsPreset {
   count?: number | undefined
 }
 
-/** 新建设备位：单个（可在底图上点选「您在这里」与朝向）或批量（前缀 + 起始序号 + 数量） */
+/**
+ * 新建设备位（抽屉）：先选设备类型（默认导览屏），屏幕规格与横竖屏按类型带出；
+ * 名称按平台命名规则「<项目简称>-<位置>-<类型>-<序号>」自动生成（位置取底图上离落点最近的点位名，或手填），可改。
+ * 单个可在底图上点选「您在这里」与朝向；批量按同一规则连续编号。
+ */
 export function CreateSlotsDialog({
   open,
   onOpenChange,
@@ -57,6 +63,14 @@ export function CreateSlotsDialog({
   onCreated: (codes: IssuedActivationCode[]) => void
 }) {
   const [mode, setMode] = useState<'single' | 'batch'>('single')
+  const types = useDeviceTypes(open ? projectId : undefined)
+  const usable = (types.data?.items ?? []).filter((t) => !t.hiddenInProject)
+  const [typeId, setTypeId] = useState<string>('')
+  const type: DeviceType | undefined =
+    usable.find((t) => t.id === typeId) ?? usable.find((t) => t.key === 'guide') ?? usable[0]
+  const [location, setLocation] = useState('')
+  const [nameTouched, setNameTouched] = useState(false)
+  const [prefixTouched, setPrefixTouched] = useState(false)
   const [name, setName] = useState('')
   const [prefix, setPrefix] = useState('')
   const [start, setStart] = useState('1')
@@ -77,6 +91,10 @@ export function CreateSlotsDialog({
     setMode(n && n > 1 ? 'batch' : 'single')
     setCount(String(n && n > 1 ? Math.min(n, MAX_BATCH) : 5))
     setName('')
+    setNameTouched(false)
+    setPrefixTouched(false)
+    setTypeId('')
+    setLocation('')
     setPrefix(`${projectName.replace(/(旅游区|景区)$/, '')}导览屏 `)
     setStart('1')
     setPad('2')
@@ -88,7 +106,53 @@ export function CreateSlotsDialog({
     setError(null)
   }, [open, preset?.count, projectName, spaces])
 
+  // 类型变了：横竖屏跟着类型的默认值
+  useEffect(() => {
+    if (type) setOrientation(type.orientation)
+  }, [type])
+
   const space = spaces.find((s) => s.id === spaceId)
+
+  // 按命名规则起名：类型、位置、落点、数量变化时重新取建议（用户改过名称后不再覆盖）
+  const suggestCount = mode === 'batch' ? Math.min(Math.max(Number(count) || 1, 1), MAX_BATCH) : 1
+  useEffect(() => {
+    if (!open || !type) return
+    let live = true
+    const timer = setTimeout(() => {
+      api.deviceSlot
+        .suggestName(
+          {
+            projectId,
+            deviceTypeId: type.id,
+            spaceId: spaceId === 'none' ? null : spaceId,
+            pixel: position,
+            ...(location.trim() ? { location: location.trim() } : {}),
+            count: suggestCount,
+          },
+          { context: { idempotencyKey: crypto.randomUUID() } },
+        )
+        .then((r) => {
+          if (!live) return
+          if (!nameTouched) setName(r.names[0] ?? '')
+          if (!location.trim() && r.nearestPoi) setLocationHint(r.nearestPoi.name)
+          else setLocationHint(null)
+          // 批量：规则以 {序号} 结尾时，前缀 = 建议名去掉序号，起始号接着已有的编
+          const first = r.names[0] ?? ''
+          const seq = String(r.startSeq).padStart(2, '0')
+          if (!prefixTouched && r.pattern.endsWith('{序号}') && first.endsWith(seq)) {
+            setPrefix(first.slice(0, first.length - seq.length))
+            setStart(String(r.startSeq))
+            setPad('2')
+          }
+        })
+        .catch(() => {})
+    }, 250)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [open, type, projectId, spaceId, position, location, suggestCount, nameTouched, prefixTouched])
+  const [locationHint, setLocationHint] = useState<string | null>(null)
   const n = Number(count)
   const startN = Number(start)
   const ttlN = Number(ttl)
@@ -118,6 +182,7 @@ export function CreateSlotsDialog({
         spaceId: spaceId === 'none' ? null : spaceId,
         orientation: orientation as 'landscape' | 'portrait' | 'auto',
         activationCodeTtlDays: ttlN,
+        ...(type ? { deviceTypeId: type.id, screen: type.screen } : {}),
       }
       if (mode === 'single') {
         const r = await api.deviceSlot.create(
@@ -148,15 +213,13 @@ export function CreateSlotsDialog({
   ]
 
   return (
-    <Dialog
+    <Sheet
       open={open}
-      onOpenChange={onOpenChange}
-      width="wide"
-      dismissible={!busy}
+      onOpenChange={(o) => (busy ? undefined : onOpenChange(o))}
       title="新建设备位"
       description="设备位是项目里要装终端的位置。建好后生成激活码，终端输入激活码即绑定到这里"
       footer={
-        <>
+        <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             取消
           </Button>
@@ -169,7 +232,7 @@ export function CreateSlotsDialog({
           >
             {mode === 'single' ? '新建并生成激活码' : `新建 ${countOk ? n : ''} 个并生成激活码`}
           </Button>
-        </>
+        </div>
       }
     >
       <form id="zj-create-slots" onSubmit={submit} className="flex flex-col gap-4 pb-1">
@@ -182,20 +245,82 @@ export function CreateSlotsDialog({
             { value: 'batch', label: '批量' },
           ]}
         />
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-small font-medium text-text-primary">设备类型</legend>
+          <div role="radiogroup" aria-label="设备类型" className="grid grid-cols-2 gap-2">
+            {usable.map((t) => {
+              const checked = t.id === type?.id
+              return (
+                // biome-ignore lint/a11y/useSemanticElements: 卡片式单选（两行文字），原生 radio 放不下规格说明
+                <button
+                  key={t.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  data-testid="zj-slot-type"
+                  onClick={() => setTypeId(t.id)}
+                  className={`flex flex-col items-start gap-1 rounded-control border px-3 py-2 text-left transition-colors ${
+                    checked
+                      ? 'border-text-primary bg-surface-hover'
+                      : 'border-line-hairline hover:border-line-strong'
+                  }`}
+                >
+                  <span className="text-body text-text-primary">{t.name}</span>
+                  <span className="flex flex-col text-caption text-text-muted">
+                    <span className="whitespace-nowrap">
+                      {[
+                        t.screen.diagonalInches ? `${t.screen.diagonalInches} 英寸` : null,
+                        t.orientation === 'portrait' ? '竖屏' : '横屏',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    <span className="whitespace-nowrap">
+                      {t.screen.widthPx}×{t.screen.heightPx}
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
+
+        <Field
+          label="位置"
+          hint={
+            locationHint
+              ? `留空用离落点最近的点位「${locationHint}」`
+              : '如「东门」；在底图上点了位置会自动取最近的点位名'
+          }
+          optional
+        >
+          <Input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={40} />
+        </Field>
+
         {mode === 'single' ? (
-          <Field label="名称" hint="现场叫得出的名字，如「北门导览屏」">
+          <Field label="名称" hint="按平台命名规则自动生成，可以改">
             <Input
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              data-testid="zj-slot-name"
+              onChange={(e) => {
+                setName(e.target.value)
+                setNameTouched(true)
+              }}
               maxLength={100}
-              autoFocus
             />
           </Field>
         ) : (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-1 gap-3 tablet:grid-cols-4">
               <Field label="名称前缀" className="tablet:col-span-2">
-                <Input value={prefix} onChange={(e) => setPrefix(e.target.value)} maxLength={80} />
+                <Input
+                  value={prefix}
+                  onChange={(e) => {
+                    setPrefix(e.target.value)
+                    setPrefixTouched(true)
+                  }}
+                  maxLength={80}
+                />
               </Field>
               <Field label="起始序号" error={startOk ? undefined : '0–99999'}>
                 <Input
@@ -249,7 +374,14 @@ export function CreateSlotsDialog({
               options={spaceOptions}
             />
           </Field>
-          <Field label="屏幕方向">
+          <Field
+            label="屏幕方向"
+            hint={
+              type
+                ? `${type.name}默认${type.orientation === 'portrait' ? '竖屏' : '横屏'}`
+                : undefined
+            }
+          >
             <Select
               aria-label="屏幕方向"
               value={orientation}
@@ -267,7 +399,7 @@ export function CreateSlotsDialog({
                 点底图上终端要装的地方。终端地图不自动转正，箭头方向按下面的朝向画
               </p>
             </div>
-            <PositionPicker
+            <PositionMap
               space={space}
               value={position}
               heading={headingDeg}
@@ -300,7 +432,7 @@ export function CreateSlotsDialog({
         </Field>
         {error && <Notice tone="danger">{error}</Notice>}
       </form>
-    </Dialog>
+    </Sheet>
   )
 }
 

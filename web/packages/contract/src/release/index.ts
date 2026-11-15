@@ -4,6 +4,10 @@
  *   每个版本有一个完整包，以及相对「仍在用的旧版本」的差分包。
  * - 下发（rollout）= 把某个版本推到一组设备：全部 / 设备组 / 单台；立即 / 定时 / 分批（按成功率自动暂停）。
  * - 回滚 = 以旧版本为目标的一次新下发（kind = rollback），历史不改写。
+ * - 定时发布（scheduledPublish，迁移 0021）= 预先约好一个时间，到点由后台任务生成版本（可带自动下发）；
+ *   待发布可改时间、可取消；执行时重新核对创建人的权限与账号状态，无权或被停用则落 failed 不重试。
+ * - 公告（notice，迁移 0021）= 项目级临时通知（闭园、线路封闭、活动）：多语言标题与正文、级别、生效窗口、作用范围
+ *   （全部 / 设备组 / 单个设备位），随内容包 v1.5 下发，终端按本机时间显示与撤下（断网照常）。
  */
 
 import { z } from 'zod'
@@ -31,6 +35,8 @@ export const releaseCheckCodeSchema = z
     'poi_missing_language',
     'poi_missing_script',
     'audio_stale',
+    'terminal_first_space_only',
+    'media_derive_pending',
   ])
   .meta({ id: 'ReleaseCheckCode', title: '发布前检查项' })
 
@@ -201,6 +207,19 @@ export const rolloutTargetSchema = z
     errorCode: z.string().nullable(),
     errorMessage: z.string().nullable(),
     attempts: z.int(),
+    retryCount: z.int().min(0).optional().meta({
+      description:
+        '本条失败链里已自动重发的次数（失败回执后按 5/10/20/40/60 秒退避重发，满 5 次标 failed）；改位/刷新触发的重下是新链，从 0 算。老服务端不带此字段',
+    }),
+    deliveredAt: timestampSchema.nullable().optional().meta({
+      description: '指令送进网关会话的时间（B3-5）；null / 缺省 = 还没送到（多为离线）',
+    }),
+    notifiedAt: timestampSchema.nullable().optional().meta({
+      description: '终端确认收到的时间（received 回执或 rollout_notice_shown 事件）',
+    }),
+    noticeShownAt: timestampSchema.nullable().optional().meta({
+      description: '新 App 回「更新提示已显示」的时间；旧 App 一直为 null',
+    }),
     updatedAt: timestampSchema,
   })
   .meta({ id: 'RolloutTarget', title: '下发目标设备' })
@@ -213,6 +232,16 @@ export const rolloutCountsSchema = z
     active: z.int(),
     failed: z.int(),
     cancelled: z.int(),
+    notified: z.int().optional().meta({
+      description:
+        '已通知（B3-5）：指令已送进网关会话或终端已确认收到、且还没开始下载的设备数；老服务端不带此字段',
+    }),
+    downloading: z.int().optional().meta({
+      description: '下载中（含校验）：downloading / verifying 的设备数；老服务端不带此字段',
+    }),
+    waiting: z.int().optional().meta({
+      description: '待切换：waiting_idle / switching 的设备数；老服务端不带此字段',
+    }),
   })
   .meta({ id: 'RolloutCounts', title: '下发计数' })
 
@@ -563,3 +592,361 @@ export const deviceGroup = {
     .input(idInput)
     .output(z.object({ id: idSchema })),
 }
+
+// ── 公告与定时发布（迁移 0021）─────────────────────────
+
+const langKey = z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
+/** 多语言短文本：语种 → 文字。标题每个语种最多 60 字，正文最多 500 字（正文上限的口径见任务书）。 */
+const noticeTitle = z.record(langKey, z.string().trim().min(1).max(60))
+const noticeBody = z.record(langKey, z.string().trim().min(1).max(500))
+
+export const noticeLevelSchema = z.enum(['normal', 'important']).meta({
+  id: 'NoticeLevel',
+  title: '公告级别',
+  description: 'normal 普通；important 重要（屏保也显示）',
+})
+export const noticeScopeKindSchema = z.enum(['all', 'group', 'slot']).meta({
+  id: 'NoticeScopeKind',
+  title: '公告作用范围',
+  description: 'all 全部设备位；group 一个设备组；slot 单个设备位',
+})
+export const noticeStatusSchema = z.enum(['upcoming', 'active', 'expired']).meta({
+  id: 'NoticeStatus',
+  title: '公告当前状态（按时间算出来的，不落库）',
+  description: 'upcoming 还没到生效时间；active 生效中；expired 已过失效时间（一直有效的不算过期）',
+})
+
+export const noticeSchema = z
+  .object({
+    id: idSchema,
+    projectId: idSchema,
+    title: z.record(z.string(), z.string()),
+    body: z.record(z.string(), z.string()),
+    level: noticeLevelSchema,
+    scopeKind: noticeScopeKindSchema,
+    scopeGroupId: idSchema.nullable(),
+    scopeSlotId: idSchema.nullable(),
+    scopeLabel: z
+      .string()
+      .meta({ description: '给人看的范围：「全部设备」「设备组 东门」「设备位 游客中心 01」' }),
+    startsAt: timestampSchema,
+    endsAt: timestampSchema.nullable(),
+    status: noticeStatusSchema,
+    version: z.int(),
+    createdAt: timestampSchema,
+    updatedAt: timestampSchema,
+    createdBy: idSchema.nullable(),
+    createdByName: z.string().nullable(),
+  })
+  .meta({ id: 'Notice', title: '项目公告' })
+
+export type Notice = z.infer<typeof noticeSchema>
+export type NoticeLevel = z.infer<typeof noticeLevelSchema>
+export type NoticeScopeKind = z.infer<typeof noticeScopeKindSchema>
+export type NoticeStatus = z.infer<typeof noticeStatusSchema>
+
+const noticeScopeFields = {
+  scopeKind: noticeScopeKindSchema.default('all'),
+  scopeGroupId: idSchema.nullable().optional(),
+  scopeSlotId: idSchema.nullable().optional(),
+}
+
+function refineNoticeWindow<T extends { startsAt?: string; endsAt?: string | null }>(
+  value: T,
+  ctx: z.RefinementCtx,
+) {
+  if (value.startsAt && value.endsAt && new Date(value.endsAt) <= new Date(value.startsAt))
+    ctx.addIssue({ code: 'custom', path: ['endsAt'], message: '失效时间要晚于生效时间' })
+}
+
+function refineNoticeScope(
+  value: { scopeKind: string; scopeGroupId?: string | null; scopeSlotId?: string | null },
+  ctx: z.RefinementCtx,
+) {
+  if (value.scopeKind === 'group' && !value.scopeGroupId)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['scopeGroupId'],
+      message: '范围是设备组时要选一个设备组',
+    })
+  if (value.scopeKind === 'slot' && !value.scopeSlotId)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['scopeSlotId'],
+      message: '范围是单个设备位时要选一个设备位',
+    })
+  if (value.scopeKind === 'all' && (value.scopeGroupId || value.scopeSlotId))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['scopeKind'],
+      message: '范围是全部时不要带设备组或设备位',
+    })
+}
+
+export const notice = {
+  list: base
+    .meta({ permission: 'release.notice.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/notices`,
+      summary: '公告列表（含未发布改动提示）',
+      description:
+        'unpublishedChanges = 最近一次生成好的版本之后还有公告增删改（或从未发布过）：公告要重新发布才会出现在大屏上。',
+      tags: ['release'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema }))
+    .output(
+      z
+        .object({
+          items: z.array(noticeSchema),
+          unpublishedChanges: z.boolean(),
+          lastPublishedAt: timestampSchema.nullable(),
+        })
+        .meta({ id: 'NoticeList', title: '公告列表' }),
+    ),
+
+  create: base
+    .meta({ permission: 'release.notice.manage', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/notices`,
+      summary: '新建公告',
+      description: '标题至少要有项目默认语言；生效 / 失效时间按 UTC 存，后台按项目时区录入与显示。',
+      tags: ['release'],
+    })
+    .errors(
+      errorsFor(
+        'PROJECT_NOT_FOUND',
+        'NOTICE_INVALID',
+        'DEVICE_GROUP_NOT_FOUND',
+        'DEVICE_SLOT_NOT_FOUND',
+      ),
+    )
+    .input(
+      z
+        .object({
+          projectId: idSchema,
+          title: noticeTitle,
+          body: noticeBody,
+          level: noticeLevelSchema.default('normal'),
+          ...noticeScopeFields,
+          startsAt: timestampSchema,
+          endsAt: timestampSchema.nullable().default(null),
+        })
+        .superRefine((v, ctx) => {
+          refineNoticeWindow(v, ctx)
+          refineNoticeScope(v, ctx)
+        }),
+    )
+    .output(noticeSchema),
+
+  update: base
+    .meta({ permission: 'release.notice.manage', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/notices/{id}`,
+      summary: '修改公告',
+      tags: ['release'],
+    })
+    .errors(
+      errorsFor(
+        'NOTICE_NOT_FOUND',
+        'NOTICE_INVALID',
+        'VERSION_CONFLICT',
+        'DEVICE_GROUP_NOT_FOUND',
+        'DEVICE_SLOT_NOT_FOUND',
+      ),
+    )
+    .input(
+      z
+        .object({
+          id: idSchema,
+          expectedVersion: z.int().nonnegative(),
+          title: noticeTitle.optional(),
+          body: noticeBody.optional(),
+          level: noticeLevelSchema.optional(),
+          scopeKind: noticeScopeKindSchema.optional(),
+          scopeGroupId: idSchema.nullable().optional(),
+          scopeSlotId: idSchema.nullable().optional(),
+          startsAt: timestampSchema.optional(),
+          endsAt: timestampSchema.nullable().optional(),
+        })
+        .superRefine(refineNoticeWindow),
+    )
+    .output(noticeSchema),
+
+  delete: base
+    .meta({ permission: 'release.notice.manage', idempotent: true })
+    .route({
+      method: 'DELETE',
+      path: `${API_PREFIX}/notices/{id}`,
+      summary: '删除公告（软删；已下发的包要重新发布才撤下）',
+      tags: ['release'],
+    })
+    .errors(errorsFor('NOTICE_NOT_FOUND'))
+    .input(idInput)
+    .output(z.object({ id: idSchema })),
+}
+
+export const scheduledPublishStatusSchema = z
+  .enum(['pending', 'executing', 'executed', 'cancelled', 'failed'])
+  .meta({
+    id: 'ScheduledPublishStatus',
+    title: '待发布状态',
+    description:
+      'pending 待执行；executing 执行中；executed 已生成版本；cancelled 已取消；failed 执行失败（不自动重试）',
+  })
+
+export const scheduledPublishRolloutSchema = z
+  .object({
+    targetKind: rolloutTargetKindSchema,
+    targetGroupId: idSchema.nullable(),
+    targetDeviceId: idSchema.nullable(),
+    switchWhen: packageSwitchWhenSchema,
+  })
+  .meta({
+    id: 'ScheduledPublishRollout',
+    title: '定时发布的自动下发设置（为空 = 只生成版本不下发）',
+  })
+
+export const scheduledPublishSchema = z
+  .object({
+    id: idSchema,
+    projectId: idSchema,
+    scheduledAt: timestampSchema,
+    notes: z.string(),
+    rollout: scheduledPublishRolloutSchema.nullable(),
+    status: scheduledPublishStatusSchema,
+    releaseId: idSchema.nullable(),
+    releaseSeq: z.int().nullable(),
+    error: z.string().nullable(),
+    createdAt: timestampSchema,
+    createdBy: idSchema.nullable(),
+    createdByName: z.string().nullable(),
+    executedAt: timestampSchema.nullable(),
+  })
+  .meta({ id: 'ScheduledPublish', title: '定时发布（待发布）' })
+
+export type ScheduledPublish = z.infer<typeof scheduledPublishSchema>
+export type ScheduledPublishStatus = z.infer<typeof scheduledPublishStatusSchema>
+export type ScheduledPublishRollout = z.infer<typeof scheduledPublishRolloutSchema>
+
+const scheduledRolloutInput = z
+  .object({
+    targetKind: rolloutTargetKindSchema.default('all'),
+    targetGroupId: idSchema.nullable().optional(),
+    targetDeviceId: idSchema.nullable().optional(),
+    switchWhen: packageSwitchWhenSchema.default('idle'),
+  })
+  .nullable()
+  .optional()
+
+export const scheduledPublish = {
+  list: base
+    .meta({ permission: 'release.version.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/scheduled-publishes`,
+      summary: '待发布列表（按计划时间排）',
+      tags: ['release'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND'))
+    .input(z.object({ projectId: idSchema, limit: z.int().min(1).max(100).default(50) }))
+    .output(
+      z
+        .object({ items: z.array(scheduledPublishSchema) })
+        .meta({ id: 'ScheduledPublishList', title: '待发布列表' }),
+    ),
+
+  create: base
+    .meta({ permission: 'release.version.publish', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/scheduled-publishes`,
+      summary: '约定一次定时发布',
+      description:
+        '计划时间要晚于现在、且在 90 天以内（按 UTC 存，后台按项目时区录入）。到点由后台任务执行：先重新核对创建人的权限与账号状态，再生成版本；失败落 failed、不自动重试。',
+      tags: ['release'],
+    })
+    .errors(
+      errorsFor(
+        'PROJECT_NOT_FOUND',
+        'SCHEDULED_PUBLISH_TIME_INVALID',
+        'DEVICE_GROUP_NOT_FOUND',
+        'DEVICE_NOT_FOUND',
+      ),
+    )
+    .input(
+      z.object({
+        projectId: idSchema,
+        scheduledAt: timestampSchema,
+        notes: releaseNotes,
+        rollout: scheduledRolloutInput,
+      }),
+    )
+    .output(scheduledPublishSchema),
+
+  update: base
+    .meta({ permission: 'release.version.publish', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/scheduled-publishes/{id}`,
+      summary: '修改待发布（只有待执行的能改）',
+      tags: ['release'],
+    })
+    .errors(
+      errorsFor(
+        'SCHEDULED_PUBLISH_NOT_FOUND',
+        'SCHEDULED_PUBLISH_STATE_INVALID',
+        'SCHEDULED_PUBLISH_TIME_INVALID',
+        'DEVICE_GROUP_NOT_FOUND',
+        'DEVICE_NOT_FOUND',
+      ),
+    )
+    .input(
+      z.object({
+        id: idSchema,
+        scheduledAt: timestampSchema.optional(),
+        notes: releaseNotes.optional(),
+        rollout: scheduledRolloutInput,
+      }),
+    )
+    .output(scheduledPublishSchema),
+
+  cancel: base
+    .meta({ permission: 'release.version.publish', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/scheduled-publishes/{id}/cancel`,
+      summary: '取消待发布',
+      tags: ['release'],
+    })
+    .errors(errorsFor('SCHEDULED_PUBLISH_NOT_FOUND', 'SCHEDULED_PUBLISH_STATE_INVALID'))
+    .input(idInput)
+    .output(scheduledPublishSchema),
+
+  runNow: base
+    .meta({ permission: 'release.version.publish', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/scheduled-publishes/{id}/run-now`,
+      summary: '立即发布（待执行的提前发、失败的手动补发）',
+      description:
+        '以当前操作人身份马上生成版本（带上原定的下发设置）；执行过的与已取消的不能再发。',
+      tags: ['release'],
+    })
+    .errors(
+      errorsFor(
+        'SCHEDULED_PUBLISH_NOT_FOUND',
+        'SCHEDULED_PUBLISH_STATE_INVALID',
+        'PROJECT_NOT_FOUND',
+        'RELEASE_CHECK_FAILED',
+        'RELEASE_IN_PROGRESS',
+      ),
+    )
+    .input(idInput)
+    .output(scheduledPublishSchema),
+}
+
+export * from './publish.js'

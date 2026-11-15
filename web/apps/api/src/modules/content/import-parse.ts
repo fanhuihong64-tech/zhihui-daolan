@@ -4,11 +4,14 @@
  * 整列语种投票，最后拆成「行 × 语种」单元。纯计算，不碰数据库。
  */
 import {
+  cleanImportBody,
+  cleanImportName,
   columnVote,
   confidenceBand,
   contentLang,
   detectLanguage,
   type ImportField,
+  inferColumnsByContent,
   langCellValue,
   parseHeader,
   sheetLang,
@@ -162,6 +165,8 @@ export interface ImportUnit {
   lang: string | null
   langConfidence: number
   fields: { title: string; summary: string; body: string; script: string }
+  /** 类型列的值（这一行点位的类型名）；没有类型列为 null */
+  typeName: string | null
 }
 
 export interface Analysis {
@@ -187,6 +192,14 @@ function headerRowIndex(rows: string[][]): number {
   return best
 }
 
+/** 前 10 行里认出的表头数；为 0 = 这张表没有表头，改按内容认列 */
+function headerHitCount(rows: string[][]): number {
+  let best = 0
+  for (let i = 0; i < Math.min(10, rows.length); i++)
+    best = Math.max(best, (rows[i] ?? []).filter((h) => h && parseHeader(h).field).length)
+  return best
+}
+
 /**
  * 分析：表头 → 列映射（模板 / 用户改过的优先）→ 排法 → 语种投票 → 单元。
  * `overrides` 是模板或用户在「对列」步改过的映射（按工作表名 + 列号）。
@@ -209,12 +222,22 @@ export function analyze(
   const bodies: { sheet: ParsedSheet; header: number; data: string[][] }[] = []
   for (const [si, sheet] of sheets.entries()) {
     if (layoutSheets && !sheetLangs[si]) continue
-    const header = headerRowIndex(sheet.rows)
-    const headers = sheet.rows[header] ?? []
+    const headerless = headerHitCount(sheet.rows) === 0
+    const header = headerless ? -1 : headerRowIndex(sheet.rows)
+    const headers = headerless ? [] : (sheet.rows[header] ?? [])
     const data = sheet.rows.slice(header + 1).filter((r) => r.some((c) => c))
     bodies.push({ sheet, header, data })
-    headers.forEach((raw, index) => {
-      const guess = parseHeader(raw ?? '')
+    const width = Math.max(headers.length, ...data.map((r) => r.length), 0)
+    // 没有表头：按每列内容认字段（名称/介绍/类型/编号…），认错可在对列步改
+    const inferred = headerless
+      ? inferColumnsByContent(
+          Array.from({ length: width }, (_, ci) => data.map((r) => r[ci] ?? '')),
+        )
+      : null
+    Array.from({ length: width }, (_, index) => headers[index] ?? '').forEach((raw, index) => {
+      const guess = headerless
+        ? { field: inferred?.[index] ?? null, lang: null }
+        : parseHeader(raw ?? '')
       const override = overrides.find((o) => o.sheet === sheet.name && o.index === index)
       const field = override ? override.field : guess.field
       const cells = data.map((r) => r[index] ?? '').filter(Boolean)
@@ -228,7 +251,7 @@ export function analyze(
         confidence = vote.confidence
         headerConflict = vote.headerConflict
       }
-      if (field === 'lang' || field === 'code' || field === 'alias') {
+      if (field === 'lang' || field === 'code' || field === 'alias' || field === 'type') {
         lang = null
         confidence = 1
       }
@@ -254,12 +277,21 @@ export function analyze(
     const codeCol = cols.find((c) => c.field === 'code')
     const langCol = cols.find((c) => c.field === 'lang')
     const aliasCols = cols.filter((c) => c.field === 'alias')
+    const typeCols = cols.filter((c) => c.field === 'type')
     data.forEach((row, i) => {
+      // R16：模板示例行（任一格以「示例：」开头）不是数据，跳过不生成导入单元
+      if (row.some((c) => c.trim().startsWith('示例：'))) return
       const rowNo = header + 2 + i
-      const code = codeCol ? (row[codeCol.index] ?? '').trim() || null : null
+      // 认值清洗：名称/别名/类型/编号做名称清洗（NFKC、去零宽、合并空白），正文类字段在下面做定向清洗
+      const code = codeCol ? cleanImportName(row[codeCol.index] ?? '') || null : null
+      const typeName =
+        typeCols
+          .map((c) => cleanImportName(row[c.index] ?? ''))
+          .find(Boolean)
+          ?.slice(0, 60) ?? null
       const aliases = aliasCols
         .flatMap((c) => (row[c.index] ?? '').split(/[、,，;；/]/))
-        .map((a) => a.trim())
+        .map((a) => cleanImportName(a))
         .filter(Boolean)
       const textCols = cols.filter((c) => c.field && TEXT_FIELDS.has(c.field))
       const byLang = new Map<string, { cols: ColumnMapping[]; conf: number }>()
@@ -287,13 +319,15 @@ export function analyze(
       }
       const names = textCols
         .filter((c) => c.field === 'title')
-        .map((c) => (row[c.index] ?? '').trim())
+        .map((c) => cleanImportName(row[c.index] ?? ''))
         .filter(Boolean)
       const group = `${layout === 'sheets' ? '' : `${sheet.name}#${rowNo}`}${code ? `code:${code}` : layout === 'sheets' ? `row:${i}` : ''}`
       for (const [lang, { cols: lc, conf }] of byLang) {
         const fields = { title: '', summary: '', body: '', script: '' }
         for (const c of lc) {
-          const v = (row[c.index] ?? '').trim()
+          const raw = (row[c.index] ?? '').trim()
+          // 标题是名称类走全量清洗；简介/正文/讲解稿只做定向清洗（保住中文标点）
+          const v = c.field === 'title' ? cleanImportName(raw) : cleanImportBody(raw)
           if (v && c.field && TEXT_FIELDS.has(c.field)) {
             const key = c.field as keyof typeof fields
             fields[key] = fields[key] ? `${fields[key]}\n\n${v}` : v
@@ -318,6 +352,7 @@ export function analyze(
           lang,
           langConfidence: confidence,
           fields,
+          typeName,
         })
       }
     })

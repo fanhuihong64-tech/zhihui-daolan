@@ -19,6 +19,8 @@ import com.zhijing.terminal.guide.GuideScreen
 import com.zhijing.terminal.guide.GuideSession
 import com.zhijing.terminal.guide.IdlePhase
 import com.zhijing.terminal.guide.IdlePolicy
+import com.zhijing.terminal.guide.LanguagePanelLogic
+import com.zhijing.terminal.guide.LanguageUiConfig
 import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.ui.screens.ActivatedScreen
 import com.zhijing.terminal.ui.theme.TerminalTheme
@@ -53,25 +55,35 @@ class GuideScreenshotTest {
     private val now = 1_762_569_000_000L
 
     private fun content(): GuideContent {
-        val zip = File(tmp.root, "fixture-v1.zip")
+        val dir = tmp.newFolder()
+        val zip = File(dir, "fixture-v1.zip")
         zip.writeBytes(javaClass.classLoader!!.getResourceAsStream("fixture-v1.zip")!!.readBytes())
-        val store = PackageStore(File(tmp.root, "content"), PackageTrust.parse(DEV_KEY))
+        val store = PackageStore(File(dir, "content"), PackageTrust.parse(DEV_KEY))
         val result = store.importPackage(FilePackageSource(zip))
         assertTrue(result.toString(), result is ImportResult.Activated)
         return GuideContent(store.active()!!)
     }
 
-    private fun shoot(name: String, setup: (GuideContent, GuideSession) -> Unit = { _, _ -> }, idle: IdlePhase = IdlePhase.Active) {
+    private fun capture(name: String) {
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/android-m3-$name.png")
+    }
+
+    private fun render(setup: (GuideContent, GuideSession) -> Unit = { _, _ -> }, idle: IdlePhase = IdlePhase.Active): GuideSession {
         val content = content()
         val session = GuideSession(content, now)
         setup(content, session)
         val camera = MapCamera(content.basemap.width.toDouble(), content.basemap.height.toDouble())
         compose.mainClock.autoAdvance = false
         compose.setContent { TerminalTheme { GuideScreen(content, session, camera, now, idle) } }
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(500)
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/android-m3-$name.png")
+        return session
+    }
+
+    private fun shoot(name: String, setup: (GuideContent, GuideSession) -> Unit = { _, _ -> }, idle: IdlePhase = IdlePhase.Active) {
+        render(setup, idle)
+        capture(name)
     }
 
     private fun hall(c: GuideContent) = c.pois.first { it.texts.first().title == "HALL B" }.id
@@ -109,6 +121,47 @@ class GuideScreenshotTest {
         s.openSearch()
         s.query = "ga"
     })
+
+    /** 语言面板方案一（默认）：竖屏底部面板，列出夹具的全部 4 个语种 */
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun languagePanelPortrait() = shoot("language-panel-portrait", { _, s -> s.langPanelOpen = true })
+
+    /** 语言面板方案一：横屏侧边面板 */
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun languagePanelLandscape() = shoot("language-panel-landscape", { _, s -> s.langPanelOpen = true })
+
+    /** 语言方案二：主页大按钮 + 侧边面板（拍完恢复默认方案一） */
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun languageScheme2Portrait() {
+        LanguageUiConfig.variant = LanguagePanelLogic.Variant.HOME_BUTTON
+        try {
+            // 一个用例只能 setContent 一次：第二张在同一组合上打开面板后再截
+            val session = render()
+            capture("language-scheme2-home-portrait")
+            session.langPanelOpen = true
+            capture("language-scheme2-panel-portrait")
+        } finally {
+            LanguageUiConfig.variant = LanguagePanelLogic.Variant.TOP_BUTTON
+        }
+    }
+
+    /** 语言方案二横屏：主页大按钮 + 右侧边面板（与竖屏同一套侧边落位，拍完恢复默认方案一） */
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun languageScheme2Landscape() {
+        LanguageUiConfig.variant = LanguagePanelLogic.Variant.HOME_BUTTON
+        try {
+            val session = render()
+            capture("language-scheme2-home-landscape")
+            session.langPanelOpen = true
+            capture("language-scheme2-panel-landscape")
+        } finally {
+            LanguageUiConfig.variant = LanguagePanelLogic.Variant.TOP_BUTTON
+        }
+    }
 
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
@@ -189,8 +242,8 @@ class GuideScreenshotTest {
     }
 
     private companion object {
-        const val PORTRAIT = "w360dp-h640dp-port-xxhdpi"
-        const val LANDSCAPE = "w640dp-h360dp-land-xxhdpi"
+        const val PORTRAIT = "w1080dp-h1920dp-port-mdpi"
+        const val LANDSCAPE = "w1920dp-h1080dp-land-mdpi"
         const val DEV_KEY = "Nv263ZmDyXq+3XfBgUkbYoSnKZaj3T8JGvNJZxUPJ+A="
     }
 }

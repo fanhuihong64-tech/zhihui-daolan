@@ -11,6 +11,15 @@
  * - 封面图：从测试底图 space-basemap.png 裁出 HALL B 周边，转 WebP（960 宽 + 320 宽缩略图）；
  * - 设备层：设备位「测试园区 1 号屏」（600, 480，朝向 90°，竖屏），另留包根 device.json 给单设备读法。
  * 用开发密钥（web/.env 的 ZJ_PACKAGE_SIGNING_SEED，keyId ef2bfba6b870c56f）签名。
+ *
+ * 加 `--routes` 生成 v1.2 夹具 fixture-v12.zip（releaseSeq 3）：在上述内容之外带一张路网——
+ * 沿底图上印着的那条白色道路取中心线（逐列取白色像素的中点）画出 13 个道路节点，三个点位与设备位各用一段步道接到最近的路上。
+ * 测试底图没有配准、也没有比例尺，所以路段都没有米数（unit = px）：终端只显示路线与相对长短，不出米数和步行时间。
+ *
+ * 再加 `--phrases` 生成 fixture-v13.zip（releaseSeq 4，同时带路网；短语库 v1.3 起有，修订号跟当前契约走，现为 v1.7 / formatRevision 7，
+ * 有图片的点位带默认 playback）：带常用短语库 phrases.json，
+ * 文字是平台预置的景区常用问答（apps/api 的 PHRASE_PRESETS，中英日韩，不含任何具体景区信息）；
+ * 音频复用上面的测试音调：中文 opus + mp3、英文只有 opus，日文与韩文不给音频（终端「对话」页据此显示「请看屏幕」）。
  */
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -25,9 +34,13 @@ import {
   writeZip,
 } from '@zhijing/pack'
 import type { ObjectStorage } from '@zhijing/storage'
+import { PHRASE_PRESETS } from '../../../apps/api/src/modules/phrasebook/presets.ts'
 
-const [input, output] = process.argv.slice(2)
-if (!input || !output) throw new Error('用法：fixture-v11.ts <fixture-v1.zip> <输出 zip>')
+const [input, output, ...flags] = process.argv.slice(2)
+if (!input || !output)
+  throw new Error('用法：fixture-v11.ts <fixture-v1.zip> <输出 zip> [--routes] [--phrases]')
+const withPhrases = flags.includes('--phrases')
+const withRoutes = flags.includes('--routes') || withPhrases
 const seed = process.env.ZJ_PACKAGE_SIGNING_SEED
 if (!seed) throw new Error('缺 ZJ_PACKAGE_SIGNING_SEED')
 
@@ -171,6 +184,160 @@ const media = [
 ]
 const here: PackageDevice = v1('device.json')
 
+/** v1.2 路网（--routes）：道路中心线取自 space-basemap.png 上的白色道路（逐列白色像素中点），入口用步道接到最近的路上 */
+const NETWORK = '01a1b801-0000-7000-8000-000000000000'
+const nid = (i: number) => `01a1b801-0000-7000-8000-0000000001${String(i).padStart(2, '0')}`
+const eid = (i: number) => `01a1b801-0000-7000-8000-0000000002${String(i).padStart(2, '0')}`
+const ROAD: Array<[number, number]> = [
+  [125, 696],
+  [200, 650],
+  [300, 595],
+  [420, 535],
+  [600, 455],
+  [750, 393],
+  [900, 330],
+  [1010, 306],
+  [1100, 320],
+  [1200, 365],
+  [1300, 435],
+  [1400, 522],
+  [1470, 590],
+]
+const network = (() => {
+  type NodeRow = {
+    id: string
+    network_id: string
+    x: number
+    y: number
+    lng: null
+    lat: null
+    poi_id: string | null
+    slot_id: string | null
+  }
+  const nodes: NodeRow[] = []
+  const road: string[] = []
+  const add = (x: number, y: number, poi: string | null = null, slot: string | null = null) => {
+    const id = nid(nodes.length + 1)
+    nodes.push({ id, network_id: NETWORK, x, y, lng: null, lat: null, poi_id: poi, slot_id: slot })
+    return id
+  }
+  // 入口挂到最近的道路点：先把路折线上离入口最近的垂足插进道路节点序列
+  const entrances = [
+    { poi: null, slot: SLOT, x: 600, y: 480 },
+    { poi: gate.id, slot: null, x: gate.x, y: gate.y },
+    { poi: hall.id, slot: null, x: hall.x, y: hall.y },
+    { poi: view.id, slot: null, x: view.x, y: view.y },
+  ]
+  const inserts: Array<{
+    seg: number
+    t: number
+    x: number
+    y: number
+    e: (typeof entrances)[number]
+  }> = []
+  for (const e of entrances) {
+    let best = { seg: 0, t: 0, x: 0, y: 0, d: Number.POSITIVE_INFINITY }
+    for (let i = 0; i < ROAD.length - 1; i++) {
+      const [ax, ay] = ROAD[i] as [number, number]
+      const [bx, by] = ROAD[i + 1] as [number, number]
+      const dx = bx - ax
+      const dy = by - ay
+      const t = Math.max(0, Math.min(1, ((e.x - ax) * dx + (e.y - ay) * dy) / (dx * dx + dy * dy)))
+      const x = ax + t * dx
+      const y = ay + t * dy
+      const d = Math.hypot(e.x - x, e.y - y)
+      if (d < best.d) best = { seg: i, t, x: Math.round(x), y: Math.round(y), d }
+    }
+    inserts.push({ seg: best.seg, t: best.t, x: best.x, y: best.y, e })
+  }
+  const seq: Array<{ x: number; y: number; e?: (typeof entrances)[number] }> = []
+  ROAD.forEach(([x, y], i) => {
+    seq.push({ x, y })
+    for (const ins of inserts.filter((k) => k.seg === i).sort((a, b) => a.t - b.t)) {
+      const last = seq[seq.length - 1] as { x: number; y: number; e?: unknown }
+      if (Math.hypot(last.x - ins.x, last.y - ins.y) < 4) last.e = ins.e as never
+      else seq.push({ x: ins.x, y: ins.y, e: ins.e })
+    }
+  })
+  type EdgeRow = {
+    id: string
+    network_id: string
+    from_node: string
+    to_node: string
+    kind: string
+    accessible: boolean
+    oneway: boolean
+    length_m: null
+    open_from: null
+    open_to: null
+  }
+  const edges: EdgeRow[] = []
+  const link = (a: string, b: string, kind: string) =>
+    edges.push({
+      id: eid(edges.length + 1),
+      network_id: NETWORK,
+      from_node: a,
+      to_node: b,
+      kind,
+      accessible: true,
+      oneway: false,
+      length_m: null,
+      open_from: null,
+      open_to: null,
+    })
+  for (const p of seq) road.push(add(p.x, p.y))
+  for (let i = 1; i < road.length; i++) link(road[i - 1] as string, road[i] as string, 'road')
+  seq.forEach((p, i) => {
+    if (!p.e) return
+    const entrance = add(p.e.x, p.e.y, p.e.poi, p.e.slot)
+    link(road[i] as string, entrance, 'walkway')
+  })
+  return withRoutes ? { nodes, edges } : { nodes: [], edges: [] }
+})()
+
+/** v1.3 常用短语库（--phrases）：平台预置问答原样带进来；中文 opus + mp3、英文 opus 用测试音调，日文与韩文没有音频 */
+const pid = (i: number) => `01a1b802-0000-7000-8000-${String(i).padStart(12, '0')}`
+const phraseRows = (() => {
+  const categories: Array<{ id: string; key: string; names: Record<string, string> }> = []
+  const phrases: Array<{ id: string; category_id: string; intent: string }> = []
+  const texts: Array<{
+    phrase_id: string
+    lang: string
+    text: string
+    audio_status: string
+    duration_ms: number | null
+    opus_key: string | null
+    mp3_key: string | null
+  }> = []
+  if (!withPhrases) return { categories, phrases, texts }
+  for (const c of PHRASE_PRESETS) {
+    const cid = pid(categories.length + 1)
+    categories.push({ id: cid, key: c.key, names: { ...c.names } })
+    for (const p of c.phrases) {
+      const id = pid(1000 + phrases.length + 1)
+      phrases.push({ id, category_id: cid, intent: p.intent })
+      for (const [lang, text] of Object.entries(p.texts)) {
+        const keys =
+          lang === 'zh-Hans'
+            ? { opus_key: 'zh.opus', mp3_key: 'zh.mp3' }
+            : lang === 'en'
+              ? { opus_key: 'en.opus', mp3_key: null }
+              : { opus_key: null, mp3_key: null }
+        const voiced = keys.opus_key !== null
+        texts.push({
+          phrase_id: id,
+          lang,
+          text,
+          audio_status: voiced ? 'ready' : 'none',
+          duration_ms: voiced ? 3000 : null,
+          ...keys,
+        })
+      }
+    }
+  }
+  return { categories, phrases, texts }
+})()
+
 const db: Queryable = {
   async query<R extends object>(sql: string) {
     const rows = (r: unknown[]) => ({ rows: r as R[] })
@@ -227,6 +394,7 @@ const db: Queryable = {
     if (sql.includes('from poi_texts')) return rows(texts)
     if (sql.includes('from audio_assets')) return rows(audio)
     if (sql.includes('from poi_media')) return rows(media)
+    if (sql.includes('from poi_playback')) return rows([])
     if (sql.includes('from assets where id = any'))
       return rows(['cover-320', 'cover-960'].map((id) => ({ id, storage_key: id })))
     if (sql.includes('from device_slots'))
@@ -243,6 +411,25 @@ const db: Queryable = {
           device_ids: [],
         },
       ])
+    if (sql.includes('from route_networks'))
+      return rows(
+        withRoutes
+          ? [
+              {
+                id: NETWORK,
+                space_id: space.id,
+                walk_speed: 1.1,
+                accessible_speed: 0.8,
+                stairs_penalty: 3,
+              },
+            ]
+          : [],
+      )
+    if (sql.includes('from phrase_categories')) return rows(phraseRows.categories)
+    if (sql.includes('from phrases p')) return rows(phraseRows.phrases)
+    if (sql.includes('from phrase_texts')) return rows(phraseRows.texts)
+    if (sql.includes('from route_nodes')) return rows(network.nodes)
+    if (sql.includes('from route_edges')) return rows(network.edges)
     throw new Error(`夹具没有模拟这条查询：${sql.slice(0, 60)}`)
   },
 }
@@ -256,7 +443,7 @@ const storage = {
 const pkg = await collectPackage(db, storage, {
   projectId: manifest.projectId,
   privateKey: privateKeyFromSeed(Buffer.from(seed, 'base64')),
-  releaseSeq: 2,
+  releaseSeq: withPhrases ? 4 : withRoutes ? 3 : 2,
   languages: ['zh-Hans', 'en', 'ja', 'ko'],
   labelPrinted: 'all',
   device: { ...here, headingDeg: 90, orientation: 'portrait' },
@@ -265,5 +452,5 @@ const pkg = await collectPackage(db, storage, {
 })
 writeFileSync(output, writeZip(pkg.entries))
 console.log(
-  `✓ ${output}：contentHash ${pkg.manifest.contentHash}，${pkg.manifest.files.length} 个文件，设备层 ${pkg.devices} 个`,
+  `✓ ${output}：contentHash ${pkg.manifest.contentHash}，${pkg.manifest.files.length} 个文件，设备层 ${pkg.devices} 个，路网节点 ${network.nodes.length} 个，短语 ${phraseRows.phrases.length} 条`,
 )

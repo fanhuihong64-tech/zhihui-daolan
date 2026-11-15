@@ -13,6 +13,20 @@ function Trigger({ onUndo, duration }: { onUndo?: () => void; duration?: number 
   )
 }
 
+function Twice() {
+  const { toast } = useToast()
+  return (
+    <Button
+      onClick={() => {
+        toast({ title: '已移动 5 台，已下发终端' })
+        toast({ title: '已移动 5 台，已下发终端' })
+      }}
+    >
+      移动
+    </Button>
+  )
+}
+
 describe('Toast', () => {
   it('以 status 播报，点"撤销"执行回调并关闭', async () => {
     const onUndo = vi.fn()
@@ -41,5 +55,25 @@ describe('Toast', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => render(<Trigger />)).toThrow(/ZjProvider/)
     spy.mockRestore()
+  })
+
+  it('1.5 秒内同文案重复触发只保留一条', async () => {
+    renderUi(<Twice />)
+    await userEvent.click(screen.getByRole('button', { name: '移动' }))
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent('已移动 5 台，已下发终端')
+  })
+
+  it('过了去重窗口，同文案可以再弹一条', async () => {
+    vi.useFakeTimers()
+    renderUi(<Twice />)
+    act(() => screen.getByRole('button', { name: '移动' }).click())
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    await act(async () => {
+      vi.advanceTimersByTime(1600)
+    })
+    act(() => screen.getByRole('button', { name: '移动' }).click())
+    expect(screen.getAllByRole('status')).toHaveLength(2)
+    vi.useRealTimers()
   })
 })

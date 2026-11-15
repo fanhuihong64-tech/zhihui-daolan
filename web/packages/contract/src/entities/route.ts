@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { auditFieldsSchema, idSchema } from '../conventions/index.js'
+import { auditFieldsSchema, idSchema, timestampSchema } from '../conventions/index.js'
 import { i18nTextSchema } from './common.js'
 
 /** 折线上的一个点：[x, y]，底图像素（原点左上角，y 向下）。 */
@@ -122,6 +122,20 @@ export const routeIssueSchema = z
     z.object({ kind: z.literal('unreachable_poi'), poiId: idSchema, at: pixelAt }),
     z.object({ kind: z.literal('unreachable_slot'), slotId: idSchema, at: pixelAt }),
     z.object({
+      kind: z.literal('poi_anchor_drift'),
+      poiId: idSchema,
+      nodeId: idSchema,
+      at: pixelAt,
+      distancePx: z.number(),
+    }),
+    z.object({
+      kind: z.literal('slot_anchor_drift'),
+      slotId: idSchema,
+      nodeId: idSchema,
+      at: pixelAt,
+      distancePx: z.number(),
+    }),
+    z.object({
       kind: z.literal('near_nodes'),
       nodeIds: z.tuple([idSchema, idSchema]),
       at: pixelAt,
@@ -175,3 +189,66 @@ export const routePlanSchema = z
   .meta({ id: 'RoutePlan', title: '路线规划结果' })
 
 export type RoutePlanResult = z.infer<typeof routePlanSchema>
+
+// ───────────────────────── 设备位 → 全部点位（第三轮 route-engine） ─────────────────────────
+
+export const precomputedRouteSchema = z
+  .object({
+    poiId: idSchema,
+    reachable: z.boolean(),
+    reason: z
+      .enum(['origin_off_network', 'target_off_network', 'no_path'])
+      .optional()
+      .meta({ description: '到不了的原因：设备位离路太远 / 点位离路太远 / 路不通' }),
+    path: z
+      .array(z.number())
+      .meta({ description: '折线 [x0, y0, x1, y1, …]（底图像素，含起终点）' }),
+    meters: z.number().nullable(),
+    minutes: z.int().nullable().meta({ description: '步行分钟（向上取整，至少 1）' }),
+    lengthPx: z.number(),
+    hasStairs: z.boolean(),
+  })
+  .meta({ id: 'PrecomputedRoute', title: '设备位到一个点位的路线' })
+
+export const slotRoutesSchema = z
+  .object({
+    slotId: idSchema,
+    unit: z.enum(['m', 'px']),
+    originOnNetwork: z.boolean().meta({ description: '设备位是否接上了路网（挂接或垂足吸附）' }),
+    routes: z.array(precomputedRouteSchema),
+  })
+  .meta({ id: 'SlotRoutes', title: '设备位到全部点位的路线' })
+
+export type SlotRoutes = z.infer<typeof slotRoutesSchema>
+
+// ───────────────────────── 路网自动重算记录（二期 2C 增量统计） ─────────────────────────
+
+export const routeRecomputeRunSchema = z
+  .object({
+    id: idSchema,
+    spaceId: idSchema,
+    networkVersion: z.int().nonnegative(),
+    trigger: z.enum(['slot_moved', 'poi_moved', 'route_saved', 'manual', 'retry']),
+    status: z.enum(['queued', 'running', 'ok', 'deferred', 'failed']),
+    mode: z
+      .enum(['incremental', 'full'])
+      .meta({ description: '本次只重算了受影响的配对（incremental）还是整张路网（full）' }),
+    affectedPairs: z
+      .int()
+      .nonnegative()
+      .meta({ description: '本次重算了多少「设备位 → 点位」配对' }),
+    totalPairs: z.int().nonnegative().meta({ description: '全部配对数（受影响数量与它对比）' }),
+    fallbackReason: z.string().nullable().meta({ description: '退回全量的原因；增量为 null' }),
+    changedNodes: z.int().nonnegative(),
+    changedEdges: z.int().nonnegative(),
+    reattached: z.int().nonnegative(),
+    issues: z.int().nonnegative(),
+    reachable: z.int().nonnegative(),
+    total: z.int().nonnegative(),
+    durationMs: z.int().nullable(),
+    error: z.string().nullable(),
+    createdAt: timestampSchema,
+  })
+  .meta({ id: 'RouteRecomputeRun', title: '路网重算记录' })
+
+export type RouteRecomputeRun = z.infer<typeof routeRecomputeRunSchema>

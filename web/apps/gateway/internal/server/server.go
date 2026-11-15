@@ -152,6 +152,8 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 			{"zhijing_gateway_uplink_failed_total", "写上行流失败次数", m.UplinkFailed.Load()},
 			{"zhijing_gateway_backpressure_closed_total", "因发送队列满而断开的连接数", m.Backpressure.Load()},
 			{"zhijing_gateway_kicked_total", "被吊销 / 退役 / 顶替踢下线的连接数", m.Kicked.Load()},
+			{"zhijing_gateway_signal_rate_limited_total", "超出会话限流而丢弃的上行通话信令数", m.SignalRateLimited.Load()},
+			{"zhijing_gateway_signal_rejected_total", "校验不过而丢弃的通话信令数（上行过大、下行不合法）", m.SignalRejected.Load()},
 		} {
 			fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s counter\n%s %d\n", c.name, c.help, c.name, c.name, c.v)
 		}

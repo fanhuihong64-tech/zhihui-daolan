@@ -78,6 +78,230 @@
       "when": 1794099111575,
       "tag": "0010_knowledge",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794101952782,
+      "tag": "0011_takeaway",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794104868270,
+      "tag": "0012_customize",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1794125432233,
+      "tag": "0014_live_translation",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1794200000000,
+      "tag": "0015_platform_console",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1794210000000,
+      "tag": "0016_poi_content",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794300000000,
+      "tag": "0017_poi_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794400000000,
+      "tag": "0018_brand_standby",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794500000000,
+      "tag": "0021_schedule_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794600000000,
+      "tag": "0022_assist_call",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794700000000,
+      "tag": "0023_insight",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794800000000,
+      "tag": "0024_platform_templates_in_customize",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1794900000000,
+      "tag": "0025_poi_simplification",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795000000000,
+      "tag": "0026_preset_poi_types_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795100000000,
+      "tag": "0027_import_resolution_merge",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795200000000,
+      "tag": "0028_poi_orphan_children_cleanup",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795300000000,
+      "tag": "0029_device_desired_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795400000000,
+      "tag": "0030_device_list_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795500000000,
+      "tag": "0031_rollout_target_retry_count",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795600000000,
+      "tag": "0032_device_credential_tombstones",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0033_tombstone_purge_grant",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0034_route_recompute_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795900000000,
+      "tag": "0035_system_health_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795900000001,
+      "tag": "0036_rollout_notice_times",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796000000001,
+      "tag": "0040_media_upload_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796100000001,
+      "tag": "0041_media_derive_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796200000001,
+      "tag": "0042_publishes",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796300000001,
+      "tag": "0043_scope_layers",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796300000002,
+      "tag": "0044_space_edit_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796300000003,
+      "tag": "0045_tts_batch_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796300000004,
+      "tag": "0046_route_incremental",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796300000005,
+      "tag": "0047_outbox_patrol_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796300000006,
+      "tag": "0048_platform_publish_pending_fix",
+      "breakpoints": true
     }
   ]
 }

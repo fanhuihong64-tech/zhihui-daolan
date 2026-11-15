@@ -24,6 +24,7 @@ export * from './env.ts'
 export * from './idempotency.ts'
 export * from './identity.ts'
 export * from './migrator.ts'
+export * from './operations.ts'
 export * from './outbox.ts'
 export * from './roles.ts'
 export * from './rollback-check.ts'
@@ -44,6 +45,7 @@ export type {
   ImportRowRow,
   LngLatValue,
   MediaAssetRow,
+  MediaUploadSessionRow,
   MediaVariantValue,
   MembershipRow,
   NewProjectRow,
@@ -62,8 +64,10 @@ export type {
   RouteRow,
   SessionRow,
   SpaceGeorefValue,
+  SpaceOperationSnapshot,
   SpaceRow,
   SpeechProviderConfigRow,
+  SystemHealthCheckRow,
   TenantRow,
   TtsJobRow,
   UserRow,
@@ -77,6 +81,7 @@ export {
   basemapVersions,
   deviceCommands,
   deviceCredentials,
+  deviceCredentialTombstones,
   deviceHeartbeats,
   deviceRegistrations,
   deviceSlots,
@@ -89,6 +94,7 @@ export {
   importTemplates,
   lexiconEntries,
   mediaAssets,
+  mediaUploadSessions,
   memberships,
   notifications,
   outbox,
@@ -106,10 +112,14 @@ export {
   routeEdges,
   routeNetworks,
   routeNodes,
+  routeRecomputeResults,
+  routeRecomputeRuns,
   routes,
   sessions,
+  spaceEditOperations,
   spaces,
   speechProviderConfigs,
+  systemHealthChecks,
   tenantSecrets,
   tenants,
   ttsJobItems,
@@ -117,6 +127,33 @@ export {
   ttsUsage,
   users,
 } from './schema.ts'
+export type { AssistEscalationRow, AssistRequestRow, AssistSettingsRow } from './schema-assist.ts'
+export { assistEscalations, assistRequests, assistSettings } from './schema-assist.ts'
+export type {
+  ProjectBrandRow,
+  TerminalCustomizationRow,
+  TerminalCustomizationVersionRow,
+} from './schema-customize.ts'
+export {
+  projectBrands,
+  terminalCustomizations,
+  terminalCustomizationVersions,
+} from './schema-customize.ts'
+export type {
+  InsightDailyHourRow,
+  InsightDailyPoiRow,
+  InsightDailyProjectRow,
+  InsightDailySlotRow,
+  InsightEventRow,
+} from './schema-insight.ts'
+export {
+  insightDailyHour,
+  insightDailyPoi,
+  insightDailyProject,
+  insightDailySlot,
+  insightEvents,
+  insightRecomputeDays,
+} from './schema-insight.ts'
 export type {
   KnowledgeChunkRow,
   KnowledgeEntryRow,
@@ -130,18 +167,39 @@ export {
   vectorAny,
 } from './schema-knowledge.ts'
 export type {
+  PhraseAudioStatus,
+  PhraseCategoryRow,
+  PhraseRow,
+  PhraseTextRow,
+} from './schema-phrasebook.ts'
+export { phraseCategories, phrases, phraseTexts } from './schema-phrasebook.ts'
+export type { DeviceTypeRow, PlatformTemplateRow } from './schema-platform.ts'
+export { deviceTypes, platformSettings, platformTemplates } from './schema-platform.ts'
+export type { ProjectPoiIconRow } from './schema-poi-content.ts'
+export { projectPoiIcons } from './schema-poi-content.ts'
+export type { PoiPlaybackRow } from './schema-poi-media.ts'
+export { poiPlayback } from './schema-poi-media.ts'
+export type {
   DeviceGroupRow,
+  NoticeRow,
+  PublishRow,
   ReleaseArtifactRow,
   ReleaseRow,
   RolloutRow,
   RolloutTargetRow,
+  ScheduledPublishRow,
+  TakeawayRow,
 } from './schema-release.ts'
 export {
   deviceGroups,
+  notices,
+  publishes,
   releaseArtifacts,
   releases,
   rollouts,
   rolloutTargets,
+  scheduledPublishes,
+  takeaways,
 } from './schema-release.ts'
 export * from './seed.ts'
 export * from './setup.ts'

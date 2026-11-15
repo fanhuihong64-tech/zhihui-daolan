@@ -1,0 +1,60 @@
+{
+  "$id": "https://zhijing.dev/schema/device.Board.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/DeviceBoard",
+  "$defs": {
+    "DeviceBoard": {
+      "type": "object",
+      "properties": {
+        "soc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SoC 型号（Build.SOC_MODEL / ro.board.platform），如 rk3568；读不到为 null"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "板卡兼容表命中的键（如 rk3568、allwinner-h616）；没命中为 null"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "兼容表里的显示名"
+        },
+        "notes": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": "兼容表记录的注意事项（硬解、摄像头等），给后台排查用"
+        }
+      },
+      "required": ["soc", "key", "name", "notes"],
+      "additionalProperties": false,
+      "title": "板卡识别结果"
+    }
+  }
+}

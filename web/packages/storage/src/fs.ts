@@ -1,5 +1,9 @@
+import { randomUUID } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { assertObjectKey, type ObjectStorage, type StoredObjectInfo } from './types.ts'
 
 /** 元数据旁路文件后缀：<key>.zjmeta.json 里存 contentType（文件系统没有对象元数据） */
@@ -27,11 +31,38 @@ export class FsObjectStorage implements ObjectStorage {
   async put(key: string, body: Uint8Array, { contentType }: { contentType: string }) {
     const path = this.#path(key)
     await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
+    const tmp = `${path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
     await writeFile(tmp, body)
     await writeFile(`${path}${META_SUFFIX}`, JSON.stringify({ contentType }))
     await rename(tmp, path)
     return { key, contentType, byteSize: body.byteLength }
+  }
+
+  /** 流式写：逐块落临时文件再改名，与 put 同款「读者不见半成品」语义，峰值内存只与块大小同阶 */
+  async putStream(
+    key: string,
+    source: AsyncIterable<Uint8Array>,
+    { contentType }: { contentType: string },
+  ) {
+    const path = this.#path(key)
+    await mkdir(dirname(path), { recursive: true })
+    const tmp = `${path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
+    let byteSize = 0
+    const counted = (async function* () {
+      for await (const chunk of source) {
+        byteSize += chunk.byteLength
+        yield chunk
+      }
+    })()
+    try {
+      await pipeline(Readable.from(counted), createWriteStream(tmp))
+    } catch (error) {
+      await rm(tmp, { force: true })
+      throw error
+    }
+    await writeFile(`${path}${META_SUFFIX}`, JSON.stringify({ contentType }))
+    await rename(tmp, path)
+    return { key, contentType, byteSize }
   }
 
   async head(key: string): Promise<StoredObjectInfo | null> {

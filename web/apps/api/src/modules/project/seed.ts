@@ -27,6 +27,8 @@ export function seedProjects(
       address: null,
       center: null,
       languages: ['zh'],
+      shortName: null,
+      hiddenDeviceTypes: [],
       createdAt: iso,
       updatedAt: iso,
       version: 0,

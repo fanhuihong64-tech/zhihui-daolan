@@ -119,6 +119,33 @@ export const errorCatalog = {
     action: '返回项目列表重新选择',
     data: z.object({ projectId: z.string() }),
   },
+  DEVICE_TYPE_NOT_FOUND: {
+    status: 404,
+    reason: '设备类型不存在、已停用或本项目不用',
+    action: '重新选择一个设备类型',
+  },
+  NAME_TAKEN: {
+    status: 409,
+    reason: '这个名称或标识已经被占用',
+    action: '换一个名称或标识后重新提交',
+    data: z.object({ field: z.string() }),
+  },
+  PLATFORM_ONLY: {
+    status: 403,
+    reason: '这项操作只能在平台总控里进行',
+    action: '回到平台总控后再操作',
+  },
+  SYSTEM_ACCESS_DENIED: {
+    status: 403,
+    reason: '当前账号没有系统层访问权',
+    action: '回到你负责的项目；需要看系统设置或成员时联系管理员调整角色',
+  },
+  PROJECT_ACCESS_DENIED: {
+    status: 403,
+    reason: '这个项目不在你的数据范围里',
+    action: '从你负责的项目里选一个；需要进入其他项目时联系管理员调整数据范围',
+    data: z.object({ projectId: z.string() }),
+  },
   SPACE_NOT_FOUND: {
     status: 404,
     reason: '空间不存在或已被删除',
@@ -165,6 +192,23 @@ export const errorCatalog = {
     action: '至少给两个不重合的点；三个及以上时不要放在一条直线上',
     data: z.object({ detail: z.string() }),
   },
+  // ── 空间编辑撤回（二期 2C） ──
+  OPERATION_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条操作记录',
+    action: '刷新地图后重新操作；记录可能已超过保留期限被清理',
+  },
+  OPERATION_ALREADY_UNDONE: {
+    status: 409,
+    reason: '这次操作已经撤回过了',
+    action: '刷新地图查看当前状态，不要重复撤回',
+  },
+  OPERATION_CONFLICT: {
+    status: 409,
+    reason: '这些对象在这次操作之后又被改过，不能直接撤回',
+    action: '先确认地图上的最新位置；确实要回到更早的状态，请手动调整',
+    data: z.object({ targetIds: z.array(z.string()) }),
+  },
   POI_NOT_FOUND: {
     status: 404,
     reason: '点位不存在或已被删除',
@@ -176,6 +220,12 @@ export const errorCatalog = {
     reason: '这个编号在本空间里已被占用',
     action: '换一个编号，或先改掉占用它的点位',
     data: z.object({ code: z.string() }),
+  },
+  POI_TYPE_NOT_FOUND: {
+    status: 404,
+    reason: '点位类型不存在或已被删除',
+    action: '刷新类型列表后重新选择',
+    data: z.object({ typeId: z.string() }),
   },
   ROUTE_NETWORK_INVALID: {
     status: 422,
@@ -200,6 +250,12 @@ export const errorCatalog = {
     reason: '这个设备位上已经有一台在役设备',
     action: '确认要换机时勾选「更换硬件」，旧设备会自动解绑',
     data: z.object({ slotId: z.string(), deviceId: z.string() }),
+  },
+  DEVICE_SLOT_BINDING_CHANGED: {
+    status: 409,
+    reason: '设备位的绑定在确认期间发生了变化',
+    action: '重新打开删除确认，核对当前绑定的设备后再操作',
+    data: z.object({ slotId: z.string(), deviceId: z.string().nullable() }),
   },
   DEVICE_CODE_INVALID: {
     status: 404,
@@ -260,6 +316,22 @@ export const errorCatalog = {
     action: '按提示修改参数后重新下发',
     data: z.object({ kind: z.string(), issues: z.array(z.string()) }),
   },
+  TAKEAWAY_NOT_FOUND: {
+    status: 404,
+    reason: '这个二维码对应的内容不存在',
+    action: '回到导览屏重新生成二维码',
+  },
+  TAKEAWAY_EXPIRED: {
+    status: 410,
+    reason: '这个二维码已过期（7 天有效）',
+    action: '回到导览屏重新生成二维码',
+  },
+  TAKEAWAY_UNAVAILABLE: {
+    status: 409,
+    reason: '终端上的内容还没有对应的已发布版本，暂时不能生成二维码',
+    action: '在后台发布后再试；终端照常离线导览',
+    data: z.object({ detail: z.string() }),
+  },
   RELEASE_NOT_FOUND: {
     status: 404,
     reason: '发布版本不存在',
@@ -303,6 +375,59 @@ export const errorCatalog = {
     status: 422,
     reason: '选中的范围里没有在役设备',
     action: '换一个目标范围，或先激活设备',
+  },
+  NOTICE_NOT_FOUND: {
+    status: 404,
+    reason: '公告不存在',
+    action: '回到公告页刷新列表',
+    data: z.object({ noticeId: z.string() }),
+  },
+  NOTICE_INVALID: {
+    status: 422,
+    reason: '公告内容不合要求',
+    action: '按每一项的提示修改',
+    data: z.object({
+      issues: z.array(z.object({ field: z.string(), message: z.string() })),
+    }),
+  },
+  SCHEDULED_PUBLISH_NOT_FOUND: {
+    status: 404,
+    reason: '待发布记录不存在',
+    action: '回到发布页刷新待发布列表',
+    data: z.object({ scheduledPublishId: z.string() }),
+  },
+  SCHEDULED_PUBLISH_STATE_INVALID: {
+    status: 409,
+    reason: '待发布当前的状态不能做这个操作',
+    action: '刷新后按页面上可用的按钮操作',
+    data: z.object({ status: z.string() }),
+  },
+  SCHEDULED_PUBLISH_TIME_INVALID: {
+    status: 422,
+    reason: '计划时间不合要求',
+    action: '计划时间要晚于现在、且在 90 天以内',
+    data: z.object({ detail: z.string() }),
+  },
+  INSIGHT_RANGE_INVALID: {
+    status: 422,
+    reason: '时间范围不合要求',
+    action: '结束日期不能早于开始日期，范围最长 366 天',
+    data: z.object({ detail: z.string() }),
+  },
+  CUSTOMIZE_NOT_FOUND: {
+    status: 404,
+    reason: '定制方案不存在',
+    action: '回到终端外观页刷新',
+  },
+  CUSTOMIZE_INVALID: {
+    status: 422,
+    reason: '定制项不合要求',
+    action: '按每一项的提示修改；品牌色可直接用建议的替代色',
+    data: z.object({
+      issues: z.array(
+        z.object({ field: z.string(), message: z.string(), suggestion: z.string().optional() }),
+      ),
+    }),
   },
   DEVICE_GROUP_NOT_FOUND: {
     status: 404,
@@ -352,6 +477,31 @@ export const errorCatalog = {
       updatedBy: z.string().nullable(),
     }),
   },
+  // ── 现场求助（feat/assist-call） ──
+  ASSIST_REQUEST_NOT_FOUND: {
+    status: 404,
+    reason: '求助单不存在，或不在你能看的项目里',
+    action: '回到求助记录刷新后再选',
+    data: z.object({ requestId: z.string() }),
+  },
+  ASSIST_TRANSITION_INVALID: {
+    status: 409,
+    reason: '求助单的状态已经变了，这一步不能再做',
+    action: '看一下求助单的最新状态：可能已被别人接单、解决或标为误报',
+    data: z.object({ from: z.string(), to: z.string() }),
+  },
+  ASSIST_RECIPIENT_INVALID: {
+    status: 422,
+    reason: '通知接收人里有人没有处理求助的权限，或不在这个项目里',
+    action: '从列表里重新勾选有「处理现场求助」权限的成员',
+    data: z.object({ userIds: z.array(z.string()) }),
+  },
+  ASSIST_CALL_FORBIDDEN: {
+    status: 403,
+    reason: '只有接了这张单、正在用视频或语音处理的人才能通话',
+    action: '先用「接听视频」或「接听语音」接单；别人接的单请让接单人处理',
+    data: z.object({ requestId: z.string() }),
+  },
   // ── 多语言内容、介绍表导入、媒体库、语音（M2 I4） ──
   LANGUAGE_INVALID: {
     status: 422,
@@ -375,11 +525,45 @@ export const errorCatalog = {
     action: '图片用 JPEG、PNG、WebP、AVIF，视频用 MP4（H.264 / H.265），音频用 MP3、M4A、Ogg、WAV',
     data: z.object({ detail: z.string() }),
   },
+  POI_ICON_INVALID: {
+    status: 422,
+    reason: '这个图标文件用不了',
+    action: '用 SVG 或 PNG，单个不超过 512 KB；SVG 里不能有脚本或外链，PNG 至少 48×48',
+    data: z.object({ detail: z.string() }),
+  },
   MEDIA_IN_USE: {
     status: 409,
-    reason: '这个媒体还被点位引用着',
+    reason: '这个媒体还被引用着（点位、项目 Logo 或待机播放）',
     action: '先在引用处换掉或移除，再删除；也可以直接「替换文件」，引用处会自动用上新文件',
     data: z.object({ refCount: z.int() }),
+  },
+  MEDIA_UPLOAD_NOT_FOUND: {
+    status: 404,
+    reason: '这次上传已经过期或结束了',
+    action: '重新选一次文件；还在传的会话 24 小时内有效',
+  },
+  MEDIA_UPLOAD_CONFLICT: {
+    status: 409,
+    reason: '这一片上传的位置不对',
+    data: z.object({
+      received: z.int().nonnegative().meta({ description: '服务端实际收到的字节数，从这里继续传' }),
+    }),
+    action: '按返回的 received 接着传下一片',
+  },
+  MEDIA_UPLOAD_INCOMPLETE: {
+    status: 409,
+    reason: '文件还没有传完',
+    data: z.object({ received: z.int().nonnegative(), size: z.int().nonnegative() }),
+    action: '把剩下的字节传完再点完成',
+  },
+  MEDIA_HASH_MISMATCH: {
+    status: 422,
+    reason: '传上去的文件和选中的文件对不上',
+    data: z.object({
+      expected: z.string(),
+      actual: z.string(),
+    }),
+    action: '重新上传这个文件；文件可能在传输中被改动过',
   },
   IMPORT_NOT_FOUND: {
     status: 404,
@@ -403,20 +587,26 @@ export const errorCatalog = {
     reason: '只能撤销项目最近一次已应用的导入',
     action: '如需回退更早的导入，在内容表里逐条查看修订历史并恢复',
   },
+  IMPORT_HAS_UNRESOLVED_RED: {
+    status: 409,
+    reason: '还有必须先处理的行',
+    action: '先处理标红的行（选候选、选新建或跳过、确认语种），处理完再确认导入',
+    data: z.object({ redRows: z.int() }),
+  },
   TTS_NOT_CONFIGURED: {
     status: 409,
     reason: '还没有配置语音提供方',
-    action: '在「设置 → 语音提供方」填入 Azure 语音服务的密钥与区域后再生成',
+    action: '部署时启用 Edge 朗读边车（TTS_EDGE_URL）后再生成；启用前请联系平台管理员',
   },
   TTS_AUTH_FAILED: {
     status: 502,
     reason: '语音提供方拒绝了密钥',
-    action: '在「设置 → 语音提供方」检查密钥与区域是否对应同一个 Azure 语音资源',
+    action: '朗读服务拒绝了凭据，请联系平台管理员检查语音配置',
   },
   TTS_QUOTA_EXCEEDED: {
     status: 429,
     reason: '语音合成额度已用完',
-    action: '批次已暂停，额度恢复（下个自然月）或在 Azure 侧升级后可继续',
+    action: '批次已暂停，额度恢复（下个自然月）或平台管理员调整朗读服务额度后可继续',
   },
   TTS_RATE_LIMITED: {
     status: 429,
@@ -431,7 +621,8 @@ export const errorCatalog = {
   TTS_PROVIDER_DOWN: {
     status: 503,
     reason: '语音提供方暂时不可用',
-    action: '系统会自动重试；持续失败时稍后在语音面板里点「重试」',
+    action:
+      '系统会自动重试；持续失败时稍后在语音面板里点「重试」。用 Edge 朗读时多半是微软改了接口：升级边车（pip install -U edge-tts 或重建 tts-edge 镜像）',
   },
   MT_NOT_CONFIGURED: {
     status: 409,
@@ -442,6 +633,42 @@ export const errorCatalog = {
     status: 404,
     reason: '找不到这条讲解音频',
     action: '刷新语音面板后重试',
+  },
+  // ── 常用短语库（实时语音翻译第一期） ──
+  PHRASE_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这条短语',
+    action: '刷新短语库后重试；它可能已被删除',
+  },
+  PHRASE_CATEGORY_NOT_FOUND: {
+    status: 404,
+    reason: '找不到这个短语分类',
+    action: '刷新短语库后重试；它可能已被删除',
+  },
+  PHRASE_CATEGORY_NOT_EMPTY: {
+    status: 409,
+    reason: '分类里还有短语',
+    action: '先把这些短语移到别的分类或删除，再删分类',
+    data: z.object({ phrases: z.int().nonnegative() }),
+  },
+  PHRASE_KEY_TAKEN: {
+    status: 409,
+    reason: '这个键在项目里已经有了',
+    action: '分类键与短语意图键在项目内不能重复，换一个英文小写键',
+    data: z.object({ key: z.string() }),
+  },
+  // ── 语音翻译提供方（实时语音翻译第一期第 2 步） ──
+  TRANSLATE_PROVIDER_UNKNOWN: {
+    status: 400,
+    reason: '当前部署没有这个语音翻译提供方',
+    action: '刷新页面，从列表里重新选择；没有可选的提供方时翻译会自动使用常用短语库',
+    data: z.object({ provider: z.string() }),
+  },
+  TRANSLATE_PROVIDER_INCOMPLETE: {
+    status: 400,
+    reason: '语音翻译提供方的设置没填完整',
+    action: '补上标出的必填项后再保存',
+    data: z.object({ fields: z.array(z.string()) }),
   },
   // ── 知识库（M2 I5） ──
   KNOWLEDGE_ENTRY_NOT_FOUND: {

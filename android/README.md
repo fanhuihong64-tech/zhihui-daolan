@@ -13,11 +13,13 @@
 
 依赖方向 `app → core`、`app → hal`，`core` 与 `hal` 互不依赖。
 
-### 自适应规则（`TerminalScale`，有单测）
+### 自适应规则（`TerminalScale` / `TerminalViewport`，有单测）
 
-- 设计单位按短边 1080 归一：`density = 短边像素 / 1080`，在 `TerminalTheme` 里覆盖 `LocalDensity`，于是 1 设计单位 = 1 dp；720p ×0.667、1080p ×1、4K ×2。不用系统报告的 dpi。
+- 设计单位按短边 1080 归一：`density = 短边像素 / 1080`，在 `TerminalTheme` 里覆盖 `LocalDensity`，于是 1 设计单位 = 1 dp；720p ×0.667、1080p ×1、4K ×2。布局密度不用系统报告的 xdpi / ydpi。
+- 尺寸基准 `uiScale`（`TerminalViewport`）：以 1920×1080 / 1080×1920、160 dpi 为基准屏，屏幕短边 dp = `短边像素 × 160 / densityDpi`，`uiScale = 短边 dp / 1080`，钳制 **0.75–1.6**。基准屏（1920×1080@160、3840×2160@320）都是 1，旧设备升级后外观不变。**缩小只由上面的短边密度归一负责**：短边密度已经让小屏等比缩小，`uiScale` 再小于 1 会缩两次，所以 `effectiveUiScale` 把小于 1 的值按 1 处理（1080p@320、720p@240 与旧版一致），只保留大于 1 的大屏放大。`densityDpi` 只用来估算短边 dp，异常值由钳制止损。
+- 字号：所有文字按「基准 sp × uiScale」缩放（`Txt` 统一处理，行高同比例），夹在 **14–160 sp 等效**；系统字体缩放尊重但钳在 **0.9–1.3**。公共壳（`Txt`、`ZjButton` / `ZjCard`、`TerminalHeader`、状态小签、列表行、码位、页面安全边距 `TerminalMetrics.edge`）一起缩放，页面不再各自换算。
 - 字号系数按屏幕对角线英寸取表（32:1.15、43:1.0、55:1.0、65:0.92、75:0.88、86:0.85），档间线性插值，小于 32 寸沿 32→43 外推，钳制 0.85–1.25；通过 `Density.fontScale` 作用于 sp 文字，图标用 `TerminalMetrics.icon()` 同步缩放，不改栅格。尺寸来自后台设备位（M1），未知时取 1.0。
-- 布局按宽高比：<0.50 超高竖屏、0.50–0.80 竖屏、0.80–1.25 方屏（用横屏布局）、1.25–2.10 横屏、>2.10 超宽。
+- 布局断点（`TerminalBreakpoints`，按宽/高）：<0.50 紧凑竖屏、0.50–0.80 普通竖屏、0.80–1.25 方屏（用横屏布局）、1.25–1.60 紧凑横屏、1.60–2.10 普通横屏、>2.10 宽横屏。
 
 ### 终端 token
 
@@ -27,7 +29,7 @@
 
 ### 字体
 
-`app/src/main/res/font/` 的 TTF 由 `web/packages/fonts/files/` 的 WOFF2 转出（fontTools；Geist / Geist Mono 可变字体取 400 与 500 两个静态实例，
+`app/src/main/res/font/` 的 TTF 由 `web/packages/fonts/files/` 的 WOFF2 转出（fontTools；Geist Mono 可变字体取 400 与 500 两个静态实例，
 思源黑体为项目常用字子集）。许可证见 `web/packages/fonts/licenses/`（OFL）。字体子集更新后需重新转换。
 
 ## 版本（`gradle/libs.versions.toml`，2026-11 稳定版）
@@ -57,18 +59,24 @@ cd android
 ./gradlew lint                                            # 静态检查
 ./gradlew testDebugUnitTest                               # 单元测试（含截图测试的执行）
 ./gradlew testDebugUnitTest -Proborazzi.test.record=true  # 生成竖横屏截图到 app/build/outputs/roborazzi/
-./gradlew assembleDebug assembleRelease                   # APK 到 app/build/outputs/apk/
+./gradlew assembleDebug                                   # debug APK 到 app/build/outputs/apk/
+# release 必须给内容包公钥与正式签名（见下方「签名」），否则构建失败：
+ZJ_ANDROID_KEYSTORE=… ZJ_ANDROID_KEYSTORE_PASSWORD=… ZJ_ANDROID_KEY_ALIAS=… ZJ_ANDROID_KEY_PASSWORD=… \
+  ./gradlew assembleRelease -Pzhijing.packageKeys=<平台发布公钥 base64>
 ```
 
-CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变更时触发，跑 lint、单测与截图、debug 与 release 构建，
+CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（workflow_dispatch），跑 lint、单测与截图、debug 构建；仓库变量 `ZJ_PACKAGE_KEYS` 有值时再打 release 冒烟包（debug 签名），
 产物 `android-apk`（APK）与 `android-screens`（竖横屏截图）。开发沙箱是 aarch64，本地不保证能跑 Android 构建。
 
-**签名**：release 包暂用 debug 签名，只用于装机验证，不能上架或给客户。正式签名（密钥库放 CI 机密）随发布流程补上，见 [版本与发布规范](../docs/版本与发布规范.md)。
+**版本号与签名**：versionCode 按 git 提交数自动递增，versionName 规范为 `主.次.修订`（debug 加 `-dev`）。release 签名的四个值只从环境变量或 `-P` 属性读，
+钥匙文件不进仓库；缺签名或缺内容包公钥时 release 构建直接失败。细则见 [版本与发布规范 §6](../docs/版本与发布规范.md)。
 
 ## 服务器地址
 
-- 构建时默认：`./gradlew assembleRelease -Pzhijing.serverUrl=https://<后台域名>`（写进 `BuildConfig.ZJ_SERVER_URL`）。为空时设备码页显示「还没有配置服务器地址」。
+- 构建时默认：`./gradlew assembleRelease -Pzhijing.serverUrl=https://<后台域名>`（写进 `BuildConfig.ZJ_SERVER_URL`）。地址要带后台实际对外端口：未备案期间后台只开 8443，写 `https://<后台域名>:8443`；备案切到 443 后写 `https://<后台域名>`。为空时设备码页显示「还没有配置服务器地址」。
 - 现场覆盖（私有化部署常用）：U 盘根目录放 `zhijing-net.json`，或扫码配网网页里填「服务器地址」。覆盖值持久化，优先于构建默认值；激活后终端固定使用激活时的地址。
+- 现场修改（换服务器不用重装）：激活页长按品牌 Logo 5 秒、或维护页解锁后点「服务器地址」，先过维护密码（没设过先现场设 4–6 位，只存 SHA-256 摘要），填地址后必须先通过 `<地址>/healthz`（200 且返回知径的 `{"status":"ok"}`）才能保存；失败给大白话原因（找不到地址 / 连不上 / 证书不对 / 不是知径服务器），不保存。「恢复默认」先测构建默认地址再清覆盖地址；已激活设备保存新地址后清掉旧凭据、回到设备码页重新认领。
+- 地址整理（`core/server/ServerUrls.complete`）：没写协议时私网 IP 补 `http`、其余补 `https`；没写端口补默认 `8443`；去首尾空格、结尾斜杠与误粘的 `/v1` 等路径；公网地址必须是 https（http 只允许私网，局域网私有化部署用）。
 - 网关地址：令牌响应的 `gatewayUrl` → 激活结果的 `gatewayUrl` → api 同域 `/v1/device/connect`（http→ws、https→wss）。
 
 `zhijing-net.json`（两项都可省略，但不能都没有；`security` 省略时有密码按 WPA2、无密码按开放网络）：
@@ -83,18 +91,22 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 - 「使用激活码」：12 位，大键盘只有字母表里的 32 个字符；容忍小写、空格、连字符，含 0 / O / 1 / I 时明确提示核对标签；输错 5 次冷却 10 分钟（服务端限流时间更长时以服务端为准）。
 - 激活结果（设备 ID、凭据 ID、项目、设备位、网关地址）用 Keystore AES-GCM 加密存进 DataStore；令牌只在内存。
 - 长连接：签名换令牌（时间戳按校准后的服务器时间）→ `Authorization: Bearer` 连网关 → 收到 hello 才算在线，按服务端给的周期发心跳；到期前 5 分钟 `auth.refresh`；断开按关闭码处理（4401 换令牌重连、4403 清凭据回设备码页、4409 不抢回、4429 至少等 30 秒、1012 退避重连），网络恢复立即重连；指令按 ID 去重（最近 500 条落盘）。令牌、pollToken、Wi‑Fi 密码不进日志。
+- 凭据轮换（`core/credentials/CredentialRotation.kt`）：从上次轮换（没有则激活时间）起满 30 天，或收到 `rotateCredentials` 指令时，在新的 Keystore 别名下生成新密钥，旧私钥与新私钥各签同一原文调 `device-auth/rotate`；成功后把新凭据 ID、密钥别名、轮换时间写回加密凭据，删旧密钥，用新凭据换令牌并 `auth.refresh`（长连接不断）。失败删掉新密钥，旧凭据照常可用。连上后 1 分钟查一次是否到期，之后每小时查。已知窗口：服务端已换凭据、终端写盘前断电，只剩已吊销的旧凭据，需重新激活。
+- 内容对账（`core/content/ContentReconciler.kt`）：每次连上（进程里第一次为 `boot`，之后 `reconnect`）与收到「刷新内容」（`command`）时，把当前内容哈希报给 `device-auth/content`；要更新时 api 下发 `updateContent`、网关推送，终端按指令 ID 去重执行。
+- 离线心跳补报（`core/gateway/OfflineHeartbeats.kt`）：失联后每 5 分钟记一条心跳样本（最多 288 条约 24 小时，超出从最旧的丢并计数），重连后作为 `offlineSummary` 事件一次补交；只在内存，离线期间重启的样本不保留（`reboots` 报 null）。
 
 ## 远程指令与降级
 
 | 指令 | 实现 | 做不到时 |
 |---|---|---|
 | 重启 | Device Owner `DevicePolicyManager.reboot`，先回执再重启 | 非 Device Owner：`rejected`（not_device_owner） |
-| 截屏 | PixelCopy 截自身窗口，按 maxWidth 缩放，JPEG PUT 到 `uploadUrl` | `uploadUrl` 为 null：小图（≤640 宽、≤120 KB）内联进回执 `result.image` |
+| 截屏 | PixelCopy 截自身窗口，按 maxWidth 等比缩小（不放大），JPEG（质量 85）PUT 到 `uploadUrl`；网络错与 5xx 重试 2 次，4xx 不重试；回执 `{uploaded, width, height, bytes}` | `uploadUrl` 为 null（旧 api）：小图（≤640 宽、≤120 KB）内联进回执 `result.image` |
 | 音量 / 亮度 | 媒体音量；亮度 Device Owner `setSystemSetting` → WRITE_SETTINGS → 只调导览窗口 | 回执 `result.method` 说明用的哪种 |
 | 开 / 关屏 | 软关屏：黑色遮罩 + 窗口亮度最低（长连接不中断） | 切背光需主板 SDK |
 | 定时开关机 | 计划存本地，闹钟到点软关屏 / 亮屏；硬件开关机经 hal | 默认 hal 不支持：`result.hardwarePower = "unsupported"` |
 | 更新内容（updateContent） | 网络下发：差分优先、Range 续传、校验、双槽切换，阶段进度回执（见下「网络下发」） | 失败回 `failed` + 错误键（后台按错误目录给原因与下一步） |
-| 刷新内容 | 由「更新内容」替代（后台发布 / 下发）；I2 改为主动拉取期望版本 | `rejected`（not_implemented） |
+| 刷新内容 | 按期望版本对账（`device-auth/content`，`trigger: command`），回执 `{state, releaseSeq, contentHash, commandId}`；要更新时由随后推来的 `updateContent` 执行 | 查询失败回 `failed`（reconcile_failed / network） |
+| 轮换凭据 | 立即双签轮换，回执 `{credentialId, rotatedAt}`；在线续期不断线 | 服务端拒绝回 `failed`（rotate_failed），旧凭据不受影响 |
 
 ## 设备要求与装机
 
@@ -133,7 +145,7 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 
 格式见 [内容包格式](../docs/内容包格式.md)。
 
-- **信任的签名公钥**：`-Pzhijing.packageKeys=<base64>[,<base64>]`；不给时默认信任开发密钥（keyId `ef2bfba6b870c56f`，私钥只在开发机 `web/.env`）。**正式交付前必须换成平台发布密钥。**
+- **信任的签名公钥**：`-Pzhijing.packageKeys=<base64>[,<base64>]`；debug 不给时信任开发密钥（keyId `ef2bfba6b870c56f`，私钥只在开发机 `web/.env`）。**release 不给、或含开发公钥时构建失败。**
 - **装内容**：U 盘根目录放 `zhijing-content.zip`（完整包）或 `zhijing-content-delta.zip`（差分包），插上 5 秒内导入；校验全过才切换，失败保持当前版本（`adb logcat -s ContentSync` 看原因）。Android 11+ 读 U 盘同样需要 `MANAGE_EXTERNAL_STORAGE`（见上）。
 - **存储**：`files/content/slots/{a,b}` 双槽 + `files/content/blobs` 内容寻址共享 + `state.json`（临时文件 + fsync + rename）。
 - **底图渲染**：正式用 MapLibre Native，栅格源 `pmtiles://file://<绝对路径>` 直接读包里的 PMTiles（不复制、不联网）；MapLibre 初始化失败时退到 Compose 后备渲染器（`TileMapEngine`，自己读 PMTiles 解码瓦片）。点位、「您在这里」由 Compose 叠加层按同一相机画（中文名称牌进 symbol 层要等 glyph PBF，见 M3 计划 §3.4）。
@@ -172,10 +184,31 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：`android/**` 变�
 
 下载地址是限时签名链接：不写日志、不落盘（断点续传只靠 `.part` 文件本身）。
 
+## 下载 / 刷新内容进度页（阶段 A）
+
+`ui/screens/ContentProgressScreen.kt`（竖横屏）：总进度（下载 80% / 逐文件校验 15% / 切换 5%，单调推进）、当前文件、已下载、速度与剩余时间（5 秒滑动窗口，样本不够显示「估算中」）、逐文件校验计数、重试倒计时与失败原因。
+首个版本下载时代替「已激活」页；维护页「刷新内容」打开本页并对账，结束 10 秒后回导览。已有内容时后台更新静默进行、空闲时热切换，不弹本页。
+失败按指数退避重试（1 s 起翻倍，单次不超过 30 s，连续 3 次无进展放弃，有进展清零）；切换失败保留旧内容。进度模型在 `:core/content/ContentSyncProgress.kt`。
+
+## 讲解离线播放（阶段 B）
+
+- 详情页播放条：播放 / 暂停、可拖动进度、已播 / 总长、倍速（1.0 → 1.25 → 1.5 → 0.75）；无障碍「语音播报」开着时打开详情自动放。
+- 只放内容包里的本地音频（断网照常）：`:core/content/NarrationSelect` 沿回退链到默认语种、同语种 opus → mp3，只认本地在的文件（被回收或损坏的跳过）；回退时标「暂无韩文讲解，播放英文」；都没有不出播放条。
+- 换语言时在放的讲解换成新语种音轨；离开详情、换点位、回首页（含闲置清理）、进屏保都停。播放器是 Media3 ExoPlayer（`guide/Narration.kt`），讲解与常用语共用。
+
+## 常用语（「对话」最小版，阶段 C）
+
+- 内容包带 `phrases.json`（v1.3）时顶栏出现「常用语」：方向切换「游客说 / 工作人员说」、分类标签、短语列表；点一句大字显示并朗读，小字是列表语种原文。
+- 「游客说」读默认语种给工作人员听，「工作人员说」读游客语种；音频跟大字实际显示的语种走、不跨语种，该语种没有本地音频就不播并提示「请看屏幕」（`:core/content/PhraseBoard`，文字与音频规则复用 `PhraseSelect`）。
+- 闲置回首页、关掉本页、换语言或方向都停播并清掉刚点的那条。没有识别 / 翻译模型，不收音。
+- 截图：`GuidePhrasesScreenshotTest`（夹具 `fixture-v13.zip`，产物 `android-m3-phrases-*.png`）；讲解见 `GuideNarrationScreenshotTest`。
+
 ## 现状与下一步
 
 已完成（M0）：工程骨架、三模块、启动页 / 联网引导 / 设备码三屏（竖横屏）、Kiosk 基础、单测与截图。
 已完成（M1 I5）：激活客户端（两种路径）、加密凭据、网关长连接与指令执行、健康上报、Device Owner + LockTask、看门狗、维护入口、Wi‑Fi 大键盘、扫码配网、U 盘配网；截图测试覆盖设备码 / 激活码 / 冷却 / 激活成功 / Wi‑Fi 键盘 / 扫码配网（竖横屏）。
 已完成（M3 I0）：内容包 v1 管理（验签、双槽、回滚、差分、U 盘导入）与导览主界面（竖横屏首页、分类、附近、语言回退、搜索、详情、屏保、闲置清理）。
 已完成（M3 I1 安卓侧）：网络下发（差分优先、Range 断点续传、限速、空间预检、等空闲切换、回滚本地切回、阶段回执、心跳内容版本）。
-未做：下载进度页、「刷新内容」主动拉取（M3 I2）、导航与讲解音频（M3 I4）、BLE 配网、凭据轮换（`device-auth/rotate`）、后台一次性维护码、心跳断网补发、后台设备位下发屏幕尺寸；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。
+已完成（设备加固）：凭据 30 天轮换（双签，指令可立即轮换）、刷新内容按期望版本对账（开机、重连、指令）、离线心跳补报、截屏原图 PUT 上传（重试）；JVM 单测见 `core/src/test/.../credentials/CredentialRotationTest.kt`、`content/ContentReconcilerTest.kt`、`gateway/OfflineHeartbeatsTest.kt`、`network/ScreenshotUploadTest.kt`。
+已完成（终端「内容到听」）：下载 / 刷新内容进度页、讲解离线播放（本地文件逐格式逐语种回落）、常用语点选对话（无模型降级）；`:core` 单测 `NarrationSelectTest`、`PhraseBoardTest`、`PhraseFixtureTest`。
+未做：BLE 配网、后台一次性维护码、后台设备位下发屏幕尺寸、离线样本落盘（跨重启保留）；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。

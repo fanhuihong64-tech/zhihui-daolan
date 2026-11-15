@@ -3,6 +3,13 @@
 # 在源码仓库里也可以 `docker compose build` 本地构建（build 段的上下文是 web/）。
 name: zhijing
 
+# 日志轮转（B2-3）：每个服务 json-file 上限 10MB×3 个文件，防日志涨满磁盘
+x-logging: &zj-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # 入口：后台静态站点 + 反向代理（Caddy 自动 HTTPS）
   admin:
@@ -12,19 +19,52 @@ services:
       dockerfile: infra/docker/admin/Dockerfile
       args:
         APP_VERSION: ${ZJ_VERSION}
+        # 后台左下角显示的构建提交；不填时从 ZJ_VERSION 的 dev-<提交> 里取
+        GIT_SHA: ${ZJ_GIT_SHA:-unknown}
     restart: unless-stopped
     environment:
-      ZJ_SITE_ADDRESS: ${ZJ_SITE_ADDRESS:-:80}
+      # 协议 + 域名/IP，不带端口
+      ZJ_SITE_ADDRESS: ${ZJ_SITE_ADDRESS:-http://}
       ZJ_API_UPSTREAM: api:3000
+      ZJ_H5_UPSTREAM: h5:80
+      ZJ_GATEWAY_UPSTREAM: gateway:8080
+    deploy:
+      resources:
+        limits:
+          # 0.5 核在多人同时打开后台时会被预压缩静态资源打满排队（B2-3 实测），给到 1.5 核
+          cpus: "1.5"
+          memory: 256M
+    logging: *zj-logging
     ports:
-      - "${ZJ_HTTP_PORT:-80}:80"
-      - "${ZJ_HTTPS_PORT:-443}:443"
+      # 宿主机端口与容器端口同号（Caddy 固定监听 8443/443）；改 ZJ_PUBLIC_PORT 即可从 8443 切到 443
+      - "${ZJ_PUBLIC_PORT:-8443}:${ZJ_PUBLIC_PORT:-8443}"
     volumes:
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
       api:
         condition: service_healthy
+      h5:
+        condition: service_started
+
+  # 扫码带走手机页（静态 + /v1/takeaways 反代）。默认不发布端口：经 admin 入口的 /t/* 同域访问
+  h5:
+    image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-h5:${ZJ_VERSION}
+    build:
+      context: ../..
+      dockerfile: infra/docker/h5/Dockerfile
+      args:
+        APP_VERSION: ${ZJ_VERSION}
+    restart: unless-stopped
+    environment:
+      ZJ_H5_SITE_ADDRESS: ":80"
+      ZJ_API_UPSTREAM: api:3000
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *zj-logging
 
   api:
     image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-api:${ZJ_VERSION:?请在 .env 设置 ZJ_VERSION（要部署的版本标签）}
@@ -41,9 +81,18 @@ services:
       DEPLOY_MODE: ${DEPLOY_MODE:-saas}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTH_SECRET: ${AUTH_SECRET:?请在 .env 设置 AUTH_SECRET（至少 32 位随机串）}
-      ADMIN_URL: ${ADMIN_URL:?请在 .env 设置 ADMIN_URL（后台网址）}
+      # 后台网址（找回密码、邀请链接、设备码认领二维码）。留空 = <ZJ_SITE_ADDRESS>:<ZJ_PUBLIC_PORT>，
+      # 这样切端口时链接、二维码自动跟着变，不用逐处改
+      ADMIN_URL: ${ADMIN_URL:-${ZJ_SITE_ADDRESS:-http://localhost}:${ZJ_PUBLIC_PORT:-8443}}
+      # 扫码带走二维码里的地址前缀（<它>/t/<token>）；默认与后台同域，由 admin 入口把 /t/* 转给 h5
+      H5_PUBLIC_URL: ${H5_PUBLIC_URL:-${ADMIN_URL:-${ZJ_SITE_ADDRESS:-http://localhost}:${ZJ_PUBLIC_PORT:-8443}}}
+      # 终端可达的 api 地址：内容包签名下载与截屏原图签名上传都拼在它上面；默认与后台同域（admin 入口把 /v1/* 转给 api）
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-${ADMIN_URL:-${ZJ_SITE_ADDRESS:-http://localhost}:${ZJ_PUBLIC_PORT:-8443}}}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       RUN_WORKERS: "true"
+      # V8 老年代上限压在容器限额（1536M）的约 2/3：堆先到顶会触发 GC/报错，
+      # 而不是让原生内存（sharp/libvips 在堆外）把进程顶到被内核 OOM 杀掉才反应
+      NODE_OPTIONS: --max-old-space-size=1024
       # 管理账号只给一次性任务（迁移、首次安装）用；api 进程本身只用 DATABASE_URL / DATABASE_RELAY_URL
       DATABASE_ADMIN_URL: postgres://${PG_SUPERUSER:-zhijing}:${PG_SUPERUSER_PASSWORD:?}@postgres:5432/${PG_DATABASE:-zhijing}
       DATABASE_URL: postgres://zhijing_app:${PG_APP_PASSWORD:?请在 .env 设置 PG_APP_PASSWORD}@postgres:5432/${PG_DATABASE:-zhijing}
@@ -52,6 +101,8 @@ services:
       # 设备令牌签名私钥（Ed25519，PKCS#8 PEM 的 base64）；生成：node tools/device-sim/keys.ts
       DEVICE_TOKEN_PRIVATE_KEY: ${DEVICE_TOKEN_PRIVATE_KEY:-}
       DEVICE_TOKEN_KID: ${DEVICE_TOKEN_KID:-k1}
+      # 内容包签名种子（Ed25519 32 字节 base64）；留空则「发布」不可用。缺失时 install.sh / upgrade.sh 报错退出、不自动生成：已有平台必须沿用原种子（换种子已装终端全部验签失败），只有全新平台显式加 --new-seed 才生成
+      ZJ_PACKAGE_SIGNING_SEED: ${ZJ_PACKAGE_SIGNING_SEED:-}
       DEVICE_GATEWAY_URL: ${DEVICE_GATEWAY_URL:-}
       STORAGE_DRIVER: s3
       S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:9000}
@@ -65,6 +116,14 @@ services:
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: zhijing-api
+      # 讲解音频用 Edge 朗读边车（启用 --profile tts-edge 时填 http://tts-edge:8790）；留空则没有可用的语音提供方
+      TTS_EDGE_URL: ${TTS_EDGE_URL:-}
+      # 现场求助通话的 ICE 服务器（GET /v1/assist/ice-servers 与 ring 信令下发）。全部留空 = 只用直连 / 主机候选；
+      # 启用自建 TURN 见下方 coturn 服务。TURN_SECRET 与 coturn 共用，api 只拿它签短期凭据
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_TTL_SECONDS: ${TURN_TTL_SECONDS:-3600}
+      STUN_URLS: ${STUN_URLS:-}
     volumes:
       - ./license:/run/zhijing:ro
       - ${ZJ_IMPORT_DIR:-./import}:/import:ro
@@ -76,6 +135,15 @@ services:
       storage:
         condition: service_started
     # 对外入口是 admin；这里只绑本机，Prometheus 在本机或内网抓 /metrics
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          # 1536M 的来历（S1 实测，2026-11-12）：16000x12000（1.92 亿像素）大底图走
+          # 真实切片管线，进程峰值 RSS 298MB；api 常态 RSS 约 140-290MB，再叠上传
+          # 文件整包驻留（约 2 倍文件大小），峰值×1.3 仍远低于 1536M，故限额不下调
+          memory: 1536M
+    logging: *zj-logging
     ports:
       - "127.0.0.1:${ZJ_API_PORT:-3000}:3000"
 
@@ -93,6 +161,12 @@ services:
       GATEWAY_REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
       # 与 api 的 DEVICE_TOKEN_PRIVATE_KEY 成对："kid:公钥"
       GATEWAY_TOKEN_PUBLIC_KEYS: ${GATEWAY_TOKEN_PUBLIC_KEYS:-}
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging: *zj-logging
     # 每条设备长连接占一个文件描述符：放宽到 65536，单节点万级连接不被默认 1024 / 4096 卡住（docs/性能基线.md）
     ulimits:
       nofile:
@@ -104,6 +178,53 @@ services:
       api:
         condition: service_healthy
 
+  # Edge 朗读边车（可选，免费 · 非官方接口）：`--profile tts-edge` 启动，并在 .env 设 TTS_EDGE_URL=http://tts-edge:8790。
+  # 微软改协议导致合成失败时重建本镜像（docker compose build --no-cache tts-edge）即可，见 services/tts-edge/README.md
+  tts-edge:
+    profiles: ["tts-edge"]
+    image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-tts-edge:${ZJ_VERSION}
+    build:
+      context: ../../services/tts-edge
+    restart: unless-stopped
+    environment:
+      TTS_EDGE_CONCURRENCY: ${TTS_EDGE_CONCURRENCY:-4}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging: *zj-logging
+    # 只在 compose 内网里给 api 用，不发布端口
+  # 自建 TURN（coturn，可选）：现场求助视频 / 语音通话直连不通时中继。默认不启动：`--profile turn up -d coturn`，
+  # 并在 .env 填 TURN_SECRET（与 api 共用）、TURN_REALM、TURN_URLS（如 turn:<公网地址>:3478?transport=udp）。
+  # 用宿主机网络：中继端口是一整段 UDP，经 docker 端口映射逐个转发既慢又占资源。防火墙放行 TURN_PORT（UDP+TCP）
+  # 与 TURN_MIN_PORT–TURN_MAX_PORT（UDP）。配置模板与禁止中继到回环 / 内网的规则见 coturn/turnserver.conf.template
+  coturn:
+    profiles: ["turn"]
+    image: coturn/coturn:4.18
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["sh", "/etc/coturn/entrypoint.sh"]
+    environment:
+      # 留空时入口脚本拒绝启动（不会用空密钥开放中继）
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_REALM: ${TURN_REALM:-zhijing}
+      TURN_PORT: ${TURN_PORT:-3478}
+      TURN_MIN_PORT: ${TURN_MIN_PORT:-49160}
+      TURN_MAX_PORT: ${TURN_MAX_PORT:-49260}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+      TURN_ALLOWED_PEER_IPS: ${TURN_ALLOWED_PEER_IPS:-}
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *zj-logging
+    volumes:
+      - ./coturn/turnserver.conf.template:/etc/coturn/turnserver.conf.template:ro
+      - ./coturn/entrypoint.sh:/etc/coturn/entrypoint.sh:ro
+
   postgres:
     image: ${ZJ_REGISTRY:-ghcr.io/fanhuihong64-tech}/zhijing-postgres:18
     build:
@@ -114,6 +235,12 @@ services:
       POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?请在 .env 设置 PG_SUPERUSER_PASSWORD}
       POSTGRES_DB: ${PG_DATABASE:-zhijing}
       TZ: UTC
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+    logging: *zj-logging
     # WAL 归档到备份卷：配合每日全量备份可做时间点恢复（PITR）
     command:
       - postgres
@@ -123,6 +250,9 @@ services:
       - archive_command=test ! -f /backups/wal/%f && cp %p /backups/wal/%f
       - -c
       - archive_timeout=300
+      # 慢查询日志（B2-3）：≥500ms 的语句写进 PG 日志，docker compose logs postgres 可查
+      - -c
+      - log_min_duration_statement=500
     volumes:
       - postgres-data:/var/lib/postgresql
       - ${ZJ_BACKUP_DIR:-./backups}:/backups
@@ -135,16 +265,27 @@ services:
   redis:
     image: redis:8.6-trixie
     restart: unless-stopped
-    command:
-      [
+    command: [
         "redis-server",
         "--appendonly",
         "yes",
+        # 内存硬顶 384MB（容器限额 512M 之内）：缓存/会话类数据撑满时按 noeviction 报错，
+        # 不许把 AOF 与系统页缓存一起挤爆；本实例同时扛幂等键与队列，逐出会丢正确性
+        "--maxmemory",
+        "384mb",
+        "--maxmemory-policy",
+        "noeviction",
         "--requirepass",
         "${REDIS_PASSWORD:?请在 .env 设置 REDIS_PASSWORD}",
       ]
     volumes:
       - redis-data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    logging: *zj-logging
     healthcheck:
       test: ["CMD-SHELL", 'redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG']
       interval: 5s
@@ -163,6 +304,12 @@ services:
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?请在 .env 设置 S3_SECRET_KEY}
     volumes:
       - storage-data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+    logging: *zj-logging
     ports:
       # 控制台只绑本机，需要时用 SSH 隧道访问
       - "127.0.0.1:${ZJ_STORAGE_CONSOLE_PORT:-9001}:9001"

@@ -7,6 +7,24 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+/** 无障碍默认 */
+@Serializable
+data class PackageAccessibility(
+    val largeText: Boolean,
+    val voice: Boolean,
+    val highContrast: Boolean,
+    val reachBand: Boolean,
+)
+
+/** 现场求助（v1.6） */
+@Serializable
+data class PackageAssist(
+    /** 急救电话，固定 120 */
+    val emergencyPhone: String,
+    /** 景区救援电话（后台项目设置）；没配为 null，终端只显示 120 */
+    val rescuePhone: String? = null,
+)
+
 /** 屏保：底图慢漂移 / 静止 */
 @Serializable
 enum class PackageAttractMode {
@@ -30,6 +48,22 @@ data class PackageBasemap(
     val tileSize: Long,
     val minZoom: Double,
     val maxZoom: Double,
+)
+
+/** 项目品牌（Logo、品牌色、欢迎语） */
+@Serializable
+data class PackageBrand(
+    val logos: PackageBrandLogos,
+    val brandColor: String? = null,
+    val welcome: List<PackageText>,
+)
+
+@Serializable
+data class PackageBrandLogos(
+    val horizontalLight: PackageLogo? = null,
+    val horizontalDark: PackageLogo? = null,
+    val squareLight: PackageLogo? = null,
+    val squareDark: PackageLogo? = null,
 )
 
 /** 首页分类按钮 */
@@ -79,6 +113,10 @@ data class PackageDevice(
     val bottomHeightMm: Long? = null,
     val slotId: String? = null,
     val orientation: PackageDeviceOrientation? = null,
+    val routes: List<PackageDeviceRoute>? = null,
+    val routeOrigin: PackageDeviceRouteOrigin? = null,
+    val notices: List<PackageNotice>? = null,
+    val terminal: PackageTerminalConfig? = null,
 )
 
 /** 设备层引用（v1.1） */
@@ -88,6 +126,7 @@ data class PackageDeviceLayer(
     /** 包内相对路径（不能以 / 开头、不能含 ..） */
     val file: String,
     val deviceIds: List<String>,
+    val deviceType: String? = null,
 )
 
 @Serializable
@@ -99,6 +138,24 @@ enum class PackageDeviceOrientation {
     @SerialName("auto")
     AUTO,
 }
+
+/** 设备到一个点位的预计算路线（v1.4） */
+@Serializable
+data class PackageDeviceRoute(
+    val poiId: String,
+    val reachable: Boolean,
+    val path: List<Double>,
+    val meters: Double? = null,
+    val minutes: Long? = null,
+    val hasStairs: Boolean,
+)
+
+@Serializable
+data class PackageDeviceRouteOrigin(
+    val x: Double,
+    val y: Double,
+    val anchorNodeId: String? = null,
+)
 
 /** 最远可见档 */
 @Serializable
@@ -168,6 +225,33 @@ data class PackageGeoref(
     val metersPerPixel: Double,
 )
 
+/** 空间 AI 向导 */
+@Serializable
+data class PackageGuide(
+    val enabled: Boolean,
+    val persona: String,
+    val tone: PackageGuideTone,
+    val offline: PackageGuideOffline,
+)
+
+@Serializable
+enum class PackageGuideOffline {
+    @SerialName("local")
+    LOCAL,
+    @SerialName("hide")
+    HIDE,
+}
+
+@Serializable
+enum class PackageGuideTone {
+    @SerialName("warm")
+    WARM,
+    @SerialName("formal")
+    FORMAL,
+    @SerialName("lively")
+    LIVELY,
+}
+
 /** 语种设置（v1.1） */
 @Serializable
 data class PackageLanguage(
@@ -187,6 +271,19 @@ enum class PackageLayoutTemplate {
     @SerialName("list")
     LIST,
 }
+
+/** 项目 Logo 一种 */
+@Serializable
+data class PackageLogo(
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val file: String,
+    val width: Long,
+    val height: Long,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val topbarFile: String,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val screensaverFile: String,
+)
 
 /** 内容包清单 */
 @Serializable
@@ -212,6 +309,8 @@ data class PackageManifest(
     val languageSettings: List<PackageLanguage>? = null,
     val mediaTier: PackageMediaTier? = null,
     val deviceLayers: List<PackageDeviceLayer>? = null,
+    val brand: PackageBrand? = null,
+    val assist: PackageAssist? = null,
 )
 
 /** 音频 / 图片 / 视频引用（哈希寻址） */
@@ -230,6 +329,7 @@ data class PackageMediaRef(
     val role: PackageMediaRefRole? = null,
     val thumbFile: String? = null,
     val posterFile: String? = null,
+    val id: String? = null,
 )
 
 @Serializable
@@ -253,6 +353,25 @@ enum class PackageMediaTier {
     FULL,
 }
 
+/** 首页模块 */
+@Serializable
+enum class PackageModuleKey {
+    @SerialName("search")
+    SEARCH,
+    @SerialName("categories")
+    CATEGORIES,
+    @SerialName("nearby")
+    NEARBY,
+    @SerialName("routes")
+    ROUTES,
+    @SerialName("time")
+    TIME,
+    @SerialName("weather")
+    WEATHER,
+    @SerialName("notices")
+    NOTICES,
+}
+
 /** 首页模块开关 */
 @Serializable
 data class PackageModules(
@@ -264,6 +383,83 @@ data class PackageModules(
     val weather: Boolean,
     val notices: Boolean,
 )
+
+/** 公告（v1.5） */
+@Serializable
+data class PackageNotice(
+    val id: String,
+    val titles: List<PackageText>,
+    val bodies: List<PackageText>,
+    val level: PackageNoticeLevel,
+    val startsAt: String,
+    val endsAt: String? = null,
+)
+
+@Serializable
+enum class PackageNoticeLevel {
+    @SerialName("normal")
+    NORMAL,
+    @SerialName("important")
+    IMPORTANT,
+}
+
+/** notices.json（公告，v1.5） */
+@Serializable
+data class PackageNotices(
+    val notices: List<PackageNotice>,
+)
+
+/** 常用短语（v1.3） */
+@Serializable
+data class PackagePhrase(
+    val id: String,
+    val categoryKey: String,
+    val intent: String,
+    val texts: List<PackageText>,
+    val audio: List<PackageMediaRef>,
+)
+
+/** 短语分类（v1.3，数组顺序即显示顺序） */
+@Serializable
+data class PackagePhraseCategory(
+    val key: String,
+    val names: List<PackageText>,
+)
+
+/** phrases.json（常用短语库，v1.3） */
+@Serializable
+data class PackagePhrasebook(
+    val categories: List<PackagePhraseCategory>,
+    val phrases: List<PackagePhrase>,
+)
+
+/** 点位播放顺序中的一项（v1.4） */
+@Serializable
+data class PackagePlaybackItem(
+    val kind: PackagePlaybackItemKind,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val file: String,
+    val durationMs: Long? = null,
+    val videoEnd: PackagePlaybackItemVideoEnd? = null,
+    val muted: Boolean? = null,
+    val captions: List<PackageText>? = null,
+)
+
+@Serializable
+enum class PackagePlaybackItemKind {
+    @SerialName("image")
+    IMAGE,
+    @SerialName("video")
+    VIDEO,
+}
+
+@Serializable
+enum class PackagePlaybackItemVideoEnd {
+    @SerialName("next")
+    NEXT,
+    @SerialName("loop")
+    LOOP,
+}
 
 /** 点位 */
 @Serializable
@@ -280,10 +476,73 @@ data class PackagePoi(
     val aliases: List<String>,
     val searchKeys: List<String>,
     val openHours: List<PackageText>,
+    val tags: List<String>? = null,
+    val closed: Boolean? = null,
+    val closedReason: List<PackageText>? = null,
+    val blocks: List<PackagePoiBlocksItem>? = null,
     val images: List<PackageMediaRef>,
     val audio: List<PackageMediaRef>,
     val videos: List<PackageMediaRef>? = null,
+    val playback: PackagePoiPlayback? = null,
 )
+
+@Serializable
+data class PackagePoiBlocksItem(
+    val kind: PackagePoiBlocksItemKind,
+    val mediaId: String? = null,
+    val mediaIds: List<String>? = null,
+)
+
+@Serializable
+enum class PackagePoiBlocksItemKind {
+    @SerialName("text")
+    TEXT,
+    @SerialName("media")
+    MEDIA,
+    @SerialName("audio")
+    AUDIO,
+    @SerialName("gallery")
+    GALLERY,
+}
+
+/** 项目自定义点位图标（v1.4） */
+@Serializable
+data class PackagePoiIcon(
+    val iconKey: String,
+    /** 包内相对路径（不能以 / 开头、不能含 ..） */
+    val file: String,
+    /** SHA-256（小写十六进制） */
+    val sha256: String,
+    val format: String,
+    val size: Long,
+    val rasterFile: String? = null,
+    val rasterSha256: String? = null,
+)
+
+/** 点位图片视频播放编排（v1.4） */
+@Serializable
+data class PackagePoiPlayback(
+    val advance: PackagePoiPlaybackAdvance,
+    val imageMs: Long,
+    val narration: PackagePoiPlaybackNarration,
+    val items: List<PackagePlaybackItem>,
+)
+
+@Serializable
+enum class PackagePoiPlaybackAdvance {
+    @SerialName("auto")
+    AUTO,
+    @SerialName("manual")
+    MANUAL,
+}
+
+@Serializable
+enum class PackagePoiPlaybackNarration {
+    @SerialName("pause_narration")
+    PAUSE_NARRATION,
+    @SerialName("mute_video")
+    MUTE_VIDEO,
+}
 
 /** 点位在一种语言下的文本 */
 @Serializable
@@ -300,9 +559,18 @@ data class PackagePoiText(
 @Serializable
 data class PackagePois(
     val pois: List<PackagePoi>,
+    val icons: List<PackagePoiIcon>? = null,
 )
 
-/** 路网边（v1 预留） */
+/** 开关机计划（项目时区） */
+@Serializable
+data class PackagePower(
+    val on: String,
+    val off: String,
+    val offWeekdays: List<Long>,
+)
+
+/** 路网路段 */
 @Serializable
 data class PackageRouteEdge(
     val id: String,
@@ -311,22 +579,76 @@ data class PackageRouteEdge(
     val path: List<Double>,
     val lengthMeters: Double? = null,
     val accessible: Boolean,
+    val kind: PackageRouteEdgeKind? = null,
+    val oneway: Boolean? = null,
+    val openHours: PackageRouteHours? = null,
 )
 
-/** 路网节点（v1 预留） */
+/** 路段类型：步道 / 车行道 / 台阶 / 坡道 */
+@Serializable
+enum class PackageRouteEdgeKind {
+    @SerialName("walkway")
+    WALKWAY,
+    @SerialName("road")
+    ROAD,
+    @SerialName("stairs")
+    STAIRS,
+    @SerialName("ramp")
+    RAMP,
+}
+
+/** 通行时段（项目时区 HH:MM，可跨午夜） */
+@Serializable
+data class PackageRouteHours(
+    val from: String,
+    val to: String,
+)
+
+/** 一个空间的路网设置（v1.2） */
+@Serializable
+data class PackageRouteNetwork(
+    val spaceId: String,
+    val walkSpeed: Double,
+    val accessibleSpeed: Double,
+    val stairsPenalty: Double,
+    val unit: PackageRouteNetworkUnit,
+)
+
+@Serializable
+enum class PackageRouteNetworkUnit {
+    @SerialName("m")
+    M,
+    @SerialName("px")
+    PX,
+}
+
+/** 路网节点 */
 @Serializable
 data class PackageRouteNode(
     val id: String,
     val spaceId: String,
     val x: Double,
     val y: Double,
+    val lng: Double? = null,
+    val lat: Double? = null,
+    val poiId: String? = null,
+    val slotId: String? = null,
 )
 
-/** routes.json（v1 预留，M2 I3 后填） */
+/** routes.json（路网，v1.2 起填写） */
 @Serializable
 data class PackageRoutes(
     val nodes: List<PackageRouteNode>,
     val edges: List<PackageRouteEdge>,
+    val networks: List<PackageRouteNetwork>? = null,
+)
+
+/** 声音 */
+@Serializable
+data class PackageSound(
+    val keySound: Boolean,
+    val otherPercent: Long,
+    val periods: List<PackageVolumePeriod>,
 )
 
 /** 空间 */
@@ -342,6 +664,53 @@ data class PackageSpace(
 @Serializable
 data class PackageSpaces(
     val spaces: List<PackageSpace>,
+)
+
+/** 待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页） */
+@Serializable
+data class PackageStandby(
+    val idleSeconds: Long,
+    val caption: String? = null,
+    val items: List<PackageStandbyItem>,
+    val periods: List<PackageStandbyPeriodsItem>,
+)
+
+/** 待机播放的一项 */
+@Serializable
+data class PackageStandbyItem(
+    val kind: PackageStandbyItemKind,
+    val mediaId: String? = null,
+    val poiId: String? = null,
+    val file: String? = null,
+    val posterFile: String? = null,
+    val durationMs: Long? = null,
+    val transition: PackageStandbyItemTransition,
+)
+
+@Serializable
+enum class PackageStandbyItemKind {
+    @SerialName("image")
+    IMAGE,
+    @SerialName("video")
+    VIDEO,
+    @SerialName("poi")
+    POI,
+}
+
+@Serializable
+enum class PackageStandbyItemTransition {
+    @SerialName("fade")
+    FADE,
+    @SerialName("none")
+    NONE,
+}
+
+@Serializable
+data class PackageStandbyPeriodsItem(
+    val from: String,
+    val to: String,
+    val weekdays: List<Long>,
+    val items: List<PackageStandbyItem>,
 )
 
 /** 切换时机 */
@@ -379,7 +748,32 @@ data class PackageTerminalConfig(
     val attractDriftMs: Long,
     val idleHomeSeconds: Long,
     val idleAttractSeconds: Long,
+    val themeSchedule: PackageThemeSchedule? = null,
+    val fontScale: PackageTerminalConfigFontScale? = null,
+    val moduleOrder: List<PackageModuleKey>? = null,
+    val attractHighlights: Boolean? = null,
+    val attractCarouselMs: Long? = null,
+    val uiLanguages: List<String>? = null,
+    /** 语种（BCP 47，如 zh-Hans、en、ja、ko） */
+    val uiDefaultLanguage: String? = null,
+    val accessibility: PackageAccessibility? = null,
+    val sound: PackageSound? = null,
+    val power: PackagePower? = null,
+    val guide: PackageGuide? = null,
+    val standby: PackageStandby? = null,
+    val attractCaption: String? = null,
+    val idleRecenterSeconds: Long? = null,
 )
+
+@Serializable
+enum class PackageTerminalConfigFontScale {
+    @SerialName("standard")
+    STANDARD,
+    @SerialName("large")
+    LARGE,
+    @SerialName("xlarge")
+    XLARGE,
+}
 
 /** 一段多语言短文本 */
 @Serializable
@@ -398,6 +792,50 @@ enum class PackageThemeMode {
     LIGHT,
 }
 
+/** 按时段切换主题（项目时区） */
+@Serializable
+data class PackageThemeSchedule(
+    val lightFrom: String,
+    val darkFrom: String,
+)
+
+/** 时段音量 */
+@Serializable
+data class PackageVolumePeriod(
+    val from: String,
+    val to: String,
+    val percent: Long,
+)
+
+/** 更新提示 */
+@Serializable
+data class UpdateContentNotice(
+    val kind: UpdateContentNoticeKind,
+    /** 给人看的内容版本号（如 ZJ1.1） */
+    val versionLabel: String,
+    /** 这台设备预计要下载的字节数（差分匹配时用差分大小，否则整包） */
+    val estimatedBytes: Long,
+    /** 提示条标题，默认「有新内容正在更新」 */
+    val title: String,
+    /** true 时终端不打扰游客，只在维护页显示（设备层小差分默认 quiet） */
+    val quiet: Boolean,
+)
+
+/** 更新提示种类 */
+@Serializable
+enum class UpdateContentNoticeKind {
+    @SerialName("content")
+    CONTENT,
+    @SerialName("customize")
+    CUSTOMIZE,
+    @SerialName("standby")
+    STANDBY,
+    @SerialName("settings")
+    SETTINGS,
+    @SerialName("device_layer")
+    DEVICE_LAYER,
+}
+
 /** 更新内容 */
 @Serializable
 data class UpdateContentParams(
@@ -414,6 +852,8 @@ data class UpdateContentParams(
     val maxBytesPerSecond: Long? = null,
     /** 内容包 v1.1 设备层：这台设备当前绑定的设备位（终端据此选用 devices/<slotId>.json）；null = 未绑定 */
     val slotId: String? = null,
+    /** B3-5 可选：新 App 收到指令即显示「有新内容正在更新」；旧 App 忽略此字段，行为不变。缺失按 content、非 quiet 处理 */
+    val notice: UpdateContentNotice? = null,
 )
 
 /** 更新进度 */

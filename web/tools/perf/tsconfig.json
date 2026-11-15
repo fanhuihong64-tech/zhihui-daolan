@@ -1,0 +1,12 @@
+{
+  "extends": "@zhijing/config/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "types": ["node"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["*.ts"],
+  "exclude": ["vite.report.config.ts", "results", "node_modules"]
+}

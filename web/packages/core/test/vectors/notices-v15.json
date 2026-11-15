@@ -1,0 +1,240 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "active": ["n-important", "n-normal-new", "n-normal-old"],
+        "clockSkew": false,
+        "home": ["n-important", "n-normal-new", "n-normal-old"],
+        "standby": "n-important"
+      },
+      "generatedAt": "2026-11-09T08:00:00+08:00",
+      "name": "基本过滤与排序：未生效与已过期的剔除，重要在前、同级按生效时间新的在前",
+      "notices": [
+        {
+          "endsAt": "2026-11-20T18:00:00+08:00",
+          "id": "n-normal-old",
+          "level": "normal",
+          "startsAt": "2026-11-08T09:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-12T18:00:00+08:00",
+          "id": "n-important",
+          "level": "important",
+          "startsAt": "2026-11-09T09:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-15T18:00:00+08:00",
+          "id": "n-normal-new",
+          "level": "normal",
+          "startsAt": "2026-11-10T08:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-12T18:00:00+08:00",
+          "id": "n-future",
+          "level": "important",
+          "startsAt": "2026-11-11T09:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-10T11:59:59+08:00",
+          "id": "n-expired",
+          "level": "important",
+          "startsAt": "2026-11-01T09:00:00+08:00"
+        }
+      ],
+      "now": "2026-11-10T12:00:00+08:00"
+    },
+    {
+      "expect": {
+        "active": ["n-starts-now"],
+        "clockSkew": false,
+        "home": ["n-starts-now"],
+        "standby": null
+      },
+      "generatedAt": "2026-11-09T08:00:00+08:00",
+      "name": "边界：生效时刻整点算生效，失效时刻整点算失效",
+      "notices": [
+        {
+          "endsAt": "2026-11-10T10:00:00+08:00",
+          "id": "n-starts-now",
+          "level": "normal",
+          "startsAt": "2026-11-10T09:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-10T09:00:00+08:00",
+          "id": "n-ends-now",
+          "level": "normal",
+          "startsAt": "2026-11-10T08:00:00+08:00"
+        }
+      ],
+      "now": "2026-11-10T09:00:00+08:00"
+    },
+    {
+      "expect": {
+        "active": ["a5", "a4", "a3", "a2", "a1"],
+        "clockSkew": false,
+        "home": ["a5", "a4", "a3"],
+        "standby": null
+      },
+      "generatedAt": "2026-11-09T08:00:00+08:00",
+      "name": "首页最多 3 条：生效中 5 条时 active 全留、home 只取前 3",
+      "notices": [
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "a1",
+          "level": "normal",
+          "startsAt": "2026-11-10T07:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "a2",
+          "level": "normal",
+          "startsAt": "2026-11-10T08:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "a3",
+          "level": "normal",
+          "startsAt": "2026-11-10T09:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "a4",
+          "level": "normal",
+          "startsAt": "2026-11-10T10:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "a5",
+          "level": "normal",
+          "startsAt": "2026-11-10T11:00:00+08:00"
+        }
+      ],
+      "now": "2026-11-10T12:00:00+08:00"
+    },
+    {
+      "expect": {
+        "active": ["imp-new", "imp-old", "n-newer"],
+        "clockSkew": false,
+        "home": ["imp-new", "imp-old", "n-newer"],
+        "standby": "imp-new"
+      },
+      "generatedAt": "2026-11-09T08:00:00+08:00",
+      "name": "屏保取最新 1 条重要：两条重要时取生效时间新的那条",
+      "notices": [
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "imp-old",
+          "level": "important",
+          "startsAt": "2026-11-09T09:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "imp-new",
+          "level": "important",
+          "startsAt": "2026-11-10T09:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "n-newer",
+          "level": "normal",
+          "startsAt": "2026-11-10T11:00:00+08:00"
+        }
+      ],
+      "now": "2026-11-10T12:00:00+08:00"
+    },
+    {
+      "expect": {
+        "active": ["at-gen"],
+        "clockSkew": true,
+        "home": ["at-gen"],
+        "standby": "at-gen"
+      },
+      "generatedAt": "2026-11-09T08:00:00+08:00",
+      "name": "时钟偏移：终端时间早于内容包生成时间时按生成时间判断，公告不消失",
+      "notices": [
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "at-gen",
+          "level": "important",
+          "startsAt": "2026-11-09T00:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-08T00:00:00+08:00",
+          "id": "before-gen-ended",
+          "level": "normal",
+          "startsAt": "2026-11-05T00:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-20T00:00:00+08:00",
+          "id": "after-gen",
+          "level": "normal",
+          "startsAt": "2026-11-15T00:00:00+08:00"
+        }
+      ],
+      "now": "2026-11-01T00:00:00+08:00"
+    },
+    {
+      "expect": {
+        "active": [],
+        "clockSkew": false,
+        "home": [],
+        "standby": null
+      },
+      "generatedAt": "2026-11-09T08:00:00+08:00",
+      "name": "没有公告",
+      "notices": [],
+      "now": "2026-11-10T12:00:00+08:00"
+    },
+    {
+      "expect": {
+        "active": ["a-id", "b-id"],
+        "clockSkew": false,
+        "home": ["a-id", "b-id"],
+        "standby": null
+      },
+      "generatedAt": "2026-11-09T00:00:00Z",
+      "name": "同级同生效时间按 id 升序（两端结果一致）；不同时区偏移写法的同一时刻等价",
+      "notices": [
+        {
+          "endsAt": "2026-11-11T12:00:00+08:00",
+          "id": "b-id",
+          "level": "normal",
+          "startsAt": "2026-11-10T12:00:00+08:00"
+        },
+        {
+          "endsAt": "2026-11-11T04:00:00Z",
+          "id": "a-id",
+          "level": "normal",
+          "startsAt": "2026-11-10T04:00:00Z"
+        }
+      ],
+      "now": "2026-11-10T04:00:00Z"
+    },
+    {
+      "name": "一直有效：endsAt 为 null 的公告不过期",
+      "now": "2027-06-01T12:00:00+08:00",
+      "generatedAt": "2026-11-09T08:00:00+08:00",
+      "notices": [
+        {
+          "id": "forever",
+          "level": "normal",
+          "startsAt": "2026-11-01T09:00:00+08:00",
+          "endsAt": null
+        },
+        {
+          "id": "long-gone",
+          "level": "important",
+          "startsAt": "2026-11-01T09:00:00+08:00",
+          "endsAt": "2026-12-01T09:00:00+08:00"
+        }
+      ],
+      "expect": {
+        "active": ["forever"],
+        "home": ["forever"],
+        "standby": null,
+        "clockSkew": false
+      }
+    }
+  ],
+  "description": "公告终端选取规则对拍向量（内容包格式 v1.5）：生效过滤、排序、首页前 3 条、屏保最新 1 条重要、时钟偏移守卫。Node @zhijing/core notices.test.ts 与 Kotlin NoticeSelectTest 读同一份字节。"
+}

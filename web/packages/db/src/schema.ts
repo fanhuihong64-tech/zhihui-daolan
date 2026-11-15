@@ -107,6 +107,10 @@ export const projects = pgTable(
     region: text('region'),
     /** 创建人，数据范围"仅自己创建的"按它过滤 */
     createdBy: uuid('created_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    /** 项目简称（设备自动命名用，0015）；没填时命名用项目短码 */
+    shortName: text('short_name'),
+    /** 本项目隐藏不用的设备类型（平台类型 ID，0015） */
+    hiddenDeviceTypes: uuid('hidden_device_types').array().notNull().default(sql`'{}'::uuid[]`),
   },
   (t) => [
     // 同一租户内项目短码唯一（软删除的不占用）
@@ -313,6 +317,13 @@ export const pois = pgTable(
     labelVisible: boolean('label_visible').notNull().default(true),
     // M2 I4（0008）：false = 导入时一键新建的「待落位」点位（x / y 暂为 0，不进地图层，内容可编辑与搜索）
     placed: boolean('placed').notNull().default(true),
+    // v0.6（0025）：自由标签（主题/线路）、类型待确认（自动猜的未确认）、临时关闭原因、
+    // 开放时间规则、内容积木块编排——点位简化一组字段
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    typeUnconfirmed: boolean('type_unconfirmed').notNull().default(false),
+    closedReason: jsonb('closed_reason').$type<{ zh: string; en?: string }>(),
+    openHours: jsonb('open_hours').$type<{ days: number[]; open: string; close: string }[]>(),
+    blocks: jsonb('blocks').$type<{ kind: string; mediaId?: string; mediaIds?: string[] }[]>(),
   },
   (t) => [
     uniqueIndex('pois_project_import_key')
@@ -327,11 +338,75 @@ export const pois = pgTable(
     ),
     check('pois_geo_pair_check', sql`(${t.location} is null) = (${t.geoSource} is null)`),
     check('pois_display_level_check', sql`${t.displayLevel} in ('far', 'mid', 'near')`),
-    check('pois_status_check', sql`${t.status} in ('active', 'hidden')`),
+    check('pois_status_check', sql`${t.status} in ('active', 'hidden', 'closed')`),
     check('pois_icon_key_check', sql`${t.iconKey} is null or ${t.iconKey} ~ '^ic_poi_[a-z_]+$'`),
     uniqueIndex('pois_space_code_key')
       .on(t.spaceId, t.code)
       .where(sql`${t.code} is not null and ${t.deletedAt} is null`),
+  ],
+)
+
+/** 一条操作快照（撤回用）：只留能还原与判冲突的字段 */
+export interface SpaceOperationSnapshot {
+  id: string
+  version: number
+  x?: number | null
+  y?: number | null
+  floor?: number
+  heading?: number | null
+  spaceId?: string | null
+  name?: string | { zh: string; en?: string }
+  status?: string
+  typeId?: string | null
+  iconKey?: string | null
+  displayLevel?: string
+  deletedAt?: string | null
+}
+
+/**
+ * 空间编辑操作记录（二期 2C，0044）：点位 / 设备位的移动（单个与批量）、增删与关键字段修改各记一行。
+ * 批量移动 = 一行，一条批次 id；before / after 是对象快照数组，撤回按它还原。
+ * 撤回本身也记一行（kind = undo，undo_of 指向被撤回的那条），为以后「重做」留位置。
+ */
+export const spaceEditOperations = pgTable(
+  'space_edit_operations',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    /** 一次用户操作（批量移动 / 批量改）共用一个批次 id；单条操作也有一条 */
+    batchId: uuid('batch_id').notNull(),
+    /** poi_move / poi_batch_move / poi_update / poi_create / poi_delete / slot_move / slot_update / undo */
+    kind: text('kind').notNull(),
+    /** poi / slot */
+    targetType: text('target_type').notNull(),
+    targetIds: uuid('target_ids').array().notNull(),
+    before: jsonb('before').$type<SpaceOperationSnapshot[]>().notNull().default(sql`'[]'::jsonb`),
+    after: jsonb('after').$type<SpaceOperationSnapshot[]>().notNull().default(sql`'[]'::jsonb`),
+    actorUserId: uuid('actor_user_id'),
+    undoneAt: timestamptz('undone_at'),
+    undoneBy: uuid('undone_by'),
+    /** 撤回记录指回被撤回的那条；普通操作为空 */
+    undoOf: uuid('undo_of'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('space_edit_operations_space_idx').on(t.spaceId, t.createdAt.desc()),
+    index('space_edit_operations_actor_idx').on(t.spaceId, t.actorUserId, t.createdAt.desc()),
+    index('space_edit_operations_tenant_idx').on(t.tenantId, t.createdAt.desc()),
+    index('space_edit_operations_batch_idx').on(t.batchId),
+    check(
+      'space_edit_operations_kind_check',
+      sql`${t.kind} in ('poi_move', 'poi_batch_move', 'poi_update', 'poi_create', 'poi_delete', 'slot_move', 'slot_update', 'undo')`,
+    ),
+    check('space_edit_operations_target_check', sql`${t.targetType} in ('poi', 'slot')`),
   ],
 )
 
@@ -458,6 +533,119 @@ export const routes = pgTable(
   ],
 )
 
+/**
+ * 路网自动重算运行记录（B3-3，0034）：设备位 / 点位挪动或路网保存后，一个空间一次任务，
+ * 跑完写一行摘要（重挂了几处、剩多少问题、多少台设备算出了路线）。每空间只留最近 100 条。
+ */
+export const routeRecomputeRuns = pgTable(
+  'route_recompute_runs',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    networkVersion: integer('network_version').notNull().default(0),
+    /** slot_moved / poi_moved / route_saved / manual / retry */
+    trigger: text('trigger').notNull(),
+    /** queued / running / ok / deferred / failed */
+    status: text('status').notNull().default('running'),
+    /** 本次是增量还是全量（0046）；旧记录按全量看 */
+    mode: text('mode').notNull().default('full'),
+    /** 本次重算的「设备位 → 点位」配对数，totalPairs 是全部配对数 */
+    affectedPairs: integer('affected_pairs').notNull().default(0),
+    totalPairs: integer('total_pairs').notNull().default(0),
+    /** 退回全量的原因（受影响范围过大、缓存指纹对不上等） */
+    fallbackReason: text('fallback_reason'),
+    changedNodes: integer('changed_nodes').notNull().default(0),
+    changedEdges: integer('changed_edges').notNull().default(0),
+    reattached: integer('reattached').notNull().default(0),
+    issues: integer('issues').notNull().default(0),
+    reachable: integer('reachable').notNull().default(0),
+    total: integer('total').notNull().default(0),
+    durationMs: integer('duration_ms'),
+    error: text('error'),
+    details: jsonb('details'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('route_recompute_runs_space_idx').on(t.spaceId, t.createdAt),
+    index('route_recompute_runs_tenant_idx').on(t.tenantId, t.createdAt),
+    check(
+      'route_recompute_runs_status_check',
+      sql`${t.status} in ('queued', 'running', 'ok', 'deferred', 'failed')`,
+    ),
+    check('route_recompute_runs_mode_check', sql`${t.mode} in ('incremental', 'full')`),
+  ],
+)
+
+/**
+ * 路网重算结果缓存（二期 2C，0046）：每台设备位一行，存「到全部点位」的路线 JSON。
+ * 增量重算复用未受影响的配对；graphHash 是算这一行时的整图指纹，对不上就退回全量。
+ */
+export const routeRecomputeResults = pgTable(
+  'route_recompute_results',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    slotId: uuid('slot_id')
+      .notNull()
+      .references(() => deviceSlots.id, { onDelete: 'cascade' }),
+    networkVersion: integer('network_version').notNull().default(0),
+    /** 算这一行时的整图指纹（节点/边/设置规范化后 SHA-256） */
+    graphHash: text('graph_hash').notNull(),
+    /** m / px */
+    unit: text('unit').notNull().default('px'),
+    originOnNetwork: boolean('origin_on_network').notNull().default(false),
+    originNodeId: text('origin_node_id'),
+    originX: doublePrecision('origin_x'),
+    originY: doublePrecision('origin_y'),
+    /** PrecomputedRoute[]（契约外的内部缓存） */
+    routes: jsonb('routes').$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('route_recompute_results_slot_key').on(t.spaceId, t.slotId),
+    index('route_recompute_results_tenant_idx').on(t.tenantId, t.updatedAt.desc()),
+    check('route_recompute_results_unit_check', sql`${t.unit} in ('m', 'px')`),
+  ],
+)
+
+/**
+ * 巡检结果（B3-4，0035）：知径智慧导览大脑每 5 分钟写一行，后台画最近 24 小时状态条。
+ * 只存平台级结果；租户自己的下发卡住、路网重算失败由租户会话按 RLS 现算。
+ * 每项只保留最近 288 条，由巡检任务顺带清理。
+ */
+export const systemHealthChecks = pgTable(
+  'system_health_checks',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    checkKey: text('check_key').notNull(),
+    /** ok / warn / error */
+    status: text('status').notNull(),
+    message: text('message').notNull(),
+    details: jsonb('details'),
+    checkedAt: timestamptz('checked_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('system_health_checks_key_idx').on(t.checkKey, t.checkedAt),
+    check('system_health_checks_status_check', sql`${t.status} in ('ok', 'warn', 'error')`),
+  ],
+)
+
 /** 设备：现场终端。在线状态不落库，按 last_seen_at 实时计算。 */
 export const devices = pgTable(
   'devices',
@@ -490,6 +678,12 @@ export const devices = pgTable(
     health: text('health').notNull().default('unknown'),
     healthIssues: jsonb('health_issues').notNull().default(sql`'[]'::jsonb`),
     telemetry: jsonb('telemetry'),
+    // 0022：设备能力（摄像头、麦克风、扬声器、板卡），心跳或注册时上报
+    capabilities: jsonb('capabilities'),
+    // 0029：期望配置的设备侧副本（无设备位时用；有设备位时以设备位为准，读时合并）
+    desiredConfig: jsonb('desired_config').notNull().default(sql`'{}'::jsonb`),
+    // 0029：最近已知实际配置（指令回执回写 + 心跳折入：volume/brightness/powerSchedule）
+    appliedConfig: jsonb('applied_config').notNull().default(sql`'{}'::jsonb`),
   },
   (t) => [
     uniqueIndex('devices_slot_active_key')
@@ -502,6 +696,12 @@ export const devices = pgTable(
       .where(sql`${t.importKey} is not null`),
     index('devices_tenant_idx').on(t.tenantId, t.id).where(sql`${t.deletedAt} is null`),
     index('devices_project_idx').on(t.tenantId, t.projectId),
+    // 0030：项目内设备列表（按 id 游标翻页）与项目设备计数专用——与 pois / device_slots 的
+    // (tenant_id, project_id, id) 部分索引同构；缺它时规划器在项目设备较多时改走主键全序
+    // 扫描再过滤，代价随租户设备总量涨而不是随页大小涨。
+    index('devices_project_list_idx')
+      .on(t.tenantId, t.projectId, t.id)
+      .where(sql`${t.deletedAt} is null`),
     check('devices_name_check', sql`char_length(${t.name}) between 1 and 100`),
     check('devices_position_pair_check', sql`(${t.x} is null) = (${t.y} is null)`),
   ],
@@ -563,6 +763,10 @@ export const deviceSlots = pgTable(
     tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
     status: text('status').notNull().default('pending'),
     createdBy: uuid('created_by'),
+    /** 设备类型（平台目录 device_types，0015）；插入时不给由触发器补成「导览屏」 */
+    deviceTypeId: uuid('device_type_id'),
+    // 0029：期望配置（音量/亮度/定时开关机）的主人；换机不换配置，新设备激活即继承
+    desiredConfig: jsonb('desired_config').notNull().default(sql`'{}'::jsonb`),
   },
   (t) => [
     index('device_slots_project_idx')
@@ -627,6 +831,20 @@ export const deviceCredentials = pgTable(
     index('device_credentials_device_idx').on(t.tenantId, t.deviceId),
     check('device_credentials_status_check', sql`${t.status} in ('active', 'rotated', 'revoked')`),
   ],
+)
+
+/** 设备凭据墓碑（0032）：删设备时同事务把全部凭据写入；无外键（设备行已删是常态）。 */
+export const deviceCredentialTombstones = pgTable(
+  'device_credential_tombstones',
+  {
+    credentialId: uuid('credential_id').primaryKey(),
+    deviceId: uuid('device_id').notNull(),
+    tenantId: uuid('tenant_id').notNull(),
+    algorithm: text('algorithm').notNull(),
+    publicKey: text('public_key').notNull(),
+    deletedAt: timestamptz('deleted_at').notNull(),
+  },
+  (t) => [index('device_credential_tombstones_deleted_idx').on(t.deletedAt)],
 )
 
 /** 设备指令：状态只向前推进（见契约 deviceCommandStatusSchema）。 */
@@ -759,6 +977,14 @@ export const users = pgTable(
     failedLoginCount: integer('failed_login_count').notNull().default(0),
     lockedUntil: timestamptz('locked_until'),
     lastLoginAt: timestamptz('last_login_at'),
+    /** 上次使用的单位（登录落地用，0015） */
+    lastTenantId: uuid('last_tenant_id').references((): AnyPgColumn => tenants.id, {
+      onDelete: 'set null',
+    }),
+    /** 上次进入的项目（登录落地用，0043）：只有项目级权限的账号下次登录直接落到这里 */
+    lastProjectId: uuid('last_project_id').references((): AnyPgColumn => projects.id, {
+      onDelete: 'set null',
+    }),
     /** TOTP 密钥（对称加密后存储） */
     totpSecret: text('totp_secret'),
     /** 正在绑定、尚未验证的 TOTP 密钥（对称加密） */
@@ -792,6 +1018,13 @@ export const sessions = pgTable(
     stage: text('stage').notNull().default('active'),
     /** 当前租户（会话不属于任何租户，所以不叫 tenant_id、不受 RLS 约束） */
     activeTenantId: uuid('active_tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    /**
+     * 当前所在的项目（0043）：null = 在系统层；项目级账号进入项目后写这里。
+     * 项目被物理删除时置空（set null），会话保留，人回到系统层重新落地。
+     */
+    activeProjectId: uuid('active_project_id').references(() => projects.id, {
+      onDelete: 'set null',
+    }),
     previewRoleKey: text('preview_role_key'),
     stepUpAt: timestamptz('step_up_at'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
@@ -1123,14 +1356,97 @@ export const mediaAssets = pgTable(
     needsHevc: boolean('needs_hevc').notNull().default(false),
     refCount: integer('ref_count').notNull().default(0),
     createdBy: uuid('created_by'),
+    /**
+     * 视频转码（迁移 0017）：终端只保证硬解 H.264 ≤ 1080p。不是这个规格（H.265、4K、webm）的视频在后台转成
+     * H.264 1080p MP4 存到 playback_asset_id；none = 原文件就能直接播，不用转。
+     */
+    transcodeStatus: text('transcode_status').notNull().default('none'),
+    /** 转码进度 0–100 */
+    transcodeProgress: integer('transcode_progress').notNull().default(0),
+    transcodeError: text('transcode_error'),
+    /** 转好的 H.264 1080p MP4；为空时终端用原文件 */
+    playbackAssetId: uuid('playback_asset_id').references(() => assets.id, {
+      onDelete: 'set null',
+    }),
+    /**
+     * 图片缩略图派生（迁移 0041）：上传完成立即返回，media-derive 队列在后台出三档 WebP。
+     * none = 音频，没有要派的；pending / running = 队列里排队 / 正在出图；ready = 出好了；
+     * failed = 失败（derive_error 是给人看的原因），后台卡片显示原因与「重试」。
+     */
+    deriveStatus: text('derive_status').notNull().default('ready'),
+    deriveError: text('derive_error'),
   },
   (t) => [
+    check(
+      'media_assets_derive_check',
+      sql`${t.deriveStatus} in ('none', 'pending', 'running', 'ready', 'failed')`,
+    ),
+    check(
+      'media_assets_transcode_check',
+      sql`${t.transcodeStatus} in ('none', 'pending', 'running', 'ready', 'failed')`,
+    ),
     uniqueIndex('media_assets_project_sha_key')
       .on(t.projectId, t.sha256)
       .where(sql`${t.deletedAt} is null`),
+    index('media_assets_derive_pending_idx')
+      .on(t.projectId)
+      .where(sql`${t.deriveStatus} in ('pending', 'running')`),
     index('media_assets_project_idx').on(t.tenantId, t.projectId, t.id),
     check('media_assets_kind_check', sql`${t.kind} in ('image', 'video', 'audio')`),
     check('media_assets_sha_check', hashCheck(t.sha256)),
+  ],
+)
+
+/**
+ * 分片上传会话（迁移 0040）：浏览器按 8MB 一片直传，这里只记「收到多少字节」与分片对象前缀。
+ * 断线、刷新后同一文件（同 sha256）从 received 续传；过期 24 小时的行与分片由定时清理删除。
+ */
+export const mediaUploadSessions = pgTable(
+  'media_upload_sessions',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** 原始文件名 */
+    name: text('name').notNull(),
+    /** 总字节数 */
+    size: bigint('size', { mode: 'number' }).notNull(),
+    contentType: text('content_type').notNull(),
+    /** 前端算好的整体哈希（压缩后的文件），完成时再核一遍；>200MB 的视频浏览器算不动，为空时以服务端算的为准 */
+    sha256: text('sha256'),
+    /** 已落盘字节数（必须按 chunkSize 对齐，最后一片除外） */
+    received: bigint('received', { mode: 'number' }).notNull().default(0),
+    chunkSize: integer('chunk_size').notNull(),
+    title: text('title'),
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    status: text('status').notNull().default('uploading'),
+    createdBy: uuid('created_by'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    check(
+      'media_upload_sessions_status_check',
+      sql`${t.status} in ('uploading', 'done', 'expired')`,
+    ),
+    check('media_upload_sessions_size_check', sql`${t.size} >= 0`),
+    check(
+      'media_upload_sessions_received_check',
+      sql`${t.received} >= 0 and ${t.received} <= ${t.size}`,
+    ),
+    check('media_upload_sessions_sha_check', hashCheck(t.sha256)),
+    index('media_upload_sessions_project_idx').on(t.tenantId, t.projectId, t.status),
+    // 同一项目同一人传同一个文件时复用没传完的那条：刷新页面点重试就是续传
+    // （带文件名：批量传多张同样的图时它们是不同任务，不共用会话）
+    uniqueIndex('media_upload_sessions_pending_key')
+      .on(t.projectId, t.sha256, t.createdBy, t.name)
+      .where(sql`${t.status} = 'uploading'`),
+    index('media_upload_sessions_expires_idx').on(t.expiresAt),
   ],
 )
 
@@ -1147,13 +1463,29 @@ export const poiMedia = pgTable(
       .notNull()
       .references(() => mediaAssets.id, { onDelete: 'cascade' }),
     role: text('role').notNull().default('gallery'),
+    /** 播放顺序（迁移 0017 起所有角色共用一个序列：封面、图集、视频按这个排） */
     sort: integer('sort').notNull().default(0),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
+    /** 最后改动时间（迁移 0042：发布水位要能发现说明、停留、排序的改动） */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    /** 每项说明：语种 → 文字（迁移 0017；可留空） */
+    caption: jsonb('caption').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    /** 图片停留毫秒；null = 用点位的默认停留 */
+    dwellMs: integer('dwell_ms'),
+    /** 视频播完：next = 下一项，loop = 循环这一段 */
+    videoEnd: text('video_end').notNull().default('next'),
+    /** 视频静音播放 */
+    muted: boolean('muted').notNull().default(false),
   },
   (t) => [
     uniqueIndex('poi_media_key').on(t.poiId, t.mediaId),
     index('poi_media_media_idx').on(t.mediaId),
     check('poi_media_role_check', sql`${t.role} in ('cover', 'gallery', 'video')`),
+    check(
+      'poi_media_dwell_check',
+      sql`${t.dwellMs} is null or ${t.dwellMs} between 1000 and 120000`,
+    ),
+    check('poi_media_video_end_check', sql`${t.videoEnd} in ('next', 'loop')`),
   ],
 )
 
@@ -1232,7 +1564,7 @@ export const importRows = pgTable(
     ),
     check(
       'import_rows_resolution_check',
-      sql`${t.resolution} is null or ${t.resolution} in ('apply', 'skip', 'create', 'overwrite', 'keep')`,
+      sql`${t.resolution} is null or ${t.resolution} in ('apply', 'skip', 'create', 'overwrite', 'keep', 'merge')`,
     ),
   ],
 )
@@ -1326,6 +1658,10 @@ export const speechProviderConfigs = pgTable(
     region: text('region'),
     endpoint: text('endpoint'),
     secretId: uuid('secret_id').references(() => tenantSecrets.id, { onDelete: 'set null' }),
+    /** speech-translate 行：选用的实现（api 里登记的语音翻译提供方 id）；其他种类为空 */
+    provider: text('provider'),
+    /** speech-translate 行：提供方声明的非密设置（密钥只进 tenant_secrets） */
+    options: jsonb('options').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     enabled: boolean('enabled').notNull().default(true),
     monthlyFreeChars: integer('monthly_free_chars').notNull().default(500_000),
     alertRatio: doublePrecision('alert_ratio').notNull().default(0.8),
@@ -1344,7 +1680,11 @@ export const speechProviderConfigs = pgTable(
       .where(sql`${t.deletedAt} is null`),
     check(
       'speech_provider_configs_kind_check',
-      sql`${t.kind} in ('azure-speech', 'edge-readaloud', 'mt')`,
+      sql`${t.kind} in ('azure-speech', 'edge-readaloud', 'mt', 'speech-translate')`,
+    ),
+    check(
+      'speech_provider_configs_provider_check',
+      sql`${t.kind} <> 'speech-translate' or ${t.provider} ~ '^[a-z][a-z0-9-]{1,39}$'`,
     ),
     check('speech_provider_configs_cloud_check', sql`${t.cloud} in ('global', 'china')`),
     check('speech_provider_configs_alert_check', sql`${t.alertRatio} > 0 and ${t.alertRatio} <= 1`),
@@ -1414,11 +1754,20 @@ export const ttsJobs = pgTable(
     charsEstimated: integer('chars_estimated').notNull().default(0),
     charsBilled: integer('chars_billed').notNull().default(0),
     status: text('status').notNull().default('queued'),
+    /** 提交方带的幂等键（0045）：同键重复提交返回同一个批次，不再排队 */
+    idempotencyKey: text('idempotency_key'),
     startedAt: timestamptz('started_at'),
     finishedAt: timestamptz('finished_at'),
+    /** 取消时间（0045）；取消时未开始的条目一并作废 */
+    cancelledAt: timestamptz('cancelled_at'),
+    /** 最近一次「只重试失败项」的时间（0045） */
+    lastRetriedAt: timestamptz('last_retried_at'),
   },
   (t) => [
     index('tts_jobs_project_idx').on(t.tenantId, t.projectId, t.id),
+    uniqueIndex('tts_jobs_idempotency_key')
+      .on(t.tenantId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null`),
     check(
       'tts_jobs_status_check',
       sql`${t.status} in ('queued', 'running', 'paused_quota', 'done', 'cancelled')`,
@@ -1480,12 +1829,14 @@ export const ttsUsage = pgTable(
 export type ProjectLanguageRow = typeof projectLanguages.$inferSelect
 export type PoiTextRow = typeof poiTexts.$inferSelect
 export type MediaAssetRow = typeof mediaAssets.$inferSelect
+export type MediaUploadSessionRow = typeof mediaUploadSessions.$inferSelect
 export type ImportBatchRow = typeof importBatches.$inferSelect
 export type ImportRowRow = typeof importRows.$inferSelect
 export type AudioAssetRow = typeof audioAssets.$inferSelect
 export type TtsJobRow = typeof ttsJobs.$inferSelect
 export type SpeechProviderConfigRow = typeof speechProviderConfigs.$inferSelect
 
+export type SystemHealthCheckRow = typeof systemHealthChecks.$inferSelect
 export type NotificationRow = typeof notifications.$inferSelect
 export type DeviceRegistrationRow = typeof deviceRegistrations.$inferSelect
 export type DeviceSlotRow = typeof deviceSlots.$inferSelect

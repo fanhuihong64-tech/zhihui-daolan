@@ -17,6 +17,7 @@ import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 const TENANT_A = '019a5d00-0000-7000-8000-0000000000f1'
 const TENANT_B = '019a5d00-0000-7000-8000-0000000000f2'
 const TENANT_C = '019a5d00-0000-7000-8000-0000000000f3'
+const TENANT_P = '019a5d00-0000-7000-8000-0000000000f9'
 // 测试口令只在本测试库里存在，用完即删
 const PASSWORD = 'Ink-Wash-2026!'
 
@@ -121,6 +122,10 @@ describe.skipIf(!hasTestDatabase())(
         `insert into projects (tenant_id, name, code, status) values ($1, '丙项目', 'B-1', 'active')`,
         [TENANT_B],
       )
+      await admin.query(
+        `insert into tenants (id, name, slug, kind) values ($1, '平台方', 'auth-platform', 'platform')`,
+        [TENANT_P],
+      )
       await ensureDevAdmin(admin, TENANT_A, { identifier: 'admin@a.test', password: PASSWORD })
       const adminId = (
         await admin.query<{ id: string }>(`select id from users where email = 'admin@a.test'`)
@@ -131,6 +136,24 @@ describe.skipIf(!hasTestDatabase())(
       )
       await addUser('viewer@a.test', TENANT_A, 'tenant.viewer')
       await addUser('locked@a.test', TENANT_A, 'tenant.viewer')
+      // 平台超级管理员（同时是 B 的成员）与平台客服（只读代入）
+      await addUser('owner@p.test', TENANT_P, 'platform.superadmin')
+      await admin.query(
+        `insert into memberships (tenant_id, user_id, role_key)
+           select $1, id, 'tenant.viewer' from users where email = 'owner@p.test'`,
+        [TENANT_B],
+      )
+      await addUser('support@p.test', TENANT_P, 'platform.support')
+      // 平台客服同时是 B、C 两个客户单位的成员（登录落地：上次使用的客户单位）
+      await addUser('dual@p.test', TENANT_P, 'platform.support')
+      for (const tenantId of [TENANT_B, TENANT_C])
+        await admin.query(
+          `insert into memberships (tenant_id, user_id, role_key)
+             select $1, id, 'tenant.viewer' from users where email = 'dual@p.test'`,
+          [tenantId],
+        )
+      // 两个客户单位的成员、没有上次记录：落到第一个客户单位
+      await addUser('both@a.test', TENANT_B, 'tenant.viewer')
       await addUser('scoped@a.test', TENANT_A, 'tenant.viewer', {
         kind: 'projects',
         projectIds: [projectIds[0]],
@@ -337,6 +360,142 @@ describe.skipIf(!hasTestDatabase())(
       expect((await call('GET', '/v1/members', undefined, token)).status).toBe(403)
       const denied = await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, token)
       expect(denied.body.code).toBe('NOT_A_MEMBER')
+      // 登录落地：记住了上次使用的单位，再登录直接落到 B
+      const again = await login('admin@a.test')
+      const landed = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, again)).body,
+      )
+      expect(landed.tenant.id).toBe(TENANT_B)
+      // 后续用例按 A 的管理员身份走：直接把「上次单位」改回 A（不走切换，免得在 A 里多一条切换审计）
+      await admin.query(`update users set last_tenant_id = $1 where email = 'admin@a.test'`, [
+        TENANT_A,
+      ])
+    })
+
+    it('登录落地：有平台身份一律落平台总控系统层，纯客户单位账号仍落上次单位', async () => {
+      // 只有平台身份（不属于任何客户单位）：落到平台总控
+      const support = await login('support@p.test')
+      const onlyPlatform = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, support)).body,
+      )
+      expect(onlyPlatform.tenant.id).toBe(TENANT_P)
+      expect(onlyPlatform.tenant.kind).toBe('platform')
+      expect(onlyPlatform.access).toMatchObject({
+        level: 'system',
+        activeProjectId: null,
+        landing: { kind: 'system' },
+      })
+      // 代客户进入过某个单位（不是成员）也不改落地：下次仍回平台总控
+      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, support)).status).toBe(
+        200,
+      )
+      expect(
+        sessionSchema.parse(
+          (await call('GET', '/v1/auth/session', undefined, await login('support@p.test'))).body,
+        ).tenant.id,
+      ).toBe(TENANT_P)
+
+      // 平台超管同时是 B 的成员、且有上次客户单位记录：仍落平台总控系统层，不再进 B
+      await admin.query(`update users set last_tenant_id = $1 where email = 'owner@p.test'`, [
+        TENANT_B,
+      ])
+      const owner = await login('owner@p.test')
+      const session = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, owner)).body,
+      )
+      expect(session.tenant.id).toBe(TENANT_P)
+      expect(session.tenant.kind).toBe('platform')
+      expect(session.access).toMatchObject({
+        level: 'system',
+        activeProjectId: null,
+        landing: { kind: 'system' },
+      })
+      expect(session.platform?.role.key).toBe('platform.superadmin')
+      expect(session.onBehalf).toBe(false)
+
+      // 登录后自己进 B：刷新会话保持在 B（落地规则只在登录那一刻生效），不是被打回总控
+      const entered = await call('POST', '/v1/auth/tenant', { tenantId: TENANT_B }, owner)
+      expect(entered.status, JSON.stringify(entered.body)).toBe(200)
+      const stayed = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, owner)).body,
+      )
+      expect(stayed.tenant.id).toBe(TENANT_B)
+      expect(stayed.tenant.kind).toBe('customer')
+
+      // 平台只读角色（platform.support）同时属于两个客户单位：同样落平台总控
+      const dual = await login('dual@p.test')
+      const readOnly = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, dual)).body,
+      )
+      expect(readOnly.tenant.id).toBe(TENANT_P)
+      expect(readOnly.tenant.kind).toBe('platform')
+      expect(readOnly.platform?.role.key).toBe('platform.support')
+      expect(readOnly.access).toMatchObject({
+        level: 'system',
+        activeProjectId: null,
+        landing: { kind: 'system' },
+      })
+      // 进客户单位再刷新会话：保持所进单位
+      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, dual)).status).toBe(200)
+      expect(
+        sessionSchema.parse((await call('GET', '/v1/auth/session', undefined, dual)).body).tenant
+          .id,
+      ).toBe(TENANT_C)
+
+      // 没有平台身份的客户单位账号：规则不变，落第一个/上次使用的客户单位
+      const both = await login('both@a.test')
+      const firstCustomer = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, both)).body,
+      )
+      expect(firstCustomer.tenant.kind).toBe('customer')
+      expect(firstCustomer.platform).toBeNull()
+      expect([TENANT_A, TENANT_B]).toContain(firstCustomer.tenant.id)
+    })
+
+    it('平台超管进入客户单位：代入客户管理员，审计记 auth.tenant.entered，写操作标「代客户操作」', async () => {
+      const owner = await login('owner@p.test')
+      const entered = await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, owner)
+      expect(entered.status, JSON.stringify(entered.body)).toBe(200)
+      const session = sessionSchema.parse(entered.body)
+      expect(session.tenant.id).toBe(TENANT_C)
+      expect(session.role.key).toBe('tenant.admin')
+      expect(session.onBehalf).toBe(true)
+      await stepUp(owner)
+      const role = await call(
+        'POST',
+        '/v1/roles',
+        { name: '代建角色', permissions: ['project.project.read'] },
+        owner,
+      )
+      expect(role.status, JSON.stringify(role.body)).toBe(200)
+      const { rows } = await admin.query<{ action: string; on_behalf: boolean }>(
+        `select action, on_behalf from audit_events where tenant_id = $1 order by id`,
+        [TENANT_C],
+      )
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          { action: 'auth.tenant.entered', on_behalf: true },
+          { action: 'role.created', on_behalf: true },
+        ]),
+      )
+      // 客户自己的成员在 A 里的写操作不带标记
+      const own = await admin.query<{ n: number }>(
+        `select count(*)::int as n from audit_events where tenant_id = $1 and on_behalf`,
+        [TENANT_A],
+      )
+      expect(own.rows[0]?.n).toBe(0)
+    })
+
+    it('其他平台角色进入客户单位：只读代入；不是平台成员进不去', async () => {
+      const support = await login('support@p.test')
+      const entered = await call('POST', '/v1/auth/tenant', { tenantId: TENANT_B }, support)
+      expect(entered.status, JSON.stringify(entered.body)).toBe(200)
+      expect((entered.body.role as { key: string }).key).toBe('tenant.viewer')
+      expect((await call('GET', '/v1/members', undefined, support)).status).toBe(403)
+      const scoped = await login('scoped@a.test')
+      expect(
+        (await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, scoped)).body.code,
+      ).toBe('NOT_A_MEMBER')
     })
 
     it('以角色视角查看：权限变成该角色的，且任何写操作都被拒绝', async () => {

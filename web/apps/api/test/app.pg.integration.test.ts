@@ -1,5 +1,4 @@
 import type { AddressInfo } from 'node:net'
-import { PERMISSIONS } from '@zhijing/contract'
 import { DEMO_TENANT } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
 import { createZhijingClient } from '@zhijing/sdk'

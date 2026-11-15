@@ -14,7 +14,7 @@ export const color = {
       hover: 'rgb(23 23 21 / 0.04)',
       inverse: '#171715',
       inverseHover: '#242422',
-      overlay: 'rgb(23 23 21 / 0.32)',
+      overlay: 'rgb(23 23 21 / 0.48)',
     },
     text: {
       primary: '#171715',
@@ -393,6 +393,9 @@ export const cssVar = {
     round: 'var(--zj-radius-round)',
   },
   duration: {
+    fast: 'var(--zj-duration-fast)',
+    base: 'var(--zj-duration-base)',
+    slow: 'var(--zj-duration-slow)',
     press: 'var(--zj-duration-press)',
     hover: 'var(--zj-duration-hover)',
     menu: 'var(--zj-duration-menu)',
@@ -417,6 +420,7 @@ export const cssVar = {
   layout: {
     sidebar: 'var(--zj-layout-sidebar)',
     rail: 'var(--zj-layout-rail)',
+    navItem: 'var(--zj-layout-nav-item)',
     topbar: 'var(--zj-layout-topbar)',
     bottomNav: 'var(--zj-layout-bottom-nav)',
     sheet: 'var(--zj-layout-sheet)',
@@ -437,6 +441,8 @@ export const cssVar = {
     dropdown: 'var(--zj-z-dropdown)',
     overlay: 'var(--zj-z-overlay)',
     modal: 'var(--zj-z-modal)',
+    overlayStacked: 'var(--zj-z-overlay-stacked)',
+    modalStacked: 'var(--zj-z-modal-stacked)',
     popover: 'var(--zj-z-popover)',
     toast: 'var(--zj-z-toast)',
     tooltip: 'var(--zj-z-tooltip)',
@@ -617,9 +623,9 @@ export const space = {
 /** 圆角（px）：标签 · 控件 · 卡片 · 面板 · 圆形 */
 export const radius = {
   tag: 6,
-  control: 8,
-  card: 12,
-  panel: 16,
+  control: 10,
+  card: 14,
+  panel: 18,
   round: 9999,
 } as const
 
@@ -747,8 +753,9 @@ export const controlHeight = {
 
 /** 后台布局尺寸（px）：侧栏、图标栏、顶栏、抽屉与弹窗宽度 */
 export const layout = {
-  sidebar: 240,
-  rail: 64,
+  sidebar: 264,
+  rail: 72,
+  navItem: 40,
   topbar: 56,
   bottomNav: 56,
   sheet: 400,
@@ -771,6 +778,8 @@ export const zIndex = {
   dropdown: 1000,
   overlay: 1100,
   modal: 1200,
+  overlayStacked: 1250,
+  modalStacked: 1260,
   popover: 1300,
   toast: 1400,
   tooltip: 1500,
@@ -779,6 +788,9 @@ export const zIndex = {
 /** 动效（时长单位 ms） */
 export const motion = {
   duration: {
+    fast: 120,
+    base: 200,
+    slow: 320,
     press: 120,
     hover: 160,
     menu: 200,

@@ -21,20 +21,13 @@ export function Page({
   className?: string
 }) {
   return (
-    <main
-      className={cx(
-        'mx-auto flex max-w-(--zj-layout-content) flex-col gap-4 p-4 tablet:gap-6 tablet:p-6 desktop:px-8',
-        className,
-      )}
-    >
-      <div className="flex flex-col gap-4 tablet:flex-row tablet:items-end tablet:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-headline text-text-primary">{title}</h1>
-          {description && (
-            <p className="text-small text-text-muted tablet:truncate">{description}</p>
-          )}
+    <main className={cx('zj-page', className)}>
+      <div className="zj-page__head">
+        <div className="zj-page__titles">
+          <h1 className="zj-page__title">{title}</h1>
+          {description && <p className="zj-page__meta">{description}</p>}
         </div>
-        {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
+        {actions && <div className="zj-page__actions">{actions}</div>}
       </div>
       {children}
     </main>
@@ -62,7 +55,7 @@ export function RequirePermission({
           search={((prev: Record<string, unknown>) => ({ p: prev.p })) as never}
           className={buttonClass('secondary', 'sm')}
         >
-          回到工作台
+          回到概览
         </Link>
       }
     />

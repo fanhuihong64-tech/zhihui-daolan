@@ -1,7 +1,7 @@
 name: release
 
 # 推送 v* 附注标签时发版：
-#   1. 构建 api / admin / gateway / postgres 镜像，推到 GHCR（版本号与提交号两个标签），并导出离线镜像包 tar
+#   1. 构建 api / admin / h5 / gateway / tts-edge / postgres 镜像，推到 GHCR（版本号与提交号两个标签），并导出离线镜像包 tar
 #   2. 打私有化部署包（compose + 脚本 + .env.example，ZJ_VERSION 预填为本版本）
 #   3. 构建安卓终端 APK（debug 与 release；release 暂用 debug 签名，正式签名在第一个完整版前接入）
 #   4. 从 CHANGELOG.md 截取本版本一节作为正文，创建 GitHub Release 并上传以上附件
@@ -39,12 +39,19 @@ jobs:
       - name: 构建镜像
         run: |
           sha="${GITHUB_SHA::12}"
-          for app in api admin gateway; do
+          for app in api admin h5 gateway; do
             docker build -f "infra/docker/$app/Dockerfile" \
               --build-arg APP_VERSION="$VERSION" \
               --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
               -t "$REGISTRY/zhijing-$app:$VERSION" -t "$REGISTRY/zhijing-$app:sha-$sha" .
           done
+          # Edge 朗读边车：每次发版都 --pull --no-cache 重建，拿到当时最新的 edge-tts（微软改协议时靠它跟进）；
+          # 与其他镜像同一写法（参数在前、上下文在后、显式 -f），镜像名 zhijing-tts-edge 与部署 compose 里的引用一致
+          docker build --pull --no-cache \
+            -f services/tts-edge/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            -t "$REGISTRY/zhijing-tts-edge:$VERSION" -t "$REGISTRY/zhijing-tts-edge:sha-$sha" \
+            services/tts-edge
           docker build infra/docker/postgres \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             -t "$REGISTRY/zhijing-postgres:18" -t "$REGISTRY/zhijing-postgres:18-$VERSION"
@@ -56,7 +63,7 @@ jobs:
         continue-on-error: true
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          for app in api admin gateway postgres; do
+          for app in api admin h5 gateway tts-edge postgres; do
             docker push --all-tags "$REGISTRY/zhijing-$app"
           done
 
@@ -68,8 +75,9 @@ jobs:
         run: |
           mkdir -p /tmp/dist
           docker save \
-            "$REGISTRY/zhijing-api:$VERSION" "$REGISTRY/zhijing-admin:$VERSION" \
-            "$REGISTRY/zhijing-gateway:$VERSION" "$REGISTRY/zhijing-postgres:18" \
+            "$REGISTRY/zhijing-api:$VERSION" "$REGISTRY/zhijing-admin:$VERSION" "$REGISTRY/zhijing-h5:$VERSION" \
+            "$REGISTRY/zhijing-gateway:$VERSION" "$REGISTRY/zhijing-tts-edge:$VERSION" \
+            "$REGISTRY/zhijing-postgres:18" \
             | gzip -6 > "/tmp/dist/zhijing-images-$VERSION.tar.gz"
           ls -lh /tmp/dist
 
@@ -118,6 +126,9 @@ jobs:
       VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # versionCode 按 git 提交数算，要完整历史
+          fetch-depth: 0
 
       - uses: actions/setup-java@v5
         with:
@@ -126,8 +137,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: 构建 APK（release 暂用 debug 签名）
-        run: ./gradlew --stacktrace assembleDebug assembleRelease
+      # 正式签名钥匙不放 CI（docs/版本与发布规范.md §6），这里只出 debug 签名的冒烟包；现场用的正式签名包在本地构建。
+      # release 必须带平台发布公钥（仓库变量 ZJ_PACKAGE_KEYS），没有就失败。
+      - name: 构建 APK（release 为 debug 签名冒烟包）
+        env:
+          ZJ_PACKAGE_KEYS: ${{ vars.ZJ_PACKAGE_KEYS }}
+        run: ./gradlew --stacktrace assembleDebug assembleRelease -Pzhijing.versionName="${VERSION#v}" -Pzhijing.allowDebugSignedRelease=true
 
       - name: 按版本重命名
         run: |

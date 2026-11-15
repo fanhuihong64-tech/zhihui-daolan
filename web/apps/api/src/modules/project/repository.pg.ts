@@ -16,6 +16,7 @@ import {
   withTenant,
 } from '@zhijing/db'
 import { buildEvent } from '../../events.js'
+import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
 import {
   type CreateProjectInput,
   type ListProjectsQuery,
@@ -50,6 +51,8 @@ function toProject(row: ProjectRow): Project {
     address: row.address,
     center: row.center,
     languages: row.languages as Project['languages'],
+    shortName: row.shortName,
+    hiddenDeviceTypes: row.hiddenDeviceTypes,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
@@ -126,6 +129,7 @@ export class PgProjectRepository implements ProjectRepository {
           })
           .returning()
         const created = toProject(row as ProjectRow)
+        await seedPresetPoiTypes(tx, input.tenantId, created.id)
         // 与业务写入同一事务：项目建成则事件一定在，失败则一起回滚
         await appendToOutbox(tx, [
           buildEvent('project.project.created', {

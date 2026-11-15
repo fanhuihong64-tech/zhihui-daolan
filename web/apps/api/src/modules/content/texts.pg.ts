@@ -14,6 +14,7 @@ import {
   checkQuality,
   contentHashInput,
   countUnits,
+  deriveSummary,
   estimateReadMs,
   LANGUAGE_INFO,
   normalizeContent,
@@ -39,6 +40,7 @@ import {
   projects,
   sql,
   type Transaction,
+  ttsJobs,
   withTenant,
 } from '@zhijing/db'
 import { appendAudit } from '../../auth/access.js'
@@ -56,6 +58,8 @@ export interface ContentActor {
   traceId?: string | undefined
 }
 
+const ZERO_ID = '00000000-0000-0000-0000-000000000000'
+
 export const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 
 export interface TextFields {
@@ -70,10 +74,13 @@ export function hashesOf(fields: Partial<TextFields>) {
 }
 
 export function normalizeFields(fields: Partial<TextFields>): TextFields {
+  const body = normalizeContent(fields.body)
+  const given = normalizeContent(fields.summary)
   return {
     title: normalizeContent(fields.title),
-    summary: normalizeContent(fields.summary),
-    body: normalizeContent(fields.body),
+    // 简介留空且有正文时自动从正文摘取（点位简化 A2）；摘完是普通值，管理员可改
+    summary: given || deriveSummary(body),
+    body,
     script: normalizeContent(fields.script),
   }
 }
@@ -105,7 +112,15 @@ export async function writeText(
     userId: string | null
     existing?: PoiTextRow | null
   },
-): Promise<{ row: PoiTextRow; changed: boolean; created: boolean; scriptChanged: boolean }> {
+): Promise<{
+  row: PoiTextRow
+  changed: boolean
+  created: boolean
+  scriptChanged: boolean
+  /** 本次写入确实新摘出了简介：写入前（含既有行）简介为空、正文非空，简介由正文自动摘取生成。
+   * 既有简介被保留/覆盖、或简介是显式给的，都为 false（导入统计「自动摘了简介」按此计数）。 */
+  summaryDerived: boolean
+}> {
   const existing =
     args.existing !== undefined
       ? args.existing
@@ -123,13 +138,28 @@ export async function writeText(
             .for('update')
         )[0] ?? null)
   const merged = normalizeFields({ ...(existing ?? {}), ...args.fields })
+  // 简介是否由本次写入自动摘出：合并前的简介输入为空、正文非空时 normalizeFields 才会摘。
+  // 既有行已有简介时合并简介就是既有值（保留），不算新摘——导入侧曾按行原文误计。
+  const summaryInput = normalizeContent(
+    (args.fields.summary !== undefined ? args.fields.summary : existing?.summary) ?? '',
+  )
+  const bodyInput = normalizeContent(
+    (args.fields.body !== undefined ? args.fields.body : existing?.body) ?? '',
+  )
+  const summaryDerived = summaryInput === '' && bodyInput !== '' && merged.summary !== ''
   const { contentHash, scriptHash } = hashesOf(merged)
   if (
     existing &&
     existing.contentHash === contentHash &&
     (!args.status || args.status === existing.status)
   )
-    return { row: existing, changed: false, created: false, scriptChanged: false }
+    return {
+      row: existing,
+      changed: false,
+      created: false,
+      scriptChanged: false,
+      summaryDerived: false,
+    }
   if (!existing) {
     const [row] = await tx
       .insert(poiTexts)
@@ -168,7 +198,7 @@ export async function writeText(
       importBatchId: args.importBatchId ?? null,
       createdBy: args.userId,
     })
-    return { row: created, changed: true, created: true, scriptChanged: true }
+    return { row: created, changed: true, created: true, scriptChanged: true, summaryDerived }
   }
   const contentChanged = existing.contentHash !== contentHash
   if (contentChanged)
@@ -211,7 +241,50 @@ export async function writeText(
     changed: true,
     created: false,
     scriptChanged: existing.scriptHash !== scriptHash,
+    summaryDerived,
   }
+}
+
+/** 单条单独选的声音：生成它的批次给了 voice（且不是语种默认声音）时，之后批量生成与过期判断都沿用 */
+export interface VoiceOverride {
+  voice: string
+  rate: number | null
+}
+
+/** 生成批次 scope 里与声音有关的字段（scope 是 jsonb） */
+export interface JobVoiceScope {
+  voice?: string | null
+  rate?: number | null
+  voiceIsDefault?: boolean
+}
+
+export function overrideOfScope(scope: unknown): VoiceOverride | null {
+  const s = (scope ?? {}) as JobVoiceScope
+  if (!s.voice || s.voiceIsDefault) return null
+  return { voice: s.voice, rate: s.rate ?? null }
+}
+
+/** 当前音频 → 单独选的声音（按内容 ID）。音频的 job_id 指向生成它的批次 */
+export async function overridesOf(
+  tx: Transaction,
+  audio: readonly { poiTextId: string; jobId: string | null; isCurrent: boolean }[],
+): Promise<Map<string, VoiceOverride>> {
+  const jobIds = [
+    ...new Set(audio.filter((a) => a.isCurrent && a.jobId).map((a) => a.jobId as string)),
+  ]
+  const out = new Map<string, VoiceOverride>()
+  if (!jobIds.length) return out
+  const jobs = await tx
+    .select({ id: ttsJobs.id, scope: ttsJobs.scope })
+    .from(ttsJobs)
+    .where(inArray(ttsJobs.id, jobIds))
+  const byJob = new Map(jobs.map((j) => [j.id, overrideOfScope(j.scope)]))
+  for (const a of audio) {
+    if (!a.isCurrent || !a.jobId) continue
+    const o = byJob.get(a.jobId)
+    if (o) out.set(a.poiTextId, o)
+  }
+  return out
 }
 
 /** 刷新 pois.name / pois.intro 派生缓存（M0 接口继续可用）：zh 取 zh-Hans、en 取 en 的标题与简介 */
@@ -457,10 +530,16 @@ export class ContentService {
 
   // ───────────────────────── 内容表 ─────────────────────────
 
-  async matrix(actor: ContentActor, projectId: string): Promise<ContentMatrix> {
+  async matrix(
+    actor: ContentActor,
+    projectId: string,
+    only?: { poiId: string },
+  ): Promise<ContentMatrix> {
     const project = await this.project(actor, projectId)
     const langs = await this.languagesOf(actor.tenantId, projectId, project.languages)
     return withTenant(this.#db, actor.tenantId, async (tx) => {
+      const poiFilter = only ? eq(pois.id, only.poiId) : undefined
+      const textFilter = only ? eq(poiTexts.poiId, only.poiId) : undefined
       const poiRows = await tx
         .select({
           id: pois.id,
@@ -470,12 +549,12 @@ export class ContentService {
           placed: pois.placed,
         })
         .from(pois)
-        .where(and(eq(pois.projectId, projectId), isNull(pois.deletedAt)))
+        .where(and(eq(pois.projectId, projectId), isNull(pois.deletedAt), poiFilter))
         .orderBy(asc(pois.code), asc(pois.id))
       const texts = await tx
         .select()
         .from(poiTexts)
-        .where(and(eq(poiTexts.projectId, projectId), isNull(poiTexts.deletedAt)))
+        .where(and(eq(poiTexts.projectId, projectId), isNull(poiTexts.deletedAt), textFilter))
       const audio = await tx
         .select()
         .from(audioAssets)
@@ -484,8 +563,12 @@ export class ContentService {
             eq(audioAssets.projectId, projectId),
             isNull(audioAssets.deletedAt),
             eq(audioAssets.isCurrent, true),
+            only
+              ? inArray(audioAssets.poiTextId, texts.length ? texts.map((t) => t.id) : [ZERO_ID])
+              : undefined,
           ),
         )
+      const overrides = await overridesOf(tx, audio)
       const lexicon = await tx
         .select()
         .from(lexiconEntries)
@@ -529,7 +612,14 @@ export class ContentService {
             else if (mp3.locked) status = 'locked'
             else {
               const settings = langMap.get(t.lang)
-              const voice = settings ? voiceSettingsFor(settings) : null
+              const override = overrides.get(t.id)
+              const voice = settings
+                ? voiceSettingsFor({
+                    ...settings,
+                    voice: override?.voice ?? settings.voice,
+                    rate: override?.rate ?? settings.rate,
+                  })
+                : null
               const expected = voice
                 ? synthHash(
                     mp3.provider,
@@ -561,6 +651,8 @@ export class ContentService {
               assetId: mp3?.assetId ?? null,
               durationMs: mp3?.durationMs ?? null,
               errorKey: mp3?.errorKey ?? null,
+              voice: mp3?.voice ?? null,
+              voiceOverride: t ? overrides.has(t.id) : false,
             },
           }
         }
@@ -575,6 +667,15 @@ export class ContentService {
       })
       return { languages: langs.map(toProjectLanguage), rows, coverage }
     })
+  }
+
+  /** 点位面板「介绍与讲解」：只取一个点位的那一行 */
+  async ofPoi(actor: ContentActor, poiId: string) {
+    const poi = await this.#poi(actor, poiId)
+    const m = await this.matrix(actor, poi.projectId, { poiId: poi.id })
+    const row = m.rows[0]
+    if (!row) throw contractError('POI_NOT_FOUND', { poiId })
+    return { languages: m.languages, row }
   }
 
   async #poi(actor: ContentActor, poiId: string) {
@@ -631,8 +732,8 @@ export class ContentService {
         poiId: poi.id,
         lang,
         fields,
-        // 人工改过的内容回到草稿（机器译稿 / 待审保持原状态，审核后才算已审）
-        ...(existing && existing.status === 'approved' ? { status: 'review' as const } : {}),
+        // 人写的文字保存即为已审（可发布）；机器译稿改了仍是机器译稿，点「通过」才算已审
+        ...(existing?.status === 'machine' ? {} : { status: 'approved' as const }),
         source: 'manual',
         userId: actor.userId,
         existing: existing ?? null,
@@ -772,32 +873,55 @@ export class ContentService {
       caseSensitive: input.caseSensitive ?? false,
       note: input.note ?? null,
     }
-    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) =>
-      input.id
-        ? tx
+    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [saved] = input.id
+        ? await tx
             .update(glossaryTerms)
             .set(values)
             .where(
               and(eq(glossaryTerms.id, input.id), eq(glossaryTerms.projectId, input.projectId)),
             )
             .returning()
-        : tx
+        : await tx
             .insert(glossaryTerms)
             .values({ tenantId: actor.tenantId, projectId: input.projectId, ...values })
-            .returning(),
-    )
+            .returning()
+      if (saved)
+        await this.#audit(tx, actor, {
+          action: 'content.glossary_saved',
+          targetType: 'project',
+          targetId: input.projectId,
+          targetLabel: values.term,
+          after: { termId: saved.id, mode: values.mode },
+        })
+      return [saved]
+    })
     if (!row) throw contractError('PROJECT_NOT_FOUND', { projectId: input.projectId })
     return { id: row.id, ...values, mode: row.mode as GlossaryTerm['mode'] }
   }
 
   async removeGlossary(actor: ContentActor, id: string) {
-    const rows = await withTenant(this.#db, actor.tenantId, (tx) =>
-      tx
+    const rows = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const removed = await tx
         .update(glossaryTerms)
         .set({ deletedAt: new Date() })
         .where(and(eq(glossaryTerms.id, id), isNull(glossaryTerms.deletedAt)))
-        .returning({ id: glossaryTerms.id }),
-    )
+        .returning({
+          id: glossaryTerms.id,
+          projectId: glossaryTerms.projectId,
+          term: glossaryTerms.term,
+        })
+      const first = removed[0]
+      if (first)
+        await this.#audit(tx, actor, {
+          action: 'content.glossary_deleted',
+          targetType: 'project',
+          targetId: first.projectId,
+          targetLabel: first.term,
+          before: { termId: first.id },
+        })
+      return removed
+    })
     return rows.length > 0
   }
 
@@ -856,16 +980,16 @@ export class ContentService {
       alphabet: input.alphabet ?? null,
       note: input.note ?? null,
     }
-    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) =>
-      input.id
-        ? tx
+    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [saved] = input.id
+        ? await tx
             .update(lexiconEntries)
             .set(values)
             .where(
               and(eq(lexiconEntries.id, input.id), eq(lexiconEntries.projectId, input.projectId)),
             )
             .returning()
-        : tx
+        : await tx
             .insert(lexiconEntries)
             .values({ tenantId: actor.tenantId, projectId: input.projectId, ...values })
             .onConflictDoUpdate({
@@ -878,8 +1002,17 @@ export class ContentService {
                 note: values.note,
               },
             })
-            .returning(),
-    )
+            .returning()
+      if (saved)
+        await this.#audit(tx, actor, {
+          action: 'content.lexicon_saved',
+          targetType: 'project',
+          targetId: input.projectId,
+          targetLabel: `${values.grapheme} · ${values.lang}`,
+          after: { entryId: saved.id, kind: values.kind },
+        })
+      return [saved]
+    })
     if (!row) throw contractError('PROJECT_NOT_FOUND', { projectId: input.projectId })
     const staled = await this.#affected(
       actor.tenantId,
@@ -891,13 +1024,22 @@ export class ContentService {
   }
 
   async removeLexicon(actor: ContentActor, id: string) {
-    const [row] = await withTenant(this.#db, actor.tenantId, (tx) =>
-      tx
+    const [row] = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [removed] = await tx
         .update(lexiconEntries)
         .set({ deletedAt: new Date() })
         .where(and(eq(lexiconEntries.id, id), isNull(lexiconEntries.deletedAt)))
-        .returning(),
-    )
+        .returning()
+      if (removed)
+        await this.#audit(tx, actor, {
+          action: 'content.lexicon_deleted',
+          targetType: 'project',
+          targetId: removed.projectId,
+          targetLabel: `${removed.grapheme} · ${removed.lang}`,
+          before: { entryId: removed.id },
+        })
+      return [removed]
+    })
     if (!row) return { removed: false, staled: 0 }
     return {
       removed: true,

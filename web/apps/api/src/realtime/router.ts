@@ -13,13 +13,18 @@ export interface RealtimeOptions {
   open?: Set<() => void>
 }
 
-/** 一个订阅者能收到哪些消息：领域事件看读权限点，通知只给收件人 */
+/** 一个订阅者能收到哪些消息：领域事件看读权限点，通知只给收件人，通话信令只给接单人 */
 export function forSubscriber(principal: Principal, message: HubMessage): RealtimeMessage[] {
   if (message.kind === 'event') {
     const { event } = message
     if (event.tenantId !== principal.tenantId) return []
     const need = (eventReadPermission as Record<string, string | undefined>)[event.type]
     if (!need || !principal.permissions.has(need as Permission)) return []
+    // 现场求助按项目推：数据范围是「指定项目」的人只收自己项目的告警（其余范围只推 ID，弹窗内容由接口按范围再查）
+    if (event.type.startsWith('assist.') && principal.dataScope.kind === 'projects') {
+      const projectId = (event.payload as { projectId?: string } | null)?.projectId
+      if (!projectId || !principal.dataScope.projectIds.includes(projectId)) return []
+    }
     return [
       {
         kind: 'event',
@@ -29,6 +34,16 @@ export function forSubscriber(principal: Principal, message: HubMessage): Realti
         payload: (event.payload ?? {}) as Record<string, unknown>,
       },
     ]
+  }
+  if (message.kind === 'signal') {
+    // 通话信令只给接单人本人（同租户、仍有处理权限）；callId、SDP 不落库
+    if (
+      message.tenantId !== principal.tenantId ||
+      message.userId !== principal.userId ||
+      !principal.permissions.has('assist.request.handle')
+    )
+      return []
+    return [{ kind: 'signal', deviceId: message.deviceId, signal: message.signal }]
   }
   return message.rows
     .filter((r) => r.userId === principal.userId)
@@ -85,7 +100,21 @@ export function createRealtimeRouter(hub: RealtimeHub | undefined, options: Real
           }
         })()
       }, revalidateMs)
-      const onAbort = () => queue.close()
+      // 清理不依赖生成器走到 finally：客户端断开时生成器可能停在 yield 上永远不再被取值，
+      // 那样复核定时器会一直跑（每个周期查一次库）、订阅也不释放
+      let cleaned = false
+      const cleanup = async () => {
+        if (cleaned) return
+        cleaned = true
+        clearInterval(timer)
+        signal?.removeEventListener('abort', onAbort)
+        options.open?.delete(onAbort)
+        await unsubscribe()
+      }
+      const onAbort = () => {
+        queue.close()
+        void cleanup()
+      }
       signal?.addEventListener('abort', onAbort)
       options.open?.add(onAbort)
       try {
@@ -98,10 +127,7 @@ export function createRealtimeRouter(hub: RealtimeHub | undefined, options: Real
         // 会话失效：以错误结束，客户端据此跳登录页而不是重连
         if (revoked) throw contractError('UNAUTHENTICATED')
       } finally {
-        clearInterval(timer)
-        signal?.removeEventListener('abort', onAbort)
-        options.open?.delete(onAbort)
-        await unsubscribe()
+        await cleanup()
       }
     }),
   }

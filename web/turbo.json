@@ -16,7 +16,9 @@
         "DATABASE_URL",
         "DATABASE_RELAY_URL",
         "TEST_REDIS_URL",
-        "REQUIRE_DB_TESTS"
+        "REQUIRE_DB_TESTS",
+        "ZJ_TTS_EDGE_LIVE",
+        "ZJ_TTS_EDGE_OUT"
       ]
     },
     "gen": {

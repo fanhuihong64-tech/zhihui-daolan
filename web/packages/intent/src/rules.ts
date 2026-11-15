@@ -12,9 +12,11 @@
  * 6. 对动作目录里每个动作打分：动词贴合 + 对象贴合 + 槽位齐全 − 多余信息惩罚，乘覆盖率；
  *    必填槽位可由上下文补（当前项目、当前空间、选中对象），「它」「这个」指代选中对象。
  */
+
 import { type IntentSlots, permissionCatalog, ROLE_TEMPLATE_BY_KEY } from '@zhijing/contract'
 import lexicon from './data/lexicon.json' with { type: 'json' }
 import { renderExplanation } from './explain.js'
+import { parseTerminalCustomize } from './terminal.js'
 import { findPhrase, type Hit, latinRuns, normalize, type PhraseKey, phraseKey } from './text.js'
 import { parseChineseNumber, parseTime, type TimeHit } from './time.js'
 import type {
@@ -709,6 +711,8 @@ export const ruleProvider: IntentProvider = {
   parse(text, ctx, catalog) {
     const ask = parseAsk(text, ctx, catalog)
     if (ask) return [ask]
+    const terminal = parseTerminalCustomize(text, ctx, catalog)
+    if (terminal) return [terminal]
     return scoreActions(analyze(text, ctx), ctx, catalog)
   },
 }

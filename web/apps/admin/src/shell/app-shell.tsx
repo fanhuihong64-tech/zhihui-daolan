@@ -1,14 +1,18 @@
-import { Link, Outlet, useMatches, useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  Link,
+  Outlet,
+  useMatches,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
 import type { Intent, Session } from '@zhijing/contract'
-import { Logo, LogoMark } from '@zhijing/icons'
 import type { FrecencyStore } from '@zhijing/intent'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
   Avatar,
-  Button,
   cx,
   focusRing,
-  IconButton,
   icon,
   iconLg,
   Kbd,
@@ -17,55 +21,48 @@ import {
   Tooltip,
   useBreakpoint,
   useCommandPaletteHotkey,
-  usePresets,
   useToast,
 } from '@zhijing/ui'
-import {
-  ArrowLeftRight,
-  Check,
-  ChevronRight,
-  ChevronsUpDown,
-  Ellipsis,
-  LogOut,
-  Moon,
-  RotateCw,
-  Search,
-  Sun,
-} from 'lucide-react'
-import { motion } from 'motion/react'
+import { ChevronRight, Ellipsis, LogOut, Moon, Search, Sun } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
-import {
-  RequireSession,
-  useLogout,
-  usePreview,
-  useSession,
-  useSwitchTenant,
-} from '../auth/session.tsx'
+import { queryClient } from '../api/query-client.ts'
+import { deniedSystemRoute, levelTarget } from '../auth/access.ts'
+import { sessionKey } from '../auth/apply-session.ts'
+import { useLogout, usePreview, useSession } from '../auth/session.tsx'
+import { ObjButton } from '../objects/components.tsx'
+import { LogoMark } from '../objects/logo-mark.tsx'
 import { updateSettings, useSettings } from '../settings.ts'
+import { UploadProvider } from '../upload/UploadTray.tsx'
+import { AssistAlert } from './assist-alert.tsx'
+import { BUILD, buildLabel } from './build-info.ts'
+import { NoProjectLanding, NoSystemAccess } from './layer-states.tsx'
+import { LayerSwitch } from './layer-switch.tsx'
 import {
   type Access,
   accessOf,
+  isPlatformNavId,
+  isPlatformSession,
+  MOBILE_PLATFORM,
   MOBILE_PRIMARY,
+  MOBILE_SYSTEM,
   type ModuleId,
-  NAV,
+  moduleLayer,
+  NAV_INTENTS,
   type NavDef,
+  navForLayer,
   SETTINGS_NAV,
   settingsEntry,
+  splitMobileNav,
+  visibleNav,
 } from './nav.ts'
 import { NotificationBell, NotificationDrawer, useMarkRead } from './notifications.tsx'
 import { useIntentContext } from './palette/context.ts'
 import { execute } from './palette/execute.ts'
 import { IntentPalette, loadIntentEngine } from './palette/intent-palette.tsx'
-import {
-  orderProjects,
-  pushRecent,
-  setProjectScope,
-  useCurrentProject,
-  useRecentProjects,
-  useSwitchProject,
-} from './project.ts'
+import { pushRecent, setProjectScope, useCurrentProject, useSwitchProject } from './project.ts'
 import { useRealtime } from './realtime.ts'
+import { UnitBar } from './unit-bar.tsx'
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -130,11 +127,14 @@ function SideItem({
   current,
   rail,
   access,
+  child = false,
 }: {
   def: NavDef
   current: boolean
   rail: boolean
   access: Access
+  /** 挂在上一个入口下的子项（缩进、小一号字） */
+  child?: boolean
 }) {
   const Icon = def.icon
   const link = (
@@ -143,22 +143,10 @@ function SideItem({
       current={current}
       access={access}
       label={rail ? def.label : undefined}
-      className={cx(
-        'relative flex items-center gap-3 rounded-control text-body transition-colors',
-        rail ? 'size-(--zj-control-lg) justify-center' : 'h-(--zj-control-sm) w-full px-3',
-        current
-          ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
-          : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
-      )}
+      className={cx('zj-obj-nav', rail && 'zj-obj-nav--rail', child && 'zj-obj-nav--child')}
     >
-      {current && (
-        <span
-          aria-hidden
-          className="absolute inset-y-2 left-0 border-l-2 border-(--zj-nav-item-selected-indicator)"
-        />
-      )}
-      <Icon {...(rail ? iconLg : icon)} aria-hidden className="shrink-0" />
-      {!rail && <span className="min-w-0 flex-1 truncate text-left">{def.label}</span>}
+      {(rail || !child) && <Icon {...iconLg} aria-hidden className="zj-obj-nav__icon" />}
+      {!rail && <span className="zj-obj-nav__label">{def.label}</span>}
     </NavLink>
   )
   return rail && access.state === 'ok' ? (
@@ -172,54 +160,50 @@ function SideItem({
 
 function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
   const session = useSession()
+  const nav = navForLayer(session)
   const settings = settingsEntry(session)
+  const items = visibleNav(session, nav.items)
   const path = useRouterState({ select: (s) => s.location.pathname })
+  const showSettings = nav.system && settings.access.state === 'ok'
   return (
-    <nav
-      aria-label="主导航"
-      className={cx(
-        'flex shrink-0 flex-col border-r border-line-hairline bg-(--zj-nav-bg)',
-        rail ? 'w-(--zj-layout-rail) items-center' : 'w-(--zj-layout-sidebar)',
-      )}
-    >
-      <div
-        className={cx(
-          'flex h-(--zj-layout-topbar) shrink-0 items-center gap-2',
-          rail ? 'justify-center' : 'px-6',
-        )}
-      >
-        {rail ? (
-          <LogoMark title="知径" className="size-8" />
-        ) : (
-          <Logo variant="inline" title="知径" className="h-6 w-auto" />
-        )}
+    <nav aria-label="主导航" className={cx('zj-sidebar', rail && 'zj-sidebar--rail')}>
+      <div className={cx('zj-sidebar__brand', rail && 'zj-sidebar__brand--rail')}>
+        <LogoMark className="zj-sidebar__logo" />
+        {!rail && <span className="zj-sidebar__brand-name">知径</span>}
       </div>
-      <div className={cx('flex flex-1 flex-col gap-1', rail ? 'items-center px-2' : 'px-3')}>
-        {NAV.map((d) => {
-          const access = accessOf(session, d)
-          if (access.state === 'hidden') return null
-          return (
-            <SideItem key={d.id} def={d} current={d.id === module} rail={rail} access={access} />
-          )
-        })}
+      <div className="zj-sidebar__layer">
+        <LayerSwitch rail={rail} />
       </div>
-      <div
-        className={cx(
-          'flex flex-col gap-1 border-t border-line-hairline py-3',
-          rail ? 'items-center px-2' : 'px-3',
+      <div className="zj-sidebar__nav">
+        {items.map((d) => (
+          <SideItem
+            key={d.id}
+            def={d}
+            current={d.id === module}
+            rail={rail}
+            access={{ state: 'ok' }}
+            child={Boolean(d.parent)}
+          />
+        ))}
+      </div>
+      <div className="zj-sidebar__foot">
+        {showSettings && (
+          <SideItem
+            def={
+              nav.system && isPlatformSession(session)
+                ? { ...settings.def, label: '账号与权限' }
+                : settings.def
+            }
+            current={module === 'settings' && rail}
+            rail={rail}
+            access={settings.access}
+          />
         )}
-      >
-        <SideItem
-          def={settings.def}
-          current={module === 'settings' && rail}
-          rail={rail}
-          access={settings.access}
-        />
-        {!rail && module === 'settings' && (
-          <div className="flex flex-col gap-1 pb-2 pl-6">
+        {!rail && nav.system && module === 'settings' && (
+          <div className="zj-sidebar__subnav">
             {SETTINGS_NAV.map((d) => {
               const access = accessOf(session, d)
-              if (access.state === 'hidden') return null
+              if (access.state !== 'ok') return null
               const current = path.startsWith(d.to)
               return (
                 <NavLink
@@ -227,41 +211,54 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
                   def={d}
                   current={current}
                   access={access}
-                  className={cx(
-                    'flex h-(--zj-control-sm) items-center rounded-control px-3 text-body transition-colors',
-                    current
-                      ? 'bg-(--zj-nav-item-selected-bg) text-(--zj-nav-item-selected-fg)'
-                      : 'text-(--zj-nav-item-fg) hover:bg-surface-hover hover:text-text-primary',
-                  )}
+                  className="zj-obj-nav zj-obj-nav--child"
                 >
-                  {d.label}
+                  <span className="zj-obj-nav__label">{d.label}</span>
                 </NavLink>
               )
             })}
           </div>
         )}
         {!rail && (
-          <div className="flex flex-col gap-1 px-3 pt-2">
-            <p className="truncate text-small text-text-secondary">{session.tenant.name}</p>
-            <p className="truncate text-caption text-text-muted">{session.role.name}</p>
+          <div className="zj-sidebar__person">
+            <strong>{session.user.displayName}</strong>
+            <span>
+              {session.onBehalf && session.platform
+                ? session.platform.role.name
+                : session.role.name}
+            </span>
           </div>
         )}
+        <BuildStamp rail={rail} />
       </div>
     </nav>
   )
 }
 
-/** 手机底部：5 个常用入口 + 更多（其余模块、设置、主题） */
-function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void }) {
+/** 手机底部：5 个常用入口 + 更多（其余模块、设置、主题）；入口按当前层取 */
+function BottomNav({
+  module,
+  onMore,
+  blocked,
+}: {
+  module: ModuleId
+  onMore: () => void
+  blocked: boolean
+}) {
   const session = useSession()
-  const primary = MOBILE_PRIMARY.map((id) => NAV.find((n) => n.id === id)).filter(
-    (d): d is NavDef => Boolean(d) && accessOf(session, d as NavDef).state !== 'hidden',
-  )
+  const nav = navForLayer(session)
+  const shown = visibleNav(session, [...nav.items, ...nav.settings])
+  const ids = nav.system
+    ? isPlatformSession(session)
+      ? MOBILE_PLATFORM
+      : MOBILE_SYSTEM
+    : MOBILE_PRIMARY
+  const { primary } = splitMobileNav(shown, ids)
   return (
     <nav
       aria-label="主导航"
       data-testid="zj-bottom-nav"
-      className="grid min-h-(--zj-layout-bottom-nav) shrink-0 border-t border-line-hairline bg-(--zj-nav-bg)"
+      className="zj-bottom-nav"
       // 列数随可见入口变化；底部留出全面屏手势条的安全区
       style={{
         gridTemplateColumns: `repeat(${primary.length + 1}, minmax(0, 1fr))`,
@@ -277,10 +274,7 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
             def={def}
             current={selected}
             access={accessOf(session, def)}
-            className={cx(
-              'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
-              selected ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary',
-            )}
+            className="zj-obj-nav"
           >
             <Icon {...iconLg} aria-hidden />
             {def.short ?? def.label}
@@ -290,18 +284,32 @@ function BottomNav({ module, onMore }: { module: ModuleId; onMore: () => void })
       <button
         type="button"
         onClick={onMore}
-        className={cx(
-          focusRing,
-          'flex flex-col items-center justify-center gap-1 text-caption transition-colors',
-          !MOBILE_PRIMARY.includes(module)
-            ? 'text-accent-primary'
-            : 'text-text-muted hover:text-text-primary',
-        )}
+        className={cx(focusRing, 'zj-obj-nav')}
+        aria-current={!blocked && !primary.some((d) => d.id === module) ? 'page' : undefined}
       >
         <Ellipsis {...iconLg} aria-hidden />
         更多
       </button>
     </nav>
+  )
+}
+
+/**
+ * 左下角的后台版本与构建提交（发版后核对线上是不是这一次构建）。窄栏只放短提交，悬停看全。
+ */
+function BuildStamp({ rail }: { rail: boolean }) {
+  const label = buildLabel(BUILD)
+  return (
+    <p
+      data-testid="zj-build-stamp"
+      title={label}
+      className={cx(
+        'truncate font-mono text-caption text-text-muted tabular-nums',
+        rail ? 'pt-2 text-center' : 'px-3 pt-1',
+      )}
+    >
+      {rail ? (BUILD.commit ?? BUILD.version) : label}
+    </p>
   )
 }
 
@@ -316,10 +324,17 @@ function MoreSheet({
 }) {
   const session = useSession()
   const settings = useSettings()
-  const rest = [
-    ...NAV.filter((d) => !MOBILE_PRIMARY.includes(d.id as ModuleId)),
-    ...SETTINGS_NAV,
-  ].filter((d) => accessOf(session, d).state !== 'hidden')
+  const nav = navForLayer(session)
+  const ids = nav.system
+    ? isPlatformSession(session)
+      ? MOBILE_PLATFORM
+      : MOBILE_SYSTEM
+    : MOBILE_PRIMARY
+  const { rest: navRest } = splitMobileNav(
+    visibleNav(session, [...nav.items, ...nav.settings]),
+    ids,
+  )
+  const rest = navRest
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="更多">
       <ul className="flex flex-col gap-1" aria-label="更多入口">
@@ -330,103 +345,34 @@ function MoreSheet({
             // 点进入口后收起面板（导航本身由链接完成）；置灰项点了不关，便于读原因
             // biome-ignore lint/a11y/useKeyWithClickEvents: 只是冒泡收起，键盘激活链接同样触发 click
             <li key={d.id} onClick={() => access.state === 'ok' && onOpenChange(false)}>
-              <NavLink
-                def={d}
-                current={d.id === module}
-                access={access}
-                className="flex min-h-(--zj-control-lg) w-full items-center gap-3 rounded-control px-3 text-body text-text-primary transition-colors hover:bg-surface-hover"
-              >
-                <Icon {...icon} aria-hidden className="text-text-muted" />
-                <span className="flex-1 text-left">{d.label}</span>
-                {access.state === 'denied' && (
-                  <span className="text-small text-text-muted">无权限</span>
-                )}
+              <NavLink def={d} current={d.id === module} access={access} className="zj-obj-nav">
+                <Icon {...icon} aria-hidden className="zj-obj-nav__icon" />
+                <span className="zj-obj-nav__label">{d.label}</span>
               </NavLink>
             </li>
           )
         })}
       </ul>
       <div className="mt-4 flex gap-2 border-t border-line-hairline pt-4">
-        <Button
+        <ObjButton
           size="sm"
-          variant="secondary"
-          leading={
-            settings.theme === 'dark' ? (
-              <Sun {...icon} aria-hidden />
-            ) : (
-              <Moon {...icon} aria-hidden />
-            )
-          }
-          onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
+          onPress={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
         >
+          {settings.theme === 'dark' ? (
+            <Sun {...icon} aria-hidden />
+          ) : (
+            <Moon {...icon} aria-hidden />
+          )}
           {settings.theme === 'dark' ? '浅色主题' : '深色主题'}
-        </Button>
+        </ObjButton>
       </div>
+      <p
+        data-testid="zj-build-stamp"
+        className="mt-4 font-mono text-caption text-text-muted tabular-nums"
+      >
+        {buildLabel(BUILD)}
+      </p>
     </Sheet>
-  )
-}
-
-function ProjectSwitcher({ compact }: { compact: boolean }) {
-  const session = useSession()
-  const scope = `${session.user.id}.${session.tenant.id}`
-  const { project, projects, isPending, error, refetch } = useCurrentProject(scope)
-  const recent = useRecentProjects(scope)
-  const switchProject = useSwitchProject(scope)
-  const navigate = useNavigate()
-  const ordered = orderProjects(projects, recent)
-  const recentCount = ordered.filter((p) => recent.includes(p.id)).length
-  const label = project?.name ?? (isPending ? '加载项目…' : error ? '项目加载失败' : '还没有项目')
-  const items = isPending
-    ? [{ label: '正在加载项目…', disabled: true, onSelect: () => {} }]
-    : error
-      ? [
-          { type: 'label' as const, label: '项目列表没加载出来' },
-          { label: '重新加载', icon: <RotateCw {...icon} aria-hidden />, onSelect: refetch },
-        ]
-      : projects.length === 0
-        ? [
-            { type: 'label' as const, label: '这个单位还没有项目' },
-            { label: '去项目页', onSelect: () => void navigate({ to: '/projects' } as never) },
-          ]
-        : [
-            ...(recentCount ? [{ type: 'label' as const, label: '最近使用' }] : []),
-            ...ordered.flatMap((p, i) => [
-              ...(i === recentCount && recentCount > 0 && i < ordered.length
-                ? [{ type: 'separator' as const }, { type: 'label' as const, label: '全部项目' }]
-                : []),
-              {
-                label: p.name,
-                icon:
-                  p.id === project?.id ? (
-                    <Check {...icon} aria-hidden className="text-accent-primary" />
-                  ) : (
-                    <span aria-hidden className="size-4" />
-                  ),
-                onSelect: () => switchProject(p.id),
-              },
-            ]),
-          ]
-  return (
-    <Menu
-      aria-label="切换项目"
-      items={items}
-      trigger={
-        <button
-          type="button"
-          data-testid="zj-project-switcher"
-          className={cx(
-            focusRing,
-            'inline-flex h-(--zj-control-sm) min-w-0 items-center gap-2 rounded-control px-2 text-body font-medium text-text-primary transition-colors hover:bg-surface-hover',
-          )}
-        >
-          <span className="truncate">{label}</span>
-          {!compact && project && (
-            <span className="font-mono text-small text-text-muted">{project.code}</span>
-          )}
-          <ChevronsUpDown {...icon} aria-hidden className="shrink-0 text-text-muted" />
-        </button>
-      }
-    />
   )
 }
 
@@ -455,27 +401,19 @@ function Breadcrumbs({ crumbs }: { crumbs: readonly string[] }) {
 function AccountMenu() {
   const session = useSession()
   const logout = useLogout()
-  const switchTenant = useSwitchTenant()
   const settings = useSettings()
-  const others = session.tenants.filter((t) => t.id !== session.tenant.id)
   return (
     <Menu
       aria-label="账户"
       align="end"
       items={[
         { type: 'label', label: session.user.displayName },
-        { type: 'label', label: `${session.tenant.name} · ${session.role.name}` },
-        ...(others.length
-          ? [
-              { type: 'separator' as const },
-              { type: 'label' as const, label: '切换单位' },
-              ...others.map((t) => ({
-                label: t.name,
-                icon: <ArrowLeftRight {...icon} aria-hidden />,
-                onSelect: () => switchTenant.mutate(t.id),
-              })),
-            ]
-          : []),
+        {
+          type: 'label',
+          label: session.onBehalf
+            ? `${session.tenant.name} · 以平台身份管理`
+            : `${session.tenant.name} · ${session.role.name}`,
+        },
         { type: 'separator' },
         {
           type: 'checkbox',
@@ -522,9 +460,9 @@ function PreviewBanner() {
       <span className="min-w-0 flex-1 truncate">
         正在以「{session.preview.name}」的视角查看，只读
       </span>
-      <Button size="sm" variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>
+      <ObjButton size="sm" disabled={stop.isPending} onPress={() => stop.mutate()}>
         退出预览
-      </Button>
+      </ObjButton>
     </div>
   )
 }
@@ -561,7 +499,7 @@ function useFrecency(session: Session): FrecencyStore | undefined {
   return store
 }
 
-/** 空输入时的建议：可进的页面 + 常用设置 */
+/** 空输入时的建议：可进的页面 + 常用设置（按当前层给，见 navForLayer） */
 function useSuggestions(session: Session, projectName: string | undefined): Intent[] {
   return useMemo(() => {
     const out: Intent[] = []
@@ -575,37 +513,25 @@ function useSuggestions(session: Session, projectName: string | undefined): Inte
         explanation,
         sources: ['rules'],
       })
-    for (const d of NAV) {
-      if (accessOf(session, d).state !== 'ok') continue
-      const map: Record<string, [string, Intent['object']]> = {
-        home: ['home.open', 'home'],
-        project: ['project.list', 'project'],
-        space: ['space.open', 'space'],
-        content: ['content.open', 'content'],
-        device: ['device.list', 'device'],
-        release: ['release.list', 'release'],
-        insight: ['insight.open', 'insight'],
-      }
-      const m = map[d.id]
-      if (m)
-        nav(
-          m[0],
-          m[1],
-          projectName && d.id !== 'home' && d.id !== 'project'
-            ? `${d.label} · ${projectName}`
-            : d.label,
-        )
+    const layer = navForLayer(session)
+    // 平台页面没有对应意图（NAV_INTENTS 只穷举项目与设置模块）
+    for (const d of visibleNav(session, layer.items)) {
+      const id = d.id
+      if (id === 'settings' || isPlatformNavId(id)) continue
+      const [action, object] = NAV_INTENTS[id]
+      nav(
+        action,
+        object,
+        projectName && d.id !== 'home' && d.id !== 'project'
+          ? `${d.label} · ${projectName}`
+          : d.label,
+      )
     }
-    for (const d of SETTINGS_NAV) {
-      if (accessOf(session, d).state !== 'ok') continue
-      const map: Record<string, [string, Intent['object']]> = {
-        members: ['member.list', 'member'],
-        roles: ['role.list', 'role'],
-        audit: ['audit.list', 'audit'],
-        org: ['org.open', 'org'],
-      }
-      const m = map[d.id]
-      if (m) nav(m[0], m[1], `设置 · ${d.label}`)
+    for (const d of layer.settings) {
+      const id = d.id
+      if (id === 'settings' || isPlatformNavId(id) || accessOf(session, d).state !== 'ok') continue
+      const [action, object] = NAV_INTENTS[id]
+      nav(action, object, `设置 · ${d.label}`)
     }
     out.push(
       {
@@ -646,7 +572,6 @@ function Shell() {
   setProjectScope(scope)
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
-  const p = usePresets()
   const navigate = useNavigate()
   const { toast } = useToast()
   const { module, crumbs } = useRouteMeta()
@@ -658,10 +583,53 @@ function Shell() {
   const [drawer, setDrawer] = useState(false)
   const [more, setMore] = useState(false)
   useCommandPaletteHotkey(() => setPalette((o) => !o))
-  useRealtime()
+  // 实时通道按单位订阅：切换单位后要换一条（旧的那条服务端 30 秒内复核会话时会以「未登录」结束，客户端就跳去登录页）
+  useRealtime(true, session.tenant.id)
   const frecency = useFrecency(session)
   const ctx = useIntentContext(session, current, frecency, palette)
   const suggestions = useSuggestions(session, current.project?.name)
+
+  // 层与路由对齐：系统账号在项目层页面（刷新 / 手输网址）→ 回系统首页；
+  // 旧会话没有 access 时照旧按平台方 / 客户单位跳。
+  const platform = isPlatformSession(session)
+  const access = session.access
+  const routeLayer = moduleLayer(module)
+  const target = levelTarget(session)
+  const blocked = deniedSystemRoute(session, routeLayer)
+  const platformOnly = module.startsWith('platform') && !isPlatformSession(session)
+  const redirecting =
+    Boolean(access) &&
+    !blocked &&
+    ((target.kind === 'system' && routeLayer === 'project') || platformOnly)
+  useEffect(() => {
+    // 切换单位 / 返回系统时，新会话先写进缓存、紧接着跳路由；这一帧拿到的 session 可能还是旧的。
+    // 缓存里已有更新的会话就先不纠偏，等下一帧用新会话再判断——否则「返回系统」回平台总控时，
+    // 会用旧的客户单位会话把刚到的 /platform 又打回 /projects。
+    const latest = queryClient.getQueryData<Session>(sessionKey)
+    if (latest && latest !== session) return
+    if (access) {
+      const next = levelTarget(session)
+      if (next.kind === 'system' && moduleLayer(module) === 'project') {
+        void navigate({ to: next.to, search: next.search, replace: true } as never)
+        return
+      }
+      // 客户单位的系统账号打开平台总控的网址：回系统首页；项目管理员由 blocked 落空状态
+      if (
+        module.startsWith('platform') &&
+        !isPlatformSession(session) &&
+        !deniedSystemRoute(session, 'system')
+      ) {
+        void navigate(
+          (next.kind === 'empty' ? { to: '/' } : { to: next.to, search: next.search }) as never,
+        )
+      }
+      return
+    }
+    const inPlatform = module.startsWith('platform')
+    if (platform && !inPlatform && module !== 'settings')
+      void navigate({ to: '/platform', replace: true } as never)
+    else if (!platform && inPlatform) void navigate({ to: '/', replace: true } as never)
+  }, [access, session, module, navigate, platform])
 
   // 当前项目记进"最近使用"
   useEffect(() => {
@@ -673,6 +641,64 @@ function Shell() {
     const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1500))
     idle(() => void loadIntentEngine())
   }, [])
+
+  // 外壳预取主要页面分包（R10-3；返工二 P2-4 改排队纪律）：此前外壳挂载
+  // 1.5 秒一到就把四页的分包一齐下下来，跟概览自己的数据与分包抢带宽
+  // （登录后 143 个请求、最后一个 JS 到 3.7s 才下完）。现在改为：
+  // 当前页首屏数据真正回完（react-query isFetching 归零并持续 800ms，
+  // 期间有新请求就重新计时——外壳刚挂载、页面查询还没发出的空窗不算数）
+  // 之后，再在浏览器空闲时逐个预取（一个下完才下一个），空间页
+  // （maplibre 最重）放最后；侧栏 hover/focus 的 intent 预加载框架自带，
+  // 照旧叠加。平台会话不预取项目页。
+  const router = useRouter()
+  useEffect(() => {
+    if (platform) return
+    let cancelled = false
+    let scheduled = false
+    let sawFetching = false
+    let quietTimer: number | undefined
+    let idleId: number | undefined
+    const kick = async () => {
+      for (const to of ['/devices', '/content', '/release', '/space'] as const) {
+        if (cancelled) return
+        await router.preloadRoute({ to } as never).catch(() => {})
+      }
+    }
+    const schedule = () => {
+      if (cancelled || scheduled) return
+      scheduled = true
+      unsubscribe()
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => void kick(), { timeout: 3000 })
+      } else {
+        void kick()
+      }
+    }
+    const onCacheEvent = () => {
+      if (cancelled || scheduled) return
+      if (queryClient.isFetching() > 0) {
+        sawFetching = true
+        if (quietTimer !== undefined) {
+          window.clearTimeout(quietTimer)
+          quietTimer = undefined
+        }
+        return
+      }
+      if (!sawFetching) return
+      if (quietTimer === undefined) {
+        quietTimer = window.setTimeout(schedule, 800)
+      }
+    }
+    const unsubscribe = queryClient.getQueryCache().subscribe(onCacheEvent)
+    return () => {
+      cancelled = true
+      unsubscribe()
+      if (quietTimer !== undefined) window.clearTimeout(quietTimer)
+      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId)
+      }
+    }
+  }, [platform, router])
 
   const run = (intent: Intent) =>
     execute(intent, {
@@ -728,19 +754,28 @@ function Shell() {
       },
     })
 
+  // 没有任何可进入的项目：整页空状态（只有退出登录），侧栏与顶栏都不出现
+  if (access && access.landing === null) return <NoProjectLanding />
+
   return (
-    <div data-testid="zj-shell" className="flex h-dvh overflow-hidden bg-surface-page">
+    <div data-testid="zj-shell" className="zj-objects zj-shell">
       {!mobile && <Sidebar module={module} rail={bp === 'tablet'} />}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-(--zj-layout-topbar) shrink-0 items-center gap-2 border-b border-line-hairline px-4 tablet:gap-3 tablet:px-6">
-          {mobile && <LogoMark title="知径" className="size-6 shrink-0" />}
-          <ProjectSwitcher compact={mobile} />
+        <header className="zj-topbar">
+          {mobile && <LogoMark className="zj-topbar__logo" />}
+          <UnitBar compact={mobile} />
+          {mobile && <LayerSwitch compact />}
           {bp === 'desktop' && <Breadcrumbs crumbs={crumbs} />}
-          <div className="ml-auto flex items-center gap-1">
+          <div className="zj-topbar__actions">
             {mobile ? (
-              <IconButton label="搜索与命令" size="sm" onClick={() => setPalette(true)}>
+              <ObjButton
+                variant="secondary"
+                size="sm"
+                ariaLabel="搜索与命令"
+                onPress={() => setPalette(true)}
+              >
                 <Search {...icon} aria-hidden />
-              </IconButton>
+              </ObjButton>
             ) : (
               <button
                 type="button"
@@ -748,12 +783,12 @@ function Shell() {
                 onClick={() => setPalette(true)}
                 className={cx(
                   focusRing,
-                  'mr-2 inline-flex h-(--zj-control-sm) items-center gap-2 rounded-control border border-line-hairline bg-surface-card px-3 text-small text-text-muted transition-colors hover:border-line-strong',
+                  'zj-obj-field zj-obj-field--trigger mr-2',
                   bp === 'desktop' ? 'w-(--zj-layout-popover)' : '',
                 )}
               >
                 <Search {...icon} aria-hidden />
-                <span className="flex-1 text-left">搜索或说一句话</span>
+                <span className="zj-obj-field__text">搜索或说一句话</span>
                 {/* mod：苹果设备显示 ⌘，Windows / Linux 显示 Ctrl */}
                 <Kbd keys={['mod', 'K']} />
               </button>
@@ -763,19 +798,18 @@ function Shell() {
           </div>
         </header>
         <PreviewBanner />
-        <div className="relative min-h-0 flex-1 overflow-auto" data-testid="zj-main">
-          {/* 页面切换：新页面淡入并上移几像素（token 曲线，减弱动效时只淡入）；不做退场，避免两段等待 */}
-          <motion.div
-            key={path}
-            variants={p.rise}
-            initial="hidden"
-            animate="visible"
-            className="h-full"
-          >
-            <Outlet />
-          </motion.div>
+        <div className="zj-content" data-testid="zj-main">
+          {/* 页面切换：新页面淡入并上移几像素（CSS zj-rise，与 motion rise 预设同口径，
+              减弱动效时只淡入）；不做退场，避免两段等待 */}
+          {blocked ? (
+            <NoSystemAccess />
+          ) : redirecting ? null : (
+            <div key={path} className="zj-rise h-full">
+              <Outlet />
+            </div>
+          )}
         </div>
-        {mobile && <BottomNav module={module} onMore={() => setMore(true)} />}
+        {mobile && <BottomNav module={module} onMore={() => setMore(true)} blocked={blocked} />}
       </div>
       <IntentPalette
         open={palette}
@@ -786,6 +820,7 @@ function Shell() {
         onExecute={run}
       />
       <NotificationDrawer open={drawer} onOpenChange={setDrawer} />
+      <AssistAlert />
       {mobile && <MoreSheet open={more} onOpenChange={setMore} module={module} />}
       <span className="sr-only" aria-live="polite">
         {current.project ? `当前项目：${current.project.name}` : ''}
@@ -794,11 +829,11 @@ function Shell() {
   )
 }
 
-/** 已登录的后台外壳（路由布局）：未登录跳登录页 */
+/** 已登录的后台外壳（路由布局）：会话门在 shell/session-gate，会话上下文已就绪 */
 export function AppShell() {
   return (
-    <RequireSession>
+    <UploadProvider>
       <Shell />
-    </RequireSession>
+    </UploadProvider>
   )
 }

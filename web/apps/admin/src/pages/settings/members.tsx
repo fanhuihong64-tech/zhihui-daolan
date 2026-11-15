@@ -23,6 +23,8 @@ import { can, useSession } from '../../auth/session.tsx'
 import { useStepUp } from '../../auth/step-up.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { formatTime, MEMBER_STATUS, scopeLabel } from './labels.ts'
+import { ProjectScopePicker } from './role-scope.tsx'
+import { needsProjectScope, scopeReady } from './role-scope-model.ts'
 import { NoAccess, SettingsPage } from './settings-page.tsx'
 
 const membersKey = ['member', 'list'] as const
@@ -59,16 +61,29 @@ function InviteDialog({
   const [identifier, setIdentifier] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [roleKey, setRoleKey] = useState(initialRole ?? 'tenant.viewer')
+  const [projectIds, setProjectIds] = useState<string[]>([])
   useEffect(() => {
     if (initialRole) setRoleKey(initialRole)
   }, [initialRole])
   const [error, setError] = useState<string | null>(null)
+  const role = roles.find((r) => r.key === roleKey)
+  const needsProjects = needsProjectScope(role)
+  const ready = scopeReady(role, projectIds)
   const invite = useMutation({
-    mutationFn: () => run(() => api.member.invite({ identifier, displayName, roleKey })),
+    mutationFn: () =>
+      run(() =>
+        api.member.invite({
+          identifier,
+          displayName,
+          roleKey,
+          ...(needsProjects ? { dataScope: { kind: 'projects' as const, projectIds } } : {}),
+        }),
+      ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: membersKey })
       setIdentifier('')
       setDisplayName('')
+      setProjectIds([])
       onOpenChange(false)
     },
     onError: (e) => setError(errorText(e)),
@@ -95,7 +110,7 @@ function InviteDialog({
             type="submit"
             form="zj-invite"
             loading={invite.isPending}
-            disabled={!identifier.trim() || !displayName.trim()}
+            disabled={!identifier.trim() || !displayName.trim() || !ready}
           >
             发送邀请
           </Button>
@@ -116,6 +131,14 @@ function InviteDialog({
             options={roles.map((r) => ({ value: r.key, label: r.name }))}
           />
         </Field>
+        {needsProjects && (
+          <ProjectScopePicker
+            selected={projectIds}
+            onToggle={(id, checked) =>
+              setProjectIds((ids) => (checked ? [...ids, id] : ids.filter((x) => x !== id)))
+            }
+          />
+        )}
       </form>
     </Dialog>
   )
@@ -137,11 +160,26 @@ function ChangeRoleDialog({
 }) {
   const client = useQueryClient()
   const [roleKey, setRoleKey] = useState<string | null>(null)
+  const [projectIds, setProjectIds] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const value = roleKey ?? presetRole ?? member?.role.key ?? ''
+  const role = roles.find((r) => r.key === value)
+  const needsProjects = needsProjectScope(role)
+  const ready = scopeReady(role, projectIds)
+  useEffect(() => {
+    if (!member) return
+    setProjectIds(member.dataScope.kind === 'projects' ? member.dataScope.projectIds : [])
+  }, [member])
   const save = useMutation({
     mutationFn: (m: Member) =>
-      run(() => api.member.updateRole({ id: m.id, roleKey: value, expectedVersion: m.version })),
+      run(() =>
+        api.member.updateRole({
+          id: m.id,
+          roleKey: value,
+          expectedVersion: m.version,
+          ...(needsProjects ? { dataScope: { kind: 'projects' as const, projectIds } } : {}),
+        }),
+      ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: membersKey })
       setRoleKey(null)
@@ -168,7 +206,7 @@ function ChangeRoleDialog({
           </Button>
           <Button
             loading={save.isPending}
-            disabled={!member || value === member.role.key}
+            disabled={!member || value === member.role.key || !ready}
             onClick={() => member && save.mutate(member)}
           >
             保存
@@ -183,6 +221,16 @@ function ChangeRoleDialog({
           options={roles.map((r) => ({ value: r.key, label: r.name }))}
         />
       </Field>
+      {needsProjects && (
+        <div className="mt-4">
+          <ProjectScopePicker
+            selected={projectIds}
+            onToggle={(id, checked) =>
+              setProjectIds((ids) => (checked ? [...ids, id] : ids.filter((x) => x !== id)))
+            }
+          />
+        </div>
+      )}
     </Dialog>
   )
 }

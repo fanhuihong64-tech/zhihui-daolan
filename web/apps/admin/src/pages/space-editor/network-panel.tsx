@@ -1,5 +1,7 @@
 import type { DeviceSlot, Poi } from '@zhijing/contract'
 import {
+  chainOf,
+  componentEdgesOf,
   edgeLengthMeters,
   edgeLengthPx,
   formatWalkMinutes,
@@ -25,10 +27,10 @@ import {
   Switch,
   useToast,
 } from '@zhijing/ui'
-import { Crosshair, Link2, Trash2 } from 'lucide-react'
+import { Crosshair, Link2, Route as RouteIcon, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { formatNumber } from '../format.ts'
-import { toUserMessage } from '../states.tsx'
+import { RouteCheck, type RouteCheckView } from './route-check.tsx'
 import type { NetworkState } from './use-network.ts'
 
 const KIND_OPTIONS: { value: RouteEdgeKind; label: string }[] = [
@@ -62,6 +64,10 @@ export function describeIssue(
       return '断头路：这里是路的尽头，如果本来就到此为止可以不管'
     case 'broken_edge':
       return '有一段路的端点丢了，重画这一段'
+    case 'poi_anchor_drift':
+      return `「${names.poi(issue.poiId)}」挪过位置，路网里的入口还差 ${issue.distancePx} 像素，点「按新位置重新挂接」`
+    case 'slot_anchor_drift':
+      return `设备位「${names.slot(issue.slotId)}」挪过位置，路网里的入口还差 ${issue.distancePx} 像素，点「按新位置重新挂接」`
   }
 }
 
@@ -86,11 +92,16 @@ function EdgeForm({
   net,
   ids,
   onClose,
+  onSelect,
+  onUndo,
 }: {
   net: NetworkState
   ids: ReadonlySet<string>
   onClose: () => void
+  onSelect: (ids: string[]) => void
+  onUndo: () => void
 }) {
+  const toast = useToast()
   const edges = net.graph.edges.filter((e) => ids.has(e.id))
   const first = edges[0] as RouteEdge | undefined
   const nodes = useMemo(() => indexNodes(net.graph), [net.graph])
@@ -163,16 +174,38 @@ function EdgeForm({
           />
         </Field>
       </div>
-      <div className="flex items-center gap-2">
+      {edges.length === 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            leading={<RouteIcon {...icon} aria-hidden />}
+            onClick={() => onSelect(chainOf(net.graph, first.id))}
+          >
+            选中整条路
+          </Button>
+          <Button variant="ghost" onClick={() => onSelect(componentEdgesOf(net.graph, first.id))}>
+            选中相连的一片
+          </Button>
+        </div>
+      )}
+      <p className="text-small text-text-muted">
+        单击选一小段（两个点之间），双击选整条路（到路口为止），按住 Shift 拖动可框选
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="danger"
           leading={<Trash2 {...icon} aria-hidden />}
           onClick={() => {
-            net.removeSelected(ids)
+            const label = edges.length === 1 ? '删段' : '删整条'
+            net.removeSelected(ids, new Set(), label)
+            toast.toast({
+              title: edges.length === 1 ? '已删除这一段' : `已删除 ${edges.length} 段路`,
+              onUndo,
+            })
             onClose()
           }}
         >
-          删除
+          {edges.length === 1 ? '删除这一段' : `删除这 ${edges.length} 段`}
         </Button>
         <Button variant="ghost" onClick={onClose}>
           关闭
@@ -188,17 +221,29 @@ export function NetworkPanel({
   pois,
   slots,
   selectedEdgeIds,
+  selectedNodeIds,
   onSelectEdges,
+  onSelectNodes,
   onLocate,
   onPlan,
+  onSave,
+  onUndo,
+  checkView,
+  onCheckView,
 }: {
   net: NetworkState
   pois: readonly Poi[]
   slots: readonly DeviceSlot[]
   selectedEdgeIds: ReadonlySet<string>
+  selectedNodeIds: ReadonlySet<string>
   onSelectEdges: (ids: string[]) => void
+  onSelectNodes: (ids: string[]) => void
   onLocate: (l: Locate) => void
   onPlan: (plan: { lines: [number, number][][]; stops: Pt[] } | null) => void
+  onSave: () => void
+  onUndo: () => void
+  checkView: RouteCheckView | null
+  onCheckView: (v: RouteCheckView | null) => void
 }) {
   const toast = useToast()
   const poiName = (id: string) => pois.find((p) => p.id === id)?.name.zh ?? '已删除的点位'
@@ -250,17 +295,6 @@ export function NetworkPanel({
     } else onPlan(null)
   }
 
-  const save = () =>
-    void net
-      .save()
-      .then((saved) =>
-        toast.toast({
-          title: `路网已保存：${saved?.edges.length ?? 0} 段路`,
-          tone: 'success',
-        }),
-      )
-      .catch((e) => toast.toast({ title: toUserMessage(e), tone: 'danger' }))
-
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3" aria-label="路网">
@@ -287,7 +321,7 @@ export function NetworkPanel({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" disabled={!net.dirty || net.saving} onClick={save}>
+          <Button variant="primary" disabled={!net.dirty || net.saving} onClick={onSave}>
             {net.saving ? '保存中…' : '保存路网'}
           </Button>
           {net.dirty && (
@@ -298,8 +332,47 @@ export function NetworkPanel({
         </div>
       </section>
 
+      {net.dirty && (
+        <p className="text-small text-text-muted">
+          保存时会自动整理：交叉处连成路口、端点落在路上自动接上、重复的点合并
+        </p>
+      )}
+
       {selectedEdgeIds.size > 0 && (
-        <EdgeForm net={net} ids={selectedEdgeIds} onClose={() => onSelectEdges([])} />
+        <EdgeForm
+          net={net}
+          ids={selectedEdgeIds}
+          onClose={() => onSelectEdges([])}
+          onSelect={onSelectEdges}
+          onUndo={onUndo}
+        />
+      )}
+
+      {selectedEdgeIds.size === 0 && selectedNodeIds.size > 0 && (
+        <section className="flex flex-col gap-3" aria-label="已选的点">
+          <h3 className="text-title text-text-primary">
+            {selectedNodeIds.size === 1 ? '已选 1 个点' : `已选 ${selectedNodeIds.size} 个点`}
+          </h3>
+          <p className="text-small text-text-muted">
+            删掉路中间的点，两边的路会自动接起来；删路口会连同它的路一起删
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="danger"
+              leading={<Trash2 {...icon} aria-hidden />}
+              onClick={() => {
+                net.removeSelected(new Set(), selectedNodeIds)
+                toast.toast({ title: '已删除', onUndo })
+                onSelectNodes([])
+              }}
+            >
+              删除
+            </Button>
+            <Button variant="ghost" onClick={() => onSelectNodes([])}>
+              取消选择
+            </Button>
+          </div>
+        </section>
       )}
 
       <section className="flex flex-col gap-3" aria-label="路网检查">
@@ -401,6 +474,8 @@ export function NetworkPanel({
           </ul>
         )}
       </section>
+
+      <RouteCheck net={net} pois={pois} slots={slots} view={checkView} onView={onCheckView} />
 
       <section className="flex flex-col gap-3" aria-label="试走">
         <h3 className="text-title text-text-primary">试走</h3>

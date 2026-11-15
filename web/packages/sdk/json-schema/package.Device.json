@@ -52,6 +52,37 @@
               "type": "null"
             }
           ]
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageDeviceRoute"
+          }
+        },
+        "routeOrigin": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "anchorNodeId": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["x", "y", "anchorNodeId"],
+          "additionalProperties": false
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageNotice"
+          }
+        },
+        "terminal": {
+          "$ref": "#/$defs/PackageTerminalConfig"
         }
       },
       "required": [
@@ -66,6 +97,550 @@
       ],
       "additionalProperties": false,
       "title": "device.json（设备专属）"
+    },
+    "PackageDeviceRoute": {
+      "type": "object",
+      "properties": {
+        "poiId": {
+          "type": "string"
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "meters": {
+          "type": ["number", "null"]
+        },
+        "minutes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hasStairs": {
+          "type": "boolean"
+        }
+      },
+      "required": ["poiId", "reachable", "path", "meters", "minutes", "hasStairs"],
+      "additionalProperties": false,
+      "title": "设备到一个点位的预计算路线（v1.4）"
+    },
+    "PackageNotice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "titles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "bodies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "level": {
+          "type": "string",
+          "enum": ["normal", "important"]
+        },
+        "startsAt": {
+          "type": "string"
+        },
+        "endsAt": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["id", "titles", "bodies", "level", "startsAt", "endsAt"],
+      "additionalProperties": false,
+      "title": "公告（v1.5）"
+    },
+    "PackageText": {
+      "type": "object",
+      "properties": {
+        "lang": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["lang", "text"],
+      "additionalProperties": false,
+      "title": "一段多语言短文本"
+    },
+    "PackageTerminalConfig": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "$ref": "#/$defs/PackageThemeMode"
+        },
+        "brandColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layoutPortrait": {
+          "$ref": "#/$defs/PackageLayoutTemplate"
+        },
+        "layoutLandscape": {
+          "$ref": "#/$defs/PackageLayoutTemplate"
+        },
+        "modules": {
+          "$ref": "#/$defs/PackageModules"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageCategory"
+          }
+        },
+        "attractMode": {
+          "$ref": "#/$defs/PackageAttractMode"
+        },
+        "attractDriftMs": {
+          "type": "integer",
+          "minimum": 10000,
+          "maximum": 120000
+        },
+        "idleHomeSeconds": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 3600
+        },
+        "idleAttractSeconds": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 3600
+        },
+        "themeSchedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageThemeSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontScale": {
+          "type": "string",
+          "enum": ["standard", "large", "xlarge"]
+        },
+        "moduleOrder": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageModuleKey"
+          }
+        },
+        "attractHighlights": {
+          "type": "boolean"
+        },
+        "attractCarouselMs": {
+          "type": "integer",
+          "minimum": 3000,
+          "maximum": 60000
+        },
+        "uiLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+            "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+          }
+        },
+        "uiDefaultLanguage": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+          "description": "语种（BCP 47，如 zh-Hans、en、ja、ko）"
+        },
+        "accessibility": {
+          "$ref": "#/$defs/PackageAccessibility"
+        },
+        "sound": {
+          "$ref": "#/$defs/PackageSound"
+        },
+        "power": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackagePower"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "guide": {
+          "$ref": "#/$defs/PackageGuide"
+        },
+        "standby": {
+          "$ref": "#/$defs/PackageStandby"
+        },
+        "attractCaption": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "idleRecenterSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        }
+      },
+      "required": [
+        "theme",
+        "brandColor",
+        "layoutPortrait",
+        "layoutLandscape",
+        "modules",
+        "categories",
+        "attractMode",
+        "attractDriftMs",
+        "idleHomeSeconds",
+        "idleAttractSeconds"
+      ],
+      "additionalProperties": false,
+      "title": "终端定制（主题、布局、模块、屏保、闲置）"
+    },
+    "PackageThemeMode": {
+      "type": "string",
+      "enum": ["dark", "light"],
+      "title": "主题"
+    },
+    "PackageLayoutTemplate": {
+      "type": "string",
+      "enum": ["map", "large", "list"],
+      "title": "布局模板：地图为主 / 大按钮 / 列表为主"
+    },
+    "PackageModules": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "boolean"
+        },
+        "nearby": {
+          "type": "boolean"
+        },
+        "routes": {
+          "type": "boolean"
+        },
+        "time": {
+          "type": "boolean"
+        },
+        "weather": {
+          "type": "boolean"
+        },
+        "notices": {
+          "type": "boolean"
+        }
+      },
+      "required": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+      "additionalProperties": false,
+      "title": "首页模块开关"
+    },
+    "PackageCategory": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "iconKey": {
+          "type": "string",
+          "pattern": "^ic_poi_[a-z_]+$"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "poiIconKeys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^ic_poi_[a-z_]+$"
+          }
+        }
+      },
+      "required": ["key", "iconKey", "names", "poiIconKeys"],
+      "additionalProperties": false,
+      "title": "首页分类按钮"
+    },
+    "PackageAttractMode": {
+      "type": "string",
+      "enum": ["drift", "still"],
+      "title": "屏保：底图慢漂移 / 静止"
+    },
+    "PackageThemeSchedule": {
+      "type": "object",
+      "properties": {
+        "lightFrom": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "darkFrom": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      },
+      "required": ["lightFrom", "darkFrom"],
+      "additionalProperties": false,
+      "title": "按时段切换主题（项目时区）"
+    },
+    "PackageModuleKey": {
+      "type": "string",
+      "enum": ["search", "categories", "nearby", "routes", "time", "weather", "notices"],
+      "title": "首页模块"
+    },
+    "PackageAccessibility": {
+      "type": "object",
+      "properties": {
+        "largeText": {
+          "type": "boolean"
+        },
+        "voice": {
+          "type": "boolean"
+        },
+        "highContrast": {
+          "type": "boolean"
+        },
+        "reachBand": {
+          "type": "boolean"
+        }
+      },
+      "required": ["largeText", "voice", "highContrast", "reachBand"],
+      "additionalProperties": false,
+      "title": "无障碍默认"
+    },
+    "PackageSound": {
+      "type": "object",
+      "properties": {
+        "keySound": {
+          "type": "boolean"
+        },
+        "otherPercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "periods": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageVolumePeriod"
+          }
+        }
+      },
+      "required": ["keySound", "otherPercent", "periods"],
+      "additionalProperties": false,
+      "title": "声音"
+    },
+    "PackageVolumePeriod": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": ["from", "to", "percent"],
+      "additionalProperties": false,
+      "title": "时段音量"
+    },
+    "PackagePower": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "off": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "offWeekdays": {
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          }
+        }
+      },
+      "required": ["on", "off", "offWeekdays"],
+      "additionalProperties": false,
+      "title": "开关机计划（项目时区）"
+    },
+    "PackageGuide": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "persona": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["warm", "formal", "lively"]
+        },
+        "offline": {
+          "type": "string",
+          "enum": ["local", "hide"]
+        }
+      },
+      "required": ["enabled", "persona", "tone", "offline"],
+      "additionalProperties": false,
+      "title": "空间 AI 向导"
+    },
+    "PackageStandby": {
+      "type": "object",
+      "properties": {
+        "idleSeconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageStandbyItem"
+          }
+        },
+        "periods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              "weekdays": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PackageStandbyItem"
+                }
+              }
+            },
+            "required": ["from", "to", "weekdays", "items"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["idleSeconds", "items", "periods"],
+      "additionalProperties": false,
+      "title": "待机播放（无人时轮播图片 / 视频 / 点位亮点，触摸回首页）"
+    },
+    "PackageStandbyItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["image", "video", "poi"]
+        },
+        "mediaId": {
+          "type": ["string", "null"]
+        },
+        "poiId": {
+          "type": ["string", "null"]
+        },
+        "file": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posterFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 3000,
+              "maximum": 600000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transition": {
+          "type": "string",
+          "enum": ["fade", "none"]
+        }
+      },
+      "required": ["kind", "mediaId", "poiId", "durationMs", "transition"],
+      "additionalProperties": false,
+      "title": "待机播放的一项"
     }
   }
 }

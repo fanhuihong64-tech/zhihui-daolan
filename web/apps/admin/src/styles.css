@@ -30,3 +30,44 @@
     background-color: var(--zj-accent-subtle);
   }
 }
+
+/* R17（返工修正）：类型管理弹窗在小屏是底部弹层，撤销行与操作按钮都在底部；弹窗打开期间
+   （TypesManager 给 body 挂 zj-modal-toast-top）把通知区改到顶部出现，不再压住弹窗底部。
+   平板与桌面通知在右下角、本就不与弹窗冲突，保持不动。
+   这条规则必须写在所有 @layer 之外：通知区的 bottom-0 在 utilities 层里，
+   分层样式之间按层序定胜负（utilities 晚于 components），写进 @layer components 会被 bottom-0 盖掉；
+   无层样式的优先级高于一切分层样式，才能稳定压过 bottom-0。 */
+@media (max-width: 767.98px) {
+  body.zj-modal-toast-top section[aria-label="通知"] {
+    bottom: auto;
+    top: 0;
+  }
+}
+
+/* 透明图（Logo、带 alpha 的 PNG/WebP）的棋盘底：用两个面色的明度差表示透明，
+   不是装饰渐变，所以这里保留一条渐变写法（样式守门规则默认禁止渐变）。
+   tone 由 MediaThumb 按图片平均亮度选：浅色 Logo 换深棋盘，深色 Logo 用浅棋盘。 */
+.zj-media-checker {
+  --zj-checker-bg: var(--zj-surface-page);
+  --zj-checker-tile: var(--zj-surface-raised);
+  background-color: var(--zj-checker-bg);
+  /* 棋盘底表示透明，不是装饰渐变 */
+  /* biome-ignore format: 样式检查的忽略注释必须与渐变同一行 */
+  background-image: repeating-conic-gradient(var(--zj-checker-tile) 0% 25%, transparent 0% 50%); /* check-styles-ignore */
+  background-size: 16px 16px;
+}
+.zj-media-checker[data-contrast="invert"] {
+  --zj-checker-bg: var(--zj-surface-inverse);
+  --zj-checker-tile: var(--zj-surface-inverse-hover);
+}
+/* 深色主题下页面本来就是深底，浅色 Logo 看得见；再翻成浅棋盘反而会糊掉 */
+[data-theme="dark"] .zj-media-checker[data-contrast="invert"] {
+  --zj-checker-bg: var(--zj-surface-page);
+  --zj-checker-tile: var(--zj-surface-raised);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .zj-media-checker[data-contrast="invert"] {
+    --zj-checker-bg: var(--zj-surface-page);
+    --zj-checker-tile: var(--zj-surface-raised);
+  }
+}

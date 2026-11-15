@@ -4,6 +4,8 @@ import com.zhijing.core.generated.pkg.PackageDelta
 import com.zhijing.core.generated.pkg.PackageDevice
 import com.zhijing.core.generated.pkg.PackageFile
 import com.zhijing.core.generated.pkg.PackageManifest
+import com.zhijing.core.generated.pkg.PackageNotices
+import com.zhijing.core.generated.pkg.PackagePhrasebook
 import com.zhijing.core.generated.pkg.PackagePois
 import com.zhijing.core.generated.pkg.PackageRoutes
 import com.zhijing.core.generated.pkg.PackageSpaces
@@ -19,7 +21,6 @@ import java.util.Base64
  */
 object ContentFormat {
     const val FORMAT = "zhijing.package"
-    const val DELTA_FORMAT = "zhijing.package.delta"
     const val FORMAT_VERSION = 1L
     const val SIGNING_PREFIX = "zhijing-package-v1"
     const val MANIFEST = "manifest.json"
@@ -81,6 +82,14 @@ object ContentFormat {
     fun parsePois(bytes: ByteArray): PackagePois = json.decodeFromString(PackagePois.serializer(), bytes.toString(Charsets.UTF_8))
     fun parseRoutes(bytes: ByteArray): PackageRoutes = json.decodeFromString(PackageRoutes.serializer(), bytes.toString(Charsets.UTF_8))
     fun parseDevice(bytes: ByteArray): PackageDevice = json.decodeFromString(PackageDevice.serializer(), bytes.toString(Charsets.UTF_8))
+
+    /** v1.3 常用短语库；包里登记为 role = pois（role 是 v1.0 的封闭枚举），按路径识别 */
+    const val PHRASES = "phrases.json"
+    fun parsePhrasebook(bytes: ByteArray): PackagePhrasebook = json.decodeFromString(PackagePhrasebook.serializer(), bytes.toString(Charsets.UTF_8))
+
+    /** v1.5 公告；同样登记为 role = pois，按路径识别。设备层里的 notices 字段优先，这个文件是没设备层时的回退 */
+    const val NOTICES = "notices.json"
+    fun parseNotices(bytes: ByteArray): PackageNotices = json.decodeFromString(PackageNotices.serializer(), bytes.toString(Charsets.UTF_8))
 
     /** 包内路径是否安全（不以 / 开头、不含 ..、只用约定字符），与契约里的正则一致 */
     fun safePath(path: String): Boolean =

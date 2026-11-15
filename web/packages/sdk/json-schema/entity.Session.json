@@ -61,6 +61,7 @@
               "device.unit.screenshot",
               "device.unit.revoke",
               "device.unit.retire",
+              "device.unit.delete",
               "device.slot.read",
               "device.slot.manage",
               "device.command.read",
@@ -88,6 +89,15 @@
               "release.rollout.read",
               "release.rollout.manage",
               "release.rollout.rollback",
+              "release.customize.edit",
+              "release.notice.read",
+              "release.notice.manage",
+              "insight.stats.read",
+              "insight.stats.export",
+              "ai.livetranslate.use",
+              "ai.livetranslate.configure",
+              "assist.request.handle",
+              "assist.settings.manage",
               "ops.alert.read",
               "ops.ticket.manage"
             ],
@@ -115,6 +125,37 @@
         "dataScope": {
           "$ref": "#/$defs/DataScope"
         },
+        "platform": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "tenantId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "UUIDv7 标识",
+                  "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+                },
+                "tenantName": {
+                  "type": "string"
+                },
+                "role": {
+                  "$ref": "#/$defs/RoleRef"
+                }
+              },
+              "required": ["tenantId", "tenantName", "role"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "账号是平台方成员时的平台身份：后台据此显示平台身份与「返回系统」，并允许进入任一客户单位（代客户操作）"
+        },
+        "onBehalf": {
+          "type": "boolean",
+          "description": "当前是以平台方身份进入的客户单位（不是这个单位的成员，全程审计）"
+        },
         "preview": {
           "anyOf": [
             {
@@ -125,6 +166,10 @@
             }
           ],
           "description": "正在以哪个角色的视角预览（只读）；null 表示没有预览"
+        },
+        "access": {
+          "description": "访问视图：当前层、能否回系统、可进入的项目、登录落地层",
+          "$ref": "#/$defs/AccessView"
         },
         "stepUpValidUntil": {
           "anyOf": [
@@ -157,6 +202,8 @@
         "permissions",
         "features",
         "dataScope",
+        "platform",
+        "onBehalf",
         "preview",
         "stepUpValidUntil",
         "expiresAt"
@@ -260,6 +307,109 @@
       "required": ["kind", "projectIds", "regions"],
       "additionalProperties": false,
       "title": "数据范围"
+    },
+    "AccessView": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["system", "project"],
+          "description": "当前所在层：system=系统层，project=项目层"
+        },
+        "canEnterSystem": {
+          "type": "boolean",
+          "description": "能不能进入系统层：生效权限里至少有一个系统级权限点"
+        },
+        "activeProjectId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前所在的项目；level=system 时为 null"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccessProject"
+          },
+          "description": "数据范围内可进入的项目（按名称排序，最多 200 个）"
+        },
+        "landing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccessLanding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "登录后应落到哪里；没有任何可进入的项目时为 null"
+        }
+      },
+      "required": ["level", "canEnterSystem", "activeProjectId", "projects", "landing"],
+      "additionalProperties": false,
+      "title": "访问视图"
+    },
+    "AccessProject": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "description": "UUIDv7 标识",
+          "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+        },
+        "name": {
+          "type": "string"
+        },
+        "roleKey": {
+          "type": "string",
+          "description": "进入这个项目时使用的角色"
+        }
+      },
+      "required": ["id", "name", "roleKey"],
+      "additionalProperties": false,
+      "title": "可进入的项目"
+    },
+    "AccessLanding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "system"
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "project"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "UUIDv7 标识",
+              "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
+            }
+          },
+          "required": ["kind", "projectId"],
+          "additionalProperties": false
+        }
+      ],
+      "title": "登录落地层"
     }
   }
 }

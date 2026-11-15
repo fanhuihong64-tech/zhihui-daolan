@@ -1,6 +1,5 @@
 package com.zhijing.terminal.guide
 
-import android.util.Log
 import com.zhijing.core.content.ContentSlots
 import com.zhijing.core.content.FilePackageSource
 import com.zhijing.core.content.GuideContent
@@ -16,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import timber.log.Timber
 import java.io.File
 
 /**
@@ -31,8 +31,6 @@ class ContentSync(
 ) : ContentSlots {
     private val _content = MutableStateFlow<GuideContent?>(null)
     val content: StateFlow<GuideContent?> = _content
-    private val _last = MutableStateFlow<ImportResult?>(null)
-    val lastImport: StateFlow<ImportResult?> = _last
     private val lock = Mutex()
     private val seen = mutableSetOf<String>()
 
@@ -40,7 +38,7 @@ class ContentSync(
         scope.launch(Dispatchers.IO) {
             lock.withLock { _content.value = runCatching { store.active()?.let(::GuideContent) }.getOrNull() }
             while (true) {
-                runCatching { scanUsb() }.onFailure { Log.w(TAG, "U 盘内容检查失败：${it.javaClass.simpleName}") }
+                runCatching { scanUsb() }.onFailure { Timber.tag(TAG).w("U 盘内容检查失败：${it.javaClass.simpleName}") }
                 delay(USB_POLL_MS)
             }
         }
@@ -61,11 +59,10 @@ class ContentSync(
     /** 导入一个包（U 盘、本地文件，以后的网络下载），成功后界面立即换成新内容 */
     suspend fun importFrom(source: PackageSource, delta: Boolean): ImportResult = lock.withLock {
         val result = if (delta) store.importDelta(source) else store.importPackage(source)
-        _last.value = result
         when (result) {
             is ImportResult.Activated -> _content.value = GuideContent(result.pkg)
             is ImportResult.Unchanged -> if (_content.value == null) _content.value = GuideContent(result.pkg)
-            is ImportResult.Failed -> Log.w(TAG, "内容包导入失败 ${result.errorKey}：${result.detail}")
+            is ImportResult.Failed -> Timber.tag(TAG).w("内容包导入失败 ${result.errorKey}：${result.detail}")
         }
         result
     }

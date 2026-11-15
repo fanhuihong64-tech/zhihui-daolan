@@ -20,6 +20,8 @@ export interface Column<T> {
   cell: (row: T) => ReactNode
   /** 列宽份数（fr），默认 1 */
   grow?: number
+  /** 列最小宽度（CSS 长度）：容器再窄也不压到这个宽度以下，超了整表横向滚动（B1-1c） */
+  minWidth?: string
   align?: 'start' | 'end'
   /** 等宽数字（编号、IP、版本、计数） */
   mono?: boolean
@@ -99,7 +101,7 @@ export function DataTable<T>({
   const rowId = (i: number) => `${baseId}-row-${i}`
   const visibleCols = columns
   const template = useMemo(() => {
-    const parts = visibleCols.map((c) => `minmax(0, ${c.grow ?? 1}fr)`)
+    const parts = visibleCols.map((c) => `minmax(${c.minWidth ?? '0'}, ${c.grow ?? 1}fr)`)
     if (selectable) parts.unshift('var(--zj-control-lg)')
     return parts.join(' ')
   }, [visibleCols, selectable])
@@ -256,6 +258,7 @@ export function DataTable<T>({
             <div
               key={c.key}
               role="columnheader"
+              title={c.header}
               className={cx('truncate px-2', c.align === 'end' && 'text-right')}
             >
               {c.header}
@@ -371,8 +374,11 @@ function CardBody<T>({ row, columns }: { row: T; columns: readonly Column<T>[] }
   return (
     <div role="gridcell" className="flex min-w-0 flex-1 flex-col gap-1">
       <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 truncate text-body font-medium text-text-primary">
-          {title?.cell(row)}
+        {/* 标题不整段 truncate：纯文本标题由 cellContent 包成单行省略（效果同前）；
+            元素标题（如设备名+状态徽标）自己管换行与截断，否则长名会在 flex 里被
+            右侧 trailing 直接挤断、连省略号都出不来（G2） */}
+        <span className="min-w-0 flex-1 text-body font-medium text-text-primary">
+          {cellContent(title?.cell(row))}
         </span>
         {trailing.map((c) => (
           <span key={c.key} className="shrink-0">

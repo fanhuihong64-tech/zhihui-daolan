@@ -4,9 +4,12 @@ import { type Principal, projectScopeOf, type RequestContext } from '../../conte
 import { guarded } from '../../orpc/implementer.js'
 import type { ProjectRepository } from '../project/repository.js'
 import type { SpaceActor, SpaceEditor } from './editor.pg.js'
+import type { SpaceOperations } from './operations.pg.js'
 import type { PoiEditor } from './poi-editor.pg.js'
+import type { PoiIconLibrary } from './poi-icons.pg.js'
 import type { SpaceRepository } from './repository.js'
 import type { RouteNetworkEditor } from './route-network.pg.js'
+import type { RouteRecomputeService } from './route-recompute.pg.js'
 
 function actorOf(context: RequestContext): SpaceActor {
   const principal = context.principal as Principal
@@ -14,6 +17,7 @@ function actorOf(context: RequestContext): SpaceActor {
     tenantId: principal.tenantId,
     userId: principal.userId,
     scope: projectScopeOf(principal),
+    permissions: principal.permissions,
     ip: context.ip,
     userAgent: context.userAgent,
     traceId: context.traceId,
@@ -41,10 +45,25 @@ export function createSpaceRouters(
   editor?: SpaceEditor,
   poiEditor?: PoiEditor,
   routeNetwork?: RouteNetworkEditor,
+  poiIcons?: PoiIconLibrary,
+  operations?: SpaceOperations,
+  recompute?: RouteRecomputeService,
 ) {
+  const iconsNeed = () => {
+    if (!poiIcons) throw contractError('SERVICE_UNAVAILABLE')
+    return poiIcons
+  }
   const routesNeed = () => {
     if (!routeNetwork) throw contractError('SERVICE_UNAVAILABLE')
     return routeNetwork
+  }
+  const opsNeed = () => {
+    if (!operations) throw contractError('SERVICE_UNAVAILABLE')
+    return operations
+  }
+  const recomputeNeed = () => {
+    if (!recompute) throw contractError('SERVICE_UNAVAILABLE')
+    return recompute
   }
   const poiNeed = () => {
     if (!poiEditor) throw contractError('SERVICE_UNAVAILABLE')
@@ -63,8 +82,15 @@ export function createSpaceRouters(
         return { items: await repository.listSpaces(tenantId, input.projectId) }
       }),
       get: guarded.space.get.handler(async ({ input, context, errors }) => {
-        const space = await repository.getSpace(tenantOf(context), input.id)
-        if (!space) throw errors.SPACE_NOT_FOUND({ data: { spaceId: input.id } })
+        const tenantId = tenantOf(context)
+        const space = await repository.getSpace(tenantId, input.id)
+        // 按 ID 取单条也要过数据范围：范围外按不存在处理，不暴露存在
+        if (
+          !space ||
+          !(await projects.get(tenantId, space.projectId, projectScopeOf(context.principal)))
+        ) {
+          throw errors.SPACE_NOT_FOUND({ data: { spaceId: input.id } })
+        }
         return space
       }),
       create: guarded.space.create.handler(({ input, context }) =>
@@ -121,7 +147,14 @@ export function createSpaceRouters(
           input.y,
         )
         return {
-          headers: { 'cache-control': TILE_CACHE_CONTROL, 'content-type': 'image/webp' },
+          // 瓦片 URL 自带底图版本号（/v1/basemaps/{versionId}/tiles/...），同一 URL 的
+          // 内容永不变，可长期强缓存（第七件·13；返工 R4 定版 private）。接口要登录，
+          // 头里又没有 Vary，接共享缓存会有越权风险，所以只许浏览器私有缓存，
+          // 不进任何共享缓存；进程内解析缓存与长 max-age、immutable 都保留。
+          headers: {
+            'cache-control': TILE_CACHE_CONTROL,
+            'content-type': 'image/webp',
+          },
           body: new File(
             [bytes as Uint8Array<ArrayBuffer>],
             `${input.z}-${input.x}-${input.y}.webp`,
@@ -149,6 +182,43 @@ export function createSpaceRouters(
         }
         return { items: await repository.listPoiTypes(tenantId, input.projectId) }
       }),
+      createType: guarded.poi.createType.handler(async ({ input, context, errors }) => {
+        const tenantId = tenantOf(context)
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
+          throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
+        }
+        return poiNeed().createType(actorOf(context), input)
+      }),
+      // 改/删/合并的入参只有类型 ID：先按类型所在项目过数据范围（R18），
+      // 范围外由编辑层按 POI_TYPE_NOT_FOUND（404）处理，编辑层内部还会再自检一遍。
+      updateType: guarded.poi.updateType.handler(async ({ input, context }) => {
+        const actor = actorOf(context)
+        await poiNeed().assertTypeInScope(actor, input.id)
+        return poiNeed().updateType(actor, input)
+      }),
+      deleteType: guarded.poi.deleteType.handler(async ({ input, context }) => {
+        const actor = actorOf(context)
+        await poiNeed().assertTypeInScope(actor, input.id)
+        if (input.transferToId) await poiNeed().assertTypeInScope(actor, input.transferToId)
+        return poiNeed().deleteType(actor, input)
+      }),
+      mergeTypes: guarded.poi.mergeTypes.handler(async ({ input, context }) => {
+        const actor = actorOf(context)
+        await poiNeed().assertTypeInScope(actor, input.fromId)
+        await poiNeed().assertTypeInScope(actor, input.toId)
+        return poiNeed().mergeTypes(actor, input)
+      }),
+      uploadTypeIcon: guarded.poi.uploadTypeIcon.handler(({ input, context }) =>
+        iconsNeed().uploadTypeIcon(actorOf(context), input),
+      ),
+      reorderTypes: guarded.poi.reorderTypes.handler(async ({ input, context, errors }) => {
+        const tenantId = tenantOf(context)
+        if (!(await projects.get(tenantId, input.projectId, projectScopeOf(context.principal)))) {
+          throw errors.PROJECT_NOT_FOUND({ data: { projectId: input.projectId } })
+        }
+        await poiNeed().reorderTypes(actorOf(context), input)
+        return { items: await repository.listPoiTypes(tenantId, input.projectId) }
+      }),
       get: guarded.poi.get.handler(({ input, context }) =>
         poiNeed().get(actorOf(context), input.id),
       ),
@@ -170,8 +240,22 @@ export function createSpaceRouters(
       batchDelete: guarded.poi.batchDelete.handler(({ input, context }) =>
         poiNeed().batchDelete(actorOf(context), input.ids),
       ),
+      regenerateCodes: guarded.poi.regenerateCodes.handler(({ input, context }) =>
+        poiNeed().regenerateCodes(actorOf(context), input),
+      ),
       check: guarded.poi.check.handler(({ input, context }) =>
         poiNeed().check(actorOf(context), input),
+      ),
+    },
+    poiIcon: {
+      list: guarded.poiIcon.list.handler(async ({ input, context }) => ({
+        items: await iconsNeed().list(actorOf(context), input.projectId),
+      })),
+      upload: guarded.poiIcon.upload.handler(({ input, context }) =>
+        iconsNeed().upload(actorOf(context), input),
+      ),
+      remove: guarded.poiIcon.remove.handler(({ input, context }) =>
+        iconsNeed().remove(actorOf(context), input),
       ),
     },
     route: {
@@ -192,11 +276,31 @@ export function createSpaceRouters(
       save: guarded.routeNetwork.save.handler(({ input, context }) =>
         routesNeed().save(actorOf(context), input),
       ),
+      patch: guarded.routeNetwork.patch.handler(({ input, context }) =>
+        routesNeed().patch(actorOf(context), input),
+      ),
+      slotRoutes: guarded.routeNetwork.slotRoutes.handler(({ input, context }) =>
+        routesNeed().slotRoutes(actorOf(context), input.spaceId, input.slotId),
+      ),
       check: guarded.routeNetwork.check.handler(({ input, context }) =>
         routesNeed().check(actorOf(context), input.spaceId),
       ),
       plan: guarded.routeNetwork.plan.handler(({ input, context }) =>
         routesNeed().plan(actorOf(context), input),
+      ),
+      recomputeRuns: guarded.routeNetwork.recomputeRuns.handler(async ({ input, context }) => ({
+        items: await recomputeNeed().runs(actorOf(context), input.spaceId, input.limit),
+      })),
+    },
+    spaceOperation: {
+      list: guarded.spaceOperation.list.handler(({ input, context }) =>
+        opsNeed().list(actorOf(context), input.spaceId, input.limit),
+      ),
+      undo: guarded.spaceOperation.undo.handler(({ input, context }) =>
+        opsNeed().undo(actorOf(context), input.spaceId, input.id),
+      ),
+      undoLatest: guarded.spaceOperation.undoLatest.handler(({ input, context }) =>
+        opsNeed().undoLatest(actorOf(context), input.spaceId),
       ),
     },
   }

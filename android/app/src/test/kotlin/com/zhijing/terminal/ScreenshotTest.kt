@@ -89,13 +89,13 @@ class ScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
     fun deviceCodePortrait() = shoot("device-code-portrait") {
-        DeviceCodeScreen(waiting, lan, info("1080×1920"), now) {}
+        DeviceCodeScreen(waiting, lan, info("1080×1920"), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun deviceCodeLandscape() = shoot("device-code-landscape") {
-        DeviceCodeScreen(waiting, lan, info("1920×1080"), now) {}
+        DeviceCodeScreen(waiting, lan, info("1920×1080"), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
@@ -165,6 +165,17 @@ class ScreenshotTest {
 
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun provisionPortrait() = shoot("scan-provision-portrait") {
+        ProvisionScreen(
+            HotspotState.Ready("DIRECT-zj-7Q2K", "WIFI:T:WPA;S:DIRECT-zj-7Q2K;P:test-only-pass;;", "http://192.168.43.1:8899/"),
+            info("1080×1920"),
+            {},
+            {},
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
     fun splashPortrait() = shoot("splash-portrait") {
         SplashScreen(BuildConfig.VERSION_NAME, animate = false)
     }
@@ -177,7 +188,7 @@ class ScreenshotTest {
 
     private companion object {
         // xxhdpi（×3）：360×640 dp = 1080×1920 px；终端主题再按短边 1080 把 1 设计单位归一为 1 px
-        const val PORTRAIT = "w360dp-h640dp-port-xxhdpi"
-        const val LANDSCAPE = "w640dp-h360dp-land-xxhdpi"
+        const val PORTRAIT = "w1080dp-h1920dp-port-mdpi"
+        const val LANDSCAPE = "w1920dp-h1080dp-land-mdpi"
     }
 }

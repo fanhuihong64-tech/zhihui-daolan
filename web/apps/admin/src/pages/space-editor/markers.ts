@@ -53,6 +53,8 @@ export interface MapColors {
   here: string
   device: string
   route: string
+  danger: string
+  warning: string
 }
 
 export function readMapColors(el: Element = document.documentElement): MapColors {
@@ -66,6 +68,8 @@ export function readMapColors(el: Element = document.documentElement): MapColors
     here: v('--zj-map-you-are-here'),
     device: v('--zj-map-device'),
     route: v('--zj-map-route'),
+    danger: v('--zj-status-danger'),
+    warning: v('--zj-status-warning'),
   }
 }
 
@@ -81,6 +85,28 @@ function loadSvg(svg: string): Promise<HTMLImageElement> {
     img.onerror = reject
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   })
+}
+
+/** 上传的图标按轮廓染色（不论原图什么颜色，都画成和内置图标一样的单色线性图标） */
+export async function silhouette(url: string, color: string, size = 96) {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image()
+    i.onload = () => resolve(i)
+    i.onerror = reject
+    i.src = url
+  })
+  const c = document.createElement('canvas')
+  c.width = size
+  c.height = size
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D
+  const w = img.naturalWidth || size
+  const h = img.naturalHeight || size
+  const k = Math.min(size / w, size / h)
+  ctx.drawImage(img, (size - w * k) / 2, (size - h * k) / 2, w * k, h * k)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, size, size)
+  return c
 }
 
 function roundRect(
@@ -108,6 +134,8 @@ export interface SpriteImage {
 export async function buildSprites(
   colors: MapColors,
   ratio = Math.min(2, window.devicePixelRatio || 1),
+  /** 项目换过的图标位：图标键 → 图片地址（SVG / PNG）。一律按轮廓染成底板上的白色，和内置图标同一种画法 */
+  overrides: Partial<Record<PoiIconKey, string>> = {},
 ) {
   const out: SpriteImage[] = []
   const canvasOf = (size: number) => {
@@ -126,7 +154,12 @@ export async function buildSprites(
     })
 
   for (const key of POI_ICON_KEYS) {
-    const glyph = await loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring))
+    const custom = overrides[key]
+    const glyph: CanvasImageSource = custom
+      ? await silhouette(custom, colors.ring).catch(() =>
+          loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring)),
+        )
+      : await loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring))
     for (const selected of [false, true]) {
       // 底板 28（选中 32）+ 白描边 2；选中外加藤黄光圈
       const plate = selected ? 32 : 28
@@ -169,24 +202,34 @@ export async function buildSprites(
     ctx.stroke()
     push(selected ? 'dot-sel' : 'dot', c)
   }
-  // 设备位：墨方块；选中即「您在这里」：朱砂方块 + 朱砂细圈
+  // 设备位：墨方块 + 四点手柄，看得见也抓得住（B3-2：可见 28px，命中区另算 44×44）；
+  // 选中即「您在这里」：朱砂方块 + 藤黄细圈
   for (const here of [false, true]) {
-    const size = here ? 32 : 18
+    const size = here ? 32 : 28
     const { c, ctx } = canvasOf(size)
     if (here) {
-      ctx.strokeStyle = colors.here
-      ctx.lineWidth = 1.5
+      ctx.fillStyle = colors.halo
       ctx.beginPath()
-      ctx.arc(16, 16, 14, 0, Math.PI * 2)
-      ctx.stroke()
+      ctx.arc(size / 2, size / 2, 15, 0, Math.PI * 2)
+      ctx.fill()
     }
-    const s = 12
-    roundRect(ctx, (size - s) / 2, (size - s) / 2, s, s, 3)
+    const plate = here ? 22 : 20
+    roundRect(ctx, (size - plate) / 2, (size - plate) / 2, plate, plate, here ? 6 : 5)
     ctx.fillStyle = here ? colors.here : colors.device
     ctx.fill()
-    ctx.lineWidth = 1.5
+    ctx.lineWidth = here ? 2 : 1.5
     ctx.strokeStyle = colors.ring
     ctx.stroke()
+    // 四点手柄：告诉用户这是可以抓的东西
+    ctx.fillStyle = colors.ring
+    const dot = 2
+    const gap = 3.5
+    for (const dx of [-gap, gap])
+      for (const dy of [-gap, gap]) {
+        ctx.beginPath()
+        ctx.arc(size / 2 + dx, size / 2 + dy, dot, 0, Math.PI * 2)
+        ctx.fill()
+      }
     push(here ? 'device-here' : 'device', c)
   }
   return out

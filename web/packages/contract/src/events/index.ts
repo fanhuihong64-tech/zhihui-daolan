@@ -142,7 +142,10 @@ export const deviceSlotUpdatedEvent = eventEnvelopeSchema(
       'bound',
       'unbound',
       'retired',
+      'deleted',
     ]),
+    /** B3-3：位置变化时带上所在空间，路网自动重算按空间排队（旧消费端忽略） */
+    spaceId: idSchema.optional(),
   }),
 ).meta({ id: 'DeviceSlotUpdatedEvent', title: '设备位已变化' })
 
@@ -155,6 +158,17 @@ export const deviceCommandUpdatedEvent = eventEnvelopeSchema(
   'device.command.updated',
   z.object({ commandId: idSchema, deviceId: idSchema, status: z.string() }),
 ).meta({ id: 'DeviceCommandUpdatedEvent', title: '指令状态已变化' })
+
+// ── media：素材库（上传完成即可用，缩略图在后台异步派生；派生完通知后台刷新卡片）──
+export const mediaDerivedEvent = eventEnvelopeSchema(
+  'media.asset.derived',
+  z.object({
+    mediaId: idSchema,
+    projectId: idSchema,
+    status: z.enum(['ready', 'failed']),
+    variants: z.int().nonnegative().meta({ description: '出了几档缩略图（失败时为 0）' }),
+  }),
+).meta({ id: 'MediaDerivedEvent', title: '素材缩略图已生成' })
 
 // ── space：空间树与底图（后台据此刷新空间树、底图版本列表；底图上传后由 worker 切片）──
 export const spaceChangedEvent = eventEnvelopeSchema(
@@ -224,16 +238,10 @@ export const voiceJobCreatedEvent = eventEnvelopeSchema(
   z.object({ jobId: idSchema, projectId: idSchema, items: z.int() }),
 ).meta({ id: 'VoiceJobCreatedEvent', title: '语音生成批次已创建（待入队）' })
 
-export const voiceQuotaWarningEvent = eventEnvelopeSchema(
-  'content.voice.quota_warning',
-  z.object({
-    provider: z.string(),
-    period: z.string(),
-    chars: z.int(),
-    freeChars: z.int(),
-    ratio: z.number(),
-  }),
-).meta({ id: 'VoiceQuotaWarningEvent', title: '语音合成额度用量达到预警线' })
+export const phrasebookAudioQueuedEvent = eventEnvelopeSchema(
+  'ai.phrasebook.audio_queued',
+  z.object({ projectId: idSchema, textIds: z.array(idSchema) }),
+).meta({ id: 'PhrasebookAudioQueuedEvent', title: '短语音频已排队（待入队合成）' })
 
 // ── release：发布与下发（M3 I1）。进度事件按设备节流（终端每 5% 或 2 秒最多一次）──
 export const releaseVersionUpdatedEvent = eventEnvelopeSchema(
@@ -262,12 +270,57 @@ export const releaseRolloutUpdatedEvent = eventEnvelopeSchema(
   }),
 ).meta({ id: 'ReleaseRolloutUpdatedEvent', title: '下发进度变化' })
 
+// ── assist：现场求助（后台任何页面弹窗响铃；按项目与 assist.request.handle 过滤推送）──
+const assistBase = {
+  requestId: idSchema,
+  projectId: idSchema,
+  deviceId: idSchema,
+}
+
+export const assistRequestRaisedEvent = eventEnvelopeSchema(
+  'assist.request.raised',
+  z.object({
+    ...assistBase,
+    reason: z.string(),
+    tier: z.string(),
+    raisedAt: timestampSchema,
+    queued: z.boolean(),
+  }),
+).meta({ id: 'AssistRequestRaisedEvent', title: '有新的现场求助' })
+
+export const assistRequestUpdatedEvent = eventEnvelopeSchema(
+  'assist.request.updated',
+  z.object({
+    ...assistBase,
+    status: z.string(),
+    version: versionSchema,
+    changed: z.array(z.string()),
+    actorUserId: idSchema.nullable(),
+  }),
+).meta({ id: 'AssistRequestUpdatedEvent', title: '求助单已变化（接单、回复、解决、误报、重复按）' })
+
+export const assistRequestEscalatedEvent = eventEnvelopeSchema(
+  'assist.request.escalated',
+  z.object({ ...assistBase, level: z.int().positive(), notified: z.int().nonnegative() }),
+).meta({ id: 'AssistRequestEscalatedEvent', title: '求助超时无人接，已升级通知' })
+
+// ── system：对外证书快到期（平台方租户）──
+export const certificateExpiringEvent = eventEnvelopeSchema(
+  'system.certificate.expiring',
+  z.object({
+    host: z.string().nullable().meta({ description: '握手用的域名' }),
+    expiresAt: timestampSchema,
+    daysLeft: z.int().meta({ description: '剩余天数；已过期为负数' }),
+  }),
+).meta({ id: 'CertificateExpiringEvent', title: '对外证书 14 天内到期' })
+
 export const eventSchemas = {
   'content.import.applied': contentImportAppliedEvent,
   'content.voice.job_created': voiceJobCreatedEvent,
-  'content.voice.quota_warning': voiceQuotaWarningEvent,
+  'ai.phrasebook.audio_queued': phrasebookAudioQueuedEvent,
   'release.version.updated': releaseVersionUpdatedEvent,
   'release.rollout.updated': releaseRolloutUpdatedEvent,
+  'media.asset.derived': mediaDerivedEvent,
   'space.route.changed': routeNetworkChangedEvent,
   'space.poi.changed': poiChangedEvent,
   'space.space.changed': spaceChangedEvent,
@@ -289,6 +342,10 @@ export const eventSchemas = {
   'identity.member.disabled': memberDisabledEvent,
   'identity.role.created': roleCreatedEvent,
   'identity.role.updated': roleUpdatedEvent,
+  'assist.request.raised': assistRequestRaisedEvent,
+  'assist.request.updated': assistRequestUpdatedEvent,
+  'assist.request.escalated': assistRequestEscalatedEvent,
+  'system.certificate.expiring': certificateExpiringEvent,
 } as const
 
 /**
@@ -297,11 +354,12 @@ export const eventSchemas = {
 export const eventReadPermission: Record<EventTypeKey, string> = {
   'content.import.applied': 'content.translation.read',
   'content.voice.job_created': 'content.voice.read',
-  'content.voice.quota_warning': 'content.voice.read',
+  'ai.phrasebook.audio_queued': 'ai.livetranslate.use',
   'release.version.updated': 'release.version.read',
   'release.rollout.updated': 'release.rollout.read',
   'space.space.changed': 'space.space.read',
   'space.poi.changed': 'space.poi.read',
+  'media.asset.derived': 'media.asset.read',
   'space.route.changed': 'space.route.read',
   'space.basemap.uploaded': 'space.space.read',
   'space.basemap.updated': 'space.space.read',
@@ -321,6 +379,10 @@ export const eventReadPermission: Record<EventTypeKey, string> = {
   'identity.member.disabled': 'identity.member.read',
   'identity.role.created': 'identity.role.read',
   'identity.role.updated': 'identity.role.read',
+  'assist.request.raised': 'assist.request.handle',
+  'assist.request.updated': 'assist.request.handle',
+  'assist.request.escalated': 'assist.request.handle',
+  'system.certificate.expiring': 'platform.tenant.read',
 }
 type EventTypeKey = keyof typeof eventSchemas
 

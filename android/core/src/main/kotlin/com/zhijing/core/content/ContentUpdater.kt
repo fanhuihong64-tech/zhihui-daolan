@@ -28,7 +28,8 @@ class SyncFailure(val key: String, message: String) : Exception(message)
  * HTTP Range 断点续传下载器（docs/M3-实施计划.md §3.1）。
  *
  * - 下载到 `<dir>/<sha256>.part`，文件本身就是进度：断网、进程被杀、整机重启后，同一个包（按 SHA-256 认）从已有字节续传；
- * - 每次请求 `Range: bytes=<已有>-`，服务器回 200（不认 Range）时从头写；连续 3 次没有任何进展才算失败（`DOWNLOAD_FAILED`）；
+ * - 每次请求 `Range: bytes=<已有>-`，服务器回 200（不认 Range）时从头写；失败按 [RetryPolicy] 指数退避重试（1 s、2 s、4 s…，
+ *   单次等待不超过 30 s），连续 3 次没有任何进展才算失败（`DOWNLOAD_FAILED`），有进展就清零；
  * - 开始前查存储空间：剩余要下的字节 + 整包大小（解包落盘）都放得下才下（`DISK_FULL`）；
  * - 可限速（字节/秒）；进度每 5% 或 2 秒最多报一次；
  * - 下完比对整个文件的 SHA-256（`HASH_MISMATCH`，坏文件删掉，下次从头）。
@@ -40,12 +41,15 @@ class RangeDownloader(
     private val freeBytes: () -> Long,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val retry: RetryPolicy = RetryPolicy(),
 ) {
     fun partFile(sha256: String) = File(dir, "$sha256.part")
     private fun doneFile(sha256: String) = File(dir, "$sha256.zip")
 
     /**
-     * 下载并校验，返回完整文件。[onProgress] 收到已有字节数；[cancelled] 为 true 时尽快停（已下的保留）。
+     * 下载并校验，返回完整文件。[onProgress] 收到已有字节数（回执用，每 5% / 2 秒最多一次）；
+     * [onBytes] 每读到一块就报已有字节数（进度页算速度用）；[onRetry] 在每次退避等待前报（连续失败次数、等待毫秒、原因）；
+     * [cancelled] 为 true 时尽快停（已下的保留）。
      */
     suspend fun fetch(
         url: String,
@@ -54,11 +58,14 @@ class RangeDownloader(
         maxBytesPerSecond: Long?,
         onProgress: (Long) -> Unit,
         cancelled: () -> Boolean = { false },
+        onBytes: (Long) -> Unit = {},
+        onRetry: (attempt: Int, delayMs: Long, reason: String) -> Unit = { _, _, _ -> },
     ): File = withContext(Dispatchers.IO) {
         dir.mkdirs()
         val done = doneFile(sha256)
         if (done.isFile && done.length() == size && ContentFormat.sha256Hex(done) == sha256) {
             onProgress(size)
+            onBytes(size)
             return@withContext done
         }
         done.delete()
@@ -70,13 +77,14 @@ class RangeDownloader(
 
         val progress = Throttle(size, nowMs, onProgress)
         progress.report(have, force = true)
+        onBytes(have)
         val limiter = maxBytesPerSecond?.takeIf { it > 0 }?.let { RateLimiter(it, nowMs, sleep) }
         var failures = 0
         while (have < size) {
             if (cancelled()) throw SyncFailure(SUPERSEDED, "有新的下发要求，本次下载已停止（已下部分保留）")
             val before = have
             try {
-                have = requestOnce(url, part, have, size, limiter, progress, cancelled)
+                have = requestOnce(url, part, have, size, limiter, progress, cancelled, onBytes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SyncFailure) {
@@ -85,8 +93,11 @@ class RangeDownloader(
                 have = part.length()
                 if (have > before) failures = 0
                 failures++
-                if (failures > MAX_FAILURES) throw SyncFailure("DOWNLOAD_FAILED", "下载失败：${e.message ?: e.javaClass.simpleName}（已重试 $MAX_FAILURES 次）")
-                sleep(RETRY_BASE_MS * failures)
+                val reason = e.message ?: e.javaClass.simpleName
+                if (failures > retry.maxFailures) throw SyncFailure("DOWNLOAD_FAILED", "下载失败：$reason（已重试 ${retry.maxFailures} 次）")
+                val wait = retry.delayFor(failures)
+                onRetry(failures, wait, reason)
+                sleep(wait)
                 continue
             }
             if (have > before) failures = 0
@@ -111,6 +122,7 @@ class RangeDownloader(
         limiter: RateLimiter?,
         progress: Throttle,
         cancelled: () -> Boolean,
+        onBytes: (Long) -> Unit,
     ): Long {
         val request = Request.Builder().url(url).header("Range", "bytes=$have-").build()
         http.newCall(request).await().use { res ->
@@ -141,6 +153,7 @@ class RangeDownloader(
                     out.write(buf, 0, n)
                     at += n
                     progress.report(at)
+                    onBytes(at)
                     limiter?.consume(n.toLong())
                 }
                 out.flush()
@@ -190,8 +203,8 @@ class RangeDownloader(
     }
 
     companion object {
+        /** 连续没有进展的失败上限（同 [RetryPolicy.maxFailures] 默认值） */
         const val MAX_FAILURES = 3
-        const val RETRY_BASE_MS = 1_000L
         const val SUPERSEDED = "SUPERSEDED"
         private const val BUFFER = 64 * 1024
         private const val MB = 1024L * 1024L
@@ -205,6 +218,9 @@ interface ContentSlots {
     fun previousContentHash(): String?
     fun precheck(file: File, delta: Boolean, expectedContentHash: String): ImportResult.Failed?
     suspend fun install(file: File, delta: Boolean): ImportResult
+
+    /** 同 [install]，并报逐文件校验进度（进度页「当前文件」）；不支持的实现退回不带进度的版本 */
+    suspend fun install(file: File, delta: Boolean, onFile: FileCheckListener): ImportResult = install(file, delta)
 
     /** 切回上一槽；没有可切回的返回 null */
     suspend fun switchBack(): LoadedPackage?
@@ -222,6 +238,9 @@ class StoreSlots(private val store: PackageStore) : ContentSlots {
 
     override suspend fun install(file: File, delta: Boolean) =
         if (delta) store.importDelta(FilePackageSource(file)) else store.importPackage(FilePackageSource(file))
+
+    override suspend fun install(file: File, delta: Boolean, onFile: FileCheckListener) =
+        if (delta) store.importDelta(FilePackageSource(file), onFile) else store.importPackage(FilePackageSource(file), onFile)
 
     override suspend fun switchBack() = store.rollback()
 
@@ -242,6 +261,7 @@ sealed interface UpdateOutcome {
  * 下载 → 预检（签名、内容哈希、差分基线；差分不能用时改下完整包）→（空闲时切换则等空闲）→ 导入并切换 → 结果。
  * 阶段进度经 [UpdateContentProgress] 报出（downloading 每 5% / 2 秒、verifying、waiting_idle、switching）。
  * 新的下发进来时，进行中的那次在下一块数据处停下（回 SUPERSEDED），已下的部分按哈希保留复用。
+ * 同时把更细的进度（速度、剩余时间、当前文件、逐文件校验、退避重试）报给 [monitor]，终端进度页订阅它。
  */
 class ContentUpdater(
     private val slots: ContentSlots,
@@ -249,6 +269,7 @@ class ContentUpdater(
     private val isIdle: () -> Boolean = { true },
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val log: (String) -> Unit = {},
+    val monitor: ContentSyncMonitor = ContentSyncMonitor(),
 ) {
     private val lock = Mutex()
     private val generation = AtomicLong()
@@ -258,9 +279,10 @@ class ContentUpdater(
         val superseded = { generation.get() != gen }
         return lock.withLock {
             try {
-                run(params, progress, superseded)
+                run(params, progress, superseded).also { monitor.succeeded(params.releaseSeq) }
             } catch (e: SyncFailure) {
                 log("内容更新失败 ${e.key}")
+                monitor.failed(e.key, e.message)
                 UpdateOutcome.Failed(e.key, e.message ?: e.key)
             }
         }
@@ -281,6 +303,7 @@ class ContentUpdater(
         if (slots.previousContentHash() == p.contentHash) {
             waitIdleIfAsked(p, UpdateContentProgressVia.FULL, 0, progress, superseded)
             progress(UpdateContentProgress(PackageSyncStage.SWITCHING, UpdateContentProgressVia.FULL, 0, 0))
+            monitor.switching(UpdateContentProgressVia.FULL, p.releaseSeq, 0)
             val back = slots.switchBack()
             if (back != null && back.manifest.contentHash == p.contentHash) return done(p, UpdateContentResultVia.NONE)
             log("上一槽切不回去，改为下载")
@@ -315,16 +338,25 @@ class ContentUpdater(
             maxBytesPerSecond = p.maxBytesPerSecond,
             onProgress = { progress(UpdateContentProgress(PackageSyncStage.DOWNLOADING, via, it, size)) },
             cancelled = superseded,
+            onBytes = { monitor.downloading(via, p.releaseSeq, it, size) },
+            onRetry = { attempt, wait, reason -> monitor.retrying(attempt, wait, reason) },
         )
+        monitor.downloading(via, p.releaseSeq, size, size, force = true)
         try {
             progress(UpdateContentProgress(PackageSyncStage.VERIFYING, via, size, size))
+            monitor.verifying(via, p.releaseSeq, size, 0, 0, null)
             slots.precheck(file, delta, p.contentHash)?.let { failed ->
                 if (delta && failed.errorKey in BASE_ERRORS) return null
                 throw SyncFailure(mapKey(failed.errorKey), failed.detail)
             }
             waitIdleIfAsked(p, via, size, progress, superseded)
             progress(UpdateContentProgress(PackageSyncStage.SWITCHING, via, size, size))
-            return when (val r = slots.install(file, delta)) {
+            // 进度页：逐文件校验（备用槽里做，当前槽不动），全部通过后进入切换（翻指针 + 自检）
+            monitor.verifying(via, p.releaseSeq, size, 0, 0, null)
+            val onFile = FileCheckListener { checked, total, path ->
+                if (checked >= total) monitor.switching(via, p.releaseSeq, size) else monitor.verifying(via, p.releaseSeq, size, checked, total, path)
+            }
+            return when (val r = slots.install(file, delta, onFile)) {
                 is ImportResult.Activated -> checkHash(p, r.pkg, via)
                 is ImportResult.Unchanged -> checkHash(p, r.pkg, via)
                 is ImportResult.Failed -> {
@@ -351,6 +383,7 @@ class ContentUpdater(
     ) {
         if (p.switchWhen != PackageSwitchWhen.IDLE || isIdle()) return
         progress(UpdateContentProgress(PackageSyncStage.WAITING_IDLE, via, size, size))
+        monitor.waitingIdle(via, p.releaseSeq, size)
         while (!isIdle()) {
             if (superseded()) throw SyncFailure(RangeDownloader.SUPERSEDED, "有新的下发要求，本次已放弃")
             sleep(IDLE_POLL_MS)

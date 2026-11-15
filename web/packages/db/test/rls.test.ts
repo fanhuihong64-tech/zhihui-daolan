@@ -1,7 +1,15 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDatabase, createPool } from '../src/client.ts'
-import { outbox, projects, tenants } from '../src/schema.ts'
+import {
+  deviceSlots,
+  outbox,
+  projects,
+  routeRecomputeResults,
+  spaceEditOperations,
+  spaces,
+  tenants,
+} from '../src/schema.ts'
 import { TenantContextError, withTenant } from '../src/tenant.ts'
 import {
   dbAvailable,
@@ -76,6 +84,9 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         'route_nodes',
         'routes',
         'spaces',
+        'terminal_customization_versions',
+        'terminal_customizations',
+        'project_brands',
         'project_languages',
         'poi_texts',
         'poi_text_revisions',
@@ -93,6 +104,14 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
         'tts_jobs',
         'tts_job_items',
         'tts_usage',
+        'phrase_categories',
+        'phrases',
+        'phrase_texts',
+        'project_poi_icons',
+        'poi_playback',
+        'assist_requests',
+        'assist_settings',
+        'assist_escalations',
       ]),
     )
     for (const row of rows) {
@@ -121,6 +140,62 @@ describe.skipIf(!dbAvailable)('RLS 多租户隔离（应用角色 zhijing_app）
     })
     expect(row.center).toEqual({ lng: 112.523_456, lat: 27.895_123 })
     expect(row.srid).toBe(4326)
+  })
+
+  it('新表（操作记录 / 重算结果）同样跨租户读不到', async () => {
+    const spaceId = '019a5d00-0000-7000-8000-0000000000d1'
+    const slotId = '019a5d00-0000-7000-8000-0000000000d2'
+    await withTenant(ctx.db, TENANT_A, async (tx) => {
+      const [project] = await tx.select().from(projects).limit(1)
+      if (!project) throw new Error('缺少夹具项目')
+      await tx.insert(spaces).values({
+        id: spaceId,
+        tenantId: TENANT_A,
+        projectId: project.id,
+        kind: 'area',
+        name: { zh: '隔离测试空间' },
+      })
+      await tx.insert(deviceSlots).values({
+        id: slotId,
+        tenantId: TENANT_A,
+        projectId: project.id,
+        name: '隔离测试设备位',
+        spaceId,
+        x: 1,
+        y: 2,
+      })
+      await tx.insert(spaceEditOperations).values({
+        tenantId: TENANT_A,
+        projectId: project.id,
+        spaceId,
+        batchId: '019a5d00-0000-7000-8000-0000000000d3',
+        kind: 'poi_move',
+        targetType: 'poi',
+        targetIds: [],
+        before: [],
+        after: [],
+      })
+      await tx.insert(routeRecomputeResults).values({
+        tenantId: TENANT_A,
+        projectId: project.id,
+        spaceId,
+        slotId,
+        networkVersion: 1,
+        graphHash: 'test',
+        unit: 'px',
+        originX: 1,
+        originY: 2,
+        routes: [],
+      })
+    })
+    expect(
+      await withTenant(ctx.db, TENANT_B, (tx) => tx.select().from(spaceEditOperations)),
+    ).toEqual([])
+    expect(
+      await withTenant(ctx.db, TENANT_B, (tx) => tx.select().from(routeRecomputeResults)),
+    ).toEqual([])
+    const own = await withTenant(ctx.db, TENANT_A, (tx) => tx.select().from(spaceEditOperations))
+    expect(own).toHaveLength(1)
   })
 
   it('没设置租户：一行都看不到（不是报错，也不是看到全部）', async () => {

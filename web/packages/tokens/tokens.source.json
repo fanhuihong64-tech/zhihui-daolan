@@ -113,9 +113,9 @@
     },
     "radius": {
       "sm": 6,
-      "md": 8,
-      "lg": 12,
-      "xl": 16,
+      "md": 10,
+      "lg": 14,
+      "xl": 18,
       "full": 9999
     },
     "fontFamily": {
@@ -187,8 +187,9 @@
       "lg": 44
     },
     "layout": {
-      "sidebar": 240,
-      "rail": 64,
+      "sidebar": 264,
+      "rail": 72,
+      "navItem": 40,
       "topbar": 56,
       "bottomNav": 56,
       "sheet": 400,
@@ -209,11 +210,16 @@
       "dropdown": 1000,
       "overlay": 1100,
       "modal": 1200,
+      "overlayStacked": 1250,
+      "modalStacked": 1260,
       "popover": 1300,
       "toast": 1400,
       "tooltip": 1500
     },
     "duration": {
+      "fast": 120,
+      "base": 200,
+      "slow": 320,
       "press": 120,
       "hover": 160,
       "menu": 200,
@@ -256,7 +262,7 @@
           "hover": "{primitive.color.gray.900 / 0.04}",
           "inverse": "{primitive.color.gray.900}",
           "inverseHover": "{primitive.color.gray.800}",
-          "overlay": "{primitive.color.gray.900 / 0.32}"
+          "overlay": "{primitive.color.gray.900 / 0.48}"
         },
         "text": {
           "primary": "{primitive.color.gray.900}",

@@ -1,0 +1,631 @@
+{
+  "description": "内容包 v1.3 常用短语库 phrases.json 的选取规则：文字与分类名沿回退链取、链上没有取任意有的并标回退；音频跟着实际显示的文字语种走（不跨语种），终端首选 opus、H5 首选 mp3。Node（@zhijing/pack select.ts）与 Kotlin（PhraseSelect）各自重算比对；两端是同一份字节。",
+  "manifest": {
+    "defaultLanguage": "zh-Hans",
+    "fallbackLanguages": ["en", "zh-Hans"],
+    "languageSettings": [
+      {
+        "lang": "zh-Hans",
+        "displayName": "简体中文",
+        "fallbackLang": null
+      },
+      {
+        "lang": "en",
+        "displayName": "English",
+        "fallbackLang": null
+      },
+      {
+        "lang": "ja",
+        "displayName": "日本語",
+        "fallbackLang": "en"
+      },
+      {
+        "lang": "ko",
+        "displayName": "한국어",
+        "fallbackLang": "ja"
+      }
+    ]
+  },
+  "phrasebook": {
+    "categories": [
+      {
+        "key": "facilities",
+        "names": [
+          {
+            "lang": "zh-Hans",
+            "text": "设施"
+          },
+          {
+            "lang": "en",
+            "text": "Facilities"
+          },
+          {
+            "lang": "ja",
+            "text": "施設"
+          },
+          {
+            "lang": "ko",
+            "text": "시설"
+          }
+        ]
+      },
+      {
+        "key": "safety",
+        "names": [
+          {
+            "lang": "zh-Hans",
+            "text": "急救与安全"
+          },
+          {
+            "lang": "en",
+            "text": "First aid and safety"
+          }
+        ]
+      }
+    ],
+    "phrases": [
+      {
+        "id": "p-toilet",
+        "categoryKey": "facilities",
+        "intent": "toilet",
+        "texts": [
+          {
+            "lang": "zh-Hans",
+            "text": "请问洗手间在哪里？"
+          },
+          {
+            "lang": "en",
+            "text": "Where is the restroom?"
+          },
+          {
+            "lang": "ja",
+            "text": "トイレはどこですか？"
+          },
+          {
+            "lang": "ko",
+            "text": "화장실이 어디에 있나요?"
+          }
+        ],
+        "audio": [
+          {
+            "lang": "zh-Hans",
+            "file": "blobs/1111111111111111111111111111111111111111111111111111111111111111.opus",
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "durationMs": 1200,
+            "format": "opus",
+            "size": 1000
+          },
+          {
+            "lang": "zh-Hans",
+            "file": "blobs/2222222222222222222222222222222222222222222222222222222222222222.mp3",
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "durationMs": 1200,
+            "format": "mp3",
+            "size": 1000
+          },
+          {
+            "lang": "en",
+            "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.opus",
+            "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "durationMs": 1200,
+            "format": "opus",
+            "size": 1000
+          },
+          {
+            "lang": "ja",
+            "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.mp3",
+            "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "durationMs": 1200,
+            "format": "mp3",
+            "size": 1000
+          }
+        ]
+      },
+      {
+        "id": "p-lost-child",
+        "categoryKey": "safety",
+        "intent": "lost_child",
+        "texts": [
+          {
+            "lang": "zh-Hans",
+            "text": "我的孩子走失了。"
+          },
+          {
+            "lang": "en",
+            "text": "My child is missing."
+          }
+        ],
+        "audio": [
+          {
+            "lang": "zh-Hans",
+            "file": "blobs/5555555555555555555555555555555555555555555555555555555555555555.opus",
+            "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+            "durationMs": 1200,
+            "format": "opus",
+            "size": 1000
+          },
+          {
+            "lang": "en",
+            "file": "blobs/6666666666666666666666666666666666666666666666666666666666666666.opus",
+            "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "durationMs": 1200,
+            "format": "opus",
+            "size": 1000
+          },
+          {
+            "lang": "en",
+            "file": "blobs/7777777777777777777777777777777777777777777777777777777777777777.mp3",
+            "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+            "durationMs": 1200,
+            "format": "mp3",
+            "size": 1000
+          }
+        ]
+      },
+      {
+        "id": "p-say-again",
+        "categoryKey": "facilities",
+        "intent": "say_again",
+        "texts": [
+          {
+            "lang": "ja",
+            "text": "もう一度言っていただけますか？"
+          }
+        ],
+        "audio": [
+          {
+            "lang": "ja",
+            "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+            "sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+            "durationMs": 1200,
+            "format": "opus",
+            "size": 1000
+          }
+        ]
+      }
+    ]
+  },
+  "texts": [
+    {
+      "phraseId": "p-toilet",
+      "lang": "zh-Hans",
+      "text": "请问洗手间在哪里？",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "en",
+      "text": "Where is the restroom?",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "ja",
+      "text": "トイレはどこですか？",
+      "actualLang": "ja",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "ko",
+      "text": "화장실이 어디에 있나요?",
+      "actualLang": "ko",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "fr",
+      "text": "Where is the restroom?",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "zh-Hans",
+      "text": "我的孩子走失了。",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "en",
+      "text": "My child is missing.",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "ja",
+      "text": "My child is missing.",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "ko",
+      "text": "My child is missing.",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "fr",
+      "text": "My child is missing.",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "zh-Hans",
+      "text": "もう一度言っていただけますか？",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "en",
+      "text": "もう一度言っていただけますか？",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "ja",
+      "text": "もう一度言っていただけますか？",
+      "actualLang": "ja",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "ko",
+      "text": "もう一度言っていただけますか？",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "fr",
+      "text": "もう一度言っていただけますか？",
+      "actualLang": "ja",
+      "fallback": true
+    }
+  ],
+  "audio": [
+    {
+      "phraseId": "p-toilet",
+      "lang": "zh-Hans",
+      "target": "terminal",
+      "file": "blobs/1111111111111111111111111111111111111111111111111111111111111111.opus",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "zh-Hans",
+      "target": "h5",
+      "file": "blobs/2222222222222222222222222222222222222222222222222222222222222222.mp3",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "en",
+      "target": "terminal",
+      "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.opus",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "en",
+      "target": "h5",
+      "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.opus",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "ja",
+      "target": "terminal",
+      "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.mp3",
+      "actualLang": "ja",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "ja",
+      "target": "h5",
+      "file": "blobs/4444444444444444444444444444444444444444444444444444444444444444.mp3",
+      "actualLang": "ja",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "ko",
+      "target": "terminal",
+      "file": null,
+      "actualLang": null,
+      "fallback": null
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "ko",
+      "target": "h5",
+      "file": null,
+      "actualLang": null,
+      "fallback": null
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "fr",
+      "target": "terminal",
+      "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.opus",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-toilet",
+      "lang": "fr",
+      "target": "h5",
+      "file": "blobs/3333333333333333333333333333333333333333333333333333333333333333.opus",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "zh-Hans",
+      "target": "terminal",
+      "file": "blobs/5555555555555555555555555555555555555555555555555555555555555555.opus",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "zh-Hans",
+      "target": "h5",
+      "file": "blobs/5555555555555555555555555555555555555555555555555555555555555555.opus",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "en",
+      "target": "terminal",
+      "file": "blobs/6666666666666666666666666666666666666666666666666666666666666666.opus",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "en",
+      "target": "h5",
+      "file": "blobs/7777777777777777777777777777777777777777777777777777777777777777.mp3",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "ja",
+      "target": "terminal",
+      "file": "blobs/6666666666666666666666666666666666666666666666666666666666666666.opus",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "ja",
+      "target": "h5",
+      "file": "blobs/7777777777777777777777777777777777777777777777777777777777777777.mp3",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "ko",
+      "target": "terminal",
+      "file": "blobs/6666666666666666666666666666666666666666666666666666666666666666.opus",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "ko",
+      "target": "h5",
+      "file": "blobs/7777777777777777777777777777777777777777777777777777777777777777.mp3",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "fr",
+      "target": "terminal",
+      "file": "blobs/6666666666666666666666666666666666666666666666666666666666666666.opus",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-lost-child",
+      "lang": "fr",
+      "target": "h5",
+      "file": "blobs/7777777777777777777777777777777777777777777777777777777777777777.mp3",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "zh-Hans",
+      "target": "terminal",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "zh-Hans",
+      "target": "h5",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "en",
+      "target": "terminal",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "en",
+      "target": "h5",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "ja",
+      "target": "terminal",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "ja",
+      "target": "h5",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": false
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "ko",
+      "target": "terminal",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "ko",
+      "target": "h5",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "fr",
+      "target": "terminal",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    },
+    {
+      "phraseId": "p-say-again",
+      "lang": "fr",
+      "target": "h5",
+      "file": "blobs/8888888888888888888888888888888888888888888888888888888888888888.opus",
+      "actualLang": "ja",
+      "fallback": true
+    }
+  ],
+  "categoryNames": [
+    {
+      "key": "facilities",
+      "lang": "zh-Hans",
+      "text": "设施",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "key": "facilities",
+      "lang": "en",
+      "text": "Facilities",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "key": "facilities",
+      "lang": "ja",
+      "text": "施設",
+      "actualLang": "ja",
+      "fallback": false
+    },
+    {
+      "key": "facilities",
+      "lang": "ko",
+      "text": "시설",
+      "actualLang": "ko",
+      "fallback": false
+    },
+    {
+      "key": "facilities",
+      "lang": "fr",
+      "text": "Facilities",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "key": "safety",
+      "lang": "zh-Hans",
+      "text": "急救与安全",
+      "actualLang": "zh-Hans",
+      "fallback": false
+    },
+    {
+      "key": "safety",
+      "lang": "en",
+      "text": "First aid and safety",
+      "actualLang": "en",
+      "fallback": false
+    },
+    {
+      "key": "safety",
+      "lang": "ja",
+      "text": "First aid and safety",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "key": "safety",
+      "lang": "ko",
+      "text": "First aid and safety",
+      "actualLang": "en",
+      "fallback": true
+    },
+    {
+      "key": "safety",
+      "lang": "fr",
+      "text": "First aid and safety",
+      "actualLang": "en",
+      "fallback": true
+    }
+  ],
+  "chains": [
+    {
+      "lang": "zh-Hans",
+      "chain": ["zh-Hans", "en"]
+    },
+    {
+      "lang": "en",
+      "chain": ["en", "zh-Hans"]
+    },
+    {
+      "lang": "ja",
+      "chain": ["ja", "en", "zh-Hans"]
+    },
+    {
+      "lang": "ko",
+      "chain": ["ko", "ja", "en", "zh-Hans"]
+    },
+    {
+      "lang": "fr",
+      "chain": ["fr", "en", "zh-Hans"]
+    }
+  ]
+}

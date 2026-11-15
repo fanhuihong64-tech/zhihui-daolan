@@ -38,8 +38,16 @@
     },
     "DeviceEventKind": {
       "type": "string",
-      "enum": ["log", "crash", "peripheral"],
-      "title": "终端事件种类"
+      "enum": [
+        "log",
+        "crash",
+        "peripheral",
+        "offlineSummary",
+        "usageBatch",
+        "rollout_notice_shown"
+      ],
+      "title": "终端事件种类",
+      "description": "rollout_notice_shown：新 App 收到 rollout.notice 后回的「提示已显示」（data.rolloutId）；旧 App 不回，后台据此区分已送达与已显示"
     }
   }
 }

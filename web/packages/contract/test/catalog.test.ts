@@ -68,10 +68,11 @@ describe('内置角色模板', () => {
     expect(template.name.length).toBeGreaterThan(0)
   })
 
-  it('覆盖计划里的 11 个模板，客户租户看不到平台与代理商角色', () => {
-    expect(ROLE_TEMPLATES).toHaveLength(11)
+  it('覆盖计划里的 12 个模板（含二期新增的项目管理员），客户租户看不到平台与代理商角色', () => {
+    expect(ROLE_TEMPLATES).toHaveLength(12)
     const keys = templatesForTenant('customer').map((t) => t.key)
     expect(keys).toContain('tenant.admin')
+    expect(keys).toContain('project.admin')
     expect(keys.some((k) => k.startsWith('platform.') || k.startsWith('agent.'))).toBe(false)
   })
 
@@ -82,12 +83,29 @@ describe('内置角色模板', () => {
     expect(viewer?.permissions.every((p) => p.endsWith('.read'))).toBe(true)
   })
 
+  it('公告权限：项目管理员、内容编辑、审核发布可管理，只读查看只能看', () => {
+    for (const key of ['tenant.editor', 'tenant.publisher'])
+      expect(ROLE_TEMPLATE_BY_KEY.get(key)?.permissions).toContain('release.notice.manage')
+    expect(ROLE_TEMPLATE_BY_KEY.get('tenant.admin')?.permissions).toContain('release.notice.manage')
+    const viewer = ROLE_TEMPLATE_BY_KEY.get('tenant.viewer')?.permissions
+    expect(viewer).toContain('release.notice.read')
+    expect(viewer).not.toContain('release.notice.manage')
+  })
+
   it('密码强度：长度、字符类别、不含账号', () => {
     expect(checkPasswordStrength('short')).not.toHaveLength(0)
     expect(checkPasswordStrength('Mo-bai-2026-ink')).toEqual([])
     expect(checkPasswordStrength('Zhangsan#2026x', ['zhangsan@example.com'])).toContain(
       '不能包含账号本身',
     )
+  })
+})
+
+describe('错误文案不出现付费云端品牌名', () => {
+  // 错误文案会经错误提示直接显示到后台；语音只写「Edge 朗读」或「朗读服务」，付费云端档不显示品牌名
+  it.each(ERROR_KEYS)('%s', (key) => {
+    const { reason, action } = errorCatalog[key]
+    expect(`${reason} ${action}`).not.toMatch(/azure/i)
   })
 })
 

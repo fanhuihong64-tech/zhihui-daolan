@@ -104,7 +104,7 @@ object ZjTokens {
         surfaceHover = Color(0x0A171715),
         surfaceInverse = Color(0xFF171715),
         surfaceInverseHover = Color(0xFF242422),
-        surfaceOverlay = Color(0x52171715),
+        surfaceOverlay = Color(0x7A171715),
         textPrimary = Color(0xFF171715),
         textSecondary = Color(0xFF52524F),
         textMuted = Color(0xFF6D6D68),
@@ -275,9 +275,9 @@ object ZjTokens {
     /** 圆角：标签 · 控件 · 卡片 · 面板 · 圆形 */
     object Radius {
         val tag = 6.dp
-        val control = 8.dp
-        val card = 12.dp
-        val panel = 16.dp
+        val control = 10.dp
+        val card = 14.dp
+        val panel = 18.dp
         val round = 9999.dp
     }
 
@@ -332,6 +332,8 @@ object ZjTokens {
         const val dropdown = 1000.0f
         const val overlay = 1100.0f
         const val modal = 1200.0f
+        const val overlayStacked = 1250.0f
+        const val modalStacked = 1260.0f
         const val popover = 1300.0f
         const val toast = 1400.0f
         const val tooltip = 1500.0f
@@ -339,6 +341,9 @@ object ZjTokens {
 
     /** 动效：全局一条曲线；时长 ms，上限 350 */
     object Motion {
+        const val durationFastMs = 120
+        const val durationBaseMs = 200
+        const val durationSlowMs = 320
         const val durationPressMs = 120
         const val durationHoverMs = 160
         const val durationMenuMs = 200

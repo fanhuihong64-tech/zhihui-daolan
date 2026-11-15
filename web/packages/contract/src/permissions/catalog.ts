@@ -48,6 +48,7 @@ export const permissionCatalog = {
   'device.unit.screenshot': '远程截屏',
   'device.unit.revoke': '吊销设备凭据（设备立即断开）',
   'device.unit.retire': '退役设备（解绑设备位、清除终端数据）',
+  'device.unit.delete': '删除设备（物理删除记录，先吊销再删）',
   'device.slot.read': '查看设备位与激活码状态',
   'device.slot.manage': '新建、修改、停用设备位，生成与作废激活码',
   'device.command.read': '查看指令与回执',
@@ -78,6 +79,18 @@ export const permissionCatalog = {
   'release.rollout.read': '查看下发进度与每台设备的同步状态',
   'release.rollout.manage': '下发版本到设备、暂停 / 继续 / 重试下发、管理设备组',
   'release.rollout.rollback': '一键回滚到上一版',
+  'release.customize.edit': '编辑终端外观定制草稿（主题、布局、模块、屏保、计划）',
+  'release.notice.read': '查看项目公告',
+  'release.notice.manage': '新建、修改、删除项目公告',
+  // insight：数据统计（终端匿名互动汇总）
+  'insight.stats.read': '查看数据统计（使用次数、热门点位、设备位对比）',
+  'insight.stats.export': '导出数据统计 CSV',
+  // ai：实时语音翻译（多语言与语音 §6、§8.5；对象级覆盖到 voice 功能包）
+  'ai.livetranslate.use': '使用实时翻译测试台，浏览与试听常用短语库',
+  'ai.livetranslate.configure': '配置实时翻译：维护常用短语库、生成短语音频、选择翻译提供方',
+  // assist：现场求助（docs/现场求助与通话.md）。属于基础包：求助是安全功能，不随套餐关掉
+  'assist.request.handle': '接收现场求助告警，接单、回文字、标为已解决或误报，查看求助记录',
+  'assist.settings.manage': '设置项目的景区救援电话与求助通知接收人',
   // ops：运维（总纲 ⑧）
   'ops.alert.read': '查看告警',
   'ops.ticket.manage': '处理工单',
@@ -123,8 +136,10 @@ export const moduleFeature: Record<string, Feature> = {
   device: 'core',
   content: 'core',
   media: 'core',
+  assist: 'core',
   ai: 'ai',
   release: 'release',
+  insight: 'core',
   ops: 'ops',
   agent: 'agent',
   platform: 'platform',

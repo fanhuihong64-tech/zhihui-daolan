@@ -11,6 +11,12 @@
           "items": {
             "$ref": "#/$defs/PackagePoi"
           }
+        },
+        "icons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackagePoiIcon"
+          }
         }
       },
       "required": ["pois"],
@@ -69,6 +75,44 @@
             "$ref": "#/$defs/PackageText"
           }
         },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "closedReason": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["text", "media", "audio", "gallery"]
+              },
+              "mediaId": {
+                "type": "string"
+              },
+              "mediaIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          }
+        },
         "images": {
           "type": "array",
           "items": {
@@ -86,6 +130,9 @@
           "items": {
             "$ref": "#/$defs/PackageMediaRef"
           }
+        },
+        "playback": {
+          "$ref": "#/$defs/PackagePoiPlayback"
         }
       },
       "required": [
@@ -257,11 +304,145 @@
               "type": "null"
             }
           ]
+        },
+        "id": {
+          "type": "string"
         }
       },
       "required": ["lang", "file", "sha256", "durationMs"],
       "additionalProperties": false,
       "title": "音频 / 图片 / 视频引用（哈希寻址）"
+    },
+    "PackagePoiPlayback": {
+      "type": "object",
+      "properties": {
+        "advance": {
+          "type": "string",
+          "enum": ["auto", "manual"]
+        },
+        "imageMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "narration": {
+          "type": "string",
+          "enum": ["pause_narration", "mute_video"]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackagePlaybackItem"
+          }
+        }
+      },
+      "required": ["advance", "imageMs", "narration", "items"],
+      "additionalProperties": false,
+      "title": "点位图片视频播放编排（v1.4）"
+    },
+    "PackagePlaybackItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "videoEnd": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["next", "loop"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "captions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        }
+      },
+      "required": ["kind", "file", "durationMs"],
+      "additionalProperties": false,
+      "title": "点位播放顺序中的一项（v1.4）"
+    },
+    "PackagePoiIcon": {
+      "type": "object",
+      "properties": {
+        "iconKey": {
+          "type": "string",
+          "pattern": "^ic_poi_[a-z_]+$"
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+          "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256（小写十六进制）"
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{2,8}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rasterFile": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._/-]{1,200}$",
+              "description": "包内相对路径（不能以 / 开头、不能含 ..）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rasterSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256（小写十六进制）"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["iconKey", "file", "sha256", "format", "size"],
+      "additionalProperties": false,
+      "title": "项目自定义点位图标（v1.4）"
     }
   }
 }

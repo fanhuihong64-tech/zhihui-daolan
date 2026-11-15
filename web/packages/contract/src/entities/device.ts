@@ -1,10 +1,13 @@
 import { z } from 'zod'
 import { auditFieldsSchema, idSchema, timestampSchema } from '../conventions/index.js'
 import {
+  assistTierSchema,
+  deviceCapabilitiesSchema,
   deviceCommandKindSchema,
   deviceErrorInfoSchema,
   deviceHeartbeatPayloadSchema,
   deviceScreenSchema,
+  setPowerScheduleParamsSchema,
 } from '../device/index.js'
 import { geoPointSchema, pixelPointSchema } from './common.js'
 
@@ -29,6 +32,32 @@ export const deviceHealthSchema = z
   .meta({ description: '健康规则的综合结论；unknown 表示还没有心跳' })
 
 export type DeviceHealth = z.infer<typeof deviceHealthSchema>
+
+/**
+ * 期望配置（0029）：后台希望终端保持的持久设置，由配置类指令（setVolume/setBrightness/setPowerSchedule）
+ * 写入，存设备位（换机继承）、无设备位的设备存设备自身。只带出现过的键；空对象 = 未纳管。
+ */
+export const deviceDesiredConfigSchema = z
+  .object({
+    volume: z.int().min(0).max(100).optional().meta({ description: '期望音量 0–100' }),
+    brightness: z.int().min(0).max(100).optional().meta({ description: '期望亮度 0–100' }),
+    powerSchedule: setPowerScheduleParamsSchema
+      .optional()
+      .meta({ description: '期望的定时开关机（空 rules = 取消）' }),
+  })
+  .meta({ id: 'DeviceDesiredConfig', title: '期望配置' })
+
+export type DeviceDesiredConfig = z.infer<typeof deviceDesiredConfigSchema>
+
+/**
+ * 配置同步状态（0029，服务端按期望/实际/最近配置指令派生，不落库）：
+ * synced 已生效；syncing 同步中（含期望未下发完、或实际已漂移待重连对账重推）；failed 最近一次配置指令失败，可重试。
+ */
+export const deviceConfigStatusSchema = z
+  .enum(['synced', 'syncing', 'failed', 'pending_online'])
+  .meta({ id: 'DeviceConfigStatus', title: '配置同步状态' })
+
+export type DeviceConfigStatus = z.infer<typeof deviceConfigStatusSchema>
 
 export const deviceHealthIssueSchema = z
   .object({
@@ -72,6 +101,19 @@ export const deviceSchema = z
     health: deviceHealthSchema,
     healthIssues: z.array(deviceHealthIssueSchema),
     telemetry: deviceHeartbeatPayloadSchema.nullable().meta({ description: '最近一次心跳' }),
+    capabilities: deviceCapabilitiesSchema.nullable().meta({
+      description: '设备能力（摄像头、麦克风、扬声器、板卡），心跳或注册时上报；旧终端为 null',
+    }),
+    assistTier: assistTierSchema
+      .nullable()
+      .meta({ description: '能提供的最高求助档；没上报能力为 null（设备页显示「仅求助」）' }),
+    desiredConfig: deviceDesiredConfigSchema
+      .optional()
+      .meta({ description: '期望配置（0029）：设备位的期望（无设备位时为设备自身）；未纳管为 {}' }),
+    configStatus: deviceConfigStatusSchema
+      .nullable()
+      .optional()
+      .meta({ description: '配置同步状态（0029）；没有期望配置时为 null' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'Device', title: '设备' })
@@ -125,6 +167,9 @@ export const deviceSlotSchema = z
       .meta({ description: '计划安装的屏幕规格（字号系数按对角线英寸取）' }),
     tags: z.array(z.string().min(1).max(32)).max(20),
     status: deviceSlotStatusSchema,
+    deviceType: z
+      .object({ id: idSchema, key: z.string(), name: z.string() })
+      .meta({ description: '设备类型（平台目录）' }),
     currentDeviceId: idSchema.nullable(),
     activationCode: z
       .object({
@@ -134,6 +179,13 @@ export const deviceSlotSchema = z
       })
       .nullable()
       .meta({ description: '当前有效激活码的提示（明文只在生成时返回一次）' }),
+    desiredConfig: deviceDesiredConfigSchema
+      .optional()
+      .meta({ description: '期望配置（0029）：配置的主人，换机不换配置；未纳管为 {}' }),
+    configStatus: deviceConfigStatusSchema
+      .nullable()
+      .optional()
+      .meta({ description: '在役设备对期望配置的同步状态（0029）；没有在役设备或未纳管为 null' }),
   })
   .extend(auditFieldsSchema.shape)
   .meta({ id: 'DeviceSlot', title: '设备位' })
@@ -229,6 +281,9 @@ export const deviceHeartbeatSchema = z
     deviceId: idSchema,
     receivedAt: timestampSchema,
     payload: deviceHeartbeatPayloadSchema,
+    backfilled: z.boolean().meta({
+      description: '终端重连后补报的离线期样本（receivedAt 为终端记录时间，已按时钟偏差校正）',
+    }),
   })
   .meta({ id: 'DeviceHeartbeat', title: '心跳快照' })
 

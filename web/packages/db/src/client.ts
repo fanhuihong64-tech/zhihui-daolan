@@ -15,6 +15,12 @@ export interface PoolOptions {
   /** 出现在 pg_stat_activity.application_name，排查时分辨是谁的连接 */
   applicationName?: string
   max?: number
+  /** 保底常驻连接数（默认 0）；>0 时池子不会在空闲后把连接全部关掉，突发请求不必现场建连 */
+  min?: number
+  /** 空闲连接保留时长（毫秒，默认 30 秒） */
+  idleTimeoutMillis?: number
+  /** 等待可用连接的超时（毫秒，默认 5 秒）；池满时排队超过这个时长直接报错 */
+  connectionTimeoutMillis?: number
   /** 单条语句超时（毫秒），防止慢查询拖垮连接池；0 = 不限 */
   statementTimeoutMs?: number
 }
@@ -27,8 +33,9 @@ export function createPool(options: PoolOptions): pg.Pool {
     connectionString: options.url,
     application_name: options.applicationName ?? 'zhijing',
     max: options.max ?? 10,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    min: options.min ?? 0,
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
+    connectionTimeoutMillis: options.connectionTimeoutMillis ?? 5_000,
     options: '-c TimeZone=UTC',
     ...(options.statementTimeoutMs ? { statement_timeout: options.statementTimeoutMs } : {}),
   })

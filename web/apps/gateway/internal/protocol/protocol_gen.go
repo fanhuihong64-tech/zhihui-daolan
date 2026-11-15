@@ -3,6 +3,118 @@
 // Package protocol 是设备长连接与匿名期接口的消息类型，与安卓 Kotlin 类型同源。
 package protocol
 
+// AssistAckPayload 求助已受理 / 状态变化（网关 → 终端）。
+type AssistAckPayload struct {
+	LocalID   string          `json:"localId"`
+	RequestID string          `json:"requestId"`
+	Status    AssistStatus    `json:"status"`
+	Handling  *AssistHandling `json:"handling,omitempty"`
+	Merged    bool            `json:"merged"`
+	At        string          `json:"at"`
+}
+
+// AssistHandling 处理方式。
+type AssistHandling string
+
+// AssistHandling 的取值。
+const (
+	AssistHandlingVideo  AssistHandling = "video"
+	AssistHandlingVoice  AssistHandling = "voice"
+	AssistHandlingText   AssistHandling = "text"
+	AssistHandlingOnsite AssistHandling = "onsite"
+)
+
+// AssistIceServer ICE 服务器。
+type AssistIceServer struct {
+	Urls       []string `json:"urls"`
+	Username   *string  `json:"username,omitempty"`
+	Credential *string  `json:"credential,omitempty"`
+}
+
+// AssistRaisePayload 求助（终端 → 网关）。
+type AssistRaisePayload struct {
+	LocalID      string              `json:"localId"`
+	Reason       AssistReason        `json:"reason"`
+	Tier         AssistTier          `json:"tier"`
+	RaisedAt     string              `json:"raisedAt"`
+	Queued       bool                `json:"queued"`
+	Lang         *string             `json:"lang,omitempty"`
+	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
+}
+
+// AssistReason 求助原因。
+type AssistReason string
+
+// AssistReason 的取值。
+const (
+	AssistReasonUnwell     AssistReason = "unwell"
+	AssistReasonDirections AssistReason = "directions"
+	AssistReasonLost       AssistReason = "lost"
+	AssistReasonOther      AssistReason = "other"
+)
+
+// AssistReplyPayload 管理员文字回复（网关 → 终端）。
+type AssistReplyPayload struct {
+	RequestID string `json:"requestId"`
+	LocalID   string `json:"localId"`
+	ReplyID   string `json:"replyId"`
+	Text      string `json:"text"`
+	At        string `json:"at"`
+}
+
+// AssistSignalKind 通话信令种类。
+type AssistSignalKind string
+
+// AssistSignalKind 的取值。
+const (
+	AssistSignalKindRing      AssistSignalKind = "ring"
+	AssistSignalKindOffer     AssistSignalKind = "offer"
+	AssistSignalKindAnswer    AssistSignalKind = "answer"
+	AssistSignalKindCandidate AssistSignalKind = "candidate"
+	AssistSignalKindDegrade   AssistSignalKind = "degrade"
+	AssistSignalKindHangup    AssistSignalKind = "hangup"
+)
+
+// AssistSignalPayload 通话信令。
+type AssistSignalPayload struct {
+	RequestID string                   `json:"requestId"`
+	CallID    string                   `json:"callId"`
+	Kind      AssistSignalKind         `json:"kind"`
+	Media     AssistSignalPayloadMedia `json:"media"`
+	Data      map[string]any           `json:"data,omitempty"`
+}
+
+// AssistSignalPayloadMedia 通话媒体。
+type AssistSignalPayloadMedia string
+
+// AssistSignalPayloadMedia 的取值。
+const (
+	AssistSignalPayloadMediaVideo AssistSignalPayloadMedia = "video"
+	AssistSignalPayloadMediaVoice AssistSignalPayloadMedia = "voice"
+)
+
+// AssistStatus 求助单状态。
+type AssistStatus string
+
+// AssistStatus 的取值。
+const (
+	AssistStatusPending    AssistStatus = "pending"
+	AssistStatusHandling   AssistStatus = "handling"
+	AssistStatusResolved   AssistStatus = "resolved"
+	AssistStatusFalseAlarm AssistStatus = "false_alarm"
+)
+
+// AssistTier 求助能力档。
+type AssistTier string
+
+// AssistTier 的取值。
+const (
+	AssistTierVideo AssistTier = "video"
+	AssistTierVoice AssistTier = "voice"
+	AssistTierText  AssistTier = "text"
+	AssistTierAlarm AssistTier = "alarm"
+)
+
 // DeviceActivateRequest 用激活码激活。
 type DeviceActivateRequest struct {
 	RegistrationID string `json:"registrationId"`
@@ -27,6 +139,36 @@ type DeviceAuthRefresh struct {
 	Token string `json:"token"`
 }
 
+// DeviceBoard 板卡识别结果。
+type DeviceBoard struct {
+	Soc   *string  `json:"soc,omitempty"`
+	Key   *string  `json:"key,omitempty"`
+	Name  *string  `json:"name,omitempty"`
+	Notes []string `json:"notes"`
+}
+
+// DeviceCameraKind 摄像头来源。
+type DeviceCameraKind string
+
+// DeviceCameraKind 的取值。
+const (
+	DeviceCameraKindNone     DeviceCameraKind = "none"
+	DeviceCameraKindBuiltin  DeviceCameraKind = "builtin"
+	DeviceCameraKindExternal DeviceCameraKind = "external"
+	DeviceCameraKindUvc      DeviceCameraKind = "uvc"
+)
+
+// DeviceCapabilities 设备能力（摄像头、麦克风、扬声器、板卡）。
+type DeviceCapabilities struct {
+	Camera      DeviceCameraKind     `json:"camera"`
+	CameraCount int64                `json:"cameraCount"`
+	Microphone  DeviceMicrophoneKind `json:"microphone"`
+	Speaker     bool                 `json:"speaker"`
+	Board       DeviceBoard          `json:"board"`
+	Tier        AssistTier           `json:"tier"`
+	DetectedAt  string               `json:"detectedAt"`
+}
+
 // DeviceCommandAck 指令回执。
 type DeviceCommandAck struct {
 	CommandID string             `json:"commandId"`
@@ -40,15 +182,16 @@ type DeviceCommandKind string
 
 // DeviceCommandKind 的取值。
 const (
-	DeviceCommandKindReboot           DeviceCommandKind = "reboot"
-	DeviceCommandKindScreenshot       DeviceCommandKind = "screenshot"
-	DeviceCommandKindSetVolume        DeviceCommandKind = "setVolume"
-	DeviceCommandKindSetBrightness    DeviceCommandKind = "setBrightness"
-	DeviceCommandKindSetPowerSchedule DeviceCommandKind = "setPowerSchedule"
-	DeviceCommandKindRefreshContent   DeviceCommandKind = "refreshContent"
-	DeviceCommandKindUpdateContent    DeviceCommandKind = "updateContent"
-	DeviceCommandKindScreenOff        DeviceCommandKind = "screenOff"
-	DeviceCommandKindScreenOn         DeviceCommandKind = "screenOn"
+	DeviceCommandKindReboot            DeviceCommandKind = "reboot"
+	DeviceCommandKindScreenshot        DeviceCommandKind = "screenshot"
+	DeviceCommandKindSetVolume         DeviceCommandKind = "setVolume"
+	DeviceCommandKindSetBrightness     DeviceCommandKind = "setBrightness"
+	DeviceCommandKindSetPowerSchedule  DeviceCommandKind = "setPowerSchedule"
+	DeviceCommandKindRefreshContent    DeviceCommandKind = "refreshContent"
+	DeviceCommandKindUpdateContent     DeviceCommandKind = "updateContent"
+	DeviceCommandKindScreenOff         DeviceCommandKind = "screenOff"
+	DeviceCommandKindScreenOn          DeviceCommandKind = "screenOn"
+	DeviceCommandKindRotateCredentials DeviceCommandKind = "rotateCredentials"
 )
 
 // DeviceCommandPayload 指令。
@@ -70,6 +213,45 @@ const (
 	DeviceCommandPhaseSucceeded DeviceCommandPhase = "succeeded"
 	DeviceCommandPhaseFailed    DeviceCommandPhase = "failed"
 	DeviceCommandPhaseRejected  DeviceCommandPhase = "rejected"
+)
+
+// DeviceContentDesiredRequest 查询本机应有的内容版本。
+type DeviceContentDesiredRequest struct {
+	AccessToken string               `json:"accessToken"`
+	ContentHash *string              `json:"contentHash,omitempty"`
+	Trigger     DeviceContentTrigger `json:"trigger"`
+}
+
+// DeviceContentDesiredResponse 本机应有的内容版本。
+type DeviceContentDesiredResponse struct {
+	State       DeviceContentState `json:"state"`
+	ReleaseID   *string            `json:"releaseId,omitempty"`
+	ReleaseSeq  *int64             `json:"releaseSeq,omitempty"`
+	ContentHash *string            `json:"contentHash,omitempty"`
+	RolloutID   *string            `json:"rolloutId,omitempty"`
+	CommandID   *string            `json:"commandId,omitempty"`
+	Params      map[string]any     `json:"params,omitempty"`
+}
+
+// DeviceContentState 内容是否最新。
+type DeviceContentState string
+
+// DeviceContentState 的取值。
+const (
+	DeviceContentStateNone    DeviceContentState = "none"
+	DeviceContentStateCurrent DeviceContentState = "current"
+	DeviceContentStateUpdate  DeviceContentState = "update"
+	DeviceContentStateWaiting DeviceContentState = "waiting"
+)
+
+// DeviceContentTrigger 查询期望版本的起因。
+type DeviceContentTrigger string
+
+// DeviceContentTrigger 的取值。
+const (
+	DeviceContentTriggerCommand   DeviceContentTrigger = "command"
+	DeviceContentTriggerBoot      DeviceContentTrigger = "boot"
+	DeviceContentTriggerReconnect DeviceContentTrigger = "reconnect"
 )
 
 // DeviceEnvelope 长连接消息信封。
@@ -99,9 +281,12 @@ type DeviceEventKind string
 
 // DeviceEventKind 的取值。
 const (
-	DeviceEventKindLog        DeviceEventKind = "log"
-	DeviceEventKindCrash      DeviceEventKind = "crash"
-	DeviceEventKindPeripheral DeviceEventKind = "peripheral"
+	DeviceEventKindLog                DeviceEventKind = "log"
+	DeviceEventKindCrash              DeviceEventKind = "crash"
+	DeviceEventKindPeripheral         DeviceEventKind = "peripheral"
+	DeviceEventKindOfflineSummary     DeviceEventKind = "offlineSummary"
+	DeviceEventKindUsageBatch         DeviceEventKind = "usageBatch"
+	DeviceEventKindRolloutNoticeShown DeviceEventKind = "rollout_notice_shown"
 )
 
 // DeviceEventPayload 终端事件。
@@ -124,33 +309,35 @@ const (
 
 // DeviceHardware 硬件信息。
 type DeviceHardware struct {
-	Fingerprint  string       `json:"fingerprint"`
-	Model        string       `json:"model"`
-	Manufacturer *string      `json:"manufacturer,omitempty"`
-	SerialNumber *string      `json:"serialNumber,omitempty"`
-	MACAddress   *string      `json:"macAddress,omitempty"`
-	OSVersion    string       `json:"osVersion"`
-	AppVersion   string       `json:"appVersion"`
-	Screen       DeviceScreen `json:"screen"`
+	Fingerprint  string              `json:"fingerprint"`
+	Model        string              `json:"model"`
+	Manufacturer *string             `json:"manufacturer,omitempty"`
+	SerialNumber *string             `json:"serialNumber,omitempty"`
+	MACAddress   *string             `json:"macAddress,omitempty"`
+	OSVersion    string              `json:"osVersion"`
+	AppVersion   string              `json:"appVersion"`
+	Screen       DeviceScreen        `json:"screen"`
+	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
 }
 
 // DeviceHeartbeatPayload 心跳。
 type DeviceHeartbeatPayload struct {
-	Seq            int64         `json:"seq"`
-	UptimeSeconds  int64         `json:"uptimeSeconds"`
-	Network        DeviceNetwork `json:"network"`
-	StorageTotalMb *int64        `json:"storageTotalMb,omitempty"`
-	StorageFreeMb  *int64        `json:"storageFreeMb,omitempty"`
-	MemoryTotalMb  *int64        `json:"memoryTotalMb,omitempty"`
-	MemoryFreeMb   *int64        `json:"memoryFreeMb,omitempty"`
-	CPUPercent     *float64      `json:"cpuPercent,omitempty"`
-	TemperatureC   *float64      `json:"temperatureC,omitempty"`
-	Volume         *int64        `json:"volume,omitempty"`
-	Brightness     *int64        `json:"brightness,omitempty"`
-	ScreenOn       *bool         `json:"screenOn,omitempty"`
-	AppVersion     string        `json:"appVersion"`
-	ContentVersion *string       `json:"contentVersion,omitempty"`
-	ClockSkewMs    *int64        `json:"clockSkewMs,omitempty"`
+	Seq            int64               `json:"seq"`
+	UptimeSeconds  int64               `json:"uptimeSeconds"`
+	Network        DeviceNetwork       `json:"network"`
+	StorageTotalMb *int64              `json:"storageTotalMb,omitempty"`
+	StorageFreeMb  *int64              `json:"storageFreeMb,omitempty"`
+	MemoryTotalMb  *int64              `json:"memoryTotalMb,omitempty"`
+	MemoryFreeMb   *int64              `json:"memoryFreeMb,omitempty"`
+	CPUPercent     *float64            `json:"cpuPercent,omitempty"`
+	TemperatureC   *float64            `json:"temperatureC,omitempty"`
+	Volume         *int64              `json:"volume,omitempty"`
+	Brightness     *int64              `json:"brightness,omitempty"`
+	ScreenOn       *bool               `json:"screenOn,omitempty"`
+	AppVersion     string              `json:"appVersion"`
+	ContentVersion *string             `json:"contentVersion,omitempty"`
+	ClockSkewMs    *int64              `json:"clockSkewMs,omitempty"`
+	Capabilities   *DeviceCapabilities `json:"capabilities,omitempty"`
 }
 
 // DeviceHello 连接建立。
@@ -166,13 +353,28 @@ type DeviceMessageType string
 
 // DeviceMessageType 的取值。
 const (
-	DeviceMessageTypeHello       DeviceMessageType = "hello"
-	DeviceMessageTypeHeartbeat   DeviceMessageType = "heartbeat"
-	DeviceMessageTypeCommand     DeviceMessageType = "command"
-	DeviceMessageTypeCommandAck  DeviceMessageType = "command.ack"
-	DeviceMessageTypeAuthRefresh DeviceMessageType = "auth.refresh"
-	DeviceMessageTypeEvent       DeviceMessageType = "event"
-	DeviceMessageTypeError       DeviceMessageType = "error"
+	DeviceMessageTypeHello         DeviceMessageType = "hello"
+	DeviceMessageTypeHeartbeat     DeviceMessageType = "heartbeat"
+	DeviceMessageTypeCommand       DeviceMessageType = "command"
+	DeviceMessageTypeCommandAck    DeviceMessageType = "command.ack"
+	DeviceMessageTypeAuthRefresh   DeviceMessageType = "auth.refresh"
+	DeviceMessageTypeEvent         DeviceMessageType = "event"
+	DeviceMessageTypeError         DeviceMessageType = "error"
+	DeviceMessageTypeAssistRaise   DeviceMessageType = "assist.raise"
+	DeviceMessageTypeAssistAck     DeviceMessageType = "assist.ack"
+	DeviceMessageTypeAssistReply   DeviceMessageType = "assist.reply"
+	DeviceMessageTypeAssistSignal  DeviceMessageType = "assist.signal"
+	DeviceMessageTypeRolloutNotice DeviceMessageType = "rollout.notice"
+)
+
+// DeviceMicrophoneKind 麦克风来源。
+type DeviceMicrophoneKind string
+
+// DeviceMicrophoneKind 的取值。
+const (
+	DeviceMicrophoneKindNone    DeviceMicrophoneKind = "none"
+	DeviceMicrophoneKindBuiltin DeviceMicrophoneKind = "builtin"
+	DeviceMicrophoneKindUsb     DeviceMicrophoneKind = "usb"
 )
 
 // DeviceNetwork 网络。
@@ -192,6 +394,21 @@ const (
 	DeviceNetworkTypeCellular DeviceNetworkType = "cellular"
 	DeviceNetworkTypeUnknown  DeviceNetworkType = "unknown"
 )
+
+// DeviceOfflineSample 离线期心跳样本。
+type DeviceOfflineSample struct {
+	At        string                 `json:"at"`
+	Heartbeat DeviceHeartbeatPayload `json:"heartbeat"`
+}
+
+// DeviceOfflineSummary 离线心跳补报。
+type DeviceOfflineSummary struct {
+	OfflineFrom string                `json:"offlineFrom"`
+	OfflineTo   string                `json:"offlineTo"`
+	Samples     []DeviceOfflineSample `json:"samples"`
+	Dropped     int64                 `json:"dropped"`
+	Reboots     *int64                `json:"reboots,omitempty"`
+}
 
 // DevicePollRequest 轮询激活状态。
 type DevicePollRequest struct {
@@ -247,6 +464,29 @@ type DeviceRegisterResponse struct {
 	PollWaitSeconds int64   `json:"pollWaitSeconds"`
 }
 
+// DeviceRolloutNoticeShown 更新提示已显示。
+type DeviceRolloutNoticeShown struct {
+	RolloutID string `json:"rolloutId"`
+}
+
+// DeviceRotateRequest 轮换设备凭据。
+type DeviceRotateRequest struct {
+	DeviceID     string          `json:"deviceId"`
+	CredentialID string          `json:"credentialId"`
+	Timestamp    string          `json:"timestamp"`
+	Nonce        string          `json:"nonce"`
+	NewPublicKey DevicePublicKey `json:"newPublicKey"`
+	Signature    string          `json:"signature"`
+	NewSignature string          `json:"newSignature"`
+}
+
+// DeviceRotateResponse 新凭据。
+type DeviceRotateResponse struct {
+	CredentialID string `json:"credentialId"`
+	RotatedAt    string `json:"rotatedAt"`
+	ServerTime   string `json:"serverTime"`
+}
+
 // DeviceScreen 屏幕规格。
 type DeviceScreen struct {
 	WidthPx        int64    `json:"widthPx"`
@@ -272,6 +512,41 @@ type DeviceTokenResponse struct {
 	ServerTime  string  `json:"serverTime"`
 }
 
+// DeviceUsageBatch 终端互动事件批量上报。
+type DeviceUsageBatch struct {
+	Events []DeviceUsageEvent `json:"events"`
+}
+
+// DeviceUsageEvent 终端互动事件。
+type DeviceUsageEvent struct {
+	ID         string               `json:"id"`
+	Type       DeviceUsageEventType `json:"type"`
+	SessionID  string               `json:"sessionId"`
+	Lang       string               `json:"lang"`
+	ReleaseSeq *int64               `json:"releaseSeq,omitempty"`
+	OccurredAt string               `json:"occurredAt"`
+	ObjectID   *string              `json:"objectId,omitempty"`
+	DurationMs *int64               `json:"durationMs,omitempty"`
+	Completed  *bool                `json:"completed,omitempty"`
+	ToLang     *string              `json:"toLang,omitempty"`
+}
+
+// DeviceUsageEventType 互动事件种类（数据统计）。
+type DeviceUsageEventType string
+
+// DeviceUsageEventType 的取值。
+const (
+	DeviceUsageEventTypeSessionStarted  DeviceUsageEventType = "session.started"
+	DeviceUsageEventTypeSessionEnded    DeviceUsageEventType = "session.ended"
+	DeviceUsageEventTypePoiOpened       DeviceUsageEventType = "poi.opened"
+	DeviceUsageEventTypeNarrationPlayed DeviceUsageEventType = "narration.played"
+	DeviceUsageEventTypeRouteGenerated  DeviceUsageEventType = "route.generated"
+	DeviceUsageEventTypeLanguageChanged DeviceUsageEventType = "language.changed"
+	DeviceUsageEventTypeQrHandoff       DeviceUsageEventType = "qr.handoff"
+	DeviceUsageEventTypeNoticeOpened    DeviceUsageEventType = "notice.opened"
+	DeviceUsageEventTypeAssistRequested DeviceUsageEventType = "assist.requested"
+)
+
 // PowerScheduleRule 开关机规则。
 type PowerScheduleRule struct {
 	Days []int64 `json:"days"`
@@ -281,6 +556,19 @@ type PowerScheduleRule struct {
 
 // RebootParams 重启。
 type RebootParams struct{}
+
+// RolloutNoticePayload 下发开始提示。
+type RolloutNoticePayload struct {
+	RolloutID       string                  `json:"rolloutId"`
+	ReleaseSeq      int64                   `json:"releaseSeq"`
+	VersionLabel    string                  `json:"versionLabel"`
+	Kind            UpdateContentNoticeKind `json:"kind"`
+	EstimatedBytes  int64                   `json:"estimatedBytes"`
+	Batch           int64                   `json:"batch"`
+	ExpectedStartAt *string                 `json:"expectedStartAt,omitempty"`
+	Title           string                  `json:"title"`
+	Quiet           bool                    `json:"quiet"`
+}
 
 // ScreenshotParams 截屏。
 type ScreenshotParams struct {
@@ -303,3 +591,15 @@ type SetPowerScheduleParams struct {
 type SetVolumeParams struct {
 	Level int64 `json:"level"`
 }
+
+// UpdateContentNoticeKind 更新提示种类。
+type UpdateContentNoticeKind string
+
+// UpdateContentNoticeKind 的取值。
+const (
+	UpdateContentNoticeKindContent     UpdateContentNoticeKind = "content"
+	UpdateContentNoticeKindCustomize   UpdateContentNoticeKind = "customize"
+	UpdateContentNoticeKindStandby     UpdateContentNoticeKind = "standby"
+	UpdateContentNoticeKindSettings    UpdateContentNoticeKind = "settings"
+	UpdateContentNoticeKindDeviceLayer UpdateContentNoticeKind = "device_layer"
+)

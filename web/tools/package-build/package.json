@@ -14,8 +14,7 @@
     "@zhijing/core": "workspace:*",
     "@zhijing/pack": "workspace:*",
     "@zhijing/storage": "workspace:*",
-    "pg": "catalog:",
-    "pinyin-pro": "catalog:"
+    "pg": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
