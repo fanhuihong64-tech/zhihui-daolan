@@ -22,10 +22,14 @@ export const DEVICE_PROTOCOL_VERSION = 1
 
 /** 设备码 / 激活码字母表：去掉易混的 0 O 1 I，共 32 个字符（每位 5 bit）。 */
 export const DEVICE_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-/** 设备码：8 位，约 40 bit，10 分钟有效，终端到期前轮换。 */
-export const DEVICE_CODE_LENGTH = 8
+/** 设备码：6 位（展示为 XXX XXX），约 30 bit，10 分钟有效，终端到期前轮换、撞码重试。 */
+export const DEVICE_CODE_LENGTH = 6
 export const DEVICE_CODE_TTL_SECONDS = 600
-/** 激活码：12 位（展示为 XXXX-XXXX-XXXX），约 60 bit，一次性，默认 90 天。 */
+/** 短激活码：6 位（展示为 XXX-XXX），后台发给终端当场输入；与设备码一样一位一位念得清。 */
+export const SHORT_ACTIVATION_CODE_LENGTH = 6
+/** 短激活码默认有效分钟数（只在前台口头念，过期重发即可）。 */
+export const SHORT_ACTIVATION_CODE_DEFAULT_TTL_MINUTES = 30
+/** 长激活码：12 位（展示为 XXXX-XXXX-XXXX），一次性，默认 90 天；印在旧标签上的码继续有效。 */
 export const ACTIVATION_CODE_LENGTH = 12
 export const ACTIVATION_CODE_DEFAULT_TTL_DAYS = 90
 /** 访问令牌有效期（秒）与换令牌时间戳允许的偏差（秒）。 */
@@ -47,9 +51,11 @@ export function normalizeDeviceCode(input: string): string {
   return input.replace(/[\s-]/g, '').toUpperCase()
 }
 
-/** 激活码按 4 位分组展示。 */
+/** 激活码按 4 位分组展示（12 位长码）；6 位短码按 3 位分组。 */
 export function formatActivationCode(code: string): string {
-  return normalizeDeviceCode(code).replace(/(.{4})(?=.)/g, '$1-')
+  const normalized = normalizeDeviceCode(code)
+  const group = normalized.length === SHORT_ACTIVATION_CODE_LENGTH ? 3 : 4
+  return normalized.replace(new RegExp(`(.{${group}})(?=.)`, 'g'), '$1-')
 }
 
 export function isWellFormedCode(code: string, length: number): boolean {
@@ -219,7 +225,7 @@ export const deviceRegisterResponseSchema = z
     pollToken: z
       .string()
       .meta({ description: '只给这台终端的轮询凭证（只返回这一次，终端本地保存）' }),
-    deviceCode: z.string().meta({ description: '8 位设备码，显示在屏幕上' }),
+    deviceCode: z.string().meta({ description: '6 位设备码，显示在屏幕上' }),
     expiresAt: timestampSchema,
     claimUrl: z
       .string()
@@ -279,9 +285,9 @@ export const deviceActivateRequestSchema = z
     pollToken: z.string().min(16).max(128),
     activationCode: z
       .string()
-      .min(ACTIVATION_CODE_LENGTH)
+      .min(SHORT_ACTIVATION_CODE_LENGTH)
       .max(20)
-      .meta({ description: '允许带空格与连字符，大小写不敏感' }),
+      .meta({ description: '6 位短码或 12 位长码；允许带空格与连字符，大小写不敏感' }),
   })
   .meta({ id: 'DeviceActivateRequest', title: '用激活码激活' })
 
