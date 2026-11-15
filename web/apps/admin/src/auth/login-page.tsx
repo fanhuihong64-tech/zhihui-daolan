@@ -7,13 +7,25 @@ import { Button, cx, Field, Input, textLink as uiTextLink } from '@zhijing/ui'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
 import { queryClient } from '../api/query-client.ts'
+import { landingTarget } from './access.ts'
 import { applySession } from './apply-session.ts'
 import { warmRouteChunks } from './route-warm.ts'
 
 /** 只允许站内相对路径作为登录后的去处，防止被拿来做开放重定向 */
 function safeNext(next: string | undefined): string {
-  // 没指定去处：落到项目一览（平台会话由外壳再转到平台的项目一览）
   return next?.startsWith('/') && !next.startsWith('//') ? next : '/projects'
+}
+
+/**
+ * 登录后该去哪：带了站内 next（分享链接、深链）就去那里；
+ * 否则按会话的访问视图落地——系统账号进系统首页，项目管理员直接进自己的项目，
+ * 没有可进入的项目时停在根页，由外壳给出空状态。
+ */
+function landingRoute(session: Session, next: string | undefined) {
+  if (next?.startsWith('/') && !next.startsWith('//')) return { to: next }
+  const target = landingTarget(session)
+  if (target.kind === 'empty') return { to: '/' }
+  return { to: target.to, search: target.search }
 }
 
 function describe(error: unknown): string {
@@ -98,7 +110,7 @@ function Login({ next }: { next: string | undefined }) {
     // applySession 一并把会话写进缓存＋同步路由门结论与登录痕迹，
     // 目标页的 beforeLoad 直接命中，不再多问一次会话。
     void applySession(client, session)
-    void navigate({ to: safeNext(next), replace: true } as never)
+    void navigate({ ...landingRoute(session, next), replace: true } as never)
   }
 
   async function submitPassword(event: FormEvent) {

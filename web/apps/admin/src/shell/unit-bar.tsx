@@ -1,34 +1,53 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toUserFacingError } from '@zhijing/sdk'
 import { cx, focusRing, icon, Menu, useToast } from '@zhijing/ui'
 import { ArrowLeft, ArrowLeftRight, Check, ChevronsUpDown, Gauge } from 'lucide-react'
+import { authApi } from '../api/auth-client.ts'
+import { levelTarget } from '../auth/access.ts'
+import { enterProjectFlow } from '../auth/access-switch.ts'
+import { applySession, sessionKey } from '../auth/apply-session.ts'
 import { useSession, useSwitchTenant } from '../auth/session.tsx'
 import { isPlatformSession } from './nav.ts'
 
 /**
- * 进入某个单位（会话切到该租户）后跳到它的项目概览；projectId 给了就直接打开那个项目。
+ * 进入某个单位（会话切到该租户）后按返回会话的 access 重新决定落地层：
+ * 系统账号落到系统首页，只有项目级权限的账号落到自己的项目；不保留旧项目。
+ * 给了 projectId 时再调 enter-project 进那个项目、落到它的首页。
  * 平台成员进入自己不是成员的客户单位 = 代客户操作（服务端审计 auth.tenant.entered）。
  */
 export function useEnterUnit() {
   const switchTenant = useSwitchTenant()
   const navigate = useNavigate()
+  const client = useQueryClient()
   const { toast } = useToast()
-  const enter = (tenantId: string, opts: { projectId?: string; platform?: boolean } = {}) =>
-    switchTenant.mutate(tenantId, {
-      onSuccess: () =>
-        void navigate({
-          to: opts.platform ? '/platform' : '/',
-          search: (opts.projectId ? { p: opts.projectId } : {}) as never,
-        } as never),
-      onError: (e) => {
-        const err = toUserFacingError(e)
-        toast({
-          title: '没能进入这个单位',
-          description: `${err.reason}。${err.action}`,
-          tone: 'danger',
+  const enter = async (tenantId: string, opts: { projectId?: string } = {}) => {
+    try {
+      const session = await switchTenant.mutateAsync(tenantId)
+      if (opts.projectId) {
+        await enterProjectFlow(opts.projectId, {
+          enterProject: (projectId) => authApi.enterProject({ projectId }),
+          apply: (next) => applySession(client, next),
+          refresh: () => client.invalidateQueries({ queryKey: sessionKey }),
+          notify: ({ title, description }) => toast({ title, description, tone: 'danger' }),
+          go: (target) => void navigate({ to: target.to, search: target.search } as never),
         })
-      },
-    })
+        return
+      }
+      const target = levelTarget(session)
+      void navigate(
+        (target.kind === 'empty' ? { to: '/' } : { to: target.to, search: target.search }) as never,
+      )
+    } catch (e) {
+      const err = toUserFacingError(e)
+      toast({
+        title: '没能进入这个单位',
+        description: `${err.reason}。${err.action}`,
+        tone: 'danger',
+      })
+      void client.invalidateQueries({ queryKey: sessionKey })
+    }
+  }
   return { enter, pending: switchTenant.isPending }
 }
 
@@ -55,7 +74,7 @@ export function UnitBar({ compact }: { compact: boolean }) {
 
   const others = session.tenants.filter((t) => t.id !== session.tenant.id && t.kind !== 'platform')
   const platform = session.platform
-  const backToConsole = platform ? () => enter(platform.tenantId, { platform: true }) : undefined
+  const backToConsole = platform ? () => enter(platform.tenantId) : undefined
   const items = [
     { type: 'label' as const, label: '切换单位' },
     {

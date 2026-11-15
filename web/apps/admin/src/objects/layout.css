@@ -394,6 +394,88 @@
   padding: 0 0 8px 24px;
 }
 
+/* ── 层 + 项目切换块：侧栏顶部一处，系统 / 项目都从这里进出 ───────── */
+.zj-sidebar__layer {
+  padding: 0 12px 8px;
+}
+.zj-layer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zj-layer--rail {
+  align-items: center;
+  gap: 4px;
+}
+.zj-layer__trigger {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  text-align: left;
+}
+.zj-layer--rail .zj-layer__trigger,
+.zj-layer__trigger--rail {
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+.zj-layer__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-layer__meta {
+  flex: none;
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+}
+.zj-layer__back {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--zj-obj-ink-2);
+}
+.zj-layer--rail .zj-layer__back {
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+.zj-layer__row {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--zj-obj-radius-input);
+  font-size: 14px;
+  box-shadow: none;
+}
+.zj-layer__panel {
+  width: var(--zj-layout-popover);
+}
+
+/* 成员的「指定项目」勾选凹槽：里面一行一个项目，行高按触控 44 */
+.zj-scope {
+  min-height: 0;
+  padding: 8px;
+  gap: 0;
+}
+.zj-scope__list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.zj-scope__list > * {
+  min-height: 44px;
+}
+
 /* ── 概览页的成组件 ─────────────────────────────────────────────── */
 .zj-panel-pad {
   padding: 16px 0 0;

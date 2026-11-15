@@ -17,7 +17,7 @@ import { type FormEvent, useState } from 'react'
 import { api } from '../api/client.ts'
 import { useDeviceTypes, useProjectSummaries } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
-import { useCurrentProject, useRecentProjects } from '../shell/project.ts'
+import { useCurrentProject, useRecentProjects, useSwitchProject } from '../shell/project.ts'
 import {
   ProjectCard,
   ProjectGrid,
@@ -32,6 +32,7 @@ function ProjectList() {
   const scope = `${session.user.id}.${session.tenant.id}`
   const current = useCurrentProject(scope)
   const recent = useRecentProjects(scope)
+  const switchProject = useSwitchProject(scope)
   const summaries = useProjectSummaries()
   const [editing, setEditing] = useState<Project | null>(null)
   const canEdit = can(session, 'project.project.update')
@@ -67,6 +68,7 @@ function ProjectList() {
               key={p.id}
               project={p}
               now={now}
+              onOpen={() => switchProject(p.id)}
               action={
                 canEdit && full ? (
                   <IconButton

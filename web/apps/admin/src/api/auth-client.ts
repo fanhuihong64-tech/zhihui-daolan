@@ -64,6 +64,11 @@ export const authApi = {
   logout: () => call<{ ok: true }>('POST', '/v1/auth/logout', {}),
   session: () => call<Session>('GET', '/v1/auth/session'),
   switchTenant: (input: { tenantId: string }) => call<Session>('POST', '/v1/auth/tenant', input),
+  /** 进入项目：项目必须在数据范围内，返回的会话整体替换本地会话 */
+  enterProject: (input: { projectId: string }) =>
+    call<Session>('POST', '/v1/auth/enter-project', input),
+  /** 返回系统层：只有拥有系统级权限点的账号可以 */
+  enterSystem: () => call<Session>('POST', '/v1/auth/enter-system', {}),
   stepUp: (input: { code: string } | { password: string }) =>
     call<{ validUntil: string }>('POST', '/v1/auth/step-up', input),
   requestPasswordReset: (input: { identifier: string }) =>

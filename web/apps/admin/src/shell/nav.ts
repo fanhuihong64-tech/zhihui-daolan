@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react'
+import { showSystemNav } from '../auth/access.ts'
 
 export type ModuleId =
   | 'home'
@@ -229,6 +230,22 @@ export const MOBILE_PLATFORM: readonly ModuleId[] = [
   'platform-types',
 ]
 
+/** 手机底部常用入口（客户单位在系统层）：项目总览 + 设置里常用的三项 */
+export const MOBILE_SYSTEM: readonly string[] = ['project', 'members', 'roles', 'audit']
+
+/**
+ * 项目级入口（层内导航用）：全部项目现在是系统层入口，不在其中。
+ * 菜单怎么分层：系统层显示系统菜单，项目层只在有当前项目时显示项目菜单（见 auth/access.ts）。
+ */
+export const PROJECT_NAV: readonly NavDef[] = NAV.filter((d) => d.id !== 'project')
+
+/** 模块属于哪一层：项目总览、设置、平台总控都是系统层；其余页面都在某个项目里。 */
+export function moduleLayer(module: ModuleId): 'system' | 'project' {
+  return module === 'project' || module === 'settings' || module.startsWith('platform')
+    ? 'system'
+    : 'project'
+}
+
 /** 当前会话在平台总控（会话租户是平台方） */
 export function isPlatformSession(session: Session): boolean {
   return session.tenant.kind === 'platform'
@@ -320,7 +337,7 @@ export const MOBILE_PRIMARY_MAX = 4
  */
 export function splitMobileNav<T extends { id: string }>(
   shown: readonly T[],
-  primaryIds: readonly ModuleId[],
+  primaryIds: readonly string[],
 ): { primary: T[]; rest: T[] } {
   const wanted = primaryIds
     .map((id) => shown.find((n) => n.id === id))
@@ -331,6 +348,25 @@ export function splitMobileNav<T extends { id: string }>(
 }
 
 export type Access = { state: 'ok' } | { state: 'hidden' } | { state: 'denied'; reason: string }
+
+/**
+ * 侧栏 / 底栏按层取菜单：系统层给系统菜单（平台总控或本单位的项目总览）+ 设置，
+ * 项目层只给项目菜单；项目管理员（canEnterSystem=false）在任何页面都拿不到系统菜单。
+ */
+export function navForLayer(session: Session): {
+  system: boolean
+  items: readonly NavDef[]
+  settings: readonly NavDef[]
+} {
+  if (showSystemNav(session)) {
+    return {
+      system: true,
+      items: isPlatformSession(session) ? PLATFORM_NAV : [PROJECTS_NAV],
+      settings: SETTINGS_NAV,
+    }
+  }
+  return { system: false, items: PROJECT_NAV, settings: [] }
+}
 
 /** 导航项的可见性：功能包没开通 → 不出现；没有权限点 → 置灰并说明 */
 export function accessOf(session: Session, def: NavDef): Access {

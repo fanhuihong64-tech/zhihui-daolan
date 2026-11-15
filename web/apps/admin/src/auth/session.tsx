@@ -86,6 +86,8 @@ export function useSwitchTenant() {
   })
 }
 
+/** 进入项目与返回系统走 auth/access-switch 的流程（会话整体替换 + 错误目录），这里不另设 hook。 */
+
 export function usePreview() {
   const apply = useApplySession()
   const start = useMutation({
