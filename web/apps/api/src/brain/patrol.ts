@@ -1,4 +1,6 @@
-import { mkdir, statfs } from 'node:fs/promises'
+import type { StatsFs } from 'node:fs'
+import { statfs } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { memoryUsage } from 'node:process'
 import { type Database, sql, withTenant } from '@zhijing/db'
@@ -222,9 +224,9 @@ export class BrainPatrol {
   }
 
   async #checkDisk(): Promise<CheckResult> {
-    // 存储目录可能还没建（第一次上传前不存在）：先建再量，别把「还没写东西」报成磁盘故障
-    await mkdir(this.#options.storageDir, { recursive: true })
-    const stats = await statfs(this.#options.storageDir)
+    // 只读：不清目录、不建目录。存储目录可能还没建（第一次上传前不存在）或容器里不可写，
+    // 这时量最近存在的上级目录所在的文件系统，别把「还没写东西 / 挂载只读」报成巡检失败。
+    const { stats, measuredPath } = await statfsNearest(this.#options.storageDir)
     const total = stats.blocks * stats.bsize
     const free = stats.bavail * stats.bsize
     const ratio = total > 0 ? free / total : 0
@@ -241,6 +243,7 @@ export class BrainPatrol {
           : `剩余 ${percent}%，${status === 'error' ? '已低于 5%' : '已低于 15%'}，请清理磁盘`,
       details: {
         path: this.#options.storageDir,
+        measuredPath,
         totalBytes: total,
         freeBytes: free,
         freePercent: percent,
@@ -645,6 +648,28 @@ export function formatDuration(ms: number): string {
   const hours = Math.round(minutes / 60)
   if (hours < 48) return `${hours} 小时`
   return `${Math.round(hours / 24)} 天`
+}
+
+/**
+ * 磁盘空间只读查询：statfs 需要一个存在的路径。从目标目录逐级往上找第一个存在的路径
+ * （目录没建、路径中有一段是个文件都算），量它所在的文件系统；全程不创建、不写入。
+ */
+async function statfsNearest(target: string): Promise<{
+  stats: StatsFs
+  measuredPath: string
+}> {
+  let current = resolve(target)
+  for (;;) {
+    try {
+      return { stats: await statfs(current), measuredPath: current }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EACCES') throw error
+      const parent = dirname(current)
+      if (parent === current) throw error
+      current = parent
+    }
+  }
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
