@@ -37,6 +37,7 @@ import { createPhrasebookRouter } from './modules/phrasebook/router.js'
 import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import { createPlatformRouters } from './modules/platform/router.js'
 import type { PlatformService } from './modules/platform/service.pg.js'
+import type { ProjectCopyService } from './modules/project/copy.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import type { NoticeService } from './modules/release/notices.pg.js'
@@ -64,6 +65,8 @@ export interface RouterDeps {
   system: SystemInfo
   systemDeps?: SystemDeps | undefined
   projects: ProjectRepository
+  /** 项目复制（二期 2E）；不传时复制接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  projectCopy?: ProjectCopyService | undefined
   spaces: SpaceRepository
   /** 空间编辑与底图（M2）；不传时写接口返回 SERVICE_UNAVAILABLE（仅单测） */
   spaceEditor?: SpaceEditor | undefined
@@ -154,7 +157,11 @@ export function createRouter(deps: RouterDeps) {
     notification: createNotificationRouter(deps.notifications),
     realtime: createRealtimeRouter(deps.realtime, deps.realtimeOptions),
     project: {
-      ...createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
+      ...createProjectRouter(
+        deps.projects,
+        { spaces: deps.spaces, devices: deps.devices },
+        deps.projectCopy,
+      ),
       ...platform.projectExtras,
     },
     space: spatial.space,

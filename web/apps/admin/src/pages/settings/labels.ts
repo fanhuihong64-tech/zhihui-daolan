@@ -55,6 +55,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'route.network_saved': '保存路网',
   'project.languages_updated': '修改项目语种',
   'project.updated': '修改项目',
+  'project.copied': '复制项目',
   'content.text_saved': '编辑多语言内容',
   'content.status_changed': '修改内容审核状态',
   'content.glossary_saved': '保存术语',

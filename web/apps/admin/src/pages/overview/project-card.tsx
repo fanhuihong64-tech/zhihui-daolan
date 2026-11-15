@@ -134,14 +134,18 @@ export function ProjectCard({
             tone={p.devicesOffline ? 'alert' : 'quiet'}
           />
         </dl>
-        <div className="mt-auto flex min-h-6 items-center justify-between gap-2 border-t border-line-hairline pt-3">
-          <p className="min-w-0 truncate text-small text-text-secondary">
-            {p.lastReleaseAt ? `最近发布 ${formatMoment(p.lastReleaseAt, now)}` : '还没发布过'}
-          </p>
-          <div className="flex shrink-0 items-center gap-2">
+        <div className="mt-auto flex flex-col gap-3 border-t border-line-hairline pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <p className="min-w-0 text-small text-text-secondary">
+              {p.lastReleaseAt ? `最近发布 ${formatMoment(p.lastReleaseAt, now)}` : '还没发布过'}
+            </p>
             {p.pendingPublish && <Badge tone="warning">有待发布改动</Badge>}
-            {action && <div className="relative z-(--zj-z-raised)">{action}</div>}
           </div>
+          {action && (
+            <div className="flex items-center justify-end gap-2">
+              <div className="relative z-(--zj-z-raised)">{action}</div>
+            </div>
+          )}
         </div>
       </div>
     </article>
