@@ -1040,4 +1040,59 @@ describe.skipIf(!hasTestDatabase())('多语言内容与导入、语音、媒体�
     const after = await admin.query<{ n: number }>('select count(*)::int as n from tts_jobs')
     expect(after.rows[0]?.n).toBe(before.rows[0]?.n)
   })
+
+  it('语音：提供方行不存在时并发首次生成与选择，全部拿到同一提供方、0 个未配置', async () => {
+    const tenantId = uuidv7()
+    await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+      tenantId,
+      '并发语音租户',
+      `c-concurrent-${tenantId.slice(0, 8)}`,
+    ])
+    // 全新的租户：speech_provider_configs 里一条都没有，第一次使用 Edge 要靠并发建行
+    const concurrent = new VoiceService({ ...deps, testTone: true, factory: () => sine })
+    const actor = { tenantId, userId: null, scope: undefined }
+    const texts = ['并发一', '并发二', '并发三', '并发四']
+    const [selected, synthesized] = await Promise.all([
+      Promise.all(Array.from({ length: 4 }, () => concurrent.select(actor, 'edge-readaloud'))),
+      Promise.all(
+        texts.map((text) =>
+          concurrent.synthesize(tenantId, {
+            ssml: `<speak>${text}</speak>`,
+            loudness: -16,
+            lang: 'zh-Hans',
+          }),
+        ),
+      ),
+    ])
+    // 选择与生成都按 Edge 算；没有任何一条因为「读到空配置行」被当成未配置
+    expect(selected.map((s) => s.active)).toEqual(Array(4).fill('edge-readaloud'))
+    expect(synthesized.map((s) => s?.kind)).toEqual(Array(4).fill('edge-readaloud'))
+    const { rows } = await admin.query<{ n: number; all_enabled: boolean }>(
+      `select count(*)::int as n, bool_and(enabled) as all_enabled
+         from speech_provider_configs
+        where tenant_id = $1 and kind = 'edge-readaloud' and deleted_at is null`,
+      [tenantId],
+    )
+    expect(rows[0]).toEqual({ n: 1, all_enabled: true })
+
+    // 真没配置（没有边车、也不是测试音调）时仍然明确报未配置，不吞掉
+    const trulyOffTenant = uuidv7()
+    await admin.query('insert into tenants (id, name, slug) values ($1, $2, $3)', [
+      trulyOffTenant,
+      '未开语音租户',
+      `c-off-${trulyOffTenant.slice(0, 8)}`,
+    ])
+    const off = new VoiceService(deps)
+    const offActor = { tenantId: trulyOffTenant, userId: null, scope: undefined }
+    expect(
+      await off.synthesize(trulyOffTenant, {
+        ssml: '<speak>没开语音</speak>',
+        loudness: -16,
+        lang: 'zh-Hans',
+      }),
+    ).toBeNull()
+    await expect(off.select(offActor, 'edge-readaloud')).rejects.toMatchObject({
+      code: 'TTS_NOT_CONFIGURED',
+    })
+  }, 120_000)
 })
