@@ -7,7 +7,7 @@ import { Button, cx, Field, Input, textLink as uiTextLink } from '@zhijing/ui'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
 import { queryClient } from '../api/query-client.ts'
-import { landingTarget } from './access.ts'
+import { loginTarget } from './access.ts'
 import { applySession } from './apply-session.ts'
 import { warmRouteChunks } from './route-warm.ts'
 
@@ -17,15 +17,12 @@ function safeNext(next: string | undefined): string {
 }
 
 /**
- * 登录后该去哪：带了站内 next（分享链接、深链）就去那里；
- * 否则按会话的访问视图落地——系统账号进系统首页，项目管理员直接进自己的项目，
- * 没有可进入的项目时停在根页，由外壳给出空状态。
+ * 登录后该去哪：平台账号先落平台总控系统层（不先闪项目页）；其他账号带了站内 next
+ * （分享链接、深链）就去那里，否则按会话的访问视图落地——系统账号进系统首页，
+ * 项目管理员直接进自己的项目，没有可进入的项目时停在根页，由外壳给出空状态。
  */
 function landingRoute(session: Session, next: string | undefined) {
-  if (next?.startsWith('/') && !next.startsWith('//')) return { to: next }
-  const target = landingTarget(session)
-  if (target.kind === 'empty') return { to: '/' }
-  return { to: target.to, search: target.search }
+  return loginTarget(session, next)
 }
 
 function describe(error: unknown): string {

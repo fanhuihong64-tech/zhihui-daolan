@@ -8,6 +8,8 @@ import {
   deniedSystemRoute,
   landingTarget,
   levelTarget,
+  loginTarget,
+  returnStep,
   sessionLayer,
   showProjectNav,
   showSystemNav,
@@ -151,5 +153,84 @@ describe('项目管理员误入系统页', () => {
 
   it('旧会话没有 access 时不在这里拦（维持外壳的旧重定向）', () => {
     expect(deniedSystemRoute(customer(undefined), 'system')).toBe(false)
+  })
+})
+
+describe('返回系统：一个入口按层级逐级向上', () => {
+  const platformRole = {
+    tenantId: 'tp',
+    tenantName: '平台总控',
+    role: { key: 'platform.superadmin', name: '平台超级管理员' },
+  }
+  const platformMember = (
+    access: AccessView | undefined,
+    tenantKind: 'customer' | 'platform' = 'customer',
+  ) => ({ ...customer(access, tenantKind), platform: platformRole }) as Session
+
+  it('项目层的系统账号：回本单位系统层', () => {
+    const s = customer(view({ level: 'project', activeProjectId: 'p1' }))
+    expect(returnStep(s)).toBe('system')
+  })
+
+  it('客户单位系统层 + 平台身份：再按一次回平台总控', () => {
+    expect(returnStep(platformMember(view()))).toBe('platform')
+  })
+
+  it('平台总控自身没有上一层', () => {
+    expect(returnStep(platformMember(view(), 'platform'))).toBe('none')
+  })
+
+  it('项目管理员没有系统层可回', () => {
+    const s = customer(view({ canEnterSystem: false, level: 'project', activeProjectId: 'p1' }))
+    expect(returnStep(s)).toBe('none')
+  })
+
+  it('平台成员在客户单位里只有项目级权限：直接回平台总控', () => {
+    const s = platformMember(
+      view({ canEnterSystem: false, level: 'project', activeProjectId: 'p1' }),
+    )
+    expect(returnStep(s)).toBe('platform')
+  })
+
+  it('旧会话没有 access：平台身份在客户单位回平台总控，其余没有上层', () => {
+    expect(returnStep(platformMember(undefined))).toBe('platform')
+    expect(returnStep(customer(undefined))).toBe('none')
+  })
+})
+
+describe('登录后真正去哪个路由', () => {
+  const platformSession = () =>
+    ({
+      ...customer(view(), 'platform'),
+      platform: {
+        tenantId: 'tp',
+        tenantName: '平台总控',
+        role: { key: 'platform.superadmin', name: '平台超级管理员' },
+      },
+    }) as Session
+
+  it('平台总控系统层落地优先于 next：不先闪项目页', () => {
+    expect(loginTarget(platformSession(), '/?p=shaoshan')).toEqual({ to: '/platform' })
+  })
+
+  it('客户单位的系统账号：带站内 next 就去那里', () => {
+    const s = customer(view())
+    expect(loginTarget(s, '/devices')).toEqual({ to: '/devices' })
+  })
+
+  it('客户单位的系统账号：没有 next 去本单位系统首页', () => {
+    expect(loginTarget(customer(view()), undefined)).toEqual({ to: '/projects' })
+  })
+
+  it('项目管理员：落到自己的项目首页', () => {
+    const s = customer(
+      view({ canEnterSystem: false, landing: { kind: 'project', projectId: 'p2' } }),
+    )
+    expect(loginTarget(s, undefined)).toEqual({ to: '/', search: { p: 'p2' } })
+  })
+
+  it('没有可进入的项目：停在根页由外壳给空状态', () => {
+    const s = customer(view({ canEnterSystem: false, projects: [], landing: null }))
+    expect(loginTarget(s, undefined)).toEqual({ to: '/' })
   })
 })

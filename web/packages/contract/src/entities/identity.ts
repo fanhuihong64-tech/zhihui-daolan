@@ -116,7 +116,7 @@ export const sessionSchema = z
       .nullable()
       .meta({
         description:
-          '账号是平台方成员时的平台身份：后台据此显示「返回总控」，并允许进入任一客户单位（代客户操作）',
+          '账号是平台方成员时的平台身份：后台据此显示平台身份与「返回系统」，并允许进入任一客户单位（代客户操作）',
       }),
     onBehalf: z
       .boolean()
