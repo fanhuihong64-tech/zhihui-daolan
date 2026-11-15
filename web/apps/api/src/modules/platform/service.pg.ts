@@ -159,8 +159,8 @@ function generatePassword(): string {
  * （contract/entities/identity.ts、admin/settings/labels.ts）不归本任务改，
  * 这里先按动作字符串写入；两处补上这两个键之后删掉断言。
  */
-const PLATFORM_PROJECT_CREATED = 'platform.project.created' as AuditEvent['action']
-const PLATFORM_CUSTOMER_ADMIN_ADDED = 'platform.customer.admin_added' as AuditEvent['action']
+const PLATFORM_PROJECT_CREATED: AuditEvent['action'] = 'platform.project.created'
+const PLATFORM_CUSTOMER_ADMIN_ADDED: AuditEvent['action'] = 'platform.customer.admin_added'
 
 type NormalizedIdentifier = { kind: 'email' | 'phone'; value: string }
 

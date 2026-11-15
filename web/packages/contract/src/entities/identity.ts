@@ -299,6 +299,8 @@ export const AUDIT_ACTIONS = [
   'insight.exported',
   'auth.tenant.entered',
   'platform.customer.created',
+  'platform.customer.admin_added',
+  'platform.project.created',
   'platform.template.created',
   'platform.device_type.saved',
   'platform.naming.saved',
