@@ -32,10 +32,17 @@ export interface CreateProjectInput {
   tenantId: string
   name: string
   code: string
+  /** 项目简称（设备自动命名用）；不传存 null */
+  shortName?: string | null | undefined
+  /** 创建人：数据范围「仅自己创建的」与新建者进入项目都按它 */
+  createdBy?: string | null | undefined
   timeZone?: string | undefined
   status?: Project['status'] | undefined
   /** 写进事件信封，便于从事件追溯到请求 */
   traceId?: string | undefined
+  /** 审计用：请求来源（与 actor 一起写进 project.created） */
+  ip?: string | undefined
+  userAgent?: string | undefined
 }
 
 /**
@@ -46,7 +53,10 @@ export interface ProjectRepository {
   list(query: ListProjectsQuery): Promise<Result<CursorPage<Project>, 'INVALID_CURSOR'>>
   /** 按 ID 取一个项目；不存在、不属于该租户或不在数据范围内时返回 null */
   get(tenantId: string, id: string, scope?: ProjectScope): Promise<Project | null>
-  create(input: CreateProjectInput): Promise<Result<Project, 'PROJECT_CODE_TAKEN'>>
+  /** 单位里建项目；平台方租户不建项目（客户的项目由平台在客户页建） */
+  create(
+    input: CreateProjectInput,
+  ): Promise<Result<Project, 'PROJECT_CODE_TAKEN' | 'PLATFORM_TENANT'>>
 }
 
 /** 游标 = 上一页最后一行的 ID（UUIDv7 有序 = 创建时间从新到旧），两种实现共用。 */
@@ -120,7 +130,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
       address: null,
       center: null,
       languages: ['zh'],
-      shortName: null,
+      shortName: input.shortName ?? null,
       hiddenDeviceTypes: [],
       createdAt: now,
       updatedAt: now,

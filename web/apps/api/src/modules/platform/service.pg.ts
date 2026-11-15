@@ -122,12 +122,12 @@ function slugFromName(name: string): string {
 }
 
 /** 项目短码：P- 加 6 位大写 base32 随机；同一客户内撞了由调用方重试 */
-function randomProjectCode(): string {
+export function randomProjectCode(): string {
   return `P-${randomSlugTail(6).toUpperCase()}`
 }
 
 /** 设备命名用的项目简称：名称去掉空白后的前 12 个字 */
-function shortNameFromName(name: string): string {
+export function shortNameFromName(name: string): string {
   return name.replace(/\s+/g, '').slice(0, 12) || name.slice(0, 12)
 }
 

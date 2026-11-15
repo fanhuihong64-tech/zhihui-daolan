@@ -1,0 +1,259 @@
+/*
+ * 新建项目向导与项目首页「下一步」共用：只排位置与节奏，外观沿用 2A 物件的面、线、记号。
+ * 颜色一律走 --zj-obj-* / 语义 token，不写裸色值。
+ */
+
+/* ── 首页「下一步」：一块重点卡 + 一排小记号 ───────────────────── */
+.zj-next {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px;
+  border: var(--zj-obj-hairline) solid transparent;
+  border-radius: var(--zj-obj-radius-card);
+  background:
+    var(--zj-obj-card-fill) padding-box,
+    var(--zj-obj-sweep) border-box;
+}
+.zj-next__track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zj-next__mark {
+  display: flex;
+  align-items: center;
+}
+.zj-next__body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.zj-next__headline {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--zj-obj-ink);
+}
+
+/* ── 向导：一条五步轨道，下面一屏一件事 ───────────────────────── */
+.zj-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 760px;
+}
+.zj-wizard__track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zj-wizard__step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--zj-obj-radius-pill);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-wizard__step:hover {
+  background: var(--zj-obj-raised);
+}
+.zj-wizard__step[data-flat] {
+  cursor: default;
+  background: transparent;
+}
+.zj-wizard__stage {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+  border: var(--zj-obj-hairline) solid transparent;
+  border-radius: var(--zj-obj-radius-card);
+  background:
+    var(--zj-obj-card-fill) padding-box,
+    var(--zj-obj-sweep) border-box;
+}
+.zj-wizard__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--zj-obj-ink);
+}
+.zj-wizard__note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--zj-obj-ink-2);
+}
+.zj-wizard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.zj-wizard__actions .zj-obj-btn {
+  min-height: 44px;
+}
+
+/* 上传：一条沿线走的进度（只动 transform，不动宽度） */
+.zj-wizard__bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-line-strong);
+}
+.zj-wizard__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--zj-obj-accent);
+  transform: scaleX(var(--zj-wizard-progress, 0));
+  transform-origin: left center;
+  transition: transform var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-wizard__progress-text {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+.zj-wizard__drop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0 0;
+  cursor: pointer;
+}
+.zj-wizard__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--zj-obj-ink-2);
+}
+.zj-wizard__file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 放点位：底图上点一下 */
+.zj-wizard__map-wrap {
+  position: relative;
+}
+.zj-wizard__map {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-input);
+  background: var(--zj-obj-raised);
+  cursor: crosshair;
+  -webkit-tap-highlight-color: transparent;
+}
+.zj-wizard__map:focus-visible {
+  outline: 2px solid var(--zj-obj-accent);
+  outline-offset: 2px;
+}
+.zj-wizard__map--static {
+  cursor: default;
+}
+.zj-wizard__map img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.zj-wizard__pin {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-card);
+  box-shadow: var(--zj-obj-shadow-card);
+  color: var(--zj-obj-accent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.zj-wizard__pin-name {
+  position: absolute;
+  width: 200px;
+  max-width: calc(100% - 16px);
+  padding: 8px;
+  border-radius: var(--zj-obj-radius-input);
+  background: var(--zj-obj-card);
+  box-shadow: var(--zj-obj-shadow-float);
+  transform: translate(-50%, 16px);
+}
+.zj-wizard__existing {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: var(--zj-obj-stroke) solid var(--zj-obj-ink-2);
+  border-radius: var(--zj-obj-radius-pill);
+  background: var(--zj-obj-card);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* 手机：主按钮独占一行，其余按手指高度排 */
+@media (max-width: 640px) {
+  .zj-next {
+    padding: 16px;
+  }
+  .zj-next__body {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .zj-next__body .zj-obj-btn {
+    width: 100%;
+  }
+  .zj-wizard__stage {
+    padding: 16px;
+  }
+  .zj-wizard__actions .zj-obj-btn[data-variant="primary"] {
+    flex-basis: 100%;
+    order: -1;
+  }
+  /* 窄屏：名称格放到地图下面，别压住图钉和底图 */
+  .zj-wizard__pin-name {
+    position: static;
+    width: auto;
+    max-width: none;
+    margin-top: 12px;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+  }
+}

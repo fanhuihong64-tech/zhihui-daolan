@@ -220,6 +220,7 @@ export const AUDIT_ACTIONS = [
   'device.command.cancelled',
   'space.created',
   'space.updated',
+  'project.created',
   'project.languages_updated',
   'project.updated',
   'project.copied',

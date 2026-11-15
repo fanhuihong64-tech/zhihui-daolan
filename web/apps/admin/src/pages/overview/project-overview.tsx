@@ -1,9 +1,9 @@
 import { Link } from '@tanstack/react-router'
-import type { Device, Poi, ProjectProgress, Release, Space } from '@zhijing/contract'
-import { cx, icon, usePresets } from '@zhijing/ui'
-import { ArrowRight, ChevronDown, Cpu, MapPinned, Send } from 'lucide-react'
+import type { Device, Poi, Release, Space } from '@zhijing/contract'
+import { icon, usePresets } from '@zhijing/ui'
+import { ArrowRight, Cpu, MapPinned, Send } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 import { thumbUrl } from '../../api/client.ts'
 import {
   useDevices,
@@ -20,7 +20,6 @@ import {
   objButtonAttrs,
   Panel,
   StatusMark,
-  StepDot,
 } from '../../objects/components.tsx'
 import { useCurrentProject } from '../../shell/project.ts'
 import { Count } from '../count.tsx'
@@ -36,7 +35,7 @@ import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
 import { TodoBar } from '../todo-bar.tsx'
 import { MapMarkers } from './map-markers.tsx'
-import { deriveSteps } from './start-steps.ts'
+import { NextStep } from './next-step.tsx'
 import { TenantHealthBar } from './tenant-health.tsx'
 
 /** 站内链接保留当前项目 ?p= */
@@ -55,102 +54,6 @@ function MoreLink({
       {children}
       <ArrowRight {...icon} aria-hidden />
     </Link>
-  )
-}
-
-// ── 开局引导：六步，一条可收起；全部做完自动隐藏 ──
-
-const guideKey = (projectId: string) => `zj.guide-collapsed.${projectId}`
-
-function readCollapsed(projectId: string): boolean {
-  try {
-    return localStorage.getItem(guideKey(projectId)) === '1'
-  } catch {
-    return false
-  }
-}
-
-function StartGuide({ progress }: { progress: ProjectProgress }) {
-  const steps = deriveSteps(progress)
-  const current = steps.findIndex((s) => !s.done)
-  const [collapsed, setCollapsed] = useState(() => readCollapsed(progress.projectId))
-  const p = usePresets()
-  if (current < 0) return null
-  const next = steps[current]
-  const done = steps.filter((s) => s.done).length
-  const toggle = () => {
-    const v = !collapsed
-    setCollapsed(v)
-    try {
-      localStorage.setItem(guideKey(progress.projectId), v ? '1' : '0')
-    } catch {}
-  }
-  return (
-    <Panel label="开局引导">
-      <div className="zj-guide">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={!collapsed}
-          className="zj-obj-card zj-obj-card--row zj-guide__toggle"
-        >
-          <ChevronDown
-            {...icon}
-            aria-hidden
-            className={cx('zj-guide__chevron', collapsed && 'is-collapsed')}
-          />
-          <span className="zj-guide__title">开局引导</span>
-          <span className="zj-guide__meta">
-            已完成{' '}
-            <span className="font-mono tabular-nums">
-              {done}/{steps.length}
-            </span>
-            ，下一步：{next?.title}
-          </span>
-        </button>
-        {next && (
-          <Link {...objButtonAttrs('primary')} to={next.to} search={keepP(next.search)}>
-            {next.action}
-            <ArrowRight {...icon} aria-hidden />
-          </Link>
-        )}
-      </div>
-      <AnimatePresence initial={false}>
-        {!collapsed && (
-          <motion.ol
-            key="steps"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={p.layout}
-            className="zj-guide__steps"
-          >
-            {steps.map((s, i) => {
-              const isCurrent = i === current
-              return (
-                <li
-                  key={s.key}
-                  data-step={s.key}
-                  data-state={s.done ? 'done' : isCurrent ? 'current' : 'todo'}
-                  aria-current={isCurrent ? 'step' : undefined}
-                >
-                  <Link to={s.to} search={keepP(s.search)} className="zj-guide__step">
-                    <span className="zj-guide__step-rail">
-                      <StepDot status={s.done ? 'done' : isCurrent ? 'current' : 'todo'} />
-                    </span>
-                    <span className={cx('zj-guide__step-title', s.done && 'is-done')}>
-                      {s.title}
-                      {s.done && <span className="sr-only">（已完成）</span>}
-                    </span>
-                    <span className="zj-guide__step-detail">{s.detail}</span>
-                  </Link>
-                </li>
-              )
-            })}
-          </motion.ol>
-        )}
-      </AnimatePresence>
-    </Panel>
   )
 }
 
@@ -352,7 +255,7 @@ function Changes({ items, now }: { items: readonly Change[]; now: Date }) {
 
 /**
  * 项目概览（进入项目后的首页，原「工作台」）：
- * 开局引导（可收起，做完自动隐藏）→ 底图大缩略 + 关键数字 → 设备状态前几台 + 最近改动。
+ * 「下一步」（只亮下一件事，全做完收起）→ 底图大缩略 + 关键数字 → 设备状态前几台 + 最近改动。
  * 每块的标题写清这是什么，数字都来自真实数据。
  */
 export function OverviewPage() {
@@ -414,11 +317,11 @@ export function OverviewPage() {
         </EmptySlot>
       ) : (
         <>
-          {/* R30：待办条提到开局引导之前——手机端首屏就能看到、点到，不用先滚过引导 */}
+          {/* R30：待办条提到「下一步」之前——手机端首屏就能看到、点到，不用先滚过引导 */}
           <TodoBar projectId={projectId} offlineCount={devices.data ? offline : undefined} />
           <TenantHealthBar />
           <HealthPanel projectId={projectId} />
-          {pr && <StartGuide key={pr.projectId} progress={pr} />}
+          {pr && <NextStep key={pr.projectId} progress={pr} />}
 
           <div className="zj-grid zj-grid--main">
             <Panel
