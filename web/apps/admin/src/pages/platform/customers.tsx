@@ -1,30 +1,22 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import type { PlatformCustomer, PlatformProject } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
-import {
-  Button,
-  buttonClass,
-  cx,
-  EmptyState,
-  Field,
-  Input,
-  icon,
-  Sheet,
-  Tag,
-  useToast,
-} from '@zhijing/ui'
-import { Building2, Plus } from 'lucide-react'
+import { Field, Input, Sheet, useToast } from '@zhijing/ui'
+import { Building2, ChevronRight, Plus } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { platformKeys, usePlatformCustomers, usePlatformProjects } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { ObjButton } from '../../objects/components.tsx'
 import { useEnterUnit } from '../../shell/unit-bar.tsx'
 import { formatMoment } from '../format.ts'
 import { Page } from '../page.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 
-/** 平台总控 · 客户与项目：每个客户一张卡，卡里列它的项目，点「进入」到项目工作区 */
+const icon = { size: 16, strokeWidth: 1.75 } as const
+
+/** 平台总控 · 客户与项目：每个客户一段，列出它的项目；点名字进客户页，点项目进项目 */
 export function PlatformCustomersPage() {
   const session = useSession()
   const customers = usePlatformCustomers()
@@ -54,14 +46,10 @@ export function PlatformCustomersPage() {
       }
       actions={
         canManage ? (
-          <Button
-            size="sm"
-            variant="primary"
-            leading={<Plus {...icon} aria-hidden />}
-            onClick={() => setCreating(true)}
-          >
+          <ObjButton variant="primary" size="sm" onPress={() => setCreating(true)}>
+            <Plus {...icon} aria-hidden />
             开通客户
-          </Button>
+          </ObjButton>
         ) : undefined
       }
     >
@@ -76,18 +64,20 @@ export function PlatformCustomersPage() {
       ) : !customers.data || !projects.data ? (
         <RowsSkeleton rows={5} />
       ) : customers.data.items.length === 0 ? (
-        <EmptyState
-          icon={<Building2 {...icon} aria-hidden />}
-          title="还没有客户"
-          description="开通第一个客户：建单位、开管理员账号，顺手建它的第一个项目。"
-          action={
-            canManage ? (
-              <Button size="sm" variant="primary" onClick={() => setCreating(true)}>
-                开通客户
-              </Button>
-            ) : undefined
-          }
-        />
+        <div className="flex flex-col items-start gap-4 rounded-card border border-line-hairline bg-surface-card px-4 py-8 tablet:px-6">
+          <Building2 {...icon} aria-hidden className="text-text-muted" />
+          <div className="flex flex-col gap-1">
+            <p className="text-body-large font-medium text-text-primary">还没有客户</p>
+            <p className="text-small text-text-secondary">
+              开通第一个客户只需要一个名字；管理员和项目可以以后再加。
+            </p>
+          </div>
+          {canManage && (
+            <ObjButton variant="primary" onPress={() => setCreating(true)}>
+              开通客户
+            </ObjButton>
+          )}
+        </div>
       ) : (
         <ul className="flex flex-col gap-4" aria-label="客户">
           {customers.data.items.map((c) => (
@@ -124,7 +114,13 @@ function CustomerCard({
     >
       <div className="flex flex-col gap-3 px-4 py-4 tablet:flex-row tablet:items-center tablet:px-6">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="truncate text-body-large font-medium text-text-primary">{c.name}</h2>
+          <Link
+            to="/platform/customers/$id"
+            params={{ id: c.id }}
+            className="truncate text-body-large font-medium text-text-primary underline-offset-4 hover:underline"
+          >
+            {c.name}
+          </Link>
           <p className="truncate text-small text-text-muted">
             管理员 {c.adminAccount ?? '未设置'} · 成员 {c.members} · 设备{' '}
             <span className="font-mono tabular-nums">
@@ -133,14 +129,15 @@ function CustomerCard({
             在线 · 开通于 {formatMoment(c.createdAt)}
           </p>
         </div>
-        <button
-          type="button"
+        <ObjButton
+          variant="secondary"
+          size="sm"
+          className="self-start tablet:self-auto"
           disabled={pending}
-          onClick={() => onEnter()}
-          className={cx(buttonClass('ghost', 'sm'), 'self-start tablet:self-auto')}
+          onPress={() => onEnter()}
         >
           进入单位
-        </button>
+        </ObjButton>
       </div>
       {projects.length === 0 ? (
         <p className="border-t border-line-hairline px-4 py-3 text-small text-text-muted tablet:px-6">
@@ -157,23 +154,25 @@ function CustomerCard({
                 <p className="flex min-w-0 items-center gap-2">
                   <span className="truncate text-body text-text-primary">{p.name}</span>
                   <span className="shrink-0 font-mono text-small text-text-muted">{p.code}</span>
-                  {p.pendingPublish && <Tag>待发布</Tag>}
+                  {p.pendingPublish && (
+                    <span className="shrink-0 text-small text-accent-primary">待发布</span>
+                  )}
                 </p>
                 <p className="truncate text-small text-text-muted">
-                  简称 {p.shortName ?? '未设置'} · 点位 {p.pois} · 设备位 {p.slots} · 在线{' '}
+                  简称 {p.shortName ?? p.code} · 点位 {p.pois} · 设备位 {p.slots} · 在线{' '}
                   {p.devicesOnline}/{p.devices}
                   {p.lastReleaseAt ? ` · 最近发布 ${formatMoment(p.lastReleaseAt)}` : ' · 未发布'}
                 </p>
               </div>
-              <button
-                type="button"
+              <ObjButton
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
                 disabled={pending}
-                onClick={() => onEnter(p.id)}
-                data-testid="zj-enter-project"
-                className={cx(buttonClass('secondary', 'sm'), 'shrink-0')}
+                onPress={() => onEnter(p.id)}
               >
                 进入项目
-              </button>
+              </ObjButton>
             </li>
           ))}
         </ul>
@@ -181,9 +180,6 @@ function CustomerCard({
     </li>
   )
 }
-
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
-const CODE = /^[A-Z0-9-]{2,32}$/
 
 function CreateCustomerSheet({
   open,
@@ -193,62 +189,64 @@ function CreateCustomerSheet({
   onOpenChange: (open: boolean) => void
 }) {
   const client = useQueryClient()
+  const navigate = useNavigate()
   const { toast } = useToast()
-  const [form, setForm] = useState({
-    name: '',
-    slug: '',
-    admin: '',
-    adminName: '',
-    password: '',
-    projectName: '',
-    projectCode: '',
-    shortName: '',
-  })
+  const [name, setName] = useState('')
+  const [admin, setAdmin] = useState({ account: '', displayName: '', password: '' })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }))
+  const [result, setResult] = useState<{
+    customerId: string
+    customerName: string
+    account: string
+    password: string
+  } | null>(null)
 
-  const validate = () => {
-    const out: Record<string, string> = {}
-    if (!form.name.trim()) out.name = '填写单位全称'
-    if (!SLUG.test(form.slug.trim())) out.slug = '小写字母、数字和连字符，如 shaoshan'
-    if (!form.admin.trim()) out.admin = '填写管理员手机号或邮箱'
-    if (!form.adminName.trim()) out.adminName = '填写管理员姓名'
-    if (form.password.length < 12) out.password = '至少 12 位'
-    const anyProject = form.projectName || form.projectCode || form.shortName
-    if (anyProject) {
-      if (!form.projectName.trim()) out.projectName = '填写项目名称'
-      if (!CODE.test(form.projectCode.trim())) out.projectCode = '2–32 位大写字母、数字或连字符'
-      if (!form.shortName.trim() || form.shortName.trim().length > 12)
-        out.shortName = '1–12 个字，用于设备命名'
-    }
-    setErrors(out)
-    return Object.keys(out).length === 0
+  const reset = () => {
+    setName('')
+    setAdmin({ account: '', displayName: '', password: '' })
+    setErrors({})
+    setResult(null)
   }
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!validate()) return
+  const goToCustomer = (customerId: string) => {
+    void navigate({
+      to: '/platform/customers/$id',
+      params: { id: customerId },
+    } as never)
+  }
+
+  const close = (next: boolean) => {
+    if (!next && result) {
+      const id = result.customerId
+      reset()
+      onOpenChange(false)
+      goToCustomer(id)
+      return
+    }
+    if (!next) reset()
+    onOpenChange(next)
+  }
+
+  const submit = async (event?: FormEvent) => {
+    event?.preventDefault()
+    const out: Record<string, string> = {}
+    if (!name.trim()) out.name = '填写客户名称'
+    if (admin.password && admin.password.length < 12) out.password = '至少 12 位，或者留空自动生成'
+    setErrors(out)
+    if (Object.keys(out).length > 0) return
     setBusy(true)
     try {
-      const result = await api.platform.createCustomer(
+      const created = await api.platform.createCustomer(
         {
-          name: form.name.trim(),
-          slug: form.slug.trim(),
+          name: name.trim(),
           features: ['release', 'voice'],
-          admin: {
-            identifier: form.admin.trim(),
-            displayName: form.adminName.trim(),
-            password: form.password,
-          },
-          ...(form.projectName
+          ...(admin.account.trim()
             ? {
-                project: {
-                  name: form.projectName.trim(),
-                  code: form.projectCode.trim(),
-                  shortName: form.shortName.trim(),
-                  kind: 'other' as const,
+                admin: {
+                  identifier: admin.account.trim(),
+                  ...(admin.displayName.trim() ? { displayName: admin.displayName.trim() } : {}),
+                  ...(admin.password ? { password: admin.password } : {}),
                 },
               }
             : {}),
@@ -260,109 +258,153 @@ function CreateCustomerSheet({
         client.invalidateQueries({ queryKey: platformKeys.projects }),
         client.invalidateQueries({ queryKey: platformKeys.overview }),
       ])
+      const account = admin.account.trim()
+      if (created.generatedPassword) {
+        // 一次性密码页本身就是结果，不再弹提示挡住「去客户页」
+        setResult({
+          customerId: created.customer.id,
+          customerName: created.customer.name,
+          account,
+          password: created.generatedPassword,
+        })
+        return
+      }
       toast({
-        title: `已开通「${result.customer.name}」`,
-        description: result.adminCreated
-          ? `管理员 ${form.admin.trim()} 可以用初始密码登录，首次登录后请改密`
-          : `${form.admin.trim()} 已有账号，已加为管理员，密码没有改`,
+        title: `已开通「${created.customer.name}」`,
+        description: account
+          ? created.adminCreated
+            ? `管理员 ${account} 可以登录了`
+            : `${account} 已有账号，已加为管理员，密码没有改`
+          : '管理员和项目可以以后再加',
         tone: 'success',
       })
-      setForm({
-        name: '',
-        slug: '',
-        admin: '',
-        adminName: '',
-        password: '',
-        projectName: '',
-        projectCode: '',
-        shortName: '',
-      })
+      reset()
       onOpenChange(false)
+      goToCustomer(created.customer.id)
     } catch (err) {
-      const e2 = toUserFacingError(err)
-      if (e2.key === 'NAME_TAKEN') setErrors({ slug: '这个标识已经被其他客户用了' })
-      else toast({ title: '没有开通', description: `${e2.reason}。${e2.action}`, tone: 'danger' })
+      const e = toUserFacingError(err)
+      if (e.key === 'NAME_TAKEN' && e.data && (e.data as { field?: string }).field === 'slug')
+        setErrors({ name: '这个名字对应的标识被占了，再试一次' })
+      else toast({ title: '没有开通', description: `${e.reason}。${e.action}`, tone: 'danger' })
     } finally {
       setBusy(false)
+    }
+  }
+
+  const copy = async () => {
+    if (!result) return
+    try {
+      await navigator.clipboard.writeText(result.password)
+      toast({ title: '密码已复制', tone: 'success' })
+    } catch {
+      toast({ title: '没能复制', description: '手动选中这串密码复制', tone: 'danger' })
     }
   }
 
   return (
     <Sheet
       open={open}
-      onOpenChange={onOpenChange}
-      title="开通客户"
-      description="建客户单位并开通它的管理员账号；可以同时建第一个项目。"
+      onOpenChange={close}
+      title={result ? '客户开通了' : '开通客户'}
+      description={result ? undefined : '建客户单位；管理员可以以后再加。'}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button size="md" variant="secondary" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button
-            size="md"
-            variant="primary"
-            type="submit"
-            form="zj-create-customer"
-            loading={busy}
-          >
-            开通
-          </Button>
-        </div>
+        result ? (
+          <div className="flex justify-end">
+            <ObjButton variant="primary" onPress={() => close(false)}>
+              去客户页
+            </ObjButton>
+          </div>
+        ) : (
+          <div className="flex justify-end gap-2">
+            <ObjButton variant="secondary" onPress={() => close(false)}>
+              取消
+            </ObjButton>
+            <ObjButton variant="primary" loading={busy} onPress={() => void submit()}>
+              开通这个客户
+            </ObjButton>
+          </div>
+        )
       }
     >
-      <form id="zj-create-customer" onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <Field label="单位名称" error={errors.name}>
-          <Input value={form.name} onChange={set('name')} placeholder="如：某某景区管理处" />
-        </Field>
-        <Field label="单位标识" hint="登录与地址里用，开通后不改" error={errors.slug}>
-          <Input value={form.slug} onChange={set('slug')} placeholder="小写字母与连字符" />
-        </Field>
-        <div className="grid grid-cols-1 gap-4 tablet:grid-cols-2">
-          <Field label="管理员账号" hint="手机号或邮箱" error={errors.admin}>
-            <Input value={form.admin} onChange={set('admin')} inputMode="email" />
-          </Field>
-          <Field label="管理员姓名" error={errors.adminName}>
-            <Input value={form.adminName} onChange={set('adminName')} />
-          </Field>
-        </div>
-        <Field label="初始密码" hint="至少 12 位；已有账号时不会改他的密码" error={errors.password}>
-          <Input
-            type="password"
-            value={form.password}
-            onChange={set('password')}
-            autoComplete="new-password"
-          />
-        </Field>
-        <div className="flex flex-col gap-4 border-t border-line-hairline pt-4">
-          <p className="text-small text-text-secondary">第一个项目（可以以后再建）</p>
-          <Field label="项目名称" optional error={errors.projectName}>
-            <Input value={form.projectName} onChange={set('projectName')} />
-          </Field>
-          <div className="grid grid-cols-1 gap-4 tablet:grid-cols-2">
-            <Field
-              label="项目短码"
-              hint="大写字母、数字、连字符"
-              optional
-              error={errors.projectCode}
-            >
-              <Input
-                value={form.projectCode}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, projectCode: e.target.value.toUpperCase() }))
-                }
-              />
-            </Field>
-            <Field
-              label="项目简称"
-              hint="设备自动命名用，如「韶山」"
-              optional
-              error={errors.shortName}
-            >
-              <Input value={form.shortName} onChange={set('shortName')} maxLength={12} />
-            </Field>
+      {result ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <p className="text-body text-text-primary">
+              {result.customerName} · {result.account}
+            </p>
+            <p className="text-small text-text-secondary">
+              管理员的初始密码只显示这一次，请交给对方，登录后让对方改密。
+            </p>
+          </div>
+          <p
+            className="rounded-card border border-line-hairline bg-surface-raised px-4 py-4 font-mono text-headline tabular-nums text-text-primary"
+            data-testid="zj-generated-password"
+          >
+            {result.password}
+          </p>
+          <div>
+            <ObjButton variant="secondary" size="sm" onPress={() => void copy()}>
+              复制密码
+            </ObjButton>
           </div>
         </div>
-      </form>
+      ) : (
+        <form
+          id="zj-create-customer"
+          onSubmit={(e) => void submit(e)}
+          className="flex flex-col gap-4"
+        >
+          <Field label="客户名称" error={errors.name}>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="如：某某景区管理处"
+              autoFocus
+              maxLength={100}
+            />
+          </Field>
+          <details className="group border-t border-line-hairline pt-4">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-small text-text-secondary [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                {...icon}
+                aria-hidden
+                className="transition-transform duration-150 ease-(--zj-obj-ease) group-open:rotate-90 motion-reduce:transition-none"
+              />
+              管理员（可以以后加）
+            </summary>
+            <div className="flex flex-col gap-4 pt-4">
+              <Field label="管理员账号" error={errors.admin}>
+                <Input
+                  value={admin.account}
+                  onChange={(e) => setAdmin((a) => ({ ...a, account: e.target.value }))}
+                  placeholder="手机号或邮箱"
+                  inputMode="email"
+                />
+              </Field>
+              <Field label="姓名" optional>
+                <Input
+                  value={admin.displayName}
+                  onChange={(e) => setAdmin((a) => ({ ...a, displayName: e.target.value }))}
+                  maxLength={50}
+                />
+              </Field>
+              <Field
+                label="初始密码"
+                optional
+                hint="留空自动生成 16 位密码"
+                error={errors.password}
+              >
+                <Input
+                  type="password"
+                  value={admin.password}
+                  onChange={(e) => setAdmin((a) => ({ ...a, password: e.target.value }))}
+                  autoComplete="new-password"
+                />
+              </Field>
+            </div>
+          </details>
+        </form>
+      )}
     </Sheet>
   )
 }
