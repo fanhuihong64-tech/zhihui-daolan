@@ -244,4 +244,16 @@
     flex-basis: 100%;
     order: -1;
   }
+  /* 窄屏：名称格放到地图下面，别压住图钉和底图 */
+  .zj-wizard__pin-name {
+    position: static;
+    width: auto;
+    max-width: none;
+    margin-top: 12px;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+  }
 }
