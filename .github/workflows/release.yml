@@ -1,17 +1,21 @@
 name: release
 
-# 推送 v* 附注标签时发版：
+# 手动发版（只在 Actions 页 workflow_dispatch，任何推送都不会触发）：
+#   输入已存在的附注标签名（ZJ主.次.修补，如 ZJ1.0.3），按该标签检出代码。
 #   1. 构建 api / admin / h5 / gateway / tts-edge / postgres 镜像，推到 GHCR（版本号与提交号两个标签），并导出离线镜像包 tar
 #   2. 打私有化部署包（compose + 脚本 + .env.example，ZJ_VERSION 预填为本版本）
-#   3. 构建安卓终端 APK（debug 与 release；release 暂用 debug 签名，正式签名在第一个完整版前接入）
+#   3. 构建安卓终端 APK（debug 与 release；release 暂用 debug 签名，正式签名在本地用正式钥匙重签）
 #   4. 从 CHANGELOG.md 截取本版本一节作为正文，创建 GitHub Release 并上传以上附件
-# 第一个完整版（1.0.0）之前的版本一律标记为 prerelease。
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发版的标签名（如 ZJ1.0.3，需是已存在的附注标签）'
+        required: true
+        type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag }}
   cancel-in-progress: false
 
 permissions:
@@ -29,9 +33,11 @@ jobs:
       run:
         working-directory: web
     env:
-      VERSION: ${{ github.ref_name }}
+      VERSION: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: 计算镜像仓库名（GHCR 要求小写）
         run: echo "REGISTRY=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
@@ -57,7 +63,7 @@ jobs:
             -t "$REGISTRY/zhijing-postgres:18" -t "$REGISTRY/zhijing-postgres:18-$VERSION"
 
       # 镜像带 org.opencontainers.image.source 标签：GHCR 据此把新包关联到本仓库，GITHUB_TOKEN（packages: write）才有写入权；
-      # 缺这个标签时层能上传、清单写入被拒（v0.2.0 的 denied 即此）。若同名包已被手工创建且未关联仓库，需在包设置里加本仓库 Actions 写权限。
+      # 缺这个标签时层能上传、清单写入被拒（早期 0.2.0 的 denied 即此）。若同名包已被手工创建且未关联仓库，需在包设置里加本仓库 Actions 写权限。
       - name: 推送到 GHCR
         id: push
         continue-on-error: true
@@ -93,9 +99,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      VERSION: ${{ github.ref_name }}
+      VERSION: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: 打包 compose、脚本与部署文档
         run: |
@@ -123,12 +131,11 @@ jobs:
       run:
         working-directory: android
     env:
-      VERSION: ${{ github.ref_name }}
+      VERSION: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
-          # versionCode 按 git 提交数算，要完整历史
-          fetch-depth: 0
+          ref: ${{ inputs.tag }}
 
       - uses: actions/setup-java@v5
         with:
@@ -142,7 +149,7 @@ jobs:
       - name: 构建 APK（release 为 debug 签名冒烟包）
         env:
           ZJ_PACKAGE_KEYS: ${{ vars.ZJ_PACKAGE_KEYS }}
-        run: ./gradlew --stacktrace assembleDebug assembleRelease -Pzhijing.versionName="${VERSION#v}" -Pzhijing.allowDebugSignedRelease=true
+        run: ./gradlew --stacktrace assembleDebug assembleRelease -Pzhijing.versionName="$VERSION" -Pzhijing.allowDebugSignedRelease=true
 
       - name: 按版本重命名
         run: |
@@ -169,10 +176,12 @@ jobs:
     permissions:
       contents: write
     env:
-      VERSION: ${{ github.ref_name }}
+      VERSION: ${{ inputs.tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
 
       - uses: actions/download-artifact@v5
         with:
@@ -182,7 +191,7 @@ jobs:
 
       - name: 从 CHANGELOG 截取本版本一节
         run: |
-          ver="${VERSION#v}"
+          ver="$VERSION"
           awk -v v="$ver" '
             index($0, "## [" v "]") == 1 { on = 1; next }
             on && /^## \[/ { exit }
@@ -195,13 +204,11 @@ jobs:
           title="$(grep -m1 "^## \[$ver\]" CHANGELOG.md | sed 's/^## //')"
           echo "TITLE=$title" >> "$GITHUB_ENV"
 
-      - name: 创建 Release（1.0.0 之前标 prerelease）
+      - name: 创建 Release
         run: |
           ls -lh dist
-          flags=()
-          case "$VERSION" in v0.*) flags+=(--prerelease) ;; esac
           if gh release view "$VERSION" > /dev/null 2>&1; then
             gh release upload "$VERSION" dist/* --clobber
           else
-            gh release create "$VERSION" dist/* --verify-tag --title "$VERSION · ${TITLE#*- }" --notes-file /tmp/notes.md "${flags[@]}"
+            gh release create "$VERSION" dist/* --verify-tag --title "$VERSION · ${TITLE#*- }" --notes-file /tmp/notes.md
           fi

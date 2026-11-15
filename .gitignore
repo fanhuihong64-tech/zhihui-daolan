@@ -22,3 +22,23 @@ keystore.properties
 # os
 .DS_Store
 Thumbs.db
+
+# 构建产物、测试报告与临时文件
+*.orig
+*.rej
+*.tsbuildinfo
+.vite/
+playwright-report/
+test-results/
+*.apk
+*.aab
+.cxx/
+captures/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+npm-debug.log*
+pnpm-debug.log*
+*.tmp
+*.swp
+*.swo
