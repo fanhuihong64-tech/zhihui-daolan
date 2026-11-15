@@ -69,6 +69,21 @@ export function landingTarget(session: Session): LandingTarget {
 }
 
 /**
+ * 登录成功后真正要去的路由：平台总控的落地优先于 next——
+ * 平台账号登录先落在平台总控系统层，不先闪一下项目页（next 指向项目也一样）。
+ * 其他账号：带了站内 next 就去那里，否则按访问视图落地。
+ */
+export function loginTarget(session: Session, next: string | undefined): Destination {
+  const target = landingTarget(session)
+  if (target.kind === 'system' && session.tenant.kind === 'platform') {
+    return { to: target.to, search: target.search }
+  }
+  if (next?.startsWith('/') && !next.startsWith('//')) return { to: next }
+  if (target.kind === 'empty') return { to: '/' }
+  return { to: target.to, search: target.search }
+}
+
+/**
  * 刷新、切租户、进入项目后该落在哪：看当前层而不是登录落地层——
  * 系统账号刷新时若正在某个项目里，保持原层，不被弹回系统首页。
  */
@@ -98,11 +113,36 @@ export function showProjectNav(session: Session): boolean {
   return access.activeProjectId !== null
 }
 
-/** 「返回系统」只在系统账号身处项目层时出现。 */
+/** 「返回系统」只在系统账号身处项目层、能回本单位系统层时为真。 */
 export function canReturnToSystem(session: Session): boolean {
+  return returnStep(session) === 'system'
+}
+
+/**
+ * 「返回系统」逐级向上（全后台只留这一个返回入口）：
+ * - 项目层 → 本单位系统层；
+ * - 客户单位的系统层，且账号有平台身份 → 平台总控；
+ * - 平台总控自身没有上一层；项目管理员没有系统层可回。
+ * 平台成员在客户单位里只有项目级权限时，直接回平台总控。
+ * 旧会话（没有 access）：平台身份在客户单位里可以直接回平台总控，其余没有上层。
+ */
+export type ReturnStep = 'system' | 'platform' | 'none'
+
+export function returnStep(session: Session): ReturnStep {
   const access = session.access
-  if (!access) return false
-  return access.canEnterSystem && access.level === 'project'
+  if (!access) {
+    return session.platform && session.tenant.kind !== 'platform' ? 'platform' : 'none'
+  }
+  if (access.level === 'project') {
+    if (access.canEnterSystem) return 'system'
+    return session.platform && session.tenant.kind !== 'platform' ? 'platform' : 'none'
+  }
+  if (session.tenant.kind === 'customer' && session.platform) return 'platform'
+  return 'none'
+}
+
+export function canReturnUp(session: Session): boolean {
+  return returnStep(session) !== 'none'
 }
 
 /** 当前项目的名称（用 access.projects，不必再拉项目列表）。 */

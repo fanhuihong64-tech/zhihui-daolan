@@ -6,8 +6,9 @@ import { useMemo, useState } from 'react'
 import { authApi } from '../api/auth-client.ts'
 import {
   activeProjectId,
-  canReturnToSystem,
   currentProjectName,
+  type ReturnStep,
+  returnStep,
   sessionLayer,
 } from '../auth/access.ts'
 import { enterSystemFlow } from '../auth/access-switch.ts'
@@ -16,12 +17,42 @@ import { useSession } from '../auth/session.tsx'
 import { cardAttrs, Field, StepDot } from '../objects/components.tsx'
 import { projectChoices } from './layer-switch-model.ts'
 import { useCurrentProject, useSwitchProject } from './project.ts'
+import { useEnterUnit } from './unit-bar.tsx'
+
+/**
+ * 手机档切换器里的「返回系统」行：与侧栏同一个动作，左侧图标与同列项目行同尺寸同对齐。
+ * 右侧写清这一步回哪一层：本单位系统，或平台总控。
+ */
+export function ReturnSystemRow({
+  step,
+  onPress,
+}: {
+  step: Exclude<ReturnStep, 'none'>
+  onPress: () => void
+}) {
+  return (
+    <button
+      type="button"
+      {...cardAttrs({ row: true, extra: 'zj-layer__row' })}
+      aria-label="返回系统"
+      data-testid="zj-return-system"
+      onClick={onPress}
+    >
+      <ArrowLeft size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-text-muted" />
+      <span className="min-w-0 flex-1 truncate text-left">返回系统</span>
+      <span className="text-caption text-text-muted">
+        {step === 'platform' ? '平台总控' : '系统'}
+      </span>
+    </button>
+  )
+}
 
 /**
  * 侧栏顶部的「层 + 项目」切换块（全后台只此一处）：
  * - 触发件一眼看出当前在系统层还是某个项目（终点圆点 + 名称 + 层标签）；
  * - 打开后是项目列表，点一个调 enter-project，用返回的会话整体替换并进到该项目首页；
- * - 系统账号在项目层时，同一块里多一个「返回系统」。
+ * - 系统账号有一层可回时，同一块下面多一个「返回系统」：项目层 → 本单位系统层，
+ *   客户单位的系统层（平台成员）→ 平台总控。手机档没有侧栏，这一行放在切换器弹层里。
  * 项目多时给一个搜索槽；数据先用 access.projects（≤200），搜索再从 GET /v1/projects 补齐。
  */
 export function LayerSwitch({
@@ -38,7 +69,9 @@ export function LayerSwitch({
   const systemLayer = layer === 'system'
   const active = activeProjectId(session)
   const name = systemLayer ? '全部项目' : (currentProjectName(session) ?? '未进入项目')
-  const returnable = canReturnToSystem(session)
+  const step = returnStep(session)
+  const returnable = step !== 'none'
+  const { enter: enterUnit } = useEnterUnit()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const client = useQueryClient()
@@ -61,6 +94,19 @@ export function LayerSwitch({
       go: (target) => void navigate({ to: target.to, search: target.search } as never),
       session,
     })
+  }
+
+  const stepMeta = step === 'platform' ? '平台总控' : '系统'
+  const back = () => {
+    if (step === 'system') {
+      enterSystem()
+      return
+    }
+    const platformTenantId = session.platform?.tenantId
+    if (step === 'platform' && platformTenantId) {
+      setOpen(false)
+      void enterUnit(platformTenantId)
+    }
   }
 
   const trigger = (
@@ -91,26 +137,17 @@ export function LayerSwitch({
       className="zj-layer__panel"
     >
       <div className="flex flex-col gap-2">
-        {access?.canEnterSystem && (
-          <button
-            type="button"
+        {compact && step !== 'none' && <ReturnSystemRow step={step} onPress={back} />}
+        {systemLayer && access?.canEnterSystem && (
+          <div
             {...cardAttrs({ row: true, extra: 'zj-layer__row' })}
-            aria-current={systemLayer ? 'true' : undefined}
-            onClick={() => {
-              if (systemLayer) setOpen(false)
-              else enterSystem()
-            }}
+            aria-current="true"
+            data-testid="zj-layer-system-row"
           >
-            {returnable ? (
-              <ArrowLeft {...icon} aria-hidden className="shrink-0 text-text-muted" />
-            ) : (
-              <StepDot status={systemLayer ? 'current' : 'todo'} />
-            )}
-            <span className="min-w-0 flex-1 truncate text-left">
-              {returnable ? '返回系统' : '全部项目'}
-            </span>
+            <StepDot status="current" />
+            <span className="min-w-0 flex-1 truncate text-left">全部项目</span>
             <span className="text-caption text-text-muted">系统</span>
-          </button>
+          </div>
         )}
         {searchable && (
           <Field
@@ -172,9 +209,9 @@ export function LayerSwitch({
               className={cx(focusRing, 'zj-obj-btn zj-layer__back')}
               data-variant="secondary"
               data-size="sm"
-              onClick={enterSystem}
+              onClick={back}
             >
-              <ArrowLeft {...icon} aria-hidden />
+              <ArrowLeft size={16} strokeWidth={1.75} aria-hidden />
             </button>
           </Tooltip>
         ) : (
@@ -184,10 +221,11 @@ export function LayerSwitch({
             className={cx(focusRing, 'zj-obj-btn zj-layer__back')}
             data-variant="secondary"
             data-size="sm"
-            onClick={enterSystem}
+            onClick={back}
           >
-            <ArrowLeft {...icon} aria-hidden />
+            <ArrowLeft size={16} strokeWidth={1.75} aria-hidden />
             返回系统
+            {step === 'platform' && <span className="zj-layer__meta ml-auto">{stepMeta}</span>}
           </button>
         ))}
     </div>

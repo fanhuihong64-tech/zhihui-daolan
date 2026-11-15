@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toUserFacingError } from '@zhijing/sdk'
 import { cx, focusRing, icon, Menu, useToast } from '@zhijing/ui'
-import { ArrowLeft, ArrowLeftRight, Check, ChevronsUpDown, Gauge } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronsUpDown, Gauge } from 'lucide-react'
 import { authApi } from '../api/auth-client.ts'
 import { levelTarget } from '../auth/access.ts'
 import { enterProjectFlow } from '../auth/access-switch.ts'
@@ -53,11 +53,12 @@ export function useEnterUnit() {
 
 /**
  * 顶栏左侧的「身份条」：平台总控里显示「平台总控」；进入客户单位后显示「正在管理：<单位名>」，
- * 单位名可点开切换单位，平台成员另有「返回总控」。
+ * 单位名可点开切换单位。返回上一层统一走侧栏（手机档在切换器里）的「返回系统」，
+ * 顶栏不再有「返回总控」。
  */
 export function UnitBar({ compact }: { compact: boolean }) {
   const session = useSession()
-  const { enter, pending } = useEnterUnit()
+  const { enter } = useEnterUnit()
 
   if (isPlatformSession(session)) {
     return (
@@ -73,8 +74,6 @@ export function UnitBar({ compact }: { compact: boolean }) {
   if (compact) return null
 
   const others = session.tenants.filter((t) => t.id !== session.tenant.id && t.kind !== 'platform')
-  const platform = session.platform
-  const backToConsole = platform ? () => enter(platform.tenantId) : undefined
   const items = [
     { type: 'label' as const, label: '切换单位' },
     {
@@ -87,39 +86,11 @@ export function UnitBar({ compact }: { compact: boolean }) {
       icon: <ArrowLeftRight {...icon} aria-hidden />,
       onSelect: () => enter(t.id),
     })),
-    ...(backToConsole
-      ? [
-          { type: 'separator' as const },
-          {
-            label: '返回平台总控',
-            icon: <Gauge {...icon} aria-hidden />,
-            onSelect: backToConsole,
-          },
-        ]
-      : []),
   ]
-  const switchable = others.length > 0 || Boolean(backToConsole)
+  const switchable = others.length > 0
 
   return (
     <div className="flex min-w-0 items-center gap-1" data-testid="zj-unit-bar">
-      {platform && !compact && (
-        <button
-          type="button"
-          onClick={backToConsole}
-          disabled={pending}
-          data-testid="zj-back-to-console"
-          className={cx(
-            focusRing,
-            'inline-flex h-(--zj-control-sm) shrink-0 items-center gap-1 rounded-control px-2 text-small text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary',
-          )}
-        >
-          <ArrowLeft {...icon} aria-hidden />
-          返回总控
-        </button>
-      )}
-      {platform && !compact && (
-        <span aria-hidden className="mx-1 h-4 border-l border-line-hairline" />
-      )}
       {!compact && <span className="shrink-0 text-small text-text-muted">正在管理</span>}
       {switchable ? (
         <Menu

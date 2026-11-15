@@ -228,7 +228,7 @@ export class AuthService {
     tenants: MembershipTenant[],
     origin: Origin,
   ): Promise<LoginOutcome> {
-    const tenant = this.#landingTenant(user, tenants)
+    const tenant = await this.#landingTenant(user, tenants)
     const now = this.#now()
     const token = newToken()
     const [session] = await this.#db
@@ -550,7 +550,8 @@ export class AuthService {
 
   /**
    * 访问视图（二期 2B）：当前层、能不能回系统、数据范围内可进入的项目、登录落地层。
-   * - 系统级账号：落地永远是系统层；当前层由会话的 active_project_id 决定。
+   * - 系统级账号：落地永远是系统层（有平台身份的账号落地在平台总控，见 #landingTenant；
+   *   当前层由会话的 active_project_id 决定）。
    * - 只有项目级权限的账号：canEnterSystem=false，永远算在项目层；没显式进入项目时，
    *   用登录落地项目（上次进入的、否则唯一/第一个）作为当前项目。
    * 项目列表只含数据范围内的项目，最多 ACCESS_PROJECT_LIMIT 个（完整列表走 project.list）。
@@ -679,10 +680,18 @@ export class AuthService {
   }
 
   /**
-   * 登录落地：属于客户单位的账号（含同时有平台身份的）→ 上次使用的客户单位（还是成员时），没有记录则第一个客户单位；
-   * 只有平台身份（不属于任何客户单位）→ 平台总控。上次记录指向代客户进入的单位（不是成员）时不算，按没有记录处理。
+   * 登录落地：有平台身份（平台超级管理员或任何其他平台角色）→ 一律落平台总控的系统层，
+   * 不管上次用过哪个客户单位；进客户单位/项目由用户自己选。没有平台身份时：
+   * 属于客户单位的账号 → 上次使用的客户单位（还是成员时），没有记录则第一个客户单位；
+   * 只有项目级权限的账号在访问视图里落到自己的项目层。上次记录指向代客户进入的单位
+   * （不是成员）时不算，按没有记录处理。
    */
-  #landingTenant(user: UserRow, tenants: MembershipTenant[]): MembershipTenant {
+  async #landingTenant(user: UserRow, tenants: MembershipTenant[]): Promise<MembershipTenant> {
+    const platform = await this.platformRole(user.id)
+    const platformTenant = platform
+      ? tenants.find((t) => t.tenantId === platform.tenantId)
+      : undefined
+    if (platformTenant) return platformTenant
     const own = tenants.filter((t) => t.tenantKind !== 'platform')
     const last = user.lastTenantId ? own.find((t) => t.tenantId === user.lastTenantId) : undefined
     if (last) return last
