@@ -1,6 +1,6 @@
-import { randomBytes } from 'node:crypto'
 import type { Project } from '@zhijing/contract'
 import { err, type Result } from '@zhijing/core'
+import { randomProjectCode, shortNameFromName } from '../platform/service.pg.js'
 import type { ProjectRepository } from './repository.js'
 
 /**
@@ -8,7 +8,7 @@ import type { ProjectRepository } from './repository.js'
  *
  * - code 不给：自动生成候选编号，同一单位未删除项目内唯一；撞了换一个重试，有上限。
  * - code 显式填：撞了直接报 PROJECT_CODE_TAKEN（路由转成 NAME_TAKEN(field: code)），不替用户改字。
- * - shortName 不给：取名称去掉空白后的前 12 字（设备自动命名用）。
+ * - shortName 不给：取名称去掉空白后的前 12 字（设备自动命名用，与平台建项目同一函数）。
  * - createdBy 写新建者：数据范围「仅自己创建的」与新建者进入项目都靠它。
  * - 平台方租户不建项目：客户的项目由平台在客户页建，仓储在同一个事务里拒绝。
  *
@@ -16,26 +16,14 @@ import type { ProjectRepository } from './repository.js'
  *（与平台建项目一致）。
  */
 
-const CODE_CHARS = 6
 const MAX_CODE_ATTEMPTS = 8
-const SHORT_NAME_CHARS = 12
-const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
 /**
- * 生成候选编号（唯一的调用点）：这一轮是 `P-` + 6 位大写 base32（A-Z2-7）。
- * t2o 合并后把函数体换成它的 `projectCodeFromName` + `suffixedCode` 即可，调用方不用动。
+ * 生成候选编号（唯一的调用点）：与平台在客户页建项目共用同一个生成函数。
+ * t2o 合并时整体换成它的 `codes.ts` / `projectCodeFromName`，调用方不用动。
  */
 function nextCandidate(_name: string, _attempt: number): string {
-  const bytes = randomBytes(CODE_CHARS)
-  let suffix = ''
-  for (let i = 0; i < CODE_CHARS; i += 1)
-    suffix += CODE_ALPHABET[(bytes[i] ?? 0) % CODE_ALPHABET.length]
-  return `P-${suffix}`
-}
-
-/** 名称去掉所有空白后取前 12 字（按码点算，不把表情符号劈成两半）。 */
-function defaultShortName(name: string): string {
-  return Array.from(name.replace(/\s+/gu, '')).slice(0, SHORT_NAME_CHARS).join('')
+  return randomProjectCode()
 }
 
 export interface NewProjectInput {
@@ -58,7 +46,7 @@ export async function createTenantProject(
   repository: ProjectRepository,
   input: NewProjectInput,
 ): Promise<Result<Project, 'PROJECT_CODE_TAKEN' | 'PLATFORM_TENANT'>> {
-  const shortName = input.shortName ?? defaultShortName(input.name)
+  const shortName = input.shortName ?? shortNameFromName(input.name)
   const explicitCode = input.code
   const attempts = explicitCode === undefined ? MAX_CODE_ATTEMPTS : 1
   for (let attempt = 0; attempt < attempts; attempt += 1) {
