@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import type { Project } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import {
   Button,
   Checkbox,
-  EmptyState,
   Field,
   IconButton,
   Input,
@@ -13,12 +13,12 @@ import {
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import { Copy, LayoutGrid, Settings2 } from 'lucide-react'
+import { Copy, Settings2 } from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
 import { api } from '../api/client.ts'
 import { useDeviceTypes, useProjectSummaries } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
-import { ObjButton } from '../objects/components.tsx'
+import { EmptySlot, ObjButton, objButtonAttrs } from '../objects/components.tsx'
 import { useCurrentProject, useRecentProjects, useSwitchProject } from '../shell/project.ts'
 import {
   ProjectCard,
@@ -58,11 +58,14 @@ function ProjectList() {
   )
   if (items.length === 0)
     return (
-      <EmptyState
-        icon={<LayoutGrid {...icon} aria-hidden />}
-        title="这个单位还没有项目"
-        description="项目由平台开通客户时一起建；建好后会以卡片出现在这里，点卡片进入项目"
-      />
+      <EmptySlot title="项目">
+        <span>这个单位还没有项目</span>
+        {can(session, 'project.project.create') && (
+          <Link {...objButtonAttrs('primary')} to="/projects/new">
+            新建项目
+          </Link>
+        )}
+      </EmptySlot>
     )
   return (
     <>
@@ -316,10 +319,20 @@ function ProjectSheet({
 
 export function ProjectsPage() {
   const session = useSession()
+  const summaries = useProjectSummaries()
+  // 空状态自己带主按钮；有项目时才有页头入口，一屏不出现两个主按钮
+  const hasProjects = (summaries.data?.items.length ?? 0) > 0
   return (
     <Page
       title="项目一览"
       description={`${session.tenant.name} · 点卡片进入项目，右下角齿轮改名称、简称与设备类型`}
+      actions={
+        hasProjects && can(session, 'project.project.create') ? (
+          <Link {...objButtonAttrs('primary', undefined, 'sm')} to="/projects/new">
+            新建项目
+          </Link>
+        ) : undefined
+      }
     >
       <RequirePermission permission="project.project.read">
         <ProjectList />
