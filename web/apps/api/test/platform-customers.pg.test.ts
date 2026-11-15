@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net'
-import { createDatabase, createPool } from '@zhijing/db'
+import { createDatabase, createPool, PgIdempotencyStore } from '@zhijing/db'
 import { createTestDatabase, hasTestDatabase, type TestDatabase } from '@zhijing/db/testing'
 import { hashPassword } from 'better-auth/crypto'
 import type { FastifyInstance } from 'fastify'
@@ -10,7 +10,6 @@ import { buildApp } from '../src/app.js'
 import { LogMessageChannel } from '../src/auth/channel.js'
 import { Directory } from '../src/auth/directory.js'
 import { AuthService } from '../src/auth/service.js'
-import { InMemoryIdempotencyStore } from '../src/idempotency/memory-store.js'
 import { CertificateMonitor } from '../src/modules/platform/certificate.js'
 import { PlatformService } from '../src/modules/platform/service.pg.js'
 
@@ -123,7 +122,7 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
       logger: false,
       auth,
       directory: new Directory(db, auth),
-      idempotency: new InMemoryIdempotencyStore(),
+      idempotency: new PgIdempotencyStore(db),
       platform: new PlatformService({
         db,
         version: 'test',
@@ -344,6 +343,65 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
       [customerId],
     )
     expect(count.rows[0]?.count).toBe('1')
+  })
+
+  /** 幂等表里不能出现一次性明文密码 */
+  async function expectNoStoredPassword(password: string) {
+    const rows = await admin.query<{ count: string }>(
+      `select count(*) from idempotency_keys where response::text like '%' || $1 || '%'`,
+      [password],
+    )
+    expect(rows.rows[0]?.count).toBe('0')
+  }
+
+  it('开通客户的一次性密码不落幂等表：同键重放返回 null，第一次的密码仍能登录', async () => {
+    const key = 'idem-pass-customer-01'
+    const body = { name: '幂等密码客户', admin: { identifier: 'idem-pass-customer@zj.test' } }
+    const first = await call('POST', '/v1/platform/customers', body, {
+      cookie: token,
+      idempotencyKey: key,
+    })
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    const password = (first.body as { generatedPassword: string }).generatedPassword
+    expect(password).toHaveLength(16)
+    await expectNoStoredPassword(password)
+
+    // 同一个键重放：结果照回放，但密码不再给第二次
+    const replay = await call('POST', '/v1/platform/customers', body, {
+      cookie: token,
+      idempotencyKey: key,
+    })
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200)
+    expect(replay.body.generatedPassword).toBeNull()
+    await expectNoStoredPassword(password)
+
+    // 第一次返回的密码仍能登录
+    await login('idem-pass-customer@zj.test', password)
+  })
+
+  it('加管理员的一次性密码不落幂等表：同键重放返回 null，第一次的密码仍能登录', async () => {
+    const created = await create({ name: '幂等密码管理员客户' })
+    const customerId = (created.body as { customer: { id: string } }).customer.id
+    const key = 'idem-pass-admin-01'
+    const body = { identifier: 'idem-pass-admin@zj.test' }
+    const first = await call('POST', `/v1/platform/customers/${customerId}/admins`, body, {
+      cookie: token,
+      idempotencyKey: key,
+    })
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    const password = (first.body as { generatedPassword: string }).generatedPassword
+    expect(password).toHaveLength(16)
+    await expectNoStoredPassword(password)
+
+    const replay = await call('POST', `/v1/platform/customers/${customerId}/admins`, body, {
+      cookie: token,
+      idempotencyKey: key,
+    })
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200)
+    expect(replay.body.generatedPassword).toBeNull()
+    await expectNoStoredPassword(password)
+
+    await login('idem-pass-admin@zj.test', password)
   })
 
   it('客户身份调平台接口被拒；已有客户与项目不受影响', async () => {
