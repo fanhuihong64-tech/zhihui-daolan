@@ -32,6 +32,10 @@ export interface CreateProjectInput {
   tenantId: string
   name: string
   code: string
+  /** 项目简称（设备自动命名用）；不传存 null */
+  shortName?: string | null | undefined
+  /** 创建人：数据范围「仅自己创建的」与新建者进入项目都按它 */
+  createdBy?: string | null | undefined
   timeZone?: string | undefined
   status?: Project['status'] | undefined
   /** 写进事件信封，便于从事件追溯到请求 */
@@ -120,7 +124,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
       address: null,
       center: null,
       languages: ['zh'],
-      shortName: null,
+      shortName: input.shortName ?? null,
       hiddenDeviceTypes: [],
       createdAt: now,
       updatedAt: now,

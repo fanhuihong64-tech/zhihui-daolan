@@ -124,6 +124,8 @@ export class PgProjectRepository implements ProjectRepository {
             tenantId: input.tenantId,
             name: input.name,
             code: input.code,
+            shortName: input.shortName ?? null,
+            createdBy: input.createdBy ?? null,
             ...(input.timeZone ? { timeZone: input.timeZone } : {}),
             ...(input.status ? { status: input.status } : {}),
           })
