@@ -264,6 +264,20 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
     expect(firstBody.generatedPassword).toHaveLength(16)
     await login('shared-admin@zj.test', firstBody.generatedPassword)
 
+    // 授权操作要留痕：目标是被加的客户，after 里不放密码
+    const audit = await admin.query<{ after: Record<string, unknown> }>(
+      `select after from audit_events
+       where tenant_id = $1 and action = 'platform.customer.admin_added' and target_id = $2
+       order by id desc limit 1`,
+      [PLATFORM, customerId],
+    )
+    expect(audit.rows[0]?.after).toMatchObject({
+      userId: expect.any(String),
+      account: 'shared-admin@zj.test',
+      adminCreated: true,
+    })
+    expect(JSON.stringify(audit.rows[0]?.after)).not.toContain(firstBody.generatedPassword)
+
     // 同一账号加到另一个客户：不新建账号、密码不变
     const other = await create({ name: '另一个客户' })
     const otherId = (other.body as { customer: { id: string } }).customer.id
@@ -277,6 +291,18 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
     expect(again.body.adminCreated).toBe(false)
     expect(again.body.generatedPassword).toBeNull()
     await login('shared-admin@zj.test', firstBody.generatedPassword)
+
+    const againAudit = await admin.query<{ after: Record<string, unknown> }>(
+      `select after from audit_events
+       where tenant_id = $1 and action = 'platform.customer.admin_added' and target_id = $2
+       order by id desc limit 1`,
+      [PLATFORM, otherId],
+    )
+    expect(againAudit.rows[0]?.after).toMatchObject({
+      account: 'shared-admin@zj.test',
+      adminCreated: false,
+    })
+    expect(JSON.stringify(againAudit.rows[0]?.after)).not.toContain(firstBody.generatedPassword)
   })
 
   it('给客户建项目：只给名称，短码自动且同客户内唯一，简称取名称前 12 字', async () => {

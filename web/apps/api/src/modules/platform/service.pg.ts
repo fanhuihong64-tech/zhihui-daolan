@@ -155,11 +155,12 @@ function generatePassword(): string {
 }
 
 /**
- * 平台的「建项目」审计动作：契约的审计动作枚举与后台的审计标签
+ * 平台的两个审计动作：契约的审计动作枚举与后台的审计标签
  * （contract/entities/identity.ts、admin/settings/labels.ts）不归本任务改，
- * 这里先按动作字符串写入；两处补上这个键之后删掉断言。
+ * 这里先按动作字符串写入；两处补上这两个键之后删掉断言。
  */
 const PLATFORM_PROJECT_CREATED = 'platform.project.created' as AuditEvent['action']
+const PLATFORM_CUSTOMER_ADMIN_ADDED = 'platform.customer.admin_added' as AuditEvent['action']
 
 type NormalizedIdentifier = { kind: 'email' | 'phone'; value: string }
 
@@ -584,7 +585,7 @@ export class PlatformService {
         return await this.#asPlatform(actor, async (tx) => {
           const customer = (
             await tx.execute<Row>(
-              sql`select id from app_platform_customers() where id = ${input.id}`,
+              sql`select id, name from app_platform_customers() where id = ${input.id}`,
             )
           ).rows[0]
           if (!customer) throw contractError('NOT_FOUND')
@@ -597,6 +598,23 @@ export class PlatformService {
             password: input.password,
           })
           await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
+          // 给客户加管理员是授权操作：留一条平台审计，after 里不放密码
+          await appendAudit(tx, {
+            tenantId: actor.tenantId,
+            actorUserId: actor.userId,
+            action: PLATFORM_CUSTOMER_ADMIN_ADDED,
+            targetType: 'tenant',
+            targetId: String(customer.id),
+            targetLabel: String(customer.name),
+            after: {
+              userId: member.userId,
+              account: identifier.value,
+              adminCreated: member.created,
+            },
+            ...(actor.ip ? { ip: actor.ip } : {}),
+            userAgent: actor.userAgent,
+            ...(actor.traceId ? { traceId: actor.traceId } : {}),
+          })
           return {
             userId: member.userId,
             adminCreated: member.created,
