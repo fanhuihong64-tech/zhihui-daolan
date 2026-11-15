@@ -17,7 +17,10 @@
         },
         "code": {
           "type": "string",
-          "description": "激活码明文，展示为 XXXX-XXXX-XXXX"
+          "description": "激活码明文：short 展示为 XXX-XXX，long 展示为 XXXX-XXXX-XXXX"
+        },
+        "format": {
+          "$ref": "#/$defs/ActivationCodeFormat"
         },
         "expiresAt": {
           "type": "string",
@@ -27,9 +30,15 @@
           "example": "2026-11-07T09:00:00.000Z"
         }
       },
-      "required": ["slotId", "slotName", "code", "expiresAt"],
+      "required": ["slotId", "slotName", "code", "format", "expiresAt"],
       "additionalProperties": false,
       "title": "激活码（明文，仅此一次）"
+    },
+    "ActivationCodeFormat": {
+      "type": "string",
+      "enum": ["long", "short"],
+      "title": "激活码形态",
+      "description": "long 12 位标签码；short 6 位后台短码"
     }
   }
 }
