@@ -1,19 +1,28 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 /**
  * 平台层冒烟（@platform）：平台超级管理员登录落到平台总控 → 开通一个客户（带第一个项目）→ 进入单位（无 4xx）→
- * 返回总控 → 进入项目工作区 →
- * 顶栏「返回总控」回到平台总控。需要 API 与数据库，以及一个平台超级管理员账号：
+ * 侧栏「返回系统」逐级回到平台总控 → 进入项目工作区 →
+ * 再用同一个「返回系统」逐级回到平台总控（顶栏不再有「返回总控」）。需要 API 与数据库，以及一个平台超级管理员账号：
  * CI 用 `db bootstrap --platform-admin` 建（E2E_PLATFORM_IDENTIFIER / E2E_PLATFORM_PASSWORD），不写在代码里。
  * 客户、项目名都是中性占位，带时间戳避免重跑撞名。
  */
+/** 侧栏「返回系统」按层级逐级返回（项目层 → 单位系统层 → 平台总控），最多按两次 */
+async function returnToConsole(page: Page) {
+  for (let i = 0; i < 2 && !/\/platform$/.test(page.url()); i++) {
+    await page.getByTestId('zj-return-system').locator('visible=true').first().click()
+    await page.waitForTimeout(800)
+  }
+  await expect(page).toHaveURL(/\/platform$/)
+}
+
 const identifier = process.env.E2E_PLATFORM_IDENTIFIER
 const password = process.env.E2E_PLATFORM_PASSWORD
 
 test.describe('平台层 @platform', () => {
   test.skip(!identifier || !password, '未配置 E2E_PLATFORM_IDENTIFIER / E2E_PLATFORM_PASSWORD')
 
-  test('登录落地项目一览 → 开通客户 → 进入项目概览 → 返回总控', async ({ page }) => {
+  test('登录落地项目一览 → 开通客户 → 进入项目概览 → 返回系统回到总控', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
 
@@ -69,11 +78,10 @@ test.describe('平台层 @platform', () => {
     // 实时通道常开，等不到 networkidle：给切换后的重拉留一点时间再查
     await page.waitForTimeout(1500)
     expect(rejected).toEqual([])
-    await page.getByTestId('zj-back-to-console').click()
-    await expect(page).toHaveURL(/\/platform$/)
+    await returnToConsole(page)
     await nav.getByRole('link', { name: '客户与项目' }).click()
     await expect(page.getByRole('heading', { level: 1, name: '客户与项目' })).toBeVisible()
-    // 只断言「进入」方向；从单位「返回总控」时客户页查询会用平台会话重拉出 404（已知问题，另行处理）
+    // 只断言「进入」方向；从单位「返回系统」回总控时客户页查询会用平台会话重拉出 404（已知问题，另行处理）
     rejected.length = 0
 
     // 进入项目：到项目工作区，顶栏显示正在管理的单位
@@ -86,9 +94,8 @@ test.describe('平台层 @platform', () => {
     await page.waitForTimeout(1500)
     expect(rejected).toEqual([])
 
-    // 返回总控
-    await page.getByTestId('zj-back-to-console').click()
-    await expect(page).toHaveURL(/\/platform$/)
+    // 返回系统：逐级回到平台总控
+    await returnToConsole(page)
     await expect(page.getByRole('heading', { level: 1, name: '项目一览' })).toBeVisible()
     // 新开通的项目以卡片出现在一览里
     await expect(page.getByRole('article', { name: project })).toBeVisible()
