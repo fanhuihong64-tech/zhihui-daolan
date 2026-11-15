@@ -9,12 +9,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.server.FoundServer
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
@@ -42,6 +48,7 @@ import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.objects.ZjButton
 import com.zhijing.terminal.ui.objects.ZjButtonLabel
 import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
 import com.zhijing.terminal.ui.objects.ZjSlot
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
@@ -56,7 +63,8 @@ private const val URL_SYMBOLS_LAST = "_~"
 
 /**
  * 服务器设置（隐藏入口：激活页长按 Logo 5 秒、维护页解锁后点「服务器地址」按钮）。
- * 先过维护密码闸（没设过先现场设 4–6 位），然后是地址、「测试连接」「保存」「恢复默认」。
+ * 先过维护密码闸（没设过先现场设 4–6 位）：还没配地址时先在同一网络里自动找（mDNS + 常用端口探测），
+ * 找到的按延迟列成卡片、点一张填入并检查；找不到或手动输入时，就是地址、「测试连接」「保存」「恢复默认」。
  * 保存前必须通过 `<地址>/healthz`；已激活设备改地址后由宿主清旧凭据、回设备码页重新激活。
  */
 @Composable
@@ -69,6 +77,24 @@ fun ServerSettingsScreen(
 ) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
+    val scope = rememberCoroutineScope()
+    // 自动发现：没配地址时进页直接找（现场不用手输 IP）；有地址就用原来的表单
+    var finding by remember { mutableStateOf(false) }
+    var address by remember(currentUrl) { mutableStateOf(currentUrl.orEmpty()) }
+    LaunchedEffect(state.unlocked, currentUrl) {
+        if (state.unlocked && currentUrl == null && state.canDiscover) finding = true
+    }
+    LaunchedEffect(finding) {
+        if (finding) state.startDiscovery(scope) else state.cancelDiscovery()
+    }
+    DisposableEffect(Unit) { onDispose { state.cancelDiscovery() } }
+    // 点一张发现到的服务器：填进地址栏，再走现有的 /healthz 检查（结果照旧显示在地址表单里）
+    val pick: (FoundServer) -> Unit = { server ->
+        state.cancelDiscovery()
+        finding = false
+        address = server.apiBase
+        scope.launch { state.test(server.apiBase) }
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -85,7 +111,7 @@ fun ServerSettingsScreen(
                 SettingsIntro(currentUrl, info)
                 Spacer(Modifier.height(40.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Body(state, currentUrl, activated, onClose)
+                    Body(state, finding, address, { address = it }, currentUrl, activated, onClose, pick, { finding = false })
                 }
             }
         } else {
@@ -99,7 +125,7 @@ fun ServerSettingsScreen(
                     Modifier.weight(1f).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 ) {
-                    Body(state, currentUrl, activated, onClose)
+                    Body(state, finding, address, { address = it }, currentUrl, activated, onClose, pick, { finding = false })
                 }
             }
         }
@@ -121,11 +147,22 @@ private fun SettingsIntro(currentUrl: String?, info: TerminalInfo) {
 
 /** 竖屏主体；横屏放右栏 */
 @Composable
-private fun Body(state: ServerSettingsState, currentUrl: String?, activated: Boolean, onClose: () -> Unit) {
+private fun Body(
+    state: ServerSettingsState,
+    finding: Boolean,
+    address: String,
+    onAddress: (String) -> Unit,
+    currentUrl: String?,
+    activated: Boolean,
+    onClose: () -> Unit,
+    onPick: (FoundServer) -> Unit,
+    onManual: () -> Unit,
+) {
     when {
         !state.pinConfigured -> PinSetup(state, onClose)
         !state.unlocked -> PinGate(state, onClose)
-        else -> AddressForm(state, currentUrl, activated, onClose)
+        finding -> DiscoveryPanel(state.discovery, onPick, onManual)
+        else -> AddressForm(state, address, onAddress, activated, onClose)
     }
 }
 
@@ -242,10 +279,15 @@ private fun PinGate(state: ServerSettingsState, onClose: () -> Unit) {
 
 /** 地址表单：输入框 + 键盘 + 测试连接 / 恢复默认 / 保存 */
 @Composable
-private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activated: Boolean, onClose: () -> Unit) {
+private fun AddressForm(
+    state: ServerSettingsState,
+    address: String,
+    onAddress: (String) -> Unit,
+    activated: Boolean,
+    onClose: () -> Unit,
+) {
     val c = LocalTerminalColors.current
     val scope = rememberCoroutineScope()
-    var address by remember { mutableStateOf(currentUrl.orEmpty()) }
     var symbols by remember { mutableStateOf(false) }
     val editable = !state.busy
 
@@ -268,7 +310,11 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
         )
     }
     Spacer(Modifier.height(TerminalTokens.Space.row))
-    CharKeypad(if (symbols) URL_SYMBOLS else URL_LETTERS, { ch -> if (editable && address.length < 120) address += ch }, Modifier.fillMaxWidth())
+    CharKeypad(
+        if (symbols) URL_SYMBOLS else URL_LETTERS,
+        { ch -> if (editable && address.length < 120) onAddress(address + ch) },
+        Modifier.fillMaxWidth(),
+    )
     // 操作行与上面 10 列键盘同列线：字母页 = 数字键 2 列 + z–m 各 1 列 + 退格 1 列；
     // 符号页 = 字母键 2 列 + 两个符号各 3 列 + 退格 2 列，正好都是 10 列
     val tail = if (symbols) URL_SYMBOLS_LAST else URL_LETTERS_LAST
@@ -285,11 +331,11 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
             ZjButtonLabel(stringResource(if (symbols) R.string.wifi_letters else R.string.wifi_symbols))
         }
         tail.forEach { ch ->
-            KeyCap(ch.toString(), if (editable) ({ address += ch }) else null, Modifier.weight(tailWeight))
+            KeyCap(ch.toString(), if (editable && address.length < 120) ({ onAddress(address + ch) }) else null, Modifier.weight(tailWeight))
         }
         ZjButton(
             ZjButtonVariant.Secondary,
-            if (editable) ({ address = address.dropLast(1) }) else null,
+            if (editable) ({ onAddress(address.dropLast(1)) }) else null,
             Modifier
                 .weight(deleteWeight)
                 .semantics { contentDescription = deleteLabel },
@@ -340,5 +386,79 @@ private fun AddressForm(state: ServerSettingsState, currentUrl: String?, activat
             Modifier.weight(1f),
             enabled = editable,
         ) { ZjButtonLabel(stringResource(R.string.ss_save)) }
+    }
+}
+
+/**
+ * 局域网查找：mDNS 与端口探测的结果随时冒出来，一台一张卡片（名称 + 地址 + 延迟），点一张就填进地址栏。
+ * 还在找的时候给一句状态；一台都没找到时说明这个网络里没有，并把手动输入放在主按钮上。
+ */
+@Composable
+private fun DiscoveryPanel(
+    view: DiscoveryView,
+    onPick: (FoundServer) -> Unit,
+    onManual: () -> Unit,
+) {
+    val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
+    val results = when (view) {
+        DiscoveryView.Idle -> emptyList()
+        is DiscoveryView.Searching -> view.results
+        is DiscoveryView.Done -> view.results
+    }
+    Txt(stringResource(R.string.ss_discover_title), TerminalType.label, c.textMuted)
+    when {
+        view is DiscoveryView.Done && results.isEmpty() ->
+            Txt(stringResource(R.string.ss_discover_empty), TerminalType.body, c.textPrimary)
+        else -> {
+            if (view is DiscoveryView.Searching) {
+                Txt(stringResource(R.string.ss_discover_searching), TerminalType.item, c.textPrimary)
+            }
+            if (results.isNotEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = m.scaled(360.dp))
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control),
+                ) {
+                    results.forEach { server -> ServerCard(server, onPick) }
+                }
+            }
+        }
+    }
+    // 没找到时「手动输入」是唯一出路，用主按钮；还在找 / 已有结果时它是退路，用次按钮
+    val onlyWayOut = view is DiscoveryView.Done && results.isEmpty()
+    ZjButton(
+        if (onlyWayOut) ZjButtonVariant.Primary else ZjButtonVariant.Secondary,
+        onManual,
+        Modifier.fillMaxWidth(),
+    ) { ZjButtonLabel(stringResource(R.string.ss_discover_manual)) }
+}
+
+/** 一台发现到的服务器：名称、地址、延迟；整行可点，点了填入并检查。 */
+@Composable
+private fun ServerCard(server: FoundServer, onPick: (FoundServer) -> Unit) {
+    val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
+    ZjCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { onPick(server) },
+        contentPadding = 20.dp,
+        description = "${server.name}，${server.apiBase}，${server.latencyMs} 毫秒",
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(m.scaled(4.dp))) {
+                Txt(server.name, TerminalType.item, c.textPrimary, maxLines = 1)
+                Txt(server.apiBase, TerminalType.caption, c.textSecondary, maxLines = 1)
+            }
+            Spacer(Modifier.width(TerminalTokens.Space.control))
+            Txt(
+                stringResource(R.string.ss_discover_latency, server.latencyMs),
+                TerminalType.monoCaption,
+                c.textMuted,
+                maxLines = 1,
+            )
+        }
     }
 }

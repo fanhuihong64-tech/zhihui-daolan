@@ -178,4 +178,10 @@
     <string name="ss_restored">已恢复默认地址</string>
     <string name="ss_save_failed">地址没存上，请再试一次</string>
     <string name="ss_no_default">这台终端没有内置默认地址</string>
+    <!-- 局域网自动发现（没配地址时进设置页自动找） -->
+    <string name="ss_discover_title">局域网里的服务器</string>
+    <string name="ss_discover_searching">正在同一网络里找服务器…</string>
+    <string name="ss_discover_empty">这个网络里没找到知径服务器，可能不在同一网络，或服务器没开</string>
+    <string name="ss_discover_manual">手动输入</string>
+    <string name="ss_discover_latency">%1$d ms</string>
 </resources>
