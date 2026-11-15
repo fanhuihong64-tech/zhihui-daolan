@@ -372,7 +372,7 @@ describe.skipIf(!hasTestDatabase())(
       ])
     })
 
-    it('登录落地：只有平台身份 → 平台总控；同时属于客户单位 → 上次使用的客户单位，没有记录 → 第一个客户单位', async () => {
+    it('登录落地：有平台身份一律落平台总控系统层，纯客户单位账号仍落上次单位', async () => {
       // 只有平台身份（不属于任何客户单位）：落到平台总控
       const support = await login('support@p.test')
       const onlyPlatform = sessionSchema.parse(
@@ -380,6 +380,11 @@ describe.skipIf(!hasTestDatabase())(
       )
       expect(onlyPlatform.tenant.id).toBe(TENANT_P)
       expect(onlyPlatform.tenant.kind).toBe('platform')
+      expect(onlyPlatform.access).toMatchObject({
+        level: 'system',
+        activeProjectId: null,
+        landing: { kind: 'system' },
+      })
       // 代客户进入过某个单位（不是成员）也不改落地：下次仍回平台总控
       expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, support)).status).toBe(
         200,
@@ -390,42 +395,54 @@ describe.skipIf(!hasTestDatabase())(
         ).tenant.id,
       ).toBe(TENANT_P)
 
-      // 平台超管同时是 B 的成员、没有上次记录：落到 B（客户单位），平台身份还在，可「返回总控」
+      // 平台超管同时是 B 的成员、且有上次客户单位记录：仍落平台总控系统层，不再进 B
+      await admin.query(`update users set last_tenant_id = $1 where email = 'owner@p.test'`, [
+        TENANT_B,
+      ])
       const owner = await login('owner@p.test')
       const session = sessionSchema.parse(
         (await call('GET', '/v1/auth/session', undefined, owner)).body,
       )
-      expect(session.tenant.id).toBe(TENANT_B)
-      expect(session.tenant.kind).toBe('customer')
+      expect(session.tenant.id).toBe(TENANT_P)
+      expect(session.tenant.kind).toBe('platform')
+      expect(session.access).toMatchObject({
+        level: 'system',
+        activeProjectId: null,
+        landing: { kind: 'system' },
+      })
       expect(session.platform?.role.key).toBe('platform.superadmin')
       expect(session.onBehalf).toBe(false)
-      // 回过平台总控也不记：下次登录仍进 B
-      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_P }, owner)).status).toBe(
-        200,
-      )
-      expect(
-        sessionSchema.parse(
-          (await call('GET', '/v1/auth/session', undefined, await login('owner@p.test'))).body,
-        ).tenant.id,
-      ).toBe(TENANT_B)
 
-      // 平台身份 + 两个客户单位：第一次落第一个客户单位；切到另一个后，再登录落到上次用的那个
+      // 登录后自己进 B：刷新会话保持在 B（落地规则只在登录那一刻生效），不是被打回总控
+      const entered = await call('POST', '/v1/auth/tenant', { tenantId: TENANT_B }, owner)
+      expect(entered.status, JSON.stringify(entered.body)).toBe(200)
+      const stayed = sessionSchema.parse(
+        (await call('GET', '/v1/auth/session', undefined, owner)).body,
+      )
+      expect(stayed.tenant.id).toBe(TENANT_B)
+      expect(stayed.tenant.kind).toBe('customer')
+
+      // 平台只读角色（platform.support）同时属于两个客户单位：同样落平台总控
       const dual = await login('dual@p.test')
-      const first = sessionSchema.parse(
+      const readOnly = sessionSchema.parse(
         (await call('GET', '/v1/auth/session', undefined, dual)).body,
       )
-      expect(first.tenant.kind).toBe('customer')
-      expect(first.platform?.role.key).toBe('platform.support')
-      expect([TENANT_B, TENANT_C]).toContain(first.tenant.id)
-      const other = first.tenant.id === TENANT_B ? TENANT_C : TENANT_B
-      expect((await call('POST', '/v1/auth/tenant', { tenantId: other }, dual)).status).toBe(200)
-      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_P }, dual)).status).toBe(200)
-      const again = sessionSchema.parse(
-        (await call('GET', '/v1/auth/session', undefined, await login('dual@p.test'))).body,
-      )
-      expect(again.tenant.id).toBe(other)
-      expect(again.onBehalf).toBe(false)
+      expect(readOnly.tenant.id).toBe(TENANT_P)
+      expect(readOnly.tenant.kind).toBe('platform')
+      expect(readOnly.platform?.role.key).toBe('platform.support')
+      expect(readOnly.access).toMatchObject({
+        level: 'system',
+        activeProjectId: null,
+        landing: { kind: 'system' },
+      })
+      // 进客户单位再刷新会话：保持所进单位
+      expect((await call('POST', '/v1/auth/tenant', { tenantId: TENANT_C }, dual)).status).toBe(200)
+      expect(
+        sessionSchema.parse((await call('GET', '/v1/auth/session', undefined, dual)).body).tenant
+          .id,
+      ).toBe(TENANT_C)
 
+      // 没有平台身份的客户单位账号：规则不变，落第一个/上次使用的客户单位
       const both = await login('both@a.test')
       const firstCustomer = sessionSchema.parse(
         (await call('GET', '/v1/auth/session', undefined, both)).body,
