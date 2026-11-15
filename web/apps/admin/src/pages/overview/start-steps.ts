@@ -10,6 +10,24 @@ import type { ProjectProgress } from '@zhijing/contract'
 
 export type StepKey = 'basemap' | 'poi' | 'intro' | 'audio' | 'slots' | 'release'
 
+export type TrackStatus = 'done' | 'current' | 'todo'
+
+/** 轨道：正在看的那一步永远带环（即使已经做完）；做完了且不在看才是实心。 */
+export function wizardTrackStatus(
+  key: WizardStepKey,
+  current: WizardStepKey,
+  done: boolean,
+): TrackStatus {
+  if (key === current) return 'current'
+  return done ? 'done' : 'todo'
+}
+
+/** 轨道的读屏文字：正在看的那步要把「已完成」和「正在看」都说出来。 */
+export function wizardTrackLabel(label: string, status: TrackStatus, done: boolean): string {
+  if (status === 'current') return done ? `${label}：已完成，正在看` : `${label}：正在看`
+  return status === 'done' ? `${label}：已完成` : `${label}：还没到`
+}
+
 /** 建项目向导的五步（起名单独算，项目建好后不再回头）。 */
 export type WizardStepKey = 'name' | 'basemap' | 'poi' | 'slots' | 'release'
 

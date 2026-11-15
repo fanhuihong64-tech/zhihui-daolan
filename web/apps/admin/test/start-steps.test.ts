@@ -5,6 +5,8 @@ import {
   nextStepOf,
   targetOfStep,
   wizardResumeStep,
+  wizardTrackLabel,
+  wizardTrackStatus,
 } from '../src/pages/overview/start-steps.ts'
 
 const EMPTY: ProjectProgress = {
@@ -126,6 +128,30 @@ describe('每件事去做的地方', () => {
       targetOfStep('release', progress({ projectId: 'p9', lastReleaseAt: '2026-11-01T00:00:00Z' }))
         .to,
     ).toBe('/release')
+  })
+})
+
+describe('向导轨道：正在看的那一步永远带环', () => {
+  it('回退到已完成的步：带环（不是实心），读屏说清已完成且正在看', () => {
+    expect(wizardTrackStatus('basemap', 'basemap', true)).toBe('current')
+    expect(wizardTrackLabel('传平面图', 'current', true)).toBe('传平面图：已完成，正在看')
+  })
+
+  it('当前这步还没做完：带环，读屏只说正在看', () => {
+    expect(wizardTrackStatus('poi', 'poi', false)).toBe('current')
+    expect(wizardTrackLabel('放点位', 'current', false)).toBe('放点位：正在看')
+  })
+
+  it('做完但不在看：实心；没到：空心', () => {
+    expect(wizardTrackStatus('slots', 'release', true)).toBe('done')
+    expect(wizardTrackLabel('建设备位', 'done', true)).toBe('建设备位：已完成')
+    expect(wizardTrackStatus('release', 'poi', false)).toBe('todo')
+    expect(wizardTrackLabel('发布', 'todo', false)).toBe('发布：还没到')
+  })
+
+  it('全部做完仍停在发布：发布这颗是带环的「已完成，正在看」', () => {
+    expect(wizardTrackStatus('release', 'release', true)).toBe('current')
+    expect(wizardTrackLabel('发布', 'current', true)).toBe('发布：已完成，正在看')
   })
 })
 

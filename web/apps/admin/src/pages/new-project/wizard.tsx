@@ -28,6 +28,8 @@ import {
   WIZARD_STEPS,
   type WizardStepKey,
   wizardResumeStep,
+  wizardTrackLabel,
+  wizardTrackStatus,
 } from '../overview/start-steps.ts'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import './wizard.css'
@@ -354,8 +356,8 @@ export function NewProjectWizard() {
       <ol className="zj-wizard__track" aria-label="建项目要做的五件事">
         {WIZARD_STEPS.map((s, index) => {
           const reachable = index <= currentIndex
-          const status = done[s.key] ? 'done' : s.key === current ? 'current' : 'todo'
-          const label = `${s.label}${done[s.key] ? '：已完成' : s.key === current ? '：这一步' : '：还没到'}`
+          const status = wizardTrackStatus(s.key, current, done[s.key])
+          const label = wizardTrackLabel(s.label, status, done[s.key])
           return (
             <li key={s.key}>
               {reachable && s.key !== 'name' ? (
