@@ -463,10 +463,12 @@ export function StandbyEditor({
                     }
                     className={cx(
                       focusRing,
-                      'size-8 rounded-control border text-small transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                      on
-                        ? 'border-surface-inverse bg-surface-inverse text-text-inverse'
-                        : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
+                      'size-8 rounded-control border text-small transition-colors',
+                      readOnly
+                        ? 'zj-obj-flat-disabled'
+                        : on
+                          ? 'border-surface-inverse bg-surface-inverse text-text-inverse'
+                          : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
                     )}
                   >
                     {w}
@@ -570,9 +572,10 @@ export function StandbyAdjust({
                     }
                     className={cx(
                       focusRing,
-                      'flex h-(--zj-control-sm) items-center gap-1 rounded-control border px-2 text-small transition-colors disabled:cursor-not-allowed',
+                      'flex h-(--zj-control-sm) items-center gap-1 rounded-control border px-2 text-small transition-colors',
+                      readOnly && 'zj-obj-flat-disabled',
                       off
-                        ? 'border-line-hairline text-text-muted line-through'
+                        ? 'border-line-hairline text-text-secondary line-through'
                         : 'border-line-strong text-text-primary hover:bg-surface-hover',
                     )}
                   >

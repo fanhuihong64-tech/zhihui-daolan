@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, createElement as h, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -91,6 +93,89 @@ describe('物件基件', () => {
     act(() => one('.zj-obj-card').dispatchEvent(new MouseEvent('click', { bubbles: true })))
     act(() => one('.zj-obj-btn').dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('三种按钮禁用时都带 disabled 与 aria-disabled，且不带透明度 / 渐变类', () => {
+    render(
+      h(
+        'div',
+        null,
+        h(ObjButton, { variant: 'primary', disabled: true }, '发布'),
+        h(ObjButton, { variant: 'secondary', disabled: true }, '预览'),
+        h(ObjButton, { variant: 'danger', disabled: true }, '移除'),
+      ),
+    )
+
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>('.zj-obj-btn')]
+    expect(buttons).toHaveLength(3)
+    for (const button of buttons) {
+      expect(button.disabled).toBe(true)
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+      expect(button.getAttribute('data-state')).toBe('disabled')
+      expect(button.className).not.toMatch(/opacity|gradient/)
+    }
+  })
+
+  it('禁用的卡片与抓手件不给出可按 / 可拖的反馈', () => {
+    render(
+      h(
+        'div',
+        null,
+        h(Card, { disabled: true }, '卡片'),
+        h(Grip, { id: 'g1', disabled: true }, '导览屏-01'),
+      ),
+    )
+    const card = one('.zj-obj-card')
+    const grip = one('.zj-obj-grip')
+
+    pointer(card, 'pointerdown')
+    expect(card.getAttribute('data-state')).toBe('disabled')
+    pointer(grip, 'pointerdown', 0, 0)
+    pointer(grip, 'pointermove', 24, 16)
+    expect(grip.getAttribute('data-state')).toBe('disabled')
+    expect(grip.getAttribute('data-dragging')).toBeNull()
+    expect(grip.getAttribute('style') ?? '').not.toContain('--zj-drag-x')
+    expect(grip.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('禁用的危险按钮不渲染按住进度轨', () => {
+    render(h(ObjButton, { variant: 'danger', disabled: true }, '移除'))
+    expect(container.querySelector('.zj-obj-btn__hold')).toBeNull()
+    expect(container.querySelector('.zj-obj-btn__hold-fill')).toBeNull()
+    expect(one('.zj-obj-btn').getAttribute('data-state')).toBe('disabled')
+  })
+
+  it('可用的危险按钮仍带按住进度轨', () => {
+    render(h(ObjButton, { variant: 'danger' }, '移除'))
+    expect(one('.zj-obj-btn__hold')).not.toBeNull()
+    expect(one('.zj-obj-btn__hold-fill')).not.toBeNull()
+  })
+
+  it('禁用样式是平块：不整体降透明度、无渐变 / 厚度 / 影 / 按压位移', () => {
+    const css = readFileSync(join(import.meta.dirname, '../../src/objects/components.css'), 'utf8')
+    const block = (selector: string) => {
+      const start = css.indexOf(`${selector} {`)
+      if (start < 0) throw new Error(`没有找到 ${selector}`)
+      return css.slice(start, css.indexOf('}', start))
+    }
+
+    for (const selector of [
+      '.zj-obj-btn[data-state="disabled"],\n.zj-obj-btn:disabled',
+      '.zj-obj-card[data-state="disabled"]',
+      '.zj-obj-grip[data-state="disabled"]',
+      '.zj-obj-slot[data-state="disabled"]',
+    ]) {
+      const rule = block(selector)
+      expect(rule, selector).not.toMatch(/opacity:/)
+      expect(rule, selector).toContain('var(--zj-obj-disabled-face)')
+      expect(rule, selector).toContain('box-shadow: none')
+      expect(rule, selector).toContain('transform: none')
+    }
+
+    const button = block('.zj-obj-btn[data-state="disabled"],\n.zj-obj-btn:disabled')
+    expect(button).toContain('background-image: none')
+    expect(button).toContain('color: var(--zj-obj-disabled-ink)')
+    expect(css).not.toMatch(/opacity: 0\.45/)
   })
 
   it('危险按钮按住 1 秒才执行', () => {

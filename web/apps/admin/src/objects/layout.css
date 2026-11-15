@@ -118,7 +118,9 @@
   font-weight: 500;
 }
 .zj-obj-nav[aria-disabled] {
-  opacity: 0.45;
+  background: transparent;
+  color: var(--zj-obj-disabled-ink);
+  box-shadow: none;
   cursor: var(--zj-obj-cursor-disabled);
 }
 

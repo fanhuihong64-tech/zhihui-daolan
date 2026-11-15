@@ -102,8 +102,9 @@ export function Card({
       className={cx('zj-obj-card', className)}
       data-state={resolved}
       data-accent={accent ? '' : undefined}
-      disabled={disabled}
-      onClick={disabled ? undefined : onClick}
+      disabled={disabled || resolved === 'disabled'}
+      aria-disabled={resolved === 'disabled' ? true : undefined}
+      onClick={resolved === 'disabled' ? undefined : onClick}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => {
         setHover(false)
@@ -185,7 +186,7 @@ export function ObjButton({
   const [holding, setHolding] = useState(false)
   const timer = useRef<number | null>(null)
   const danger = variant === 'danger'
-  const off = disabled || loading
+  const off = disabled || loading || state === 'disabled'
 
   const stopHold = () => {
     if (timer.current !== null) {
@@ -233,6 +234,7 @@ export function ObjButton({
       data-holding={holding ? 'true' : undefined}
       data-size={size}
       disabled={off}
+      aria-disabled={resolved === 'disabled' ? true : undefined}
       aria-busy={loading || undefined}
       aria-label={ariaLabel}
       title={title}
@@ -256,7 +258,7 @@ export function ObjButton({
       <span className="zj-obj-btn__content" data-hidden={loading ? '' : undefined}>
         {children}
       </span>
-      {danger ? (
+      {danger && !off ? (
         <span className="zj-obj-btn__hold" aria-hidden="true">
           <span className="zj-obj-btn__hold-fill" />
         </span>
@@ -329,6 +331,7 @@ export function Grip({ id, state, disabled, onDrop, className, children }: GripP
       className={cx('zj-obj-grip', className)}
       data-state={resolved}
       data-dragging={dragging ? '' : undefined}
+      aria-disabled={resolved === 'disabled' ? true : undefined}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
       onPointerDown={begin}
@@ -382,6 +385,7 @@ export function Slot({ id, state, disabled, filled, className, children }: SlotP
       data-state={resolved}
       data-filled={filled ? '' : undefined}
       data-zj-slot={id}
+      aria-disabled={resolved === 'disabled' ? true : undefined}
     >
       <svg className="zj-obj-slot__outline" aria-hidden="true">
         <rect width="100%" height="100%" rx="15" />
