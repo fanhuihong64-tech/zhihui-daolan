@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Button, Dialog, Field, Input } from '@zhijing/ui'
+import { Dialog, Field, Input } from '@zhijing/ui'
 import { type FormEvent, useCallback, useRef, useState } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
+import { ObjButton } from '../objects/components.tsx'
 import { sessionKey, useSession } from './session.tsx'
 
 /**
@@ -67,6 +68,10 @@ function StepUpDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    await verify()
+  }
+
+  async function verify() {
     setBusy(true)
     setError(null)
     try {
@@ -89,12 +94,12 @@ function StepUpDialog({
       description={`${reason}，10 分钟内不再重复询问`}
       footer={
         <>
-          <Button variant="ghost" onClick={onCancel}>
+          <ObjButton variant="secondary" onPress={onCancel}>
             取消
-          </Button>
-          <Button type="submit" form="zj-step-up" loading={busy}>
-            确认
-          </Button>
+          </ObjButton>
+          <ObjButton variant="primary" loading={busy} onPress={() => void verify()}>
+            验证并继续
+          </ObjButton>
         </>
       }
     >
