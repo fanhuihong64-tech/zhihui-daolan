@@ -8,7 +8,7 @@ import { groupDeviceCode, parseDeviceCodeInput } from './fleet.ts'
 import { HEADING_OPTIONS, type PixelPoint, PositionMap } from './position-map.tsx'
 
 /**
- * 认领设备码（路径 A）：终端屏幕上显示 8 位设备码，在这里输入并绑到待安装的设备位，或当场新建一个。
+ * 认领设备码（路径 A）：终端屏幕上显示 6 位设备码，在这里输入并绑到待安装的设备位，或当场新建一个。
  * 输入容错：大小写、空格、连字符、全角；0 O 1 I 不在字母表里，不猜，直接提示。
  */
 export function ClaimDialog({
@@ -100,7 +100,7 @@ export function ClaimDialog({
       title="认领设备码"
       description={
         <span className="max-tablet:sr-only">
-          终端开机后屏幕上会显示 8 位设备码，10 分钟内有效。认领后终端几秒内自动完成激活
+          终端开机后屏幕上会显示 6 位设备码，10 分钟内有效。认领后终端几秒内自动完成激活
         </span>
       }
       width="fullscreen"
@@ -134,7 +134,7 @@ export function ClaimDialog({
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
-            placeholder="ABCD EFGH"
+            placeholder="ABC DEF"
             className="font-mono tabular-nums"
             autoFocus
           />

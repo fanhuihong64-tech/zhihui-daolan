@@ -152,7 +152,7 @@ export interface DeviceCodeInput {
 }
 
 /**
- * 终端屏幕上的 8 位设备码：容忍小写、空格、连字符、全角。字母表本身去掉了 0 O 1 I，
+ * 终端屏幕上的 6 位设备码：容忍小写、空格、连字符、全角。字母表本身去掉了 0 O 1 I，
  * 输了这几个字符时不猜（猜错会认领到别人的终端），直接告诉用户屏幕上不会出现它们。
  */
 export function parseDeviceCodeInput(raw: string): DeviceCodeInput {
@@ -194,8 +194,10 @@ function lookalike(ch: string): string {
   }
 }
 
-/** 设备码分两组显示：ABCD EFGH */
-export const groupDeviceCode = (code: string) => code.replace(/(.{4})(?=.)/, '$1 ')
+/** 设备码分两组显示：ABC DEF（6 位按 3+3，分组宽度跟着常量走） */
+const DEVICE_CODE_GROUP = Math.ceil(DEVICE_CODE_LENGTH / 2)
+export const groupDeviceCode = (code: string) =>
+  code.replace(new RegExp(`(.{${DEVICE_CODE_GROUP}})(?=.)`), '$1 ')
 
 // ── 批量命名 ──
 
