@@ -5,6 +5,8 @@ import {
   forwardRef,
   type InputHTMLAttributes,
   type MouseEvent,
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useEffect,
@@ -142,6 +144,18 @@ export function cardAttrs(options?: { row?: boolean; accent?: boolean; extra?: s
   } as const
 }
 
+/** 按住满 1 秒后交给调用方的事件：按下时就把事件关键信息固化下来（React 事件在派发结束后 currentTarget 会清空） */
+export interface ObjButtonHeldEvent {
+  nativeEvent: Event
+  currentTarget: EventTarget | null
+  target: EventTarget | null
+  defaultPrevented: boolean
+  preventDefault: () => void
+  stopPropagation: () => void
+  isDefaultPrevented: () => boolean
+  isPropagationStopped: () => boolean
+}
+
 export interface ObjButtonProps
   extends Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
@@ -150,8 +164,8 @@ export interface ObjButtonProps
   variant?: ButtonVariant
   state?: ObjectState
   disabled?: boolean
-  /** 主 / 次按钮点击即执行；危险按钮按住 holdMs 后执行 */
-  onPress?: () => void
+  /** 主 / 次按钮点击即执行；危险按钮按住 holdMs 后执行，并带回按下时的事件快照 */
+  onPress?: (event?: ObjButtonHeldEvent) => void
   /** 兼容旧调用：执行后仍把原生事件交给调用方 */
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   /** 忙时保持宽度、转圈、不可再点 */
@@ -164,6 +178,28 @@ export interface ObjButtonProps
   size?: 'sm' | 'md'
   className?: string
   children?: ReactNode
+}
+
+/** 把 React 事件的当前状态固化成普通对象：派发结束后 currentTarget 会清空，按住 1 秒才能用 */
+function heldEventOf(
+  event: ReactPointerEvent<HTMLButtonElement> | ReactKeyboardEvent<HTMLButtonElement>,
+): ObjButtonHeldEvent {
+  let prevented = event.defaultPrevented
+  return {
+    nativeEvent: event.nativeEvent,
+    currentTarget: event.currentTarget,
+    target: event.target,
+    get defaultPrevented() {
+      return prevented
+    },
+    preventDefault: () => {
+      prevented = true
+      event.preventDefault()
+    },
+    stopPropagation: () => event.stopPropagation(),
+    isDefaultPrevented: () => prevented,
+    isPropagationStopped: () => false,
+  }
 }
 
 export function ObjButton({
@@ -179,12 +215,22 @@ export function ObjButton({
   size = 'md',
   className,
   children,
+  onPointerEnter: onPointerEnterProp,
+  onPointerLeave: onPointerLeaveProp,
+  onPointerDown: onPointerDownProp,
+  onPointerUp: onPointerUpProp,
+  onPointerCancel: onPointerCancelProp,
+  onKeyDown: onKeyDownProp,
+  onKeyUp: onKeyUpProp,
+  onBlur: onBlurProp,
   ...rest
 }: ObjButtonProps) {
   const [hover, setHover] = useState(false)
   const [active, setActive] = useState(false)
   const [holding, setHolding] = useState(false)
   const timer = useRef<number | null>(null)
+  /** 按住是从哪次指针 / 键盘事件开始的：满 1 秒后原样交给调用方，onClick 仍能拿到事件 */
+  const heldEvent = useRef<ObjButtonHeldEvent | undefined>(undefined)
   const danger = variant === 'danger'
   const off = disabled || loading || state === 'disabled'
 
@@ -193,6 +239,7 @@ export function ObjButton({
       window.clearTimeout(timer.current)
       timer.current = null
     }
+    heldEvent.current = undefined
     setHolding(false)
   }
 
@@ -206,23 +253,80 @@ export function ObjButton({
   const live = off ? 'disabled' : active ? 'active' : hover ? 'hover' : undefined
   const resolved = state ?? live
 
-  const press = () => {
+  const press = (
+    event: ReactPointerEvent<HTMLButtonElement> | ReactKeyboardEvent<HTMLButtonElement>,
+  ) => {
     if (off) return
     setActive(true)
     if (!danger) return
-    stopHold()
+    // 已经在计时：忽略键盘重复、重复 pointerdown，避免进度反复从头开始
+    if (timer.current !== null) return
+    heldEvent.current = heldEventOf(event)
     setHolding(true)
     timer.current = window.setTimeout(() => {
       timer.current = null
+      const held = heldEvent.current
+      heldEvent.current = undefined
       setHolding(false)
       setActive(false)
-      onPress?.()
+      onPress?.(held)
     }, holdMs)
   }
 
   const release = () => {
     setActive(false)
     if (danger) stopHold()
+  }
+
+  /**
+   * 调用方（含 Radix Menu/Popover/Tooltip 通过 Slot 注入）的同名处理器先跑，
+   * 它 preventDefault 了就不再走内置逻辑；否则两边都执行，不会互相盖掉。
+   */
+  const handlePointerEnter = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerEnterProp?.(event)
+    if (event.defaultPrevented) return
+    setHover(true)
+  }
+  const handlePointerLeave = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerLeaveProp?.(event)
+    if (event.defaultPrevented) return
+    setHover(false)
+    release()
+  }
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerDownProp?.(event)
+    if (event.defaultPrevented) return
+    press(event)
+  }
+  const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerUpProp?.(event)
+    if (event.defaultPrevented) return
+    release()
+  }
+  const handlePointerCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerCancelProp?.(event)
+    if (event.defaultPrevented) return
+    release()
+  }
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    onKeyDownProp?.(event)
+    if (event.defaultPrevented || !danger) return
+    if (event.key !== ' ' && event.key !== 'Enter') return
+    event.preventDefault()
+    if (event.repeat) return
+    press(event)
+  }
+  const handleKeyUp = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    onKeyUpProp?.(event)
+    if (event.defaultPrevented || !danger) return
+    if (event.key !== ' ' && event.key !== 'Enter') return
+    event.preventDefault()
+    release()
+  }
+  const handleBlur = (event: ReactFocusEvent<HTMLButtonElement>) => {
+    onBlurProp?.(event)
+    if (event.defaultPrevented || !danger) return
+    release()
   }
 
   return (
@@ -239,20 +343,20 @@ export function ObjButton({
       aria-label={ariaLabel}
       title={title}
       style={danger ? ({ '--zj-obj-hold': `${holdMs}ms` } as CSSProperties) : undefined}
+      {...rest}
       onClick={(event) => {
         if (danger || off) return
         onPress?.()
         onClick?.(event)
       }}
-      onPointerEnter={() => setHover(true)}
-      onPointerLeave={() => {
-        setHover(false)
-        release()
-      }}
-      onPointerDown={press}
-      onPointerUp={release}
-      onPointerCancel={release}
-      {...rest}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onKeyDown={handleKeyDown}
+      onKeyUp={handleKeyUp}
+      onBlur={handleBlur}
     >
       {loading ? <span className="zj-obj-btn__spinner" aria-hidden="true" /> : null}
       <span className="zj-obj-btn__content" data-hidden={loading ? '' : undefined}>
