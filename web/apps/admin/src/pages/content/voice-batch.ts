@@ -104,7 +104,16 @@ export interface MatrixCellLike {
 export interface MatrixRowLike {
   poiId: string
   spaceId: string
+  name?: string
+  placed?: boolean
   cells: Record<string, MatrixCellLike>
+}
+
+function inScope(row: MatrixRowLike, state: BatchScopeState): boolean {
+  if (state.scope === 'single') return row.poiId === state.currentPoiId
+  if (state.scope === 'selected') return state.poiIds.includes(row.poiId)
+  if (state.scope === 'space') return row.spaceId === state.spaceId
+  return true
 }
 
 /**
@@ -113,15 +122,9 @@ export interface MatrixRowLike {
  * 只数选中的语种；没有文字或音频不是 ready/locked 的不算。
  */
 export function alreadyReadyCount(rows: readonly MatrixRowLike[], state: BatchScopeState): number {
-  const inScope = (row: MatrixRowLike) => {
-    if (state.scope === 'single') return row.poiId === state.currentPoiId
-    if (state.scope === 'selected') return state.poiIds.includes(row.poiId)
-    if (state.scope === 'space') return row.spaceId === state.spaceId
-    return true
-  }
   let count = 0
   for (const row of rows) {
-    if (!inScope(row)) continue
+    if (!inScope(row, state)) continue
     for (const lang of state.langs) {
       const cell = row.cells[lang]
       if (!cell?.text) continue
@@ -129,6 +132,44 @@ export function alreadyReadyCount(rows: readonly MatrixRowLike[], state: BatchSc
     }
   }
   return count
+}
+
+/** 一条缺稿原因：哪个语种、缺哪些点位 */
+export interface MissingTextGroup {
+  lang: Lang
+  pois: Array<{ poiId: string; name: string; spaceId: string; placed: boolean }>
+}
+
+/**
+ * 当前范围、当前语种下还没写稿的点位，按语种分组。
+ * 估算接口只给「可生成条数」，不说为什么是 0；这里用内容表算出原因，不改接口。
+ */
+export function missingTextGroups(
+  rows: readonly MatrixRowLike[],
+  state: BatchScopeState,
+): MissingTextGroup[] {
+  const inRange = rows.filter((row) => inScope(row, state))
+  const groups: MissingTextGroup[] = []
+  for (const lang of state.langs) {
+    const pois = inRange
+      .filter((row) => !row.cells[lang]?.text)
+      .map((row) => ({
+        poiId: row.poiId,
+        name: row.name ?? '',
+        spaceId: row.spaceId,
+        placed: row.placed ?? false,
+      }))
+    if (pois.length) groups.push({ lang, pois })
+  }
+  return groups
+}
+
+/** 「已有语音」只报一次：估算跳过的条数与内容表里的成品取大，避免重复相加 */
+export function existingVoiceCount(
+  estimate: EstimateLike | null | undefined,
+  alreadyReady: number,
+): number {
+  return Math.max(estimate?.skipped ?? 0, alreadyReady)
 }
 
 export type VoiceButtonBlock = 'nothing' | 'running' | 'unconfigured' | 'no-estimate' | null

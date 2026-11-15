@@ -5,12 +5,14 @@ import {
   type BatchScopeState,
   canEstimate,
   estimateCopy,
+  existingVoiceCount,
   failureRows,
   isUnconfigured,
   jobActions,
   jobNumbers,
   jobStatusLabel,
   type MatrixRowLike,
+  missingTextGroups,
   scopeFingerprint,
   toggleLang,
   voiceButtonBlock,
@@ -160,6 +162,78 @@ describe('估算与主按钮', () => {
       }),
     ).toBe('unconfigured')
     expect(isUnconfigured(estimate)).toBe(false)
+  })
+})
+
+describe('0 条时说清缺稿原因', () => {
+  const estimate = {
+    items: 15,
+    toSynthesize: 12,
+    skipped: 3,
+    chars: 900,
+    provider: 'edge-readaloud',
+  }
+  const rows: MatrixRowLike[] = [
+    {
+      poiId: 'poi-1',
+      spaceId: 'space-1',
+      name: '韶山烈士陵园',
+      placed: true,
+      cells: {
+        'zh-Hans': { text: { id: 't1' }, audio: { status: 'ready' } },
+      },
+    },
+    {
+      poiId: 'poi-2',
+      spaceId: 'space-1',
+      name: '毛泽东同志故居',
+      placed: true,
+      cells: {
+        'zh-Hans': { text: { id: 't2' }, audio: { status: 'missing' } },
+        en: { text: { id: 't3' }, audio: { status: 'missing' } },
+      },
+    },
+    {
+      poiId: 'poi-3',
+      spaceId: 'space-2',
+      name: '滴水洞',
+      placed: false,
+      cells: {
+        'zh-Hans': { text: { id: 't4' }, audio: { status: 'missing' } },
+      },
+    },
+  ]
+
+  it('按语种列出缺稿点位，只算当前范围', () => {
+    const project = { ...base, langs: ['en' as const] }
+    expect(
+      missingTextGroups(rows, project).map((g) => [g.lang, g.pois.map((p) => p.poiId)]),
+    ).toEqual([['en', ['poi-1', 'poi-3']]])
+    expect(
+      missingTextGroups(rows, { ...project, scope: 'space', spaceId: 'space-1' })[0]?.pois.map(
+        (p) => p.poiId,
+      ),
+    ).toEqual(['poi-1'])
+    expect(
+      missingTextGroups(rows, {
+        ...project,
+        scope: 'selected',
+        poiIds: ['poi-2', 'poi-3'],
+      })[0]?.pois.map((p) => p.poiId),
+    ).toEqual(['poi-3'])
+  })
+
+  it('多个语种各成一组，全有稿的语种不出现', () => {
+    const groups = missingTextGroups(rows, { ...base, langs: ['zh-Hans', 'en', 'ja'] })
+    expect(groups.map((g) => g.lang)).toEqual(['en', 'ja'])
+    expect(groups[0]?.pois.map((p) => p.name)).toEqual(['韶山烈士陵园', '滴水洞'])
+  })
+
+  it('已有语音只报一次，估算跳过数与内容表取大', () => {
+    expect(existingVoiceCount({ ...estimate, skipped: 3 }, 0)).toBe(3)
+    expect(existingVoiceCount({ ...estimate, skipped: 2 }, 5)).toBe(5)
+    expect(existingVoiceCount(null, 4)).toBe(4)
+    expect(existingVoiceCount(null, 0)).toBe(0)
   })
 })
 

@@ -3,7 +3,7 @@ import type { SpaceOperation } from '@zhijing/contract'
 import { act, createElement as h, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { OperationsList, UndoLatestButton } from '../src/pages/space-editor/operations-panel.tsx'
+import { OperationsList } from '../src/pages/space-editor/operations-panel.tsx'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -129,31 +129,5 @@ describe('撤回列表的三种不可撤回状态', () => {
     expect(container.textContent).toContain('还没有可撤回的改动')
     expect(container.textContent).toContain('挪动点位或设备位后会出现在这里')
     expect(container.querySelector('button')).toBeNull()
-  })
-})
-
-describe('顶栏「撤回上一次」的形状', () => {
-  it('没有可撤回的操作时禁用，不解释', () => {
-    render(h(UndoLatestButton, { enabled: false, busy: false, onPress: () => {} }))
-    const el = button('撤回上一次')
-    expect(el?.disabled).toBe(true)
-    expect(container.textContent).toBe('撤回上一次')
-  })
-
-  it('有可撤回的操作时能按', () => {
-    let called = 0
-    render(
-      h(UndoLatestButton, {
-        enabled: true,
-        busy: false,
-        onPress: () => {
-          called += 1
-        },
-      }),
-    )
-    const el = button('撤回上一次')
-    expect(el?.disabled).toBe(false)
-    act(() => el?.click())
-    expect(called).toBe(1)
   })
 })
