@@ -175,6 +175,19 @@ export function PlatformCustomerPage() {
               {admins.map((m) => (
                 <AdminRow key={m.userId} member={m} />
               ))}
+              {canManage && (
+                <li className="flex justify-end border-t border-line-hairline px-4 py-2">
+                  <ObjButton
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => setAdminOpen(true)}
+                    data-testid="zj-add-admin"
+                  >
+                    <UserPlus {...icon} aria-hidden />
+                    添加管理员
+                  </ObjButton>
+                </li>
+              )}
             </ul>
           )}
         </section>
@@ -197,16 +210,10 @@ export function PlatformCustomerPage() {
             open={adminOpen}
             onOpenChange={setAdminOpen}
             customerId={customer.id}
-            onAdded={(generated, account) => {
+            onAdded={(account) => {
               invalidate()
               setAdminOpen(false)
-              toast({
-                title: generated ? '管理员加好了' : '管理员已加入',
-                description: generated
-                  ? `${account} 已有初始密码，请把这串密码交给对方（只显示这一次）`
-                  : `${account} 已有账号，已加为管理员，密码没有改`,
-                tone: 'success',
-              })
+              toast({ title: `已添加管理员 ${account}`, tone: 'success' })
             }}
           />
         </>
@@ -318,7 +325,7 @@ function AddAdminSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
   customerId: string
-  onAdded: (generated: boolean, account: string) => void
+  onAdded: (account: string) => void
 }) {
   const { toast } = useToast()
   const [account, setAccount] = useState('')
@@ -339,7 +346,7 @@ function AddAdminSheet({
   }, [open])
 
   const close = (next: boolean) => {
-    if (!next && result) onAdded(true, result.account)
+    if (!next && result) onAdded(result.account)
     onOpenChange(next)
   }
 
@@ -368,7 +375,7 @@ function AddAdminSheet({
         setResult({ account: account.trim(), password: created.generatedPassword })
         return
       }
-      onAdded(false, account.trim())
+      onAdded(account.trim())
     } catch (err) {
       const e = toUserFacingError(err)
       if (e.key === 'NAME_TAKEN') setError('这个账号已经被其他单位用了')
@@ -384,7 +391,7 @@ function AddAdminSheet({
       await navigator.clipboard.writeText(result.password)
       toast({ title: '密码已复制', tone: 'success' })
     } catch {
-      toast({ title: '没能复制', description: '手动选中这串密码复制', tone: 'danger' })
+      toast({ title: '没能复制', description: '再按一次「复制密码」', tone: 'danger' })
     }
   }
 

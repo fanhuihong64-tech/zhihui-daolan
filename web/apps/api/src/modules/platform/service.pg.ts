@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import {
   type AuditEvent,
   CUSTOMIZE_TEMPLATES,
@@ -48,6 +48,7 @@ import { buildEvent } from '../../events.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
 import { CERT_ALERT_DAYS, type CertificateMonitor } from './certificate.js'
+import { projectCodeFromName, randomSlugTail, slugFromName, suffixedCode } from './codes.js'
 
 /** 调用者：平台接口要求当前会话租户是平台方 */
 export interface PlatformActor {
@@ -96,35 +97,8 @@ function uniqueConstraint(error: unknown): string | undefined {
   return undefined
 }
 
-const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567'
-
-function randomSlugTail(length = 6): string {
-  const bytes = randomBytes(length)
-  let out = ''
-  for (const byte of bytes) out += SLUG_ALPHABET[byte & 31]
-  return out
-}
-
-/**
- * 单位标识自动生成：名称里的 ASCII 字母数字转小写、非字母数字并成连字符；
- * 没有可用的 ASCII 片段时用 `c-` 加 6 位小写 base32 随机。撞唯一索引由调用方换一个重试。
- */
-function slugFromName(name: string): string {
-  const base = name
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48)
-    .replace(/-+$/g, '')
-  return base || `c-${randomSlugTail()}`
-}
-
-/** 项目短码：P- 加 6 位大写 base32 随机；同一客户内撞了由调用方重试 */
-export function randomProjectCode(): string {
-  return `P-${randomSlugTail(6).toUpperCase()}`
-}
+/** 自动编号撞名的重试上限：先加 -2/-3…，再退回随机尾巴 */
+const MAX_NAMED_ATTEMPTS = 8
 
 /** 设备命名用的项目简称：名称去掉空白后的前 12 个字 */
 export function shortNameFromName(name: string): string {
@@ -219,13 +193,20 @@ async function createProjectRow(
 ): Promise<{ id: string; code: string; shortName: string | null }> {
   let code = input.code
   if (!code) {
-    for (let i = 0; i < 8 && !code; i += 1) {
-      const candidate = randomProjectCode()
+    const base = projectCodeFromName(input.name)
+    const candidates = Array.from({ length: MAX_NAMED_ATTEMPTS }, (_, i) =>
+      suffixedCode(base, i + 1, 32),
+    )
+    candidates.push(`P-${randomSlugTail().toUpperCase()}`, `P-${randomSlugTail().toUpperCase()}`)
+    for (const candidate of candidates) {
       const hit = await tx.execute<{ ok: number }>(
         sql`select 1 as ok from projects
             where tenant_id = ${input.tenantId} and code = ${candidate} and deleted_at is null`,
       )
-      if (!hit.rows[0]) code = candidate
+      if (!hit.rows[0]) {
+        code = candidate
+        break
+      }
     }
     if (!code) throw contractError('INTERNAL_ERROR')
   }
@@ -386,9 +367,11 @@ export class PlatformService {
         })
     }
     const explicitSlug = input.slug !== undefined
-    let slug = input.slug ?? slugFromName(input.name)
-    // 自动生成撞唯一索引时换一个重试（事务已回滚，不会留下半截数据）
-    for (let attempt = 0; attempt < 6; attempt += 1) {
+    const baseSlug = input.slug ?? slugFromName(input.name)
+    let slug = baseSlug
+    let slugAttempt = 0
+    // 自动生成撞唯一索引时先加 -2/-3…，再换随机尾巴（事务已回滚，不会留下半截数据）
+    for (let attempt = 0; attempt < 12; attempt += 1) {
       try {
         return await this.#asPlatform(actor, async (tx) => {
           const created = await tx.execute<{ id: string }>(
@@ -458,7 +441,11 @@ export class PlatformService {
         const constraint = uniqueConstraint(error)
         if (constraint === 'tenants_slug_key') {
           if (explicitSlug) throw contractError('NAME_TAKEN', { field: 'slug' })
-          slug = `c-${randomSlugTail()}`
+          slugAttempt += 1
+          slug =
+            slugAttempt < MAX_NAMED_ATTEMPTS
+              ? suffixedCode(baseSlug, slugAttempt + 1, 63)
+              : `c-${randomSlugTail()}`
           continue
         }
         if (constraint === 'projects_tenant_code_key') {

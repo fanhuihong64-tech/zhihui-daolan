@@ -13,6 +13,7 @@ import {
 import { Button, IconButton } from './button.tsx'
 import { cx } from './lib/cx.ts'
 import { usePresets } from './lib/motion.tsx'
+import { useAnySheetOpen } from './lib/sheet-presence.ts'
 import { icon } from './lib/styles.ts'
 
 export type ToastTone = 'neutral' | 'success' | 'danger'
@@ -84,6 +85,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * 通知位置：手机档默认在底部导航之上；桌面档在右下。抽屉打开期间一律移到顶部/左上，
+ * 任何提示条都不会压住抽屉底栏按钮。
+ */
 function ToastViewport({
   items,
   onDismiss,
@@ -91,10 +96,16 @@ function ToastViewport({
   items: ToastItem[]
   onDismiss: (id: number) => void
 }) {
+  const sheetOpen = useAnySheetOpen()
   return (
     <section
       aria-label="通知"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-(--zj-z-toast) flex flex-col items-center gap-2 p-4 tablet:inset-x-auto tablet:right-0 tablet:items-end tablet:p-6"
+      className={cx(
+        'pointer-events-none fixed right-0 left-0 z-(--zj-z-toast) flex flex-col items-center gap-2 p-4',
+        sheetOpen
+          ? 'top-0 tablet:right-auto tablet:items-start'
+          : 'bottom-(--zj-layout-bottom-nav) tablet:right-0 tablet:bottom-0 tablet:left-auto tablet:items-end tablet:p-6',
+      )}
     >
       <AnimatePresence initial={false}>
         {items.map((t) => (

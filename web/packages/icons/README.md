@@ -17,6 +17,6 @@
 
 - `src/paths.ts`：几何与转曲字标的唯一来源（字标：思源黑体 Medium「知径」、Geist Medium「Zhijing」）
 - `brand/`：静态 SVG（`mark`、`mark-mono`、`lockup-{light,dark,mono}`、`inline-light`、`appicon-adaptive` 108 画布）
-- 生成（在 `web/` 下 `pnpm gen`，CI 检查漂移）：`brand/*.svg`、`apps/admin/public/favicon.svg` 与 `manifest.webmanifest`、
-  `android/app/src/main/res/` 下的自适应图标（前景、单色、背景色）、启动页图标与主题（黛蓝底）
+- 生成（在 `web/` 下 `pnpm gen`，CI 检查漂移）：`brand/*.svg`、`apps/admin/public/favicon.svg` 与 `manifest.webmanifest`
+- 安卓品牌资源（`android/app/src/main/res/` 下的自适应图标、启动页图标与主题）**不由本包生成**：换标后是手工维护的设计稿（来源 `ref/logo-a2.png` 母版），改图标请直接改安卓资源
 - PNG（favicon 32、apple-touch 180、PWA 192 / 512 / maskable 512）：`scripts/export-png.sh`，需要 `rsvg-convert`，改几何或颜色后手动跑一次并提交

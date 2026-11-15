@@ -2,10 +2,12 @@ import { X } from 'lucide-react'
 import { AnimatePresence, motion, type PanInfo, useDragControls } from 'motion/react'
 import { Dialog as D } from 'radix-ui'
 import type { PointerEvent, ReactElement, ReactNode } from 'react'
+import { useEffect } from 'react'
 import { IconButton } from './button.tsx'
 import { cx } from './lib/cx.ts'
 import { useReturnFocus } from './lib/focus.ts'
 import { usePresets, useReduceMotion } from './lib/motion.tsx'
+import { setSheetPresent } from './lib/sheet-presence.ts'
 import { icon } from './lib/styles.ts'
 import { useBreakpoint } from './lib/use-media.ts'
 
@@ -50,6 +52,13 @@ export function Sheet({
   const bottom = placement === 'bottom'
   const drag = useDragControls()
   const reduce = useReduceMotion()
+
+  // 抽屉打开期间让通知避开底栏（见 toast.tsx 的 ToastViewport）
+  useEffect(() => {
+    if (!open) return
+    setSheetPresent(true)
+    return () => setSheetPresent(false)
+  }, [open])
 
   const onDragEnd = (_: unknown, info: PanInfo) => {
     if (shouldDismissSheet(info)) onOpenChange(false)

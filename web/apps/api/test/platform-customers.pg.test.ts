@@ -11,6 +11,7 @@ import { LogMessageChannel } from '../src/auth/channel.js'
 import { Directory } from '../src/auth/directory.js'
 import { AuthService } from '../src/auth/service.js'
 import { CertificateMonitor } from '../src/modules/platform/certificate.js'
+import { projectCodeFromName } from '../src/modules/platform/codes.js'
 import { PlatformService } from '../src/modules/platform/service.pg.js'
 
 const PLATFORM = '019a5d00-0000-7000-8000-000000000101'
@@ -166,6 +167,8 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
     const two = second.body as { customer: { id: string; slug: string } }
     expect(two.customer.slug).toMatch(SLUG)
     expect(two.customer.slug).not.toBe(one.customer.slug)
+    // 同名第二次：自动加 -2
+    expect(two.customer.slug).toBe(`${one.customer.slug}-2`)
 
     const members = await admin.query<{ count: string }>(
       `select count(*) from memberships where tenant_id = $1`,
@@ -177,6 +180,17 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
       [one.customer.id],
     )
     expect(projects.rows[0]?.count).toBe('0')
+  })
+
+  it('可读标识：中文取拼音首字母，中文加数字保留数字', async () => {
+    const reply = await create({ name: '验收视口390客户' })
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200)
+    expect((reply.body as { customer: { slug: string } }).customer.slug).toBe('yssk390kh')
+
+    // 生僻字不在首字母表里：退回 c- + 随机，仍然合法
+    const rare = await create({ name: '龘' })
+    expect(rare.status, JSON.stringify(rare.body)).toBe(200)
+    expect((rare.body as { customer: { slug: string } }).customer.slug).toMatch(/^c-[a-z2-7]{6}$/)
   })
 
   it('旧的全量传参照旧可用：显式标识、管理员与第一个项目都照用', async () => {
@@ -318,7 +332,7 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
     expect(first.status, JSON.stringify(first.body)).toBe(200)
     const one = first.body as { projectId: string; code: string; shortName: string }
     expect(one.code).toMatch(CODE)
-    expect(one.code).toMatch(/^P-[A-Z2-7]{6}$/)
+    expect(one.code).toBe(projectCodeFromName(name))
     expect(one.shortName).toBe('一二三四五六七八九十十一')
 
     const second = await call(
@@ -344,6 +358,19 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
     const secondId = (second.body as { projectId: string }).projectId
     expect(d.projects.map((p) => p.id).sort()).toEqual([one.projectId, secondId].sort())
     expect(d.members).toHaveLength(0)
+  })
+
+  it('生僻字项目名取不到可读短码：退回 P- + 随机', async () => {
+    const created = await create({ name: '生僻字短码客户' })
+    const customerId = (created.body as { customer: { id: string } }).customer.id
+    const reply = await call(
+      'POST',
+      `/v1/platform/customers/${customerId}/projects`,
+      { name: '龘' },
+      { cookie: token },
+    )
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200)
+    expect((reply.body as { code: string }).code).toMatch(/^P-[A-Z2-7]{6}$/)
   })
 
   it('幂等键重复只建一个项目', async () => {
@@ -391,6 +418,11 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
     const password = (first.body as { generatedPassword: string }).generatedPassword
     expect(password).toHaveLength(16)
     await expectNoStoredPassword(password)
+    // 白名单按契约过程名匹配：库里记的正是这个操作
+    const operation = await admin.query<{ operation: string }>(
+      `select operation from idempotency_keys where operation = 'platform.createCustomer' limit 1`,
+    )
+    expect(operation.rows[0]?.operation).toBe('platform.createCustomer')
 
     // 同一个键重放：结果照回放，但密码不再给第二次
     const replay = await call('POST', '/v1/platform/customers', body, {
@@ -418,6 +450,10 @@ describe.skipIf(!hasTestDatabase())('平台开通客户：只填名称与后续�
     const password = (first.body as { generatedPassword: string }).generatedPassword
     expect(password).toHaveLength(16)
     await expectNoStoredPassword(password)
+    const operation = await admin.query<{ operation: string }>(
+      `select operation from idempotency_keys where operation = 'platform.createCustomerAdmin' limit 1`,
+    )
+    expect(operation.rows[0]?.operation).toBe('platform.createCustomerAdmin')
 
     const replay = await call('POST', `/v1/platform/customers/${customerId}/admins`, body, {
       cookie: token,
