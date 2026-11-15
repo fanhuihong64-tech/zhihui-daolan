@@ -37,6 +37,7 @@ import { DeviceTokenSigner } from './modules/device/tokens.js'
 import { UplinkConsumer, UplinkProcessor } from './modules/device/uplink.js'
 import { UploadSigner } from './modules/device/uploads.js'
 import { DevicePreviewService } from './modules/device-preview/service.pg.js'
+import { HealthService } from './modules/health/service.pg.js'
 import { InsightService } from './modules/insight/service.pg.js'
 import { createEmbeddingProvider } from './modules/knowledge/embedding.js'
 import { KnowledgeService } from './modules/knowledge/service.pg.js'
@@ -394,6 +395,7 @@ deviceFleet.setDeviceReplacedHook((tx, info) =>
 const publishService = new PublishService({ db: infra.db })
 const noticeService = new NoticeService({ db: infra.db })
 const insightService = new InsightService({ db: infra.db, log: logger })
+const healthService = new HealthService({ db: infra.db })
 /** AI 底层框架：默认不注册任何提供者（开关也默认关）；以后接模型、语音只在这里注册。 */
 const aiRegistry = createAiRegistry()
 // 知径智慧导览大脑（B3-4）：任务追踪、健康巡检、死信重投；巡检结果只存平台级
@@ -445,6 +447,7 @@ const app = await buildApp({
   notices: noticeService,
   publish: publishService,
   insight: insightService,
+  health: healthService,
   customize: new CustomizeService({ db: infra.db, releases: releaseService }),
   brand: new BrandService({ db: infra.db, storage: infra.storage }),
   assist,

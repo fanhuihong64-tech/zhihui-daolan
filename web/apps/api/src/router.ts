@@ -24,6 +24,8 @@ import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
 import { createDevicePreviewRouter } from './modules/device-preview/router.js'
 import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
+import { createHealthRouter } from './modules/health/router.js'
+import type { HealthService } from './modules/health/service.pg.js'
 import { createIdentityRouters } from './modules/identity/router.js'
 import { createInsightRouter } from './modules/insight/router.js'
 import type { InsightService } from './modules/insight/service.pg.js'
@@ -107,6 +109,8 @@ export interface RouterDeps {
   takeaways?: TakeawayService | undefined
   /** 数据统计（迁移 0023）；不传时返回 SERVICE_UNAVAILABLE */
   insight?: InsightService | undefined
+  /** 项目健康检查（只读）；不传时返回 SERVICE_UNAVAILABLE */
+  health?: HealthService | undefined
   devicePreview?: DevicePreviewService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
@@ -192,6 +196,7 @@ export function createRouter(deps: RouterDeps) {
     publish: publishing.publish,
     takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
     insight: createInsightRouter(deps.insight),
+    health: createHealthRouter(deps.health),
     customize: createCustomizeRouter(deps.customize),
     brand: createBrandRouter(deps.brand),
     platform: platform.platform,
