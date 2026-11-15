@@ -297,7 +297,7 @@ function CreateCustomerSheet({
       await navigator.clipboard.writeText(result.password)
       toast({ title: '密码已复制', tone: 'success' })
     } catch {
-      toast({ title: '没能复制', description: '手动选中这串密码复制', tone: 'danger' })
+      toast({ title: '没能复制', description: '再按一次「复制密码」', tone: 'danger' })
     }
   }
 
