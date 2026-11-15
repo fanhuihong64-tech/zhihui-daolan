@@ -41,13 +41,33 @@ vi.mock('../src/auth/session.tsx', () => ({
   can: () => true,
 }))
 
-// 组件里的「去开启」是站内链接；单测没有路由上下文，换成普通 <a>
+// 组件里的站内链接；单测没有路由上下文，换成普通 <a> 并把 search 摊成属性用于断言跳转目标
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
   return {
     ...actual,
-    Link: (props: { to: string; children?: ReactNode }) =>
-      h('a', { href: props.to }, props.children),
+    Link: (props: {
+      to: string
+      search?: unknown
+      children?: ReactNode
+      className?: string
+      'data-variant'?: string
+      'data-size'?: string
+    }) => {
+      const search =
+        typeof props.search === 'function'
+          ? (props.search as (prev: Record<string, unknown>) => unknown)({})
+          : props.search
+      return h(
+        'a',
+        {
+          href: props.to,
+          'data-search': JSON.stringify(search ?? null),
+          className: props.className,
+        },
+        props.children,
+      )
+    },
   }
 })
 
@@ -174,10 +194,10 @@ describe('批量语音：范围与估算', () => {
     )
   })
 
-  it('主按钮写结果，旁边写跳过条数', async () => {
+  it('主按钮写结果，下面写已有语音条数', async () => {
     render(h(VoiceBatchPanel, { projectId: 'project-1', languages }))
     await vi.waitFor(() => expect(button('生成 12 条语音')).toBeTruthy())
-    expect(container.textContent).toContain('跳过 3 条已有')
+    expect(container.textContent).toContain('已有语音 3 条')
   })
 
   it('0 条可生成时主按钮是禁用形状', async () => {
@@ -218,6 +238,149 @@ describe('批量语音：范围与估算', () => {
       submit?.click()
     })
     await vi.waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('批量语音：0 条时说清缺稿原因', () => {
+  const languagesEn = [
+    {
+      lang: 'en' as const,
+      enabled: true,
+      isDefault: false,
+      sort: 1,
+      fallbackLang: null,
+      displayName: 'English',
+      voice: null,
+      voiceLocale: null,
+      rate: 1,
+      pitch: 0,
+      formats: ['mp3' as const],
+    },
+  ]
+
+  const matrixWith = (cells: Array<Record<string, unknown>>) => ({
+    languages: [],
+    coverage: {},
+    rows: [
+      {
+        poiId: 'poi-1',
+        spaceId: 'space-1',
+        code: 'SS001',
+        name: '韶山烈士陵园',
+        placed: true,
+        cells: cells[0] ?? {},
+      },
+      {
+        poiId: 'poi-2',
+        spaceId: 'space-1',
+        code: 'SS002',
+        name: '毛泽东同志故居',
+        placed: true,
+        cells: cells[1] ?? {},
+      },
+    ],
+  })
+
+  it('全缺稿：主按钮 0 条禁用，列出缺稿行与「去写 2 个英文稿」', async () => {
+    mocks.estimate.mockResolvedValue({
+      items: 0,
+      toSynthesize: 0,
+      skipped: 0,
+      chars: 0,
+      usedChars: 0,
+      provider: 'edge-readaloud',
+    })
+    mocks.matrix.mockResolvedValue(matrixWith([{}, {}]))
+    render(h(VoiceBatchPanel, { projectId: 'project-1', languages: languagesEn }))
+    await vi.waitFor(() => expect(button('生成 0 条语音')?.disabled).toBe(true))
+    expect(container.textContent).toContain('缺英文稿 2 个点位')
+    expect(container.textContent).toContain('缺英文稿的点位')
+    const jump = [...container.querySelectorAll('a')].find((el) =>
+      el.textContent?.includes('去写 2 个英文稿'),
+    )
+    expect(jump?.getAttribute('href')).toBe('/space')
+    expect(JSON.parse(jump?.getAttribute('data-search') ?? 'null')).toMatchObject({
+      space: 'space-1',
+      poi: 'poi-1',
+      panel: 'narration',
+      lang: 'en',
+    })
+  })
+
+  it('部分可生成：主按钮数字照常，缺稿行与逐条「去写英文稿」都在', async () => {
+    mocks.estimate.mockResolvedValue({
+      items: 8,
+      toSynthesize: 8,
+      skipped: 0,
+      chars: 600,
+      usedChars: 0,
+      provider: 'edge-readaloud',
+    })
+    mocks.matrix.mockResolvedValue(
+      matrixWith([{ en: { text: { id: 't1' }, audio: { status: 'missing' } } }, {}]),
+    )
+    render(h(VoiceBatchPanel, { projectId: 'project-1', languages: languagesEn }))
+    await vi.waitFor(() => expect(button('生成 8 条语音')?.disabled).toBe(false))
+    expect(container.textContent).toContain('缺英文稿 1 个点位')
+    const rows = [...container.querySelectorAll('ul[aria-label="缺英文稿的点位"] li')]
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.textContent).toContain('毛泽东同志故居')
+    expect(rows[0]?.querySelector('a')?.textContent).toBe('去写英文稿')
+  })
+
+  it('全有稿：没有缺稿行，只报已有语音', async () => {
+    mocks.estimate.mockResolvedValue({
+      items: 0,
+      toSynthesize: 0,
+      skipped: 2,
+      chars: 0,
+      usedChars: 0,
+      provider: 'edge-readaloud',
+    })
+    mocks.matrix.mockResolvedValue(
+      matrixWith([
+        { en: { text: { id: 't1' }, audio: { status: 'ready' } } },
+        { en: { text: { id: 't2' }, audio: { status: 'ready' } } },
+      ]),
+    )
+    render(h(VoiceBatchPanel, { projectId: 'project-1', languages: languagesEn }))
+    await vi.waitFor(() => expect(button('生成 0 条语音')?.disabled).toBe(true))
+    expect(container.textContent).toContain('已有语音 2 条')
+    expect(container.textContent).not.toContain('缺英文稿')
+  })
+
+  it('没落位的点位就地打开讲解编辑，语种已经选好', async () => {
+    mocks.estimate.mockResolvedValue({
+      items: 0,
+      toSynthesize: 0,
+      skipped: 0,
+      chars: 0,
+      usedChars: 0,
+      provider: 'edge-readaloud',
+    })
+    mocks.matrix.mockResolvedValue({
+      languages: [],
+      coverage: {},
+      rows: [
+        {
+          poiId: 'poi-1',
+          spaceId: 'space-1',
+          code: 'SS001',
+          name: '韶山烈士陵园',
+          placed: false,
+          cells: {},
+        },
+      ],
+    })
+    render(h(VoiceBatchPanel, { projectId: 'project-1', languages: languagesEn }))
+    await vi.waitFor(() => expect(container.textContent).toContain('缺英文稿 1 个点位'))
+    const open = [...container.querySelectorAll('button')].find(
+      (el) => el.textContent === '去写 1 个英文稿',
+    )
+    act(() => open?.click())
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeTruthy())
+    expect(document.body.textContent).toContain('韶山烈士陵园')
+    expect(document.body.textContent).toContain('保存英文')
   })
 })
 

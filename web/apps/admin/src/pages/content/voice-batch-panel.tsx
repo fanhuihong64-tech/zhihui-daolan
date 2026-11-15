@@ -4,12 +4,13 @@ import type { ContentMatrix, ProjectLanguage, TtsJob } from '@zhijing/contract'
 import { languageLabel } from '@zhijing/core'
 import { toUserFacingError } from '@zhijing/sdk'
 import { cx, useToast } from '@zhijing/ui'
-import { Check, Search } from 'lucide-react'
+import { Check, ChevronDown, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { useSpaces } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { Choice, Field, ObjButton, ObjSelect, objButtonAttrs } from '../../objects/components.tsx'
+import { TextSheet } from '../space-editor/narration-panel.tsx'
 import { useContentMatrix } from './matrix.tsx'
 import { langName } from './shared.tsx'
 import {
@@ -18,11 +19,14 @@ import {
   type BatchScopeState,
   canEstimate,
   estimateCopy,
+  existingVoiceCount,
   failureRows,
   isUnconfigured,
   jobActions,
   jobNumbers,
   jobStatusLabel,
+  type MissingTextGroup,
+  missingTextGroups,
   scopeFingerprint,
   toggleLang,
   voiceButtonBlock,
@@ -71,6 +75,7 @@ export function VoiceBatchPanel({
     initialLang ? [initialLang as Lang] : enabled.map((l) => l.lang),
   )
   const [unconfigured, setUnconfigured] = useState(false)
+  const [sheet, setSheet] = useState<{ poiId: string; lang: string } | null>(null)
 
   useEffect(() => {
     if (initialLang) setLangs([initialLang as Lang])
@@ -183,6 +188,11 @@ export function VoiceBatchPanel({
   })
   const alreadyReady = useMemo(() => alreadyReadyCount(rows, state), [rows, state])
   const copy = estimateCopy(est, alreadyReady)
+  const missing = useMemo(() => missingTextGroups(rows, state), [rows, state])
+  const existing = existingVoiceCount(est, alreadyReady)
+  const sheetRow = sheet ? (rows.find((row) => row.poiId === sheet.poiId) ?? null) : null
+  const openSheet = (poi: MissingTextGroup['pois'][number], lang: string) =>
+    setSheet({ poiId: poi.poiId, lang })
   const failures = failureRows(job, (id) => described.get(id) ?? null)
   const canConfigure = can(session, 'content.voice.provider')
 
@@ -278,11 +288,78 @@ export function VoiceBatchPanel({
           >
             {copy.primary}
           </ObjButton>
-          {copy.skip && <span className="text-small text-text-muted">{copy.skip}</span>}
-          {block === 'nothing' && est && est.items > 0 && (
-            <span className="text-small text-text-muted">这个范围都有语音了</span>
-          )}
         </div>
+        {est && (missing.length > 0 || existing > 0) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {missing.map((group) => (
+              <span key={group.lang} className="text-small text-text-secondary">
+                缺{languageLabel(group.lang)}稿{' '}
+                <span className="font-mono text-body tabular-nums text-accent-primary">
+                  {group.pois.length}
+                </span>{' '}
+                个点位
+              </span>
+            ))}
+            {existing > 0 && (
+              <span className="text-small text-text-secondary">
+                已有语音{' '}
+                <span className="font-mono text-body tabular-nums text-accent-primary">
+                  {existing}
+                </span>{' '}
+                条
+              </span>
+            )}
+          </div>
+        )}
+        {est &&
+          missing.map((group) => {
+            const first = group.pois[0]
+            if (!first) return null
+            return (
+              <details
+                key={group.lang}
+                className="group rounded-card border border-line-hairline bg-surface-card"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 text-small text-text-secondary">
+                  <span>缺{languageLabel(group.lang)}稿的点位</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-caption tabular-nums text-text-muted">
+                      {group.pois.length}
+                    </span>
+                    <ChevronDown
+                      className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                      strokeWidth={1.75}
+                      aria-hidden
+                    />
+                  </span>
+                </summary>
+                <div className="flex flex-col gap-3 border-t border-line-hairline p-4">
+                  <WriteTextAction
+                    poi={first}
+                    lang={group.lang}
+                    onOpenSheet={openSheet}
+                    count={group.pois.length}
+                  />
+                  <ul
+                    aria-label={`缺${languageLabel(group.lang)}稿的点位`}
+                    className="flex flex-col"
+                  >
+                    {group.pois.map((poi) => (
+                      <li
+                        key={poi.poiId}
+                        className="flex items-center justify-between gap-3 border-t border-line-hairline py-2 first:border-t-0 first:pt-0 last:pb-0"
+                      >
+                        <span className="min-w-0 truncate text-body text-text-primary">
+                          {poi.name}
+                        </span>
+                        <WriteTextAction poi={poi} lang={group.lang} onOpenSheet={openSheet} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </details>
+            )
+          })}
         {(unconfigured || isUnconfigured(est)) && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-small text-text-secondary">语音服务未开启</span>
@@ -309,7 +386,63 @@ export function VoiceBatchPanel({
           onRetry={() => retry.mutate()}
         />
       )}
+      {sheet && sheetRow && (
+        <TextSheet
+          row={sheetRow}
+          languages={enabled}
+          lang={sheet.lang}
+          onLang={(lang) => setSheet((current) => (current ? { ...current, lang } : current))}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </section>
+  )
+}
+
+/**
+ * 「去写英文稿」：已落位的点位跳到地图的点位面板并选好语种；
+ * 没落位的点位在内容表里本来就用同一个编辑抽屉，这里就地打开。
+ */
+function WriteTextAction({
+  poi,
+  lang,
+  onOpenSheet,
+  count,
+}: {
+  poi: MissingTextGroup['pois'][number]
+  lang: string
+  onOpenSheet: (poi: MissingTextGroup['pois'][number], lang: string) => void
+  count?: number
+}) {
+  const label = count ? `去写 ${count} 个${languageLabel(lang)}稿` : `去写${languageLabel(lang)}稿`
+  if (poi.placed) {
+    return (
+      <Link
+        to="/space"
+        search={
+          ((prev: Record<string, unknown>) => ({
+            p: prev.p,
+            space: poi.spaceId,
+            poi: poi.poiId,
+            panel: 'narration',
+            lang,
+          })) as never
+        }
+        {...objButtonAttrs('secondary', count ? 'shrink-0 self-start' : 'shrink-0', 'sm')}
+      >
+        {label}
+      </Link>
+    )
+  }
+  return (
+    <ObjButton
+      size="sm"
+      variant="secondary"
+      className={count ? 'shrink-0 self-start' : 'shrink-0'}
+      onPress={() => onOpenSheet(poi, lang)}
+    >
+      {label}
+    </ObjButton>
   )
 }
 
