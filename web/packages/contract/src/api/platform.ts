@@ -285,6 +285,67 @@ const slugSchema = z
   .trim()
   .regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/, '只能用小写字母、数字和连字符')
 
+/** 项目短码：平台建项目时不给就由服务端生成 */
+const projectCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Z0-9-]{2,32}$/, '2–32 位大写字母、数字或连字符')
+
+/** 管理员初始密码：留空时服务端生成一次性密码（只在开通结果里返回一次） */
+const initialPasswordSchema = z
+  .string()
+  .min(12)
+  .max(128)
+  .meta({ description: '初始密码，至少 12 位；留空由服务端生成一次性密码' })
+
+const adminInputSchema = z.object({
+  identifier: loginIdentifierSchema,
+  displayName: z.string().trim().min(1).max(50).optional(),
+  password: initialPasswordSchema.optional(),
+})
+
+/** 客户详情里的成员：只给平台总控看的账号与角色，不含密码 */
+export const platformCustomerMemberSchema = z
+  .object({
+    userId: idSchema,
+    displayName: z.string(),
+    account: z.string().nullable().meta({ description: '手机号或邮箱' }),
+    roleKey: z.string(),
+    roleName: z.string(),
+    status: z.string(),
+  })
+  .meta({ id: 'PlatformCustomerMember', title: '客户成员（平台视角）' })
+
+export const platformCustomerDetailSchema = z
+  .object({
+    customer: platformCustomerSchema,
+    projects: z.array(platformProjectSchema),
+    members: z.array(platformCustomerMemberSchema),
+  })
+  .meta({ id: 'PlatformCustomerDetail', title: '客户详情（平台视角）' })
+
+/** 平台在某客户下新建项目的结果：code 与 shortName 没传时由服务端生成 */
+export const platformProjectCreatedSchema = z
+  .object({
+    projectId: idSchema,
+    name: z.string(),
+    code: z.string(),
+    shortName: z.string().nullable(),
+  })
+  .meta({ id: 'PlatformProjectCreated', title: '新建项目结果' })
+
+/** 平台给客户加管理员的结果：账号是新建的且没给密码时，返回一次性密码 */
+export const platformCustomerAdminSchema = z
+  .object({
+    userId: idSchema,
+    adminCreated: z.boolean().meta({ description: '是否新建了账号（否 = 已有账号，密码不变）' }),
+    generatedPassword: z
+      .string()
+      .nullable()
+      .meta({ description: '一次性初始密码；只在新建账号且没给密码时返回一次' }),
+  })
+  .meta({ id: 'PlatformCustomerAdmin', title: '添加管理员结果' })
+
 export const platform = {
   overview: base
     .meta({ permission: 'platform.tenant.read' })
@@ -308,6 +369,19 @@ export const platform = {
         .meta({ id: 'PlatformCustomerList', title: '客户列表' }),
     ),
 
+  customer: base
+    .meta({ permission: 'platform.tenant.read' })
+    .route({
+      method: 'GET',
+      path: `${API_PREFIX}/platform/customers/{id}`,
+      summary: '客户详情（平台）',
+      description: '一个客户单位、它的项目与成员（管理员账号）。',
+      tags,
+    })
+    .errors(errorsFor('PLATFORM_ONLY', 'NOT_FOUND'))
+    .input(z.object({ id: idSchema }))
+    .output(platformCustomerDetailSchema),
+
   createCustomer: base
     .meta({ permission: 'platform.tenant.manage', idempotent: true })
     .route({
@@ -315,28 +389,23 @@ export const platform = {
       path: `${API_PREFIX}/platform/customers`,
       summary: '开通客户',
       description:
-        '建客户单位、开通客户管理员账号（已有账号只加成员资格、不改密码），可同时建第一个项目。',
+        '只需要客户名称；单位标识由服务端生成。管理员与第一个项目都可选：管理员已有账号时只加成员资格、不改密码；密码留空时服务端生成一次性密码。',
       tags,
     })
     .errors(errorsFor('PLATFORM_ONLY', 'NAME_TAKEN'))
     .input(
       z.object({
         name: z.string().trim().min(1).max(100),
-        slug: slugSchema,
+        slug: slugSchema
+          .optional()
+          .meta({ description: '不传时由服务端按名称生成（唯一、开通后不变）' }),
         features: z.array(featureSchema).max(20).default(['release', 'voice']),
-        admin: z.object({
-          identifier: loginIdentifierSchema,
-          displayName: z.string().trim().min(1).max(50),
-          password: z.string().min(12).max(128).meta({ description: '初始密码，至少 12 位' }),
-        }),
+        admin: adminInputSchema.optional(),
         project: z
           .object({
             name: z.string().trim().min(1).max(100),
-            code: z
-              .string()
-              .trim()
-              .regex(/^[A-Z0-9-]{2,32}$/, '2–32 位大写字母、数字或连字符'),
-            shortName: z.string().trim().min(1).max(12),
+            code: projectCodeSchema.optional(),
+            shortName: z.string().trim().min(1).max(12).optional(),
             kind: projectKindSchema.default('other'),
           })
           .optional(),
@@ -350,9 +419,47 @@ export const platform = {
           adminCreated: z
             .boolean()
             .meta({ description: '是否新建了账号（否 = 已有账号，密码不变）' }),
+          generatedPassword: z
+            .string()
+            .nullable()
+            .meta({ description: '一次性初始密码；只在新建账号且密码留空时返回一次' }),
         })
         .meta({ id: 'PlatformCustomerCreated', title: '开通结果' }),
     ),
+
+  createCustomerProject: base
+    .meta({ permission: 'platform.tenant.manage', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/platform/customers/{id}/projects`,
+      summary: '给客户新建项目（平台）',
+      description: '只需要项目名称；短码与简称由服务端生成。',
+      tags,
+    })
+    .errors(errorsFor('PLATFORM_ONLY', 'NOT_FOUND', 'NAME_TAKEN'))
+    .input(
+      z.object({
+        id: idSchema,
+        name: z.string().trim().min(1).max(100),
+        code: projectCodeSchema.optional(),
+        shortName: z.string().trim().min(1).max(12).optional(),
+        kind: projectKindSchema.default('other'),
+      }),
+    )
+    .output(platformProjectCreatedSchema),
+
+  createCustomerAdmin: base
+    .meta({ permission: 'platform.tenant.manage', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/platform/customers/{id}/admins`,
+      summary: '给客户添加管理员（平台）',
+      description: '已有账号只加成员资格、不改密码；密码留空时服务端生成一次性密码。',
+      tags,
+    })
+    .errors(errorsFor('PLATFORM_ONLY', 'NOT_FOUND', 'NAME_TAKEN'))
+    .input(z.object({ id: idSchema, ...adminInputSchema.shape }))
+    .output(platformCustomerAdminSchema),
 
   projects: base
     .meta({ permission: 'platform.tenant.read' })
@@ -433,6 +540,10 @@ export const platform = {
 
 export type PlatformOverview = z.infer<typeof platformOverviewSchema>
 export type PlatformCustomer = z.infer<typeof platformCustomerSchema>
+export type PlatformCustomerMember = z.infer<typeof platformCustomerMemberSchema>
+export type PlatformCustomerDetail = z.infer<typeof platformCustomerDetailSchema>
+export type PlatformProjectCreated = z.infer<typeof platformProjectCreatedSchema>
+export type PlatformCustomerAdmin = z.infer<typeof platformCustomerAdminSchema>
 export type PlatformProject = z.infer<typeof platformProjectSchema>
 export type PlatformDevice = z.infer<typeof platformDeviceSchema>
 export type PlatformTemplate = z.infer<typeof platformTemplateSchema>
