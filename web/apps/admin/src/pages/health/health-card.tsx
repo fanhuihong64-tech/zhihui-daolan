@@ -149,7 +149,6 @@ export function HealthDrawerContent({
   if (open.length === 0) return <p className="zj-health__done">全部检查通过，可以放心发布</p>
   return (
     <div className={cx('zj-health-drawer', notext && 'zj-health--notext')}>
-      <div className="zj-health-drawer__top" aria-hidden="true" />
       {open.map((check) => {
         const more = extra[check.kind]
         const items = [...check.items, ...(more?.items ?? [])]
@@ -254,13 +253,18 @@ export function HealthDrawer({
       title="发布健康"
       description={notextNow() ? undefined : `${health.total} 项待处理`}
     >
-      <HealthDrawerContent
-        checks={health.checks}
-        extra={extra}
-        loadingKind={loadingKind}
-        failedKinds={failedKinds}
-        onLoadMore={(kind, cursor) => void loadMore(kind, cursor)}
-      />
+      <div className="zj-health-viewport">
+        <div className="zj-health-viewport__gap" aria-hidden="true" />
+        <div className="zj-health-viewport__scroll">
+          <HealthDrawerContent
+            checks={health.checks}
+            extra={extra}
+            loadingKind={loadingKind}
+            failedKinds={failedKinds}
+            onLoadMore={(kind, cursor) => void loadMore(kind, cursor)}
+          />
+        </div>
+      </div>
     </Sheet>
   )
 }

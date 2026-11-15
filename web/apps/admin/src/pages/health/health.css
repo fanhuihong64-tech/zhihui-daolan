@@ -82,15 +82,22 @@
   gap: 24px;
 }
 
-/* 抽屉滚动区上沿的纸面遮罩：吸顶标题上方的 16px 内边距里不露出被卷上去的行 */
-.zj-health-drawer__top {
-  position: sticky;
-  top: 0;
-  z-index: 3;
+/* 抽屉内部再分一层：顶部 16px 纸面留白不参与滚动，标题吸顶时不会贴住副标题 */
+.zj-health-viewport {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.zj-health-viewport__gap {
   flex: none;
-  height: 40px;
-  margin-bottom: -40px;
+  height: 16px;
   background: var(--zj-obj-card);
+}
+.zj-health-viewport__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .zj-health-check {
@@ -101,7 +108,7 @@
 
 .zj-health-check__head {
   position: sticky;
-  top: 40px;
+  top: 0;
   z-index: 2;
   display: flex;
   align-items: baseline;
