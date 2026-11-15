@@ -12,11 +12,12 @@ import {
   Sheet,
   useToast,
 } from '@zhijing/ui'
-import { LayoutGrid, Settings2 } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { Copy, LayoutGrid, Settings2 } from 'lucide-react'
+import { type FormEvent, useRef, useState } from 'react'
 import { api } from '../api/client.ts'
 import { useDeviceTypes, useProjectSummaries } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
+import { ObjButton } from '../objects/components.tsx'
 import { useCurrentProject, useRecentProjects, useSwitchProject } from '../shell/project.ts'
 import {
   ProjectCard,
@@ -35,7 +36,9 @@ function ProjectList() {
   const switchProject = useSwitchProject(scope)
   const summaries = useProjectSummaries()
   const [editing, setEditing] = useState<Project | null>(null)
+  const [copying, setCopying] = useState<{ id: string; name: string } | null>(null)
   const canEdit = can(session, 'project.project.update')
+  const canCopy = can(session, 'project.project.create')
   const now = new Date()
 
   if (summaries.error)
@@ -70,15 +73,30 @@ function ProjectList() {
               now={now}
               onOpen={() => switchProject(p.id)}
               action={
-                canEdit && full ? (
-                  <IconButton
-                    label={`项目设置：${p.name}`}
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setEditing(full)}
-                  >
-                    <Settings2 {...icon} aria-hidden />
-                  </IconButton>
+                canEdit || canCopy ? (
+                  <div className="flex items-center gap-2">
+                    {canCopy && (
+                      <ObjButton
+                        variant="secondary"
+                        size="sm"
+                        ariaLabel={`复制项目：${p.name}`}
+                        onPress={() => setCopying({ id: p.id, name: p.name })}
+                      >
+                        <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
+                        复制项目
+                      </ObjButton>
+                    )}
+                    {canEdit && full && (
+                      <IconButton
+                        label={`项目设置：${p.name}`}
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditing(full)}
+                      >
+                        <Settings2 {...icon} aria-hidden />
+                      </IconButton>
+                    )}
+                  </div>
                 ) : undefined
               }
             />
@@ -95,7 +113,99 @@ function ProjectList() {
           }}
         />
       )}
+      {copying && <CopyProjectSheet project={copying} onClose={() => setCopying(null)} />}
     </>
+  )
+}
+
+/**
+ * 复制项目：只问新项目名。主按钮复制并进入新项目；复制中按钮转圈，
+ * 失败时留下一句原因，主按钮变成重试（同一个幂等键，服务端不会建两个）。
+ */
+function CopyProjectSheet({
+  project,
+  onClose,
+}: {
+  project: { id: string; name: string }
+  onClose: () => void
+}) {
+  const client = useQueryClient()
+  const session = useSession()
+  const scope = `${session.user.id}.${session.tenant.id}`
+  const switchProject = useSwitchProject(scope)
+  const [name, setName] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const key = useRef(crypto.randomUUID())
+  const submit = async () => {
+    const trimmed = name.trim()
+    if (!trimmed || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const created = await api.project.copy(
+        { id: project.id, name: trimmed },
+        { context: { idempotencyKey: key.current } },
+      )
+      await client.invalidateQueries({ queryKey: ['project-summaries'] })
+      await client.invalidateQueries({ queryKey: ['project'] })
+      onClose()
+      switchProject(created.id)
+    } catch (err) {
+      const u = toUserFacingError(err)
+      setError(`${u.reason}。${u.action}`)
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet
+      open
+      onOpenChange={(o) => {
+        if (!o && !busy) onClose()
+      }}
+      title={`复制项目 · ${project.name}`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <ObjButton variant="secondary" onPress={onClose} disabled={busy}>
+            取消
+          </ObjButton>
+          <ObjButton
+            variant="primary"
+            loading={busy}
+            disabled={!name.trim()}
+            onPress={() => void submit()}
+          >
+            {error ? '重试复制' : '复制并打开'}
+          </ObjButton>
+        </div>
+      }
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        {error && (
+          <p role="alert" className="text-small text-status-danger">
+            {error}
+          </p>
+        )}
+        <Field label="新项目名">
+          <Input
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value)
+              // 名字改了就是另一次复制：换幂等键，避免服务端按旧指纹判成键复用
+              key.current = crypto.randomUUID()
+            }}
+            maxLength={100}
+            autoFocus
+          />
+        </Field>
+      </form>
+    </Sheet>
   )
 }
 
