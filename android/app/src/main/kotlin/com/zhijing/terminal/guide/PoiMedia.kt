@@ -14,17 +14,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +32,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,6 +55,8 @@ import com.zhijing.core.content.PlaybackPlan
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.TerminalType
 import kotlinx.coroutines.delay
@@ -187,12 +191,15 @@ private fun PoiMediaPager(poiId: String, mode: PlaybackPlan.Mode, steps: List<Po
 @Composable
 private fun PageArrow(description: String, flip: Boolean, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
-    Pressable(
-        onClick = onClick,
-        modifier = Modifier.size(TerminalTokens.Touch.regular),
-        fill = c.surfacePanel.copy(alpha = 0.92f),
-        radius = TerminalTokens.Touch.regular,
-        description = description,
+    ZjButton(
+        ZjButtonVariant.Secondary,
+        onClick,
+        Modifier
+            .size(TerminalTokens.Touch.regular)
+            .semantics { contentDescription = description },
+        height = TerminalTokens.Touch.regular,
+        horizontalPadding = 0.dp,
+        contentSpacing = 0.dp,
     ) {
         Glyph(GuideGlyph.CHEVRON, 40.dp, c.textPrimary, if (flip) Modifier.rotate(180f) else Modifier)
     }

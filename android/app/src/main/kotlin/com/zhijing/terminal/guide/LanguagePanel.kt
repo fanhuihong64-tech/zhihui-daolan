@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,10 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
+import com.zhijing.terminal.ui.objects.ZjSurface
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -75,20 +80,17 @@ object LanguageUiConfig {
 @Composable
 fun LanguageButton(session: GuideSession, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
-    val s = GuideStrings.of(session.lang)
-    Pressable(
-        onClick = { session.langPanelOpen = true },
-        modifier = modifier.height(TerminalTokens.Touch.min),
-        fill = c.surfacePanel,
-        description = s.language,
+    ZjButton(
+        ZjButtonVariant.Secondary,
+        { session.langPanelOpen = true },
+        modifier.height(TerminalTokens.Touch.min),
+        height = TerminalTokens.Touch.min,
+        horizontalPadding = TerminalTokens.Space.row,
+        contentSpacing = TerminalTokens.Space.tight,
     ) {
-        Row(Modifier.padding(horizontal = TerminalTokens.Space.section), verticalAlignment = Alignment.CenterVertically) {
-            Txt(s.language, TerminalType.label, c.textSecondary, maxLines = 1)
-            Spacer(Modifier.width(TerminalTokens.Space.control))
-            Txt(LanguagePanelLogic.buttonLabel(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
-            Spacer(Modifier.width(8.dp))
-            Glyph(GuideGlyph.CHEVRON, 28.dp, c.textMuted)
-        }
+        // 只写当前语言名 + 下拉箭头：顶栏位置紧，语言名本身已经说明这是语言入口
+        Txt(LanguagePanelLogic.buttonLabel(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
+        Glyph(GuideGlyph.CHEVRON, 28.dp, c.textMuted)
     }
 }
 
@@ -97,19 +99,18 @@ fun LanguageButton(session: GuideSession, modifier: Modifier = Modifier) {
 fun LanguageHomeButton(session: GuideSession, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang)
-    Pressable(
-        onClick = { session.langPanelOpen = true },
-        modifier = modifier.fillMaxWidth().height(TerminalTokens.Touch.primary),
-        fill = c.surfaceRaised,
-        description = s.language,
+    ZjButton(
+        ZjButtonVariant.Secondary,
+        { session.langPanelOpen = true },
+        modifier.fillMaxWidth(),
+        height = TerminalTokens.Touch.primary,
+        horizontalPadding = TerminalTokens.Space.block,
+        contentSpacing = TerminalTokens.Space.control,
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(s.language, TerminalType.item, c.textSecondary, maxLines = 1)
-            Spacer(Modifier.width(24.dp))
-            Txt(LanguagePanelLogic.buttonLabel(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            Glyph(GuideGlyph.CHEVRON, 36.dp, c.textMuted)
-        }
+        Txt(s.language, TerminalType.item, c.textSecondary, maxLines = 1)
+        Txt(LanguagePanelLogic.buttonLabel(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        Glyph(GuideGlyph.CHEVRON, 36.dp, c.textMuted)
     }
 }
 
@@ -138,44 +139,48 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
                 .fillMaxHeight()
                 .then(if (portrait) Modifier.fillMaxWidth(0.86f) else Modifier.width(600.dp))
         }
-        Column(
+        ZjSurface(
             panelModifier
                 .background(c.surfacePanel)
                 // 面板自身吃掉点击，不穿透到遮罩（不会误关）
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .padding(LocalTerminalMetrics.current.edge),
         ) {
+        Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(s.language, TerminalType.title, c.textPrimary, maxLines = 1)
                 Spacer(Modifier.weight(1f))
-                Pressable({ onClose() }, Modifier.size(TerminalTokens.Touch.min), description = s.done) {
-                    Glyph(GuideGlyph.CLOSE, 36.dp, c.textPrimary)
-                }
+                ZjButton(
+                    ZjButtonVariant.Secondary,
+                    { onClose() },
+                    Modifier.size(TerminalTokens.Touch.min),
+                    horizontalPadding = 0.dp,
+                ) { Glyph(GuideGlyph.CLOSE, 36.dp, c.textPrimary) }
             }
             Spacer(Modifier.height(TerminalTokens.Space.section))
-            for ((index, lang) in rows.withIndex()) {
-                val on = lang == session.lang
-                val (native, inUi) = LanguagePanelLogic.rowLabels(lang, session.lang)
-                if (index > 0) RowDivider(insetStart = TerminalTokens.Space.section)
-                Pressable(
-                    onClick = {
-                        session.lang = lang
-                        onClose()
-                    },
-                    modifier = Modifier.fillMaxWidth().height(104.dp),
-                    fill = if (on) c.surfaceRaised else Color.Transparent,
-                    border = false,
-                    description = inUi ?: native,
-                ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Txt(native, TerminalType.item, c.textPrimary, maxLines = 1)
-                        // 本族写法与界面语写法相同时（如界面语就是中文时的「中文」）只显示一次
-                        if (inUi != null) {
-                            Spacer(Modifier.width(TerminalTokens.Space.row))
-                            Txt(inUi, TerminalType.label, c.textSecondary, maxLines = 1)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (lang in rows) {
+                    val on = lang == session.lang
+                    val (native, inUi) = LanguagePanelLogic.rowLabels(lang, session.lang)
+                    ZjCard(
+                        modifier = Modifier.fillMaxWidth().height(104.dp),
+                        onClick = {
+                            session.lang = lang
+                            onClose()
+                        },
+                        selected = on,
+                        contentPadding = 20.dp,
+                    ) {
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            Txt(native, TerminalType.item, c.textPrimary, maxLines = 1)
+                            // 本族写法与界面语写法相同时（如界面语就是中文时的「中文」）只显示一次
+                            if (inUi != null) {
+                                Spacer(Modifier.width(TerminalTokens.Space.row))
+                                Txt(inUi, TerminalType.label, c.textSecondary, maxLines = 1)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (on) Glyph(GuideGlyph.CHECK, 36.dp, c.keyFigure)
                         }
-                        Spacer(Modifier.weight(1f))
-                        if (on) Glyph(GuideGlyph.CHECK, 36.dp, c.keyFigure)
                     }
                 }
             }
@@ -184,6 +189,7 @@ fun LanguagePanel(content: GuideContent, session: GuideSession, onClose: () -> U
             Spacer(Modifier.height(TerminalTokens.Space.row))
             // 开关自带「大字」字样，不再在左侧重复一遍
             LargeTextToggle(session)
+        }
         }
     }
 }

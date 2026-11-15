@@ -1,43 +1,31 @@
 package com.zhijing.terminal.guide
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -52,11 +40,11 @@ import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.map.MapInk
 import com.zhijing.terminal.guide.map.MarkerPlate
 import com.zhijing.terminal.ui.components.Txt
-import com.zhijing.terminal.ui.components.pressedFill
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
-import com.zhijing.terminal.ui.theme.ZjEase
-import com.zhijing.terminal.ui.theme.ZjObject
 import com.zhijing.terminal.ui.theme.scaledForUi
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
@@ -197,40 +185,6 @@ fun Glyph(glyph: GuideGlyph, size: Dp, color: Color, modifier: Modifier = Modifi
     }
 }
 
-/** 可点的面：按下轻微变深 + 缩到 0.98（160 ms 缓出），不用水波纹 */
-@Composable
-fun Pressable(
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    fill: Color = LocalTerminalColors.current.surfacePanel,
-    radius: Dp = TerminalTokens.Radius.control,
-    border: Boolean = true,
-    description: String? = null,
-    content: @Composable () -> Unit,
-) {
-    val c = LocalTerminalColors.current
-    val m = LocalTerminalMetrics.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val enabled = onClick != null
-    val shape = RoundedCornerShape(m.scaled(radius))
-    val animatedFill by animateColorAsState(
-        pressedFill(fill, pressed, enabled),
-        tween(ZjObject.durationPressMs, easing = ZjEase),
-        label = "fill",
-    )
-    Box(
-        modifier
-            .scale(if (pressed) ZjObject.pressScale else 1f)
-            .clip(shape)
-            .background(animatedFill)
-            .then(if (border) Modifier.border(m.scaled(TerminalTokens.Stroke.hairline), c.lineHairline, shape) else Modifier)
-            .then(if (enabled) Modifier.clickable(interaction, null, role = Role.Button) { onClick?.invoke() } else Modifier)
-            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
-        contentAlignment = Alignment.Center,
-    ) { content() }
-}
-
 fun clock(nowMs: Long, zone: String): String =
     runCatching { DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(nowMs).atZone(ZoneId.of(zone))) }.getOrDefault("")
 
@@ -253,52 +207,54 @@ fun GuideTopBar(content: GuideContent, session: GuideSession, nowMs: Long, modif
             .padding(horizontal = LocalTerminalMetrics.current.edge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Pressable(
-            onClick = { session.resetToHome() },
-            modifier = Modifier.height(TerminalTokens.Touch.min),
-            fill = Color.Transparent,
-            border = false,
-            description = s.home,
+        ZjButton(
+            ZjButtonVariant.Secondary,
+            { session.resetToHome() },
+            Modifier.height(TerminalTokens.Touch.min).weight(1f, fill = false),
+            height = TerminalTokens.Touch.min,
+            horizontalPadding = 12.dp,
+            contentSpacing = 0.dp,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 项目设了品牌 Logo 就用顶栏版 Logo，没设用知径径印
-                val dark = isDarkSurface()
-                val logo = remember(content, dark) { content.brandLogoFile(dark, topbar = true) }
-                TopBarMark(logo, markSize = LocalTerminalMetrics.current.icon(48.dp), description = null)
-                Spacer(Modifier.width(TerminalTokens.Space.row))
-                Txt(content.projectName(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
-                Spacer(Modifier.width(TerminalTokens.Space.control))
-                Txt(s.guide, TerminalType.label, c.textSecondary, maxLines = 1)
-            }
+            // 项目设了品牌 Logo 就用顶栏版 Logo，没设用知径径印
+            val dark = isDarkSurface()
+            val logo = remember(content, dark) { content.brandLogoFile(dark, topbar = true) }
+            TopBarMark(logo, markSize = LocalTerminalMetrics.current.icon(48.dp), description = null)
+            Spacer(Modifier.width(TerminalTokens.Space.control))
+            Txt(content.projectName(session.lang), TerminalType.item, c.textPrimary, maxLines = 1)
+            Spacer(Modifier.width(TerminalTokens.Space.tight))
+            Txt(s.guide, TerminalType.label, c.textSecondary, maxLines = 1)
         }
-        Spacer(Modifier.weight(1f))
         // 方案二（主页大按钮）时顶栏不放语言入口，避免同屏两个入口
         if (content.languages.size > 1 && LanguageUiConfig.variant == LanguagePanelLogic.Variant.TOP_BUTTON) {
             LanguageButton(session)
-            Spacer(Modifier.width(TerminalTokens.Space.control))
+            Spacer(Modifier.width(TerminalTokens.Space.tight))
         }
         // 常用语（「对话」最小版）：内容包带了短语库才出现
         if (content.phrasebook?.phrases?.isNotEmpty() == true) {
             PhrasesToggle(session)
-            Spacer(Modifier.width(TerminalTokens.Space.control))
+            Spacer(Modifier.width(TerminalTokens.Space.tight))
         }
         LargeTextToggle(session)
         if (assistButton != null) {
-            Spacer(Modifier.width(TerminalTokens.Space.control))
+            Spacer(Modifier.width(TerminalTokens.Space.tight))
             assistButton()
         }
-        Spacer(Modifier.width(TerminalTokens.Space.block))
+        Spacer(Modifier.width(TerminalTokens.Space.row))
         if (content.custom.has(PackageModuleKey.TIME)) {
             Txt(clock(nowMs, content.manifest.timeZone), TerminalType.item.copy(fontFamily = ZjMono), c.textSecondary)
         }
     }
 }
 
-/** 搜索入口（112 高）：点开进入搜索 */
+/** 搜索入口（112 高）：一张点开看里面的卡片 */
 @Composable
 fun SearchEntry(hint: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
-    Pressable(onClick, modifier.fillMaxWidth().height(TerminalTokens.Touch.primary), fill = c.surfaceRaised, description = hint) {
+    ZjCard(
+        modifier = modifier.fillMaxWidth().height(TerminalTokens.Touch.primary),
+        onClick = onClick,
+        contentPadding = 0.dp,
+    ) {
         Row(Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.block), verticalAlignment = Alignment.CenterVertically) {
             Glyph(GuideGlyph.SEARCH, 40.dp, c.textSecondary)
             Spacer(Modifier.width(TerminalTokens.Space.row))
@@ -319,34 +275,32 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                     val count = content.countIn(cat.key)
                     val on = session.category == cat.key
                     val name = content.pick(cat.names, session.lang)?.text ?: cat.key
-                    Pressable(
-                        onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
+                    ZjCard(
                         modifier = Modifier.weight(1f).height(tileHeight),
-                        fill = when {
-                            on -> c.inverseFill
-                            count == 0 -> c.surfacePanel.copy(alpha = 0.55f)
-                            else -> c.surfacePanel
-                        },
-                        description = name,
+                        onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
+                        selected = on,
+                        contentPadding = 12.dp,
                     ) {
                         Column(
+                            Modifier.fillMaxHeight(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.tight),
+                            verticalArrangement = Arrangement.Center,
                         ) {
                             androidx.compose.foundation.Image(
                                 painter = com.zhijing.terminal.guide.map.poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
                                 contentDescription = null,
                                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                                     when {
-                                        on -> c.inverseOnFill
+                                        on -> c.actionFill
                                         count == 0 -> c.textMuted.copy(alpha = 0.5f)
                                         else -> c.textPrimary
                                     },
                                 ),
                                 modifier = Modifier.size(LocalTerminalMetrics.current.icon(40.dp)),
                             )
+                            Spacer(Modifier.height(TerminalTokens.Space.tight))
                             // 没有点位的分类整块变弱、不可点（不显示「0」这类数字）
-                            Txt(name, TerminalType.label, if (on) c.inverseOnFill else if (count == 0) c.textMuted else c.textSecondary, maxLines = 1)
+                            Txt(name, TerminalType.label, if (on) c.textPrimary else if (count == 0) c.textMuted else c.textSecondary, maxLines = 1)
                         }
                     }
                 }
@@ -382,9 +336,13 @@ fun PoiRow(
     } else {
         null
     }
-    Pressable(onClick, Modifier.fillMaxWidth().heightIn(min = 96.dp), border = false, fill = Color.Transparent, description = title.text) {
+    ZjCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        contentPadding = TerminalTokens.Space.row,
+    ) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = TerminalTokens.Space.control),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MarkerPlate(poi.iconKey, 48.dp, if (closed) MapInk.closed else MapInk.plate, customIcon = content.customIcon(poi.iconKey))
@@ -452,13 +410,13 @@ fun NearbyList(content: GuideContent, session: GuideSession, max: Int, modifier:
             Txt(if (content.nearbyByRoute) s.nearbyNoteRoute else s.nearbyNote, TerminalType.label, c.textMuted, maxLines = 1)
         }
         Spacer(Modifier.height(TerminalTokens.Space.tight))
-        for ((i, n) in items.withIndex()) {
-            if (i > 0) RowDivider()
-            PoiRow(content, n.poi, session.lang, onClick = { session.select(n.poi.id) })
-        }
-        for ((i, poi) in others.withIndex()) {
-            if (items.isNotEmpty() || i > 0) RowDivider()
-            PoiRow(content, poi, session.lang, onClick = { session.select(poi.id) })
+        Column(verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.tight)) {
+            for (n in items) {
+                PoiRow(content, n.poi, session.lang, onClick = { session.select(n.poi.id) })
+            }
+            for (poi in others) {
+                PoiRow(content, poi, session.lang, onClick = { session.select(poi.id) })
+            }
         }
     }
 }

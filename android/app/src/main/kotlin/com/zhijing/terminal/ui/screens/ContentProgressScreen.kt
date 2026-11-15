@@ -24,17 +24,17 @@ import androidx.compose.ui.unit.dp
 import com.zhijing.core.content.ContentSyncPhase
 import com.zhijing.core.content.ContentSyncProgress
 import com.zhijing.core.content.RefreshResult
-import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
-import com.zhijing.terminal.ui.components.ButtonKind
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -199,7 +199,11 @@ private fun Details(p: ContentSyncProgress) {
 @Composable
 private fun Actions(onClose: (() -> Unit)?) {
     if (onClose == null) return
-    TerminalButton(stringResource(R.string.cs_close), ButtonKind.SECONDARY, onClose, Modifier.widthIn(max = 720.dp).fillMaxWidth())
+    ZjButton(
+        ZjButtonVariant.Secondary,
+        onClose,
+        Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+    ) { ZjButtonLabel(stringResource(R.string.cs_close)) }
 }
 
 /** 字节 → 「12.3 MB」（1 MB 以下显示 KB） */

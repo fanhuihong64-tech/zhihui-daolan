@@ -30,7 +30,7 @@ object MapChrome {
     const val SPACE_RAIL_WIDTH = BUTTON
 
     /** 一格的高度（≥ 48 的触控下限） */
-    const val SPACE_RAIL_ITEM = 52f
+    const val SPACE_RAIL_ITEM = 64f
 
     /** 格与格之间、条与边缘之间的间隔 */
     const val SPACE_RAIL_GAP = 8f

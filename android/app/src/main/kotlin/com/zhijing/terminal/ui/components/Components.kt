@@ -3,35 +3,27 @@ package com.zhijing.terminal.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -44,8 +36,7 @@ import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.zhijing.core.design.TerminalTokens
-import com.zhijing.core.generated.ZjTokens
-import com.zhijing.terminal.R
+import com.zhijing.terminal.ui.objects.ZjCard
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -118,8 +109,8 @@ fun StatusTag(text: String, tone: StatusTone, modifier: Modifier = Modifier, onP
 }
 
 /**
- * 可点的面板行：≥96 高（常规按钮），按下缩到 0.98（ZjTokens.Motion.scalePress）。
- * [onClick] 为 null 时不可点，整体降为弱文字。
+ * 可点的面板行：一张卡片（微浮起 + 细边，点开看里面）。
+ * [onClick] 为 null 时不可点，整行降为弱文字；不可点的入口仍保留卡片外形（位置不跳）。
  */
 @Composable
 fun EntryRow(
@@ -134,44 +125,31 @@ fun EntryRow(
 ) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val enabled = onClick != null
-    val shape = RoundedCornerShape(m.scaled(TerminalTokens.Radius.control))
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = m.scaled(TerminalTokens.Touch.primary))
-            .scale(if (pressed) ZjTokens.Motion.scalePress else 1f)
-            .clip(shape)
-            .background(c.surfacePanel)
-            .border(m.scaled(1.dp), c.lineHairline, shape)
-            .then(
-                if (enabled) {
-                    Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClick?.invoke() }
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = m.scaled(32.dp), vertical = m.scaled(24.dp)),
-        verticalAlignment = Alignment.CenterVertically,
+    ZjCard(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = 24.dp,
     ) {
-        Image(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(if (enabled) c.textPrimary else c.textMuted),
-            modifier = Modifier.size(m.icon(48.dp)),
-        )
-        Spacer(Modifier.width(m.scaled(28.dp)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(m.scaled(4.dp))) {
-            Txt(title, TerminalType.item, if (enabled) c.textPrimary else c.textSecondary, maxLines = 1)
-            Txt(description, TerminalType.label, c.textMuted, maxLines = 2)
-        }
-        Spacer(Modifier.width(m.scaled(24.dp)))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(m.scaled(8.dp))) {
-            StatusTag(status, tone)
-            if (actionLabel != null && enabled) {
-                Txt(actionLabel + "  ›", TerminalType.label, c.textSecondary, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(if (enabled) c.textPrimary else c.textMuted),
+                modifier = Modifier.size(m.icon(48.dp)),
+            )
+            Spacer(Modifier.width(m.scaled(28.dp)))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(m.scaled(4.dp))) {
+                Txt(title, TerminalType.item, if (enabled) c.textPrimary else c.textSecondary, maxLines = 1)
+                Txt(description, TerminalType.label, c.textMuted, maxLines = 2)
+            }
+            Spacer(Modifier.width(m.scaled(24.dp)))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(m.scaled(8.dp))) {
+                StatusTag(status, tone)
+                if (actionLabel != null && enabled) {
+                    Txt(actionLabel + "  ›", TerminalType.label, c.textSecondary, maxLines = 1)
+                }
             }
         }
     }

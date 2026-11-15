@@ -22,16 +22,17 @@ import com.zhijing.core.notice.RolloutNoticeView
 import com.zhijing.terminal.R
 import com.zhijing.terminal.TerminalInfo
 import com.zhijing.terminal.versionLine
-import com.zhijing.terminal.ui.components.ButtonKind
-import com.zhijing.terminal.ui.components.CharKeypad
 import com.zhijing.terminal.ui.components.BackChevron
+import com.zhijing.terminal.ui.components.CharKeypad
 import com.zhijing.terminal.ui.components.CodeSlots
 import com.zhijing.terminal.ui.components.InfoLine
 import com.zhijing.terminal.ui.components.LineTone
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.TerminalHeader
 import com.zhijing.terminal.ui.components.ToneLine
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -147,33 +148,58 @@ private fun RolloutLine(notice: RolloutNoticeView?) {
 @Composable
 private fun Controls(pinConfigured: Boolean, pin: String, unlocked: Boolean, actions: MaintenanceActions) {
     when {
-        !pinConfigured -> TerminalButton(stringResource(R.string.mt_close), ButtonKind.SECONDARY, actions.onClose, Modifier.fillMaxWidth())
+        !pinConfigured -> ZjButton(ZjButtonVariant.Secondary, actions.onClose, Modifier.fillMaxWidth()) {
+            ZjButtonLabel(stringResource(R.string.mt_close))
+        }
         !unlocked -> {
             CodeSlots(pin.map { '•' }.joinToString(""), 6, 6, slotWidth = 88.dp)
             CharKeypad(listOf("123", "456", "789"), actions.onDigit, Modifier.fillMaxWidth(), columns = 3)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control)) {
-                TerminalButton(
-                    stringResource(R.string.mt_close),
-                    ButtonKind.SECONDARY,
+                ZjButton(
+                    ZjButtonVariant.Secondary,
                     actions.onClose,
                     Modifier.weight(1f),
-                    TerminalTokens.Touch.primary,
-                    leading = { BackChevron(32.dp, LocalTerminalColors.current.textPrimary) },
-                )
-                TerminalButton("0", ButtonKind.SECONDARY, { actions.onDigit('0') }, Modifier.weight(1f), TerminalTokens.Touch.primary, TerminalType.keyLabel)
-                TerminalButton(stringResource(R.string.ac_delete), ButtonKind.SECONDARY, actions.onDelete, Modifier.weight(1f), TerminalTokens.Touch.primary)
+                    height = TerminalTokens.Touch.primary,
+                    contentSpacing = 8.dp,
+                ) {
+                    BackChevron(32.dp, LocalTerminalColors.current.textPrimary)
+                    ZjButtonLabel(stringResource(R.string.mt_close))
+                }
+                ZjButton(ZjButtonVariant.Secondary, { actions.onDigit('0') }, Modifier.weight(1f), height = TerminalTokens.Touch.primary) {
+                    ZjButtonLabel("0", TerminalType.keyLabel)
+                }
+                ZjButton(ZjButtonVariant.Secondary, actions.onDelete, Modifier.weight(1f), height = TerminalTokens.Touch.primary) {
+                    ZjButtonLabel(stringResource(R.string.ac_delete))
+                }
             }
-            TerminalButton(stringResource(R.string.mt_unlock), ButtonKind.PRIMARY, if (pin.length >= 4) actions.onUnlock else null, Modifier.fillMaxWidth())
+            ZjButton(
+                ZjButtonVariant.Primary,
+                if (pin.length >= 4) actions.onUnlock else null,
+                Modifier.fillMaxWidth(),
+                enabled = pin.length >= 4,
+            ) { ZjButtonLabel(stringResource(R.string.mt_unlock)) }
         }
         else -> {
-            TerminalButton(stringResource(R.string.ss_title), ButtonKind.SECONDARY, actions.onServerSettings, Modifier.fillMaxWidth())
-            actions.onRefreshContent?.let {
-                TerminalButton(stringResource(R.string.mt_refresh_content), ButtonKind.SECONDARY, it, Modifier.fillMaxWidth())
+            ZjButton(ZjButtonVariant.Secondary, actions.onServerSettings, Modifier.fillMaxWidth()) {
+                ZjButtonLabel(stringResource(R.string.ss_title))
             }
-            TerminalButton(stringResource(R.string.wifi_title), ButtonKind.SECONDARY, actions.onWifi, Modifier.fillMaxWidth())
-            TerminalButton(stringResource(R.string.mt_system_settings), ButtonKind.SECONDARY, actions.onSystemSettings, Modifier.fillMaxWidth())
-            TerminalButton(stringResource(R.string.mt_exit_kiosk), ButtonKind.SECONDARY, actions.onExitKiosk, Modifier.fillMaxWidth())
-            TerminalButton(stringResource(R.string.mt_close), ButtonKind.PRIMARY, actions.onClose, Modifier.fillMaxWidth())
+            actions.onRefreshContent?.let {
+                ZjButton(ZjButtonVariant.Secondary, it, Modifier.fillMaxWidth()) {
+                    ZjButtonLabel(stringResource(R.string.mt_refresh_content))
+                }
+            }
+            ZjButton(ZjButtonVariant.Secondary, actions.onWifi, Modifier.fillMaxWidth()) {
+                ZjButtonLabel(stringResource(R.string.wifi_title))
+            }
+            ZjButton(ZjButtonVariant.Secondary, actions.onSystemSettings, Modifier.fillMaxWidth()) {
+                ZjButtonLabel(stringResource(R.string.mt_system_settings))
+            }
+            ZjButton(ZjButtonVariant.Secondary, actions.onExitKiosk, Modifier.fillMaxWidth()) {
+                ZjButtonLabel(stringResource(R.string.mt_exit_kiosk))
+            }
+            ZjButton(ZjButtonVariant.Primary, actions.onClose, Modifier.fillMaxWidth()) {
+                ZjButtonLabel(stringResource(R.string.mt_close))
+            }
         }
     }
 }

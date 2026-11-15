@@ -28,12 +28,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,9 +69,12 @@ import com.zhijing.core.map.ViewPoint
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.core.generated.pkg.PackagePoi
-import com.zhijing.terminal.guide.map.MapInk
 import com.zhijing.terminal.ui.components.QrCode
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -418,24 +421,26 @@ fun NavPanel(content: GuideContent, session: GuideSession, nav: NavView, modifie
     val plan = nav.reachable
     Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pressable({ session.exitNav() }, Modifier.height(TerminalTokens.Touch.regular), description = n.exit) {
-                Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(GuideGlyph.BACK, 36.dp, c.textPrimary)
-                    Spacer(Modifier.width(8.dp))
-                    Txt(n.exit, TerminalType.item, c.textPrimary, maxLines = 1)
-                }
+            ZjButton(
+                ZjButtonVariant.Secondary,
+                { session.exitNav() },
+                Modifier.height(TerminalTokens.Touch.regular),
+                height = TerminalTokens.Touch.regular,
+                contentSpacing = 8.dp,
+            ) {
+                Glyph(GuideGlyph.BACK, 36.dp, c.textPrimary)
+                ZjButtonLabel(n.exit)
             }
             Spacer(Modifier.weight(1f))
-            Pressable(
+            ZjButton(
+                ZjButtonVariant.Secondary,
                 if (plan != null) ({ session.takeawayOpen = true }) else null,
                 Modifier.height(TerminalTokens.Touch.regular),
-                description = n.takeaway,
+                enabled = plan != null,
+                height = TerminalTokens.Touch.regular,
             ) {
-                Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(GuideGlyph.QR, 36.dp, if (plan != null) c.textPrimary else c.textMuted)
-                    Spacer(Modifier.width(12.dp))
-                    Txt(n.takeaway, TerminalType.item, if (plan != null) c.textPrimary else c.textMuted, maxLines = 1)
-                }
+                Glyph(GuideGlyph.QR, 36.dp, if (plan != null) c.textPrimary else c.textMuted)
+                ZjButtonLabel(n.takeaway)
             }
         }
         Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
@@ -515,15 +520,15 @@ private fun RouteChoices(session: GuideSession, n: NavStrings) {
             val on = session.routeChoice == choice
             // 未选中用次文字而不是弱文字：弱文字看起来像不可点（T17）
             val tone = if (on) c.textPrimary else c.textSecondary
-            Pressable(
-                { session.routeChoice = choice },
-                Modifier.weight(1f).height(TerminalTokens.Touch.regular - 12.dp),
-                fill = if (on) c.surfacePanel else Color.Transparent,
-                radius = TerminalTokens.Radius.control - 4.dp,
-                border = on,
-                description = label,
+            ZjCard(
+                modifier = Modifier.weight(1f).height(TerminalTokens.Touch.regular - 12.dp),
+                onClick = { session.routeChoice = choice },
+                selected = on,
+                contentPadding = 8.dp,
             ) {
-                Txt(label, TerminalType.label, tone, maxLines = 1)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Txt(label, TerminalType.label, tone, maxLines = 1)
+                }
             }
         }
     }
@@ -666,9 +671,12 @@ fun TakeawayOverlay(content: GuideContent, session: GuideSession, nav: NavView?,
             Spacer(Modifier.height(24.dp))
             Txt(n.takeawayExpiry, TerminalType.label, c.textMuted, maxLines = 1)
             Spacer(Modifier.height(32.dp))
-            Pressable({ session.takeawayOpen = false }, Modifier.fillMaxWidth().height(TerminalTokens.Touch.regular), fill = c.surfaceRaised, description = n.close) {
-                Txt(n.close, TerminalType.item, c.textPrimary)
-            }
+            ZjButton(
+                ZjButtonVariant.Secondary,
+                { session.takeawayOpen = false },
+                Modifier.fillMaxWidth(),
+                height = TerminalTokens.Touch.regular,
+            ) { ZjButtonLabel(n.close) }
         }
     }
 }
@@ -680,13 +688,13 @@ fun RouteBar(content: GuideContent, session: GuideSession, modifier: Modifier = 
     val n = GuideStrings.of(session.lang).nav
     val nearbyTour = remember(content) { content.nearby().map { it.poi }.filter { content.onNetwork(it) }.take(4).map { it.id } }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Pressable(
-            { session.stepFree = !session.stepFree },
-            Modifier.weight(1f).height(TerminalTokens.Touch.regular),
-            fill = if (session.stepFree) c.surfaceRaised else c.surfacePanel,
-            description = n.accessible,
+        ZjCard(
+            modifier = Modifier.weight(1f).height(TerminalTokens.Touch.regular),
+            onClick = { session.stepFree = !session.stepFree },
+            selected = session.stepFree,
+            contentPadding = 20.dp,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(GuideGlyph.STEP_FREE, 36.dp, if (session.stepFree) c.textPrimary else c.textSecondary)
                 Spacer(Modifier.width(12.dp))
                 Txt(n.accessible, TerminalType.item, if (session.stepFree) c.textPrimary else c.textSecondary, maxLines = 1)
@@ -697,16 +705,16 @@ fun RouteBar(content: GuideContent, session: GuideSession, modifier: Modifier = 
             }
         }
         val tour = session.trip.ifEmpty { nearbyTour }
-        Pressable(
-            if (tour.isNotEmpty() && content.routeStart() != null) ({ session.startNav(tour, tour = true) }) else null,
-            Modifier.weight(1f).height(TerminalTokens.Touch.regular),
-            description = n.tripGo(session.trip.size),
+        val canTour = tour.isNotEmpty() && content.routeStart() != null
+        ZjButton(
+            ZjButtonVariant.Secondary,
+            if (canTour) ({ session.startNav(tour, tour = true) }) else null,
+            Modifier.weight(1f),
+            enabled = canTour,
+            height = TerminalTokens.Touch.regular,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Glyph(GuideGlyph.ROUTE, 36.dp, c.textSecondary)
-                Spacer(Modifier.width(12.dp))
-                Txt(if (session.trip.isEmpty()) n.nearbyTour else n.tripGo(session.trip.size), TerminalType.item, c.textPrimary, maxLines = 1)
-            }
+            Glyph(GuideGlyph.ROUTE, 36.dp, if (canTour) c.textSecondary else c.textMuted)
+            ZjButtonLabel(if (session.trip.isEmpty()) n.nearbyTour else n.tripGo(session.trip.size))
         }
     }
 }
@@ -725,45 +733,44 @@ fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi,
     }
     Column(modifier.fillMaxWidth()) {
         if (unavailable == null) {
-            Pressable(
+            ZjButton(
+                ZjButtonVariant.Primary,
                 { session.startNav(listOf(poi.id), tour = false) },
-                Modifier.fillMaxWidth().height(TerminalTokens.Touch.primary),
-                fill = c.actionFill,
-                border = false,
-                description = s.goHere,
-            ) { Txt(s.goHere, TerminalType.item, c.actionOnFill) }
+                Modifier.fillMaxWidth(),
+                height = TerminalTokens.Touch.primary,
+            ) { ZjButtonLabel(s.goHere) }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 val inTrip = session.inTrip(poi.id)
                 val full = !inTrip && session.trip.size >= GuideSession.TRIP_MAX
-                Pressable(
+                ZjButton(
+                    ZjButtonVariant.Secondary,
                     if (full) null else ({ session.toggleTrip(poi.id) }),
-                    Modifier.weight(1f).height(TerminalTokens.Touch.regular),
-                    fill = if (inTrip) c.surfaceRaised else c.surfacePanel,
-                    description = if (inTrip) n.inTrip else n.addTrip,
+                    Modifier.weight(1f),
+                    enabled = !full,
+                    height = TerminalTokens.Touch.regular,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(if (inTrip) GuideGlyph.CHECK else GuideGlyph.PLUS, 32.dp, if (full) c.textMuted else c.textPrimary)
-                        Spacer(Modifier.width(10.dp))
-                        Txt(if (full) n.tripFull else if (inTrip) n.inTrip else n.addTrip, TerminalType.label, if (full) c.textMuted else c.textPrimary, maxLines = 1)
-                    }
+                    Glyph(if (inTrip) GuideGlyph.CHECK else GuideGlyph.PLUS, 32.dp, if (full) c.textMuted else c.textPrimary)
+                    ZjButtonLabel(if (full) n.tripFull else if (inTrip) n.inTrip else n.addTrip, TerminalType.label)
                 }
-                Pressable(
+                ZjButton(
+                    ZjButtonVariant.Secondary,
                     { session.takeawayOpen = true },
-                    Modifier.weight(1f).height(TerminalTokens.Touch.regular),
-                    description = n.takeaway,
+                    Modifier.weight(1f),
+                    height = TerminalTokens.Touch.regular,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(GuideGlyph.QR, 32.dp, c.textPrimary)
-                        Spacer(Modifier.width(10.dp))
-                        Txt(n.takeaway, TerminalType.label, c.textPrimary, maxLines = 1)
-                    }
+                    Glyph(GuideGlyph.QR, 32.dp, c.textPrimary)
+                    ZjButtonLabel(n.takeaway, TerminalType.label)
                 }
             }
         } else {
-            Pressable(null, Modifier.fillMaxWidth().height(TerminalTokens.Touch.primary), fill = c.surfaceRaised, description = s.goHere) {
-                Txt(s.goHere, TerminalType.item, c.textMuted)
-            }
+            ZjButton(
+                ZjButtonVariant.Primary,
+                null,
+                Modifier.fillMaxWidth(),
+                enabled = false,
+                height = TerminalTokens.Touch.primary,
+            ) { ZjButtonLabel(s.goHere) }
             Spacer(Modifier.height(12.dp))
             Txt(unavailable, TerminalType.label, c.textMuted, modifier = Modifier.align(Alignment.CenterHorizontally))
         }

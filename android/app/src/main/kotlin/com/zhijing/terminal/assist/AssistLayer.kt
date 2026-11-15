@@ -1,7 +1,6 @@
 package com.zhijing.terminal.assist
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -13,20 +12,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -54,10 +51,11 @@ import com.zhijing.terminal.assist.call.AssistCallOverlay
 import com.zhijing.terminal.guide.GuideMode
 import com.zhijing.terminal.guide.GuideSession
 import com.zhijing.terminal.guide.LocalNarration
-import com.zhijing.terminal.guide.Pressable
-import com.zhijing.terminal.ui.components.ButtonKind
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -70,7 +68,7 @@ import kotlinx.coroutines.delay
  * 入口位置（第七件·6）：导览界面在场时入口嵌在顶栏工具区（[AssistBarButton]，全应用一处、不浮动、不挡内容），
  * 本层不再画悬浮按钮；导览界面不在场（待机播放画面）时退回旧的左下常驻按钮（[embeddedButton] = false）。
  * 求助页盖在导览（含屏保）之上，直到游客关掉、后台标为已解决 / 误报，或超时无人理会。
- * 朱砂（keyFigure）只用在求助按钮、选中的原因与紧急电话上。
+ * 求助按钮是次按钮（墨字），朱砂（keyFigure）只用在选中的原因与紧急电话这类关键数字上。
  * 「选原因页开着」的状态由宿主持有：顶栏按钮与本层要共用它。
  */
 @Composable
@@ -117,17 +115,14 @@ fun BoxScope.AssistLayer(
 fun AssistBarButton(session: GuideSession, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
     val s = AssistStrings.of(session.lang)
-    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
-    Pressable(
-        onClick = onClick,
-        modifier = Modifier
-            .height(TerminalTokens.Touch.min)
-            .border(2.dp, c.keyFigure, shape),
-        fill = c.surfacePanel,
-        border = false,
-        description = s.button,
+    ZjButton(
+        ZjButtonVariant.Secondary,
+        onClick,
+        Modifier.height(TerminalTokens.Touch.min),
+        height = TerminalTokens.Touch.min,
+        horizontalPadding = 20.dp,
     ) {
-        Txt(s.button, TerminalType.label, c.keyFigure, Modifier.padding(horizontal = 24.dp), maxLines = 1)
+        Txt(s.button, TerminalType.label, c.textPrimary, maxLines = 1)
     }
 }
 
@@ -146,19 +141,16 @@ private fun reachBottomPadding(content: GuideContent): Dp {
 @Composable
 private fun AssistButton(label: String, content: GuideContent, modifier: Modifier, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
-    val shape = RoundedCornerShape(TerminalTokens.Radius.control)
-    Pressable(
-        onClick = onClick,
-        modifier = modifier
+    ZjButton(
+        ZjButtonVariant.Secondary,
+        onClick,
+        modifier
             .padding(start = LocalTerminalMetrics.current.edge, bottom = reachBottomPadding(content))
-            .heightIn(min = TerminalTokens.Touch.primary)
-            .widthIn(min = 220.dp)
-            .border(2.dp, c.keyFigure, shape),
-        fill = c.surfacePanel,
-        border = false,
-        description = label,
+            .widthIn(min = 220.dp),
+        height = TerminalTokens.Touch.primary,
+        horizontalPadding = 32.dp,
     ) {
-        Txt(label, TerminalType.title, c.keyFigure, Modifier.padding(horizontal = 40.dp), maxLines = 1)
+        Txt(label, TerminalType.title, c.textPrimary, maxLines = 1)
     }
 }
 
@@ -196,19 +188,20 @@ fun AssistReasonPage(s: AssistStrings, onCancel: () -> Unit, onSend: (AssistReas
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 row.forEach { r ->
                     val selected = picked == r
-                    val shape = RoundedCornerShape(TerminalTokens.Radius.panel)
-                    Pressable(
+                    ZjCard(
+                        modifier = Modifier.weight(1f).height(200.dp),
                         onClick = { picked = r },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(200.dp)
-                            .then(if (selected) Modifier.border(3.dp, c.keyFigure, shape) else Modifier),
-                        fill = c.surfacePanel,
-                        radius = TerminalTokens.Radius.panel,
-                        border = !selected,
-                        description = s.reasons.getValue(r),
+                        selected = selected,
+                        contentPadding = 24.dp,
                     ) {
-                        Txt(s.reasons.getValue(r), TerminalType.title, if (selected) c.keyFigure else c.textPrimary, Modifier.padding(horizontal = 24.dp), maxLines = 2)
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                            Txt(
+                                s.reasons.getValue(r),
+                                TerminalType.title,
+                                if (selected) c.keyFigure else c.textPrimary,
+                                maxLines = 2,
+                            )
+                        }
                     }
                 }
             }
@@ -216,16 +209,17 @@ fun AssistReasonPage(s: AssistStrings, onCancel: () -> Unit, onSend: (AssistReas
         }
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TerminalButton(s.cancel, ButtonKind.QUIET, onCancel, height = TerminalTokens.Touch.primary)
+            ZjButton(ZjButtonVariant.Secondary, onCancel, height = TerminalTokens.Touch.primary) {
+                ZjButtonLabel(s.cancel)
+            }
             Spacer(Modifier.weight(1f))
-            TerminalButton(
-                s.confirm,
-                ButtonKind.PRIMARY,
+            ZjButton(
+                ZjButtonVariant.Primary,
                 picked?.let { r -> { onSend(r) } },
+                enabled = picked != null,
                 height = TerminalTokens.Touch.primary,
-                style = TerminalType.title,
                 horizontalPadding = 56.dp,
-            )
+            ) { ZjButtonLabel(s.confirm, TerminalType.title) }
         }
     }
 }
@@ -306,11 +300,9 @@ fun AssistStatusPage(
             Txt(s.repliesTitle, TerminalType.label, c.textSecondary)
             view.replies.forEach { r ->
                 Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(c.surfacePanel, RoundedCornerShape(TerminalTokens.Radius.panel))
-                        .padding(32.dp),
+                ZjCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = 32.dp,
                 ) { Txt(r.text, TerminalType.title, c.textPrimary) }
             }
         }
@@ -321,11 +313,15 @@ fun AssistStatusPage(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Txt(content.title(destination, session.lang).text, TerminalType.title, c.textPrimary, Modifier.weight(1f), maxLines = 2)
                 Spacer(Modifier.width(24.dp))
-                TerminalButton(s.routeGo, ButtonKind.SECONDARY, { onGo(destination) }, height = TerminalTokens.Touch.primary)
+                ZjButton(ZjButtonVariant.Secondary, { onGo(destination) }, height = TerminalTokens.Touch.primary) {
+                    ZjButtonLabel(s.routeGo)
+                }
             }
         }
         Spacer(Modifier.height(64.dp))
-        TerminalButton(s.close, ButtonKind.PRIMARY, onClose, Modifier.fillMaxWidth(), height = TerminalTokens.Touch.primary)
+        ZjButton(ZjButtonVariant.Primary, onClose, Modifier.fillMaxWidth(), height = TerminalTokens.Touch.primary) {
+            ZjButtonLabel(s.close)
+        }
     }
 }
 

@@ -4,9 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -116,6 +116,7 @@ class AssistScreenshotTest {
     fun chooseReason() = shoot("reason-zh", "zh-Hans", center(voiceCaps)) {
         compose.onNodeWithText("求助").performClick()
         compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
         compose.onNodeWithText("身体不适").performClick()
     }
 

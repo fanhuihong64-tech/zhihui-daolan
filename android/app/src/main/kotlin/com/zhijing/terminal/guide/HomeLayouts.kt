@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,13 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,10 @@ import com.zhijing.core.generated.pkg.PackageNotice
 import com.zhijing.core.generated.pkg.PackageNoticeLevel
 import com.zhijing.terminal.guide.map.poiIconPainter
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
+import com.zhijing.terminal.ui.objects.ZjCard
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -184,7 +189,11 @@ fun portraitMapHeight(
 @Composable
 private fun BigSearch(hint: String, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
-    Pressable(onClick, Modifier.fillMaxWidth().height(160.dp), fill = c.surfaceRaised, description = hint) {
+    ZjCard(
+        modifier = Modifier.fillMaxWidth().height(160.dp),
+        onClick = onClick,
+        contentPadding = 0.dp,
+    ) {
         Row(Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.page), verticalAlignment = Alignment.CenterVertically) {
             Glyph(GuideGlyph.SEARCH, 56.dp, c.textPrimary)
             Spacer(Modifier.width(TerminalTokens.Space.section))
@@ -205,15 +214,11 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                     val count = content.countIn(cat.key)
                     val on = session.category == cat.key
                     val name = content.pick(cat.names, session.lang)?.text ?: cat.key
-                    Pressable(
-                        onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
+                    ZjCard(
                         modifier = Modifier.weight(1f).height(176.dp),
-                        fill = when {
-                            on -> c.inverseFill
-                            count == 0 -> c.surfacePanel.copy(alpha = 0.55f)
-                            else -> c.surfacePanel
-                        },
-                        description = name,
+                        onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
+                        selected = on,
+                        contentPadding = 0.dp,
                     ) {
                         Row(
                             Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.block),
@@ -224,7 +229,7 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                                 contentDescription = null,
                                 colorFilter = ColorFilter.tint(
                                     when {
-                                        on -> c.inverseOnFill
+                                        on -> c.actionFill
                                         count == 0 -> c.textMuted.copy(alpha = 0.5f)
                                         else -> c.textPrimary
                                     },
@@ -232,7 +237,7 @@ private fun BigCategoryGrid(content: GuideContent, session: GuideSession, column
                                 modifier = Modifier.size(m.icon(64.dp)),
                             )
                             Spacer(Modifier.width(TerminalTokens.Space.section))
-                            Txt(name, TerminalType.item, if (on) c.inverseOnFill else if (count == 0) c.textMuted else c.textPrimary, maxLines = 1)
+                            Txt(name, TerminalType.item, if (on) c.textPrimary else if (count == 0) c.textMuted else c.textPrimary, maxLines = 1)
                         }
                     }
                 }
@@ -283,14 +288,17 @@ fun ColumnScope.AttractHighlights(content: GuideContent, intervalMs: Int, lang: 
 @Composable
 fun LargeTextToggle(session: GuideSession) {    val c = LocalTerminalColors.current
     val s = GuideStrings.of(session.lang)
-    Pressable(
-        onClick = { session.largeText = !session.largeText },
+    ZjCard(
         modifier = Modifier.height(TerminalTokens.Touch.min),
-        fill = if (session.largeText) c.inverseFill else c.surfacePanel,
-        description = s.largeText,
+        onClick = { session.largeText = !session.largeText },
+        selected = session.largeText,
+        contentPadding = 0.dp,
     ) {
-        Box(Modifier.padding(horizontal = TerminalTokens.Space.section), contentAlignment = Alignment.Center) {
-            Txt(s.largeText, TerminalType.label, if (session.largeText) c.inverseOnFill else c.textSecondary, maxLines = 1)
+        Box(
+            Modifier.fillMaxHeight().padding(horizontal = TerminalTokens.Space.row),
+            contentAlignment = Alignment.Center,
+        ) {
+            Txt(s.largeText, TerminalType.label, if (session.largeText) c.textPrimary else c.textSecondary, maxLines = 1)
         }
     }
 }
@@ -310,17 +318,13 @@ private fun NoticesModule(content: GuideContent, session: GuideSession, items: L
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (notice in items) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
-                    .background(c.surfacePanel)
-                    .clickable {
-                        opened = notice
-                        usage?.record(com.zhijing.core.generated.protocol.DeviceUsageEventType.NOTICE_OPENED, objectId = notice.id)
-                    }
-                    .padding(horizontal = 28.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ZjCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    opened = notice
+                    usage?.record(com.zhijing.core.generated.protocol.DeviceUsageEventType.NOTICE_OPENED, objectId = notice.id)
+                },
+                contentPadding = 20.dp,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (notice.level == PackageNoticeLevel.IMPORTANT) {
@@ -350,15 +354,16 @@ private fun NoticesModule(content: GuideContent, session: GuideSession, items: L
                 .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { opened = null },
             contentAlignment = androidx.compose.ui.Alignment.Center,
         ) {
-            Column(
+            // 面板自己吃掉点击，不穿透到遮罩（不会误关）
+            Box(
                 Modifier
                     .widthIn(max = 760.dp)
                     .padding(LocalTerminalMetrics.current.edge)
-                    .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
-                    .background(c.surfacePanel)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                    .padding(48.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {},
+            ) {
+            ZjCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = 48.dp,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (current.level == PackageNoticeLevel.IMPORTANT) {
@@ -374,8 +379,12 @@ private fun NoticesModule(content: GuideContent, session: GuideSession, items: L
                 content.noticeBody(current, session.lang)?.let {
                     Txt(it.text, TerminalType.body, c.textSecondary)
                 }
-                Pressable({ opened = null }, Modifier.fillMaxWidth().height(TerminalTokens.Touch.regular), fill = c.surfaceRaised, description = s.nav.close) {
-                    Txt(s.nav.close, TerminalType.item, c.textPrimary)
+                    ZjButton(
+                        ZjButtonVariant.Secondary,
+                        { opened = null },
+                        Modifier.fillMaxWidth(),
+                        height = TerminalTokens.Touch.regular,
+                    ) { ZjButtonLabel(s.nav.close) }
                 }
             }
         }
@@ -395,13 +404,9 @@ fun StandbyNoticeBanner(content: GuideContent, nowMs: Long, lang: String) {
         if (selection.clockSkew) Timber.tag("NoticeSelect").w("终端时间早于内容包生成时间，公告按生成时间判断显示")
     }
     val notice = NoticeSelect.standby(selection) ?: return
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
-            .background(c.surfacePanel)
-            .padding(horizontal = 32.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ZjCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = 24.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt(s.important, TerminalType.label, c.statusWarning, maxLines = 1)

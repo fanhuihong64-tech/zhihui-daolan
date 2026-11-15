@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,9 +36,10 @@ import com.zhijing.core.assist.call.CallPhase
 import com.zhijing.core.assist.call.CallState
 import com.zhijing.core.design.TerminalTokens
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
-import com.zhijing.terminal.ui.components.ButtonKind
-import com.zhijing.terminal.ui.components.TerminalButton
 import com.zhijing.terminal.ui.components.Txt
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.TerminalType
 import org.webrtc.EglBase
@@ -104,7 +105,9 @@ fun AssistCallBadge(
         if (live && state.degraded != null) Txt(s.voiceOnly, TerminalType.label, c.textSecondary, maxLines = 2)
         if (live && remote != null && egl != null && state.videoOn) RemoteVideo(remote, egl, s.adminVideo)
         if (live || state.phase == CallPhase.RINGING) {
-            TerminalButton(s.hangup, ButtonKind.SECONDARY, onHangup, height = TerminalTokens.Touch.primary)
+            ZjButton(ZjButtonVariant.Secondary, onHangup, height = TerminalTokens.Touch.primary) {
+                ZjButtonLabel(s.hangup)
+            }
         }
     }
 }

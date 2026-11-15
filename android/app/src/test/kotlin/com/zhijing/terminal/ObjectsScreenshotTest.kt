@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -32,6 +33,9 @@ import com.zhijing.terminal.guide.GuideSession
 import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.ui.components.ZjAppIcon
 import com.zhijing.terminal.ui.objects.ObjectsSampleScreen
+import com.zhijing.terminal.ui.objects.ZjButton
+import com.zhijing.terminal.ui.objects.ZjButtonLabel
+import com.zhijing.terminal.ui.objects.ZjButtonVariant
 import com.zhijing.terminal.ui.screens.ActivationCodeScreen
 import com.zhijing.terminal.ui.screens.CodeFeedback
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
@@ -181,6 +185,101 @@ class ObjectsScreenshotTest {
             info,
             now,
         )
+    }
+
+    // ── 按钮并排（主 / 次 / 禁用 / 危险）竖横各一张 ─────────────
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun buttonMatrixPortrait() = shoot("button-matrix-portrait") { ButtonMatrix() }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun buttonMatrixLandscape() = shoot("button-matrix-landscape") { ButtonMatrix() }
+
+    @Composable
+    private fun ButtonMatrix() {
+        val c = LocalTerminalColors.current
+        Column(
+            Modifier.fillMaxSize().background(c.surfacePage).padding(48.dp),
+            verticalArrangement = Arrangement.spacedBy(40.dp),
+        ) {
+            com.zhijing.terminal.ui.components.Txt("按钮", com.zhijing.terminal.ui.theme.TerminalType.title, c.textPrimary)
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                MatrixSpecimen("主按钮") {
+                    ZjButton(ZjButtonVariant.Primary, onClick = {}) { ZjButtonLabel("发布导览") }
+                }
+                MatrixSpecimen("次按钮") {
+                    ZjButton(ZjButtonVariant.Secondary, onClick = {}) { ZjButtonLabel("结束导航") }
+                }
+                MatrixSpecimen("禁用") {
+                    ZjButton(ZjButtonVariant.Primary, onClick = {}, enabled = false) { ZjButtonLabel("激活") }
+                }
+                MatrixSpecimen("危险按钮") {
+                    ZjButton(ZjButtonVariant.Danger, onClick = {}) { ZjButtonLabel("退出锁定") }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MatrixSpecimen(caption: String, content: @Composable () -> Unit) {
+        val c = LocalTerminalColors.current
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            content()
+            com.zhijing.terminal.ui.components.Txt(caption, com.zhijing.terminal.ui.theme.TerminalType.label, c.textMuted)
+        }
+    }
+
+    // ── 已激活页完成记号：改前 / 改后 ──────────────────────────
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun activatedMarkCompare() = shoot("activated-mark-compare") {
+        val c = LocalTerminalColors.current
+        Column(
+            Modifier.fillMaxSize().background(c.surfacePage).padding(64.dp),
+            verticalArrangement = Arrangement.spacedBy(48.dp),
+        ) {
+            com.zhijing.terminal.ui.components.Txt("已激活页 · 完成记号", com.zhijing.terminal.ui.theme.TerminalType.title, c.textPrimary)
+            Row(horizontalArrangement = Arrangement.spacedBy(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                MatrixSpecimen("改前：黑方块，像能按的按钮") { OldSeal() }
+                MatrixSpecimen("改后：平面完成记号") {
+                    com.zhijing.terminal.ui.screens.CompletionMark(celebrate = false)
+                }
+            }
+        }
+    }
+
+    /** 改前的样子（仅截图对比用）：墨色圆角方块 + 白勾 + 内细框，有按钮的厚度与色块 */
+    @Composable
+    private fun OldSeal() {
+        val c = LocalTerminalColors.current
+        androidx.compose.foundation.Canvas(Modifier.size(160.dp)) {
+            val s = size.minDimension
+            drawRoundRect(c.textPrimary, cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.16f))
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(s * 0.28f, s * 0.52f)
+                lineTo(s * 0.44f, s * 0.67f)
+                lineTo(s * 0.73f, s * 0.36f)
+            }
+            drawPath(
+                path,
+                c.surfacePage,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = s * 0.075f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ),
+            )
+            drawRoundRect(
+                c.surfacePage.copy(alpha = 0.35f),
+                topLeft = androidx.compose.ui.geometry.Offset(s * 0.08f, s * 0.08f),
+                size = androidx.compose.ui.geometry.Size(s * 0.84f, s * 0.84f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.1f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = s * 0.012f),
+            )
+        }
     }
 
     // ── 返工一：图标与主标的放大对比 ────────────────────────────

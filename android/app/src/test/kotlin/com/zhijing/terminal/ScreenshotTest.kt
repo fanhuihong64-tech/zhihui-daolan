@@ -165,6 +165,17 @@ class ScreenshotTest {
 
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun provisionPortrait() = shoot("scan-provision-portrait") {
+        ProvisionScreen(
+            HotspotState.Ready("DIRECT-zj-7Q2K", "WIFI:T:WPA;S:DIRECT-zj-7Q2K;P:test-only-pass;;", "http://192.168.43.1:8899/"),
+            info("1080×1920"),
+            {},
+            {},
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
     fun splashPortrait() = shoot("splash-portrait") {
         SplashScreen(BuildConfig.VERSION_NAME, animate = false)
     }
