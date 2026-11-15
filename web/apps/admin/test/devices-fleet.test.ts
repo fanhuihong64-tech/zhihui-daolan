@@ -1,4 +1,5 @@
 import type { Device, DeviceCommand, DeviceSlot } from '@zhijing/contract'
+import { DEVICE_CODE_LENGTH } from '@zhijing/contract'
 import { describe, expect, it } from 'vitest'
 import {
   batchNames,
@@ -41,7 +42,12 @@ function slot(id: string, over: Partial<DeviceSlot> = {}): DeviceSlot {
     tags: [],
     status: 'pending',
     currentDeviceId: null,
-    activationCode: { hint: 'ABCD', expiresAt: '2027-02-06T00:00:00.000Z', usedAt: null },
+    activationCode: {
+      hint: 'ABCD',
+      format: 'long',
+      expiresAt: '2027-02-06T00:00:00.000Z',
+      usedAt: null,
+    },
     ...audit,
     ...over,
   } as DeviceSlot
@@ -127,9 +133,9 @@ describe('设备位 + 设备合表', () => {
 
 describe('设备码输入容错', () => {
   it('小写、空格、横线、全角都接受', () => {
-    expect(parseDeviceCodeInput('abcd-efgh')).toEqual({ code: 'ABCDEFGH', valid: true })
-    expect(parseDeviceCodeInput(' ab cd ef gh ').valid).toBe(true)
-    expect(parseDeviceCodeInput('ＡＢＣＤＥＦＧＨ').code).toBe('ABCDEFGH')
+    expect(parseDeviceCodeInput('abc-def')).toEqual({ code: 'ABCDEF', valid: true })
+    expect(parseDeviceCodeInput(' ab cd ef ').valid).toBe(true)
+    expect(parseDeviceCodeInput('ＡＢＣＤＥＦ').code).toBe('ABCDEF')
   })
   it('0 O 1 I 不在字母表：不猜，直接说明', () => {
     const r = parseDeviceCodeInput('AB0DEFGH')
@@ -139,7 +145,10 @@ describe('设备码输入容错', () => {
   })
   it('位数不够不报错（还在输入），多了报错', () => {
     expect(parseDeviceCodeInput('ABC')).toEqual({ code: 'ABC', valid: false })
-    expect(parseDeviceCodeInput('ABCDEFGHJ').problem).toContain('多了 1 位')
+    const tooLong = 'ABCDEFGHJ'
+    expect(parseDeviceCodeInput(tooLong).problem).toContain(
+      `多了 ${tooLong.length - DEVICE_CODE_LENGTH} 位`,
+    )
   })
 })
 

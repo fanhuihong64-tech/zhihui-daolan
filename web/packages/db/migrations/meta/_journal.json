@@ -302,6 +302,13 @@
       "when": 1796300000006,
       "tag": "0048_platform_publish_pending_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796300000007,
+      "tag": "0049_activation_code_format",
+      "breakpoints": true
     }
   ]
 }

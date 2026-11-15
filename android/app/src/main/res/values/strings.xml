@@ -74,33 +74,33 @@
     <string name="net_ethernet_desc">插上网线自动连接</string>
     <string name="net_cellular_desc">插入 SIM 卡并开启移动数据</string>
 
-    <string name="code_title">在后台激活这台设备</string>
-    <string name="code_subtitle">在知径后台「设备」里输入下方设备码，或用手机扫右侧二维码</string>
-    <string name="code_subtitle_portrait">在知径后台「设备」里输入下方设备码，或用手机扫二维码</string>
-    <string name="code_label">设备码</string>
-    <string name="code_qr_desc">设备激活二维码</string>
+    <string name="code_title">把这台设备绑到后台</string>
+    <string name="code_subtitle">用手机扫码，或在后台输入这 6 位</string>
+    <string name="code_subtitle_no_qr">在后台输入这 6 位</string>
+    <string name="code_subtitle_not_configured">先配好服务器地址</string>
+    <string name="code_label">短码</string>
+    <string name="code_qr_desc">扫码认领这台设备</string>
     <string name="code_registering">正在连接激活服务</string>
     <string name="code_waiting_admin">等待后台激活 · %1$s后换新码</string>
-    <string name="code_connection_issue">连接中断，正在重试 · 设备码仍有效</string>
+    <string name="code_connection_issue">连接中断，正在重试 · 短码仍有效</string>
     <string name="code_retrying">%1$s · %2$s后重试</string>
-    <string name="code_not_configured">还没有配置服务器地址 · 用 U 盘或扫码配网写入</string>
-    <string name="code_no_qr">在后台「设备 → 激活」里输入设备码</string>
-    <string name="code_use_activation_code">使用激活码</string>
-    <string name="code_placeholder">———— ————</string>
+    <string name="code_no_qr">还没配好服务器</string>
+    <string name="code_server_settings">去服务器设置</string>
+    <string name="code_use_activation_code">输入后台短码</string>
 
     <string name="ac_title">输入激活码</string>
-    <string name="ac_subtitle">设备位标签上的 12 位激活码，不区分大小写；重装或换机时，也可用后台为原设备位生成的激活码，绑回原来的位置</string>
-    <string name="ac_submit">激活</string>
-    <string name="ac_submitting">正在激活</string>
+    <string name="ac_subtitle">后台发的 6 位短码，或标签上的激活码</string>
+    <string name="ac_submit">绑定这台设备</string>
+    <string name="ac_submitting">正在绑定</string>
     <string name="ac_back">返回</string>
     <string name="ac_delete">删除</string>
     <string name="ac_clear">清空</string>
     <string name="ac_hint">键盘里没有 0、O、1、I，激活码不会用到它们</string>
     <string name="ac_invalid">激活码不正确，还可以再试 %1$d 次</string>
     <string name="ac_cooldown">输错次数过多，%1$s 后可以再试</string>
-    <string name="ac_confusable">激活码里没有 0、O、1、I，请核对标签上相近的字</string>
+    <string name="ac_confusable">激活码里没有 0、O、1、I，请核对相近的字</string>
     <string name="ac_bad_chars">激活码里有无法识别的字符</string>
-    <string name="ac_too_long">激活码是 12 位，多输了</string>
+    <string name="ac_too_long">激活码超出长度，多输了</string>
 
     <string name="done_title">已激活</string>
     <string name="done_next">等待后台发布导览内容</string>
@@ -114,7 +114,8 @@
     <string name="info_android">系统</string>
     <string name="info_version">版本</string>
     <!-- 页面角落版本行：App 版本 · 内容版本 -->
-    <string name="info_version_line">%1$s · 内容 %2$s</string>
+    <string name="info_version_line">App %1$s · 内容 %2$s</string>
+    <string name="info_content_missing">未下载</string>
     <string name="info_none">—</string>
     <!-- 下载 / 刷新内容进度页 -->
     <string name="cs_title">更新导览内容</string>
@@ -178,4 +179,11 @@
     <string name="ss_restored">已恢复默认地址</string>
     <string name="ss_save_failed">地址没存上，请再试一次</string>
     <string name="ss_no_default">这台终端没有内置默认地址</string>
+    <!-- 局域网自动发现（没配地址时进设置页自动找） -->
+    <string name="ss_discover_title">局域网里的服务器</string>
+    <string name="ss_discover_searching">正在同一网络里找服务器…</string>
+    <string name="ss_discover_empty">这个网络里没找到知径服务器，可能不在同一网络，或服务器没开</string>
+    <string name="ss_discover_manual">手动输入</string>
+    <string name="ss_discover_retry">再找一次</string>
+    <string name="ss_discover_latency">%1$d ms</string>
 </resources>

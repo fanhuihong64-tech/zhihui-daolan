@@ -32,6 +32,7 @@ import { type DeviceRepository, InMemoryDeviceRepository } from './modules/devic
 import { registerScreenshotUploads, type UploadSigner } from './modules/device/uploads.js'
 import { registerDevicePreviewFiles } from './modules/device-preview/router.js'
 import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
+import type { HealthService } from './modules/health/service.pg.js'
 import type { InsightService } from './modules/insight/service.pg.js'
 import type { KnowledgeService } from './modules/knowledge/service.pg.js'
 import type { MediaLibrary } from './modules/media/library.pg.js'
@@ -42,6 +43,7 @@ import {
 } from './modules/notification/repository.js'
 import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import type { PlatformService } from './modules/platform/service.pg.js'
+import type { ProjectCopyService } from './modules/project/copy.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
@@ -92,6 +94,8 @@ export interface BuildAppOptions {
   resolvePrincipal?: ResolvePrincipal
   /** 项目仓储：生产为 PgProjectRepository；不传时用内存占位数据（仅单测） */
   projects?: ProjectRepository
+  /** 项目复制（二期 2E）：生产为 PgProjectCopyService；不传时复制接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  projectCopy?: ProjectCopyService
   /** 空间、点位、路线仓储：生产为 PgSpaceRepository；不传时为空（仅单测） */
   spaces?: SpaceRepository
   /** 空间编辑与底图（M2）：生产为 SpaceEditor；不传时这些写接口返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -119,6 +123,8 @@ export interface BuildAppOptions {
   publish?: PublishService
   /** 数据统计服务（迁移 0023）；不传时数据接口返回 SERVICE_UNAVAILABLE（仅单测） */
   insight?: InsightService
+  /** 项目健康检查（只读）；不传时接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  health?: HealthService
   /** 包下载（签名链接、Range）；与 releases 一起由 server.ts 组装 */
   artifactDownloads?: { db: Database; storage: ObjectStorage; signer: DownloadSigner }
   /** 截屏原图上传与查看（签名链接，不经 oRPC）；与 deviceFleet 的 uploads 用同一个签名器 */
@@ -285,6 +291,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     systemDeps: { countClientError: (kind) => metrics.clientErrors.inc({ kind }) },
     brain: options.brain,
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
+    projectCopy: options.projectCopy,
     spaces: options.spaces ?? new InMemorySpaceRepository(),
     spaceEditor: options.spaceEditor,
     poiEditor: options.poiEditor,
@@ -298,6 +305,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     notices: options.notices,
     publish: options.publish,
     insight: options.insight,
+    health: options.health,
     takeaways: options.takeaways,
     devicePreview: options.devicePreview,
     deviceGuards: options.deviceGuards ?? new MemoryDeviceGuards(),

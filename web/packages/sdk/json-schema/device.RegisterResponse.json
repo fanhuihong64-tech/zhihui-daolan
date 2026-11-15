@@ -18,7 +18,7 @@
         },
         "deviceCode": {
           "type": "string",
-          "description": "8 位设备码，显示在屏幕上"
+          "description": "6 位设备码，显示在屏幕上"
         },
         "expiresAt": {
           "type": "string",

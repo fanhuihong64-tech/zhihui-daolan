@@ -24,6 +24,8 @@ import type { DeviceRepository } from './modules/device/repository.js'
 import { createDeviceRouter } from './modules/device/router.js'
 import { createDevicePreviewRouter } from './modules/device-preview/router.js'
 import type { DevicePreviewService } from './modules/device-preview/service.pg.js'
+import { createHealthRouter } from './modules/health/router.js'
+import type { HealthService } from './modules/health/service.pg.js'
 import { createIdentityRouters } from './modules/identity/router.js'
 import { createInsightRouter } from './modules/insight/router.js'
 import type { InsightService } from './modules/insight/service.pg.js'
@@ -37,6 +39,7 @@ import { createPhrasebookRouter } from './modules/phrasebook/router.js'
 import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import { createPlatformRouters } from './modules/platform/router.js'
 import type { PlatformService } from './modules/platform/service.pg.js'
+import type { ProjectCopyService } from './modules/project/copy.js'
 import type { ProjectRepository } from './modules/project/repository.js'
 import { createProjectRouter } from './modules/project/router.js'
 import type { NoticeService } from './modules/release/notices.pg.js'
@@ -64,6 +67,8 @@ export interface RouterDeps {
   system: SystemInfo
   systemDeps?: SystemDeps | undefined
   projects: ProjectRepository
+  /** 项目复制（二期 2E）；不传时复制接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  projectCopy?: ProjectCopyService | undefined
   spaces: SpaceRepository
   /** 空间编辑与底图（M2）；不传时写接口返回 SERVICE_UNAVAILABLE（仅单测） */
   spaceEditor?: SpaceEditor | undefined
@@ -104,6 +109,8 @@ export interface RouterDeps {
   takeaways?: TakeawayService | undefined
   /** 数据统计（迁移 0023）；不传时返回 SERVICE_UNAVAILABLE */
   insight?: InsightService | undefined
+  /** 项目健康检查（只读）；不传时返回 SERVICE_UNAVAILABLE */
+  health?: HealthService | undefined
   devicePreview?: DevicePreviewService | undefined
   /** 终端定制（M3）；不传时这些接口返回 SERVICE_UNAVAILABLE（仅单测） */
   customize?: CustomizeService | undefined
@@ -154,7 +161,11 @@ export function createRouter(deps: RouterDeps) {
     notification: createNotificationRouter(deps.notifications),
     realtime: createRealtimeRouter(deps.realtime, deps.realtimeOptions),
     project: {
-      ...createProjectRouter(deps.projects, { spaces: deps.spaces, devices: deps.devices }),
+      ...createProjectRouter(
+        deps.projects,
+        { spaces: deps.spaces, devices: deps.devices },
+        deps.projectCopy,
+      ),
       ...platform.projectExtras,
     },
     space: spatial.space,
@@ -185,6 +196,7 @@ export function createRouter(deps: RouterDeps) {
     publish: publishing.publish,
     takeaway: createTakeawayRouter(deps.takeaways, deps.deviceGuards),
     insight: createInsightRouter(deps.insight),
+    health: createHealthRouter(deps.health),
     customize: createCustomizeRouter(deps.customize),
     brand: createBrandRouter(deps.brand),
     platform: platform.platform,

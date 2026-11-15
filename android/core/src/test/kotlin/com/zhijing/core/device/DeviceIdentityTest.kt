@@ -20,11 +20,11 @@ class DeviceIdentityTest {
     val tmp = TemporaryFolder()
 
     @Test
-    fun `设备码 8 位且不含 0 O 1 I`() {
+    fun `设备码 6 位且不含 0 O 1 I`() {
         val gen = DeviceCodeGenerator(Random(42))
         repeat(2000) {
             val code = gen.next()
-            assertEquals(8, code.length)
+            assertEquals(6, code.length)
             assertTrue(code, DeviceCodeGenerator.isValid(code))
             assertTrue(code, code.none { it in "0O1I" })
         }
@@ -39,11 +39,11 @@ class DeviceIdentityTest {
 
     @Test
     fun `isValid 拒绝错误长度与易混字符`() {
-        assertFalse(DeviceCodeGenerator.isValid("ABCD234"))
-        assertFalse(DeviceCodeGenerator.isValid("ABCD2340"))
-        assertFalse(DeviceCodeGenerator.isValid("ABCDO234"))
-        assertFalse(DeviceCodeGenerator.isValid("abcd2345"))
-        assertTrue(DeviceCodeGenerator.isValid("ABCD2345"))
+        assertFalse(DeviceCodeGenerator.isValid("ABCD2"))
+        assertFalse(DeviceCodeGenerator.isValid("ABCD20"))
+        assertFalse(DeviceCodeGenerator.isValid("ABCDO2"))
+        assertFalse(DeviceCodeGenerator.isValid("abcd23"))
+        assertTrue(DeviceCodeGenerator.isValid("ABCD23"))
     }
 
     @Test
@@ -82,7 +82,7 @@ class DeviceIdentityTest {
     }
 
     @Test
-    fun `分组显示为 4 加 4`() {
-        assertEquals("ABCD 2345", DeviceIdentity("id", "ABCD2345").groupedCode)
+    fun `分组显示为 3 加 3`() {
+        assertEquals("ABC 234", DeviceIdentity("id", "ABC234").groupedCode)
     }
 }

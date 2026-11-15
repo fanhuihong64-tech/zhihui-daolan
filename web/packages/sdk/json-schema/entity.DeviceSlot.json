@@ -149,6 +149,9 @@
                   "type": "string",
                   "description": "激活码末 4 位"
                 },
+                "format": {
+                  "$ref": "#/$defs/ActivationCodeFormat"
+                },
                 "expiresAt": {
                   "type": "string",
                   "format": "date-time",
@@ -171,7 +174,7 @@
                   ]
                 }
               },
-              "required": ["hint", "expiresAt", "usedAt"],
+              "required": ["hint", "format", "expiresAt", "usedAt"],
               "additionalProperties": false
             },
             {
@@ -295,6 +298,12 @@
       "required": ["widthPx", "heightPx", "densityDpi", "diagonalInches"],
       "additionalProperties": false,
       "title": "屏幕规格"
+    },
+    "ActivationCodeFormat": {
+      "type": "string",
+      "enum": ["long", "short"],
+      "title": "激活码形态",
+      "description": "long 12 位标签码；short 6 位后台短码"
     },
     "DeviceDesiredConfig": {
       "type": "object",

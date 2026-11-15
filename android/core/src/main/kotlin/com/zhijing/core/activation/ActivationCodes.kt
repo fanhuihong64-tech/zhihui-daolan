@@ -16,11 +16,16 @@ sealed interface CodeCheck {
 }
 
 /**
- * 激活码：12 位，字母表与设备码相同（去掉 0 / O / 1 / I），标签上印成 `XXXX-XXXX-XXXX`。
+ * 激活码：两种完整长度——后台发给终端的 6 位短码（展示为 `XXX-XXX`），以及设备位标签上的 12 位长码
+ * （展示为 `XXXX-XXXX-XXXX`）。字母表与设备码相同（去掉 0 / O / 1 / I）。
  * 输入容忍小写、空格与各种连字符；0 / O / 1 / I 不会被静默改成别的字（服务端也不做映射），而是明确提示核对。
  */
 object ActivationCodes {
+    /** 后台发的短码长度 */
+    const val SHORT_LENGTH = 6
+    /** 标签上的长码长度；也是输入上限 */
     const val LENGTH = 12
+    const val SHORT_GROUP = 3
     const val GROUP = 4
     private val CONFUSABLE = setOf('0', 'O', '1', 'I')
     private val SEPARATORS = setOf('-', '－', '—', '–', '_', '·')
@@ -36,13 +41,20 @@ object ActivationCodes {
             return if (bad.all { it in CONFUSABLE }) CodeCheck.Confusable(n, bad) else CodeCheck.Invalid(n, bad)
         }
         return when {
+            // 6 位是完整短码；7–11 位是继续往长码输的过渡态，不算错
+            n.length < SHORT_LENGTH -> CodeCheck.Partial(n)
+            n.length == SHORT_LENGTH || n.length == LENGTH -> CodeCheck.Complete(n)
             n.length < LENGTH -> CodeCheck.Partial(n)
-            n.length > LENGTH -> CodeCheck.TooLong(n)
-            else -> CodeCheck.Complete(n)
+            else -> CodeCheck.TooLong(n)
         }
     }
 
-    fun format(code: String): String = normalize(code).chunked(GROUP).joinToString("-")
+    /** 6 位按 3+3，其余按 4 位分组（长码 4-4-4，过渡态也跟着每 4 位分组） */
+    fun format(code: String): String {
+        val n = normalize(code)
+        val group = if (n.length <= SHORT_LENGTH) SHORT_GROUP else GROUP
+        return n.chunked(group).joinToString("-")
+    }
 }
 
 /**

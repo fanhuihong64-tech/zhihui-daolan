@@ -77,6 +77,7 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（wo
 - 现场覆盖（私有化部署常用）：U 盘根目录放 `zhijing-net.json`，或扫码配网网页里填「服务器地址」。覆盖值持久化，优先于构建默认值；激活后终端固定使用激活时的地址。
 - 现场修改（换服务器不用重装）：激活页长按品牌 Logo 5 秒、或维护页解锁后点「服务器地址」，先过维护密码（没设过先现场设 4–6 位，只存 SHA-256 摘要），填地址后必须先通过 `<地址>/healthz`（200 且返回知径的 `{"status":"ok"}`）才能保存；失败给大白话原因（找不到地址 / 连不上 / 证书不对 / 不是知径服务器），不保存。「恢复默认」先测构建默认地址再清覆盖地址；已激活设备保存新地址后清掉旧凭据、回到设备码页重新认领。
 - 地址整理（`core/server/ServerUrls.complete`）：没写协议时私网 IP 补 `http`、其余补 `https`；没写端口补默认 `8443`；去首尾空格、结尾斜杠与误粘的 `/v1` 等路径；公网地址必须是 https（http 只允许私网，局域网私有化部署用）。
+- 自动发现（`core/server/LanDiscovery`）：没配地址时，服务器设置页过维护密码后自动找——先 mDNS/NSD 浏览 `_zhijing._tcp`（`core/server/NsdLanBrowser`），再对本机 IPv4 的 /24 逐个试端口表 `DiscoveryPorts.TABLE`（8443 先 https 后 http，443 https，3000 / 8080 http），每条 `/healthz` 最多 2 秒、同时最多 16 条、整轮最多 30 秒、离开页面即取消；结果按延迟排序，点一张填进地址栏再走上面那套 `/healthz` 检查。找不到时给「手动输入」。后端若要被秒发现，可在 mDNS 里宣告 `_zhijing._tcp`（未改后端）。
 - 网关地址：令牌响应的 `gatewayUrl` → 激活结果的 `gatewayUrl` → api 同域 `/v1/device/connect`（http→ws、https→wss）。
 
 `zhijing-net.json`（两项都可省略，但不能都没有；`security` 省略时有密码按 WPA2、无密码按开放网络）：

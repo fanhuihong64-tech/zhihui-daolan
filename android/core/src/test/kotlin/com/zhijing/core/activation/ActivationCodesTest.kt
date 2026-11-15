@@ -11,6 +11,8 @@ class ActivationCodesTest {
         assertEquals(CodeCheck.Complete("ABCD2345EFGH"), ActivationCodes.check(" abcd-2345 efgh "))
         assertEquals(CodeCheck.Complete("ABCD2345EFGH"), ActivationCodes.check("abcd－2345—efgh"))
         assertEquals("ABCD-2345-EFGH", ActivationCodes.format("abcd2345efgh"))
+        assertEquals(CodeCheck.Complete("ABC7KM"), ActivationCodes.check("abc-7km"))
+        assertEquals("ABC-7KM", ActivationCodes.format("abc7km"))
     }
 
     @Test
@@ -23,10 +25,16 @@ class ActivationCodesTest {
     }
 
     @Test
-    fun `位数不够或多了`() {
+    fun `6 位与 12 位都算完整，7 到 11 位是继续输的过渡态`() {
         assertEquals(CodeCheck.Empty, ActivationCodes.check(" - "))
-        assertEquals(CodeCheck.Partial("ABCD23"), ActivationCodes.check("abcd-23"))
+        assertEquals(CodeCheck.Partial("ABCD2"), ActivationCodes.check("abcd-2"))
+        assertEquals(CodeCheck.Complete("ABCD23"), ActivationCodes.check("abcd-23"))
+        assertEquals(CodeCheck.Partial("ABCD234"), ActivationCodes.check("abcd-234"))
+        assertEquals(CodeCheck.Partial("ABCD23EFGH"), ActivationCodes.check("abcd-23-efgh"))
+        assertEquals(CodeCheck.Complete("ABCD2345EFGH"), ActivationCodes.check("abcd-2345-efgh"))
         assertTrue(ActivationCodes.check("ABCD2345EFGHJ") is CodeCheck.TooLong)
+        assertEquals("ABC-D23", ActivationCodes.format("abcd23"))
+        assertEquals("ABCD-2345-EFGH", ActivationCodes.format("abcd2345efgh"))
     }
 
     @Test

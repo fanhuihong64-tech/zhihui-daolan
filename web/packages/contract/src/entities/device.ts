@@ -147,6 +147,15 @@ export const deviceOrientationSchema = z
   .meta({ description: '屏幕朝向' })
 
 /** 设备位：项目里一个要装终端的位置。配置的主人；换机不换配置。 */
+/** 激活码形态：short = 后台发给终端的 6 位短码；long = 印在设备位标签上的 12 位长码 */
+export const activationCodeFormatSchema = z.enum(['long', 'short']).meta({
+  id: 'ActivationCodeFormat',
+  title: '激活码形态',
+  description: 'long 12 位标签码；short 6 位后台短码',
+})
+
+export type ActivationCodeFormat = z.infer<typeof activationCodeFormatSchema>
+
 export const deviceSlotSchema = z
   .object({
     id: idSchema,
@@ -174,6 +183,7 @@ export const deviceSlotSchema = z
     activationCode: z
       .object({
         hint: z.string().meta({ description: '激活码末 4 位' }),
+        format: activationCodeFormatSchema,
         expiresAt: timestampSchema,
         usedAt: timestampSchema.nullable(),
       })
@@ -197,7 +207,10 @@ export const issuedActivationCodeSchema = z
   .object({
     slotId: idSchema,
     slotName: z.string(),
-    code: z.string().meta({ description: '激活码明文，展示为 XXXX-XXXX-XXXX' }),
+    code: z
+      .string()
+      .meta({ description: '激活码明文：short 展示为 XXX-XXX，long 展示为 XXXX-XXXX-XXXX' }),
+    format: activationCodeFormatSchema,
     expiresAt: timestampSchema,
   })
   .meta({ id: 'IssuedActivationCode', title: '激活码（明文，仅此一次）' })

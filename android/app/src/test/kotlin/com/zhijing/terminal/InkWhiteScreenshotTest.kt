@@ -95,13 +95,13 @@ class InkWhiteScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
     fun deviceCodePortrait() = shoot("device-code-portrait") {
-        DeviceCodeScreen(waiting, lan, info("1080×1920"), now, onServerSettings = {}, onUseActivationCode = {})
+        DeviceCodeScreen(waiting, info("1080×1920"), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun deviceCodeLandscape() = shoot("device-code-landscape") {
-        DeviceCodeScreen(waiting, lan, info("1920×1080"), now, onServerSettings = {}, onUseActivationCode = {})
+        DeviceCodeScreen(waiting, info("1920×1080"), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
