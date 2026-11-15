@@ -1,0 +1,171 @@
+/* 健康卡与抽屉：只用物件语法的变量，不另造色。 */
+
+.zj-health__summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+}
+
+.zj-health__summary-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zj-health__summary-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.zj-health__kinds {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zj-health__count {
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--zj-obj-accent);
+}
+
+.zj-health__copy {
+  color: var(--zj-obj-ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.zj-health__chevron {
+  flex: none;
+  color: var(--zj-obj-ink-3);
+}
+
+.zj-health__ready {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.zj-health__done {
+  margin: 0;
+  padding: 8px 0;
+  color: var(--zj-obj-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* 状态环：浅环是底，深墨弧是已通过；缺的弧就是没通过的那项 */
+.zj-health__ring {
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+.zj-health__ring-track {
+  stroke: var(--zj-obj-line-strong);
+  stroke-width: 3;
+}
+.zj-health__ring-pass {
+  stroke: var(--zj-obj-ink);
+  stroke-width: 5;
+}
+
+/* 抽屉：每类问题一段，段间留白比段内大 */
+.zj-health-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.zj-health-check {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zj-health-check__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+
+.zj-health-check__title {
+  margin: 0;
+  color: var(--zj-obj-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.zj-health-check__count {
+  flex: none;
+  color: var(--zj-obj-ink-2);
+  font-size: 13px;
+}
+
+.zj-health-check__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zj-health-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+
+.zj-health-row__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zj-health-row__name {
+  overflow: hidden;
+  color: var(--zj-obj-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zj-health-row__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zj-health-check__more {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.zj-health-check__error {
+  color: var(--zj-obj-danger);
+}
+
+/* 无字测试（?notext=1）：说明性文字遮掉，名称、数字、形状与可按键保留 */
+.zj-health--notext .zj-health__copy,
+.zj-health--notext .zj-health__action-text {
+  color: transparent;
+}
+
+@media (max-width: 820px) {
+  .zj-health__ring {
+    width: 56px;
+    height: 56px;
+  }
+}

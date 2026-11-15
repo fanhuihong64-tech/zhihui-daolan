@@ -31,6 +31,7 @@ import {
   shortAppVersion,
   statusLabel,
 } from '../format.ts'
+import { HealthPanel } from '../health/health-card.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
 import { TodoBar } from '../todo-bar.tsx'
@@ -416,6 +417,7 @@ export function OverviewPage() {
           {/* R30：待办条提到开局引导之前——手机端首屏就能看到、点到，不用先滚过引导 */}
           <TodoBar projectId={projectId} offlineCount={devices.data ? offline : undefined} />
           <TenantHealthBar />
+          <HealthPanel projectId={projectId} />
           {pr && <StartGuide key={pr.projectId} progress={pr} />}
 
           <div className="zj-grid zj-grid--main">
