@@ -155,9 +155,7 @@ function generatePassword(): string {
 }
 
 /**
- * 平台的两个审计动作：契约的审计动作枚举与后台的审计标签
- * （contract/entities/identity.ts、admin/settings/labels.ts）不归本任务改，
- * 这里先按动作字符串写入；两处补上这两个键之后删掉断言。
+ * 平台的两个审计动作（契约 AUDIT_ACTIONS 与后台审计标签里都已登记）。
  */
 const PLATFORM_PROJECT_CREATED: AuditEvent['action'] = 'platform.project.created'
 const PLATFORM_CUSTOMER_ADMIN_ADDED: AuditEvent['action'] = 'platform.customer.admin_added'
