@@ -795,6 +795,8 @@ export const activationCodes = pgTable(
       .references(() => deviceSlots.id, { onDelete: 'cascade' }),
     codeHash: text('code_hash').notNull(),
     hint: text('hint').notNull(),
+    /** 短码（6 位，后台当场念给终端）或长码（12 位，印在标签上）；两种码可并存 */
+    format: text('format').notNull().default('long'),
     expiresAt: timestamptz('expires_at').notNull(),
     usedAt: timestamptz('used_at'),
     usedByDeviceId: uuid('used_by_device_id'),
@@ -804,6 +806,7 @@ export const activationCodes = pgTable(
   },
   (t) => [
     uniqueIndex('activation_codes_hash_key').on(t.codeHash),
+    check('activation_codes_format_check', sql`${t.format} in ('long', 'short')`),
     index('activation_codes_slot_live_idx')
       .on(t.tenantId, t.slotId)
       .where(sql`${t.usedAt} is null and ${t.voidedAt} is null`),
