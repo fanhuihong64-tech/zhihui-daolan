@@ -31,6 +31,7 @@ import { LoadError } from './states.tsx'
 
 function ProjectList() {
   const session = useSession()
+  const isPlatform = session.tenant.kind === 'platform'
   const scope = `${session.user.id}.${session.tenant.id}`
   const current = useCurrentProject(scope)
   const recent = useRecentProjects(scope)
@@ -60,7 +61,7 @@ function ProjectList() {
     return (
       <EmptySlot title="项目">
         <span>这个单位还没有项目</span>
-        {can(session, 'project.project.create') && (
+        {!isPlatform && can(session, 'project.project.create') && (
           <Link {...objButtonAttrs('primary')} to="/projects/new">
             新建项目
           </Link>
@@ -320,6 +321,8 @@ function ProjectSheet({
 export function ProjectsPage() {
   const session = useSession()
   const summaries = useProjectSummaries()
+  // 平台方租户没有项目：入口只在客户单位里出现
+  const isPlatform = session.tenant.kind === 'platform'
   // 空状态自己带主按钮；有项目时才有页头入口，一屏不出现两个主按钮
   const hasProjects = (summaries.data?.items.length ?? 0) > 0
   return (
@@ -327,7 +330,7 @@ export function ProjectsPage() {
       title="项目一览"
       description={`${session.tenant.name} · 点卡片进入项目，右下角齿轮改名称、简称与设备类型`}
       actions={
-        hasProjects && can(session, 'project.project.create') ? (
+        hasProjects && !isPlatform && can(session, 'project.project.create') ? (
           <Link {...objButtonAttrs('primary', undefined, 'sm')} to="/projects/new">
             新建项目
           </Link>

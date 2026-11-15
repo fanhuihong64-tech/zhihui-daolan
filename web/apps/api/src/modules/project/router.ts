@@ -30,6 +30,9 @@ export function createProjectRouter(
         ...(input.code ? { code: input.code } : {}),
         traceId: context.traceId,
       })
+      // 平台方租户没有项目：客户的项目在客户页「新建项目」建
+      if (!result.ok && result.error === 'PLATFORM_TENANT')
+        throw errors.PERMISSION_DENIED({ data: { permission: 'project.project.create' } })
       if (!result.ok) throw errors.NAME_TAKEN({ data: { field: 'code' } })
       return result.value
     }),

@@ -50,7 +50,10 @@ export interface ProjectRepository {
   list(query: ListProjectsQuery): Promise<Result<CursorPage<Project>, 'INVALID_CURSOR'>>
   /** 按 ID 取一个项目；不存在、不属于该租户或不在数据范围内时返回 null */
   get(tenantId: string, id: string, scope?: ProjectScope): Promise<Project | null>
-  create(input: CreateProjectInput): Promise<Result<Project, 'PROJECT_CODE_TAKEN'>>
+  /** 单位里建项目；平台方租户不建项目（客户的项目由平台在客户页建） */
+  create(
+    input: CreateProjectInput,
+  ): Promise<Result<Project, 'PROJECT_CODE_TAKEN' | 'PLATFORM_TENANT'>>
 }
 
 /** 游标 = 上一页最后一行的 ID（UUIDv7 有序 = 创建时间从新到旧），两种实现共用。 */

@@ -11,6 +11,7 @@ import type { ProjectRepository } from './repository.js'
  * - code 显式填：撞了直接报 PROJECT_CODE_TAKEN（路由转成 NAME_TAKEN(field: code)），不替用户改字。
  * - shortName 不给：取名称去掉空白后的前 12 字（设备自动命名用）。
  * - createdBy 写新建者：数据范围「仅自己创建的」与新建者进入项目都靠它。
+ * - 平台方租户不建项目：客户的项目由平台在客户页建，仓储在同一个事务里拒绝。
  *
  * 预置点位类型与 project.project.created 事件由仓储在同一个事务里写（与平台建项目一致）。
  */
@@ -58,7 +59,7 @@ export async function createTenantProject(
   repository: ProjectRepository,
   input: NewProjectInput,
   bytes: ByteSource = randomBytesSource,
-): Promise<Result<Project, 'PROJECT_CODE_TAKEN'>> {
+): Promise<Result<Project, 'PROJECT_CODE_TAKEN' | 'PLATFORM_TENANT'>> {
   const shortName = input.shortName ?? defaultShortName(input.name)
   const explicitCode = input.code
   const attempts = explicitCode === undefined ? MAX_CODE_ATTEMPTS : 1
@@ -72,6 +73,8 @@ export async function createTenantProject(
       ...(input.traceId ? { traceId: input.traceId } : {}),
     })
     if (result.ok) return result
+    // 平台方租户不是撞号，不重试
+    if (result.error === 'PLATFORM_TENANT') return result
     // 显式填的短码撞了就说清楚，不替用户换字；自动生成的换一个再试
     if (explicitCode !== undefined) return result
   }

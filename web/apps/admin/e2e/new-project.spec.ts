@@ -107,6 +107,32 @@ test.describe('新建项目向导 @new-project', () => {
     await expect(page.getByRole('button', { name: '传平面图：已完成' })).toBeVisible()
   })
 
+  test('平台总控层没有新建项目入口，直开给去客户与项目', async ({ page }) => {
+    test.setTimeout(120_000)
+    await signIn(page)
+    const session = await (await page.request.get('/v1/auth/session')).json()
+    const platformTenant = session.platform?.tenantId as string | undefined
+    test.skip(!platformTenant, '测试账号不是平台成员')
+    const switched = await page.request.post('/v1/auth/tenant', {
+      data: { tenantId: platformTenant },
+    })
+    expect(switched.ok(), `切到平台总控失败：${switched.status()}`).toBe(true)
+
+    await page.goto('/projects')
+    await expect(page.getByRole('heading', { level: 1, name: '项目一览' })).toBeVisible({
+      timeout: 20_000,
+    })
+    await expect(page.getByRole('link', { name: '新建项目' })).toHaveCount(0)
+
+    await page.goto('/projects/new')
+    await expect(page.getByText('平台总控里不建项目')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('link', { name: '去客户与项目' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '给这个项目起个名字' })).toHaveCount(0)
+
+    // 别把「上次所在单位」留在平台，后面跑别的用例还要落演示租户
+    await page.request.post('/v1/auth/tenant', { data: { tenantId: DEMO_TENANT } })
+  })
+
   test('跳过平面图后，首页下一步指回传平面图', async ({ page }) => {
     test.setTimeout(180_000)
     await signIn(page)

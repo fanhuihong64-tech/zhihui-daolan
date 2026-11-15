@@ -13,6 +13,7 @@ import { PgProjectRepository } from '../src/modules/project/repository.pg.js'
 
 const TENANT = '019a5d00-0000-7000-8000-0000000000e1'
 const OTHER_TENANT = '019a5d00-0000-7000-8000-0000000000e2'
+const PLATFORM_TENANT = '019a5d00-0000-7000-8000-0000000000e4'
 const USER = '019a5d00-0000-7000-8000-0000000000e3'
 
 const keyOf = (error: unknown) => toUserFacingError(error as Error).key
@@ -36,6 +37,10 @@ describe.skipIf(!hasTestDatabase())('project.create（单位里新建项目，Po
     await admin.query(`insert into tenants (id, name, slug) values ($1, '别家', 'wizard-other')`, [
       OTHER_TENANT,
     ])
+    await admin.query(
+      `insert into tenants (id, name, slug, kind) values ($1, '知径平台', 'wizard-platform', 'platform')`,
+      [PLATFORM_TENANT],
+    )
     await admin.query(
       `insert into users (id, email, display_name) values ($1, 'wizard-test@example.com', '向导测试员')`,
       [USER],
@@ -171,6 +176,16 @@ describe.skipIf(!hasTestDatabase())('project.create（单位里新建项目，Po
     expect(keyOf(error)).toBe('PROJECT_NOT_FOUND')
     const list = await client.project.list({ limit: 100 })
     expect(list.items.map((item) => item.id)).not.toContain(created.id)
+  })
+
+  it('平台方租户里建项目：403，且不留下项目', async () => {
+    // 平台租户的成员也有 project.project.create，但客户的项目要在客户页建
+    active = createPrincipal({ userId: USER, tenantId: PLATFORM_TENANT })
+    const before = await projectCount(PLATFORM_TENANT)
+    const error = await client.project.create({ name: '平台不该建项目' }).catch((e: unknown) => e)
+    expect(keyOf(error)).toBe('PERMISSION_DENIED')
+    expect(await projectCount(PLATFORM_TENANT)).toBe(before)
+    expect(before).toBe(0)
   })
 
   it('简称显式填了就照用；紧迫的 12 字上限由契约拦', async () => {
