@@ -28,6 +28,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { deniedSystemRoute, levelTarget } from '../auth/access.ts'
+import { sessionKey } from '../auth/apply-session.ts'
 import { useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { ObjButton } from '../objects/components.tsx'
 import { LogoMark } from '../objects/logo-mark.tsx'
@@ -601,6 +602,11 @@ function Shell() {
     !blocked &&
     ((target.kind === 'system' && routeLayer === 'project') || platformOnly)
   useEffect(() => {
+    // 切换单位 / 返回系统时，新会话先写进缓存、紧接着跳路由；这一帧拿到的 session 可能还是旧的。
+    // 缓存里已有更新的会话就先不纠偏，等下一帧用新会话再判断——否则「返回系统」回平台总控时，
+    // 会用旧的客户单位会话把刚到的 /platform 又打回 /projects。
+    const latest = queryClient.getQueryData<Session>(sessionKey)
+    if (latest && latest !== session) return
     if (access) {
       const next = levelTarget(session)
       if (next.kind === 'system' && moduleLayer(module) === 'project') {
