@@ -47,6 +47,7 @@ import { PgNotificationRepository } from './modules/notification/repository.pg.j
 import { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import { CertificateMonitor } from './modules/platform/certificate.js'
 import { PlatformService } from './modules/platform/service.pg.js'
+import { PgProjectCopyService } from './modules/project/copy.pg.js'
 import { PgProjectRepository } from './modules/project/repository.pg.js'
 import { DownloadSigner } from './modules/release/downloads.js'
 import { NoticeService } from './modules/release/notices.pg.js'
@@ -204,6 +205,7 @@ const assist = new AssistService({
 })
 
 const projects = new PgProjectRepository(infra.db)
+const projectCopy = new PgProjectCopyService(infra.db)
 const spaceRepository = new PgSpaceRepository(infra.db, assets)
 const spaceEditor = new SpaceEditor({
   db: infra.db,
@@ -421,6 +423,7 @@ const app = await buildApp({
   directory: new Directory(infra.db, auth),
   loggerInstance: logger,
   projects,
+  projectCopy,
   spaces: spaceRepository,
   spaceEditor,
   poiEditor,

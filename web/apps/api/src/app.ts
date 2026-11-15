@@ -42,6 +42,7 @@ import {
 } from './modules/notification/repository.js'
 import type { PhrasebookService } from './modules/phrasebook/service.pg.js'
 import type { PlatformService } from './modules/platform/service.pg.js'
+import type { ProjectCopyService } from './modules/project/copy.js'
 import { InMemoryProjectRepository, type ProjectRepository } from './modules/project/repository.js'
 import { seedProjects } from './modules/project/seed.js'
 import { type DownloadSigner, registerArtifactDownloads } from './modules/release/downloads.js'
@@ -92,6 +93,8 @@ export interface BuildAppOptions {
   resolvePrincipal?: ResolvePrincipal
   /** 项目仓储：生产为 PgProjectRepository；不传时用内存占位数据（仅单测） */
   projects?: ProjectRepository
+  /** 项目复制（二期 2E）：生产为 PgProjectCopyService；不传时复制接口返回 SERVICE_UNAVAILABLE（仅单测） */
+  projectCopy?: ProjectCopyService
   /** 空间、点位、路线仓储：生产为 PgSpaceRepository；不传时为空（仅单测） */
   spaces?: SpaceRepository
   /** 空间编辑与底图（M2）：生产为 SpaceEditor；不传时这些写接口返回 SERVICE_UNAVAILABLE（仅单测） */
@@ -285,6 +288,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     systemDeps: { countClientError: (kind) => metrics.clientErrors.inc({ kind }) },
     brain: options.brain,
     projects: options.projects ?? new InMemoryProjectRepository(seedProjects()),
+    projectCopy: options.projectCopy,
     spaces: options.spaces ?? new InMemorySpaceRepository(),
     spaceEditor: options.spaceEditor,
     poiEditor: options.poiEditor,
