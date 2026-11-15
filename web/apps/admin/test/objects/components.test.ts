@@ -138,6 +138,19 @@ describe('物件基件', () => {
     expect(grip.getAttribute('aria-disabled')).toBe('true')
   })
 
+  it('禁用的危险按钮不渲染按住进度轨', () => {
+    render(h(ObjButton, { variant: 'danger', disabled: true }, '移除'))
+    expect(container.querySelector('.zj-obj-btn__hold')).toBeNull()
+    expect(container.querySelector('.zj-obj-btn__hold-fill')).toBeNull()
+    expect(one('.zj-obj-btn').getAttribute('data-state')).toBe('disabled')
+  })
+
+  it('可用的危险按钮仍带按住进度轨', () => {
+    render(h(ObjButton, { variant: 'danger' }, '移除'))
+    expect(one('.zj-obj-btn__hold')).not.toBeNull()
+    expect(one('.zj-obj-btn__hold-fill')).not.toBeNull()
+  })
+
   it('禁用样式是平块：不整体降透明度、无渐变 / 厚度 / 影 / 按压位移', () => {
     const css = readFileSync(join(import.meta.dirname, '../../src/objects/components.css'), 'utf8')
     const block = (selector: string) => {

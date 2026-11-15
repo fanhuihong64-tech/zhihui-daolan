@@ -258,7 +258,7 @@ export function ObjButton({
       <span className="zj-obj-btn__content" data-hidden={loading ? '' : undefined}>
         {children}
       </span>
-      {danger ? (
+      {danger && !off ? (
         <span className="zj-obj-btn__hold" aria-hidden="true">
           <span className="zj-obj-btn__hold-fill" />
         </span>

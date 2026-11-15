@@ -479,6 +479,11 @@ a.zj-obj-btn:active {
   transform: scaleX(1);
   transition: transform var(--zj-obj-hold) linear;
 }
+/* 禁用就是平块：按住进度轨整条不出现，也不给「可以按住」的暗示 */
+.zj-obj-btn[data-state="disabled"] .zj-obj-btn__hold,
+.zj-obj-btn:disabled .zj-obj-btn__hold {
+  display: none;
+}
 
 /* ── 抓手件：浮起 + 左侧握纹，能拖走 ───────────────────────────── */
 .zj-obj-grip {
