@@ -1,17 +1,24 @@
+import { randomBytes, randomInt } from 'node:crypto'
 import {
+  type AuditEvent,
   CUSTOMIZE_TEMPLATES,
   DEFAULT_DEVICE_NAMING,
   DEVICE_ONLINE_WINDOW_SECONDS,
   type DeviceType,
   type PlatformCertificate,
   type PlatformCustomer,
+  type PlatformCustomerAdmin,
+  type PlatformCustomerDetail,
+  type PlatformCustomerMember,
   type PlatformOverview,
+  type PlatformProjectCreated,
   type PlatformSystem,
   type PlatformTemplate,
   type Project,
   type ProjectCover,
   type ProjectProgress,
   type ProjectSummary,
+  ROLE_TEMPLATE_BY_KEY,
 } from '@zhijing/contract'
 import {
   and,
@@ -78,6 +85,166 @@ function pgCode(error: unknown): string | undefined {
     if (typeof code === 'string') return code
   }
   return undefined
+}
+
+/** 撞到的唯一索引名（drizzle 会包一层，沿 cause 链找） */
+function uniqueConstraint(error: unknown): string | undefined {
+  for (let e: unknown = error; e instanceof Error; e = e.cause) {
+    const constraint = (e as { constraint?: unknown }).constraint
+    if (typeof constraint === 'string') return constraint
+  }
+  return undefined
+}
+
+const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567'
+
+function randomSlugTail(length = 6): string {
+  const bytes = randomBytes(length)
+  let out = ''
+  for (const byte of bytes) out += SLUG_ALPHABET[byte & 31]
+  return out
+}
+
+/**
+ * 单位标识自动生成：名称里的 ASCII 字母数字转小写、非字母数字并成连字符；
+ * 没有可用的 ASCII 片段时用 `c-` 加 6 位小写 base32 随机。撞唯一索引由调用方换一个重试。
+ */
+function slugFromName(name: string): string {
+  const base = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '')
+  return base || `c-${randomSlugTail()}`
+}
+
+/** 项目短码：P- 加 6 位大写 base32 随机；同一客户内撞了由调用方重试 */
+function randomProjectCode(): string {
+  return `P-${randomSlugTail(6).toUpperCase()}`
+}
+
+/** 设备命名用的项目简称：名称去掉空白后的前 12 个字 */
+function shortNameFromName(name: string): string {
+  return name.replace(/\s+/g, '').slice(0, 12) || name.slice(0, 12)
+}
+
+const PASSWORD_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+
+function passwordChar(alphabet: string): string {
+  return alphabet[randomInt(alphabet.length)] ?? 'x'
+}
+
+/** 一次性初始密码：16 位，大小写与数字各至少一个；只在返回结果里出现一次，不写日志 */
+function generatePassword(): string {
+  const chars = [
+    passwordChar('ABCDEFGHJKLMNPQRSTUVWXYZ'),
+    passwordChar('abcdefghijkmnopqrstuvwxyz'),
+    passwordChar('23456789'),
+  ]
+  while (chars.length < 16) chars.push(passwordChar(PASSWORD_LETTERS))
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1)
+    const a = chars[i] as string
+    chars[i] = chars[j] as string
+    chars[j] = a
+  }
+  return chars.join('')
+}
+
+/**
+ * 平台的两个审计动作（契约 AUDIT_ACTIONS 与后台审计标签里都已登记）。
+ */
+const PLATFORM_PROJECT_CREATED: AuditEvent['action'] = 'platform.project.created'
+const PLATFORM_CUSTOMER_ADMIN_ADDED: AuditEvent['action'] = 'platform.customer.admin_added'
+
+type NormalizedIdentifier = { kind: 'email' | 'phone'; value: string }
+
+/**
+ * 给客户加一个管理员成员资格：已有账号只加成员资格、不改密码；
+ * 新账号没给密码时生成一次性密码（随结果返回一次，不入库明文）。
+ */
+async function ensureMember(
+  tx: Transaction,
+  input: {
+    tenantId: string
+    invitedBy: string
+    identifier: NormalizedIdentifier
+    displayName?: string | undefined
+    password?: string | undefined
+  },
+): Promise<{ userId: string; created: boolean; generatedPassword: string | null }> {
+  const column = input.identifier.kind === 'email' ? sql`email` : sql`phone`
+  const existing = await tx.execute<{ id: string }>(
+    sql`select id from users where ${column} = ${input.identifier.value}`,
+  )
+  const found = existing.rows[0]?.id
+  if (found) {
+    await tx.execute(
+      sql`insert into memberships (tenant_id, user_id, role_key, status, invited_by)
+          values (${input.tenantId}, ${found}, 'tenant.admin', 'active', ${input.invitedBy})
+          on conflict (tenant_id, user_id)
+          do update set role_key = 'tenant.admin', status = 'active'`,
+    )
+    return { userId: found, created: false, generatedPassword: null }
+  }
+  const secret = input.password ?? generatePassword()
+  const passwordHash = await hashPassword(secret)
+  const inserted = await tx.execute<{ id: string }>(
+    sql`insert into users (${column}, display_name, password_hash)
+        values (${input.identifier.value}, ${input.displayName?.trim() || '管理员'}, ${passwordHash})
+        returning id`,
+  )
+  const userId = inserted.rows[0]?.id as string
+  await tx.execute(
+    sql`insert into memberships (tenant_id, user_id, role_key, status, invited_by)
+        values (${input.tenantId}, ${userId}, 'tenant.admin', 'active', ${input.invitedBy})`,
+  )
+  return { userId, created: true, generatedPassword: input.password ? null : secret }
+}
+
+/** 在客户租户事务里建项目并生成预置点位类型；短码不给就生成，同客户内撞了换一个重试 */
+async function createProjectRow(
+  tx: Transaction,
+  input: {
+    tenantId: string
+    name: string
+    code?: string | undefined
+    shortName?: string | undefined
+    kind: Project['kind']
+    createdBy: string
+  },
+): Promise<{ id: string; code: string; shortName: string | null }> {
+  let code = input.code
+  if (!code) {
+    for (let i = 0; i < 8 && !code; i += 1) {
+      const candidate = randomProjectCode()
+      const hit = await tx.execute<{ ok: number }>(
+        sql`select 1 as ok from projects
+            where tenant_id = ${input.tenantId} and code = ${candidate} and deleted_at is null`,
+      )
+      if (!hit.rows[0]) code = candidate
+    }
+    if (!code) throw contractError('INTERNAL_ERROR')
+  }
+  const shortName = input.shortName ?? shortNameFromName(input.name)
+  const [row] = await tx
+    .insert(projects)
+    .values({
+      tenantId: input.tenantId,
+      name: input.name,
+      code,
+      shortName,
+      kind: input.kind,
+      status: 'active',
+      createdBy: input.createdBy,
+    })
+    .returning({ id: projects.id, code: projects.code, shortName: projects.shortName })
+  if (!row) throw contractError('INTERNAL_ERROR')
+  await seedPresetPoiTypes(tx, input.tenantId, row.id)
+  return row
 }
 
 const num = (v: unknown) => Number(v ?? 0)
@@ -195,83 +362,292 @@ export class PlatformService {
     actor: PlatformActor,
     input: {
       name: string
-      slug: string
+      slug?: string | undefined
       features: string[]
-      admin: { identifier: string; displayName: string; password: string }
-      project?: { name: string; code: string; shortName: string; kind: Project['kind'] } | undefined
+      admin?:
+        | { identifier: string; displayName?: string | undefined; password?: string | undefined }
+        | undefined
+      project?:
+        | {
+            name: string
+            code?: string | undefined
+            shortName?: string | undefined
+            kind: Project['kind']
+          }
+        | undefined
     },
   ) {
-    const id = normalizeIdentifier(input.admin.identifier)
-    if (!id) throw contractError('VALIDATION_FAILED', { issues: [] })
-    const passwordHash = await hashPassword(input.admin.password)
-    try {
-      const result = await this.#asPlatform(actor, async (tx) => {
-        const created = await tx.execute<{ id: string }>(
-          sql`select app_platform_create_customer(${input.name}, ${input.slug}, ${sql.raw(
-            `ARRAY[${input.features.map((f) => `'${f.replace(/'/g, '')}'`).join(',')}]::text[]`,
-          )}) as id`,
-        )
-        const tenantId = created.rows[0]?.id as string
-        // 平台方审计（当前事务租户 = 平台方）
-        await appendAudit(tx, {
-          tenantId: actor.tenantId,
-          actorUserId: actor.userId,
-          action: 'platform.customer.created',
-          targetType: 'tenant',
-          targetId: tenantId,
-          targetLabel: input.name,
-          after: { slug: input.slug, features: input.features },
-          ...(actor.ip ? { ip: actor.ip } : {}),
-          userAgent: actor.userAgent,
-          ...(actor.traceId ? { traceId: actor.traceId } : {}),
+    let identifier: NormalizedIdentifier | null = null
+    if (input.admin) {
+      identifier = normalizeIdentifier(input.admin.identifier)
+      if (!identifier)
+        throw contractError('VALIDATION_FAILED', {
+          issues: [{ path: ['admin', 'identifier'], message: '手机号或邮箱格式不对' }],
         })
-        // 切到新客户：建管理员成员资格与第一个项目（RLS WITH CHECK 以新租户为准）
-        await tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`)
-        const column = id.kind === 'email' ? sql`email` : sql`phone`
-        const existing = await tx.execute<{ id: string }>(
-          sql`select id from users where ${column} = ${id.value}`,
-        )
-        let userId = existing.rows[0]?.id
-        const adminCreated = !userId
-        if (!userId) {
-          const inserted = await tx.execute<{ id: string }>(
-            sql`insert into users (${column}, display_name, password_hash)
-                values (${id.value}, ${input.admin.displayName}, ${passwordHash}) returning id`,
+    }
+    const explicitSlug = input.slug !== undefined
+    let slug = input.slug ?? slugFromName(input.name)
+    // 自动生成撞唯一索引时换一个重试（事务已回滚，不会留下半截数据）
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        return await this.#asPlatform(actor, async (tx) => {
+          const created = await tx.execute<{ id: string }>(
+            sql`select app_platform_create_customer(${input.name}, ${slug}, ${sql.raw(
+              `ARRAY[${input.features.map((f) => `'${f.replace(/'/g, '')}'`).join(',')}]::text[]`,
+            )}) as id`,
           )
-          userId = inserted.rows[0]?.id as string
-        }
-        await tx.execute(
-          sql`insert into memberships (tenant_id, user_id, role_key, status, invited_by)
-              values (${tenantId}, ${userId}, 'tenant.admin', 'active', ${actor.userId})`,
-        )
-        let projectId: string | null = null
-        if (input.project) {
-          const p = await tx
-            .insert(projects)
-            .values({
+          const tenantId = created.rows[0]?.id as string
+          // 平台方审计（当前事务租户 = 平台方）
+          await appendAudit(tx, {
+            tenantId: actor.tenantId,
+            actorUserId: actor.userId,
+            action: 'platform.customer.created',
+            targetType: 'tenant',
+            targetId: tenantId,
+            targetLabel: input.name,
+            after: { slug, features: input.features },
+            ...(actor.ip ? { ip: actor.ip } : {}),
+            userAgent: actor.userAgent,
+            ...(actor.traceId ? { traceId: actor.traceId } : {}),
+          })
+          // 切到新客户：建管理员成员资格与第一个项目（RLS WITH CHECK 以新租户为准）
+          await tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`)
+          let adminCreated = false
+          let generatedPassword: string | null = null
+          let userId: string | null = null
+          if (input.admin && identifier) {
+            const member = await ensureMember(tx, {
+              tenantId,
+              invitedBy: actor.userId,
+              identifier,
+              displayName: input.admin.displayName,
+              password: input.admin.password,
+            })
+            adminCreated = member.created
+            generatedPassword = member.generatedPassword
+            userId = member.userId
+          }
+          let projectId: string | null = null
+          if (input.project) {
+            const p = await createProjectRow(tx, {
               tenantId,
               name: input.project.name,
               code: input.project.code,
               shortName: input.project.shortName,
               kind: input.project.kind,
-              status: 'active',
-              createdBy: userId,
+              createdBy: userId ?? actor.userId,
             })
-            .returning({ id: projects.id })
-          projectId = p[0]?.id ?? null
-          if (projectId) await seedPresetPoiTypes(tx, tenantId, projectId)
+            projectId = p.id
+          }
+          await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
+          if (projectId && input.project)
+            await this.#auditProjectCreated(tx, actor, tenantId, projectId, input.project.name)
+          const row = (
+            await tx.execute<Row>(
+              sql`select * from app_platform_customers() where id = ${tenantId}`,
+            )
+          ).rows[0] as Row
+          return {
+            customer: toCustomer(row),
+            projectId,
+            adminCreated,
+            generatedPassword,
+          }
+        })
+      } catch (error) {
+        const constraint = uniqueConstraint(error)
+        if (constraint === 'tenants_slug_key') {
+          if (explicitSlug) throw contractError('NAME_TAKEN', { field: 'slug' })
+          slug = `c-${randomSlugTail()}`
+          continue
         }
-        await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
-        const row = (
-          await tx.execute<Row>(sql`select * from app_platform_customers() where id = ${tenantId}`)
-        ).rows[0] as Row
-        return { customer: toCustomer(row), projectId, adminCreated }
-      })
-      return result
-    } catch (error) {
-      if (pgCode(error) === UNIQUE_VIOLATION) throw contractError('NAME_TAKEN', { field: 'slug' })
-      throw error
+        if (constraint === 'projects_tenant_code_key') {
+          if (input.project?.code) throw contractError('NAME_TAKEN', { field: 'code' })
+          continue
+        }
+        // 账号在并发下刚被别人建出来：重试会走「已有账号只加成员资格」
+        if (constraint === 'users_email_key' || constraint === 'users_phone_key') continue
+        throw error
+      }
     }
+    throw contractError('INTERNAL_ERROR')
+  }
+
+  /** 平台视角的单个客户：单位、项目与成员 */
+  async customer(actor: PlatformActor, customerId: string): Promise<PlatformCustomerDetail> {
+    const base = await this.#asPlatform(actor, async (tx) => {
+      const row = (
+        await tx.execute<Row>(sql`select * from app_platform_customers() where id = ${customerId}`)
+      ).rows[0]
+      if (!row) throw contractError('NOT_FOUND')
+      const projects = (
+        await tx.execute<Row>(
+          sql`select * from app_platform_projects() where tenant_id = ${customerId}`,
+        )
+      ).rows
+      // 成员要读客户租户的 memberships（RLS）：平台身份已校验过，临时切上下文再切回来
+      await tx.execute(sql`select set_config('app.tenant_id', ${customerId}, true)`)
+      const members = (
+        await tx.execute<Row>(sql`
+          select m.user_id, u.display_name, coalesce(u.email, u.phone) as account,
+            m.role_key, m.status
+          from memberships m join users u on u.id = m.user_id
+          where m.tenant_id = ${customerId} and m.status <> 'disabled'
+          order by m.created_at`)
+      ).rows
+      await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
+      return { row, projects, members }
+    })
+    const covers = await withTenant(this.#db, customerId, (tx) =>
+      coversOf(
+        tx,
+        base.projects.map((r) => String(r.id)),
+      ),
+    )
+    return {
+      customer: toCustomer(base.row),
+      projects: base.projects.map((r) => toSummary(r, covers.get(String(r.id)) ?? null)),
+      members: base.members.map(toMember),
+    }
+  }
+
+  /** 平台给已有客户建项目：只给名称，短码与简称自动生成 */
+  async createCustomerProject(
+    actor: PlatformActor,
+    input: {
+      id: string
+      name: string
+      code?: string | undefined
+      shortName?: string | undefined
+      kind: Project['kind']
+    },
+  ): Promise<PlatformProjectCreated> {
+    // 自动短码撞了（并发插入）就换一个重试；显式给的照旧报 NAME_TAKEN
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        return await this.#asPlatform(actor, async (tx) => {
+          const customer = (
+            await tx.execute<Row>(
+              sql`select id from app_platform_customers() where id = ${input.id}`,
+            )
+          ).rows[0]
+          if (!customer) throw contractError('NOT_FOUND')
+          await tx.execute(sql`select set_config('app.tenant_id', ${input.id}, true)`)
+          const row = await createProjectRow(tx, {
+            tenantId: input.id,
+            name: input.name,
+            code: input.code,
+            shortName: input.shortName,
+            kind: input.kind,
+            createdBy: actor.userId,
+          })
+          await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
+          await this.#auditProjectCreated(tx, actor, input.id, row.id, input.name)
+          return {
+            projectId: row.id,
+            name: input.name,
+            code: row.code,
+            shortName: row.shortName,
+          }
+        })
+      } catch (error) {
+        const constraint = uniqueConstraint(error)
+        if (constraint === 'projects_tenant_code_key') {
+          if (input.code) throw contractError('NAME_TAKEN', { field: 'code' })
+          continue
+        }
+        throw error
+      }
+    }
+    throw contractError('INTERNAL_ERROR')
+  }
+
+  /** 平台给已有客户加管理员：已有账号只加成员资格、不改密码 */
+  async createCustomerAdmin(
+    actor: PlatformActor,
+    input: {
+      id: string
+      identifier: string
+      displayName?: string | undefined
+      password?: string | undefined
+    },
+  ): Promise<PlatformCustomerAdmin> {
+    const identifier = normalizeIdentifier(input.identifier)
+    if (!identifier)
+      throw contractError('VALIDATION_FAILED', {
+        issues: [{ path: ['identifier'], message: '手机号或邮箱格式不对' }],
+      })
+    // 账号在并发下刚被人建出来：重试会走「已有账号只加成员资格」
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.#asPlatform(actor, async (tx) => {
+          const customer = (
+            await tx.execute<Row>(
+              sql`select id, name from app_platform_customers() where id = ${input.id}`,
+            )
+          ).rows[0]
+          if (!customer) throw contractError('NOT_FOUND')
+          await tx.execute(sql`select set_config('app.tenant_id', ${input.id}, true)`)
+          const member = await ensureMember(tx, {
+            tenantId: input.id,
+            invitedBy: actor.userId,
+            identifier,
+            displayName: input.displayName,
+            password: input.password,
+          })
+          await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
+          // 给客户加管理员是授权操作：留一条平台审计，after 里不放密码
+          await appendAudit(tx, {
+            tenantId: actor.tenantId,
+            actorUserId: actor.userId,
+            action: PLATFORM_CUSTOMER_ADMIN_ADDED,
+            targetType: 'tenant',
+            targetId: String(customer.id),
+            targetLabel: String(customer.name),
+            after: {
+              userId: member.userId,
+              account: identifier.value,
+              adminCreated: member.created,
+            },
+            ...(actor.ip ? { ip: actor.ip } : {}),
+            userAgent: actor.userAgent,
+            ...(actor.traceId ? { traceId: actor.traceId } : {}),
+          })
+          return {
+            userId: member.userId,
+            adminCreated: member.created,
+            generatedPassword: member.generatedPassword,
+          }
+        })
+      } catch (error) {
+        const constraint = uniqueConstraint(error)
+        if (constraint === 'users_email_key' || constraint === 'users_phone_key') continue
+        throw error
+      }
+    }
+    throw contractError('NAME_TAKEN', { field: 'identifier' })
+  }
+
+  /** 平台审计：平台方在某个客户下建了项目 */
+  async #auditProjectCreated(
+    tx: Transaction,
+    actor: PlatformActor,
+    tenantId: string,
+    projectId: string,
+    name: string,
+  ) {
+    await appendAudit(tx, {
+      tenantId: actor.tenantId,
+      actorUserId: actor.userId,
+      action: PLATFORM_PROJECT_CREATED,
+      targetType: 'project',
+      targetId: projectId,
+      targetLabel: name,
+      after: { tenantId },
+      ...(actor.ip ? { ip: actor.ip } : {}),
+      userAgent: actor.userAgent,
+      ...(actor.traceId ? { traceId: actor.traceId } : {}),
+    })
   }
 
   async projects(actor: PlatformActor): Promise<{ items: ProjectSummary[] }> {
@@ -984,6 +1360,18 @@ function toCustomer(r: Row): PlatformCustomer {
     devicesOnline: num(r.devices_online),
     members: num(r.members),
     adminAccount: (r.admin_label as string | null) ?? null,
+  }
+}
+
+function toMember(r: Row): PlatformCustomerMember {
+  const roleKey = String(r.role_key)
+  return {
+    userId: String(r.user_id),
+    displayName: String(r.display_name ?? ''),
+    account: (r.account as string | null) ?? null,
+    roleKey,
+    roleName: ROLE_TEMPLATE_BY_KEY.get(roleKey)?.name ?? roleKey,
+    status: String(r.status),
   }
 }
 

@@ -114,6 +114,8 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'insight.exported': '导出数据统计',
   'auth.tenant.entered': '以平台身份进入客户单位',
   'platform.customer.created': '开通客户',
+  'platform.customer.admin_added': '平台添加管理员',
+  'platform.project.created': '平台新建项目',
   'platform.template.created': '新建平台模板',
   'platform.device_type.saved': '保存设备类型',
   'platform.naming.saved': '修改设备命名规则',

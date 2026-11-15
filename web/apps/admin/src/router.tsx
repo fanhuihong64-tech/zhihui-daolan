@@ -266,6 +266,12 @@ const platformCustomersRoute = page(
   { module: 'platform-customers', crumbs: ['客户与项目'] },
   ['create'],
 )
+const platformCustomerRoute = page(
+  '/platform/customers/$id',
+  () => import('./pages/platform/customer.tsx'),
+  'PlatformCustomerPage',
+  { module: 'platform-customers', crumbs: ['客户与项目', '客户'] },
+)
 const platformDevicesRoute = page(
   '/platform/devices',
   () => import('./pages/platform/devices.tsx'),
@@ -346,6 +352,7 @@ export const routeTree = rootRoute.addChildren([
     insightRoute,
     platformRoute,
     platformCustomersRoute,
+    platformCustomerRoute,
     platformDevicesRoute,
     platformTypesRoute,
     platformTemplatesRoute,
