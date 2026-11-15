@@ -27,7 +27,39 @@ export const projectListOutputSchema = cursorPageSchema(projectSchema).meta({
   title: '项目列表（一页）',
 })
 
+/** 项目短码：与 Project.code 同一套规则，用户显式填时用。 */
+export const projectCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Z0-9-]{2,32}$/, '2–32 位大写字母、数字或连字符')
+
 export const project = {
+  create: base
+    .meta({ permission: 'project.project.create', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/projects`,
+      summary: '新建项目',
+      description:
+        '在本单位里新建一个项目（新建者进得去）。不填 code 时自动生成 P- 开头的短码；不填 shortName 时取名称去空白后前 12 字。',
+      tags: ['project'],
+    })
+    .errors(errorsFor('NAME_TAKEN'))
+    .input(
+      z.object({
+        name: z.string().trim().min(1).max(100).meta({ description: '项目名称' }),
+        shortName: z
+          .string()
+          .trim()
+          .min(1)
+          .max(12)
+          .optional()
+          .meta({ description: '项目简称，设备自动命名用；不填时取名称前 12 字' }),
+        code: projectCodeSchema.optional().meta({ description: '项目短码；不填时自动生成' }),
+      }),
+    )
+    .output(projectSchema),
+
   list: base
     .meta({ permission: 'project.project.read' })
     .route({

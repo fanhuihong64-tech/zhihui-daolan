@@ -32,7 +32,7 @@ sealed interface RolloutNoticeView {
 fun contentVersionLabel(seq: Long): String = "ZJ1.$seq"
 
 /**
- * 下发提示条的状态机（docs/App适配清单.md 的 B3-5 节）：
+ * 下发提示条的状态机（docs/历史/App适配清单.md 的 B3-5 节）：
  * - 两个入口：网关下行的 `rollout.notice`（下发一开始就发，含后批）与 `command(updateContent)` 里可选的 `notice`；
  * - 进度跟 [ContentSyncMonitor] 的 [ContentSyncProgress] 走：下载中 → 百分比，等空闲（已校验）→ 就绪，切完 → 已更新；
  * - 设置类指令（音量、亮度、开关机）一律不弹；`notice` 缺失按 content、非 quiet；

@@ -58,7 +58,7 @@ object ActivationCodes {
 }
 
 /**
- * 激活码输错冷却（docs/M1-实施计划.md §9.2：输错 5 次进入 10 分钟冷却）。服务端按注册与 IP 限流，
+ * 激活码输错冷却（docs/历史/M1-实施计划.md §9.2：输错 5 次进入 10 分钟冷却）。服务端按注册与 IP 限流，
  * 这里在终端先挡住，并把服务端给的 retryAfterSeconds 当作更权威的冷却结束时间。
  */
 class AttemptLimiter(private val maxFailures: Int = 5, private val windowMs: Long = 10 * 60_000L) {

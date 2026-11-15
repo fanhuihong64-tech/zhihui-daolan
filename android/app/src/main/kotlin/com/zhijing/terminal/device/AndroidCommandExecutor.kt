@@ -51,7 +51,7 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 /**
- * 远程指令的执行（docs/M1-实施计划.md §3.5、§9.2）。每条指令都有回执；做不到的如实回 rejected 并说明原因。
+ * 远程指令的执行（docs/历史/M1-实施计划.md §3.5、§9.2）。每条指令都有回执；做不到的如实回 rejected 并说明原因。
  */
 class AndroidCommandExecutor(
     private val context: Context,

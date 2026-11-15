@@ -97,4 +97,73 @@ test.describe('平台层 @platform', () => {
     await expect(page.getByRole('heading', { level: 1, name: customer })).toBeVisible()
     await expect(page.getByRole('button', { name: new RegExp(project) })).toBeVisible()
   })
+
+  test('已有管理员仍可再加：390 抽屉底栏不被通知挡住，密码框关掉后提示不再提密码', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('zj.motion', 'reduce'))
+
+    await page.goto('/login')
+    await page.getByLabel('手机号或邮箱').fill(identifier as string)
+    await page.getByLabel('密码').fill(password as string)
+    await page.getByRole('button', { name: '登录' }).click()
+    await expect(page).toHaveURL(/\/platform$/)
+
+    const nav = page.getByRole('navigation').first()
+    await nav.getByRole('link', { name: '客户与项目' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: '客户与项目' })).toBeVisible()
+
+    // 开通一个只有名字的客户，落到客户页
+    const stamp = Date.now().toString(36)
+    const customer = `加管理员客户 ${stamp}`
+    await page.getByRole('button', { name: '开通客户' }).first().click()
+    const createSheet = page.getByRole('dialog', { name: '开通客户' })
+    await createSheet.getByLabel('客户名称').fill(customer)
+    await createSheet.getByRole('button', { name: '开通这个客户' }).click()
+    await expect(page).toHaveURL(/\/platform\/customers\/[0-9a-f-]+$/)
+    await expect(page.getByRole('heading', { level: 1, name: customer })).toBeVisible()
+    await expect(page.getByText('还没有管理员')).toBeVisible()
+
+    // 手机档：抽屉从底部升起，底栏按钮必须露出来
+    await page.setViewportSize({ width: 390, height: 844 })
+
+    // 第一个管理员：给了密码，没有一次性密码框
+    const first = `one-${stamp}@zj.test`
+    await page.getByTestId('zj-add-admin').click()
+    const sheet = page.getByRole('dialog', { name: '添加管理员' })
+    await sheet.getByLabel('管理员账号').fill(first)
+    await sheet.getByLabel('初始密码').fill('First-Admin-Pass-2026')
+    await sheet.getByRole('button', { name: '添加管理员' }).click()
+    await expect(sheet).toHaveCount(0)
+    await expect(page.getByTestId('zj-customer-admin')).toHaveCount(1)
+    await expect(page.getByRole('status').filter({ hasText: '已添加管理员' })).toBeVisible()
+
+    // 已有管理员：列表末尾仍有「添加管理员」；旧提示条还挂着时打开抽屉并提交
+    await expect(page.getByTestId('zj-add-admin')).toBeVisible()
+    await page.getByTestId('zj-add-admin').click()
+    const secondSheet = page.getByRole('dialog', { name: '添加管理员' })
+    const second = `two-${stamp}@zj.test`
+    await secondSheet.getByLabel('管理员账号').fill(second)
+    await secondSheet.getByRole('button', { name: '添加管理员' }).click()
+
+    // 密码留空 → 一次性密码框（标题变成「管理员加好了」）；复制产生的提示条不能盖住底栏「完成」
+    await page.getByTestId('zj-generated-password').waitFor()
+    const resultSheet = page.getByRole('dialog')
+    await resultSheet.getByRole('button', { name: '复制密码' }).click()
+    await expect(page.getByRole('status').filter({ hasText: '密码已复制' })).toBeVisible()
+    await resultSheet.getByRole('button', { name: '完成' }).click()
+    await expect(resultSheet).toHaveCount(0)
+
+    // 密码框关掉后：只留结果提示，任何提示条都不再提「这串密码 / 只显示这一次」
+    await expect(
+      page.getByRole('status').filter({ hasText: `已添加管理员 ${second}` }),
+    ).toBeVisible()
+    await expect(page.getByText('只显示这一次')).toHaveCount(0)
+    await expect(page.getByText('这串密码')).toHaveCount(0)
+
+    // 两个管理员都在列表里
+    await expect(page.getByTestId('zj-customer-admin')).toHaveCount(2)
+    await expect(page.getByTestId('zj-customer-admin').filter({ hasText: second })).toBeVisible()
+  })
 })

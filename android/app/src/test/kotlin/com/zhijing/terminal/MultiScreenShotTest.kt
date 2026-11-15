@@ -215,7 +215,7 @@ class MultiScreenShotTest {
     private fun settingsAddress(device: String, res: String) = capture("$device-settings-address") {
         ServerSettingsScreen(
             settingsState(entered = 4),
-            "https://zhijing.dynv6.net:8443",
+            "https://zj.example.com:8443",
             activated = true,
             info = info(res),
             onClose = {},

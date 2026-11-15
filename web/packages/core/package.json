@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/core",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
   "description": "通用工具：UUIDv7 ID、Result、游标分页、幂等键、坐标系转换",
   "type": "module",

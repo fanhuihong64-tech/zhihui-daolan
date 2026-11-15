@@ -5,7 +5,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
- * 已处理指令台账（docs/M1-实施计划.md §3.6）：按 commandId 去重，保留最近 [capacity] 条，落盘以便重启后仍能识别重复下发。
+ * 已处理指令台账（docs/历史/M1-实施计划.md §3.6）：按 commandId 去重，保留最近 [capacity] 条，落盘以便重启后仍能识别重复下发。
  * 每条记最终回执（JSON 信封 payload）；为 null 表示收到后还没执行完（执行中断电 / 崩溃）。
  */
 class CommandLedger(private val file: File?, private val capacity: Int = 500) {

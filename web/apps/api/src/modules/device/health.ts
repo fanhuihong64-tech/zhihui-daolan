@@ -30,7 +30,7 @@ export const HEALTH_THRESHOLDS = {
   connectsPerHour: 6,
 } as const
 
-/** 规则版健康评估（docs/M1-实施计划.md §3.7）。纯函数，便于单测与以后换模型。 */
+/** 规则版健康评估（docs/历史/M1-实施计划.md §3.7）。纯函数，便于单测与以后换模型。 */
 export const assessHealthByRules: HealthAssessor = (s, history) => {
   const issues: DeviceHealthIssue[] = []
   const t = HEALTH_THRESHOLDS

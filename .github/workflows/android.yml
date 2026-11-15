@@ -23,8 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # versionCode 按 git 提交数算，要完整历史
-          fetch-depth: 0
+          # 版本号由 -Pzhijing.versionName / ZJ_BUILD 决定，不依赖 git 提交数
+          fetch-depth: 1
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v5

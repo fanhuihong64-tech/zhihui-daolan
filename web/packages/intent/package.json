@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/intent",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
   "description": "⌘K 意图解析：可插拔接口 + 默认本地规则引擎（同义词词典、拼音全拼/首字母、错别字容错、相对时间、指代、frecency），预留大模型与向量检索适配位",
   "type": "module",

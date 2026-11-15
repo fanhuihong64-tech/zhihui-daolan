@@ -148,6 +148,14 @@ const projectsRoute = page('/projects', () => import('./pages/projects.tsx'), 'P
   module: 'project',
   crumbs: ['项目一览'],
 })
+/** 新建项目向导：单位管理员从项目一览进来；没有创建权限的账号直接打开会落到无权限页 */
+const newProjectRoute = page(
+  '/projects/new',
+  () => import('./pages/new-project/page.tsx'),
+  'NewProjectPage',
+  { module: 'project', crumbs: ['项目一览', '新建项目'] },
+  ['project'],
+)
 const spaceRoute = page(
   '/space',
   () => import('./pages/space.tsx'),
@@ -336,6 +344,7 @@ export const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     homeRoute,
     projectsRoute,
+    newProjectRoute,
     spaceRoute,
     contentRoute,
     knowledgeRoute,

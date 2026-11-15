@@ -12,7 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 内容对账（docs/M1-实施计划.md §3.5「刷新内容」）：把本机当前内容哈希报给 `device-auth/content`，按面向本机的最新一次下发
+ * 内容对账（docs/历史/M1-实施计划.md §3.5「刷新内容」）：把本机当前内容哈希报给 `device-auth/content`，按面向本机的最新一次下发
  * 得到期望版本。需要更新时 api 已（重新）下发 updateContent 指令、网关会推过来，终端按指令 ID 去重，这里不自己下载。
  *
  * 起因：收到「刷新内容」指令为 command（会把上次失败的本机目标重新下发）；进程里第一次连上为 boot，之后每次重连为 reconnect。

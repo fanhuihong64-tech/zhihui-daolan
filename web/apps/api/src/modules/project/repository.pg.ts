@@ -15,6 +15,7 @@ import {
   sql,
   withTenant,
 } from '@zhijing/db'
+import { appendAudit } from '../../auth/access.js'
 import { buildEvent } from '../../events.js'
 import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
 import {
@@ -38,6 +39,9 @@ export function projectScopeCondition(scope: ProjectScope | undefined): SQL | un
 
 /** PG 唯一约束冲突 */
 const UNIQUE_VIOLATION = '23505'
+
+/** 平台方租户里不建项目：客户的项目由平台在客户页「新建项目」建。 */
+class PlatformTenantWriteError extends Error {}
 
 function toProject(row: ProjectRow): Project {
   return {
@@ -118,12 +122,19 @@ export class PgProjectRepository implements ProjectRepository {
   async create(input: CreateProjectInput) {
     try {
       const project = await withTenant(this.#db, input.tenantId, async (tx) => {
+        // 平台方租户没有项目（客户的项目在客户页建）；同一事务里判断，不硬编码租户
+        const platform = await tx.execute<{ platform: boolean }>(
+          sql`select app_current_tenant_is_platform() as platform`,
+        )
+        if (platform.rows[0]?.platform) throw new PlatformTenantWriteError()
         const [row] = await tx
           .insert(projects)
           .values({
             tenantId: input.tenantId,
             name: input.name,
             code: input.code,
+            shortName: input.shortName ?? null,
+            createdBy: input.createdBy ?? null,
             ...(input.timeZone ? { timeZone: input.timeZone } : {}),
             ...(input.status ? { status: input.status } : {}),
           })
@@ -138,10 +149,23 @@ export class PgProjectRepository implements ProjectRepository {
             payload: { projectId: created.id, name: created.name },
           }),
         ])
+        await appendAudit(tx, {
+          tenantId: input.tenantId,
+          actorUserId: input.createdBy ?? null,
+          action: 'project.created',
+          targetType: 'project',
+          targetId: created.id,
+          targetLabel: created.name,
+          after: { name: created.name, code: created.code, shortName: created.shortName },
+          ...(input.ip ? { ip: input.ip } : {}),
+          userAgent: input.userAgent,
+          ...(input.traceId ? { traceId: input.traceId } : {}),
+        })
         return created
       })
       return ok(project)
     } catch (error) {
+      if (error instanceof PlatformTenantWriteError) return err('PLATFORM_TENANT' as const)
       if (pgCode(error) === UNIQUE_VIOLATION) return err('PROJECT_CODE_TAKEN' as const)
       throw error
     }

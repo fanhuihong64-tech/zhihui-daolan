@@ -1,4 +1,4 @@
-// Command loadtest 是设备网关的压测客户端（docs/M1-实施计划.md §5、docs/性能基线.md）。
+// Command loadtest 是设备网关的压测客户端（docs/历史/M1-实施计划.md §5、docs/性能基线.md）。
 //
 // 它不经过 api：用自带的 Ed25519 种子给每台模拟设备签访问令牌（网关以 GATEWAY_TOKEN_PUBLIC_KEYS 配对应公钥），
 // 建立 N 条长连接，按间隔发心跳；全部连上后，经 Redis 把指令 PUBLISH 到设备所在网关节点的频道

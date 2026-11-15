@@ -23,7 +23,7 @@ import com.zhijing.terminal.MainActivity
 import com.zhijing.terminal.R
 
 /**
- * 看门狗（docs/M1-实施计划.md §9.2：杀进程 5 秒内拉起）：
+ * 看门狗（docs/历史/M1-实施计划.md §9.2：杀进程 5 秒内拉起）：
  * - 独立进程 `:watchdog` 里的前台服务，每 [CHECK_MS] 看一次主进程在不在，不在就拉起导览界面；
  * - 另设每分钟一次的闹钟兜底把看门狗自己拉起来（前台服务被系统回收时）。
  * Android 10+ 后台启动界面受限：Device Owner 与默认桌面不受限，这是终端的正式装机方式；普通安装时拉起可能被系统拦截。

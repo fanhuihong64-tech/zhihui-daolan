@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/storage",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
   "description": "对象存储抽象：文件系统驱动（本地开发）与 S3 兼容驱动（MinIO、OSS、COS），同一接口",
   "type": "module",

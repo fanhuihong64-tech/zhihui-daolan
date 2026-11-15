@@ -216,7 +216,7 @@ const STAGE_FLOOR = { downloading: 0, verifying: 92, waiting_idle: 95, switching
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null)
 
 /**
- * 发布与下发服务（docs/M3-实施计划.md §2 I1–I2、§3.1）。
+ * 发布与下发服务（docs/历史/M3-实施计划.md §2 I1–I2、§3.1）。
  * 版本：发布前检查 → building 行 → worker 生成签名完整包与差分包 → ready（不可变）。
  * 下发：解析目标设备 → 分批 → 每台一条 updateContent 指令（离线上线补发）→ 回执推进每台状态 → 本批结束后按失败率决定下一批或暂停。
  */

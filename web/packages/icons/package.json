@@ -1,8 +1,8 @@
 {
   "name": "@zhijing/icons",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
-  "description": "知径品牌标「径印」（图形标、横版/单行组合，React 组件 + 静态 SVG）与图标资产生成（favicon、PWA、安卓自适应图标、启动页）",
+  "description": "知径品牌标「径印」（图形标、横版/单行组合，React 组件 + 静态 SVG）与 web 图标资产生成（favicon、PWA）",
   "type": "module",
   "sideEffects": false,
   "exports": {
