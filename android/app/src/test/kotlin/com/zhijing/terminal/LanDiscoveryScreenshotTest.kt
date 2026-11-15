@@ -78,6 +78,27 @@ class LanDiscoveryScreenshotTest {
         candidates = { emptyList() },
     )
 
+    /** 已经找到两张、还在扫：界面停在「正在找 + 有结果」的中间态 */
+    private fun partial() = LanDiscovery(
+        browser = {
+            listOf(
+                LanService("游客中心", listOf("10.0.0.8"), 8443),
+                LanService("北门服务中心", listOf("10.0.0.9"), 3000),
+            )
+        },
+        probe = { base ->
+            when (base) {
+                "https://10.0.0.8:8443" -> 18L
+                "http://10.0.0.9:3000" -> 42L
+                else -> {
+                    delay(Long.MAX_VALUE)
+                    null
+                }
+            }
+        },
+        candidates = { listOf("http://10.0.0.99:3000") },
+    )
+
     /** 一直卡在第一条探测上：界面停在「正在找」 */
     private fun searching() = LanDiscovery(
         browser = { listOf(LanService("游客中心", listOf("10.0.0.8"), 8443)) },
@@ -117,6 +138,14 @@ class LanDiscoveryScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun landscapeResults() = shotDone("landscape-results", state(results()), "1920×1080")
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun portraitPartial() = shotSearching("portrait-partial", state(partial()), "1080×1920")
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun landscapePartial() = shotSearching("landscape-partial", state(partial()), "1920×1080")
 
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)

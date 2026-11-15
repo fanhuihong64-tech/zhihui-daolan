@@ -1,5 +1,12 @@
 package com.zhijing.terminal.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,6 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -95,6 +105,7 @@ fun ServerSettingsScreen(
         address = server.apiBase
         scope.launch { state.test(server.apiBase) }
     }
+    val retry: () -> Unit = { state.startDiscovery(scope) }
     Column(
         Modifier
             .fillMaxSize()
@@ -111,7 +122,7 @@ fun ServerSettingsScreen(
                 SettingsIntro(currentUrl, info)
                 Spacer(Modifier.height(40.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Body(state, finding, address, { address = it }, currentUrl, activated, onClose, pick, { finding = false })
+                    Body(state, finding, address, { address = it }, currentUrl, activated, onClose, pick, { finding = false }, retry)
                 }
             }
         } else {
@@ -125,7 +136,7 @@ fun ServerSettingsScreen(
                     Modifier.weight(1f).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 ) {
-                    Body(state, finding, address, { address = it }, currentUrl, activated, onClose, pick, { finding = false })
+                    Body(state, finding, address, { address = it }, currentUrl, activated, onClose, pick, { finding = false }, retry)
                 }
             }
         }
@@ -157,11 +168,12 @@ private fun Body(
     onClose: () -> Unit,
     onPick: (FoundServer) -> Unit,
     onManual: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     when {
         !state.pinConfigured -> PinSetup(state, onClose)
         !state.unlocked -> PinGate(state, onClose)
-        finding -> DiscoveryPanel(state.discovery, onPick, onManual)
+        finding -> DiscoveryPanel(state.discovery, onPick, onManual, onRetry)
         else -> AddressForm(state, address, onAddress, activated, onClose)
     }
 }
@@ -391,13 +403,15 @@ private fun AddressForm(
 
 /**
  * 局域网查找：mDNS 与端口探测的结果随时冒出来，一台一张卡片（名称 + 地址 + 延迟），点一张就填进地址栏。
- * 还在找的时候给一句状态；一台都没找到时说明这个网络里没有，并把手动输入放在主按钮上。
+ * 还在找时标题下有一条细线里来回移动的进度头（状态靠形状，句子只是弱色小注）；
+ * 一台都没找到时说明这个网络里没有，并把「再找一次」放在主按钮下面。
  */
 @Composable
 private fun DiscoveryPanel(
     view: DiscoveryView,
     onPick: (FoundServer) -> Unit,
     onManual: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
@@ -406,34 +420,82 @@ private fun DiscoveryPanel(
         is DiscoveryView.Searching -> view.results
         is DiscoveryView.Done -> view.results
     }
-    Txt(stringResource(R.string.ss_discover_title), TerminalType.label, c.textMuted)
-    when {
-        view is DiscoveryView.Done && results.isEmpty() ->
+    val searching = view is DiscoveryView.Searching
+    val foundNothing = view is DiscoveryView.Done && results.isEmpty()
+    Column(Modifier.fillMaxWidth()) {
+        Txt(stringResource(R.string.ss_discover_title), TerminalType.label, c.textMuted)
+        if (searching) {
+            Spacer(Modifier.height(TerminalTokens.Space.control))
+            DiscoveryActivityLine()
+            Spacer(Modifier.height(TerminalTokens.Space.tight))
+            Txt(stringResource(R.string.ss_discover_searching), TerminalType.caption, c.textMuted)
+        }
+        if (foundNothing) {
+            Spacer(Modifier.height(TerminalTokens.Space.row))
             Txt(stringResource(R.string.ss_discover_empty), TerminalType.body, c.textPrimary)
-        else -> {
-            if (view is DiscoveryView.Searching) {
-                Txt(stringResource(R.string.ss_discover_searching), TerminalType.item, c.textPrimary)
+        }
+        if (results.isNotEmpty()) {
+            Spacer(Modifier.height(TerminalTokens.Space.row))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = m.scaled(360.dp))
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control),
+            ) {
+                results.forEach { server -> ServerCard(server, onPick) }
             }
-            if (results.isNotEmpty()) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = m.scaled(360.dp))
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.control),
-                ) {
-                    results.forEach { server -> ServerCard(server, onPick) }
-                }
+        }
+        Spacer(Modifier.height(TerminalTokens.Space.row))
+        // 没找到时「手动输入」是唯一出路，用主按钮；还在找 / 已有结果时它是退路，用次按钮。
+        // 只有空状态给「再找一次」：服务器可能刚开机、网线刚插好，重找不用退出重进。
+        ZjButton(
+            if (foundNothing) ZjButtonVariant.Primary else ZjButtonVariant.Secondary,
+            onManual,
+            Modifier.fillMaxWidth(),
+        ) { ZjButtonLabel(stringResource(R.string.ss_discover_manual)) }
+        if (foundNothing) {
+            Spacer(Modifier.height(TerminalTokens.Space.control))
+            ZjButton(ZjButtonVariant.Secondary, onRetry, Modifier.fillMaxWidth()) {
+                ZjButtonLabel(stringResource(R.string.ss_discover_retry))
             }
         }
     }
-    // 没找到时「手动输入」是唯一出路，用主按钮；还在找 / 已有结果时它是退路，用次按钮
-    val onlyWayOut = view is DiscoveryView.Done && results.isEmpty()
-    ZjButton(
-        if (onlyWayOut) ZjButtonVariant.Primary else ZjButtonVariant.Secondary,
-        onManual,
-        Modifier.fillMaxWidth(),
-    ) { ZjButtonLabel(stringResource(R.string.ss_discover_manual)) }
+}
+
+/**
+ * 进行中形状：2dp 细线里一段墨色圆头来回移动（只动绘制位置，不改宽高、不做呼吸 / 发光）。
+ * 这是全页唯一允许循环动效的地方——它本身就是「正在扫」的状态记号。
+ */
+@Composable
+private fun DiscoveryActivityLine() {
+    val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
+    val transition = rememberInfiniteTransition(label = "lan-search")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1_100, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "lan-search-head",
+    )
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(m.scaled(2.dp)),
+    ) {
+        val radius = CornerRadius(size.height / 2, size.height / 2)
+        drawRoundRect(color = c.textPrimary.copy(alpha = 0.08f), cornerRadius = radius)
+        val head = size.width * 0.28f
+        drawRoundRect(
+            color = c.textPrimary,
+            topLeft = Offset((size.width - head) * progress, 0f),
+            size = Size(head, size.height),
+            cornerRadius = radius,
+        )
+    }
 }
 
 /** 一台发现到的服务器：名称、地址、延迟；整行可点，点了填入并检查。 */

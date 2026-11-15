@@ -183,5 +183,6 @@
     <string name="ss_discover_searching">正在同一网络里找服务器…</string>
     <string name="ss_discover_empty">这个网络里没找到知径服务器，可能不在同一网络，或服务器没开</string>
     <string name="ss_discover_manual">手动输入</string>
+    <string name="ss_discover_retry">再找一次</string>
     <string name="ss_discover_latency">%1$d ms</string>
 </resources>

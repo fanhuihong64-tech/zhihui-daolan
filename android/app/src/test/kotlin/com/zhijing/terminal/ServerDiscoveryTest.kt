@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import com.zhijing.core.server.LanDiscovery
 import com.zhijing.core.server.LanProbe
 import com.zhijing.core.server.LanService
@@ -21,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 服务器设置里的局域网发现：没配地址时自动找、结果卡片点一张填进地址栏、一台没找到时给一句话与「手动输入」。
@@ -79,6 +81,34 @@ class ServerDiscoveryTest {
         // 地址填进表单；校验照旧由模拟的短超时探针给出结果，不影响「填进去」这件事
         compose.onNodeWithText("https://10.0.0.8:8443").assertIsDisplayed()
         compose.onNodeWithText("新地址").assertIsDisplayed()
+    }
+
+    @Test
+    fun `空状态点再找一次重新进入查找`() {
+        val calls = AtomicInteger(0)
+        val gate = CompletableDeferred<Unit>()
+        val finder = LanDiscovery(
+            browser = {
+                if (calls.getAndIncrement() == 0) {
+                    emptyList()
+                } else {
+                    gate.await()
+                    emptyList()
+                }
+            },
+            probe = { null },
+            candidates = { emptyList() },
+        )
+        val state = state(finder)
+        compose.setContent {
+            TerminalTheme { ServerSettingsScreen(state, null, activated = false, info = info(), onClose = {}) }
+        }
+        compose.waitUntil(5_000) { state.discovery is DiscoveryView.Done }
+        compose.onNodeWithText("再找一次").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { state.discovery is DiscoveryView.Searching }
+        compose.onNodeWithText("正在同一网络里找服务器…").assertIsDisplayed()
+        // 第二轮挂在假浏览上，收尾放行
+        gate.complete(Unit)
     }
 
     @Test
