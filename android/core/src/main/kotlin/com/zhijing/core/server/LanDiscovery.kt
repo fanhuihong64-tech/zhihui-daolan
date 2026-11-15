@@ -73,7 +73,7 @@ object LanScan {
      */
     fun targets(hosts: List<String>, table: List<DiscoveryPorts.Entry> = DiscoveryPorts.TABLE): List<String> =
         table.flatMap { entry ->
-            entry.schemes.flatMap { scheme -> hosts.map { host -> "$scheme://$host:${entry.port}" } }
+            entry.schemes.flatMap { scheme -> hosts.map { host -> apiUrl(scheme, host, entry.port) } }
         }
 }
 
@@ -118,7 +118,7 @@ class LanDiscovery(
                 .ifEmpty { listOf(DiscoveryPorts.Entry(service.port, listOf("http", "https"))) }
             for (host in service.addresses) probeService@ for (entry in entries) {
                 for (scheme in entry.schemes) {
-                    val base = "$scheme://$host:${service.port}"
+                    val base = apiUrl(scheme, host, service.port)
                     if (seen.contains(base.lowercase())) continue
                     val latency = withTimeoutOrNull(probeTimeoutMs) { probe.probe(base) }
                     if (latency != null) {
@@ -173,9 +173,6 @@ class LanDiscovery(
         /** 结果排序：延迟近的在前，其次名称与地址（稳定、可复现） */
         val ORDER: Comparator<FoundServer> =
             compareBy<FoundServer>({ it.latencyMs }, { it.name }, { it.apiBase })
-
-        fun hostName(apiBase: String): String =
-            apiBase.substringAfter("://").substringBefore("/").substringBefore(":")
     }
 }
 
@@ -225,3 +222,7 @@ object NsdMapping {
         }
     }
 }
+
+/** IPv6 字面量在 URL 里要带方括号，否则 OkHttp 直接拒收 */
+internal fun apiUrl(scheme: String, host: String, port: Int): String =
+    if (host.contains(':')) "$scheme://[$host]:$port" else "$scheme://$host:$port"

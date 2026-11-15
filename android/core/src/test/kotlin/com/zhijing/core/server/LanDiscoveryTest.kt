@@ -46,6 +46,11 @@ class LanDiscoveryTest {
             ),
             LanScan.targets(listOf("10.0.0.5", "10.0.0.6")).take(6),
         )
+        // IPv6 主机在 URL 里带方括号
+        assertEquals(
+            listOf("https://[fd00::5]:8443", "http://[fd00::5]:8443"),
+            LanScan.targets(listOf("fd00::5")).take(2),
+        )
     }
 
     @Test
@@ -84,6 +89,19 @@ class LanDiscoveryTest {
         assertEquals("知径服务器", done.results.first().name)
         assertEquals("游客中心", done.results.first { it.apiBase == "http://10.0.0.8:3000" }.name)
         assertTrue("搜索过程中也要发进度", progress.any { it is DiscoveryProgress.Searching && it.results.isNotEmpty() })
+    }
+
+    @Test
+    fun `mDNS 的 IPv6 地址在 URL 里带方括号`() = runTest {
+        val tried = mutableListOf<String>()
+        val discovery = LanDiscovery(
+            browser = { listOf(LanService("游客中心", listOf("fd00::5"), 8443)) },
+            probe = { base -> tried += base; 7L },
+            candidates = { emptyList() },
+        )
+        val done = discovery.discover().toList().last() as DiscoveryProgress.Done
+        assertEquals(listOf("https://[fd00::5]:8443"), tried)
+        assertEquals("https://[fd00::5]:8443", done.results.single().apiBase)
     }
 
     @Test
