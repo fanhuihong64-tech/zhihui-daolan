@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   projectCodeFromName,
   randomSlugTail,
+  shortNameFromName,
   slugFromName,
   suffixedCode,
 } from '../src/modules/platform/codes.js'
@@ -64,5 +65,38 @@ describe('名称 → 可读编号', () => {
 
   it('随机尾巴是 6 位小写 base32', () => {
     expect(randomSlugTail()).toMatch(/^[a-z2-7]{6}$/)
+  })
+})
+
+describe('设备命名用的项目简称（按用户感知字符截断）', () => {
+  it('普通中文：去空白后取前 12 个字', () => {
+    expect(shortNameFromName('韶山红色记忆城')).toBe('韶山红色记忆城')
+    expect(shortNameFromName(' 韶山 红色 记忆城 ')).toBe('韶山红色记忆城')
+    expect(shortNameFromName('一二三四五六七八九十一二三')).toBe('一二三四五六七八九十一二')
+  })
+
+  it('英文：去空白后仍按字符截断', () => {
+    expect(shortNameFromName('Sunrise Park')).toBe('SunrisePark')
+    expect(shortNameFromName('Sunrise National Park')).toBe('SunriseNatio')
+  })
+
+  it('含 ZWJ 组合表情：家庭表情整体算一个字，不劈开', () => {
+    const family = '👨‍👩‍👧'
+    // 11 个汉字 + 1 个家庭表情 = 12 个字，正好放下
+    const eleven = '一二三四五六七八九十一'
+    expect(shortNameFromName(`${eleven}${family}`)).toBe(`${eleven}${family}`)
+    expect(shortNameFromName(`${eleven}${family}多`)).toBe(`${eleven}${family}`)
+    // 13 个家庭表情只留 12 个，结果仍是合法字符串
+    const many = family.repeat(13)
+    expect(shortNameFromName(many)).toBe(family.repeat(12))
+    expect(shortNameFromName(many).isWellFormed()).toBe(true)
+  })
+
+  it('生僻字（扩展 B 区）：一个码点算一个字，不切出孤立代理', () => {
+    const rare = '\u{20000}'
+    expect(shortNameFromName(rare.repeat(13))).toBe(rare.repeat(12))
+    expect(shortNameFromName(rare.repeat(13)).isWellFormed()).toBe(true)
+    // UTF-16 长度是 24，不能再按 slice(0, 12) 只留 6 个字
+    expect(shortNameFromName(rare.repeat(13)).length).toBe(24)
   })
 })

@@ -26,6 +26,32 @@ function readable(name: string, limit: number): string {
 }
 
 /**
+ * 用户感知字符（字素）：一个家庭表情 👨‍👩‍👧 算一个，扩展 B 区生僻字也整体算一个。
+ * 环境支持 Intl.Segmenter 时用它；不支持时退到码点（Array.from），至少不会切出半个代理对。
+ */
+function graphemes(text: string): string[] {
+  if (typeof Intl.Segmenter === 'function') {
+    return Array.from(
+      new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(text),
+      (part) => part.segment,
+    )
+  }
+  return Array.from(text)
+}
+
+const SHORT_NAME_LIMIT = 12
+
+/**
+ * 设备命名用的项目简称：名称去掉空白后的前 12 个用户感知字符。
+ * 按字素截断，名称里的 emoji（含 ZWJ 组合）与生僻字不会被劈成半个。
+ */
+export function shortNameFromName(name: string): string {
+  const compact = graphemes(name.replace(/\s+/g, ''))
+  const picked = compact.length > 0 ? compact : graphemes(name)
+  return picked.slice(0, SHORT_NAME_LIMIT).join('')
+}
+
+/**
  * 单位标识（slug）：小写可读编号；一个可读字符都取不到时退回 `c-` + 随机。
  * 符合 `^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`；撞唯一索引由调用方加 `-2`/`-3` 或随机后缀重试。
  */
