@@ -8,11 +8,17 @@ import { runIdempotent } from '../idempotency/middleware.js'
 export const os = implement(contract).$context<RequestContext>()
 
 /**
- * 幂等表只保存可重放的结果，不保存一次性明文：目前只有「开通客户 / 添加管理员」的
- * generatedPassword 属于这类。第一次响应照常返回密码；存进幂等表的那份把密码抹成 null，
- * 同键重放拿到 null（密码已在第一次显示过）。其他接口没有这个字段，保存内容不变。
+ * 幂等表只保存可重放的结果，不保存一次性明文：只有「开通客户 / 添加管理员」两个接口的出参带
+ * generatedPassword。按契约过程名显式列出，别的接口出参即使也叫这个字段也不会被抹。
  */
-function storableOutput(output: unknown): unknown {
+const PASSWORD_REDACTING_PROCEDURES = new Set([
+  'platform.createCustomer',
+  'platform.createCustomerAdmin',
+])
+
+/** 存进幂等表前把一次性密码抹成 null；不在白名单里的过程原样返回 */
+export function storableOutput(path: readonly string[], output: unknown): unknown {
+  if (!PASSWORD_REDACTING_PROCEDURES.has(path.join('.'))) return output
   if (output && typeof output === 'object' && 'generatedPassword' in output) {
     return { ...(output as Record<string, unknown>), generatedPassword: null }
   }
@@ -74,7 +80,7 @@ export const guarded = os
       meta: procedure['~orpc'].meta as ProcedureMeta,
       input,
       next: async () => next(),
-      outputOf: (result) => storableOutput(result.output),
+      outputOf: (result) => storableOutput(path, result.output),
       replay: (value) => output(value as never),
     }),
   )
