@@ -27,7 +27,7 @@ type HookWindow = Window & {
   }
 }
 
-const SHOT_DIR = join(process.cwd(), '../../../docs/muse-shots/b3/b3-2')
+const SHOT_DIR = join(process.cwd(), 'test-results/shots/move')
 
 function need<T>(value: T | null | undefined, message: string): T {
   if (value === null || value === undefined) throw new Error(message)
