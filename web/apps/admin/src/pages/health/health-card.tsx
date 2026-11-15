@@ -253,18 +253,13 @@ export function HealthDrawer({
       title="发布健康"
       description={notextNow() ? undefined : `${health.total} 项待处理`}
     >
-      <div className="zj-health-viewport">
-        <div className="zj-health-viewport__gap" aria-hidden="true" />
-        <div className="zj-health-viewport__scroll">
-          <HealthDrawerContent
-            checks={health.checks}
-            extra={extra}
-            loadingKind={loadingKind}
-            failedKinds={failedKinds}
-            onLoadMore={(kind, cursor) => void loadMore(kind, cursor)}
-          />
-        </div>
-      </div>
+      <HealthDrawerContent
+        checks={health.checks}
+        extra={extra}
+        loadingKind={loadingKind}
+        failedKinds={failedKinds}
+        onLoadMore={(kind, cursor) => void loadMore(kind, cursor)}
+      />
     </Sheet>
   )
 }

@@ -82,22 +82,10 @@
   gap: 24px;
 }
 
-/* 抽屉内部再分一层：顶部 16px 纸面留白不参与滚动，标题吸顶时不会贴住副标题 */
-.zj-health-viewport {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-.zj-health-viewport__gap {
-  flex: none;
-  height: 16px;
-  background: var(--zj-obj-card);
-}
-.zj-health-viewport__scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+/* 抽屉头（标题 + 副标题 + 关闭）下面的细线；只作用于健康抽屉 */
+[role="dialog"]:has(.zj-health-drawer) > div:nth-last-child(2) {
+  padding-bottom: 12px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
 }
 
 .zj-health-check {
@@ -115,7 +103,19 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 0 8px;
-  background: var(--zj-obj-card);
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-surface-card);
+}
+
+/* Sheet 的滚动区有 16px 上内边距；用同色纸面盖住，滚动时被卷的行不会从标题上方露出 */
+.zj-health-check__head::before {
+  content: "";
+  position: absolute;
+  top: -16px;
+  right: 0;
+  left: 0;
+  height: 16px;
+  background: inherit;
 }
 
 .zj-health-check__title {
