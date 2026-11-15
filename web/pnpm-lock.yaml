@@ -1102,6 +1102,9 @@ importers:
       '@zhijing/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@zhijing/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

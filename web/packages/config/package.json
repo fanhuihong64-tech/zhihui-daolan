@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/config",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
   "description": "共享 TypeScript 与 Vitest 配置",
   "type": "module",

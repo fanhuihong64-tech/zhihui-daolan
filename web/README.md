@@ -51,7 +51,7 @@ pnpm dataset:import <目录>  # 导入知径数据集（格式见 tools/dataset-
 pnpm db:check-rollback  # 临时库上验证"升级 → 回退 → 再升级"（CI 必跑）
 ```
 
-`pnpm dev`（迁移 + 种子 + 并行启动 api 与 admin）在 D8 后台外壳就位后接入。数据库约定、新增迁移的步骤见 [packages/db](packages/db/README.md)，多租户设计见 [ADR-005](../docs/adr/ADR-005-多租户与RLS.md)。
+`pnpm dev`（并行启动 api 与 admin）已在仓库根脚本接好；首次仍先跑 `pnpm dev:infra` 与 `pnpm db:setup`。数据库约定、新增迁移的步骤见 [packages/db](packages/db/README.md)，多租户设计见 [ADR-005](../docs/adr/ADR-005-多租户与RLS.md)。
 
 ## 组件预览与端到端测试（admin）
 
@@ -78,7 +78,7 @@ pnpm test:e2e --grep @voice-translate  # 常用短语页加载 → 导入预置 
 - **视觉回归**：基线只认 CI 生成的那一份（ubuntu x64 + Playwright Chromium），本地截图因字体栅格化差异不能当基线。
   更新基线：从功能分支切出 `ci/visual-baseline/<名字>` 推送，`visual-baseline` 工作流跑 `--update-snapshots=all`
   并把基线提交回该分支；确认差异图无误后把那条提交 cherry-pick 回功能分支。
-- CI（`ci.yml` 的 `e2e` 任务）在每次推送时跑键盘冒烟与视觉回归，失败时上传报告与差异图。
+- CI（`ci.yml`）默认不自动跑，在 Actions 页手动触发；`e2e` 任务跑键盘冒烟与视觉回归，失败时上传报告与差异图。
 
 ### D5–D6 与计划的偏离
 
@@ -125,4 +125,4 @@ pnpm test:e2e --grep @voice-translate  # 常用短语页加载 → 导入预置 
 
 提交说明格式 `类型(范围): 一句话`，正文写原因与影响；PR 上由 commit-lint 检查。详见 [版本与发布规范](../docs/版本与发布规范.md)。
 
-详见 [M0 实施计划](../docs/M0-实施计划.md)。
+详见 [M0 实施计划](../docs/历史/M0-实施计划.md)。

@@ -1,4 +1,4 @@
-// Package server 是设备网关的 HTTP 入口：探针、指标与设备长连接（WebSocket，docs/M1-实施计划.md §3.4）。
+// Package server 是设备网关的 HTTP 入口：探针、指标与设备长连接（WebSocket，docs/历史/M1-实施计划.md §3.4）。
 package server
 
 import (

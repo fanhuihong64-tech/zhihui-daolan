@@ -41,7 +41,7 @@ import { errorsFor } from '../errors/index.js'
 import { base } from './base.js'
 
 /**
- * 设备闭环（M1，docs/M1-实施计划.md §3、§7）：设备位与激活码、设备认领、指令，以及终端匿名期接口。
+ * 设备闭环（M1，docs/历史/M1-实施计划.md §3、§7）：设备位与激活码、设备认领、指令，以及终端匿名期接口。
  * 设备列表与详情仍在 api/device.ts。
  */
 

@@ -15,6 +15,7 @@
     "@types/node": "catalog:",
     "@zhijing/config": "workspace:*",
     "@zhijing/core": "workspace:*",
+    "@zhijing/db": "workspace:*",
     "typescript": "catalog:",
     "vite": "catalog:"
   }

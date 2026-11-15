@@ -17,7 +17,7 @@ import java.util.Base64
 import com.zhijing.core.generated.protocol.DeviceHardware as ProtocolHardware
 
 /**
- * 注册请求：硬件信息 + 设备公钥。指纹 = SHA-256(序列号 | ANDROID_ID | 主网卡 MAC)（docs/M1-实施计划.md §3.2）。
+ * 注册请求：硬件信息 + 设备公钥。指纹 = SHA-256(序列号 | ANDROID_ID | 主网卡 MAC)（docs/历史/M1-实施计划.md §3.2）。
  * 序列号与 MAC 在 Android 10+ 只有 Device Owner 读得到；读不到时为空，指纹退化为 ANDROID_ID（同一签名下重装不变）。
  */
 class RegistrationBuilder(

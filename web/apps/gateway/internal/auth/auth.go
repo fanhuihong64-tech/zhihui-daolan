@@ -1,4 +1,4 @@
-// Package auth 校验设备访问令牌（docs/M1-实施计划.md §3.3）：api 用 Ed25519 签发紧凑 JWS，网关按 kid 用公钥离线验签，
+// Package auth 校验设备访问令牌（docs/历史/M1-实施计划.md §3.3）：api 用 Ed25519 签发紧凑 JWS，网关按 kid 用公钥离线验签，
 // 再查 Redis 吊销表。网关不读业务库。
 package auth
 

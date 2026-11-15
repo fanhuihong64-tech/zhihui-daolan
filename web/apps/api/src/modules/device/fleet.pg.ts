@@ -172,7 +172,7 @@ function toCommand(row: DeviceCommandRow): DeviceCommand {
 }
 
 /**
- * 设备闭环服务（docs/M1-实施计划.md §3）：注册、两种激活、凭据与令牌、吊销与退役、设备位与激活码、指令、上行处理。
+ * 设备闭环服务（docs/历史/M1-实施计划.md §3）：注册、两种激活、凭据与令牌、吊销与退役、设备位与激活码、指令、上行处理。
  * 租户内的读写一律在 withTenant 里（RLS）；匿名期只碰全局表 device_registrations 与两个 SECURITY DEFINER 查找函数。
  */
 export class DeviceFleetService {

@@ -28,7 +28,7 @@ interface DeviceSigner {
 }
 
 /**
- * Android Keystore 里的 ECDSA P-256 密钥（docs/M1-实施计划.md §3.3：minSdk 28 不能用 Ed25519）。
+ * Android Keystore 里的 ECDSA P-256 密钥（docs/历史/M1-实施计划.md §3.3：minSdk 28 不能用 Ed25519）。
  * 优先放 StrongBox（API 28+ 的独立安全芯片），没有就降级到 TEE；两者都没有的老主板由 Keystore 软件实现兜底。
  */
 class KeystoreDeviceSigner(private val alias: String = ALIAS) : DeviceSigner {

@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/pack",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
   "description": "内容包 v1 生成与校验：格式原语（哈希、Ed25519 签名、只存储 zip）、差分包、从数据库收集完整包；api 发布服务与 tools/package-build 共用",
   "type": "module",

@@ -1,7 +1,7 @@
 # 知径 · 安卓端（android）
 
 景区导览大屏终端（Kotlin + Jetpack Compose 原生壳）。竖屏与横屏同等完整，兼容 Android 9–16（API 28–36）。
-设计依据：[终端体验设计](../docs/终端体验设计.md)、[产品与架构总纲 · 第 2、4 节](../docs/产品与架构总纲.md)。
+设计依据：[终端体验设计](../docs/终端体验设计.md)、[产品与架构总纲 · 第 2、4 节](../docs/历史/产品与架构总纲-v1.0.md)。
 
 ## 结构
 
@@ -52,7 +52,7 @@
 
 ## 构建
 
-需要 JDK 21、Android SDK 37（compileSdk 37；targetSdk 36、minSdk 28。compileSdk 取 37 是因为当前稳定的 androidx.core 1.19 与 Compose 1.12 要求以 API 37 编译）。
+需要 JDK 17 及以上（CI 用 21）、Android SDK 37（compileSdk 37；targetSdk 36、minSdk 28。compileSdk 取 37 是因为当前稳定的 androidx.core 1.19 与 Compose 1.12 要求以 API 37 编译）。
 
 ```bash
 cd android
@@ -68,7 +68,7 @@ ZJ_ANDROID_KEYSTORE=… ZJ_ANDROID_KEYSTORE_PASSWORD=… ZJ_ANDROID_KEY_ALIAS=�
 CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（workflow_dispatch），跑 lint、单测与截图、debug 构建；仓库变量 `ZJ_PACKAGE_KEYS` 有值时再打 release 冒烟包（debug 签名），
 产物 `android-apk`（APK）与 `android-screens`（竖横屏截图）。开发沙箱是 aarch64，本地不保证能跑 Android 构建。
 
-**版本号与签名**：versionCode 按 git 提交数自动递增，versionName 规范为 `主.次.修订`（debug 加 `-dev`）。release 签名的四个值只从环境变量或 `-P` 属性读，
+**版本号与签名**：versionName 直接写对外号（如 `ZJ1.0.3`，debug 加 `-dev`）；versionCode = 主 × 1,000,000 + 次 × 10,000 + 修补 × 100 + 构建序号（0–99，默认 0，可用 `-Pzhijing.build=` 或 `ZJ_BUILD` 指定）。release 签名的四个值只从环境变量或 `-P` 属性读，
 钥匙文件不进仓库；缺签名或缺内容包公钥时 release 构建直接失败。细则见 [版本与发布规范 §6](../docs/版本与发布规范.md)。
 
 ## 服务器地址
@@ -212,4 +212,4 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（wo
 已完成（M3 I1 安卓侧）：网络下发（差分优先、Range 断点续传、限速、空间预检、等空闲切换、回滚本地切回、阶段回执、心跳内容版本）。
 已完成（设备加固）：凭据 30 天轮换（双签，指令可立即轮换）、刷新内容按期望版本对账（开机、重连、指令）、离线心跳补报、截屏原图 PUT 上传（重试）；JVM 单测见 `core/src/test/.../credentials/CredentialRotationTest.kt`、`content/ContentReconcilerTest.kt`、`gateway/OfflineHeartbeatsTest.kt`、`network/ScreenshotUploadTest.kt`。
 已完成（终端「内容到听」）：下载 / 刷新内容进度页、讲解离线播放（本地文件逐格式逐语种回落）、常用语点选对话（无模型降级）；`:core` 单测 `NarrationSelectTest`、`PhraseBoardTest`、`PhraseFixtureTest`。
-未做：BLE 配网、后台一次性维护码、后台设备位下发屏幕尺寸、离线样本落盘（跨重启保留）；偏离与原因见 [M1 实施计划 §11.3](../docs/M1-实施计划.md)。
+未做：BLE 配网、后台一次性维护码、后台设备位下发屏幕尺寸、离线样本落盘（跨重启保留）；偏离与原因见 [M1 实施计划 §11.3](../docs/历史/M1-实施计划.md)。

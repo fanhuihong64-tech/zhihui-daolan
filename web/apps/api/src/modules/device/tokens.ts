@@ -8,7 +8,7 @@ import {
   verify,
 } from 'node:crypto'
 
-/** 访问令牌载荷（docs/M1-实施计划.md §3.3）。网关只读这些字段。 */
+/** 访问令牌载荷（docs/历史/M1-实施计划.md §3.3）。网关只读这些字段。 */
 export interface DeviceTokenClaims {
   /** 设备 ID */
   sub: string

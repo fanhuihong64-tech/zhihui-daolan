@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/motion",
-  "version": "0.1.0",
+  "version": "1.0.3",
   "private": true,
   "description": "墨白动效预设：一条 ease-out 曲线、弹簧、时长档位、列表编排与减弱动效降级，以 Motion 14 的 variants / transition 对象导出",
   "type": "module",
