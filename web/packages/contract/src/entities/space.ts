@@ -3,7 +3,7 @@ import { auditFieldsSchema, idSchema, timestampSchema } from '../conventions/ind
 import { assetRefSchema, geoPointSchema, i18nTextSchema, pixelPointSchema } from './common.js'
 
 /**
- * 空间（灵枢空间引擎的基本单位，总纲 ③）：场所 → 楼栋 → 楼层 → 区域。
+ * 空间（云端后台的基本单位，总纲 ③）：场所 → 楼栋 → 楼层 → 区域。
  * M0 先落地"区域"（一张底图 + 两角地理配准），空间树（parentId）预留。
  */
 export const spaceKindSchema = z

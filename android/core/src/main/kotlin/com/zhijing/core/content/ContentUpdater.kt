@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
 class SyncFailure(val key: String, message: String) : Exception(message)
 
 /**
- * HTTP Range 断点续传下载器（docs/M3-实施计划.md §3.1）。
+ * HTTP Range 断点续传下载器（docs/历史/M3-实施计划.md §3.1）。
  *
  * - 下载到 `<dir>/<sha256>.part`，文件本身就是进度：断网、进程被杀、整机重启后，同一个包（按 SHA-256 认）从已有字节续传；
  * - 每次请求 `Range: bytes=<已有>-`，服务器回 200（不认 Range）时从头写；失败按 [RetryPolicy] 指数退避重试（1 s、2 s、4 s…，
@@ -256,7 +256,7 @@ sealed interface UpdateOutcome {
 }
 
 /**
- * 网络下发（设备指令 updateContent，docs/M3-实施计划.md §3.1）：
+ * 网络下发（设备指令 updateContent，docs/历史/M3-实施计划.md §3.1）：
  * 本地已是目标 → 直接成功；上一槽就是目标（回滚）→ 本地切回；否则差分优先（基线 = 当前槽内容哈希），
  * 下载 → 预检（签名、内容哈希、差分基线；差分不能用时改下完整包）→（空闲时切换则等空闲）→ 导入并切换 → 结果。
  * 阶段进度经 [UpdateContentProgress] 报出（downloading 每 5% / 2 秒、verifying、waiting_idle、switching）。

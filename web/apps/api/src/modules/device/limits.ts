@@ -8,7 +8,7 @@ export interface DeviceGuards {
   claimNonce(nonce: string, ttlSeconds: number): Promise<boolean>
 }
 
-/** 匿名期接口的限流额度（docs/M1-实施计划.md §4）。 */
+/** 匿名期接口的限流额度（docs/历史/M1-实施计划.md §4）。 */
 export const DEVICE_LIMITS = {
   registerPerIp: { limit: 30, windowSeconds: 600 },
   registerPerFingerprint: { limit: 6, windowSeconds: 600 },

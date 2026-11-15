@@ -13,7 +13,7 @@ import kotlin.random.Random
 import kotlin.random.asKotlinRandom
 
 /**
- * 设备协议的公共部分（docs/M1-实施计划.md §3）。消息类型全部来自生成物 `generated/protocol`，这里只放编解码与常量。
+ * 设备协议的公共部分（docs/历史/M1-实施计划.md §3）。消息类型全部来自生成物 `generated/protocol`，这里只放编解码与常量。
  */
 object DeviceProtocol {
     const val VERSION = 1L

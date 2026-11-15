@@ -4,7 +4,7 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /**
- * 指数退避 + 抖动（docs/M1-实施计划.md §5：1 秒起、上限 5 分钟、±30% 抖动），
+ * 指数退避 + 抖动（docs/历史/M1-实施计划.md §5：1 秒起、上限 5 分钟、±30% 抖动），
  * 大面积断网恢复时让上万台终端错开重连。
  */
 class Backoff(

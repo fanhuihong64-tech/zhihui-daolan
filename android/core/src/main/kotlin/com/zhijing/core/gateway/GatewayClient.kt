@@ -95,7 +95,7 @@ interface Telemetry {
 }
 
 /**
- * 设备网关长连接（docs/M1-实施计划.md §3.4–§3.8）：
+ * 设备网关长连接（docs/历史/M1-实施计划.md §3.4–§3.8）：
  * - OkHttp WebSocket，`Authorization: Bearer <令牌>`；收到 hello 才算在线，按 hello 的周期发心跳，用 serverTime 对时；
  * - 令牌到期前 5 分钟换新令牌并发 `auth.refresh`；
  * - 断开按关闭码处理（[CloseCodePolicy]），重连指数退避 + 抖动，网络恢复时 [networkAvailable] 立即重连；

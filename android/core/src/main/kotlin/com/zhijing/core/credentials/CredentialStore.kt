@@ -115,7 +115,7 @@ class EncryptedRecordSerializer(private val cipher: BytesCipher) : Serializer<Cr
     }
 }
 
-/** 加密 DataStore 保存设备凭据（docs/M1-实施计划.md §9.2）。 */
+/** 加密 DataStore 保存设备凭据（docs/历史/M1-实施计划.md §9.2）。 */
 class EncryptedCredentialStore(file: File, cipher: BytesCipher, scope: CoroutineScope) : CredentialStore {
     private val store: DataStore<CredentialsRecord> = DataStoreFactory.create(
         serializer = EncryptedRecordSerializer(cipher),

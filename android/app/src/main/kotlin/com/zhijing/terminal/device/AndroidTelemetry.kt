@@ -23,7 +23,7 @@ import java.io.File
 import kotlin.math.roundToLong
 
 /**
- * 心跳里的健康指标（docs/M1-实施计划.md §3.5、§3.7）：存储、内存、温度、音量、亮度、亮屏、网络、时钟偏差、开机时长。
+ * 心跳里的健康指标（docs/历史/M1-实施计划.md §3.5、§3.7）：存储、内存、温度、音量、亮度、亮屏、网络、时钟偏差、开机时长。
  * 重启次数由服务端按 uptime 回绕计算（规则「1 小时内重启 ≥ 3 次」），终端如实上报 uptime；CPU 占用在 Android 8+ 读不到，报 null。
  */
 class AndroidTelemetry(

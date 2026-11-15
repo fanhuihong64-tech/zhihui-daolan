@@ -23,7 +23,7 @@ interface TokenProvider {
 }
 
 /**
- * 设备私钥签名换访问令牌（docs/M1-实施计划.md §3.3）：签名原文 `zhijing-device-token\n设备ID\n凭据ID\n时间戳\nnonce`，
+ * 设备私钥签名换访问令牌（docs/历史/M1-实施计划.md §3.3）：签名原文 `zhijing-device-token\n设备ID\n凭据ID\n时间戳\nnonce`，
  * ES256 DER 签名的 base64。时间戳按校准后的服务器时间给，避免终端时钟偏差超过 ±300 秒被拒。
  */
 class DeviceTokenProvider(

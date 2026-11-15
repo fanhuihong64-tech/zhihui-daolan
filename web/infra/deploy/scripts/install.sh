@@ -36,7 +36,7 @@ for key in AUTH_SECRET PG_SUPERUSER_PASSWORD PG_APP_PASSWORD PG_RELAY_PASSWORD R
     info "已生成 $key"
   fi
 done
-# 设备令牌密钥对（Ed25519）：api 用私钥签发、网关用公钥验签；只生成一次，换密钥见 docs/M1-实施计划.md §3.3
+# 设备令牌密钥对（Ed25519）：api 用私钥签发、网关用公钥验签；只生成一次，换密钥见 docs/历史/M1-实施计划.md §3.3
 if [[ -z "${DEVICE_TOKEN_PRIVATE_KEY:-}" ]]; then
   pem="$(openssl genpkey -algorithm ed25519)"
   pub="$(printf '%s\n' "$pem" | openssl pkey -pubout -outform DER | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=\n')"

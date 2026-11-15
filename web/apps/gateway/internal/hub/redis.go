@@ -1,4 +1,4 @@
-// Package hub 管理本节点的设备长连接，并通过 Redis 与 api 交换消息（docs/M1-实施计划.md §5）：
+// Package hub 管理本节点的设备长连接，并通过 Redis 与 api 交换消息（docs/历史/M1-实施计划.md §5）：
 //   - 路由 zj:dev:route:<设备> = <节点>（TTL 90 秒，心跳续期）；
 //   - 下行：订阅 zj:gw:<节点>，api 把指令或踢下线消息发到这里；
 //   - 上行：XADD zj:dev:up（上线、离线、心跳、回执、事件），api 以消费组读取。

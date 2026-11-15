@@ -1,5 +1,5 @@
 /**
- * 设备协议命名空间 `device.*`（M1，docs/M1-实施计划.md §3）。
+ * 设备协议命名空间 `device.*`（M1，docs/历史/M1-实施计划.md §3）。
  *
  * 两部分：
  * - 匿名期 HTTP（注册、轮询、激活、换令牌）的请求与响应体：同时是 oRPC 接口 deviceAuth.* 的入参出参；
@@ -736,7 +736,7 @@ export const deviceErrorPayloadSchema = deviceErrorInfoSchema
   .extend({ closeCode: z.int().nullable() })
   .meta({ id: 'DeviceErrorPayload', title: '网关错误' })
 
-/** 网关关闭码（docs/M1-实施计划.md §3.4）。 */
+/** 网关关闭码（docs/历史/M1-实施计划.md §3.4）。 */
 export const DEVICE_CLOSE_CODES = {
   protocolError: 4400,
   tokenInvalid: 4401,

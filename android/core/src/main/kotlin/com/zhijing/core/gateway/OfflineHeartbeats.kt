@@ -6,7 +6,7 @@ import com.zhijing.core.generated.protocol.DeviceOfflineSummary
 import com.zhijing.core.protocol.DeviceProtocol
 
 /**
- * 离线期心跳样本（docs/M1-实施计划.md §3.8）：与服务器失联时按心跳周期记本地样本，重连后作为 offlineSummary 事件一次补交。
+ * 离线期心跳样本（docs/历史/M1-实施计划.md §3.8）：与服务器失联时按心跳周期记本地样本，重连后作为 offlineSummary 事件一次补交。
  * 最多 [max] 条，超出从最旧的丢并计入 dropped；时间用终端本地时钟（api 按心跳里的时钟偏差校正）。
  * 只在内存里：离线期间重启的样本不保留，reboots 报 null（不知道）。
  */
