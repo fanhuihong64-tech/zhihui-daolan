@@ -1,0 +1,195 @@
+/* 健康卡与抽屉：只用物件语法的变量，不另造色。 */
+
+.zj-health__summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+}
+
+.zj-health__summary-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.zj-health__summary-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.zj-health__kinds {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zj-health__count {
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--zj-obj-accent);
+}
+
+.zj-health__copy {
+  color: var(--zj-obj-ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.zj-health__chevron {
+  flex: none;
+  color: var(--zj-obj-ink-3);
+}
+
+.zj-health__ready {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.zj-health__done {
+  margin: 0;
+  padding: 8px 0;
+  color: var(--zj-obj-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* 状态环：六段，段间 18° 空隙。通过 = 5px 实心墨弧；没通过 = 1px 极淡细弧 */
+.zj-health__ring {
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+.zj-health__ring-pass {
+  stroke: var(--zj-obj-ink);
+  stroke-width: 5;
+  stroke-linecap: butt;
+}
+.zj-health__ring-gap {
+  stroke: var(--zj-obj-line-strong);
+  stroke-width: 2;
+  stroke-linecap: butt;
+}
+
+/* 抽屉：每类问题一段，段间留白比段内大 */
+.zj-health-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* 抽屉头（标题 + 副标题 + 关闭）下面的细线；只作用于健康抽屉 */
+[role="dialog"]:has(.zj-health-drawer) > div:nth-last-child(2) {
+  padding-bottom: 12px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+
+.zj-health-check {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zj-health-check__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0 8px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  background: var(--zj-surface-card);
+}
+
+/* Sheet 的滚动区有 16px 上内边距；用同色纸面盖住，滚动时被卷的行不会从标题上方露出 */
+.zj-health-check__head::before {
+  content: "";
+  position: absolute;
+  top: -16px;
+  right: 0;
+  left: 0;
+  height: 16px;
+  background: inherit;
+}
+
+.zj-health-check__title {
+  margin: 0;
+  color: var(--zj-obj-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.zj-health-check__count {
+  flex: none;
+  color: var(--zj-obj-ink-2);
+  font-size: 13px;
+}
+
+.zj-health-check__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zj-health-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+
+.zj-health-row__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.zj-health-row__name {
+  overflow: hidden;
+  color: var(--zj-obj-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zj-health-row__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zj-health-check__more {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.zj-health-check__error {
+  color: var(--zj-obj-danger);
+}
+
+/* 无字测试（?notext=1）：说明性文字遮掉，名称、数字、形状与可按键保留 */
+.zj-health--notext .zj-health__copy,
+.zj-health--notext .zj-health__action-text {
+  color: transparent;
+}
+
+@media (max-width: 820px) {
+  .zj-health__ring {
+    width: 56px;
+    height: 56px;
+  }
+}
