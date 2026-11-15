@@ -389,10 +389,16 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                             },
                         ),
                     )
-                    Stage.DeviceCode -> DeviceCodeScreen(activation, network, info, now, onServerSettings = { serverSettings = true }) {
-                        feedback = activationFlow?.codeCooldownUntil()?.let { CodeFeedback.Cooling(it) }
-                        codeEntry = true
-                    }
+                    Stage.DeviceCode -> DeviceCodeScreen(
+                        activation,
+                        info,
+                        now,
+                        onServerSettings = { serverSettings = true },
+                        onUseActivationCode = {
+                            feedback = activationFlow?.codeCooldownUntil()?.let { CodeFeedback.Cooling(it) }
+                            codeEntry = true
+                        },
+                    )
                     Stage.ActivationCode -> ActivationCodeScreen(
                         input = input,
                         feedback = feedback,

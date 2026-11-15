@@ -25,10 +25,14 @@ data class TerminalInfo(
     }
 }
 
-/** 页面角落的版本行：「0.8.0 (800452) · 内容 v3」；没有内容时只有 App 版本 */
+/** 页面角落的版本行：「App 0.8.0 (800452) · 内容 v3」；还没装内容包时如实写「内容 未下载」 */
 @Composable
 fun TerminalInfo.versionLine(): String =
-    contentVersion?.let { stringResource(R.string.info_version_line, appVersion, it) } ?: appVersion
+    stringResource(
+        R.string.info_version_line,
+        appVersion,
+        contentVersion ?: stringResource(R.string.info_content_missing),
+    )
 
 /** App 版本标签（心跳、注册、界面共用）：versionName + versionCode，后台据此区分同名的不同构建 */
 object AppVersion {
