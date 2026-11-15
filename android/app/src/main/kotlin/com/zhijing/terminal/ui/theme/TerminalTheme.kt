@@ -102,6 +102,9 @@ object TerminalType {
     /** 码位里的单个字符 */
     val slot = style(64f, 72f, FontWeight.Medium, family = ZjMono)
 
+    /** 12 位展开时码位更多、格子更窄，字缩一点，字与凹槽边留出空隙 */
+    val slotCompact = style(52f, 60f, FontWeight.Medium, family = ZjMono)
+
     /** 密码框里的字 */
     val slotSmall = style(40f, 48f, FontWeight.Normal, family = ZjMono)
 }

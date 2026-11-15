@@ -36,6 +36,9 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 
+/** 竖屏键盘键高：屏幕大，键再高一点更好按，也把标题与码位往上提 */
+private val PORTRAIT_KEY_HEIGHT = 144.dp
+
 /** 激活码输入后的反馈 */
 sealed interface CodeFeedback {
     data class Invalid(val remaining: Int) : CodeFeedback
@@ -77,7 +80,8 @@ fun ActivationCodeScreen(
     val expanded = ActivationCodes.normalize(input).length > ActivationCodes.SHORT_LENGTH
     val slotCount = if (expanded) ActivationCodes.LENGTH else ActivationCodes.SHORT_LENGTH
     val slotGroup = if (expanded) ActivationCodes.GROUP else ActivationCodes.SHORT_GROUP
-    val slotWidth = if (expanded) 60.dp else 76.dp
+    val slotWidth = if (expanded) 64.dp else 76.dp
+    val slotStyle = if (expanded) TerminalType.slotCompact else TerminalType.slot
     val complete = ActivationCodes.check(input) is CodeCheck.Complete
     val canType = cooling == null && !submitting
     val (line, tone) = feedbackLine(feedback, cooling, nowMs)
@@ -90,18 +94,18 @@ fun ActivationCodeScreen(
     ) {
         TerminalHeader(stringResource(R.string.brand_name), info.versionLine())
         if (m.layout.isPortraitFamily) {
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(0.55f))
             Txt(stringResource(R.string.ac_title), TerminalType.title, c.textPrimary)
             Spacer(Modifier.height(20.dp))
             Txt(stringResource(R.string.ac_subtitle), TerminalType.body, c.textSecondary)
             Spacer(Modifier.height(56.dp))
-            CodeSlots(input, slotCount, slotGroup, slotWidth = slotWidth)
+            CodeSlots(input, slotCount, slotGroup, slotWidth = slotWidth, slotStyle = slotStyle)
             Spacer(Modifier.height(TerminalTokens.Space.section))
             ToneLine(line, tone)
             Spacer(Modifier.height(48.dp))
-            Keys(canType, complete, submitting, TerminalTokens.Touch.primary, onKey, onDelete, onClear, onSubmit, onBack)
-            // 键盘压低到低位操作带（终端体验设计 §2.4），坐轮椅与儿童也够得到
-            Spacer(Modifier.height(48.dp))
+            Keys(canType, complete, submitting, PORTRAIT_KEY_HEIGHT, onKey, onDelete, onClear, onSubmit, onBack)
+            // 键盘留在低位操作带（终端体验设计 §2.4），同时把标题与码位往上提
+            Spacer(Modifier.weight(0.45f))
         } else {
             Row(Modifier.weight(1f).padding(top = 40.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
@@ -109,7 +113,7 @@ fun ActivationCodeScreen(
                     Spacer(Modifier.height(20.dp))
                     Txt(stringResource(R.string.ac_subtitle), TerminalType.body, c.textSecondary)
                     Spacer(Modifier.height(64.dp))
-                    CodeSlots(input, slotCount, slotGroup, slotWidth = slotWidth)
+                    CodeSlots(input, slotCount, slotGroup, slotWidth = slotWidth, slotStyle = slotStyle)
                     Spacer(Modifier.height(TerminalTokens.Space.section))
                     ToneLine(line, tone)
                 }

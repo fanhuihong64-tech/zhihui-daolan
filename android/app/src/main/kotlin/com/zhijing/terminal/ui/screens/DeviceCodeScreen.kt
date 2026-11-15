@@ -101,7 +101,7 @@ fun DeviceCodeScreen(
                 Txt(subtitleFor(state), TerminalType.body, c.textSecondary)
                 Spacer(Modifier.height(TerminalTokens.Space.section))
             }
-            ClaimPane(state, fraction, QR_SIZE_PORTRAIT, onServerSettings)
+            ClaimPane(state, QR_SIZE_PORTRAIT, onServerSettings)
             Spacer(Modifier.height(TerminalTokens.Space.page))
             ShortCodeBlock(state, fraction, Modifier.fillMaxWidth(), centered = true)
             if (showText) {
@@ -114,7 +114,7 @@ fun DeviceCodeScreen(
                 Modifier.weight(1f).padding(top = TerminalTokens.Space.section),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ClaimPane(state, fraction, QR_SIZE_LANDSCAPE, onServerSettings)
+                ClaimPane(state, QR_SIZE_LANDSCAPE, onServerSettings)
                 Spacer(Modifier.width(TerminalTokens.Space.page * 2))
                 Column(
                     Modifier.weight(1f).fillMaxHeight(),
@@ -126,7 +126,13 @@ fun DeviceCodeScreen(
                         Txt(subtitleFor(state), TerminalType.body, c.textSecondary)
                         Spacer(Modifier.height(TerminalTokens.Space.page))
                     }
-                    ShortCodeBlock(state, fraction, Modifier.fillMaxWidth(), centered = false)
+                    // 没有二维码时短码居中当主角
+                    ShortCodeBlock(
+                        state,
+                        fraction,
+                        Modifier.fillMaxWidth(),
+                        centered = (state as? ActivationUi.Waiting)?.claimUrl == null,
+                    )
                     if (showText) {
                         Spacer(Modifier.height(TerminalTokens.Space.section))
                         StatusLine(state, nowMs)
@@ -152,55 +158,40 @@ private fun subtitleFor(state: ActivationUi): String {
 @Composable
 private fun ClaimPane(
     state: ActivationUi,
-    fraction: Float?,
     qrSize: Dp,
     onServerSettings: () -> Unit,
 ) {
-    val c = LocalTerminalColors.current
-    val m = LocalTerminalMetrics.current
     val waiting = state as? ActivationUi.Waiting
     val url = waiting?.claimUrl
-    val noServer = state is ActivationUi.NotConfigured || (waiting != null && url == null)
     val issue = waiting?.connectionIssue == true
-    val outer = qrSize + m.scaled(QR_RING_PADDING) * 2
-    ZjSurface(Modifier.size(outer)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            when {
-                noServer -> NoServerPane(qrSize, onServerSettings)
-                url != null -> {
-                    val alpha = if (issue) ISSUE_ALPHA else 1f
-                    Canvas(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                        drawProgressRing(fraction ?: 1f, c.lineHairline, c.textSecondary, m.scaled(2.dp).toPx())
-                    }
-                    QrCode(
-                        url,
-                        qrSize,
-                        stringResource(R.string.code_qr_desc),
-                        Modifier.graphicsLayer { this.alpha = alpha },
-                    )
-                    if (issue) {
-                        // 断开记号骑在进度环顶端：一眼看出环断了，也不像角落的关闭按钮
-                        BreakMark(Modifier.align(Alignment.TopCenter), c.statusWarning)
-                    }
-                }
-                // 正在注册 / 重试：码还没领到，用空凹槽表示「这里会有一张码」
-                else -> ZjSlot(
-                    id = "claim-code-pending",
-                    modifier = Modifier.size(qrSize),
-                    minHeight = 0.dp,
-                    horizontalPadding = 0.dp,
-                    verticalPadding = 0.dp,
-                ) {}
-            }
-        }
+    when {
+        // 真没配服务器：平纸面一句话 + 去设置的按钮，不画假码
+        state is ActivationUi.NotConfigured -> NoServerPane(qrSize, onServerSettings)
+        url != null -> QrCode(
+            url,
+            qrSize,
+            stringResource(R.string.code_qr_desc),
+            Modifier.graphicsLayer { this.alpha = if (issue) ISSUE_ALPHA else 1f },
+        )
+        // 已经拿到短码、只是后台没给认领地址：不画二维码，也不冒充「没配服务器」，让短码当主角
+        waiting != null -> Unit
+        // 正在注册 / 重试：码还没领到，用空凹槽表示「这里会有一张码」
+        else -> ZjSlot(
+            id = "claim-code-pending",
+            modifier = Modifier.size(qrSize),
+            minHeight = 0.dp,
+            horizontalPadding = 0.dp,
+            verticalPadding = 0.dp,
+        ) {}
     }
 }
 
 @Composable
 private fun NoServerPane(size: Dp, onServerSettings: () -> Unit) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     Column(
-        Modifier.size(size),
+        Modifier.width(size).height(m.scaled(240.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -220,6 +211,7 @@ private fun ShortCodeBlock(
     centered: Boolean,
 ) {
     val c = LocalTerminalColors.current
+    val m = LocalTerminalMetrics.current
     val waiting = state as? ActivationUi.Waiting
     val issue = waiting?.connectionIssue == true
     val alpha = if (issue) ISSUE_ALPHA else 1f
@@ -232,15 +224,22 @@ private fun ShortCodeBlock(
         Spacer(Modifier.height(TerminalTokens.Space.control))
         if (waiting != null) {
             val grouped = waiting.deviceCode.chunked(3).joinToString(" ")
-            Txt(
-                grouped,
-                TerminalType.code,
-                c.keyFigure,
-                maxLines = 1,
-                modifier = Modifier
-                    .graphicsLayer { this.alpha = alpha }
-                    .semantics { contentDescription = "$label ${waiting.deviceCode.toList().joinToString(" ")}" },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(
+                    grouped,
+                    TerminalType.code,
+                    c.keyFigure,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .graphicsLayer { this.alpha = alpha }
+                        .semantics { contentDescription = "$label ${waiting.deviceCode.toList().joinToString(" ")}" },
+                )
+                if (issue) {
+                    // 断开记号放在短码旁，尺寸跟短码字高的一半以上，一眼能看到；不做成按钮
+                    Spacer(Modifier.width(m.scaled(TerminalTokens.Space.section)))
+                    BreakMark(m.scaled(72.dp), c.statusWarning)
+                }
+            }
             if (fraction != null) {
                 Spacer(Modifier.height(TerminalTokens.Space.section))
                 ProgressLine(
@@ -293,45 +292,11 @@ private fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** 二维码外沿的细进度环：360° 一圈从顶部开始，随时间收短 */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawProgressRing(
-    fraction: Float,
-    trackColor: androidx.compose.ui.graphics.Color,
-    progressColor: androidx.compose.ui.graphics.Color,
-    stroke: Float,
-) {
-    val inset = stroke / 2
-    val ringSize = Size(size.width - stroke, size.height - stroke)
-    val style = Stroke(width = stroke, cap = StrokeCap.Round)
-    drawArc(
-        color = trackColor,
-        startAngle = -90f,
-        sweepAngle = 360f,
-        useCenter = false,
-        topLeft = Offset(inset, inset),
-        size = ringSize,
-        style = style,
-    )
-    val sweep = 360f * fraction.coerceIn(0f, 1f)
-    if (sweep > 0f) {
-        drawArc(
-            color = progressColor,
-            startAngle = -90f,
-            sweepAngle = sweep,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = ringSize,
-            style = style,
-        )
-    }
-}
-
-/** 断开记号：两笔圆头短线交叉，长在二维码右上角的静区里，不盖住码 */
+/** 断开记号：两笔圆头短线交叉，放在短码旁，尺寸跟着短码字高走 */
 @Composable
-private fun BreakMark(modifier: Modifier, color: androidx.compose.ui.graphics.Color) {
-    val m = LocalTerminalMetrics.current
-    Canvas(modifier.size(m.scaled(32.dp))) {
-        val u = size.minDimension / 24f
+private fun BreakMark(size: Dp, color: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(size)) {
+        val u = this.size.minDimension / 24f
         val stroke = 2f * u
         drawLine(color, Offset(7f * u, 7f * u), Offset(17f * u, 17f * u), strokeWidth = stroke, cap = StrokeCap.Round)
         drawLine(color, Offset(17f * u, 7f * u), Offset(7f * u, 17f * u), strokeWidth = stroke, cap = StrokeCap.Round)
@@ -375,11 +340,9 @@ private const val CODE_ROTATE_WINDOW_MS = 9 * 60_000L
 /** 连接不稳时码仍有效，只压低不隐藏 */
 private const val ISSUE_ALPHA = 0.5f
 
-/** 二维码外沿的静区：留到圆环半径大于二维码对角线，环才不会被白底方框切掉 */
-private val QR_RING_PADDING = 110.dp
-
-private val QR_SIZE_PORTRAIT = 420.dp
-private val QR_SIZE_LANDSCAPE = 400.dp
+/** 二维码含白底静区的边长：竖屏 ≥ 屏宽 60%，横屏 ≥ 屏高 60%（1080 下 648） */
+private val QR_SIZE_PORTRAIT = 680.dp
+private val QR_SIZE_LANDSCAPE = 660.dp
 private const val SERVER_SETTINGS_HOLD_MS = 5_000L
 
 private fun remainingFraction(rotatesAtMs: Long, nowMs: Long): Float =

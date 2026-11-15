@@ -84,14 +84,38 @@ class ActivationQrScreenshotTest {
 
     @Test
     @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun activationConnectionIssueLandscape() = shoot("activate-connection-issue-landscape") {
+        DeviceCodeScreen(issue, info("1920×1080"), now, onServerSettings = {}, onUseActivationCode = {})
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun activationRegisteringLandscape() = shoot("activate-registering-landscape") {
+        DeviceCodeScreen(ActivationUi.Registering, info("1920×1080"), now, onServerSettings = {}, onUseActivationCode = {})
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun activationNoServerLandscape() = shoot("activate-no-server-landscape") {
         DeviceCodeScreen(ActivationUi.NotConfigured, info("1920×1080", content = null), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun activationNoServerPortrait() = shoot("activate-no-server-portrait") {
+        DeviceCodeScreen(ActivationUi.NotConfigured, info("1080×1920", content = null), now, onServerSettings = {}, onUseActivationCode = {})
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
     fun activationNoClaimUrlPortrait() = shoot("activate-no-claim-url-portrait") {
         DeviceCodeScreen(waiting.copy(claimUrl = null), info("1080×1920", content = null), now, onServerSettings = {}, onUseActivationCode = {})
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun activationNoClaimUrlLandscape() = shoot("activate-no-claim-url-landscape") {
+        DeviceCodeScreen(waiting.copy(claimUrl = null), info("1920×1080", content = null), now, onServerSettings = {}, onUseActivationCode = {})
     }
 
     @Test
@@ -115,9 +139,21 @@ class ActivationQrScreenshotTest {
     }
 
     @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun inputEmptyLandscape() = shoot("activate-input-empty-landscape") {
+        ActivationCodeScreen("", null, false, now, info("1920×1080"), {}, {}, {}, {}, {})
+    }
+
+    @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
     fun inputSixPortrait() = shoot("activate-input-six-portrait") {
         ActivationCodeScreen("ABC7KM", null, false, now, info("1080×1920"), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun inputSixLandscape() = shoot("activate-input-six-landscape") {
+        ActivationCodeScreen("ABC7KM", null, false, now, info("1920×1080"), {}, {}, {}, {}, {})
     }
 
     @Test
@@ -133,9 +169,21 @@ class ActivationQrScreenshotTest {
     }
 
     @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun inputInvalidLandscape() = shoot("activate-input-invalid-landscape") {
+        ActivationCodeScreen("ABC7KM", CodeFeedback.Invalid(3), false, now, info("1920×1080"), {}, {}, {}, {}, {})
+    }
+
+    @Test
     @Config(sdk = [35], qualifiers = PORTRAIT)
     fun inputInvalidPortrait() = shoot("activate-input-invalid-portrait") {
         ActivationCodeScreen("ABC7KM", CodeFeedback.Invalid(3), false, now, info("1080×1920"), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun inputCooldownLandscape() = shoot("activate-input-cooldown-landscape") {
+        ActivationCodeScreen("", CodeFeedback.Cooling(now + 9 * 60_000L + 42_000L), false, now, info("1920×1080"), {}, {}, {}, {}, {})
     }
 
     @Test

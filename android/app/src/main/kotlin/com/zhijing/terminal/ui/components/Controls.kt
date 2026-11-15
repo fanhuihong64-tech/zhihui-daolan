@@ -97,6 +97,7 @@ fun CodeSlots(
     group: Int,
     modifier: Modifier = Modifier,
     slotWidth: Dp = 72.dp,
+    slotStyle: TextStyle = TerminalType.slot,
 ) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
@@ -128,7 +129,7 @@ fun CodeSlots(
                     verticalPadding = 0.dp,
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (ch != null) Txt(ch.toString(), TerminalType.slot, c.keyFigure, maxLines = 1)
+                        if (ch != null) Txt(ch.toString(), slotStyle, c.keyFigure, maxLines = 1)
                     }
                 }
             }
