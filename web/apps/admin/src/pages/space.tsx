@@ -51,6 +51,16 @@ import { type BasemapSource, basemapSourceOf, type Pixel } from './space-editor/
 import { MovePanel } from './space-editor/move-panel.tsx'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
+import { undoShortcut, undoTarget } from './space-editor/operations.ts'
+import {
+  OperationsDrawer,
+  OperationsOpenButton,
+  RecomputeNote,
+  UndoLatestButton,
+  useRecomputeRun,
+  useSpaceOperations,
+  useUndoOperations,
+} from './space-editor/operations-panel.tsx'
 import {
   BasemapPanel,
   MultiPanel,
@@ -207,6 +217,9 @@ function SpacePage() {
   const iconOverrides = useMemo(() => iconOverridesOf(poiIcons.data), [poiIcons.data])
   const slots = useDeviceSlots(projectId)
   const actions = useEditorActions(projectId, space?.id, space?.floor ?? 0)
+  const operations = useSpaceOperations(space?.id)
+  const recompute = useRecomputeRun(space?.id)
+  const [operationsOpen, setOperationsOpen] = useState(false)
 
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(params().get('poi') ? [params().get('poi') as string] : []),
@@ -290,6 +303,31 @@ function SpacePage() {
     [slots.data, space?.id],
   )
   const placedSlots = spaceSlots.filter((s) => s.spaceId === space?.id && s.position)
+
+  /** 撤回冲突：把错误里的 targetIds 在地图上选中，抽屉里对应的行也描朱砂 */
+  const highlightConflict = useCallback(
+    (ids: string[]) => {
+      const poiIds = ids.filter((id) => spacePois.some((p) => p.id === id))
+      const slotIds = ids.filter((id) => spaceSlots.some((s) => s.id === id))
+      if (!poiIds.length && !slotIds.length) return
+      setDraft(null)
+      if (poiIds.length && !slotIds.length) {
+        setSlotId(null)
+        setSlotSel(new Set())
+        setSelected(new Set(poiIds))
+      } else if (slotIds.length && !poiIds.length) {
+        setSelected(new Set())
+        setSlotId(slotIds[0] ?? null)
+        setSlotSel(new Set(slotIds))
+      } else {
+        setSelected(new Set(poiIds))
+        setSlotSel(new Set(slotIds))
+      }
+    },
+    [spacePois, spaceSlots],
+  )
+
+  const undoOperations = useUndoOperations({ spaceId: space?.id, onConflict: highlightConflict })
   // 分类筛选（R26）：按项目类型筛（value = 类型 ID），不再按旧的图标大类
   const inCategory = useCallback((p: Poi) => !category || p.typeId === category, [category])
   const shownPois = useMemo(() => spacePois.filter(inCategory), [spacePois, inCategory])
@@ -537,15 +575,26 @@ function SpacePage() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (t.closest('input, textarea, [role="dialog"], [contenteditable="true"]')) return
-      const mod = e.metaKey || e.ctrlKey
-      if (mod && e.key.toLowerCase() === 'z') {
+      const shortcut = undoShortcut(e)
+      if (shortcut === 'undo') {
         e.preventDefault()
-        if (e.shiftKey) redo()
-        else undo()
-      } else if (mod && e.key.toLowerCase() === 'y') {
+        const latest = operations.data?.latestUndoableId
+        const target = undoTarget({
+          roadsActive,
+          canLocalUndo: actions.canUndo && !actions.busy,
+          canServerUndo: Boolean(latest),
+        })
+        if (target === 'server' && latest) void undoOperations.undo({ id: latest })
+        else if (target !== 'none') undo()
+        return
+      }
+      if (shortcut === 'redo') {
         e.preventDefault()
         redo()
-      } else if (mod && e.key.toLowerCase() === 'a') {
+        return
+      }
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'a') {
         e.preventDefault()
         setSelected(new Set(spacePois.map((p) => p.id)))
       } else if (!mod && (e.key === 'n' || e.key === 'N')) {
@@ -1308,18 +1357,40 @@ function SpacePage() {
                 </>
               )}
             </p>
+            <RecomputeNote run={recompute.data} />
           </div>
-          {!mobile && basemap && mode !== 'place' && (
-            <Button
-              variant="primary"
-              leading={<MapPinPlus {...icon} aria-hidden />}
-              onClick={() => setMode('place')}
-            >
-              落点
-            </Button>
-          )}
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {space && <OperationsOpenButton onPress={() => setOperationsOpen(true)} />}
+            {space && (
+              <UndoLatestButton
+                enabled={Boolean(operations.data?.latestUndoableId)}
+                busy={undoOperations.busyId !== null}
+                onPress={() => {
+                  const latest = operations.data?.latestUndoableId
+                  if (latest) void undoOperations.undo({ id: latest })
+                }}
+              />
+            )}
+            {!mobile && basemap && mode !== 'place' && (
+              <Button
+                variant="primary"
+                leading={<MapPinPlus {...icon} aria-hidden />}
+                onClick={() => setMode('place')}
+              >
+                落点
+              </Button>
+            )}
+          </div>
         </div>
         {body}
+        {space && (
+          <OperationsDrawer
+            spaceId={space.id}
+            open={operationsOpen}
+            onOpenChange={setOperationsOpen}
+            onConflict={highlightConflict}
+          />
+        )}
       </main>
     </IconOverridesContext.Provider>
   )

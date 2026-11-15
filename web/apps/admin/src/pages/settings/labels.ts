@@ -67,7 +67,7 @@ export const AUDIT_LABELS: Record<AuditEvent['action'], string> = {
   'voice.provider_selected': '切换语音提供方',
   'voice.audio_selected': '设为当前音频',
   'voice.audio_locked': '设置音频锁定',
-  'voice.job_cancelled': '取消语音任务',
+  'voice.job_cancelled': '取消语音生成',
   'voice.job_retried': '重试失败的语音',
   'media.uploaded': '上传媒体',
   'media.replaced': '替换媒体文件',
