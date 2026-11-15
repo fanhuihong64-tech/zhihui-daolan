@@ -33,6 +33,9 @@ import com.zhijing.core.activation.ActivationUi
 import com.zhijing.core.activation.CodeAttempt
 import com.zhijing.core.activation.CodeCheck
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.server.LanDiscovery
+import com.zhijing.core.server.LanProbe
+import com.zhijing.core.server.LanScan
 import com.zhijing.core.server.ServerHealthResult
 import com.zhijing.core.server.ServerSource
 import com.zhijing.core.server.ServerUrls
@@ -174,6 +177,14 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
     // 服务器设置（隐藏入口：激活页长按 Logo 5 秒、维护页解锁后点「服务器地址」按钮；都要过维护密码）
     var serverSettings by remember { mutableStateOf(false) }
     var serverSettingsStateRef: ServerSettingsState? = null
+    // 局域网自动发现：mDNS 先找，再用同网段（本机 IPv4 的 /24）端口表探测
+    val lanFinder = remember {
+        LanDiscovery(
+            browser = graph.lanBrowser,
+            probe = LanProbe { base -> graph.serverProbe.measure(base) },
+            candidates = { LanScan.targets(LanScan.hosts(network.ipv4)) },
+        )
+    }
     val serverSettingsState = remember {
         ServerSettingsState(
             pinStore = MaintenancePin(context),
@@ -213,6 +224,7 @@ fun TerminalRoot(graph: AppGraph, controller: TerminalController, host: HostActi
                 serverSettings = false
                 serverSettingsStateRef?.close()
             },
+            finder = lanFinder,
         )
     }
     serverSettingsStateRef = serverSettingsState

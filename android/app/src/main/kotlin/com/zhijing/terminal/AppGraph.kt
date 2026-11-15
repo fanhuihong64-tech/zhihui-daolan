@@ -26,6 +26,7 @@ import com.zhijing.core.gateway.DeviceTokenProvider
 import com.zhijing.core.network.HttpClients
 import com.zhijing.core.notice.RolloutNoticeCenter
 import com.zhijing.core.protocol.ServerClock
+import com.zhijing.core.server.NsdLanBrowser
 import com.zhijing.core.server.ServerConfigStore
 import com.zhijing.core.server.ServerHealthProbe
 import com.zhijing.hal.DefaultDisplayAudioController
@@ -77,6 +78,9 @@ class AppGraph(context: Context) {
 
     /** 服务器设置页的健康检查（请求 `<地址>/healthz`，测试连接与保存前各跑一次） */
     val serverProbe = ServerHealthProbe()
+
+    /** 局域网自动发现的 mDNS 浏览：找 `_zhijing._tcp`，找不到时由端口探测兜底 */
+    val lanBrowser = NsdLanBrowser(app)
 
     val clock = ServerClock()
     /** 设备密钥：别名跟着凭据走（轮换后换新别名） */
