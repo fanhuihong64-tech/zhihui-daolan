@@ -5,6 +5,7 @@ import { GripVertical, MoreHorizontal, Plus, Undo2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { keys, usePois, usePoiTypes } from '../../api/queries.ts'
+import { ObjButton } from '../../objects/components.tsx'
 import { toUserMessage } from '../states.tsx'
 import { moveBy, moveItem } from './drag-sort.ts'
 import { IconGlyph } from './icon-glyph.tsx'
@@ -369,9 +370,9 @@ export function TypesManager({
             <Button variant="ghost" onClick={() => setConfirm(null)}>
               取消
             </Button>
-            <Button variant="danger" onClick={doConfirm}>
+            <ObjButton variant="danger" onPress={doConfirm}>
               {confirm?.kind === 'merge' ? '合并' : '删除'}
-            </Button>
+            </ObjButton>
           </div>
         }
       >

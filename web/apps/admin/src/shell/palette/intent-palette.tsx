@@ -30,6 +30,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react'
 import { Dialog as D } from 'radix-ui'
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ObjButton } from '../../objects/components.tsx'
 import { UNAVAILABLE } from './execute.ts'
 
 const OBJECT_ICON: Record<IntentObject, typeof Search> = {
@@ -449,9 +450,9 @@ function Confirm({
         <Button ref={cancelRef} variant="ghost" onClick={onCancel}>
           返回
         </Button>
-        <Button variant="danger" onClick={onConfirm}>
+        <ObjButton size="sm" variant="danger" onPress={onConfirm}>
           确认
-        </Button>
+        </ObjButton>
       </div>
     </div>
   )

@@ -5,6 +5,7 @@ import { Badge, type BadgeTone, Button, Dialog, Field, Input, useToast } from '@
 import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { useScheduledPublishes } from '../../api/queries.ts'
+import { ObjButton } from '../../objects/components.tsx'
 import { formatMoment, isoToZonedInput, zonedInputToIso } from '../format.ts'
 
 const STATUS_TONE: Record<ScheduledPublish['status'], BadgeTone> = {
@@ -219,13 +220,13 @@ export function SchedulesSection({
             <Button variant="ghost" onClick={() => setConfirmCancel(null)}>
               先留着
             </Button>
-            <Button
+            <ObjButton
               variant="danger"
               loading={!!confirmCancel && busyId === confirmCancel.id}
-              onClick={() => confirmCancel && void act(confirmCancel, 'cancel')}
+              onPress={() => confirmCancel && void act(confirmCancel, 'cancel')}
             >
               取消发布
-            </Button>
+            </ObjButton>
           </>
         }
       />
