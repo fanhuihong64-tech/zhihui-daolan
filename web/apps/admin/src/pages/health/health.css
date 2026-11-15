@@ -58,19 +58,21 @@
   line-height: 1.5;
 }
 
-/* 状态环：浅环是底，深墨弧是已通过；缺的弧就是没通过的那项 */
+/* 状态环：六段，段间 18° 空隙。通过 = 5px 实心墨弧；没通过 = 1px 极淡细弧 */
 .zj-health__ring {
   flex: none;
   width: 64px;
   height: 64px;
 }
-.zj-health__ring-track {
-  stroke: var(--zj-obj-line-strong);
-  stroke-width: 3;
-}
 .zj-health__ring-pass {
   stroke: var(--zj-obj-ink);
   stroke-width: 5;
+  stroke-linecap: butt;
+}
+.zj-health__ring-gap {
+  stroke: var(--zj-obj-line-strong);
+  stroke-width: 2;
+  stroke-linecap: butt;
 }
 
 /* 抽屉：每类问题一段，段间留白比段内大 */
@@ -80,6 +82,17 @@
   gap: 24px;
 }
 
+/* 抽屉滚动区上沿的纸面遮罩：吸顶标题上方的 16px 内边距里不露出被卷上去的行 */
+.zj-health-drawer__top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: none;
+  height: 40px;
+  margin-bottom: -40px;
+  background: var(--zj-obj-card);
+}
+
 .zj-health-check {
   display: flex;
   flex-direction: column;
@@ -87,11 +100,15 @@
 }
 
 .zj-health-check__head {
+  position: sticky;
+  top: 40px;
+  z-index: 2;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 4px;
+  padding: 12px 0 8px;
+  background: var(--zj-obj-card);
 }
 
 .zj-health-check__title {

@@ -6,23 +6,26 @@ import { useEffect, useState } from 'react'
 import { Card, ObjButton, objButtonAttrs, Panel } from '../../objects/components.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { fetchHealthPage, useProjectHealth } from './queries.ts'
+import { HealthRing } from './ring.tsx'
 import './health.css'
+
+export { HealthRing } from './ring.tsx'
 
 const HEALTH_CHECK_SHORT: Record<HealthCheckKind, string> = {
   poi_info: '坐标',
-  poi_media: '图片视频',
-  poi_english: '英文稿',
-  poi_route: '路网',
-  device_offline: '终端离线',
+  poi_media: '缺照片',
+  poi_english: '没英文',
+  route: '路网',
+  device_offline: '台屏离线',
   device_version: '版本落后',
 }
 
 export const HEALTH_CHECK_TITLES: Record<HealthCheckKind, string> = {
   poi_info: '点位缺名称或坐标',
-  poi_media: '点位缺图或视频',
-  poi_english: '缺英文讲解稿',
-  poi_route: '点位没连上路网',
-  device_offline: '终端离线',
+  poi_media: '点位缺照片',
+  poi_english: '点位没英文',
+  route: '路网检查',
+  device_offline: '台屏离线',
   device_version: '终端内容版本落后',
 }
 
@@ -37,57 +40,6 @@ const healthIcon = { size: 16, strokeWidth: 1.75 } as const
 
 const notextNow = () =>
   typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('notext') === '1'
-
-/* ── 状态环：六段，缺一段就是缺一项；只有形状与明暗，不靠字 ───────── */
-
-const RING = 64
-const RING_RADIUS = 27
-const RING_GAP_DEG = 10
-
-function arcPath(startDeg: number, endDeg: number): string {
-  const center = RING / 2
-  const polar = (deg: number) => {
-    const rad = ((deg - 90) * Math.PI) / 180
-    return [center + RING_RADIUS * Math.cos(rad), center + RING_RADIUS * Math.sin(rad)] as const
-  }
-  const [x1, y1] = polar(startDeg)
-  const [x2, y2] = polar(endDeg)
-  const large = endDeg - startDeg > 180 ? 1 : 0
-  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${RING_RADIUS} ${RING_RADIUS} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`
-}
-
-export function HealthRing({ checks }: { checks: readonly HealthCheck[] }) {
-  const step = 360 / Math.max(checks.length, 1)
-  return (
-    <svg
-      className="zj-health__ring"
-      viewBox={`0 0 ${RING} ${RING}`}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle
-        className="zj-health__ring-track"
-        cx={RING / 2}
-        cy={RING / 2}
-        r={RING_RADIUS}
-        fill="none"
-      />
-      {checks.map((check, index) => {
-        if (check.count > 0) return null
-        const start = index * step + RING_GAP_DEG / 2
-        const end = (index + 1) * step - RING_GAP_DEG / 2
-        return (
-          <path
-            key={check.kind}
-            className="zj-health__ring-pass"
-            d={arcPath(start, end)}
-            fill="none"
-          />
-        )
-      })}
-    </svg>
-  )
-}
 
 /* ── 概览卡片：全部通过只有一句话；有问题是一张能点开的细边卡 ─────── */
 
@@ -144,6 +96,13 @@ function ActionLink({ kind, item }: { kind: HealthCheckKind; item: HealthIssue }
         <ArrowRight {...healthIcon} aria-hidden />
       </Link>
     )
+  if (kind === 'route')
+    return (
+      <Link {...objButtonAttrs('secondary')} to="/space" search={keepP({ space: item.id })}>
+        <span className="zj-health__action-text">去处理</span>
+        <ArrowRight {...healthIcon} aria-hidden />
+      </Link>
+    )
   if (kind === 'poi_english')
     return (
       <Link
@@ -190,6 +149,7 @@ export function HealthDrawerContent({
   if (open.length === 0) return <p className="zj-health__done">全部检查通过，可以放心发布</p>
   return (
     <div className={cx('zj-health-drawer', notext && 'zj-health--notext')}>
+      <div className="zj-health-drawer__top" aria-hidden="true" />
       {open.map((check) => {
         const more = extra[check.kind]
         const items = [...check.items, ...(more?.items ?? [])]

@@ -82,7 +82,7 @@ const allChecks: HealthCheck[] = [
   check('poi_info'),
   check('poi_media'),
   check('poi_english'),
-  check('poi_route'),
+  check('route'),
   check('device_offline'),
   check('device_version'),
 ]
@@ -99,17 +99,19 @@ const health = (checks: HealthCheck[]): ProjectHealth => {
 }
 
 describe('健康卡的状态环', () => {
-  it('六项全通过时画满六段弧', () => {
+  it('六项全通过时是一个完整无缺口的圆环', () => {
     render(h(HealthRing, { checks: allChecks }))
-    expect(container.querySelectorAll('.zj-health__ring-pass')).toHaveLength(6)
+    expect(container.querySelectorAll('circle.zj-health__ring-pass')).toHaveLength(1)
+    expect(container.querySelectorAll('.zj-health__ring-gap')).toHaveLength(0)
   })
 
-  it('缺两项时只画通过的四段，缺口就是问题', () => {
+  it('缺两项时画四段实弧 + 两段细缺口，段间有间隙', () => {
     const checks = allChecks.map((c) =>
       c.kind === 'poi_media' || c.kind === 'device_offline' ? { ...c, count: 3 } : c,
     )
     render(h(HealthRing, { checks }))
     expect(container.querySelectorAll('.zj-health__ring-pass')).toHaveLength(4)
+    expect(container.querySelectorAll('.zj-health__ring-gap')).toHaveLength(2)
   })
 })
 
@@ -122,9 +124,9 @@ describe('概览卡片', () => {
 
   it('有问题：数字 + 状态环，整卡能点开', () => {
     const onOpen = vi.fn()
-    const checks = allChecks.map((c) => (c.kind === 'poi_media' ? { ...c, count: 7 } : c))
+    const checks = allChecks.map((c) => (c.kind === 'poi_media' ? { ...c, count: 9 } : c))
     render(h(HealthSummary, { health: health(checks), onOpen, notext: false }))
-    expect(container.textContent).toContain('7')
+    expect(container.textContent).toContain('9')
     expect(container.textContent).toContain('项待处理')
     expect(container.querySelectorAll('.zj-health__ring-pass')).toHaveLength(5)
     const card = container.querySelector('button')
@@ -151,9 +153,9 @@ describe('概览卡片', () => {
 describe('抽屉内容', () => {
   const checks: HealthCheck[] = [
     check('poi_info', 1, [issue('poi-1', '未命名点位', '缺名称', 'space-1')], 'cursor-info'),
-    check('poi_media', 2, [issue('poi-2', '缺图点位', '没有图片或视频', 'space-1')]),
-    check('poi_english', 1, [issue('poi-3', '没英文点位', '缺英文讲解稿')]),
-    check('poi_route', 1, [issue('poi-4', '没上路网点位', '没连上路网', 'space-1')]),
+    check('poi_media', 2, [issue('poi-2', '缺照片点位', '缺照片', 'space-1')]),
+    check('poi_english', 1, [issue('poi-3', '没英文点位', '没英文正文或标题')]),
+    check('route', 1, [issue('space-2', '一号园区', '路网检查有 4 处问题', 'space-2')]),
     check('device_offline', 1, [issue('device-1', '北门终端', '最后在线 11-15 08:10')]),
     check('device_version', 1, [issue('device-2', '南门终端', '当前 v4，最新 v5')]),
   ]
@@ -181,7 +183,7 @@ describe('抽屉内容', () => {
     expect(actions.every((a) => a.textContent?.includes('去处理'))).toBe(true)
   })
 
-  it('按类别直达对应编辑页：点位回空间、英文回内容、设备回详情', () => {
+  it('按类别直达对应编辑页：点位回空间、英文回内容、路网回空间、设备回详情', () => {
     renderDrawer()
     const links = [...container.querySelectorAll('a')].map((a) => ({
       href: a.getAttribute('href'),
@@ -193,6 +195,8 @@ describe('抽屉内容', () => {
     expect(nameMissing?.search).toMatchObject({ p: 'project-1', space: 'space-1', panel: 'props' })
     const english = links.find((l) => l.href === '/content')
     expect(english?.search).toMatchObject({ p: 'project-1', tab: 'texts', todo: 'en' })
+    const route = links.find((l) => l.search.space === 'space-2')
+    expect(route?.href).toBe('/space')
     const device = links.find((l) => l.href === '/devices/$deviceId')
     expect(device?.params).toEqual({ deviceId: 'device-1' })
   })
