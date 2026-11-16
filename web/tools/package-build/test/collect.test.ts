@@ -292,6 +292,7 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from phrases p')) return rows(f.phrases ?? [])
       if (sql.includes('from phrase_texts')) return rows(f.phraseTexts ?? [])
       if (sql.includes('from project_poi_icons')) return rows(f.poiIcons ?? [])
+      if (sql.includes('from poi_types')) return rows([])
       if (sql.includes('from notices')) return rows(f.notices ?? [])
       if (sql.includes('from device_groups')) return rows(f.groups ?? [])
       if (sql.includes('from project_brands')) return rows([])
