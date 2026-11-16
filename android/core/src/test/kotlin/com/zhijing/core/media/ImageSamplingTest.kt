@@ -102,36 +102,87 @@ class ImageSamplingTest {
     }
 
     @Test
-    fun `裁切填满时按盖住容器算解码目标`() {
-        // 8000×6000 放进 1080×320 的媒体区：短边贴容器，宽留到 1080，高要 810 才够裁
-        val cover = ImageSampling.coverTarget(8000, 6000, 1080, 320)
-        assertEquals(1080, cover.width)
-        assertEquals(810, cover.height)
-        val plan = ImageSampling.plan(8000, 6000, cover.width, cover.height)
+    fun `全景长图只解看得见的那一块`() {
+        // 20000×1000 进 984×320 的详情媒体区：按容器比例取中间 3075×1000
+        val plan = ImageSampling.cropPlan(20000, 1000, 984, 320)
+        assertEquals(SourceRect(left = 8462, top = 0, width = 3075, height = 1000), plan.rect)
+        assertEquals(2, plan.sampleSize)
+        assertEquals(984, plan.width)
+        assertEquals(320, plan.height)
+    }
+
+    @Test
+    fun `八千万素照片进竖屏屏保只解中间一条`() {
+        // 8000×6000 盖 1080×1920 竖屏：按容器比例取中间 3375×6000
+        val plan = ImageSampling.cropPlan(8000, 6000, 1080, 1920)
+        assertEquals(3375, plan.rect.width)
+        assertEquals(6000, plan.rect.height)
+        assertEquals(2312, plan.rect.left)
+        assertEquals(2, plan.sampleSize)
         assertEquals(1080, plan.width)
-        assertEquals(810, plan.height)
+        assertEquals(1920, plan.height)
     }
 
     @Test
-    fun `竖图进横向容器按盖住容器算`() {
-        val cover = ImageSampling.coverTarget(3000, 4000, 1080, 320)
-        assertEquals(1080, cover.width)
-        assertEquals(1440, cover.height)
+    fun `横图进横向媒体区按容器比例取中间横条`() {
+        val plan = ImageSampling.cropPlan(8000, 6000, 1080, 320)
+        assertEquals(8000, plan.rect.width)
+        assertEquals(2370, plan.rect.height)
+        assertEquals(1815, plan.rect.top)
+        assertEquals(4, plan.sampleSize)
+        assertEquals(1080, plan.width)
+        assertEquals(320, plan.height)
     }
 
     @Test
-    fun `裁切目标长边不超过屏幕长边`() {
-        // 4:3 图盖 1080×1920 竖屏要 2560×1920 才不放大，但长边只给到屏幕长边 1920
-        val cover = ImageSampling.coverTarget(8000, 6000, 1080, 1920, maxEdge = 1920)
-        assertEquals(1920, cover.width)
-        assertEquals(1440, cover.height)
+    fun `全景盖竖屏时源区域本来就比容器窄，不放大`() {
+        val plan = ImageSampling.cropPlan(20000, 1000, 1080, 1920)
+        // 1000 × 1080/1920 = 562.5，取整差 1px 都算对
+        assertTrue("源区域宽 ${plan.rect.width}", plan.rect.width in 562..563)
+        assertEquals(1000, plan.rect.height)
+        assertEquals(1, plan.sampleSize)
+        // 源区域比容器窄：原样给，不放大
+        assertEquals(plan.rect.width, plan.width)
+        assertEquals(1000, plan.height)
     }
 
     @Test
-    fun `极端长图裁切目标收到硬上限`() {
-        val cover = ImageSampling.coverTarget(20000, 1000, 1080, 320)
-        assertEquals(ImageSampling.MAX_EDGE, cover.width)
-        assertTrue(cover.height in 1..320)
+    fun `极小图裁切后不放大`() {
+        val plan = ImageSampling.cropPlan(100, 100, 984, 320)
+        assertEquals(100, plan.rect.width)
+        assertEquals(33, plan.rect.height)
+        assertEquals(100, plan.width)
+        assertEquals(33, plan.height)
+    }
+
+    @Test
+    fun `一像素宽的长条图不炸`() {
+        val plan = ImageSampling.cropPlan(1, 20000, 984, 320)
+        assertEquals(1, plan.rect.width)
+        assertEquals(1, plan.rect.height)
+        assertEquals(1, plan.width)
+        assertEquals(1, plan.height)
+    }
+
+    @Test
+    fun `裁切计划的长边不超过屏幕长边与硬上限`() {
+        val plan = ImageSampling.cropPlan(20000, 8000, 4000, 4000, maxEdge = 2560)
+        assertEquals(2560, plan.width)
+        assertEquals(2560, plan.height)
+        assertTrue(plan.width <= ImageSampling.MAX_EDGE && plan.height <= ImageSampling.MAX_EDGE)
+    }
+
+    @Test
+    fun `裁切区域永远落在原图里`() {
+        for (src in listOf(1 to 1, 3 to 7, 100 to 100, 8000 to 6000, 20000 to 1000)) {
+            for (box in listOf(1 to 1, 320 to 984, 1080 to 1920, 1920 to 1080)) {
+                val plan = ImageSampling.cropPlan(src.first, src.second, box.first, box.second)
+                val r = plan.rect
+                assertTrue("$src/$box", r.left >= 0 && r.top >= 0)
+                assertTrue("$src/$box", r.right <= src.first && r.bottom <= src.second)
+                assertTrue("$src/$box", r.width >= 1 && r.height >= 1)
+            }
+        }
     }
 
     @Test

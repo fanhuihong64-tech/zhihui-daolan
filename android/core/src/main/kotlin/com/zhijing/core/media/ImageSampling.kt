@@ -13,6 +13,15 @@ data class PixelSize(val width: Int, val height: Int) {
 /** 一次解码的计划：先按 [sampleSize] 采样，解出来仍比目标大时再等比缩到 [width] × [height]。 */
 data class DecodePlan(val sampleSize: Int, val width: Int, val height: Int)
 
+/** 原图上的一块（单位是源图像素），居中裁切用 */
+data class SourceRect(val left: Int, val top: Int, val width: Int, val height: Int) {
+    val right: Int get() = left + width
+    val bottom: Int get() = top + height
+}
+
+/** 裁切填满的解码计划：只解 [rect] 这一块，采样 [sampleSize]，最后缩到 [width] × [height]。 */
+data class CropPlan(val rect: SourceRect, val sampleSize: Int, val width: Int, val height: Int)
+
 /**
  * 大图解码的采样与缩放（纯算术）：先按目标像素选 2 的幂 inSampleSize，解出来仍比目标大时再等比缩到目标；
  * 单边还有一道硬上限 [MAX_EDGE]，超大原图不可能原尺寸进内存。
@@ -70,23 +79,50 @@ object ImageSampling {
     }
 
     /**
-     * 裁切填满（ContentScale.Crop）时的解码目标：解出来的图至少能盖住容器——短边贴容器、长边留出被裁掉的部分，
-     * 不然按「装进去」算会把竖图/方图缩小再横向拉大，看起来糊。长边再按 [maxEdge]（一般传屏幕长边）与
-     * [MAX_EDGE] 收一次，比例极端时不至于解出比屏幕大几倍的图。
+     * 裁切填满（ContentScale.Crop）时只解看得见的那一块：按容器比例在原图上取居中的源区域，
+     * 这一块按 [sampleSize] 采样后缩到容器像素（[CropPlan.width] × [CropPlan.height]）。
+     *
+     * 为什么不是「先解整张再压到屏幕长边」：Crop 时长边方向被裁掉的部分根本不上屏，拿它去压短边
+     * 会把看得见的那块压糊（20000×1000 全景、竖屏里的 4:3 照片都是这么糊的）。
+     *
+     * 尺寸口径：容器先收到 [maxEdge]（一般传屏幕长边）以内；采样后仍比容器大时缩到容器；
+     * 源区域本身比容器还小时**不放大**，按源区域原样返回（小图放大只会更糊）。
      */
-    fun coverTarget(sourceW: Int, sourceH: Int, containerW: Int, containerH: Int, maxEdge: Int = MAX_EDGE): PixelSize {
-        val cw = containerW.coerceAtLeast(1)
-        val ch = containerH.coerceAtLeast(1)
-        if (sourceW <= 0 || sourceH <= 0) return PixelSize(cw, ch)
-        val aspect = sourceW.toDouble() / sourceH
-        val width = maxOf(cw.toDouble(), ch * aspect)
-        val height = maxOf(ch.toDouble(), cw / aspect)
-        val limit = maxEdge.coerceIn(1, MAX_EDGE) / maxOf(width, height)
-        val scale = if (limit < 1.0) limit else 1.0
-        return PixelSize(
-            (width * scale).toInt().coerceAtLeast(1),
-            (height * scale).toInt().coerceAtLeast(1),
+    fun cropPlan(sourceW: Int, sourceH: Int, containerW: Int, containerH: Int, maxEdge: Int = MAX_EDGE): CropPlan {
+        val cap = maxEdge.coerceIn(1, MAX_EDGE)
+        val cw = containerW.coerceIn(1, cap)
+        val ch = containerH.coerceIn(1, cap)
+        if (sourceW <= 0 || sourceH <= 0) {
+            return CropPlan(SourceRect(0, 0, 1, 1), 1, 1, 1)
+        }
+        val containerAspect = cw.toDouble() / ch
+        val sourceAspect = sourceW.toDouble() / sourceH
+        val rectW: Int
+        val rectH: Int
+        if (sourceAspect > containerAspect) {
+            // 原图更宽：高度全要，宽度按容器比例居中取
+            rectH = sourceH
+            rectW = kotlin.math.round(sourceH * containerAspect).toInt().coerceIn(1, sourceW)
+        } else {
+            // 原图更高（或一样）：宽度全要，高度按容器比例居中取
+            rectW = sourceW
+            rectH = kotlin.math.round(sourceW / containerAspect).toInt().coerceIn(1, sourceH)
+        }
+        val rect = SourceRect(
+            left = ((sourceW - rectW) / 2).coerceAtLeast(0),
+            top = ((sourceH - rectH) / 2).coerceAtLeast(0),
+            width = rectW,
+            height = rectH,
         )
+        val sample = sampleSize(rectW, rectH, cw, ch)
+        val sampled = sampledSize(rectW, rectH, sample)
+        // 采样后已经不小于容器：直接缩到容器（同比例，不放大）；比容器小：保持原样，绝不放大
+        val final = if (sampled.width >= cw && sampled.height >= ch) {
+            PixelSize(cw, ch)
+        } else {
+            scaledSize(sampled.width, sampled.height, cw, ch)
+        }
+        return CropPlan(rect, sample, final.width, final.height)
     }
 
     /**

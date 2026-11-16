@@ -78,7 +78,7 @@ class ImageDecoderTest {
         var lastSample = 0
         var sawRgb565 = false
         val decoder = ImageDecoder(
-            readBounds = { PixelSize(8000, 6000) },
+            readInfo = { ImageInfo(8000, 6000, "image/jpeg") },
             sampler = BitmapSampler { _, sample, rgb565 ->
                 calls++
                 lastSample = sample
@@ -101,7 +101,7 @@ class ImageDecoderTest {
         val file = File(tmp.newFolder(), "fake2.jpg")
         file.writeText("x")
         val decoder = ImageDecoder(
-            readBounds = { PixelSize(8000, 6000) },
+            readInfo = { ImageInfo(8000, 6000, "image/jpeg") },
             sampler = BitmapSampler { _, _, _ -> throw OutOfMemoryError("always") },
         )
         assertNull(decoder.load(file, PixelSize(1080, 600)))
@@ -112,17 +112,90 @@ class ImageDecoderTest {
         val file = File(tmp.newFolder(), "fake3.jpg")
         file.writeText("x")
         val decoder = ImageDecoder(
-            readBounds = { PixelSize(100, 100) },
+            readInfo = { ImageInfo(100, 100, "image/jpeg") },
             sampler = BitmapSampler { _, _, _ -> throw IllegalStateException("codec") },
         )
         assertNull(decoder.load(file, PixelSize(100, 100)))
     }
 
     @Test
+    fun `带透明的 PNG 降档时不换 RGB565`() {
+        val file = File(tmp.newFolder(), "logo.png")
+        file.writeText("x")
+        var calls = 0
+        var sawRgb565: Boolean? = null
+        var lastSample = 0
+        val decoder = ImageDecoder(
+            readInfo = { ImageInfo(4000, 4000, "image/png") },
+            sampler = BitmapSampler { _, sample, rgb565 ->
+                calls++
+                sawRgb565 = rgb565
+                lastSample = sample
+                if (calls == 1) throw OutOfMemoryError("boost")
+                Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
+            },
+        )
+        val bitmap = decoder.load(file, PixelSize(500, 500))
+        assertNotNull(bitmap)
+        assertEquals(2, calls)
+        assertEquals("带透明的图不能用 565，否则透明处变黑底", false, sawRgb565)
+        assertTrue("仍然要翻倍采样：$lastSample", lastSample >= 4)
+        // 透明通道保留
+        assertTrue(bitmap!!.hasAlpha())
+    }
+
+    @Test
+    fun `裁切填满只解中间一块`() {
+        val file = File(tmp.newFolder(), "pano.jpg")
+        file.writeText("x")
+        var seenRect: com.zhijing.core.media.SourceRect? = null
+        var seenSample = 0
+        val decoder = ImageDecoder(
+            readInfo = { ImageInfo(1200, 800, "image/jpeg") },
+            regionSampler = RegionSampler { _, rect, sample, _ ->
+                seenRect = rect
+                seenSample = sample
+                Bitmap.createBitmap(600, 400, Bitmap.Config.RGB_565)
+            },
+            sampler = BitmapSampler { _, _, _ -> throw AssertionError("不该解整张图") },
+        )
+        val bitmap = decoder.load(file, PixelSize(300, 200), cover = true)
+        assertNotNull(bitmap)
+        assertEquals(300, bitmap!!.width)
+        assertEquals(200, bitmap.height)
+        // 1200×800 进 3:2 的容器：取中间 1200×800（比例一致，整张）
+        assertEquals(0, seenRect!!.left)
+        assertEquals(1200, seenRect!!.width)
+        assertEquals(800, seenRect!!.height)
+        assertEquals(4, seenSample)
+    }
+
+    @Test
+    fun `区域解码不支持时整图采样后裁中间块`() {
+        val file = File(tmp.newFolder(), "fallback.jpg")
+        file.writeText("x")
+        var wholeSample = 0
+        val decoder = ImageDecoder(
+            readInfo = { ImageInfo(20000, 1000, "image/jpeg") },
+            regionSampler = RegionSampler { _, _, _, _ -> throw UnsupportedOperationException("no region") },
+            sampler = BitmapSampler { _, sample, _ ->
+                wholeSample = sample
+                // 整图按 2 采样：10000×500
+                Bitmap.createBitmap(20000 / sample, 1000 / sample, Bitmap.Config.RGB_565)
+            },
+        )
+        val bitmap = decoder.load(file, PixelSize(984, 320), cover = true)
+        assertNotNull(bitmap)
+        assertEquals(984, bitmap!!.width)
+        assertEquals(320, bitmap.height)
+        assertEquals(2, wholeSample)
+    }
+
+    @Test
     fun `读尺寸失败返回 null`() {
         val file = File(tmp.newFolder(), "fake4.jpg")
         file.writeText("x")
-        assertNull(ImageDecoder(readBounds = { null }).load(file, PixelSize(100, 100)))
+        assertNull(ImageDecoder(readInfo = { null }).load(file, PixelSize(100, 100)))
     }
 
     @Test
