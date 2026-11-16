@@ -29,6 +29,7 @@ import {
 } from '@zhijing/ui'
 import { Crosshair, Link2, Route as RouteIcon, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { ObjButton } from '../../objects/components.tsx'
 import { formatNumber } from '../format.ts'
 import { RouteCheck, type RouteCheckView } from './route-check.tsx'
 import type { NetworkState } from './use-network.ts'
@@ -192,10 +193,9 @@ function EdgeForm({
         单击选一小段（两个点之间），双击选整条路（到路口为止），按住 Shift 拖动可框选
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <ObjButton
           variant="danger"
-          leading={<Trash2 {...icon} aria-hidden />}
-          onClick={() => {
+          onPress={() => {
             const label = edges.length === 1 ? '删段' : '删整条'
             net.removeSelected(ids, new Set(), label)
             toast.toast({
@@ -205,8 +205,9 @@ function EdgeForm({
             onClose()
           }}
         >
+          <Trash2 {...icon} aria-hidden />
           {edges.length === 1 ? '删除这一段' : `删除这 ${edges.length} 段`}
-        </Button>
+        </ObjButton>
         <Button variant="ghost" onClick={onClose}>
           关闭
         </Button>
@@ -357,17 +358,17 @@ export function NetworkPanel({
             删掉路中间的点，两边的路会自动接起来；删路口会连同它的路一起删
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
+            <ObjButton
               variant="danger"
-              leading={<Trash2 {...icon} aria-hidden />}
-              onClick={() => {
+              onPress={() => {
                 net.removeSelected(new Set(), selectedNodeIds)
                 toast.toast({ title: '已删除', onUndo })
                 onSelectNodes([])
               }}
             >
+              <Trash2 {...icon} aria-hidden />
               删除
-            </Button>
+            </ObjButton>
             <Button variant="ghost" onClick={() => onSelectNodes([])}>
               取消选择
             </Button>

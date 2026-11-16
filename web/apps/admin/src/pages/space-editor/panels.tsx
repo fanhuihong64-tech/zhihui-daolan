@@ -32,6 +32,7 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { keys, usePoiTypes } from '../../api/queries.ts'
+import { ObjButton } from '../../objects/components.tsx'
 import { HEADING_OPTIONS, PositionMap } from '../devices/position-map.tsx'
 import { toUserMessage } from '../states.tsx'
 import { dayChipClass, parseTimeInput } from './display-panel-logic.ts'
@@ -915,16 +916,16 @@ export function MultiPanel({
         ))}
       </div>
       <div className="flex gap-2">
-        <Button
+        <ObjButton
           variant="danger"
           size="sm"
-          leading={<Trash2 {...icon} aria-hidden />}
-          onClick={() =>
+          onPress={() =>
             void run(() => actions.remove(ids), `已删除 ${ids.length} 个点位`).then(onClear)
           }
         >
+          <Trash2 {...icon} aria-hidden />
           删除
-        </Button>
+        </ObjButton>
         <Button variant="ghost" size="sm" onClick={onClear}>
           取消选择
         </Button>

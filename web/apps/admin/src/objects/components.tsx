@@ -231,6 +231,9 @@ export function ObjButton({
   const timer = useRef<number | null>(null)
   /** 按住是从哪次指针 / 键盘事件开始的：满 1 秒后原样交给调用方，onClick 仍能拿到事件 */
   const heldEvent = useRef<ObjButtonHeldEvent | undefined>(undefined)
+  /** 指针 / 键盘各自是否还按着：弹窗抢焦点导致的 blur 不能取消指针按住 */
+  const pointerHeld = useRef(false)
+  const keyHeld = useRef(false)
   const danger = variant === 'danger'
   const off = disabled || loading || state === 'disabled'
 
@@ -240,6 +243,8 @@ export function ObjButton({
       timer.current = null
     }
     heldEvent.current = undefined
+    pointerHeld.current = false
+    keyHeld.current = false
     setHolding(false)
   }
 
@@ -262,20 +267,27 @@ export function ObjButton({
     // 已经在计时：忽略键盘重复、重复 pointerdown，避免进度反复从头开始
     if (timer.current !== null) return
     heldEvent.current = heldEventOf(event)
+    if ('pointerId' in event) pointerHeld.current = true
+    else keyHeld.current = true
     setHolding(true)
     timer.current = window.setTimeout(() => {
       timer.current = null
       const held = heldEvent.current
       heldEvent.current = undefined
+      pointerHeld.current = false
+      keyHeld.current = false
       setHolding(false)
       setActive(false)
       onPress?.(held)
     }, holdMs)
   }
 
-  const release = () => {
+  /** 松开一种输入后结算：指针和键盘都松了才真的取消按住 */
+  const settle = () => {
     setActive(false)
-    if (danger) stopHold()
+    if (!danger) return
+    if (pointerHeld.current || keyHeld.current) return
+    stopHold()
   }
 
   /**
@@ -291,7 +303,8 @@ export function ObjButton({
     onPointerLeaveProp?.(event)
     if (event.defaultPrevented) return
     setHover(false)
-    release()
+    pointerHeld.current = false
+    settle()
   }
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     onPointerDownProp?.(event)
@@ -301,12 +314,14 @@ export function ObjButton({
   const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
     onPointerUpProp?.(event)
     if (event.defaultPrevented) return
-    release()
+    pointerHeld.current = false
+    settle()
   }
   const handlePointerCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
     onPointerCancelProp?.(event)
     if (event.defaultPrevented) return
-    release()
+    pointerHeld.current = false
+    settle()
   }
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     onKeyDownProp?.(event)
@@ -321,12 +336,20 @@ export function ObjButton({
     if (event.defaultPrevented || !danger) return
     if (event.key !== ' ' && event.key !== 'Enter') return
     event.preventDefault()
-    release()
+    keyHeld.current = false
+    settle()
   }
   const handleBlur = (event: ReactFocusEvent<HTMLButtonElement>) => {
     onBlurProp?.(event)
     if (event.defaultPrevented || !danger) return
-    release()
+    // 抽屉 / 对话框（Radix FocusScope）会在 pointerdown 后抢一次焦点：
+    // 指针还按着就不算取消，否则嵌套弹窗里的按住永远到不了 1 秒。
+    if (pointerHeld.current) return
+    if (!keyHeld.current) return
+    const next = event.relatedTarget
+    if (next instanceof Node && event.currentTarget.contains(next)) return
+    keyHeld.current = false
+    stopHold()
   }
 
   return (

@@ -141,9 +141,10 @@ describe('健康抽屉的滚动结构', () => {
     expect(css).toMatch(/\.zj-health-check__head\s*\{[^}]*border-bottom:[^;]*var\(--zj-obj-line\)/)
   })
 
-  it('CSS：抽屉头下面也有 8% 细线，且只作用于健康抽屉', () => {
+  it('CSS：抽屉头不再用脆选择器加线；分类标题下只留一条细线', () => {
+    expect(css).not.toMatch(/:has\(\.zj-health-drawer\)/)
     expect(css).toMatch(
-      /\[role="dialog"\]:has\(\.zj-health-drawer\)\s*>\s*div:nth-last-child\(2\)\s*\{[^}]*border-bottom:[^;]*var\(--zj-obj-line\)/,
+      /\.zj-health-check__head\s*\+\s*\.zj-health-check__list\s*>\s*\.zj-health-row:first-child\s*\{[^}]*border-top:\s*none/,
     )
   })
 })

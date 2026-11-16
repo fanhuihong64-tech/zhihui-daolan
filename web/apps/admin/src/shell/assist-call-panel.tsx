@@ -220,7 +220,7 @@ export function AssistCallStage({ request: r }: { request: AssistRequest }) {
           </Button>
           <Button
             size="sm"
-            variant="danger"
+            variant="secondary"
             leading={<PhoneOff {...icon} aria-hidden />}
             onClick={() => void hangupAssistCall('local')}
           >

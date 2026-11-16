@@ -21,6 +21,8 @@ export interface SheetProps {
   trigger?: ReactElement
   /** 强制方向；默认按断点：PC/平板右侧，手机底部 */
   side?: 'right' | 'bottom'
+  /** 头部下方是否画一条细线；默认不画，保持既有 Sheet 的用法 */
+  headerDivider?: boolean
 }
 
 /** 下拉超过这个距离（px）或速度（px/s）就关闭底部抽屉 */
@@ -44,6 +46,7 @@ export function Sheet({
   footer,
   trigger,
   side,
+  headerDivider = false,
 }: SheetProps) {
   const p = usePresets()
   const returnFocus = useReturnFocus()
@@ -110,9 +113,12 @@ export function Sheet({
                   </div>
                 )}
                 <div
+                  data-sheet-header=""
+                  data-divider={headerDivider ? 'true' : undefined}
                   className={cx(
                     'flex items-start justify-between gap-4 px-6',
                     bottom ? 'pt-2' : 'pt-6',
+                    headerDivider && 'border-b border-line-hairline pb-3',
                   )}
                 >
                   <div className="flex min-w-0 flex-col gap-1">
