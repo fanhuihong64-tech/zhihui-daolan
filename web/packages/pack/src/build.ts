@@ -9,6 +9,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   ASSIST_EMERGENCY_PHONE,
+  autoSummary,
   PACKAGE_FORMAT,
   PACKAGE_FORMAT_REVISION,
   PACKAGE_FORMAT_VERSION,
@@ -35,7 +36,7 @@ import {
   POI_MEDIA_DEFAULT_IMAGE_MS,
   packageManifestSchema,
 } from '@zhijing/contract'
-import { effectiveIconKey, fitDisplayText } from '@zhijing/core'
+import { deriveSummary, effectiveIconKey, fitDisplayText } from '@zhijing/core'
 import type { ObjectStorage } from '@zhijing/storage'
 import { pinyin } from 'pinyin-pro'
 import { collectBrand, makeStandbyFiller } from './brand.ts'
@@ -709,13 +710,21 @@ export async function collectPackage(
       const row = published.get(lang)
       const legacyTitle = titles.find((t) => t.lang === lang)?.text ?? ''
       const legacySummary = intros.find((i) => i.lang === lang)?.text ?? null
-      const rawSummary = (row ? row.summary.trim() || null : null) ?? legacySummary
+      const body = row ? row.body.trim() || null : null
+      const storedSummary = row ? row.summary.trim() || null : null
+      // 写库时服务端会把「留空」的简介补成 deriveSummary(body)；这种自动简介按列表口径重摘成开头一两句
+      const autoDerived =
+        storedSummary !== null && body !== null && storedSummary === deriveSummary(body)
+      // 简介留空时从介绍自动摘（与后台预览同一规则）；手写的简介原样保留
+      const summaryText = autoDerived
+        ? autoSummary(body ?? '', lang) || null
+        : (storedSummary ?? legacySummary ?? (body ? autoSummary(body, lang) : null))
       return {
         lang,
         title: row?.title.trim() || legacyTitle,
         // 简介是屏上短文案：超长时按句末规则缩短显示（存量与正文不动）
-        summary: rawSummary ? fitDisplayText(rawSummary, 140) || null : null,
-        body: row ? row.body.trim() || null : null,
+        summary: summaryText ? fitDisplayText(summaryText, 140) || null : null,
+        body,
         script: row ? row.script.trim() || null : null,
       }
     })
