@@ -391,6 +391,21 @@ class GuideContent(val pkg: LoadedPackage, spaceId: String? = null) {
 
     fun categoryOf(poi: PackagePoi): PackageCategory? = categories.firstOrNull { poi.iconKey in it.poiIconKeys }
 
+    /**
+     * 类型名（v1.8 内容包 pois.json 的 types）：按当前语种的回退链取这个点位类型自己的名字，
+     * 链上都没有时取中文；点位没挂类型、老包没有 types 或类型名全空时回落到分类名（旧行为）。
+     */
+    fun kindName(poi: PackagePoi, lang: String): String? {
+        val type = poi.typeId?.let { id -> pkg.pois.types?.firstOrNull { it.id == id } }
+        if (type != null) {
+            for (l in chain(lang)) type.names.firstOrNull { it.lang == l && it.text.isNotBlank() }?.let { return it.text }
+            type.names.firstOrNull {
+                (it.lang == "zh-Hans" || it.lang == "zh-Hant" || it.lang == "zh") && it.text.isNotBlank()
+            }?.let { return it.text }
+        }
+        return categoryOf(poi)?.let { pick(it.names, lang)?.text }
+    }
+
     fun inCategory(poi: PackagePoi, key: String?): Boolean = key == null || categoryOf(poi)?.key == key
 
     /** 分类里的点位数（按整个包算：别的空间有这类点位时分类仍然可点） */
