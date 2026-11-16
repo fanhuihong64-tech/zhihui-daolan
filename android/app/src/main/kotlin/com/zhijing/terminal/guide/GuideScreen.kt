@@ -1,7 +1,5 @@
 package com.zhijing.terminal.guide
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
@@ -13,7 +11,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -479,14 +476,13 @@ fun GalleryBlock(content: GuideContent, refs: List<com.zhijing.core.generated.pk
     }
 }
 
-/** 点位图片（包里的本地 WebP / JPEG）：解码一次，按容器裁切填满；解不开时什么都不画（底色兜底） */
+/**
+ * 点位图片（包里的本地 WebP / JPEG）：按容器像素采样、IO 线程解码（[ZjImage]），解不开时只留平的面。
+ * [crossfade] 给详情轮播用：新图解完才淡入，解码中保持上一张，切换不闪白。
+ */
 @Composable
-fun PoiImage(file: File, modifier: Modifier = Modifier) {
-    val c = LocalTerminalColors.current
-    val bitmap = remember(file) { runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull() }
-    Box(modifier.background(c.surfaceRaised)) {
-        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-    }
+fun PoiImage(file: File, modifier: Modifier = Modifier, crossfade: Boolean = false) {
+    ZjImage(file, modifier, ContentScale.Crop, crossfade)
 }
 
 private fun mmss(ms: Long): String {

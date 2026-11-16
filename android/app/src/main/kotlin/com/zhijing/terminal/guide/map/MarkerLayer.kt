@@ -41,13 +41,13 @@ import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.MarkerInput
 import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.terminal.R
+import com.zhijing.terminal.media.ImageStore
 import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
 import com.zhijing.terminal.ui.theme.ZjObject
-import android.graphics.BitmapFactory
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -96,7 +96,7 @@ fun poiIcon(key: String): Int = when (key) {
 /**
  * 点位图标：项目上传了这个图标位的（内容包 icons 的终端位图）就用它，否则用内置墨白线性图标。
  * 调用方照旧用 ColorFilter.tint 着色：位图按单色剪影上色，和内置图标同一种颜色，换图不会跳出墨白风格。
- * 大图按 2 的幂缩到不超过 256 像素再解码；读不了就用内置图标。
+ * 大图按全 App 同一套采样（[ImageStore]，长边不超过 256）解码并缓存；读不了就用内置图标。
  */
 @Composable
 fun poiIconPainter(iconKey: String, custom: File?): Painter {
@@ -104,13 +104,11 @@ fun poiIconPainter(iconKey: String, custom: File?): Painter {
     return if (bitmap != null) remember(bitmap) { BitmapPainter(bitmap) } else painterResource(poiIcon(iconKey))
 }
 
+/** 地图图标解码的上限像素（底板上只画 54%，再大只是占内存） */
+internal const val MAP_ICON_MAX_EDGE = 256
+
 private fun decodeIcon(file: File) = runCatching {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
-    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    ImageStore.loadShrunk(file, MAP_ICON_MAX_EDGE)?.asImageBitmap()
 }.getOrNull()
 
 /** 名称牌宽度估算（设计单位）：中日韩字 1 em、其余 0.6 em，字号 30，左右内边距 20 */

@@ -2,7 +2,6 @@ package com.zhijing.terminal.guide.map
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -15,6 +14,7 @@ import androidx.core.graphics.createBitmap
 import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.core.map.MarkerImages
 import com.zhijing.terminal.R
+import com.zhijing.terminal.media.ImageStore
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.min
@@ -267,13 +267,7 @@ object MarkerBitmaps {
         drawable.draw(canvas)
     }
 
-    /** 自定义图标解码：大图按 2 的幂缩到不超过 256 像素（与 MarkerLayer.decodeIcon 同规则） */
-    private fun decodeCustom(file: File): Bitmap? = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-    }.getOrNull()
+    /** 自定义图标解码：走全 App 同一套采样（长边不超过 256，MarkerLayer.decodeIcon 同规则） */
+    private fun decodeCustom(file: File): Bitmap? =
+        runCatching { ImageStore.loadShrunk(file, MAP_ICON_MAX_EDGE) }.getOrNull()
 }

@@ -1,8 +1,7 @@
 package com.zhijing.terminal.guide
 
-import android.content.Context
+import android.os.SystemClock
 import android.view.TextureView
-import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -46,14 +45,16 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ExoPlayer
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.NarrationSelect
 import com.zhijing.core.content.PlaybackPlan
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.media.MediaLimits
+import com.zhijing.core.media.StallWatchdog
+import com.zhijing.core.media.VideoTrouble
 import com.zhijing.core.generated.pkg.PackagePoi
+import com.zhijing.terminal.media.VideoFailureGuard
+import com.zhijing.terminal.media.VideoKit
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.objects.ZjButton
 import com.zhijing.terminal.ui.objects.ZjButtonVariant
@@ -139,13 +140,15 @@ private fun PoiMediaPager(poiId: String, mode: PlaybackPlan.Mode, steps: List<Po
             },
     ) {
         if (current.step.kind == PlaybackPlan.Kind.IMAGE) {
-            PoiImage(current.file, Modifier.fillMaxSize())
+            PoiImage(current.file, Modifier.fillMaxSize(), crossfade = true)
         }
         // 视频层常驻（有视频步骤时）：换项不重建播放器，切到图片时停住并隐藏
         if (steps.any { it.step.kind == PlaybackPlan.Kind.VIDEO }) {
             PoiVideoLayer(
                 current = current.takeIf { it.step.kind == PlaybackPlan.Kind.VIDEO },
                 token = "$index|$replay",
+                autoAdvance = mode == PlaybackPlan.Mode.AUTO,
+                hasNext = steps.size > 1,
                 onEnded = { go(1) },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -208,9 +211,19 @@ private fun PageArrow(description: String, flip: Boolean, onClick: () -> Unit) {
 /**
  * 视频层：一个 ExoPlayer + TextureView（圆角裁切需要 TextureView）。画面按容器裁切填满，和图片一致；
  * 第一帧出来前先显示封面帧。[current] 为 null 时停播并隐藏（轮到图片）。
+ *
+ * 失败兜底：解不开（文件坏、格式不支持）或自己卡住超过 [MediaLimits.STALL_TIMEOUT_MS] 时记一条日志，
+ * 自动轮播且 [hasNext] 时跳下一项，否则停在海报上——不黑屏、不卡死、不弹系统错误框。
  */
 @Composable
-private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> Unit, modifier: Modifier) {
+private fun PoiVideoLayer(
+    current: PoiMediaStep?,
+    token: String,
+    autoAdvance: Boolean,
+    hasNext: Boolean,
+    onEnded: () -> Unit,
+    modifier: Modifier,
+) {
     if (LocalInspectionMode.current) {
         current?.poster?.let { PoiImage(it, modifier) }
         return
@@ -222,12 +235,32 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
     val ended by rememberUpdatedState(onEnded)
     // 只有「播完下一项」才往下走；手动模式播完停在最后一帧，循环由播放器自己重播
     val autoNext by rememberUpdatedState(current?.step?.advance == PlaybackPlan.Advance.VIDEO_END)
+    // 监听器只挂一次；日志里的片名要读当前这一项，不能是第一项
+    val currentName by rememberUpdatedState(current?.file?.name ?: "video")
     var aspect by remember { mutableStateOf<Float?>(null) }
     var firstFrame by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
     // 轮播整个撤掉的标记（不参与重组，所以不用 State）
     val leaving = remember { AtomicBoolean(false) }
 
-    val player = remember { createVideoPlayer(context) }
+    val guard = remember(autoAdvance, hasNext, token) {
+        VideoFailureGuard(
+            autoAdvance = autoAdvance,
+            hasNext = hasNext,
+            onNext = { ended() },
+            onPoster = { failed = true },
+        )
+    }
+    val guardNow by rememberUpdatedState(guard)
+
+    val player = remember {
+        VideoKit.create(context).apply {
+            setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                false,
+            )
+        }
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -246,13 +279,13 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
 
             // 解不开（文件坏了、格式不支持）：自动模式跳下一项，手动模式停在封面
             override fun onPlayerError(error: PlaybackException) {
-                if (autoNext) ended()
+                guardNow.trouble(VideoTrouble.DECODE_ERROR, "$currentName: ${error.errorCodeName}")
             }
         }
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
-            player.release()
+            VideoKit.release(player)
         }
     }
 
@@ -273,6 +306,7 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
     // 换项：装载新视频；轮到图片时停住
     DisposableEffect(current?.file, token) {
         var pausedNarrationKey: String? = null
+        failed = false
         if (current == null) {
             player.stop()
             player.clearMediaItems()
@@ -300,6 +334,27 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
     // 声明在换项效果之后：撤掉时先于它执行（Compose 按声明的倒序释放），换项效果据此分辨「换下一项」与「离开详情」
     DisposableEffect(player) { onDispose { leaving.set(true) } }
 
+    // 卡住看门狗：播着（含缓冲）但位置 STALL_TIMEOUT_MS 没动就记一笔并换下一项 / 停海报
+    LaunchedEffect(player, current?.file, token) {
+        val watchdog = StallWatchdog()
+        watchdog.reset(SystemClock.elapsedRealtime())
+        while (true) {
+            delay(MediaLimits.STALL_POLL_MS)
+            val now = SystemClock.elapsedRealtime()
+            // 退到后台被 pause 时 playWhenReady 为 false，不算卡住
+            val live = current != null && player.playWhenReady &&
+                (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+            if (!live) {
+                watchdog.reset(now)
+                continue
+            }
+            if (watchdog.tick(player.currentPosition, now)) {
+                guardNow.trouble(VideoTrouble.STALL, currentName)
+                watchdog.reset(now)
+            }
+        }
+    }
+
     // 音量：视频本身静音 → 0；讲解在放且这段要让声 → 0；否则 1
     val st = current?.step
     val volume = when {
@@ -322,26 +377,9 @@ private fun PoiVideoLayer(current: PoiMediaStep?, token: String, onEnded: () -> 
             factory = { ctx -> TextureView(ctx).also(player::setVideoTextureView) },
             modifier = viewModifier,
         )
-        if (!firstFrame) {
-            current.poster?.let { PoiImage(it, Modifier.fillMaxSize()) }
-                ?: Box(Modifier.fillMaxSize().background(LocalTerminalColors.current.surfaceRaised))
-        }
+        if (!firstFrame || failed) VideoPoster(current.poster, Modifier.fillMaxSize())
     }
 }
-
-// 解码器回退与自定义渲染器工厂是 Media3 的「不稳定 API」（签名可能随版本变），只在这一处用
-@OptIn(UnstableApi::class)
-private fun createVideoPlayer(context: Context): ExoPlayer =
-    ExoPlayer.Builder(
-        context.applicationContext,
-        // 默认就走 MediaCodec 硬解；打开回退：硬解初始化失败时换下一个解码器（含软解）
-        DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true),
-    )
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-            false,
-        )
-        .build()
 
 /** 轮播自己的两句无障碍文案（不往共用的 GuideStrings 里加，免得和别的分支冲突） */
 private data class MediaLabels(val previous: String, val next: String) {
