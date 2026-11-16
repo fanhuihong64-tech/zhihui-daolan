@@ -157,10 +157,6 @@ export function NarrationPanel({
     const s = row.cells[l.lang]?.audio.status
     return s === 'ready' || s === 'locked'
   })
-  const needs = langs.filter((l) => {
-    const c = row.cells[l.lang]
-    return c?.text && c.text.units > 0 && c.audio.status !== 'ready' && c.audio.status !== 'locked'
-  })
   const missing = langs.filter((l) => !row.cells[l.lang]?.text).map((l) => l.lang)
   const canEditText = can(session, 'content.translation.edit')
   const mine = running && job ? job : null
@@ -236,7 +232,7 @@ export function NarrationPanel({
         </div>
         {canGenerate && (
           <Button
-            variant={needs.length ? 'primary' : 'secondary'}
+            variant="secondary"
             leading={<AudioLines {...icon} aria-hidden />}
             disabled={!withText.length || !edgeOk || Boolean(mine)}
             loading={generate.isPending}
