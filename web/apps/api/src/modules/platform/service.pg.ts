@@ -48,7 +48,15 @@ import { buildEvent } from '../../events.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
 import { CERT_ALERT_DAYS, type CertificateMonitor } from './certificate.js'
-import { projectCodeFromName, randomSlugTail, slugFromName, suffixedCode } from './codes.js'
+import {
+  projectCodeFromName,
+  randomSlugTail,
+  shortNameFromName,
+  slugFromName,
+  suffixedCode,
+} from './codes.js'
+
+export { shortNameFromName }
 
 /** 调用者：平台接口要求当前会话租户是平台方 */
 export interface PlatformActor {
@@ -99,11 +107,6 @@ function uniqueConstraint(error: unknown): string | undefined {
 
 /** 自动编号撞名的重试上限：先加 -2/-3…，再退回随机尾巴 */
 const MAX_NAMED_ATTEMPTS = 8
-
-/** 设备命名用的项目简称：名称去掉空白后的前 12 个字 */
-export function shortNameFromName(name: string): string {
-  return name.replace(/\s+/g, '').slice(0, 12) || name.slice(0, 12)
-}
 
 const PASSWORD_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 

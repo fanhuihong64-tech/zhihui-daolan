@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Button, Dialog, Field, Input } from '@zhijing/ui'
+import { Dialog, Field, Input } from '@zhijing/ui'
 import { type FormEvent, useCallback, useRef, useState } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
+import { ObjButton } from '../objects/components.tsx'
 import { sessionKey, useSession } from './session.tsx'
 
 /**
@@ -48,7 +49,7 @@ export function useStepUp(reason = '这项操作会改变成员的权限') {
   return { run, dialog }
 }
 
-function StepUpDialog({
+export function StepUpDialog({
   open,
   useCode,
   reason,
@@ -65,12 +66,20 @@ function StepUpDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  /** 空密码 / 空验证码不发请求：自动重复的按键落进输入框时不能把空值提交出去 */
+  const ready = value.trim().length > 0
+
   async function submit(event: FormEvent) {
     event.preventDefault()
+    await verify()
+  }
+
+  async function verify() {
+    if (!ready || busy) return
     setBusy(true)
     setError(null)
     try {
-      await authApi.stepUp(useCode ? { code: value } : { password: value })
+      await authApi.stepUp(useCode ? { code: value.trim() } : { password: value })
       setValue('')
       onVerified()
     } catch (e) {
@@ -89,16 +98,30 @@ function StepUpDialog({
       description={`${reason}，10 分钟内不再重复询问`}
       footer={
         <>
-          <Button variant="ghost" onClick={onCancel}>
+          <ObjButton variant="secondary" onPress={onCancel}>
             取消
-          </Button>
-          <Button type="submit" form="zj-step-up" loading={busy}>
-            确认
-          </Button>
+          </ObjButton>
+          <ObjButton
+            variant="primary"
+            loading={busy}
+            disabled={!ready}
+            onPress={() => void verify()}
+          >
+            验证并继续
+          </ObjButton>
         </>
       }
     >
-      <form id="zj-step-up" onSubmit={submit} className="flex flex-col gap-3">
+      <form
+        id="zj-step-up"
+        onSubmit={submit}
+        onKeyDown={(event) => {
+          // 长按回车 / 空格会持续产生重复按键；松开前 Dialog 已把焦点放进输入框，
+          // 重复的 Enter 会直接提交空表单。重复键一律不再触发表单默认提交。
+          if (event.key === 'Enter' && event.repeat) event.preventDefault()
+        }}
+        className="flex flex-col gap-3"
+      >
         <Field label={useCode ? '动态验证码' : '登录密码'} error={error ?? undefined}>
           <Input
             type={useCode ? 'text' : 'password'}

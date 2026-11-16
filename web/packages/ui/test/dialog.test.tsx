@@ -105,4 +105,29 @@ describe('Sheet', () => {
     expect(shouldDismissSheet({ offset: { x: 0, y: 140 }, velocity: { x: 0, y: 0 } })).toBe(true)
     expect(shouldDismissSheet({ offset: { x: 0, y: 30 }, velocity: { x: 0, y: 900 } })).toBe(true)
   })
+
+  it('headerDivider 默认关闭，不影响既有 Sheet', async () => {
+    renderUi(
+      <Sheet open onOpenChange={() => {}} title="点位属性">
+        <p>示例东门</p>
+      </Sheet>,
+    )
+    const sheet = await screen.findByRole('dialog', { name: '点位属性' })
+    const header = sheet.querySelector('[data-sheet-header]')
+    expect(header).not.toHaveAttribute('data-divider')
+    expect(header).not.toHaveClass('border-b')
+  })
+
+  it('headerDivider 打开时头部下方有分隔线，标题照常显示', async () => {
+    renderUi(
+      <Sheet open onOpenChange={() => {}} title="点位属性" headerDivider>
+        <p>示例东门</p>
+      </Sheet>,
+    )
+    const sheet = await screen.findByRole('dialog', { name: '点位属性' })
+    const header = sheet.querySelector('[data-sheet-header]')
+    expect(header).toHaveAttribute('data-divider', 'true')
+    expect(header).toHaveClass('border-b')
+    expect(sheet.querySelector('h2')).toHaveTextContent('点位属性')
+  })
 })

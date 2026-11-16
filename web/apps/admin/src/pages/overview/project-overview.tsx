@@ -37,6 +37,7 @@ import { TodoBar } from '../todo-bar.tsx'
 import { MapMarkers } from './map-markers.tsx'
 import { NextStep } from './next-step.tsx'
 import { TenantHealthBar } from './tenant-health.tsx'
+import { terminalAction, terminalPanel } from './terminal-panel.ts'
 
 /** 站内链接保留当前项目 ?p= */
 const keepP = (extra: Record<string, string> = {}) =>
@@ -131,22 +132,40 @@ function KeyFigure({
 
 const DEVICE_ROWS = 6
 
-function DeviceList({ devices, now }: { devices: readonly Device[]; now: Date }) {
+function DeviceList({
+  devices,
+  slotCount,
+  now,
+}: {
+  devices: readonly Device[]
+  slotCount: number
+  now: Date
+}) {
   const p = usePresets()
-  if (devices.length === 0)
+  const state = terminalPanel(devices.length, slotCount)
+  if (state.kind !== 'devices') {
+    const action = terminalAction(state)
     return (
       <div className="zj-panel-pad">
         <EmptySlot title="终端">
+          {state.kind === 'install' ? (
+            <span>
+              {state.slots === 1
+                ? '设备位已建好，装上终端并激活后这里会显示状态'
+                : `${state.slots} 个设备位已建好，装上终端并激活后这里会显示状态`}
+            </span>
+          ) : null}
           <Link
-            {...objButtonAttrs('secondary', undefined, 'sm')}
+            {...objButtonAttrs(action.variant, undefined, 'sm')}
             to="/devices"
-            search={keepP({ create: '1' })}
+            search={keepP(action.create ? { create: '1' } : {})}
           >
-            建设备位
+            {action.label}
           </Link>
         </EmptySlot>
       </div>
     )
+  }
   const sorted = [...devices]
     .sort(
       (a, b) =>
@@ -371,13 +390,19 @@ export function OverviewPage() {
               label="设备状态"
               title="设备状态"
               meta={
-                list.length > DEVICE_ROWS
-                  ? `离线的排在前面，这里只列 ${DEVICE_ROWS} 台，共 ${list.length} 台`
-                  : '离线的排在前面，点一台看完整配置'
+                list.length === 0
+                  ? undefined
+                  : list.length > DEVICE_ROWS
+                    ? `离线的排在前面，这里只列 ${DEVICE_ROWS} 台，共 ${list.length} 台`
+                    : '离线的排在前面，点一台看完整配置'
               }
               action={<MoreLink to="/devices">全部设备</MoreLink>}
             >
-              {devices.data ? <DeviceList devices={list} now={now} /> : <RowsSkeleton />}
+              {devices.data && pr ? (
+                <DeviceList devices={list} slotCount={pr.slots} now={now} />
+              ) : (
+                <RowsSkeleton />
+              )}
             </Panel>
             <Panel
               title="最近改动"

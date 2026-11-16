@@ -252,6 +252,7 @@ export function HealthDrawer({
       onOpenChange={onOpenChange}
       title="发布健康"
       description={notextNow() ? undefined : `${health.total} 项待处理`}
+      headerDivider={false}
     >
       <HealthDrawerContent
         checks={health.checks}

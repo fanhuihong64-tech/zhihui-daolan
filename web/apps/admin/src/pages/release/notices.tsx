@@ -23,6 +23,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { useDeviceGroups, useDeviceSlots, useNotices } from '../../api/queries.ts'
 import { can, useSession } from '../../auth/session.tsx'
+import { ObjButton } from '../../objects/components.tsx'
 import { useCurrentProject } from '../../shell/project.ts'
 import { LANG_LABELS } from '../customize/model.ts'
 import { formatMoment, isoToZonedInput, zonedInputToIso } from '../format.ts'
@@ -463,9 +464,9 @@ export function NoticesPage() {
               <Button variant="ghost" onClick={() => setDeleting(null)} disabled={busy}>
                 先留着
               </Button>
-              <Button variant="danger" loading={busy} onClick={() => void remove()}>
+              <ObjButton variant="danger" loading={busy} onPress={() => void remove()}>
                 删除
-              </Button>
+              </ObjButton>
             </>
           }
         />

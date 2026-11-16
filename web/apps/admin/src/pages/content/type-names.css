@@ -1,0 +1,310 @@
+/*
+ * 类型名称（二期 2C）：一块纸面，一行一个类型。
+ * 左：类型图标 + 中文名（只读）；右：每个能存的语种一个凹槽（空着 = 缺译）。
+ * 状态只靠格子边框与右上角记号说话：保存中细线、已存成功色 + 勾、失败危险色 + 叹号。
+ */
+.zj-type-names__langs {
+  display: none;
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+}
+.zj-type-names__missing {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--zj-obj-ink-2);
+}
+.zj-type-names__missing strong {
+  font-weight: 500;
+  color: var(--zj-obj-accent);
+}
+
+.zj-type-names__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 表头只在宽屏出现：图标位、类型名位与每语种各占一列，和下面的行对齐 */
+.zj-type-names__head,
+.zj-type-names__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.zj-type-names__head {
+  padding-top: 12px;
+  padding-bottom: 8px;
+  border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-type-names__head > span,
+.zj-type-names__head > div > span {
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+}
+.zj-type-names__row {
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-type-names__row:first-child {
+  border-top: 0;
+}
+
+.zj-type-names__id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 168px;
+  min-width: 0;
+}
+.zj-type-names__glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--zj-obj-ink-2);
+}
+.zj-type-names__glyph img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.zj-type-names__zh {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-type-names__head .zj-type-names__id {
+  color: var(--zj-obj-ink-3);
+}
+
+.zj-type-names__cells {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+.zj-type-names__head .zj-type-names__cells > span {
+  flex: 1;
+  max-width: 360px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 一格：空着是凹槽（虚线内凹），填了变卡片；边框与右上角记号说出保存状态 */
+.zj-type-name-cell {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  max-width: 360px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: var(--zj-obj-slot-stroke) dashed var(--zj-obj-slot-line);
+  border-radius: var(--zj-obj-radius-input);
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+  color: var(--zj-obj-ink);
+  transition:
+    border-color var(--zj-obj-dur) var(--zj-obj-ease),
+    background-color var(--zj-obj-dur) var(--zj-obj-ease);
+}
+.zj-type-name-cell:focus-within,
+.zj-type-name-cell[data-filled] {
+  border-style: solid;
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+.zj-type-name-cell[data-status="saving"] {
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+/* 已存只留一个小勾，边框回到常态：整列都存好时不再满屏绿色 */
+.zj-type-name-cell[data-status="saved"] {
+  border-color: var(--zj-obj-line-strong);
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+/* 清空并保存后回到其他空凹槽的样子（米色内凹虚线），只留小勾说明已存 */
+.zj-type-name-cell[data-status="saved"]:not([data-filled]) {
+  border-style: dashed;
+  border-color: var(--zj-obj-slot-line);
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+}
+.zj-type-name-cell[data-status="error"] {
+  border-color: var(--zj-status-danger);
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+/* 键盘 Tab / 点进格子：边框压深一档，看得出现在在填哪一格（不用发光） */
+.zj-type-name-cell:focus-within {
+  border-style: solid;
+  border-color: var(--zj-obj-ink-2);
+  background: var(--zj-obj-card);
+  box-shadow: none;
+}
+
+.zj-type-name-cell__lang {
+  display: none;
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+}
+.zj-type-name-cell__input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.zj-type-name-cell__mark {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+}
+.zj-type-name-cell__mark[data-status="saving"] {
+  color: var(--zj-obj-ink-3);
+}
+.zj-type-name-cell__mark[data-status="saved"] {
+  color: var(--zj-status-success);
+}
+.zj-type-name-cell__mark[data-status="error"] {
+  color: var(--zj-status-danger);
+}
+
+/* 没有编辑权限：纸面上的只读值，不给凹槽的「放这里」暗示 */
+.zj-type-names__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--zj-obj-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-type-names__value[data-empty] {
+  color: var(--zj-obj-ink-3);
+}
+
+.zj-type-names__empty {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+}
+.zj-type-names__empty p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--zj-obj-ink-2);
+}
+
+/* 宽屏（≥1024）：两列网格，13 个类型也压在 480 以内；列头换成卡头的语种名，
+   阅读顺序按行（左到右、上到下），Tab / Enter 都按这个 DOM 顺序走 */
+@media (min-width: 1024px) {
+  .zj-type-names__langs {
+    display: inline;
+  }
+  .zj-type-names__head {
+    display: none;
+  }
+  .zj-type-names__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+    padding-top: 4px;
+  }
+  .zj-type-names__row {
+    padding: 4px 0;
+  }
+  .zj-type-names__row:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  .zj-type-names__id {
+    flex-basis: 120px;
+  }
+  .zj-type-name-cell {
+    min-height: 40px;
+  }
+  .zj-type-name-cell__input {
+    height: 36px;
+  }
+}
+
+/* 手机 390：一类型一张卡，语种上下排，触控高度不小于 44 */
+@media (max-width: 767.98px) {
+  .zj-type-names__head {
+    display: none;
+  }
+  .zj-type-names__list {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .zj-type-names__row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px;
+    border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+    border-radius: var(--zj-obj-radius-card);
+    background: var(--zj-obj-card);
+    box-shadow: var(--zj-obj-shadow-card);
+  }
+  .zj-type-names__row:first-child {
+    border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  }
+  .zj-type-names__id {
+    flex: none;
+  }
+  .zj-type-names__cells {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .zj-type-name-cell {
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0;
+    max-width: none;
+    min-height: 56px;
+    padding: 4px 12px;
+  }
+  .zj-type-name-cell__lang {
+    display: block;
+  }
+  .zj-type-name-cell__input {
+    height: 36px;
+  }
+  .zj-type-name-cell__mark {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+  }
+  .zj-type-names__empty {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

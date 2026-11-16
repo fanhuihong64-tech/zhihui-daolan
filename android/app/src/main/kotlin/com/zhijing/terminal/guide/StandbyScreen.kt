@@ -1,9 +1,8 @@
 package com.zhijing.terminal.guide
 
-import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.view.TextureView
-import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -11,16 +10,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,19 +31,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ExoPlayer
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.customize.StandbyPlan
 import com.zhijing.core.customize.StandbySlide
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.media.MediaLimits
+import com.zhijing.core.media.StallWatchdog
+import com.zhijing.core.media.VideoTrouble
+import com.zhijing.terminal.media.VideoFailureGuard
+import com.zhijing.terminal.media.VideoKit
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalColors
@@ -99,7 +97,12 @@ fun StandbyScreen(content: GuideContent, plan: StandbyPlan, nowMs: Long, dark: B
         ) { (_, slide) ->
             when (slide) {
                 is StandbySlide.Image -> StandbyImage(content.pkg.file(slide.file))
-                is StandbySlide.Video -> StandbyVideo(content.pkg.file(slide.file), slide.posterFile?.let(content.pkg::file), onEnd = advance)
+                is StandbySlide.Video -> StandbyVideo(
+                    content.pkg.file(slide.file),
+                    slide.posterFile?.let(content.pkg::file),
+                    onEnd = advance,
+                    hasNext = slides.size > 1,
+                )
                 is StandbySlide.Poi -> {
                     val poi = content.pois.firstOrNull { it.id == slide.poiId }
                     Box(Modifier.fillMaxSize()) {
@@ -162,32 +165,37 @@ fun StandbyScreen(content: GuideContent, plan: StandbyPlan, nowMs: Long, dark: B
     }
 }
 
-/** 整屏图片（裁切填满）；解不开时只留黑底 */
+/** 整屏图片（按屏幕像素采样、IO 线程解码，裁切填满）；解不开时是一块平的面（不画破图标、不写字） */
 @Composable
 private fun StandbyImage(file: File) {
-    val bitmap = rememberImageFile(file)
-    if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-}
-
-@Composable
-private fun StandbyLogo(file: File, modifier: Modifier) {
-    val bitmap = rememberImageFile(file) ?: return
-    Box(modifier) {
-        Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.heightIn(max = 96.dp).widthIn(max = 420.dp))
-    }
+    ZjImage(file, Modifier.fillMaxSize())
 }
 
 /**
- * 视频：Media3 ExoPlayer 静音播放（MediaCodec 硬解，解不了时允许回落别的解码器）、TextureView 渲染（能和 Compose 一起淡入淡出）；
- * 第一帧出来之前盖着封面帧。播完或出错都换下一项，不卡在一个坏文件上。
+ * 视频：Media3 ExoPlayer 静音播放（缓冲上限按弱盒子定，硬解失败自动回落软解）、TextureView 渲染（能和 Compose 一起淡入淡出）；
+ * 第一帧出来之前盖着封面帧。播完、出错、卡住都换下一项；只剩这一项时停在海报上，不卡死、不弹错误框。
  */
-@OptIn(UnstableApi::class)
 @Composable
-private fun StandbyVideo(file: File, poster: File?, onEnd: () -> Unit) {
+private fun StandbyVideo(file: File, poster: File?, onEnd: () -> Unit, hasNext: Boolean) {
     val context = LocalContext.current
     val end by rememberUpdatedState(onEnd)
     var firstFrame by remember(file) { mutableStateOf(false) }
-    val player = remember(file) { standbyPlayer(context, file) }
+    var failed by remember(file) { mutableStateOf(false) }
+    // 全 App 唯一播放位：建的同时把旧的一路收掉（见 VideoKit / SingleVideoSlot）
+    val player = remember(file) {
+        VideoKit.create(context).apply {
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_OFF
+        }
+    }
+    val guard = remember(file, hasNext) {
+        VideoFailureGuard(
+            autoAdvance = true,
+            hasNext = hasNext,
+            onNext = { end() },
+            onPoster = { failed = true },
+        )
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
@@ -198,16 +206,36 @@ private fun StandbyVideo(file: File, poster: File?, onEnd: () -> Unit) {
                 if (state == Player.STATE_ENDED) end()
             }
 
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                end()
+            override fun onPlayerError(error: PlaybackException) {
+                guard.trouble(VideoTrouble.DECODE_ERROR, "${file.name}: ${error.errorCodeName}")
             }
         }
         player.addListener(listener)
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
         player.prepare()
         player.play()
         onDispose {
             player.removeListener(listener)
-            player.release()
+            VideoKit.release(player)
+        }
+    }
+    // 卡住看门狗：播着（含缓冲）但位置 STALL_TIMEOUT_MS 没动就换下一项
+    LaunchedEffect(player, file) {
+        val watchdog = StallWatchdog()
+        watchdog.reset(SystemClock.elapsedRealtime())
+        while (true) {
+            delay(MediaLimits.STALL_POLL_MS)
+            val now = SystemClock.elapsedRealtime()
+            val live = player.playWhenReady &&
+                (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+            if (!live) {
+                watchdog.reset(now)
+                continue
+            }
+            if (watchdog.tick(player.currentPosition, now)) {
+                guard.trouble(VideoTrouble.STALL, file.name)
+                watchdog.reset(now)
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -216,16 +244,6 @@ private fun StandbyVideo(file: File, poster: File?, onEnd: () -> Unit) {
             onRelease = { player.clearVideoTextureView(it) },
             modifier = Modifier.fillMaxSize(),
         )
-        if (!firstFrame && poster != null) StandbyImage(poster)
-    }
-}
-
-@OptIn(UnstableApi::class)
-private fun standbyPlayer(context: Context, file: File): ExoPlayer {
-    val renderers = DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
-    return ExoPlayer.Builder(context.applicationContext, renderers).build().apply {
-        volume = 0f
-        repeatMode = Player.REPEAT_MODE_OFF
-        setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        if (!firstFrame || failed) VideoPoster(poster, Modifier.fillMaxSize())
     }
 }

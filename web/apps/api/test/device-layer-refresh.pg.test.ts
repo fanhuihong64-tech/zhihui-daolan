@@ -61,6 +61,25 @@ const USER = '019a5d00-0000-7000-8000-0000000000d9'
 // 公开的测试种子（与内容包测试向量同一规则：0x01…0x20），只用于本测试
 const SEED = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1))
 
+let sharedDatabase: TestDatabase | undefined
+let sharedAdmin: pg.Client | undefined
+
+/**
+ * 本文件三组用例共用一个已迁移的临时库。此前每组各自 createTestDatabase()，
+ * 每次都要跑一遍全部迁移；低配机或并行跑测试时单次迁移就可能超过 10 秒，三组钩子依次超时。
+ * 共用后只跑一遍迁移；数据仍按租户隔离（每组用自己的租户 ID）。
+ */
+beforeAll(async () => {
+  sharedDatabase = await createTestDatabase()
+  sharedAdmin = new pg.Client({ connectionString: sharedDatabase.adminUrl })
+  await sharedAdmin.connect()
+}, 120_000)
+
+afterAll(async () => {
+  await sharedAdmin?.end()
+  await sharedDatabase?.drop()
+})
+
 /**
  * R2：改设备位位置后终端不生效 —— 设备层只在发布时写进内容包、期望哈希只认版本哈希，
  * refreshContent 对账永远 current。修法：改位钩子让发布服务用发布管线同款收集现算设备层，
@@ -180,9 +199,8 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
   }
 
   beforeAll(async () => {
-    database = await createTestDatabase()
-    admin = new pg.Client({ connectionString: database.adminUrl })
-    await admin.connect()
+    database = sharedDatabase as TestDatabase
+    admin = sharedAdmin as pg.Client
     await admin.query('insert into tenants (id, name, slug, features) values ($1, $2, $3, $4)', [
       TENANT,
       'd2',
@@ -255,8 +273,6 @@ describe.skipIf(!hasTestDatabase())('R2 改位后设备层覆盖（PostgreSQL）
 
   afterAll(async () => {
     await pool?.end()
-    await admin?.end()
-    await database?.drop()
   })
 
   it('改位后：期望哈希变化判 update，覆盖差分里的设备层是新坐标，报新哈希后回 current', async () => {
@@ -1965,14 +1981,16 @@ describe.skipIf(!hasTestDatabase())('H2 覆盖重建流式拼装（PostgreSQL）
   let rec: RecordingStorage
   let fleet2: DeviceFleetService
   let service2: ReleaseService
+  // 三组共用一个库：本组用独立租户与用户，避免和另外两组撞主键
+  const TENANT = '019a5d00-0000-7000-8000-0000000000d3'
+  const USER = '019a5d00-0000-7000-8000-0000000000d8'
   const key = privateKeyFromSeed(SEED)
   const actor = { tenantId: TENANT, userId: USER, scope: undefined }
   const p: Record<string, string> = {}
 
   beforeAll(async () => {
-    database = await createTestDatabase()
-    admin = new pg.Client({ connectionString: database.adminUrl })
-    await admin.connect()
+    database = sharedDatabase as TestDatabase
+    admin = sharedAdmin as pg.Client
     await admin.query('insert into tenants (id, name, slug, features) values ($1, $2, $3, $4)', [
       TENANT,
       'd2s',
@@ -2038,12 +2056,10 @@ describe.skipIf(!hasTestDatabase())('H2 覆盖重建流式拼装（PostgreSQL）
       signingKey: key,
       enqueueBuild: (job) => service2.build(job.tenantId, job.releaseId),
     })
-  })
+  }, 30_000)
 
   afterAll(async () => {
     await pool?.end()
-    await admin?.end()
-    await database?.drop()
   })
 
   it('改位重建：基线整包只分段读（≤2MB）、合并整包流式写，不整包进内存', async () => {
@@ -2149,6 +2165,9 @@ describe.skipIf(!hasTestDatabase())('第七件 Hark 修复（PostgreSQL）', () 
   let fleet: DeviceFleetService
   let service: ReleaseService
   let layerHookCalls = 0
+  // 三组共用一个库：本组用独立租户与用户，避免和另外两组撞主键
+  const TENANT = '019a5d00-0000-7000-8000-0000000000d4'
+  const USER = '019a5d00-0000-7000-8000-0000000000d7'
   const storage = new RecordingStorage()
   const key = privateKeyFromSeed(SEED)
   const actor = { tenantId: TENANT, userId: USER, scope: undefined }
@@ -2318,9 +2337,8 @@ describe.skipIf(!hasTestDatabase())('第七件 Hark 修复（PostgreSQL）', () 
   }
 
   beforeAll(async () => {
-    database = await createTestDatabase()
-    admin = new pg.Client({ connectionString: database.adminUrl })
-    await admin.connect()
+    database = sharedDatabase as TestDatabase
+    admin = sharedAdmin as pg.Client
     await admin.query('insert into tenants (id, name, slug, features) values ($1, $2, $3, $4)', [
       TENANT,
       'v7h',
@@ -2347,12 +2365,10 @@ describe.skipIf(!hasTestDatabase())('第七件 Hark 修复（PostgreSQL）', () 
       signingKey: key,
       enqueueBuild: (job) => service.build(job.tenantId, job.releaseId),
     })
-  })
+  }, 30_000)
 
   afterAll(async () => {
     await pool?.end()
-    await admin?.end()
-    await database?.drop()
   })
 
   it('R1：全部设备下发 8 台只整包收集 1 次；同一台连续 desiredFor ×5 收集 0 次', async () => {

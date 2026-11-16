@@ -19,6 +19,7 @@ import { CircleAlert, TriangleAlert } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { useDeviceGroups, useDevices, useReleaseCheck } from '../../api/queries.ts'
+import { ObjButton } from '../../objects/components.tsx'
 import { formatMoment, isoToZonedInput, zonedInputToIso } from '../format.ts'
 
 function IssueList({ issues }: { issues: readonly ReleaseCheckIssue[] }) {
@@ -525,9 +526,14 @@ export function RollbackDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
             取消
           </Button>
-          <Button variant="danger" onClick={run} loading={busy} disabled={!to || deviceCount === 0}>
+          <ObjButton
+            variant="danger"
+            onPress={run}
+            loading={busy}
+            disabled={!to || deviceCount === 0}
+          >
             {to ? `回滚到 v${to.seq}` : '回滚'}
-          </Button>
+          </ObjButton>
         </>
       }
     >

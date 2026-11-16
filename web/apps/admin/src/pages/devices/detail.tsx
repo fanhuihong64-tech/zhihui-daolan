@@ -21,6 +21,7 @@ import {
   icon,
   Menu,
   Notice,
+  Button as UiButton,
   useToast,
 } from '@zhijing/ui'
 import {
@@ -362,9 +363,9 @@ export function DeleteSlotButton({
     : deleteSlotCopy(slot)
   return (
     <>
-      <Button variant="dangerGhost" size="sm" onClick={() => setConfirmDelete(true)}>
+      <UiButton variant="dangerGhost" size="sm" onClick={() => setConfirmDelete(true)}>
         删除设备位
-      </Button>
+      </UiButton>
       <Dialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
@@ -1759,13 +1760,13 @@ export function DeviceDangerZone({
         </p>
       )}
       <div>
-        <Button
+        <UiButton
           variant="danger"
           leading={<Trash2 {...icon} aria-hidden />}
           onClick={() => setConfirming(true)}
         >
           删除设备
-        </Button>
+        </UiButton>
       </div>
       <Dialog
         open={confirming}

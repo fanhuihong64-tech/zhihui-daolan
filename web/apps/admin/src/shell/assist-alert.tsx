@@ -32,7 +32,7 @@ import {
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
 import { can, useSession } from '../auth/session.tsx'
-import { objButtonAttrs } from '../objects/components.tsx'
+import { ObjButton, objButtonAttrs } from '../objects/components.tsx'
 import { formatSeconds, statusTone, useNow, waitedSeconds } from '../pages/assist/format.ts'
 import { Num } from '../pages/assist/num.tsx'
 import { AssistPosition } from '../pages/assist/position.tsx'
@@ -424,15 +424,15 @@ export function AssistRequestPanel({
               </Button>
             )}
             {confirmFalse ? (
-              <Button
+              <ObjButton
                 size="sm"
                 variant="danger"
                 disabled={busy}
                 loading={falseAlarm.isPending}
-                onClick={() => falseAlarm.mutate()}
+                onPress={() => falseAlarm.mutate()}
               >
                 确认是误报
-              </Button>
+              </ObjButton>
             ) : (
               <Button
                 size="sm"
