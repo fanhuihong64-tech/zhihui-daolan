@@ -86,6 +86,9 @@ class ScrollMapSampleScreenshotTest {
             1010.0 to 306.0,
             1100.0 to 320.0,
             1200.0 to 365.0,
+            // 收到 VIEW C 牌脚：先从牌面左侧下来，再从牌脚前方横向收进去，墨不被牌面挡住
+            1180.0 to 520.0,
+            1185.0 to 558.0,
             1259.0 to 558.0,
         )
         return ScrollMapScene(
@@ -109,6 +112,8 @@ class ScrollMapSampleScreenshotTest {
                     Offset(0.22f, 0.55f),
                     Offset(0.85f, 0.72f),
                     Offset(0.45f, 0.18f),
+                    Offset(0.30f, 0.75f),
+                    Offset(0.90f, 0.30f),
                 ),
             ),
         )
