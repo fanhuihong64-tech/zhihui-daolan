@@ -27,6 +27,7 @@ import {
   type PackagePoi,
   type PackagePoiIcon,
   type PackagePoiText,
+  type PackagePoiType,
   type PackageRoutes,
   type PackageSpaces,
   type PackageTerminalConfig,
@@ -396,6 +397,7 @@ export async function collectPackage(
     await db.query<{
       id: string
       space_id: string
+      type_id: string | null
       code: string | null
       icon_key: string | null
       x: number | null
@@ -410,7 +412,7 @@ export async function collectPackage(
       open_hours: { days: number[]; open: string; close: string }[] | null
       blocks: { kind: string; mediaId?: string; mediaIds?: string[] }[] | null
     }>(
-      `select id, space_id, code, icon_key, x, y, display_level, name, intro, aliases,
+      `select id, space_id, type_id, code, icon_key, x, y, display_level, name, intro, aliases,
               status, tags, closed_reason, open_hours, blocks
          from pois
         where project_id = $1 and deleted_at is null and status in ('active', 'closed')
@@ -422,6 +424,42 @@ export async function collectPackage(
   const spaceIds = new Set(spaces.spaces.map((s) => s.id))
   const included = poiRows.filter((p) => spaceIds.has(p.space_id))
   const poiIds = included.map((p) => p.id)
+
+  // v1.8 点位类型：未删除的都进包。名字按项目启用语种给——zh 落到项目默认中文语种（通常是 zh-Hans），
+  // zh-Hant 单独一种，其他键就是语种本身；停用或没填的语种不出。
+  const zhTypeLang = projectLangs.find((l) => l.startsWith('zh')) ?? 'zh-Hans'
+  const typeNameTexts = (name: Record<string, string | null | undefined>): PackageText[] => {
+    const picked = new Map<string, string>()
+    const keys = Object.keys(name).sort((a, b) =>
+      a === 'zh' ? -1 : b === 'zh' ? 1 : a.localeCompare(b),
+    )
+    for (const key of keys) {
+      const text = name[key]
+      if (typeof text !== 'string' || !text.trim()) continue
+      const lang = key === 'zh' ? zhTypeLang : key
+      if (!enabled.has(lang) || picked.has(lang)) continue
+      picked.set(lang, text)
+    }
+    return [...picked].map(([lang, text]) => ({ lang, text }))
+  }
+  const poiTypes: PackagePoiType[] = (
+    await db.query<{
+      id: string
+      icon_key: string | null
+      name: Record<string, string | null>
+    }>(
+      `select id, icon_key, name
+         from poi_types
+        where project_id = $1 and deleted_at is null
+        order by sort, id`,
+      [opts.projectId],
+    )
+  ).rows.map((t) => ({
+    id: t.id,
+    // 类型图标位可能为空或历史上不是标准 ic_poi_*：包格式只收标准图标位，不认识的一律按没有图标发
+    iconKey: t.icon_key && /^ic_poi_[a-z_]+$/.test(t.icon_key) ? t.icon_key : null,
+    names: typeNameTexts(t.name ?? {}),
+  }))
 
   // 多语言文本：poi_texts 里已发布的（approved / locked）；没有的语种用 pois.name / intro 派生缓存（M0 数据）
   const textRows = poiIds.length
@@ -684,6 +722,7 @@ export async function collectPackage(
     return {
       id: p.id,
       spaceId: p.space_id,
+      ...(p.type_id ? { typeId: p.type_id } : {}),
       code: p.code,
       // 没选图标的按名称猜（停车场 → 停车），与后台分类计数同一规则；猜不到才算景点
       iconKey: effectiveIconKey(p.icon_key, p.name.zh ?? ''),
@@ -915,7 +954,11 @@ export async function collectPackage(
   }
   const entries: Array<{ path: string; data: Uint8Array; role: PackageFile['role'] }> = [
     { path: 'spaces.json', data: json(spaces), role: 'spaces' },
-    { path: 'pois.json', data: json(icons.length ? { pois, icons } : { pois }), role: 'pois' },
+    {
+      path: 'pois.json',
+      data: json({ pois, types: poiTypes, ...(icons.length ? { icons } : {}) }),
+      role: 'pois',
+    },
     { path: 'routes.json', data: json(routes), role: 'routes' },
     // v1.3 常用短语库：没有启用的短语时不出这个文件（老项目的内容哈希不变）。role 用 pois：files[].role 是 v1.0 的封闭枚举，
     // 旧终端遇到不认识的值会整包拒收；终端按路径 phrases.json 识别它
