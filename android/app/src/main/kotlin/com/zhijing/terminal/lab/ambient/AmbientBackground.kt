@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
 import java.util.Random
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -284,71 +285,231 @@ internal object AmbientScenery {
 
     /** 每季一组点缀，最多 6 个元素；都在景带与边角，不进内容列。 */
     private fun accents(canvas: Canvas, w: Float, h: Float, sheetTop: Float, unit: Float, moment: AmbientMoment) {
-        val willow = moment.accentWeight(AmbientAccent.WILLOW)
-        if (willow > 0.02f) {
-            val color = AmbientPalette.accentColor.getValue(AmbientAccent.WILLOW)
-            val strokePaint = stroke(color, 0.38f * willow, (0.010f * unit).coerceAtLeast(1f))
-            val budPaint = fill(color, 0.34f * willow)
-            for (i in 0..2) {
-                val x0 = (0.02f + 0.055f * i) * w
-                val path = Path().apply {
-                    moveTo(x0, 0f)
-                    cubicTo(x0 + 0.030f * w, 0.08f * h, x0 - 0.030f * w, 0.16f * h, x0 + 0.018f * w, 0.25f * h)
-                    cubicTo(x0 + 0.040f * w, 0.30f * h, x0 + 0.010f * w, 0.33f * h, x0 + 0.004f * w, 0.35f * h)
-                }
-                canvas.drawPath(path, strokePaint)
-                // 新芽：每笔一片小椭圆，挂在柳丝外侧（每季 ≤ 6 个元素：3 笔柳丝 + 3 片芽）
-                val bx = x0 + 0.018f * w
-                val by = 0.14f * h
-                val r = 0.009f * unit
-                canvas.drawOval(bx - r, by - r * 0.4f, bx + r, by + r * 0.4f, budPaint)
+        willow(canvas, w, h, unit, moment)
+        lotus(canvas, w, h, sheetTop, unit, moment)
+        fallingLeaves(canvas, w, h, unit, moment)
+        snow(canvas, w, h, unit, moment)
+    }
+
+    /**
+     * 春：一根从左上角斜伸进来的柳枝，垂下 6 条长短不一的细丝（越往下越细、同一阵风往右偏），
+     * 丝上挂细长尖叶。整组只算 1 个元素，只在左上角，不进内容列。
+     */
+    private fun willow(canvas: Canvas, w: Float, h: Float, unit: Float, moment: AmbientMoment) {
+        val weight = moment.accentWeight(AmbientAccent.WILLOW)
+        if (weight <= 0.02f) return
+        val color = AmbientPalette.accentColor.getValue(AmbientAccent.WILLOW)
+        val hair = (0.0040f * unit).coerceAtLeast(0.7f)
+
+        // 主枝：从画面外斜进来，末梢收在右上方向
+        val branchStart = Offset(-0.03f * w, -0.02f * h)
+        val branchC1 = Offset(0.05f * w, 0.015f * h)
+        val branchC2 = Offset(0.13f * w, 0.035f * h)
+        val branchEnd = Offset(0.21f * w, 0.078f * h)
+        canvas.drawPath(cubicPath(branchStart, branchC1, branchC2, branchEnd), stroke(color, 0.32f * weight, hair * 1.8f))
+
+        // 六条垂丝：长短不同，统一向右偏一点；细丝越往下越细
+        val anchors = listOf(
+            Triple(0.052f, 0.011f, 0.200f),
+            Triple(0.090f, 0.019f, 0.255f),
+            Triple(0.130f, 0.032f, 0.170f),
+            Triple(0.172f, 0.053f, 0.225f),
+            Triple(0.074f, 0.016f, 0.135f),
+            Triple(0.116f, 0.027f, 0.105f),
+        )
+        for ((index, anchor) in anchors.withIndex()) {
+            val (ax, ay, lengthFraction) = anchor
+            val x0 = ax * w
+            val y0 = ay * h
+            val length = lengthFraction * h
+            val lean = (0.026f + 0.006f * (index % 3)) * w
+            val p0 = Offset(x0, y0)
+            val p1 = Offset(x0 + lean * 0.12f, y0 + length * 0.30f)
+            val p2 = Offset(x0 + lean * 0.95f, y0 + length * 0.72f)
+            val p3 = Offset(x0 + lean, y0 + length)
+            canvas.drawPath(cubicPath(p0, p1, p2, p3), stroke(color, 0.30f * weight, hair * 0.55f))
+            // 上半段再描一遍，丝从根到梢渐细
+            canvas.drawPath(cubicPath(p0, p1, p2, p3, 0f, 0.55f), stroke(color, 0.32f * weight, hair))
+
+            // 细长尖叶：挂在丝的下半段，叶尖顺着丝的方向、略向两侧张开
+            for (k in 1..2) {
+                val t = 0.46f + 0.22f * k
+                val base = cubicPoint(p0, p1, p2, p3, t)
+                val ahead = cubicPoint(p0, p1, p2, p3, (t + 0.06f).coerceAtMost(1f))
+                val tangent = Math.toDegrees(
+                    kotlin.math.atan2((ahead.y - base.y).toDouble(), (ahead.x - base.x).toDouble()),
+                ).toFloat()
+                val side = if ((index + k) % 2 == 0) 1f else -1f
+                val leafLength = (0.026f + 0.004f * ((index + k) % 3)) * unit
+                canvas.save()
+                canvas.rotate(tangent + side * 34f, base.x, base.y)
+                canvas.drawPath(lensPath(base.x, base.y, leafLength, leafLength * 0.20f), fill(color, 0.34f * weight))
+                canvas.restore()
             }
         }
-        val lotus = moment.accentWeight(AmbientAccent.LOTUS)
-        if (lotus > 0.02f) {
-            val color = AmbientPalette.accentColor.getValue(AmbientAccent.LOTUS)
-            val leafPaint = fill(color, 0.34f * lotus)
-            val stemPaint = stroke(color, 0.30f * lotus, (0.008f * unit).coerceAtLeast(1f))
-            // 荷叶只放在纸面线上方的左边：叶面向上升，叶柄落进山影
-            for ((cx, radiusFraction) in listOf(0.075f to 0.075f, 0.235f to 0.055f)) {
-                val baseX = cx * w
-                val baseY = sheetTop - 0.004f * h
-                val r = radiusFraction * unit
-                canvas.drawLine(baseX, baseY, baseX + 0.35f * r, baseY - 0.9f * r, stemPaint)
-                val leaf = Path().apply {
-                    moveTo(baseX, baseY - 0.85f * r)
-                    cubicTo(baseX - 1.05f * r, baseY - 1.25f * r, baseX - 0.75f * r, baseY - 2.05f * r, baseX, baseY - 2.10f * r)
-                    cubicTo(baseX + 0.75f * r, baseY - 2.05f * r, baseX + 1.05f * r, baseY - 1.25f * r, baseX, baseY - 0.85f * r)
-                    close()
-                }
-                canvas.drawPath(leaf, leafPaint)
+    }
+
+    /**
+     * 夏：三片侧斜看的伞形荷叶（扁圆、边缘起伏、有叶脐与放射叶脉），叶柄弯着落到纸面线；
+     * 旁边一支淡赭的荷花苞。整组 4 个元素，只在左边、纸面线以上。
+     */
+    private fun lotus(canvas: Canvas, w: Float, h: Float, sheetTop: Float, unit: Float, moment: AmbientMoment) {
+        val weight = moment.accentWeight(AmbientAccent.LOTUS)
+        if (weight <= 0.02f) return
+        val leafColor = AmbientPalette.accentColor.getValue(AmbientAccent.LOTUS)
+        val stemWidth = (0.0045f * unit).coerceAtLeast(0.7f)
+
+        val pads = listOf(
+            Triple(0.070f, -0.055f, 0.055f),
+            Triple(0.180f, -0.022f, 0.042f),
+            Triple(0.262f, -0.070f, 0.031f),
+        )
+        for ((index, pad) in pads.withIndex()) {
+            val (cx, dy, rxFraction) = pad
+            val x = cx * w
+            val y = sheetTop + dy * h
+            val rx = rxFraction * unit
+            val ry = rx * 0.34f
+
+            // 叶柄：从叶底弯到纸面线以下，被纸面盖住一截
+            val stem = Path().apply {
+                moveTo(x, y + ry * 0.2f)
+                cubicTo(
+                    x - rx * 0.35f, y + (sheetTop - y) * 0.45f,
+                    x + rx * 0.25f, y + (sheetTop - y) * 0.80f,
+                    x + rx * 0.10f, sheetTop + 0.02f * h,
+                )
             }
-        }
-        val leaf = moment.accentWeight(AmbientAccent.LEAF)
-        if (leaf > 0.02f) {
-            val paint = fill(AmbientPalette.accentColor.getValue(AmbientAccent.LEAF), 0.36f * leaf)
-            val spots = listOf(
-                Triple(0.86f, 0.22f, 1f), Triple(0.74f, 0.30f, 0.8f), Triple(0.92f, 0.36f, 1.1f),
-                Triple(0.66f, 0.20f, 0.9f),
-            )
-            for ((fx, fy, scale) in spots) {
-                val r = 0.012f * unit * scale
-                val x = fx * w
-                val y = fy * h
-                canvas.drawOval(x - r, y - r * 0.45f, x + r, y + r * 0.45f, paint)
+            canvas.drawPath(stem, stroke(leafColor, 0.28f * weight, stemWidth))
+
+            canvas.save()
+            canvas.rotate(if (index % 2 == 0) -5f else 4f, x, y)
+            // 伞面：上沿一道浅拱，下沿三个小波
+            val padPath = Path().apply {
+                moveTo(x - rx, y)
+                cubicTo(x - rx * 0.55f, y - ry * 1.55f, x + rx * 0.55f, y - ry * 1.55f, x + rx, y)
+                quadTo(x + rx * 0.62f, y + ry * 0.55f, x + rx * 0.33f, y + ry * 0.12f)
+                quadTo(x + rx * 0.02f, y + ry * 0.58f, x - rx * 0.30f, y + ry * 0.14f)
+                quadTo(x - rx * 0.62f, y + ry * 0.55f, x - rx, y)
+                close()
             }
-        }
-        val snow = moment.accentWeight(AmbientAccent.SNOW)
-        if (snow > 0.02f) {
-            val paint = fill(AmbientPalette.accentColor.getValue(AmbientAccent.SNOW), 0.55f * snow)
-            val dots = listOf(
-                Triple(0.12f, 0.14f, 1f), Triple(0.22f, 0.30f, 0.8f), Triple(0.86f, 0.12f, 1f),
-                Triple(0.78f, 0.26f, 0.9f), Triple(0.90f, 0.34f, 0.7f),
-            )
-            for ((fx, fy, scale) in dots) {
-                canvas.drawCircle(fx * w, fy * h, 0.008f * unit * scale, paint)
+            canvas.drawPath(padPath, fill(leafColor, 0.30f * weight))
+            // 叶脐
+            canvas.drawOval(x - rx * 0.10f, y - ry * 0.18f, x + rx * 0.10f, y + ry * 0.18f, fill(leafColor, 0.42f * weight))
+            // 放射叶脉
+            val vein = stroke(leafColor, 0.26f * weight, (0.0030f * unit).coerceAtLeast(0.6f))
+            for (angleDeg in -64..64 step 32) {
+                val rad = Math.toRadians(angleDeg.toDouble())
+                val ex = x + (rx * 0.92f * cos(rad).toFloat())
+                val ey = y - (ry * 1.05f * sin(rad).toFloat())
+                canvas.drawLine(x, y, ex, ey, vein)
             }
+            canvas.restore()
         }
+
+        // 荷花苞：淡赭色的小尖苞，一根细柄落到纸面线
+        val budX = 0.155f * w
+        val budTipY = sheetTop - 0.075f * h
+        val r = 0.013f * unit
+        // 花苞用现有的暖色相混出来（荷叶绿 + 一抹朱砂），不新增色值：淡赭 / 暖粉灰
+        val budColor = AmbientPalette.blend(leafColor, AmbientPalette.horizonColor, 0.5f)
+        canvas.drawPath(
+            Path().apply {
+                moveTo(budX, budTipY)
+                cubicTo(budX - r * 0.85f, budTipY + r * 0.9f, budX - r * 0.55f, budTipY + r * 1.9f, budX, budTipY + r * 2.05f)
+                cubicTo(budX + r * 0.55f, budTipY + r * 1.9f, budX + r * 0.85f, budTipY + r * 0.9f, budX, budTipY)
+                close()
+            },
+            fill(budColor, 0.34f * weight),
+        )
+        canvas.drawLine(budX, budTipY + r * 2.0f, budX - r * 0.2f, sheetTop + 0.01f * h, stroke(leafColor, 0.26f * weight, stemWidth * 0.8f))
+    }
+
+    /** 秋：五片银杏扇形落叶，1080 宽屏上约 26–38px；角度、高低、大小都不同，像正在飘落。 */
+    private fun fallingLeaves(canvas: Canvas, w: Float, h: Float, unit: Float, moment: AmbientMoment) {
+        val weight = moment.accentWeight(AmbientAccent.LEAF)
+        if (weight <= 0.02f) return
+        val color = AmbientPalette.accentColor.getValue(AmbientAccent.LEAF)
+        val spots = listOf(
+            LeafSpot(0.86f, 0.17f, 0.022f, 16f, 1.00f),
+            LeafSpot(0.73f, 0.27f, 0.019f, -28f, 0.85f),
+            LeafSpot(0.93f, 0.35f, 0.020f, 44f, 0.90f),
+            LeafSpot(0.64f, 0.13f, 0.016f, -9f, 0.70f),
+            LeafSpot(0.81f, 0.41f, 0.015f, 68f, 0.60f),
+        )
+        for (spot in spots) {
+            val x = spot.fx * w
+            val y = spot.fy * h
+            val r = spot.radius * unit
+            canvas.save()
+            canvas.rotate(spot.angleDeg, x, y)
+            // 银杏扇：叶柄端在 (x,y)，向上张开，外缘中间一个小缺口
+            val fan = Path().apply {
+                moveTo(x, y)
+                lineTo(x - r * 0.80f, y - r * 0.58f)
+                quadTo(x - r * 0.62f, y - r * 0.98f, x - r * 0.10f, y - r * 1.04f)
+                quadTo(x - r * 0.03f, y - r * 0.78f, x + r * 0.03f, y - r * 1.04f)
+                quadTo(x + r * 0.62f, y - r * 0.98f, x + r * 0.80f, y - r * 0.58f)
+                close()
+            }
+            canvas.drawPath(fan, fill(color, 0.60f * weight * spot.alpha))
+            canvas.drawLine(x, y, x, y + r * 0.55f, stroke(color, 0.42f * weight * spot.alpha, (0.0035f * unit).coerceAtLeast(0.6f)))
+            canvas.restore()
+        }
+    }
+
+    private data class LeafSpot(
+        val fx: Float,
+        val fy: Float,
+        val radius: Float,
+        val angleDeg: Float,
+        val alpha: Float,
+    )
+
+    /** 冬：山脊雪顶与稀疏雪点（返工二未改）。 */
+    private fun snow(canvas: Canvas, w: Float, h: Float, unit: Float, moment: AmbientMoment) {
+        val weight = moment.accentWeight(AmbientAccent.SNOW)
+        if (weight <= 0.02f) return
+        val paint = fill(AmbientPalette.accentColor.getValue(AmbientAccent.SNOW), 0.55f * weight)
+        val dots = listOf(
+            Triple(0.12f, 0.14f, 1f), Triple(0.22f, 0.30f, 0.8f), Triple(0.86f, 0.12f, 1f),
+            Triple(0.78f, 0.26f, 0.9f), Triple(0.90f, 0.34f, 0.7f),
+        )
+        for ((fx, fy, scale) in dots) {
+            canvas.drawCircle(fx * w, fy * h, 0.008f * unit * scale, paint)
+        }
+    }
+
+    /** 三次贝塞尔路径；[from]/[to] 用来只取一段（柳丝的上半截加粗）。 */
+    private fun cubicPath(p0: Offset, p1: Offset, p2: Offset, p3: Offset, from: Float = 0f, to: Float = 1f): Path {
+        val path = Path()
+        if (from <= 0f && to >= 1f) {
+            path.moveTo(p0.x, p0.y)
+            path.cubicTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
+            return path
+        }
+        val steps = 10
+        for (i in 0..steps) {
+            val t = from + (to - from) * i / steps
+            val point = cubicPoint(p0, p1, p2, p3, t)
+            if (i == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+        }
+        return path
+    }
+
+    private fun cubicPoint(p0: Offset, p1: Offset, p2: Offset, p3: Offset, t: Float): Offset {
+        val u = 1f - t
+        val x = u * u * u * p0.x + 3f * u * u * t * p1.x + 3f * u * t * t * p2.x + t * t * t * p3.x
+        val y = u * u * u * p0.y + 3f * u * u * t * p1.y + 3f * u * t * t * p2.y + t * t * t * p3.y
+        return Offset(x, y)
+    }
+
+    /** 两头尖的细长叶：从 (x,y) 沿 +x 方向长出去。 */
+    private fun lensPath(x: Float, y: Float, length: Float, halfWidth: Float): Path = Path().apply {
+        moveTo(x, y)
+        quadTo(x + length * 0.45f, y - halfWidth, x + length, y)
+        quadTo(x + length * 0.45f, y + halfWidth, x, y)
+        close()
     }
 
     /** 提亮纸面：内容坐在上面；上缘与右侧用模糊化开，像一张纸压在山前。 */
