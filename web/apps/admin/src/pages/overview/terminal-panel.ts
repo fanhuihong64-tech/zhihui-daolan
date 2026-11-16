@@ -12,3 +12,16 @@ export function terminalPanel(deviceCount: number, slotCount: number): TerminalP
   if (slotCount > 0) return { kind: 'install', slots: slotCount }
   return { kind: 'create' }
 }
+
+/**
+ * 终端块的动作按钮。一律次按钮：主按钮只留给「下一步」卡，一屏只有一个。
+ * 建设备位要顺手打开新建抽屉，去装机只到设备页。
+ */
+export function terminalAction(state: TerminalPanel): {
+  label: string
+  variant: 'secondary'
+  create: boolean
+} {
+  if (state.kind === 'install') return { label: '去装机', variant: 'secondary', create: false }
+  return { label: '建设备位', variant: 'secondary', create: true }
+}

@@ -37,7 +37,7 @@ import { TodoBar } from '../todo-bar.tsx'
 import { MapMarkers } from './map-markers.tsx'
 import { NextStep } from './next-step.tsx'
 import { TenantHealthBar } from './tenant-health.tsx'
-import { terminalPanel } from './terminal-panel.ts'
+import { terminalAction, terminalPanel } from './terminal-panel.ts'
 
 /** 站内链接保留当前项目 ?p= */
 const keepP = (extra: Record<string, string> = {}) =>
@@ -143,7 +143,8 @@ function DeviceList({
 }) {
   const p = usePresets()
   const state = terminalPanel(devices.length, slotCount)
-  if (state.kind !== 'devices')
+  if (state.kind !== 'devices') {
+    const action = terminalAction(state)
     return (
       <div className="zj-panel-pad">
         <EmptySlot title="终端">
@@ -155,15 +156,16 @@ function DeviceList({
             </span>
           ) : null}
           <Link
-            {...objButtonAttrs(state.kind === 'install' ? 'primary' : 'secondary', undefined, 'sm')}
+            {...objButtonAttrs(action.variant, undefined, 'sm')}
             to="/devices"
-            search={keepP(state.kind === 'create' ? { create: '1' } : {})}
+            search={keepP(action.create ? { create: '1' } : {})}
           >
-            {state.kind === 'install' ? '去装机' : '建设备位'}
+            {action.label}
           </Link>
         </EmptySlot>
       </div>
     )
+  }
   const sorted = [...devices]
     .sort(
       (a, b) =>
