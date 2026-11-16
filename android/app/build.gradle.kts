@@ -13,13 +13,13 @@ fun setting(property: String, env: String): String? =
     (providers.gradleProperty(property).orNull ?: providers.environmentVariable(env).orNull)?.takeIf { it.isNotBlank() }
 
 // ── 版本号（docs/版本与发布规范.md §6）──
-// versionName：默认 ZJ1.0.3（debug 加 -dev 后缀），发版用 -Pzhijing.versionName=ZJ1.0.4。
+// versionName：默认 ZJ1.0.4（debug 加 -dev 后缀），重打旧版用 -Pzhijing.versionName=ZJ1.0.3。
 //   解析接受可选的 ZJ 前缀；主.次可只有两段（ZJ1.0 按 1.0.0 算）。
 // versionCode：主 × 1,000,000 + 次 × 10,000 + 修补 × 100 + 构建序号（0–99），只增不减；
 //   构建序号从 -Pzhijing.build= / ZJ_BUILD 读，默认 0；-Pzhijing.versionCode= 可直接指定整串。
-//   已发版本：ZJ1.0=1000001、ZJ1.0.2=1000003、ZJ1.0.3=1000004；新规则下 ZJ1.0.3 默认 1000300，比已发的大，之后只增不减。
+//   已发版本：ZJ1.0=1000001、ZJ1.0.2=1000003、ZJ1.0.3=1000004、ZJ1.0.4=1000400；新规则下默认号比已发的大，之后只增不减。
 //   重打已发旧版时必须显式给 -Pzhijing.versionCode=（或加构建序号），不要让默认值倒退。
-val zjVersionName: String = setting("zhijing.versionName", "ZJ_VERSION_NAME") ?: "ZJ1.0.3"
+val zjVersionName: String = setting("zhijing.versionName", "ZJ_VERSION_NAME") ?: "ZJ1.0.4"
 val zjVersionCode: Int = setting("zhijing.versionCode", "ZJ_VERSION_CODE")?.toInt() ?: run {
     val m = Regex("""^(?:ZJ)?(\d+)\.(\d+)(?:\.(\d+))?""").find(zjVersionName)
         ?: throw GradleException("versionName 应以 主.次[.修补] 开头（可带 ZJ 前缀）：$zjVersionName")
