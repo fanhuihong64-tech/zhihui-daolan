@@ -59,8 +59,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.core.design.TerminalTokens
@@ -91,6 +93,7 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
+import com.zhijing.terminal.ui.theme.scaledForUi
 import kotlin.math.roundToInt
 
 /** 地图区：底图引擎 + 叠加层 + 左上「北」+ 右下 +/−/回到您在这里（各 96） */
@@ -354,26 +357,14 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
             }
             Spacer(Modifier.width(TerminalTokens.Space.section))
             Column(Modifier.weight(1f)) {
-                // 名称 + 类型名同一行：类型是小标签，跟名称右对齐；长名称最多三行，不单独占一行高度
-                Row(verticalAlignment = Alignment.Top) {
-                    Txt(
-                        title.text,
-                        TerminalType.title,
-                        if (poi.closed == true) c.textMuted else c.textPrimary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 3,
-                    )
-                    if (cat != null) {
-                        Spacer(Modifier.width(inner))
-                        Box(
-                            Modifier
-                                .padding(top = 8.dp)
-                                .clip(RoundedCornerShape(TerminalTokens.Radius.tag))
-                                .background(c.surfaceRaised)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) { Txt(cat, TerminalType.label, c.textSecondary, maxLines = 1) }
-                    }
-                }
+                // 名称整块优先：占满标题列，长英文名不被类型标签切成两行；
+                // 类型标签与方向距离放到名称下方一行，放不下时距离文字自己换行
+                Txt(
+                    title.text,
+                    TerminalType.title,
+                    if (poi.closed == true) c.textMuted else c.textPrimary,
+                    maxLines = 5,
+                )
                 if (poi.closed == true) {
                     Spacer(Modifier.height(inner))
                     val reason = poi.closedReason?.let { content.pick(it, lang)?.text }
@@ -387,9 +378,24 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
                     Spacer(Modifier.height(inner))
                     Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
                 }
+                if (cat != null) {
+                    Spacer(Modifier.height(inner))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(TerminalTokens.Radius.tag))
+                            .background(c.surfaceRaised)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) { Txt(cat, TerminalType.label, c.textSecondary, maxLines = 1) }
+                }
                 if (position.isNotEmpty()) {
                     Spacer(Modifier.height(inner))
-                    Txt(position, TerminalType.body, c.textSecondary, maxLines = 2)
+                    // 方向距离单独一行（占满标题列），长英文也不省略
+                    Txt(
+                        position,
+                        TerminalType.body,
+                        c.textSecondary,
+                        maxLines = if (compact) 6 else 3,
+                    )
                 }
             }
         }
@@ -515,9 +521,6 @@ private fun mmss(ms: Long): String {
     return "%02d:%02d".format(total / 60, total % 60)
 }
 
-/** 讲解时间的固定宽度（设计单位）：等宽数字在最大字号系数下也不换行、不省略 */
-private val NARRATION_TIME_WIDTH = 336.dp
-
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0×" else "${speed.toString().trimEnd('0')}×"
 
@@ -539,17 +542,25 @@ fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modif
     val duration = (if (mine && state.durationMs > 0) state.durationMs else audio.durationMs ?: 0L).coerceAtLeast(0L)
     val position = if (mine) state.positionMs.coerceIn(0L, duration.coerceAtLeast(0L)) else 0L
     val speed = state.speed
+    val metrics = LocalTerminalMetrics.current
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    // 时间盒按当前字体实测「00:00 / 00:00」的宽度（随大字系数变化），只留这一行的宽度
+    val timeStyle = TerminalType.monoLabel.scaledForUi(metrics.uiScale)
+    val timeWidth = remember(metrics.uiScale, density.fontScale) {
+        with(density) { measurer.measure("00:00 / 00:00", timeStyle).size.width.toDp() } + 4.dp
+    }
     ZjCard(
         modifier = modifier.fillMaxWidth(),
         contentPadding = TerminalTokens.Space.row,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // 窄栏或大字模式把倍速挪到第三行，标题、语种、时间都不挤；
-            // 常态横屏（右栏 600）倍速仍在标题行，给正文多留一行高度
+            // 窄栏或大字模式把倍速挪到下面，标题、语种、时间都不挤
             val narrow = maxWidth < 420.dp || LocalDensity.current.fontScale > 1.15f
+            val speedWidth = if (narrow) 136.dp else 96.dp
             val speedCard: @Composable () -> Unit = {
                 ZjCard(
-                    modifier = Modifier.height(TerminalTokens.Touch.min).width(96.dp),
+                    modifier = Modifier.height(TerminalTokens.Touch.min).width(speedWidth),
                     onClick = { player?.setSpeed(NarrationPlayback.nextSpeed(speed)) },
                     contentPadding = 0.dp,
                 ) {
@@ -564,6 +575,19 @@ fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modif
                     }
                 }
             }
+            val timeBox: @Composable () -> Unit = {
+                Box(Modifier.width(timeWidth), contentAlignment = Alignment.CenterEnd) {
+                    Txt(
+                        "${mmss(position)} / ${mmss(duration)}",
+                        TerminalType.monoLabel,
+                        c.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            // 进度条至少留 160dp；放不下就把时间整块挪到进度条下方右对齐，时间仍一行
+            val contentWidth = maxWidth - TerminalTokens.Touch.min - TerminalTokens.Space.row
+            val timeBelow = contentWidth - timeWidth - TerminalTokens.Space.control < 160.dp
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -610,30 +634,42 @@ fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modif
                         }
                     }
                     Spacer(Modifier.height(TerminalTokens.Space.tight))
-                    // 进度条 + 时间同一行：时间固定宽，进度条先让位
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
+                    if (timeBelow) {
+                        // 进度条吃满整行；时间挪到下方右对齐，与倍速并排
+                        Box(Modifier.fillMaxWidth()) {
                             SeekBar(
                                 fraction = if (duration > 0) position.toFloat() / duration else 0f,
                                 enabled = mine && duration > 0,
                                 onSeek = { f -> player?.seekTo((f * duration).toLong()) },
                             )
                         }
-                        Spacer(Modifier.width(TerminalTokens.Space.control))
-                        Box(Modifier.width(NARRATION_TIME_WIDTH), contentAlignment = Alignment.CenterEnd) {
-                            Txt(
-                                "${mmss(position)} / ${mmss(duration)}",
-                                TerminalType.monoLabel,
-                                c.textSecondary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    if (narrow) {
-                        Spacer(Modifier.height(TerminalTokens.Space.tight))
-                        Row(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(TerminalTokens.Space.hairline))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.weight(1f))
-                            speedCard()
+                            timeBox()
+                            if (narrow) {
+                                Spacer(Modifier.width(TerminalTokens.Space.control))
+                                speedCard()
+                            }
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                SeekBar(
+                                    fraction = if (duration > 0) position.toFloat() / duration else 0f,
+                                    enabled = mine && duration > 0,
+                                    onSeek = { f -> player?.seekTo((f * duration).toLong()) },
+                                )
+                            }
+                            Spacer(Modifier.width(TerminalTokens.Space.control))
+                            timeBox()
+                        }
+                        if (narrow) {
+                            Spacer(Modifier.height(TerminalTokens.Space.tight))
+                            Row(Modifier.fillMaxWidth()) {
+                                Spacer(Modifier.weight(1f))
+                                speedCard()
+                            }
                         }
                     }
                 }
@@ -652,6 +688,7 @@ private fun SeekBar(fraction: Float, enabled: Boolean, onSeek: (Float) -> Unit) 
         Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .testTag("narrationSeek")
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
             .then(
                 if (enabled) {

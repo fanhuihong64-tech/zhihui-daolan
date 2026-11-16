@@ -358,11 +358,13 @@ fun PoiRow(
                     text = highlighted(title.text, highlight, if (closed) c.textMuted else c.textPrimary, c.textSecondary),
                     style = TerminalType.item.scaledForUi(LocalTerminalMetrics.current.uiScale)
                         .copy(color = if (closed) c.textMuted else c.textPrimary),
-                    maxLines = 1,
+                    // 长英文点名完整显示，不省略；两行时整行自然变高
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val sub = listOfNotNull(closedNote, cat, if (title.isFallbackFor(lang)) s.missingLang(GuideStrings.languageName(lang, lang)) else null).joinToString(" · ")
-                if (sub.isNotEmpty()) Txt(sub, TerminalType.label, c.textMuted, maxLines = 1)
+                // 副行可能同时有「临时关闭原因 / 类型 / 缺译说明」，两行放全，不省略
+                if (sub.isNotEmpty()) Txt(sub, TerminalType.label, c.textMuted, maxLines = 2)
             }
             if (meters != null) {
                 Spacer(Modifier.width(TerminalTokens.Space.row))

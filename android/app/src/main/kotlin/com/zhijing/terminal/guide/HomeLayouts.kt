@@ -204,15 +204,27 @@ fun portraitMapHeight(
 @Composable
 private fun BigSearch(hint: String, onClick: () -> Unit) {
     val c = LocalTerminalColors.current
-    ZjCard(
-        modifier = Modifier.fillMaxWidth().height(160.dp),
-        onClick = onClick,
-        contentPadding = 0.dp,
-    ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.page), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(GuideGlyph.SEARCH, 56.dp, c.textPrimary)
-            Spacer(Modifier.width(TerminalTokens.Space.section))
-            Txt(hint, TerminalType.item, c.textSecondary, maxLines = 1)
+    BoxWithConstraints {
+        // 横屏 600 栏 / 小档：大按钮搜索框的提示会顶到省略号，窄栏用小一档字号并允许两行
+        val narrow = maxWidth < 760.dp
+        ZjCard(
+            modifier = Modifier.fillMaxWidth().height(160.dp),
+            onClick = onClick,
+            contentPadding = 0.dp,
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = if (narrow) TerminalTokens.Space.row else TerminalTokens.Space.page),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(GuideGlyph.SEARCH, if (narrow) 48.dp else 56.dp, c.textPrimary)
+                Spacer(Modifier.width(TerminalTokens.Space.row))
+                Txt(
+                    hint,
+                    if (narrow) TerminalType.label else TerminalType.item,
+                    c.textSecondary,
+                    maxLines = 2,
+                )
+            }
         }
     }
 }

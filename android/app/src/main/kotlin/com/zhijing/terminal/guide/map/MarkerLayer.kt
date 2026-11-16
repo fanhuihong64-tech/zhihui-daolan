@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -245,12 +246,22 @@ fun YouAreHere(label: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun DestinationMark(modifier: Modifier = Modifier) {
-    Box(modifier.size(72.dp), contentAlignment = Alignment.Center) {
+    // 72×96：圆环在上半部，底部 12dp 白尖角对准锚点（与选中底板的锚点一致），不压底图印字
+    Box(modifier.size(width = 72.dp, height = 96.dp)) {
         Canvas(Modifier.matchParentSize()) {
-            val center = this.center
-            drawCircle(MapInk.stroke, radius = 30.dp.toPx(), center = center)
-            drawCircle(MapInk.here, radius = 26.dp.toPx(), center = center, style = Stroke(3.dp.toPx()))
-            drawCircle(MapInk.here, radius = 14.dp.toPx(), center = center)
+            val u = 1.dp.toPx()
+            val cx = size.width / 2
+            val cy = 36 * u
+            val tip = Path().apply {
+                moveTo(cx - 12 * u, 80 * u)
+                lineTo(cx, 96 * u)
+                lineTo(cx + 12 * u, 80 * u)
+                close()
+            }
+            drawPath(tip, MapInk.stroke)
+            drawCircle(MapInk.stroke, radius = 30 * u, center = Offset(cx, cy))
+            drawCircle(MapInk.here, radius = 26 * u, center = Offset(cx, cy), style = Stroke(3 * u))
+            drawCircle(MapInk.here, radius = 14 * u, center = Offset(cx, cy))
         }
     }
 }
@@ -380,7 +391,8 @@ fun MarkerLayer(
             val title = content.title(poi, lang).text
             if (poi.id == destinationId) {
                 // 导航终点：终点圆点 + 细环，居中压在目的地锚点上；不画点位底板
-                Anchored(px, py, 0.5f, 0.5f) {
+                // 记号整体上移一个身位，底部小尖角仍指向目的地锚点，避免圆环压住底图印字
+                Anchored(px, py, 0.5f, 1f) {
                     DestinationMark(
                         Modifier.semantics { contentDescription = title },
                     )
