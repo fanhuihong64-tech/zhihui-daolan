@@ -68,10 +68,10 @@ class ScrollMapGeometryTest {
         val start = BrushInk.widthFactor(0f)
         val body = BrushInk.widthFactor(0.4f)
         val end = BrushInk.widthFactor(1f)
-        assertTrue("起笔应最重：$start / $body", start > body)
-        assertTrue("收笔应最轻：$body / $end", body > end)
-        assertTrue("收笔要细：$end", end < 0.12f)
-        assertTrue("行笔基本匀：${BrushInk.widthFactor(0.2f)} / ${BrushInk.widthFactor(0.7f)}", abs(BrushInk.widthFactor(0.2f) - BrushInk.widthFactor(0.7f)) < 0.08f)
+        assertTrue("起笔顿笔应≥行笔 1.6 倍：$start / $body", start >= body * 1.6f)
+        assertTrue("收笔应≤行笔 0.3：$body / $end", end <= body * 0.3f)
+        assertTrue("收笔要细：$end", end < 0.3f)
+        assertTrue("行笔略有起伏但基本匀：${BrushInk.widthFactor(0.2f)} / ${BrushInk.widthFactor(0.7f)}", abs(BrushInk.widthFactor(0.2f) - BrushInk.widthFactor(0.7f)) < 0.08f)
     }
 
     @Test
@@ -102,28 +102,33 @@ class ScrollMapGeometryTest {
 
     @Test
     fun frameKeepsMapAspectAndLivesInsidePaper() {
-        val frame = ScrollMapFrame.fit(1080f, 1920f, 16f / 9f, 40f)
-        assertEquals(16f / 9f, frame.map.width / frame.map.height, 0.001f)
-        assertTrue(frame.paper.contains(frame.map.topLeft))
-        assertTrue(frame.paper.contains(frame.map.bottomRight))
-        assertTrue(frame.paper.left >= 0f && frame.paper.right <= 1080f)
-        assertTrue(frame.paper.top >= 0f && frame.paper.bottom <= 1920f)
+        val landscape = ScrollMapFrame.fit(1920f, 1080f, 16f / 9f, 40f, portrait = false)
+        assertEquals(16f / 9f, landscape.map.width / landscape.map.height, 0.001f)
+        assertTrue(landscape.paper.contains(landscape.map.topLeft))
+        assertTrue(landscape.paper.contains(landscape.map.bottomRight))
+
+        // 竖屏是立轴：地图转 90°（9:16），纸占屏高 ≥80%
+        val portrait = ScrollMapFrame.fit(1080f, 1920f, 16f / 9f, 40f, portrait = true)
+        assertEquals(9f / 16f, portrait.map.width / portrait.map.height, 0.001f)
+        assertTrue("立轴纸高应 ≥80%：${portrait.paper.height}", portrait.paper.height >= 1920f * 0.8f)
+        assertTrue(portrait.paper.left >= 0f && portrait.paper.right <= 1080f)
+        assertTrue(portrait.paper.top >= 0f && portrait.paper.bottom <= 1920f)
     }
 
     @Test
     fun sealStaysOnThePaper() {
-        val frame = ScrollMapFrame.fit(1080f, 1920f, 16f / 9f, 40f)
+        val frame = ScrollMapFrame.fit(1080f, 1920f, 16f / 9f, 40f, portrait = true)
         val scene = ScrollMapScene(
             spaceName = "测试",
             aspect = 16f / 9f,
             points = listOf(
-                ScrollMapPoint("a", "GATE A", "G", 0.1f, 0.8f),
-                ScrollMapPoint("b", "VIEW C", "V", 0.9f, 0.2f),
+                ScrollMapPoint("a", "GATE A", 0.1f, 0.8f),
+                ScrollMapPoint("b", "VIEW C", 0.9f, 0.2f),
             ),
             route = listOf(Offset(0.1f, 0.8f), Offset(0.9f, 0.2f)),
             destinationId = "b",
         )
-        val center = sealCenter(frame, scene.destination, 100f)
+        val center = sealCenter(frame, scene.destination, 100f, plateHalfWidth = 96f, plateHeight = 96f)
         assertTrue("印章掉出纸面：$center / ${frame.paper}", frame.paper.contains(center))
         assertEquals(scene.route.first(), ScrollMapScene.nearestOnRoute(scene.points[0], scene.route))
     }

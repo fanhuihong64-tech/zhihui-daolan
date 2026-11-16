@@ -4,18 +4,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.zhijing.core.content.EdgeKind
 import com.zhijing.core.content.FilePackageSource
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.ImportResult
 import com.zhijing.core.content.PackageStore
 import com.zhijing.core.content.PackageTrust
-import com.zhijing.core.content.RouteGraph
-import com.zhijing.core.content.RouteNode
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.ui.theme.TerminalTheme
 import org.junit.Assert.assertTrue
@@ -26,7 +24,6 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import kotlin.math.hypot
 
 /**
  * 三期样板①「地图像实物」序列帧（产物 build/outputs/roborazzi/t3b-*，拷到 scratch，不提交）：
@@ -59,76 +56,61 @@ class ScrollMapSampleScreenshotTest {
 
     private fun poi(c: GuideContent, title: String): PackagePoi = c.pois.first { it.texts.first().title == title }
 
-    /** 真实路网的主路：只取 kind = ROAD 的边，从最左端一路走到最右端 */
-    private fun roadChain(routes: RouteGraph): List<RouteNode> {
-        val byId = routes.nodes.associateBy { it.id }
-        val roads = routes.edges.filter { it.kind == EdgeKind.ROAD }
-        val adj = mutableMapOf<String, MutableList<String>>()
-        roads.forEach { e ->
-            adj.getOrPut(e.from) { mutableListOf() }.add(e.to)
-            adj.getOrPut(e.to) { mutableListOf() }.add(e.from)
-        }
-        val nodes = adj.keys.mapNotNull { byId[it] }
-        var cursor = nodes.filter { (adj[it.id]?.size ?: 0) == 1 }.minByOrNull { it.x } ?: nodes.minByOrNull { it.x } ?: error("夹具没有主路")
-        val seen = mutableSetOf<String>()
-        val out = mutableListOf<RouteNode>()
-        while (true) {
-            out += cursor
-            seen += cursor.id
-            val next = adj[cursor.id]?.firstOrNull { it !in seen } ?: break
-            cursor = byId.getValue(next)
-        }
-        return out
-    }
-
-    private fun distance(node: RouteNode, x: Double, y: Double): Double = hypot(node.x - x, node.y - y)
-
-    private fun landmark(id: String, name: String, x: Double, y: Double, basemapWidth: Long, basemapHeight: Long) =
-        ScrollMapPoint(
-            id = id,
-            name = name,
-            glyph = name.take(1),
-            x = (x / basemapWidth).toFloat(),
-            y = (y / basemapHeight).toFloat(),
-        )
-
+    /**
+     * 场景来自 fixture-v12：底图空间 1600×900、三个真实点位与真实路网。
+     * 路线从 GATE A 牌脚出发，经过石桥、HALL B、凉亭的牌脚，收到 VIEW C 牌脚；
+     * 石桥 / 凉亭是沿同一张路网补的构图地标（只做样板，不属于任何内容包）。
+     * 纸上的水塘位置取自夹具底图（1030,620，半径 90）；区块与树丛是样板的地图陈设，不含业务数据。
+     */
     private fun scene(): ScrollMapScene {
         val c = content()
         val space = c.space
         val basemap = space.basemap
-        val gate = poi(c, "GATE A")
-        val hall = poi(c, "HALL B")
-        val view = poi(c, "VIEW C")
-        val road = roadChain(c.routes)
-        val start = road.indices.minByOrNull { distance(road[it], gate.x, gate.y) } ?: 0
-        var end = road.indices.minByOrNull { distance(road[it], view.x, view.y) } ?: road.lastIndex
-        if (end > start) {
-            // 最近的路网节点在终点的另一边时，往前退一个：不让笔路先越过终点再折回来（会勾一个尾巴）
-            val last = road[end]
-            val prev = road[end - 1]
-            val toViewX = view.x - last.x
-            val toViewY = view.y - last.y
-            val roadX = last.x - prev.x
-            val roadY = last.y - prev.y
-            if (toViewX * roadX + toViewY * roadY < 0.0) end -= 1
-        }
-        // 起笔落在离 GATE A 最近的路网节点上：不把入口的支路硬折进主路，笔锋不会起一个墨疙瘩
-        val routePixels = buildList {
-            for (i in start..end) add(road[i].x to road[i].y)
-            add(view.x to view.y)
-        }
-        // 两块地标牌沿真实道路摆：石桥在 500,505；凉亭在 1010,276（路北侧一步），与相邻牌位留出触控间距
-        val landmarks = listOf(
-            landmark("lab-scroll-bridge", "石桥", 500.0, 505.0, basemap.width, basemap.height),
-            landmark("lab-scroll-pavilion", "凉亭", 1010.0, 276.0, basemap.width, basemap.height),
+        val w = basemap.width.toFloat()
+        val h = basemap.height.toFloat()
+        val gate = ScrollMapPoint.of(poi(c, "GATE A"), basemap)
+        val hall = ScrollMapPoint.of(poi(c, "HALL B"), basemap).copy(x = 842f / w, y = 354f / h)
+        val view = ScrollMapPoint.of(poi(c, "VIEW C"), basemap)
+        val bridge = ScrollMapPoint("lab-scroll-bridge", "石桥", 470f / w, 535f / h)
+        val pavilion = ScrollMapPoint("lab-scroll-pavilion", "凉亭", 1010f / w, 306f / h)
+        val points = listOf(gate, bridge, hall, pavilion, view)
+        val routePixels = listOf(
+            298.0 to 638.0,
+            300.0 to 595.0,
+            470.0 to 535.0,
+            591.0 to 459.0,
+            600.0 to 455.0,
+            750.0 to 393.0,
+            842.0 to 354.0,
+            900.0 to 330.0,
+            1010.0 to 306.0,
+            1100.0 to 320.0,
+            1200.0 to 365.0,
+            1259.0 to 558.0,
         )
-        val points = (listOf(gate, hall, view).map { ScrollMapPoint.of(it, basemap) } + landmarks).sortedBy { it.x }
         return ScrollMapScene(
             spaceName = space.names.firstOrNull()?.text.orEmpty(),
-            aspect = basemap.width.toFloat() / basemap.height.toFloat(),
+            aspect = w / h,
             points = points,
             route = ScrollMapScene.normalizeRoute(basemap, routePixels),
             destinationId = view.id,
+            ink = ScrollMapInk(
+                water = ScrollMapWater(1030f / w, 620f / h, 90f / h),
+                blocks = listOf(
+                    ScrollMapBlock(0.06f, 0.08f, 0.20f, 0.16f),
+                    ScrollMapBlock(0.56f, 0.10f, 0.16f, 0.12f),
+                    ScrollMapBlock(0.10f, 0.76f, 0.16f, 0.14f),
+                    ScrollMapBlock(0.78f, 0.06f, 0.16f, 0.12f),
+                ),
+                trees = listOf(
+                    Offset(0.55f, 0.60f),
+                    Offset(0.72f, 0.62f),
+                    Offset(0.65f, 0.80f),
+                    Offset(0.22f, 0.55f),
+                    Offset(0.85f, 0.72f),
+                    Offset(0.45f, 0.18f),
+                ),
+            ),
         )
     }
 

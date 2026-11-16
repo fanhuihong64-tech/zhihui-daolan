@@ -65,9 +65,10 @@ fun ScrollMapSample(
     BoxWithConstraints(modifier.fillMaxSize().background(colors.surfaceRaised)) {
         val width = with(density) { maxWidth.toPx() }
         val height = with(density) { maxHeight.toPx() }
+        val portrait = height > width
         val edge = with(density) { metrics.scaled(TerminalTokens.Safe.edge).toPx() }
-        val frame = remember(width, height, scene.aspect, edge) {
-            ScrollMapFrame.fit(width, height, scene.aspect, edge)
+        val frame = remember(width, height, scene.aspect, edge, portrait) {
+            ScrollMapFrame.fit(width, height, scene.aspect, edge, portrait)
         }
         val grain = rememberPaperGrainPath(frame.paper, lowTier)
         val contours = rememberContourPath(frame.map, lowTier)
@@ -80,13 +81,18 @@ fun ScrollMapSample(
         val reveal = ScrollMapTimeline.unroll(unrollValue)
         val sealSize = with(density) { (frame.paper.width * 0.11f).coerceIn(96.dp.toPx(), 168.dp.toPx()) }
         val glyph = rememberSealGlyph(sealSize, colors.surfacePage)
+        val boardScale = (frame.map.width / 1_100f).coerceIn(1f, 1.45f)
+        val plateHalf = with(density) { 96.dp.toPx() } * boardScale
+        val plateHeight = with(density) { 96.dp.toPx() } * boardScale
 
         Canvas(Modifier.fillMaxSize()) {
-            drawScrollPaper(frame, reveal, colors, grain, contours)
+            drawScrollPaper(frame, reveal, colors, grain, contours) {
+                drawMapInk(frame, scene, colors)
+            }
             drawBrushRoute(frame, scene.route, brushValue, colors, lowTier)
             if (sealValue > 0f) {
                 drawCinnabarSeal(
-                    center = sealCenter(frame, scene.destination, sealSize),
+                    center = sealCenter(frame, scene.destination, sealSize, plateHalf, plateHeight),
                     sizePx = sealSize,
                     stageProgress = sealValue,
                     glyph = glyph,
@@ -94,8 +100,6 @@ fun ScrollMapSample(
                 )
             }
         }
-
-        val boardScale = (frame.map.width / 1_100f).coerceIn(1f, 1.45f)
         scene.points.forEachIndexed { index, point ->
             val rise = if (reducedMotion) 1f else ScrollMapTimeline.board(boardValue, index, scene.points.size)
             if (rise > 0f) {
@@ -111,6 +115,13 @@ fun ScrollMapSample(
                         onSelect(point.id)
                     },
                 )
+            }
+        }
+
+        // 「您在这里」画在牌与笔之上，细环不会被牌影吃掉
+        if (reveal > 0.98f) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawHereMarker(frame.at(scene.route.first()), colors)
             }
         }
     }

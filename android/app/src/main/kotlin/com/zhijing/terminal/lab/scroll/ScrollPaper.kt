@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import com.zhijing.core.design.TerminalColors
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -81,8 +83,10 @@ internal fun rememberContourPath(map: Rect, lowTier: Boolean): Path? =
     }
 
 /**
- * ① 长卷展开：纸从中线向两边拉开，两头各一根卷轴，轴头压住纸边。
- * 只改绘制裁切范围，不做布局动画；卷轴随纸边移动，影分两层（不模糊、不发光）。
+ * ① 卷轴展开：横屏是从中线向左右、竖屏是从中线向上下；纸在两条卷轴之间露出。
+ * 只改绘制裁切范围，不做布局动画；纸下的影分两层（不模糊、不发光）。
+ *
+ * [mapContent] 在纸的裁切区里画地图本体（区块 / 水面 / 树丛 / 通道），随纸一起展开。
  */
 internal fun DrawScope.drawScrollPaper(
     frame: ScrollMapFrame,
@@ -90,103 +94,200 @@ internal fun DrawScope.drawScrollPaper(
     colors: TerminalColors,
     grainPath: Path?,
     contourPath: Path?,
+    mapContent: DrawScope.() -> Unit,
 ) {
     val r = reveal.coerceIn(0f, 1f)
     val dp = 1.dp.toPx()
     val paper = frame.paper
-    val rodW = 13.dp.toPx()
-    val coreW = rodW * 2.4f
-    val half = paper.width * r / 2f
-    val visible = Rect(paper.center.x - half, paper.top, paper.center.x + half, paper.bottom)
-    val shadowWidth = maxOf(visible.width, coreW)
+    val vertical = frame.portrait
+    val coreThickness = 44f * dp
+    val extent = (if (vertical) paper.height else paper.width) * r
+    val visible = if (vertical) {
+        Rect(paper.left, paper.center.y - extent / 2f, paper.right, paper.center.y + extent / 2f)
+    } else {
+        Rect(paper.center.x - extent / 2f, paper.top, paper.center.x + extent / 2f, paper.bottom)
+    }
+    val shortSide = if (vertical) visible.height else visible.width
+    val shadowShort = max(shortSide, coreThickness)
+    val shadow = if (vertical) {
+        Rect(paper.left, paper.center.y - shadowShort / 2f, paper.right, paper.center.y + shadowShort / 2f)
+    } else {
+        Rect(paper.center.x - shadowShort / 2f, paper.top, paper.center.x + shadowShort / 2f, paper.bottom)
+    }
 
     // 纸下两层影：近的一层淡、远的一层更淡；悬空感靠面阶，不靠模糊
     drawRect(
         colors.textPrimary.copy(alpha = 0.05f),
-        topLeft = Offset(paper.center.x - shadowWidth / 2f, visible.top + 7f * dp),
-        size = Size(shadowWidth, visible.height),
+        topLeft = shadow.topLeft + Offset(0f, 7f * dp),
+        size = shadow.size,
     )
     drawRect(
         colors.textPrimary.copy(alpha = 0.03f),
-        topLeft = Offset(paper.center.x - shadowWidth / 2f, visible.top + 16f * dp),
-        size = Size(shadowWidth, visible.height),
+        topLeft = shadow.topLeft + Offset(0f, 16f * dp),
+        size = shadow.size,
     )
 
     // 没打开（或刚打开一点）时，中间露出一卷纸的圆背
-    if (visible.width < coreW) drawRollCore(paper, coreW, colors)
+    if (shortSide < coreThickness) drawRollCore(paper, visible, coreThickness, vertical, colors)
 
     if (r > 0.001f) {
         clipRect(visible.left, visible.top, visible.right, visible.bottom) {
             drawRect(colors.surfacePage, visible.topLeft, visible.size)
-            contourPath?.let { drawPath(it, colors.textPrimary.copy(alpha = 0.045f), style = Stroke(1f * dp)) }
+            contourPath?.let { drawPath(it, colors.textPrimary.copy(alpha = 0.035f), style = Stroke(1f * dp)) }
             grainPath?.let { drawPath(it, colors.textPrimary.copy(alpha = 0.05f), style = Stroke(0.7f * dp)) }
+            mapContent()
             drawRect(colors.lineHairline, visible.topLeft, visible.size, style = Stroke(1f * dp))
         }
     }
 
-    drawScrollRollers(visible, colors)
+    drawScrollRollers(visible, vertical, colors)
 }
 
 /** 合卷时露出的纸卷：圆背 + 两道卷层细线，低档也不省（这是「卷」的形状，不是纹理） */
-private fun DrawScope.drawRollCore(paper: Rect, width: Float, colors: TerminalColors) {
+private fun DrawScope.drawRollCore(
+    paper: Rect,
+    visible: Rect,
+    thickness: Float,
+    vertical: Boolean,
+    colors: TerminalColors,
+) {
     val dp = 1.dp.toPx()
-    val core = Rect(paper.center.x - width / 2f, paper.top + 3f * dp, paper.center.x + width / 2f, paper.bottom - 3f * dp)
-    drawRoundRect(colors.surfacePage, core.topLeft, core.size, CornerRadius(width / 2f))
-    drawRoundRect(
-        colors.lineHairline,
-        core.topLeft,
-        core.size,
-        CornerRadius(width / 2f),
-        style = Stroke(1f * dp),
-    )
+    val core = if (vertical) {
+        Rect(visible.left + 3f * dp, paper.center.y - thickness / 2f, visible.right - 3f * dp, paper.center.y + thickness / 2f)
+    } else {
+        Rect(paper.center.x - thickness / 2f, visible.top + 3f * dp, paper.center.x + thickness / 2f, visible.bottom - 3f * dp)
+    }
+    if (core.width <= 0f || core.height <= 0f) return
+    val radius = min(core.width, core.height) / 2f
+    drawRoundRect(colors.surfacePage, core.topLeft, core.size, CornerRadius(radius))
+    drawRoundRect(colors.lineHairline, core.topLeft, core.size, CornerRadius(radius), style = Stroke(1f * dp))
     for (side in listOf(-1f, 1f)) {
-        val x = paper.center.x + side * width * 0.17f
+        if (vertical) {
+            val y = paper.center.y + side * thickness * 0.17f
+            drawLine(
+                colors.textPrimary.copy(alpha = 0.07f),
+                start = Offset(core.left + 10f * dp, y),
+                end = Offset(core.right - 10f * dp, y),
+                strokeWidth = 1f * dp,
+            )
+        } else {
+            val x = paper.center.x + side * thickness * 0.17f
+            drawLine(
+                colors.textPrimary.copy(alpha = 0.07f),
+                start = Offset(x, core.top + 10f * dp),
+                end = Offset(x, core.bottom - 10f * dp),
+                strokeWidth = 1f * dp,
+            )
+        }
+    }
+}
+
+/**
+ * 卷轴：一根有直径的墨色圆柱（1080 宽屏上 26dp），靠三段实色面阶表现明暗（不发光、不用渐变刷）；
+ * 两端轴头比杆粗、伸到纸外。合卷时两根并在一起，中间是纸卷的圆背。
+ */
+private fun DrawScope.drawScrollRollers(visible: Rect, vertical: Boolean, colors: TerminalColors) {
+    val dp = 1.dp.toPx()
+    val diameter = 26f * dp
+    val overhang = 18f * dp
+    val minDistance = 72f * dp
+    val ink = colors.textPrimary
+
+    if (vertical) {
+        var top = visible.top
+        var bottom = visible.bottom
+        if (bottom - top < minDistance) {
+            top = visible.center.y - minDistance / 2f
+            bottom = visible.center.y + minDistance / 2f
+        }
+        for (cy in listOf(top, bottom)) drawHorizontalRod(cy, visible.left, visible.right, diameter, overhang, ink, colors, dp)
+    } else {
+        var left = visible.left
+        var right = visible.right
+        if (right - left < minDistance) {
+            left = visible.center.x - minDistance / 2f
+            right = visible.center.x + minDistance / 2f
+        }
+        for (cx in listOf(left, right)) drawVerticalRod(cx, visible.top, visible.bottom, diameter, overhang, ink, colors, dp)
+    }
+}
+
+private fun DrawScope.drawVerticalRod(
+    cx: Float,
+    top: Float,
+    bottom: Float,
+    diameter: Float,
+    overhang: Float,
+    ink: androidx.compose.ui.graphics.Color,
+    colors: TerminalColors,
+    dp: Float,
+) {
+    val x = cx - diameter / 2f
+    val y = top - overhang
+    val h = bottom - top + overhang * 2f
+    drawRoundRect(ink.copy(alpha = 0.9f), Offset(x, y), Size(diameter, h), CornerRadius(diameter / 2f))
+    // 受光面（左上）+ 背光边（右下）：两段实色，不渐变
+    drawLine(
+        colors.surfacePage.copy(alpha = 0.2f),
+        Offset(x + diameter * 0.28f, y + 10f * dp),
+        Offset(x + diameter * 0.28f, y + h - 10f * dp),
+        strokeWidth = 5f * dp,
+    )
+    drawLine(
+        ink.copy(alpha = 0.35f),
+        Offset(x + diameter * 0.78f, y + 8f * dp),
+        Offset(x + diameter * 0.78f, y + h - 8f * dp),
+        strokeWidth = 2f * dp,
+    )
+    // 轴头：上下各一枚，比杆粗、伸到纸外
+    val capW = diameter * 1.5f
+    val capH = 18f * dp
+    for (capY in listOf(top - overhang - capH * 0.35f, bottom + overhang - capH * 0.65f)) {
+        drawRoundRect(ink.copy(alpha = 0.92f), Offset(cx - capW / 2f, capY), Size(capW, capH), CornerRadius(capH / 2f))
         drawLine(
-            colors.textPrimary.copy(alpha = 0.07f),
-            start = Offset(x, core.top + 8f * dp),
-            end = Offset(x, core.bottom - 8f * dp),
-            strokeWidth = 1f * dp,
+            colors.surfacePage.copy(alpha = 0.2f),
+            Offset(cx - capW * 0.32f, capY + capH * 0.3f),
+            Offset(cx + capW * 0.32f, capY + capH * 0.3f),
+            strokeWidth = 2f * dp,
         )
     }
 }
 
-/** 卷轴：一根墨色圆杆 + 上下轴头 + 一道纸色高光；闭合时两根并在一起，像一卷没打开的纸。 */
-private fun DrawScope.drawScrollRollers(visible: Rect, colors: TerminalColors) {
-    val dp = 1.dp.toPx()
-    val rodW = 13f * dp
-    val rodH = visible.height + 26f * dp
-    val top = visible.top - 13f * dp
-    var leftCenter = visible.left
-    var rightCenter = visible.right
-    val minDistance = rodW * 2.4f
-    if (rightCenter - leftCenter < minDistance) {
-        leftCenter = visible.center.x - minDistance / 2f
-        rightCenter = visible.center.x + minDistance / 2f
-    }
-    val ink = colors.textPrimary.copy(alpha = 0.9f)
-    for (cx in listOf(leftCenter, rightCenter)) {
-        val x = cx - rodW / 2f
-        drawRoundRect(ink, Offset(x, top), Size(rodW, rodH), CornerRadius(rodW / 2f))
+private fun DrawScope.drawHorizontalRod(
+    cy: Float,
+    left: Float,
+    right: Float,
+    diameter: Float,
+    overhang: Float,
+    ink: androidx.compose.ui.graphics.Color,
+    colors: TerminalColors,
+    dp: Float,
+) {
+    val y = cy - diameter / 2f
+    val x = left - overhang
+    val w = right - left + overhang * 2f
+    drawRoundRect(ink.copy(alpha = 0.9f), Offset(x, y), Size(w, diameter), CornerRadius(diameter / 2f))
+    drawLine(
+        colors.surfacePage.copy(alpha = 0.2f),
+        Offset(x + 10f * dp, y + diameter * 0.28f),
+        Offset(x + w - 10f * dp, y + diameter * 0.28f),
+        strokeWidth = 5f * dp,
+    )
+    drawLine(
+        ink.copy(alpha = 0.35f),
+        Offset(x + 8f * dp, y + diameter * 0.78f),
+        Offset(x + w - 8f * dp, y + diameter * 0.78f),
+        strokeWidth = 2f * dp,
+    )
+    val capW = 18f * dp
+    val capH = diameter * 1.5f
+    for (capX in listOf(left - overhang - capW * 0.35f, right + overhang - capW * 0.65f)) {
+        drawRoundRect(ink.copy(alpha = 0.92f), Offset(capX, cy - capH / 2f), Size(capW, capH), CornerRadius(capW / 2f))
         drawLine(
-            colors.surfacePage.copy(alpha = 0.22f),
-            start = Offset(x + rodW * 0.32f, top + 8f * dp),
-            end = Offset(x + rodW * 0.32f, top + rodH - 8f * dp),
-            strokeWidth = 1.6f * dp,
-        )
-        // 轴头：上下各一枚，比杆宽一圈
-        val knobW = rodW * 1.8f
-        val knobH = 13f * dp
-        drawRoundRect(
-            ink,
-            Offset(cx - knobW / 2f, top - knobH * 0.55f),
-            Size(knobW, knobH),
-            CornerRadius(knobH / 2f),
-        )
-        drawRoundRect(
-            ink,
-            Offset(cx - knobW / 2f, top + rodH - knobH * 0.45f),
-            Size(knobW, knobH),
-            CornerRadius(knobH / 2f),
+            colors.surfacePage.copy(alpha = 0.2f),
+            Offset(capX + capW * 0.3f, cy - capH * 0.32f),
+            Offset(capX + capW * 0.3f, cy + capH * 0.32f),
+            strokeWidth = 2f * dp,
         )
     }
 }

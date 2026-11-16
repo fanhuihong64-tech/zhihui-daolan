@@ -141,11 +141,29 @@ internal fun DrawScope.drawCinnabarSeal(
     }
 }
 
-/** 印章落点：终点牌右下方，留出牌身，压不书名；限制在纸内 */
-internal fun sealCenter(frame: ScrollMapFrame, destination: ScrollMapPoint, sizePx: Float): androidx.compose.ui.geometry.Offset {
+/** 印章落点：挨着终点牌侧边但留出间隙，不压牌、不遮牌名；优先右侧，放不下再放左侧 */
+internal fun sealCenter(
+    frame: ScrollMapFrame,
+    destination: ScrollMapPoint,
+    sizePx: Float,
+    plateHalfWidth: Float,
+    plateHeight: Float,
+): androidx.compose.ui.geometry.Offset {
     val anchor = frame.at(destination)
-    val inset = sizePx * 0.62f
-    val x = (anchor.x + sizePx * 0.6f).coerceIn(frame.paper.left + inset, frame.paper.right - inset)
-    val y = (anchor.y + sizePx * 0.42f).coerceIn(frame.paper.top + inset, frame.paper.bottom - inset)
-    return androidx.compose.ui.geometry.Offset(x, y)
+    val gap = sizePx * 0.10f
+    val margin = sizePx * 0.55f
+    val y = (anchor.y - plateHeight * 0.55f)
+        .coerceIn(frame.paper.top + margin, frame.paper.bottom - margin)
+    val right = anchor.x + plateHalfWidth + gap + sizePx / 2f
+    val left = anchor.x - plateHalfWidth - gap - sizePx / 2f
+    return when {
+        right <= frame.paper.right - margin -> androidx.compose.ui.geometry.Offset(right, y)
+        left >= frame.paper.left + margin -> androidx.compose.ui.geometry.Offset(left, y)
+        // 两侧都放不下：垂到牌下方，仍留出杆与外框的间隙
+        else -> androidx.compose.ui.geometry.Offset(
+            (anchor.x + plateHalfWidth * 0.6f).coerceIn(frame.paper.left + margin, frame.paper.right - margin),
+            (anchor.y + plateHeight * 0.55f + sizePx / 2f + gap)
+                .coerceIn(frame.paper.top + margin, frame.paper.bottom - margin),
+        )
+    }
 }
