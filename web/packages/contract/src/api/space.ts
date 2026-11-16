@@ -6,7 +6,7 @@ import {
   expectedVersionSchema,
   idSchema,
 } from '../conventions/index.js'
-import { i18nTextSchema, pixelPointSchema } from '../entities/common.js'
+import { i18nTextSchema, pixelPointSchema, poiTypeNameSchema } from '../entities/common.js'
 import {
   poiDisplayLevelSchema,
   poiIconKeySchema,
@@ -270,7 +270,7 @@ export const poi = {
     .input(
       z.object({
         projectId: idSchema,
-        name: i18nTextSchema,
+        name: poiTypeNameSchema,
         iconKey: poiIconKeySchema.nullable().optional(),
       }),
     )
@@ -289,7 +289,7 @@ export const poi = {
       z.object({
         id: idSchema,
         expectedVersion: expectedVersionSchema,
-        name: i18nTextSchema.optional(),
+        name: poiTypeNameSchema.optional(),
         iconKey: poiIconKeySchema.nullable().optional(),
         iconAssetId: idSchema.nullable().optional(),
       }),

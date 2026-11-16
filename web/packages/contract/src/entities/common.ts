@@ -14,6 +14,38 @@ export const i18nTextSchema = z
 
 export type I18nText = z.infer<typeof i18nTextSchema>
 
+/** 点位类型名称的语种键：中文用 zh，繁体中文单独用 zh-Hant，其他语种用主语言子标签（en、ja、ko……） */
+const poiTypeNameKeyPattern = /^(zh|zh-Hant|[a-z]{2,3})$/
+
+/**
+ * 点位类型名称：中文必填（zh），其他语种可选，键为 BCP 47 主语言子标签（en、ja、ko、fr……）。
+ * 简体中文与繁体中文共用 zh 键、zh-Hant 单独存（与内容语种 zh-Hant 对应）。
+ * 更新接口按语种合并：不传的键保持原值，传 null 表示删除该语种；zh 不能为 null 或空。
+ * 只放宽类型名，其他多语言文本仍用 [i18nTextSchema]。
+ */
+export const poiTypeNameSchema = z
+  .object({
+    zh: z.string().min(1).max(2000).meta({ description: '中文（必填）' }),
+  })
+  .catchall(
+    z
+      .string()
+      .min(1)
+      .max(2000)
+      .nullable()
+      .optional()
+      .meta({ description: '该语种的名称；null 表示删除这个语种' }),
+  )
+  .superRefine((value, ctx) => {
+    for (const key of Object.keys(value)) {
+      if (key === 'zh' || poiTypeNameKeyPattern.test(key)) continue
+      ctx.addIssue({ code: 'custom', path: [key], message: '不支持的语种键' })
+    }
+  })
+  .meta({ id: 'PoiTypeName', title: '点位类型名称' })
+
+export type PoiTypeName = z.infer<typeof poiTypeNameSchema>
+
 /**
  * 内容语种（BCP 47，规范化后）：中文必须带书写系统（zh-Hans / zh-Hant），其他语种只用主语言子标签（en、ja、ko……）。
  * M2 I4 起放宽（多语言与语音 §2.1）；存量的 zh 已由迁移 0008 改写为 zh-Hans。

@@ -6,7 +6,7 @@
  *   manifest.json        清单（本文件的 PackageManifest），签名覆盖它的原始字节
  *   manifest.sig         Ed25519 签名（base64，单行）
  *   spaces.json          PackageSpaces：空间与底图引用、配准、缩放范围
- *   pois.json            PackagePois：点位（多语言文本、分类、坐标、显示级别、底图已印标签）
+ *   pois.json            PackagePois：点位（多语言文本、类型、坐标、显示级别、底图已印标签）
  *   routes.json          PackageRoutes：路网（v1.2 起填写：节点、路段属性、米制长度、点位与设备位挂接、每个空间的寻路设置）
  *   phrases.json         PackagePhrasebook：v1.3 常用短语库（分类、短语、各语种文字与音频引用），没有短语时不出这个文件
  *   notices.json         PackageNotices：v1.5 公告（多语言标题正文、级别、带时区的生效/失效时间），没有公告时不出这个文件；
@@ -44,8 +44,10 @@ export const PACKAGE_FORMAT_VERSION = 1 as const
  * 7 = v1.7：点位简化——PackagePoi 加可选 tags（标签）、closed + closedReason（临时关闭：终端变灰显示原因）、
  *     blocks（内容积木块编排顺序，含 gallery 图集块：mediaIds 引用多项图片媒体）、openHours 开始按点位开放时间填写（此前恒为空数组）。
  *     全部可选/增量：旧终端忽略新字段，照常读包；关闭点位在旧终端上与正常点位无异（不变灰），不影响可用。
+ * 8 = v1.8：pois.json 加可选 types（点位类型：id、iconKey、按语种的名字）与 PackagePoi.typeId，
+ *     终端按当前语种显示类型名、缺译回退中文，再缺回落到分类名；旧终端忽略这两个字段，照常用分类名。
  */
-export const PACKAGE_FORMAT_REVISION = 7 as const
+export const PACKAGE_FORMAT_REVISION = 8 as const
 /** 签名原文前缀（域分隔）：签名的是 `${PACKAGE_SIGNING_PREFIX}\n` + manifest.json 原始字节 */
 export const PACKAGE_SIGNING_PREFIX = 'zhijing-package-v1'
 
@@ -521,6 +523,22 @@ export const packagePoiPlaybackSchema = z
   })
   .meta({ id: 'PackagePoiPlayback', title: '点位图片视频播放编排（v1.4）' })
 
+/**
+ * 点位类型（v1.8）：图例与详情页、列表行的类型名。names 按语种给（zh-Hans / en / ja……），
+ * 终端沿语种回退链取，缺译回退中文；旧包没有 types 时终端照旧用分类名。
+ */
+export const packagePoiTypeSchema = z
+  .object({
+    id: z.string(),
+    /** 类型图标位；没配时为 null（终端按点位自己的 iconKey 画） */
+    iconKey: z
+      .string()
+      .regex(/^ic_poi_[a-z_]+$/)
+      .nullable(),
+    names: z.array(packageTextSchema),
+  })
+  .meta({ id: 'PackagePoiType', title: '点位类型（v1.8）' })
+
 export const packagePoiSchema = z
   .object({
     id: z.string(),
@@ -561,6 +579,8 @@ export const packagePoiSchema = z
     videos: z.array(packageMediaRefSchema).optional(),
     /** v1.4：图片视频播放编排；点位没有图片视频时不出这个字段 */
     playback: packagePoiPlaybackSchema.optional(),
+    /** v1.8：点位类型 id（pois.json 的 types 里引用）；旧包没有此字段 */
+    typeId: z.string().nullable().optional(),
   })
   .meta({ id: 'PackagePoi', title: '点位' })
 
@@ -589,6 +609,8 @@ export const packagePoisSchema = z
     pois: z.array(packagePoiSchema),
     /** v1.4：项目自定义点位图标（可选；没有上传任何图标时不出这个字段，老项目内容哈希不变） */
     icons: z.array(packagePoiIconSchema).optional(),
+    /** v1.8：点位类型（未删除的；可选，旧包没有这个字段） */
+    types: z.array(packagePoiTypeSchema).optional(),
   })
   .meta({ id: 'PackagePois', title: 'pois.json' })
 
@@ -897,6 +919,7 @@ export type PackageManifest = z.infer<typeof packageManifestSchema>
 export type PackageFile = z.infer<typeof packageFileSchema>
 export type PackageSpaces = z.infer<typeof packageSpacesSchema>
 export type PackagePois = z.infer<typeof packagePoisSchema>
+export type PackagePoiType = z.infer<typeof packagePoiTypeSchema>
 export type PackagePoiIcon = z.infer<typeof packagePoiIconSchema>
 export type PackagePoi = z.infer<typeof packagePoiSchema>
 export type PackageRoutes = z.infer<typeof packageRoutesSchema>
