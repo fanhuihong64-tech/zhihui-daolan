@@ -16,8 +16,11 @@ class IsoMeshTest {
         outline = IsoRing(listOf(p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0), p(0.0, 100.0))),
     )
 
-    private fun frame(scene: IsoScene, style: IsoStyle = this.style): IsoFrame =
-        IsoProjector.frame(IsoMesher.prepare(scene, style), IsoCamera())
+    private fun frame(
+        scene: IsoScene,
+        style: IsoStyle = this.style,
+        camera: IsoCamera = IsoCamera(),
+    ): IsoFrame = IsoProjector.frame(IsoMesher.prepare(scene, style), camera)
 
     @Test
     fun rectangleHasFourWallsWithOrientationTiers() {
@@ -172,8 +175,10 @@ class IsoMeshTest {
     fun cutawayDropsTheWallBetweenCameraAndInterior() {
         val cut = frame(IsoScene(spaces = listOf(rectangle())), style.copy(cutaway = true))
         assertEquals(4, cut.stats.walls)
-        assertEquals(3, cut.commands.count { it.surface == IsoSurface.WALL_FACE })
-        assertTrue(cut.commands.filter { it.surface == IsoSurface.WALL_FACE }.none { it.facing == IsoFacing.SOUTH })
+        // 高度偏移朝左上：外轮廓的南墙和东墙都会挡住室内，各切一面，剩北、西
+        assertEquals(2, cut.commands.count { it.surface == IsoSurface.WALL_FACE })
+        val kept = cut.commands.filter { it.surface == IsoSurface.WALL_FACE }.mapNotNull { it.facing }.toSet()
+        assertEquals(setOf(IsoFacing.NORTH, IsoFacing.WEST), kept)
 
         val courtyard = IsoSpace(
             id = "courtyard",
@@ -184,15 +189,92 @@ class IsoMeshTest {
         )
         val open = frame(IsoScene(spaces = listOf(courtyard)), style.copy(cutaway = true))
         assertEquals(8, open.stats.walls)
-        // 外圈南墙与庭院南墙都切开，各剩 3 面
-        assertEquals(6, open.commands.count { it.surface == IsoSurface.WALL_FACE })
+        // 外圈切南、东；庭院洞切北、西（外法向指向洞里、与高度方向同向），剩 4 面
+        assertEquals(4, open.commands.count { it.surface == IsoSurface.WALL_FACE })
         assertEquals(1, open.commands.count { it.surface == IsoSurface.FLOOR })
     }
 
+    @Test
+    fun obliqueGroundKeepsBasemapPixels() {
+        val result = frame(
+            IsoScene(spaces = listOf(rectangle())),
+            camera = IsoCamera(centerX = 10.0, centerY = 20.0, scale = 2.0),
+        )
+        val floor = result.commands.single { it.surface == IsoSurface.FLOOR }
+        assertEquals(ViewPoint(-20.0, -40.0), floor.points[0])
+        assertEquals(ViewPoint(180.0, -40.0), floor.points[1])
+        assertEquals(ViewPoint(180.0, 160.0), floor.points[2])
+        assertEquals(ViewPoint(-20.0, 160.0), floor.points[3])
+    }
+
+    @Test
+    fun obliqueGivesEveryOrientationAVisibleFacade() {
+        val result = frame(IsoScene(spaces = listOf(rectangle())))
+        val faces = result.commands.filter { it.surface == IsoSurface.WALL_FACE }
+        assertEquals(4, faces.size)
+        for (face in faces) {
+            val area = polygonArea(face.points)
+            assertTrue("墙 $face 的立面面积为 $area", area > 100.0)
+        }
+        // 东西向墙（面朝南 / 北）与南北向墙（面朝东 / 西）都要有面积，不再有一类侧看为 0
+        val horizontalWall = faces.first { it.facing == IsoFacing.SOUTH || it.facing == IsoFacing.NORTH }
+        val verticalWall = faces.first { it.facing == IsoFacing.EAST || it.facing == IsoFacing.WEST }
+        assertTrue(polygonArea(horizontalWall.points) > 100.0)
+        assertTrue(polygonArea(verticalWall.points) > 100.0)
+    }
+
+    @Test
+    fun pitchModeStillShowsTheComparisonLimit() {
+        val camera = IsoCamera(projection = IsoProjection.PITCH, pitchDegrees = 55.0)
+        val result = frame(IsoScene(spaces = listOf(rectangle())), camera = camera)
+        val floor = result.commands.single { it.surface == IsoSurface.FLOOR }
+        // 地面 y 被压缩：100 像素 → 100·cos55° ≈ 57.36
+        assertEquals(100.0 * Math.cos(Math.toRadians(55.0)), floor.points[2].y, 1e-9)
+        // 南北向墙（面朝东 / 西）的长立面与视线平行，面积退化为 0
+        val verticalFaces = result.commands.filter {
+            it.surface == IsoSurface.WALL_FACE && (it.facing == IsoFacing.EAST || it.facing == IsoFacing.WEST)
+        }
+        assertEquals(2, verticalFaces.size)
+        assertTrue(verticalFaces.all { polygonArea(it.points) < 1e-6 })
+    }
+
+    @Test
+    fun shadowSharesTheWallBaseEdge() {
+        val result = frame(IsoScene(spaces = listOf(rectangle())), style.copy(quality = IsoQuality.HIGH))
+        val faces = result.commands.filter { it.surface == IsoSurface.WALL_FACE }
+        val shadows = result.commands.filter { it.surface == IsoSurface.WALL_SHADOW }
+        assertEquals(4, shadows.size)
+        for (shadow in shadows) {
+            assertEquals(4, shadow.points.size)
+            assertTrue(polygonArea(shadow.points) > 1.0)
+            val shares = faces.any { face ->
+                face.points[0] == shadow.points[0] && face.points[1] == shadow.points[1]
+            }
+            assertTrue("假投影必须与某条墙脚共边", shares)
+        }
+    }
+
+    private fun polygonArea(points: List<ViewPoint>): Double {
+        var sum = 0.0
+        for (i in points.indices) {
+            val a = points[i]
+            val b = points[(i + 1) % points.size]
+            sum += a.x * b.y - b.x * a.y
+        }
+        return Math.abs(sum) / 2.0
+    }
+
     private fun isFarToNear(result: IsoFrame): Boolean {
-        val ground = result.commands.filter { it.layer == IsoLayer.GROUND }
+        val floors = result.commands.filter { it.surface == IsoSurface.FLOOR }
+        val shadows = result.commands.filter { it.surface == IsoSurface.WALL_SHADOW }
         val walls = result.commands.filter { it.layer == IsoLayer.WALL }
-        assertEquals(ground.sortedBy { it.depth }, ground)
+        assertEquals(floors.sortedBy { it.depth }, floors)
+        assertEquals(shadows.sortedBy { it.depth }, shadows)
+        if (shadows.isNotEmpty()) {
+            // 地面先画、假投影随后、墙最后
+            assertTrue(result.commands.indexOfLast { it.surface == IsoSurface.FLOOR } <
+                result.commands.indexOfFirst { it.surface == IsoSurface.WALL_SHADOW })
+        }
         assertEquals(walls.sortedBy { it.depth }, walls)
         // 同一面墙必须「先立面后墙顶」，且两者深度一致
         var i = 0

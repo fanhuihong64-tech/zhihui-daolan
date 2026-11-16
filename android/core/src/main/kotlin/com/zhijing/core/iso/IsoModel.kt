@@ -51,11 +51,20 @@ data class IsoStyle(
     val wallThickness: Double = 6.0,
     val quality: IsoQuality = IsoQuality.MEDIUM,
     /**
-     * 切掉朝向镜头一侧的墙（房间南墙、庭院南墙）。不切时近墙会挡住身后一大块地面；
-     * 预研默认保留全部墙以便校验朝向，正式出图建议打开。
+     * 切掉朝向镜头一侧的墙。判定按每条边：外轮廓的墙，外法向与高度偏移方向相反时切；
+     * 庭院洞的墙，外法向（指向洞里）与高度偏移方向相同时切。不切时近墙会挡住身后一大块地面。
      */
     val cutaway: Boolean = false,
 )
+
+/** 投影方式。默认斜二测；[PITCH] 是原来南向正交俯视的对照模式。 */
+enum class IsoProjection {
+    /** 军事 / 橱柜斜二测：地面点 = 原底图像素（只做平移缩放），墙高沿一个方向偏移。 */
+    OBLIQUE,
+
+    /** 南向正交俯视：地面 y 按 cos(pitch) 压缩，墙高竖直向上；南北向墙的长立面会侧看为 0。 */
+    PITCH,
+}
 
 /** 墙的外法向所属方位（底图像素坐标，+y 朝屏幕下方 = 南）。 */
 enum class IsoFacing { NORTH, EAST, SOUTH, WEST }
@@ -88,7 +97,7 @@ data class IsoDrawCommand(
     val sourceId: String?,
 )
 
-/** 记录了顶点数的场景统计，微基准与报告直接引用。 */
+/** 一帧的实际开销，微基准与报告直接引用。 */
 data class IsoStats(
     val spaces: Int,
     val walls: Int,
@@ -98,7 +107,19 @@ data class IsoStats(
     val vertices: Int,
 )
 
-/** 一帧画完所需的全部指令（已按远→近排好）。 */
+/** 预计算得到的场景规模（与相机、切割无关）。 */
+data class IsoPreparedStats(
+    val spaces: Int,
+    val walls: Int,
+    val floorCommands: Int,
+)
+
+/**
+ * 一帧画完所需的全部指令（已按远→近排好）。
+ *
+ * 斜二测下地面点与原底图像素一一对应（只差相机平移缩放），所以底图上印的字不会被压扁或倾斜；
+ * 墙只是叠加在地面上的偏移多边形。
+ */
 data class IsoFrame(val commands: List<IsoDrawCommand>, val stats: IsoStats) {
     /**
      * 平移 / 缩放只做屏幕坐标仿射变换：不重新投影世界坐标，也不重新排序。
@@ -119,24 +140,52 @@ data class IsoFrame(val commands: List<IsoDrawCommand>, val stats: IsoStats) {
 }
 
 /**
- * 预计算后的场景：世界坐标的多边形 + 固定绘制顺序。
- * 只在换内容 / 换墙高 / 换档位时重算；换相机（平移、缩放、俯视角）只走 [IsoProjector.frame]。
+ * 预计算后的场景：地面多边形 + 墙基线段 + 固定绘制顺序。
+ * 只在换内容 / 换墙高 / 换墙厚 / 换档位时重算；换相机（平移、缩放、投影、方位角）只走 [IsoProjector.frame]。
  */
 class IsoPrepared internal constructor(
-    internal val solids: List<IsoSolid>,
-    val stats: IsoStats,
+    internal val floors: List<IsoFloorSolid>,
+    internal val walls: List<IsoWallSolid>,
+    internal val style: IsoStyle,
+    val stats: IsoPreparedStats,
 )
 
-/** 内部世界坐标实体；[sub] 决定同一深度内先立面后墙顶。 */
-internal data class IsoSolid(
-    val layer: IsoLayer,
-    val surface: IsoSurface,
-    val shade: IsoShade,
-    val facing: IsoFacing?,
-    val depth: Double,
-    val sub: Int,
-    val tie: String,
+/** 预计算的地面：世界坐标外环 + 洞。 */
+internal data class IsoFloorSolid(
     val vertices: List<IsoVertex>,
-    val holes: List<List<IsoVertex>> = emptyList(),
-    val sourceId: String?,
+    val holes: List<List<IsoVertex>>,
+    val depth: Double,
+    val sourceId: String,
+)
+
+/** 预计算的墙基：底边 a→b、远离实体一侧的法向、是否庭院洞的边、是否参与切近墙。 */
+internal data class IsoWallSolid(
+    val a: IsoVertex,
+    val b: IsoVertex,
+    val normal: ViewPoint,
+    val isHole: Boolean,
+    val facing: IsoFacing,
+    val depth: Double,
+    val sourceId: String,
+    val cuttable: Boolean,
+)
+
+/**
+ * 斜二测相机（默认）：
+ * - 地面：`sx = (x − cx)·scale`，`sy = (y − cy)·scale`，不压缩；
+ * - 墙高：沿方位角 [azimuthDegrees]（数学角，屏幕 y 向下）偏移 `z · heightFactor · scale`。
+ *
+ * [azimuthDegrees] 默认 135°（左上），[heightFactor] 默认 0.6：40 像素高的墙在屏幕上偏移 24 像素，
+ * 既看得出体积，又不至于把旁边房间盖住。旧 [IsoProjection.PITCH] 模式用 [pitchDegrees]。
+ */
+data class IsoCamera(
+    val centerX: Double = 0.0,
+    val centerY: Double = 0.0,
+    val scale: Double = 1.0,
+    val projection: IsoProjection = IsoProjection.OBLIQUE,
+    val azimuthDegrees: Double = 135.0,
+    val heightFactor: Double = 0.6,
+    val pitchDegrees: Double = 55.0,
+    /** 假投影长度 = 墙高 × 它；方向与高度偏移相反。 */
+    val shadowFactor: Double = 0.5,
 )

@@ -1,6 +1,7 @@
 package com.zhijing.core.iso
 
 import com.zhijing.core.map.ViewPoint
+import java.lang.management.ManagementFactory
 import java.util.Locale
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
@@ -25,6 +26,7 @@ class IsoCostBenchmarkTest {
         println()
         println("ISO-BENCH environment: java=${System.getProperty("java.version")} " +
             "os=${System.getProperty("os.name")} cores=${Runtime.getRuntime().availableProcessors()}")
+        println("计时口径：当前线程 CPU 时间（不是墙钟），每格跑 3 批取中位数的最小值，降低同机抢核抖动；仍是最好情况")
         println("| 墙数 | 档位 | 指令数 | 顶点数 | 预计算 ms | 每帧投影 ms | 每帧重算 ms | 平移缩放 ms |")
         println("|---|---|---:|---:|---:|---:|---:|---:|")
 
@@ -40,10 +42,12 @@ class IsoCostBenchmarkTest {
                 }
                 val wallCount = prepared.stats.walls
                 assertEquals(n + 4, wallCount)
-                assertEquals(1 + wallCount * perWall, prepared.stats.commands)
-                assertEquals(4 + wallCount * 4 * perWall, prepared.stats.vertices)
 
-                val camera = IsoCamera(centerX = 800.0, centerY = 450.0, scale = 0.55, pitchDegrees = 55.0)
+                val camera = IsoCamera(centerX = 800.0, centerY = 450.0, scale = 0.55)
+                val frame = IsoProjector.frame(prepared, camera)
+                assertEquals(1 + wallCount * perWall, frame.stats.commands)
+                assertEquals(4 + wallCount * 4 * perWall, frame.stats.vertices)
+
                 val prepareMs = measure(warmup = 3, runs = 8) {
                     sink = IsoMesher.prepare(scene, style)
                 }
@@ -53,13 +57,12 @@ class IsoCostBenchmarkTest {
                 val recomputeMs = measure(warmup = 2, runs = 8) {
                     sink = IsoProjector.frame(IsoMesher.prepare(scene, style), camera)
                 }
-                val frame = IsoProjector.frame(prepared, camera)
                 val transformMs = measure(warmup = 6, runs = 24) {
                     sink = frame.transformed(1.04, 12.0, -8.0)
                 }
 
                 println(
-                    "| $wallCount | ${quality.name} | ${prepared.stats.commands} | ${prepared.stats.vertices} | " +
+                    "| $wallCount | ${quality.name} | ${frame.stats.commands} | ${frame.stats.vertices} | " +
                         "${fmt(prepareMs)} | ${fmt(frameMs)} | ${fmt(recomputeMs)} | ${fmt(transformMs)} |",
                 )
             }
@@ -72,7 +75,7 @@ class IsoCostBenchmarkTest {
         val scene = sceneWithWalls(500)
         val style = IsoStyle(quality = IsoQuality.MEDIUM)
         val prepared = IsoMesher.prepare(scene, style)
-        val camera = IsoCamera(centerX = 700.0, centerY = 380.0, scale = 0.8, pitchDegrees = 62.0)
+        val camera = IsoCamera(centerX = 700.0, centerY = 380.0, scale = 0.8)
         val fresh = IsoProjector.frame(prepared, camera)
         val again = IsoProjector.frame(prepared, camera)
         assertEquals(fresh.commands.size, again.commands.size)
@@ -108,16 +111,21 @@ class IsoCostBenchmarkTest {
     @Volatile
     private var sink: Any? = null
 
+    private val cpu = ManagementFactory.getThreadMXBean()
+
     private fun measure(warmup: Int, runs: Int, block: () -> Unit): Double {
-        repeat(warmup) { block() }
-        val samples = LongArray(runs)
-        for (i in 0 until runs) {
-            val started = System.nanoTime()
-            block()
-            samples[i] = System.nanoTime() - started
+        val batches = (0 until 3).map {
+            repeat(warmup) { block() }
+            val samples = LongArray(runs)
+            for (i in 0 until runs) {
+                val started = cpu.currentThreadCpuTime
+                block()
+                samples[i] = cpu.currentThreadCpuTime - started
+            }
+            samples.sort()
+            samples[runs / 2] / 1_000_000.0
         }
-        samples.sort()
-        return samples[runs / 2] / 1_000_000.0
+        return batches.min()
     }
 
     private fun fmt(value: Double): String = String.format(Locale.US, "%.3f", value)
