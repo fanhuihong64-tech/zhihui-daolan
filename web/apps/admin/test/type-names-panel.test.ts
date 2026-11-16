@@ -17,6 +17,13 @@ const enOnly = [
   { lang: 'en', enabled: true },
 ] as unknown as ProjectLanguage[]
 
+const fourLangs = [
+  { lang: 'zh-Hans', enabled: true },
+  { lang: 'en', enabled: true },
+  { lang: 'ja', enabled: true },
+  { lang: 'ko', enabled: true },
+] as unknown as ProjectLanguage[]
+
 const types = [
   { id: 't1', name: { zh: '景点', en: 'Scenic' }, iconKey: 'ic_poi_scenic' },
   { id: 't2', name: { zh: '停车场' } },
@@ -122,6 +129,36 @@ describe('类型名称块', () => {
       input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
     })
     expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('启用四个语种：一类型一张卡，语种上下排且每格带标签，不被挤成一列窄格', () => {
+    render({
+      languages: fourLangs,
+      types: [{ id: 't1', name: { zh: '景点', en: 'Scenic', ja: '名所' } }] as unknown as PoiType[],
+    })
+    const list = container.querySelector<HTMLElement>('.zj-type-names__list')
+    expect(list?.hasAttribute('data-many')).toBe(true)
+    // 表头收起来，语种名放进每格
+    expect(container.querySelector('.zj-type-names__head')).toBeNull()
+    const cells = [...container.querySelectorAll<HTMLElement>('.zj-type-name-cell')]
+    expect(cells).toHaveLength(3)
+    expect(cells.map((c) => c.querySelector('.zj-type-name-cell__lang')?.textContent)).toEqual([
+      '英文',
+      '日文',
+      '韩文',
+    ])
+  })
+
+  it('三个语种以内仍是带表头的行布局', () => {
+    render({
+      languages: [
+        { lang: 'zh-Hans', enabled: true },
+        { lang: 'en', enabled: true },
+        { lang: 'ja', enabled: true },
+      ] as unknown as ProjectLanguage[],
+    })
+    expect(container.querySelector('.zj-type-names__list')?.hasAttribute('data-many')).toBe(false)
+    expect(container.querySelector('.zj-type-names__head')).not.toBeNull()
   })
 
   it('Enter 跳到下一行同语种格', () => {

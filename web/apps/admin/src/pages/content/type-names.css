@@ -308,3 +308,92 @@
     align-items: flex-start;
   }
 }
+
+/* 只读值的外框：非编辑权限下与输入格同宽，语种标签默认不显示 */
+.zj-type-names__value-cell {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.zj-type-names__value-cell .zj-type-name-cell__lang {
+  display: none;
+}
+
+/* 4 个以上启用语种：一行放不下，改成一类型一张卡，语种上下排且每格自带标签。
+   1440 下两列卡片，每格仍是整卡宽（约 440），日语/韩语名字不会被截；390/820 单列。
+   不选横向滚动：名字是短词，横向滚动会让对比同一类型的不同语种时要来回拨，卡内纵向排一眼看全。 */
+.zj-type-names__list[data-many] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 8px;
+}
+.zj-type-names__list[data-many] .zj-type-names__row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-card);
+  background: var(--zj-obj-card);
+  box-shadow: var(--zj-obj-shadow-card);
+}
+.zj-type-names__list[data-many] .zj-type-names__row:first-child {
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-type-names__list[data-many] .zj-type-names__id {
+  flex: none;
+}
+.zj-type-names__list[data-many] .zj-type-names__cells {
+  flex-direction: column;
+  gap: 8px;
+}
+.zj-type-names__list[data-many] .zj-type-name-cell {
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  max-width: none;
+  min-height: 56px;
+  padding: 4px 12px;
+}
+.zj-type-names__list[data-many] .zj-type-name-cell__lang,
+.zj-type-names__list[data-many] .zj-type-names__value-cell .zj-type-name-cell__lang {
+  display: block;
+}
+.zj-type-names__list[data-many] .zj-type-name-cell__mark {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+}
+.zj-type-names__list[data-many] .zj-type-name-cell__input {
+  height: 36px;
+}
+.zj-type-names__list[data-many] .zj-type-names__value-cell {
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 4px 0;
+}
+.zj-type-names__list[data-many] .zj-type-names__value {
+  flex: none;
+}
+
+@media (min-width: 1024px) {
+  .zj-type-names__list[data-many] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+}
+
+/* 无字测试（?notext=1）：只遮说明性文字，类型名、语种标签与可编辑格都留着 */
+.zj-type-names--notext .zj-type-names__missing,
+.zj-type-names--notext .zj-type-names__empty p,
+.zj-type-names--notext .zj-type-names__head .zj-type-names__id > span:last-child {
+  visibility: hidden;
+}

@@ -13,6 +13,7 @@ import { LoadError, RowsSkeleton } from '../states.tsx'
 import {
   afterSaveFailure,
   editableNameLangs,
+  enabledLanguageCount,
   hasOtherLanguage,
   missingNameCount,
   type NameCellStatus,
@@ -24,9 +25,11 @@ import './type-names.css'
 
 type SaveName = (type: PoiType, lang: TypeNameLang, draft: string) => Promise<void>
 
-/** 名称字段里这一语种现在存的值（契约里只有 zh / en，类型统一按索引读） */
-const nameValueOf = (type: PoiType, lang: string) =>
-  (type.name as Record<string, string | undefined>)[lang] ?? ''
+/** 名称字段里这一语种现在存的值（契约允许任意已启用语种；没填或已删为 null 时为空） */
+const nameValueOf = (type: PoiType, lang: string) => {
+  const value = type.name[lang]
+  return typeof value === 'string' ? value : ''
+}
 
 /**
  * 类型名称（二期 2C）：一行一个类型，左图标 + 中文名只读，右每语种一个凹槽。
@@ -54,26 +57,32 @@ export function TypeNamesPanel({
   onSave: SaveName
 }) {
   const langs = useMemo(() => editableNameLangs(languages), [languages])
+  const many = useMemo(() => enabledLanguageCount(languages) >= 4, [languages])
+  // 无字测试（?notext=1）：遮掉说明性文字，类型名、语种标签与可编辑格保留
+  const notext =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('notext') === '1'
+  const panelClass = notext ? 'zj-type-names zj-type-names--notext' : 'zj-type-names'
   const missing = missingNameCount(types, langs)
   const otherLanguage = hasOtherLanguage(languages)
 
   if (pending) {
     return (
-      <Panel title="类型名称">
+      <Panel title="类型名称" className={panelClass}>
         <RowsSkeleton rows={3} />
       </Panel>
     )
   }
   if (error) {
     return (
-      <Panel title="类型名称">
+      <Panel title="类型名称" className={panelClass}>
         <LoadError error={error} onRetry={() => onRetry?.()} />
       </Panel>
     )
   }
   if (!otherLanguage) {
     return (
-      <Panel title="类型名称">
+      <Panel title="类型名称" className={panelClass}>
         <div className="zj-type-names__empty">
           <p>现在只启用中文</p>
           {canAddLanguage && (
@@ -92,6 +101,7 @@ export function TypeNamesPanel({
   return (
     <Panel
       title="类型名称"
+      className={panelClass}
       meta={
         langs.length > 0 ? (
           <span className="zj-type-names__langs">
@@ -107,20 +117,22 @@ export function TypeNamesPanel({
         ) : undefined
       }
     >
-      <div className="zj-type-names__head" aria-hidden>
-        <div className="zj-type-names__id">
-          <span className="zj-type-names__glyph" />
-          <span>类型</span>
-        </div>
-        {langs.length > 0 && (
-          <div className="zj-type-names__cells">
-            {langs.map((lang) => (
-              <span key={lang}>{languageLabel(lang)}</span>
-            ))}
+      {!many && (
+        <div className="zj-type-names__head" aria-hidden>
+          <div className="zj-type-names__id">
+            <span className="zj-type-names__glyph" />
+            <span>类型</span>
           </div>
-        )}
-      </div>
-      <ul className="zj-type-names__list">
+          {langs.length > 0 && (
+            <div className="zj-type-names__cells">
+              {langs.map((lang) => (
+                <span key={lang}>{languageLabel(lang)}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <ul className="zj-type-names__list" data-many={many ? '' : undefined}>
         {types.map((type) => (
           <li key={type.id} className="zj-type-names__row" data-type-row={type.id}>
             <div className="zj-type-names__id">
@@ -147,7 +159,7 @@ export function TypeNamesPanel({
                       onSave={onSave}
                     />
                   ) : (
-                    <ReadonlyName key={lang} type={type} lang={lang} />
+                    <ReadonlyName key={lang} type={type} lang={lang} label={languageLabel(lang)} />
                   ),
                 )}
               </div>
@@ -253,12 +265,15 @@ function NameCell({
   )
 }
 
-/** 没有编辑权限：纸面上的只读值，不给「放这里」的凹槽暗示 */
-function ReadonlyName({ type, lang }: { type: PoiType; lang: TypeNameLang }) {
+/** 没有编辑权限：纸面上的只读值，不给「放这里」的凹槽暗示；语种多时卡里自带小标签 */
+function ReadonlyName({ type, lang, label }: { type: PoiType; lang: TypeNameLang; label: string }) {
   const value = nameValueOf(type, lang)
   return (
-    <span className="zj-type-names__value" data-empty={value ? undefined : ''}>
-      {value || '—'}
+    <span className="zj-type-names__value-cell">
+      <span className="zj-type-name-cell__lang">{label}</span>
+      <span className="zj-type-names__value" data-empty={value ? undefined : ''}>
+        {value || '—'}
+      </span>
     </span>
   )
 }
