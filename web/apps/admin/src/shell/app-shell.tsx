@@ -13,6 +13,7 @@ import {
   Avatar,
   cx,
   focusRing,
+  IconButton,
   icon,
   iconLg,
   Kbd,
@@ -23,7 +24,7 @@ import {
   useCommandPaletteHotkey,
   useToast,
 } from '@zhijing/ui'
-import { ChevronRight, Ellipsis, LogOut, Moon, Search, Sun } from 'lucide-react'
+import { ChevronRight, Ellipsis, Leaf, LogOut, Moon, Search, Sun } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
@@ -32,7 +33,13 @@ import { sessionKey } from '../auth/apply-session.ts'
 import { useLogout, usePreview, useSession } from '../auth/session.tsx'
 import { ObjButton } from '../objects/components.tsx'
 import { LogoMark } from '../objects/logo-mark.tsx'
-import { updateSettings, useSettings } from '../settings.ts'
+import {
+  nextTheme,
+  resolvedMotion,
+  resolvedTheme,
+  updateSettings,
+  useSettings,
+} from '../settings.ts'
 import { UploadProvider } from '../upload/UploadTray.tsx'
 import { AssistAlert } from './assist-alert.tsx'
 import { BUILD, buildLabel } from './build-info.ts'
@@ -313,6 +320,34 @@ function BuildStamp({ rail }: { rail: boolean }) {
   )
 }
 
+function ThemeSwitch() {
+  const settings = useSettings()
+  const mode = resolvedTheme(settings)
+  const next = nextTheme(settings.theme, mode)
+  const name = { light: '浅色', sepia: '护眼', dark: '深色' }[mode]
+  const nextName = { light: '浅色', sepia: '护眼', dark: '深色' }[next]
+  // 形状即用法：太阳＝浅色、叶子＝护眼、月＝深色；一按轮换，不靠文字
+  const Glyph = mode === 'sepia' ? Leaf : mode === 'dark' ? Moon : Sun
+  const reduced = resolvedMotion(settings) === 'reduce'
+  return (
+    <IconButton
+      label={`主题：${name}，点按切换到${nextName}`}
+      size="sm"
+      data-testid="zj-theme-switch"
+      data-theme-mode={mode}
+      data-next-mode={next}
+      onClick={() => updateSettings({ theme: next })}
+    >
+      <span
+        key={mode}
+        className={cx('zj-theme-switch__glyph', !reduced && 'zj-theme-switch__glyph--turn')}
+      >
+        <Glyph {...icon} aria-hidden />
+      </span>
+    </IconButton>
+  )
+}
+
 function MoreSheet({
   open,
   onOpenChange,
@@ -323,7 +358,6 @@ function MoreSheet({
   module: ModuleId
 }) {
   const session = useSession()
-  const settings = useSettings()
   const nav = navForLayer(session)
   const ids = nav.system
     ? isPlatformSession(session)
@@ -353,22 +387,9 @@ function MoreSheet({
           )
         })}
       </ul>
-      <div className="mt-4 flex gap-2 border-t border-line-hairline pt-4">
-        <ObjButton
-          size="sm"
-          onPress={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
-        >
-          {settings.theme === 'dark' ? (
-            <Sun {...icon} aria-hidden />
-          ) : (
-            <Moon {...icon} aria-hidden />
-          )}
-          {settings.theme === 'dark' ? '浅色主题' : '深色主题'}
-        </ObjButton>
-      </div>
       <p
         data-testid="zj-build-stamp"
-        className="mt-4 font-mono text-caption text-text-muted tabular-nums"
+        className="mt-4 border-t border-line-hairline pt-4 font-mono text-caption text-text-muted tabular-nums"
       >
         {buildLabel(BUILD)}
       </p>
@@ -416,10 +437,34 @@ function AccountMenu() {
         },
         { type: 'separator' },
         {
-          type: 'checkbox',
-          label: '深色主题',
-          checked: settings.theme === 'dark',
-          onCheckedChange: (v) => updateSettings({ theme: v ? 'dark' : 'light' }),
+          type: 'submenu',
+          label: '主题',
+          items: [
+            {
+              type: 'checkbox',
+              label: '跟随系统',
+              checked: settings.theme === 'system',
+              onCheckedChange: () => updateSettings({ theme: 'system' }),
+            },
+            {
+              type: 'checkbox',
+              label: '浅色',
+              checked: settings.theme === 'light',
+              onCheckedChange: () => updateSettings({ theme: 'light' }),
+            },
+            {
+              type: 'checkbox',
+              label: '护眼',
+              checked: settings.theme === 'sepia',
+              onCheckedChange: () => updateSettings({ theme: 'sepia' }),
+            },
+            {
+              type: 'checkbox',
+              label: '深色',
+              checked: settings.theme === 'dark',
+              onCheckedChange: () => updateSettings({ theme: 'dark' }),
+            },
+          ],
         },
         {
           type: 'checkbox',
@@ -793,6 +838,7 @@ function Shell() {
                 <Kbd keys={['mod', 'K']} />
               </button>
             )}
+            <ThemeSwitch />
             <NotificationBell onOpen={() => setDrawer(true)} />
             <AccountMenu />
           </div>

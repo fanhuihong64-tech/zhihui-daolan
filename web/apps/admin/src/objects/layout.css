@@ -141,6 +141,35 @@
   gap: 4px;
   margin-left: auto;
 }
+
+/* 主题切换件：顶栏一个按钮，太阳 / 叶子 / 月轮换。换形状时原地转进来，不动布局；
+   减弱动效时直接换。 */
+.zj-theme-switch__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.zj-theme-switch__glyph--turn {
+  animation: zj-theme-glyph var(--zj-duration-base) var(--zj-obj-ease);
+}
+@keyframes zj-theme-glyph {
+  from {
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zj-theme-switch__glyph--turn {
+    animation: none;
+  }
+}
+html[data-motion="reduce"] .zj-theme-switch__glyph--turn {
+  animation: none;
+}
 .zj-content {
   position: relative;
   flex: 1;

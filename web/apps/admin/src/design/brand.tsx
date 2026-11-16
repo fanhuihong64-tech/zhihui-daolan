@@ -68,7 +68,9 @@ function Swatch({ k, name, use, theme }: { k: string; name: string; use: string;
 
 /** /_design「品牌」一节：logo「径印」、品牌色、语义色、数据色、标签色、地图标记 */
 export function Brand() {
-  const theme = useResolvedTheme()
+  // 品牌样张只对照共享 token 的浅/深两套；护眼在浅色纸面上取浅色那组展示
+  const resolved = useResolvedTheme()
+  const theme: 'light' | 'dark' = resolved === 'dark' ? 'dark' : 'light'
   return (
     <Section
       id="brand"

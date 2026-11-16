@@ -4,6 +4,9 @@
 @import "@zhijing/tokens/tailwind.css";
 @import "@zhijing/fonts/fonts.css";
 @import "@zhijing/ui/styles.css";
+/* 后台三套主题（浅/深/护眼）的 token 层：必须跟在共享 tokens.css 之后，
+   并且进首屏 CSS——否则深色系统上先按共享包的深色画一帧，等组件分包到了才翻成护眼。 */
+@import "./objects/tokens.css";
 
 /* 组件库的类名写在 packages/ui/src 里，Tailwind 默认不扫 node_modules 的软链 */
 @source "../../../packages/ui/src";
@@ -60,14 +63,39 @@
   --zj-checker-bg: var(--zj-surface-inverse);
   --zj-checker-tile: var(--zj-surface-inverse-hover);
 }
-/* 深色主题下页面本来就是深底，浅色 Logo 看得见；再翻成浅棋盘反而会糊掉 */
+/* 深色主题下页面本来就是深底，浅色 Logo 看得见；再翻成浅棋盘反而会糊掉。
+   html 上一定有明确的 data-theme（首帧脚本解析「跟随系统」），不再需要媒体查询兜底。 */
 [data-theme="dark"] .zj-media-checker[data-contrast="invert"] {
   --zj-checker-bg: var(--zj-surface-page);
   --zj-checker-tile: var(--zj-surface-raised);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .zj-media-checker[data-contrast="invert"] {
-    --zj-checker-bg: var(--zj-surface-page);
-    --zj-checker-tile: var(--zj-surface-raised);
+
+/* 主题切换的短渐变：只在切换的 220ms 里给面、字、线、图标加颜色过渡（settings.ts 挂类）。
+   不动位移与缩放；系统或应用里选了减弱动效时直接切，没有过渡。 */
+html.zj-theme-fade,
+html.zj-theme-fade *,
+html.zj-theme-fade *::before,
+html.zj-theme-fade *::after {
+  transition-property: background-color, color, border-color, box-shadow, fill, stroke;
+  transition-duration: 180ms;
+  transition-timing-function: var(--zj-obj-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  html.zj-theme-fade,
+  html.zj-theme-fade *,
+  html.zj-theme-fade *::before,
+  html.zj-theme-fade *::after {
+    transition: none;
   }
+}
+html.zj-theme-fade[data-motion="reduce"],
+html.zj-theme-fade[data-motion="reduce"] *,
+html.zj-theme-fade[data-motion="reduce"] *::before,
+html.zj-theme-fade[data-motion="reduce"] *::after {
+  transition: none;
+}
+
+/* 凹槽面（下沉一级）：地图画布与空槽共用，三套主题各自定义在 objects/tokens.css */
+@theme inline {
+  --color-surface-sunken: var(--zj-surface-sunken);
 }

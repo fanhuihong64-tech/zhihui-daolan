@@ -421,7 +421,7 @@ a.zj-obj-btn[data-variant="secondary"]:hover {
   background: var(--zj-obj-raised);
 }
 .zj-obj-btn[data-variant="danger"] {
-  background: var(--zj-obj-danger);
+  background: var(--zj-obj-danger-fill);
   color: var(--zj-obj-on-accent);
   box-shadow: var(--zj-obj-edge-danger);
 }
