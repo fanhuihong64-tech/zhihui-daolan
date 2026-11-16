@@ -6,7 +6,7 @@ import { FileSpreadsheet, MapPinOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { Choice, EmptySlot, ObjButton } from '../../objects/components.tsx'
-import { visibleIssues } from '../space-editor/narration-fields.ts'
+import { summaryModeOf, visibleIssues } from '../space-editor/narration-fields.ts'
 import { TextSheet } from '../space-editor/narration-panel.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { matrixRowMatchesTodo, type TodoKey } from '../todo-filter.ts'
@@ -46,7 +46,11 @@ function rowMatches(
     if (filter === 'review')
       return cell?.text?.status === 'review' || cell?.text?.status === 'machine'
     if (filter === 'stale') return cell?.audio.status === 'stale'
-    return visibleIssues(cell?.text?.issues ?? []).length > 0
+    return (
+      visibleIssues(cell?.text?.issues ?? [], {
+        summaryAuto: cell?.text ? summaryModeOf(cell.text, l.lang) === 'auto' : false,
+      }).length > 0
+    )
   })
 }
 
@@ -62,7 +66,11 @@ function MatrixCell({
 }) {
   const text = cell?.text
   const hasIntro = Boolean(text?.body.trim())
-  const issues = text ? visibleIssues(text.issues) : []
+  const issues = text
+    ? visibleIssues(text.issues, {
+        summaryAuto: summaryModeOf(text, text.lang) === 'auto',
+      })
+    : []
   return (
     <button
       type="button"

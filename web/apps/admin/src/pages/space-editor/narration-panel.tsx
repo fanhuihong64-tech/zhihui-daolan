@@ -743,7 +743,7 @@ export function TextSheet({
   const payload = payloadOf(draft, { summaryMode, scriptOpen })
   const dirty = (Object.keys(payload) as (keyof Fields)[]).some((k) => payload[k] !== reference[k])
   const summary = effectiveSummary(draft.body, draft.summary, summaryMode, lang)
-  const issues = text ? visibleIssues(text.issues) : []
+  const issues = text ? visibleIssues(text.issues, { summaryAuto: summaryMode === 'auto' }) : []
   return (
     <Sheet
       open

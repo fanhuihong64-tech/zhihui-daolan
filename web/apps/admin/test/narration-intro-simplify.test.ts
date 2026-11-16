@@ -301,3 +301,31 @@ describe('点位面板：介绍简化', () => {
     expect(change?.className).toContain('h-(--zj-control-lg)')
   })
 })
+
+describe('抽屉：自动简介时不显示简介质检', () => {
+  it('自动简介时隐藏简介质检；改简介后照常显示', async () => {
+    const rowData = {
+      poiId: 'poi-1',
+      name: '示例点位',
+      code: null,
+      cells: {
+        'zh-Hans': cell({
+          summary: body,
+          issues: [{ rule: 'duplicate', field: 'summary', level: 'warning', message: '句子重复' }],
+        }),
+      },
+    } as unknown as Parameters<typeof TextSheet>[0]['row']
+    renderPlain(
+      h(TextSheet, {
+        row: rowData,
+        languages: [zh],
+        lang: 'zh-Hans',
+        onLang: () => {},
+        onClose: () => {},
+      }),
+    )
+    expect(container.textContent).not.toContain('句子重复')
+    await click(buttonByText('改简介') as HTMLButtonElement)
+    expect(container.textContent).toContain('简介：句子重复')
+  })
+})
