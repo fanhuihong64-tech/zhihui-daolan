@@ -112,13 +112,14 @@ export function LayerSwitch({
   const trigger = (
     <button
       type="button"
-      data-testid="zj-layer-switch"
+      data-testid="zj-project-switcher"
       aria-label={`切换项目，当前${systemLayer ? '系统层' : name}`}
       className={cx(focusRing, 'zj-obj-btn zj-layer__trigger', rail && 'zj-layer__trigger--rail')}
       data-variant="secondary"
       data-size="sm"
     >
       <StepDot status="current" />
+      {rail && <span className="sr-only">{name}</span>}
       {!rail && <span className="zj-layer__name">{name}</span>}
       {!rail && <span className="zj-layer__meta">{systemLayer ? '系统' : '项目'}</span>}
       <ChevronsUpDown {...icon} aria-hidden className="shrink-0 text-text-muted" />
@@ -136,7 +137,7 @@ export function LayerSwitch({
       }}
       className="zj-layer__panel"
     >
-      <div className="flex flex-col gap-2">
+      <div role="menu" aria-label="切换项目" className="flex flex-col gap-2">
         {compact && step !== 'none' && <ReturnSystemRow step={step} onPress={back} />}
         {systemLayer && access?.canEnterSystem && (
           <div
@@ -169,6 +170,7 @@ export function LayerSwitch({
                 <li key={p.id}>
                   <button
                     type="button"
+                    role="menuitem"
                     {...cardAttrs({ row: true, extra: 'zj-layer__row' })}
                     aria-current={on ? 'true' : undefined}
                     onClick={() => {

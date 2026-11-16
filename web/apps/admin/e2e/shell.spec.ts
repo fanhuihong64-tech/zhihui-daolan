@@ -14,9 +14,32 @@ const WIDTHS = [
   { name: '桌面', width: 1440, height: 900 },
 ] as const
 
+/**
+ * 前置：登录后进第一个可进入的项目。系统层账号（平台方或单位管理员）默认落在系统首页，
+ * 而本套件要验的是项目工作区的导航；项目管理员登录本来就在项目层。
+ * 不改任何断言语义，只把测试环境摆到项目层。
+ */
+async function enterFirstProject(page: Page): Promise<boolean> {
+  const session = await (await page.request.get('/v1/auth/session')).json()
+  if (session.tenant.kind === 'platform') {
+    const customer = session.tenants.find((t: { kind: string }) => t.kind === 'customer')
+    if (!customer) return false
+    const switched = await page.request.post('/v1/auth/tenant', {
+      data: { tenantId: customer.id },
+    })
+    if (!switched.ok()) return false
+  }
+  const projects = await (await page.request.get('/v1/projects?limit=100')).json()
+  const projectId = projects.items?.[0]?.id
+  if (!projectId) return false
+  const entered = await page.request.post('/v1/auth/enter-project', { data: { projectId } })
+  return entered.ok()
+}
+
 async function signIn(page: Page, path = '/') {
   const r = await page.request.post('/v1/auth/login', { data: { identifier, password } })
   expect(r.ok(), `登录失败：${r.status()}`).toBe(true)
+  expect(await enterFirstProject(page), '账号至少能进入一个项目').toBe(true)
   await page.goto(path)
   await expect(page.getByTestId('zj-shell')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
@@ -46,6 +69,9 @@ test.describe('后台外壳 @shell', () => {
     await page.getByLabel('密码').fill(password as string)
     await page.getByRole('button', { name: '登录' }).click()
     await expect(page.getByTestId('zj-shell')).toBeVisible()
+    // 登录成功后进入第一个项目，落在项目概览（系统层账号默认先到项目一览）
+    expect(await enterFirstProject(page), '账号至少能进入一个项目').toBe(true)
+    await page.goto('/')
     await expect(page).toHaveURL(/\/(\?.*)?$/)
     await expect(page.getByRole('heading', { level: 1, name: '概览' })).toBeVisible()
     // 侧栏：最上面「全部项目」，接着「概览」（不再叫工作台）

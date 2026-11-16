@@ -41,10 +41,11 @@ describe('侧栏按层取菜单', () => {
     expect(nav.settings).toEqual(SETTINGS_NAV)
   })
 
-  it('系统账号进入项目后：只看项目菜单（系统菜单与返回系统由切换块给）', () => {
+  it('系统账号进入项目后：全部项目 + 项目菜单 + 设置（返回系统仍由切换块给）', () => {
     const nav = navForLayer(session(view({ canEnterSystem: true, level: 'project' })))
     expect(nav.system).toBe(false)
-    expect(nav.settings).toEqual([])
+    expect(nav.settings).toEqual(SETTINGS_NAV)
+    expect(nav.items[0]).toEqual(PROJECTS_NAV)
     expect(nav.items.map((d) => d.id)).toContain('space')
   })
 
