@@ -269,6 +269,96 @@ describe.skipIf(!hasTestDatabase())('点位类型管理与自动猜类型（Post
     expect(audits.rows[0]?.n).toBeGreaterThanOrEqual(1)
   })
 
+  it('类型名称多语种：按语种合并（只传 ja 不丢 en、null 删语种、zh 不能空、版本冲突照旧）', async () => {
+    const created = await client.poi.createType({
+      projectId: ids.project,
+      name: { zh: '多语种类型', en: 'Multi' },
+    })
+    // 只传 { ja }：en 保持，ja 新增
+    const withJa = await client.poi.updateType({
+      id: created.id,
+      expectedVersion: created.version,
+      name: { zh: '多语种类型', ja: '多言語' },
+    })
+    expect(withJa.name).toEqual({ zh: '多语种类型', en: 'Multi', ja: '多言語' })
+
+    // 传 { en: null }：删 en，zh 与 ja 留着
+    const withoutEn = await client.poi.updateType({
+      id: created.id,
+      expectedVersion: withJa.version,
+      name: { zh: '多语种类型', en: null },
+    })
+    expect(withoutEn.name).toEqual({ zh: '多语种类型', ja: '多言語' })
+
+    // 中文不能空：空串在契约层就被拒，服务端也挡住只有空白的改名
+    await expect(
+      client.poi.updateType({
+        id: created.id,
+        expectedVersion: withoutEn.version,
+        name: { zh: '' },
+      } as never),
+    ).rejects.toBeTruthy()
+    const db = createDatabase(pool)
+    const assets = new PgAssetRepository(db)
+    const projects = new PgProjectRepository(db)
+    const spacesRepo = new PgSpaceRepository(db, assets)
+    const spaceEditor = new SpaceEditor({
+      db,
+      storage: new MemoryObjectStorage(),
+      assets,
+      spaces: spacesRepo,
+      projects,
+    })
+    const poiEd = new PoiEditor({ db, assets, spaces: spaceEditor })
+    const actor = { tenantId: TENANT, userId: null, scope: undefined }
+    await expect(
+      poiEd.updateType(actor, {
+        id: created.id,
+        expectedVersion: withoutEn.version,
+        name: { zh: '   ' },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+    await expect(
+      poiEd.updateType(actor, {
+        id: created.id,
+        expectedVersion: withoutEn.version,
+        name: { zh: null } as never,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
+
+    // 版本冲突照旧
+    await expect(
+      client.poi.updateType({
+        id: created.id,
+        expectedVersion: withoutEn.version + 100,
+        name: { zh: '多语种类型' },
+      }),
+    ).rejects.toMatchObject({ code: 'VERSION_CONFLICT' })
+  })
+
+  it('老客户端带全量 name 的更新结果不变', async () => {
+    const created = await client.poi.createType({
+      projectId: ids.project,
+      name: { zh: '老客户端类型', en: 'Legacy' },
+    })
+    const updated = await client.poi.updateType({
+      id: created.id,
+      expectedVersion: created.version,
+      name: { zh: '老客户端类型', en: 'Legacy 2' },
+    })
+    expect(updated.name).toEqual({ zh: '老客户端类型', en: 'Legacy 2' })
+    const onlyZh = await client.poi.createType({
+      projectId: ids.project,
+      name: { zh: '纯中文类型' },
+    })
+    const renamed = await client.poi.updateType({
+      id: onlyZh.id,
+      expectedVersion: onlyZh.version,
+      name: { zh: '纯中文类型改' },
+    })
+    expect(renamed.name).toEqual({ zh: '纯中文类型改' })
+  })
+
   it('存量项目补种：只补缺失的预置类型、同名不重种、再补为 0（R17）', async () => {
     const db = createDatabase(pool)
     const before = (await client.poi.types({ projectId: ids.project })).items
