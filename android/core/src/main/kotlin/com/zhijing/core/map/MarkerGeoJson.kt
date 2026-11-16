@@ -42,6 +42,8 @@ data class MarkerGeoInput(
     /** 最远可见档（与后台 displayLevel 同义） */
     val level: DisplayLevel,
     val selected: Boolean,
+    /** 导航终点：选中但不画底板，画「终点圆点 + 细环」 */
+    val destination: Boolean = false,
     /** 临时关闭（底板变灰） */
     val closed: Boolean,
     /** 摆放优先级，与 MarkerPlanner 同义：越大越重要（选中 100、当前分类 10、其他 0） */
@@ -92,6 +94,9 @@ object MarkerImages {
         poi(id, if (closed) 'c' else 'n', labeled)
 
     fun poiSelected(id: String, labeled: Boolean): String = poi(id, 's', labeled)
+
+    /** 导航终点（圆点 + 细环） */
+    fun destination(id: String): String = poi(id, 'd', false)
 }
 
 /**
@@ -184,7 +189,7 @@ object MarkerGeoJson {
             val labeled = item.title.isNotEmpty() && !item.labelPrinted
             val iconN = MarkerImages.poiNormal(item.id, item.closed, labeled = false)
             val iconL = MarkerImages.poiNormal(item.id, item.closed, labeled)
-            val iconS = MarkerImages.poiSelected(item.id, labeled)
+            val iconS = if (item.destination) MarkerImages.destination(item.id) else MarkerImages.poiSelected(item.id, labeled)
             "{\"type\":\"Feature\",\"properties\":{" +
                 "\"poiId\":\"${escape(item.id)}\",\"title\":\"${escape(item.title)}\"," +
                 "\"level\":${item.level.ordinal},\"selected\":${item.selected},\"closed\":${item.closed}," +

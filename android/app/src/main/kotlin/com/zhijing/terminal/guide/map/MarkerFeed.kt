@@ -31,6 +31,8 @@ data class MarkerItem(
     val title: String,
     val closed: Boolean,
     val selected: Boolean,
+    /** 导航终点：用「终点圆点 + 细环」而不是选中底板（形态区分「要去的地方」与「正在看的点位」） */
+    val destination: Boolean = false,
     val level: DisplayLevel,
     val labelPrinted: Boolean,
     /** 与 MarkerPlanner 同义：选中 100、当前分类 10、其他 0 */
@@ -66,6 +68,7 @@ fun MarkerItem.toGeoInput(): MarkerGeoInput = MarkerGeoInput(
     y = y,
     level = level,
     selected = selected,
+    destination = destination,
     closed = closed,
     priority = priority,
     title = title,

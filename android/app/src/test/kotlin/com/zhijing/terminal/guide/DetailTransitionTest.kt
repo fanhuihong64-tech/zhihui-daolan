@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 点位详情展开过渡的定版数字（第七件·4）：250–300 ms、减动效归 0、方形小地图竖 240 / 横 280 */
+/** 点位详情展开过渡的定版数字（第七件·4 / t2u）：250–300 ms、减动效归 0、方形小地图竖横都 200 */
 class DetailTransitionTest {
     @Test
     fun `时长在 250 到 300 之间`() {
@@ -18,8 +18,8 @@ class DetailTransitionTest {
     }
 
     @Test
-    fun `小地图边长竖屏 240 横屏 280`() {
-        assertEquals(240, DetailTransition.thumbSizeDp(landscape = false))
-        assertEquals(280, DetailTransition.thumbSizeDp(landscape = true))
+    fun `小地图边长竖横都 200`() {
+        assertEquals(200, DetailTransition.thumbSizeDp(landscape = false))
+        assertEquals(200, DetailTransition.thumbSizeDp(landscape = true))
     }
 }

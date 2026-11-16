@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +67,8 @@ import com.zhijing.core.content.RouteSteps
 import com.zhijing.core.content.StepKind
 import com.zhijing.core.content.TakeawayLink
 import com.zhijing.core.map.ConnectorRoute
+import com.zhijing.core.map.NavDirections
+import com.zhijing.core.map.NavTurn
 import com.zhijing.core.map.ViewPoint
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.design.TerminalTokens
@@ -79,6 +83,7 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
+import com.zhijing.terminal.ui.theme.scaledForUi
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -334,19 +339,15 @@ fun RouteLayer(
                 }
             }
         }
-        // 转向点：路线折角处（用完整路径，终点截掉的最后一段没有折角）
+        // 转向点：路线折角处（用完整路径，终点截掉的最后一段没有折角）。
+        // 判定与步骤文案、转向箭头同一套（:core NavDirections，先抵消地图旋转再判左右）
         for (leg in plan.legs) {
             val pts = leg.path.points
             for (i in 1 until pts.size - 1) {
                 val (px, py) = pts[i - 1]
                 val (ax, ay) = pts[i]
                 val (bx, by) = pts[i + 1]
-                val a1 = atan2(ay - py, ax - px)
-                val a2 = atan2(by - ay, bx - ax)
-                var d = Math.toDegrees(a2 - a1)
-                while (d > 180) d -= 360
-                while (d < -180) d += 360
-                if (kotlin.math.abs(d) > RouteSteps.TURN_DEGREES) {
+                if (NavDirections.at(px, py, ax, ay, bx, by) != NavTurn.STRAIGHT) {
                     // 终点那个路网节点若在印字区里（名字就印在旁边），不画转向点，免得压字
                     val node = end.node
                     if (end.nodeInside && node != null && ax == node.first && ay == node.second) continue
@@ -731,7 +732,47 @@ fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi,
         !content.onNetwork(poi) -> n.poiOff
         else -> null
     }
-    Column(modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // 常态横屏 600 右栏两个次按钮并排：普通字号收紧图标/内边距，大字模式再降一档字号，
+        // 让日 / 英长标签完整；只有极窄（<480）才上下排，避免把详情首屏高度吃光
+        val tight = maxWidth < 720.dp
+        val dense = tight && LocalDensity.current.fontScale > 1.15f
+        val labelStyle = if (dense) TerminalType.caption else TerminalType.label
+        val iconSize = when {
+            dense -> 20.dp
+            tight -> 24.dp
+            else -> 32.dp
+        }
+        val buttonPadding = when {
+            dense -> 8.dp
+            tight -> 12.dp
+            else -> TerminalTokens.Space.block
+        }
+        val buttonSpacing = when {
+            dense -> 4.dp
+            tight -> 8.dp
+            else -> 12.dp
+        }
+        val inTripNow = session.inTrip(poi.id)
+        val fullNow = !inTripNow && session.trip.size >= GuideSession.TRIP_MAX
+        val tripLabel = if (fullNow) n.tripFull else if (inTripNow) n.inTrip else n.addTrip
+        // 按实测文字宽决定是否上下排：日 / 韩 / 长英文名不省略，宁可多占一行
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val uiScale = LocalTerminalMetrics.current.uiScale
+        val labelPx = remember(labelStyle, uiScale, density.fontScale) {
+            val style = labelStyle.scaledForUi(uiScale)
+            maxOf(
+                measurer.measure(tripLabel, style).size.width,
+                measurer.measure(n.takeaway, style).size.width,
+            )
+        }
+        val need = with(density) {
+            labelPx.toDp() + iconSize + buttonSpacing + buttonPadding * 2 + 4.dp
+        }
+        val rowAvailable = (maxWidth - 16.dp) / 2
+        val stacked = maxWidth < 480.dp || need > rowAvailable
+        Column(Modifier.fillMaxWidth()) {
         if (unavailable == null) {
             ZjButton(
                 ZjButtonVariant.Primary,
@@ -740,27 +781,48 @@ fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi,
                 height = TerminalTokens.Touch.primary,
             ) { ZjButtonLabel(s.goHere) }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                val inTrip = session.inTrip(poi.id)
-                val full = !inTrip && session.trip.size >= GuideSession.TRIP_MAX
+            val inTrip = inTripNow
+            val full = fullNow
+            val tripButton: @Composable (Modifier) -> Unit = { m ->
                 ZjButton(
                     ZjButtonVariant.Secondary,
                     if (full) null else ({ session.toggleTrip(poi.id) }),
-                    Modifier.weight(1f),
+                    m,
                     enabled = !full,
                     height = TerminalTokens.Touch.regular,
+                    horizontalPadding = buttonPadding,
+                    contentSpacing = buttonSpacing,
                 ) {
-                    Glyph(if (inTrip) GuideGlyph.CHECK else GuideGlyph.PLUS, 32.dp, if (full) c.textMuted else c.textPrimary)
-                    ZjButtonLabel(if (full) n.tripFull else if (inTrip) n.inTrip else n.addTrip, TerminalType.label)
+                    Glyph(
+                        if (inTrip) GuideGlyph.CHECK else GuideGlyph.PLUS,
+                        iconSize,
+                        if (full) c.textMuted else c.textPrimary,
+                    )
+                    ZjButtonLabel(tripLabel, labelStyle)
                 }
+            }
+            val takeawayButton: @Composable (Modifier) -> Unit = { m ->
                 ZjButton(
                     ZjButtonVariant.Secondary,
                     { session.takeawayOpen = true },
-                    Modifier.weight(1f),
+                    m,
                     height = TerminalTokens.Touch.regular,
+                    horizontalPadding = buttonPadding,
+                    contentSpacing = buttonSpacing,
                 ) {
-                    Glyph(GuideGlyph.QR, 32.dp, c.textPrimary)
-                    ZjButtonLabel(n.takeaway, TerminalType.label)
+                    Glyph(GuideGlyph.QR, iconSize, c.textPrimary)
+                    ZjButtonLabel(n.takeaway, labelStyle)
+                }
+            }
+            if (stacked) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    tripButton(Modifier.fillMaxWidth())
+                    takeawayButton(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    tripButton(Modifier.weight(1f))
+                    takeawayButton(Modifier.weight(1f))
                 }
             }
         } else {
@@ -773,6 +835,7 @@ fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi,
             ) { ZjButtonLabel(s.goHere) }
             Spacer(Modifier.height(12.dp))
             Txt(unavailable, TerminalType.label, c.textMuted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
         }
     }
 }

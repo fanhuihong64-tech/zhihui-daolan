@@ -66,7 +66,10 @@ object MarkerBitmaps {
         for (item in data.items) {
             val customKey = item.customIcon?.let { "${it.path}:${it.lastModified()}" } ?: "-"
             val base = "${item.id}|${item.title}|${item.iconKey}|$customKey|$pxPerUnit|$fontScale"
-            if (item.selected) {
+            if (item.destination) {
+                // 导航终点：终点圆点 + 细环（不画点位底板），锚点仍在下方尖角
+                put(MarkerImages.destination(item.id), "d|$base", destination(pxPerUnit))
+            } else if (item.selected) {
                 // 底图已印名字的点位选中时也只换底板颜色，不再叠同名名称牌（名字只出现一次）
                 val labeled = item.title.isNotEmpty() && !item.labelPrinted
                 val name = MarkerImages.poiSelected(item.id, labeled)
@@ -184,6 +187,24 @@ object MarkerBitmaps {
             val baseline = (labelTop + LABEL_HEIGHT / 2) * u - (metrics.ascent + metrics.descent) / 2
             canvas.drawText(item.title, (labelLeft + LABEL_BORDER + LABEL_PAD_X) * u, baseline, labelPaint)
         }
+        return bmp
+    }
+
+    /** 导航终点：朱砂圆点 + 细环 + 白描边，底部小尖角指向确切位置（与选中底板的锚点一致） */
+    private fun destination(u: Float): Bitmap {
+        val size = MarkerPlanner.MARKER_SELECTED
+        val (bmp, canvas) = bitmap(size, size + MarkerPlanner.TIP, u)
+        val cx = size / 2
+        tip(canvas, cx, size, u, MapInk.stroke.toArgb())
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        fill.color = MapInk.stroke.toArgb()
+        canvas.drawCircle(cx * u, cx * u, 30f * u, fill)
+        fill.color = MapInk.here.toArgb()
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 3f * u
+        canvas.drawCircle(cx * u, cx * u, 26f * u, fill)
+        fill.style = Paint.Style.FILL
+        canvas.drawCircle(cx * u, cx * u, 14f * u, fill)
         return bmp
     }
 
