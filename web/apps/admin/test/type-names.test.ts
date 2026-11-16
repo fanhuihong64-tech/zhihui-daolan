@@ -3,8 +3,8 @@ import {
   afterSaveFailure,
   afterSaveSuccess,
   editableNameLangs,
-  enabledLanguageCount,
   hasOtherLanguage,
+  layoutForWidth,
   missingNameCount,
   nameKeyOf,
   nameWith,
@@ -33,7 +33,6 @@ describe('类型名称多语种：语种范围', () => {
     ]
     expect(hasOtherLanguage(langs)).toBe(true)
     expect(editableNameLangs(langs)).toEqual(['ja', 'en', 'ko'])
-    expect(enabledLanguageCount(langs)).toBe(4)
   })
 
   it('语种代码取主语言子标签：en-US 算英文；繁体单独存 zh-Hant', () => {
@@ -45,11 +44,20 @@ describe('类型名称多语种：语种范围', () => {
     expect(editableNameLangs([{ lang: 'zh-Hant', enabled: true }])).toEqual(['zh-Hant'])
   })
 
-  it('三种语种以内仍是行布局，四种起切卡片', () => {
-    const three = ['zh-Hans', 'en', 'ja'].map((lang) => ({ lang, enabled: true }))
-    const four = ['zh-Hans', 'en', 'ja', 'ko'].map((lang) => ({ lang, enabled: true }))
-    expect(enabledLanguageCount(three)).toBe(3)
-    expect(enabledLanguageCount(four)).toBe(4)
+  it('布局按块的实际宽度换，不按语种个数', () => {
+    // 1440 内容区约 1112px：3 个可编辑语种每个能分到 ≥200px → 行式
+    expect(layoutForWidth(1112, 3)).toBe('row')
+    // 同样的 3 个语种，块只有 684 / 358 → 卡片
+    expect(layoutForWidth(684, 3)).toBe('cards')
+    expect(layoutForWidth(358, 3)).toBe('cards')
+    // 1440 下启用 7 个语种（6 个可编辑）→ 行式放不下，自动换卡片
+    expect(layoutForWidth(1112, 6)).toBe('cards')
+    // 只有一个可编辑语种时，窄块也放得下行
+    expect(layoutForWidth(684, 1)).toBe('row')
+    // 阈值边界：3 个语种要 812px
+    expect(layoutForWidth(812, 3)).toBe('row')
+    expect(layoutForWidth(811, 3)).toBe('cards')
+    expect(layoutForWidth(0, 3)).toBe('row')
   })
 })
 

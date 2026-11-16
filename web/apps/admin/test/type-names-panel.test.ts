@@ -24,6 +24,16 @@ const fourLangs = [
   { lang: 'ko', enabled: true },
 ] as unknown as ProjectLanguage[]
 
+const sevenLangs = [
+  { lang: 'zh-Hans', enabled: true },
+  { lang: 'en', enabled: true },
+  { lang: 'ja', enabled: true },
+  { lang: 'ko', enabled: true },
+  { lang: 'fr', enabled: true },
+  { lang: 'de', enabled: true },
+  { lang: 'es', enabled: true },
+] as unknown as ProjectLanguage[]
+
 const types = [
   { id: 't1', name: { zh: '景点', en: 'Scenic' }, iconKey: 'ic_poi_scenic' },
   { id: 't2', name: { zh: '停车场' } },
@@ -131,14 +141,33 @@ describe('类型名称块', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
-  it('启用四个语种：一类型一张卡，语种上下排且每格带标签，不被挤成一列窄格', () => {
+  it('1440 宽（块 1112）四语种：一行一个类型 + 列头，语种格 ≥200px 不换卡', () => {
     render({
       languages: fourLangs,
+      blockWidth: 1112,
       types: [{ id: 't1', name: { zh: '景点', en: 'Scenic', ja: '名所' } }] as unknown as PoiType[],
     })
     const list = container.querySelector<HTMLElement>('.zj-type-names__list')
-    expect(list?.hasAttribute('data-many')).toBe(true)
-    // 表头收起来，语种名放进每格
+    expect(list?.getAttribute('data-layout')).toBe('row')
+    expect(container.querySelector('.zj-type-names__head')).not.toBeNull()
+    const cells = [...container.querySelectorAll<HTMLElement>('.zj-type-name-cell')]
+    expect(cells).toHaveLength(3)
+    // 行式的语种由列头说明，格内标签仍在 DOM 里但 CSS 隐藏
+    expect(cells.map((c) => c.querySelector('.zj-type-name-cell__lang')?.textContent)).toEqual([
+      '英文',
+      '日文',
+      '韩文',
+    ])
+  })
+
+  it('窄块（358）四语种：换成一类型一张卡，语种标签挪到每格左边', () => {
+    render({
+      languages: fourLangs,
+      blockWidth: 358,
+      types: [{ id: 't1', name: { zh: '景点', en: 'Scenic', ja: '名所' } }] as unknown as PoiType[],
+    })
+    const list = container.querySelector<HTMLElement>('.zj-type-names__list')
+    expect(list?.getAttribute('data-layout')).toBe('cards')
     expect(container.querySelector('.zj-type-names__head')).toBeNull()
     const cells = [...container.querySelectorAll<HTMLElement>('.zj-type-name-cell')]
     expect(cells).toHaveLength(3)
@@ -149,16 +178,19 @@ describe('类型名称块', () => {
     ])
   })
 
-  it('三个语种以内仍是带表头的行布局', () => {
+  it('1440 宽但启用七个语种（6 个可编辑）：放不下行式，自动换卡片且不丢格', () => {
     render({
-      languages: [
-        { lang: 'zh-Hans', enabled: true },
-        { lang: 'en', enabled: true },
-        { lang: 'ja', enabled: true },
-      ] as unknown as ProjectLanguage[],
+      languages: sevenLangs,
+      blockWidth: 1112,
+      types: [
+        { id: 't1', name: { zh: '景点', en: 'Scenic', ja: '名所', ko: '명소' } },
+      ] as unknown as PoiType[],
     })
-    expect(container.querySelector('.zj-type-names__list')?.hasAttribute('data-many')).toBe(false)
-    expect(container.querySelector('.zj-type-names__head')).not.toBeNull()
+    expect(container.querySelector('.zj-type-names__list')?.getAttribute('data-layout')).toBe(
+      'cards',
+    )
+    expect(container.querySelector('.zj-type-names__head')).toBeNull()
+    expect(inputs()).toHaveLength(6)
   })
 
   it('Enter 跳到下一行同语种格', () => {

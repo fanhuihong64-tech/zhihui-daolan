@@ -38,9 +38,33 @@ export function editableNameLangs(languages: readonly LanguageLike[]): TypeNameL
   return out
 }
 
-/** 项目启用的语种数（含中文）：4 个以上时一行放不下，切成「一类型一张卡」 */
-export function enabledLanguageCount(languages: readonly LanguageLike[]): number {
-  return languages.filter((l) => l.enabled).length
+/**
+ * 布局按块的实际宽度换，不按语种个数：每个语种格至少 200px 才排成 t2s 的「一类型一行 + 列头」表格式，
+ * 放不下才换成一类型一张卡（语种在卡内竖排）。
+ * 用 ResizeObserver 而不是 CSS container query：宽度阈值随可编辑语种数变化（3 个语种约 812px、6 个约 1436px），
+ * container query 写不出这种随数量变化的阈值；而且布局还要改卡片结构（列头收起、语种标签挪到格左），
+ * ResizeObserver + 这个纯函数能在 jsdom 单测里直接验证 1440 / 684 / 358 三档，不依赖浏览器排版引擎。
+ */
+export type TypeNamesLayout = 'row' | 'cards'
+
+/** 行式布局里每个语种格的最小宽度（再窄就把日文/韩文挤成截断） */
+export const TYPE_NAME_CELL_MIN_WIDTH = 200
+/** 行式布局的类型名列宽、格间距、类型名与语种格之间的间距，以及一点安全余量 */
+const ROW_ID_WIDTH = 160
+const ROW_CELL_GAP = 8
+const ROW_ID_GAP = 12
+const ROW_SLACK = 24
+
+/** 块宽 [width] 放得下 [langCount] 个语种格时用行式，否则用卡片 */
+export function layoutForWidth(width: number, langCount: number): TypeNamesLayout {
+  if (langCount <= 0 || width <= 0) return 'row'
+  const needed =
+    ROW_ID_WIDTH +
+    langCount * TYPE_NAME_CELL_MIN_WIDTH +
+    Math.max(0, langCount - 1) * ROW_CELL_GAP +
+    ROW_ID_GAP +
+    ROW_SLACK
+  return width >= needed ? 'row' : 'cards'
 }
 
 /** 空格（或只有空白）算缺译；全部填满时卡头的数字消失 */

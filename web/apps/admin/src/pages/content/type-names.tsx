@@ -3,7 +3,7 @@ import type { PoiType, ProjectLanguage } from '@zhijing/contract'
 import { languageLabel } from '@zhijing/core'
 import { icon } from '@zhijing/ui'
 import { CircleAlert, CircleCheck, Languages, LoaderCircle } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { keys, usePoiIcons, usePoiTypes } from '../../api/queries.ts'
 import { ObjButton, Panel } from '../../objects/components.tsx'
@@ -13,13 +13,14 @@ import { LoadError, RowsSkeleton } from '../states.tsx'
 import {
   afterSaveFailure,
   editableNameLangs,
-  enabledLanguageCount,
   hasOtherLanguage,
+  layoutForWidth,
   missingNameCount,
   type NameCellStatus,
   nameWith,
   shouldSaveName,
   type TypeNameLang,
+  type TypeNamesLayout,
 } from './type-names-logic.ts'
 import './type-names.css'
 
@@ -45,6 +46,7 @@ export function TypeNamesPanel({
   canAddLanguage,
   onAddLanguage,
   onSave,
+  blockWidth,
 }: {
   types: readonly PoiType[]
   pending?: boolean
@@ -55,9 +57,36 @@ export function TypeNamesPanel({
   canAddLanguage: boolean
   onAddLanguage: () => void
   onSave: SaveName
+  /** 测试与嵌入用：直接给块宽，跳过测量 */
+  blockWidth?: number
 }) {
   const langs = useMemo(() => editableNameLangs(languages), [languages])
-  const many = useMemo(() => enabledLanguageCount(languages) >= 4, [languages])
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null)
+  const observer = useRef<ResizeObserver | null>(null)
+  // 量的是块自己的宽度（侧栏收起、窗口变化都会跟着变），不是语种个数
+  const bodyRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      observer.current?.disconnect()
+      observer.current = null
+      if (!node || blockWidth != null) return
+      if (typeof ResizeObserver === 'undefined') {
+        const width = node.getBoundingClientRect().width
+        if (width > 0) setMeasuredWidth(width)
+        return
+      }
+      const ro = new ResizeObserver((entries) => {
+        const width = entries[0]?.contentRect.width
+        if (typeof width === 'number' && width > 0) setMeasuredWidth(width)
+      })
+      ro.observe(node)
+      observer.current = ro
+    },
+    [blockWidth],
+  )
+  useEffect(() => () => observer.current?.disconnect(), [])
+  const width = blockWidth ?? measuredWidth
+  const layout: TypeNamesLayout =
+    width != null && width > 0 ? layoutForWidth(width, langs.length) : 'row'
   // 无字测试（?notext=1）：遮掉说明性文字，类型名、语种标签与可编辑格保留
   const notext =
     typeof window !== 'undefined' &&
@@ -102,13 +131,6 @@ export function TypeNamesPanel({
     <Panel
       title="类型名称"
       className={panelClass}
-      meta={
-        langs.length > 0 ? (
-          <span className="zj-type-names__langs">
-            {langs.map((lang) => languageLabel(lang)).join(' · ')}
-          </span>
-        ) : undefined
-      }
       action={
         missing > 0 ? (
           <span className="zj-type-names__missing">
@@ -117,56 +139,63 @@ export function TypeNamesPanel({
         ) : undefined
       }
     >
-      {!many && (
-        <div className="zj-type-names__head" aria-hidden>
-          <div className="zj-type-names__id">
-            <span className="zj-type-names__glyph" />
-            <span>类型</span>
-          </div>
-          {langs.length > 0 && (
-            <div className="zj-type-names__cells">
-              {langs.map((lang) => (
-                <span key={lang}>{languageLabel(lang)}</span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      <ul className="zj-type-names__list" data-many={many ? '' : undefined}>
-        {types.map((type) => (
-          <li key={type.id} className="zj-type-names__row" data-type-row={type.id}>
+      <div className="zj-type-names__body" ref={bodyRef}>
+        {layout === 'row' && (
+          <div className="zj-type-names__head" aria-hidden>
             <div className="zj-type-names__id">
-              <span className="zj-type-names__glyph" aria-hidden>
-                {type.icon ? (
-                  <img src={assetUrl(type.icon.assetId)} alt="" />
-                ) : type.iconKey ? (
-                  <IconGlyph name={type.iconKey} />
-                ) : null}
-              </span>
-              <span className="zj-type-names__zh" title={type.name.zh}>
-                {type.name.zh}
-              </span>
+              <span className="zj-type-names__glyph" />
+              <span>类型</span>
             </div>
             {langs.length > 0 && (
               <div className="zj-type-names__cells">
-                {langs.map((lang) =>
-                  canEdit ? (
-                    <NameCell
-                      key={lang}
-                      type={type}
-                      lang={lang}
-                      label={languageLabel(lang)}
-                      onSave={onSave}
-                    />
-                  ) : (
-                    <ReadonlyName key={lang} type={type} lang={lang} label={languageLabel(lang)} />
-                  ),
-                )}
+                {langs.map((lang) => (
+                  <span key={lang}>{languageLabel(lang)}</span>
+                ))}
               </div>
             )}
-          </li>
-        ))}
-      </ul>
+          </div>
+        )}
+        <ul className="zj-type-names__list" data-layout={layout}>
+          {types.map((type) => (
+            <li key={type.id} className="zj-type-names__row" data-type-row={type.id}>
+              <div className="zj-type-names__id">
+                <span className="zj-type-names__glyph" aria-hidden>
+                  {type.icon ? (
+                    <img src={assetUrl(type.icon.assetId)} alt="" />
+                  ) : type.iconKey ? (
+                    <IconGlyph name={type.iconKey} />
+                  ) : null}
+                </span>
+                <span className="zj-type-names__zh" title={type.name.zh}>
+                  {type.name.zh}
+                </span>
+              </div>
+              {langs.length > 0 && (
+                <div className="zj-type-names__cells">
+                  {langs.map((lang) =>
+                    canEdit ? (
+                      <NameCell
+                        key={lang}
+                        type={type}
+                        lang={lang}
+                        label={languageLabel(lang)}
+                        onSave={onSave}
+                      />
+                    ) : (
+                      <ReadonlyName
+                        key={lang}
+                        type={type}
+                        lang={lang}
+                        label={languageLabel(lang)}
+                      />
+                    ),
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
     </Panel>
   )
 }
