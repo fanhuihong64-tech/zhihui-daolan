@@ -89,4 +89,23 @@ class AmbientScreenshotTest {
             shoot("notext-$hourOfDay", portraitWidth, portraitHeight, hourOfDay.toFloat(), 0.25f, showText = false)
         }
     }
+
+    /** 24 小时条：同一季（秋），每 2 小时一格，共 12 格，用来看天光是不是连续变化的。 */
+    @Test
+    @Config(sdk = [35])
+    fun dayStripEveryTwoHours() {
+        for (hourOfDay in 0 until 24 step 2) {
+            captureRoboImage(
+                "build/outputs/roborazzi/ambient-strip-%02d.png".format(hourOfDay),
+                RoborazziOptions(),
+                RoborazziComposeOptions { size(480, 854) },
+            ) {
+                AmbientBackground(
+                    timeOfDay = hourOfDay.toFloat(),
+                    season = 0.5f,
+                    reduceMotion = true,
+                )
+            }
+        }
+    }
 }

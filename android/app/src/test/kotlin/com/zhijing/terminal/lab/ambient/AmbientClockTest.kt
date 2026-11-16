@@ -79,20 +79,21 @@ class AmbientClockTest {
     @Test
     fun offscreenBitmapsStayUnderAQuarterOfTheScreen() {
         for ((width, height) in listOf(1080 to 1920, 1920 to 1080, 3840 to 2160)) {
-            val scenery = AmbientBudget.scenerySize(width, height)
-            assertTrue(scenery.width <= width / 4)
-            assertTrue(scenery.height <= height / 4)
-            assertTrue(AmbientBudget.grainEdge(width, height) <= minOf(width, height) / 4 + 1)
-            val total = AmbientBudget.totalBytes(width, height, AmbientQuality.HIGH)
-            assertTrue("$width×$height 位图 $total 字节超预算", total <= AmbientBudget.limitBytes(width, height))
+            for (quality in AmbientQuality.entries) {
+                val scenery = AmbientBudget.scenerySize(width, height, quality)
+                val divisor = if (quality == AmbientQuality.LOW) AmbientBudget.lowDivisor else AmbientBudget.offscreenDivisor
+                assertTrue(scenery.width <= width / divisor)
+                assertTrue(scenery.height <= height / divisor)
+                assertTrue(AmbientBudget.grainEdge(width, height) <= minOf(width, height) / 4 + 1)
+                val total = AmbientBudget.totalBytes(width, height, quality)
+                assertTrue("$width×$height $quality 位图 $total 字节超预算", total <= AmbientBudget.limitBytes(width, height))
+            }
         }
-        // 1080×1920 高档：背景 + 漂移 + 纸纹 ≈ 1.27 MB
-        val total = AmbientBudget.totalBytes(1080, 1920, AmbientQuality.HIGH)
-        assertTrue("1080p 高档位图 $total 字节超过 2 MB", total <= 2L * 1024 * 1024)
-        assertEquals(
-            AmbientBudget.totalBytes(1080, 1920, AmbientQuality.LOW),
-            AmbientBudget.grainEdge(1080, 1920).toLong() * AmbientBudget.grainEdge(1080, 1920) * 4L,
-        )
+        // 1080×1920 高档：背景 + 漂移 + 纸纹 ≈ 1.27 MB；低档只有 1/8 位图 + 纸纹
+        val high = AmbientBudget.totalBytes(1080, 1920, AmbientQuality.HIGH)
+        assertTrue("1080p 高档位图 $high 字节超过 2 MB", high <= 2L * 1024 * 1024)
+        val low = AmbientBudget.totalBytes(1080, 1920, AmbientQuality.LOW)
+        assertTrue("1080p 低档位图 $low 字节超过 1 MB", low <= 1L * 1024 * 1024)
     }
 
     @Test
