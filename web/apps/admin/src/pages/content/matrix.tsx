@@ -3,21 +3,14 @@ import { useNavigate } from '@tanstack/react-router'
 import type { ContentMatrix, ProjectLanguage } from '@zhijing/contract'
 import { cx, icon, useBreakpoint } from '@zhijing/ui'
 import { FileSpreadsheet, MapPinOff } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { api } from '../../api/client.ts'
-import { Choice, EmptySlot, ObjButton, ObjSelect } from '../../objects/components.tsx'
+import { Choice, EmptySlot, ObjButton } from '../../objects/components.tsx'
+import { visibleIssues } from '../space-editor/narration-fields.ts'
 import { TextSheet } from '../space-editor/narration-panel.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { matrixRowMatchesTodo, type TodoKey } from '../todo-filter.ts'
-import {
-  AUDIO_META,
-  type Cell,
-  Figure,
-  formatDuration,
-  langName,
-  STATUS_META,
-  StatusLabel,
-} from './shared.tsx'
+import { AUDIO_META, type Cell, Figure, langName, STATUS_META, StatusLabel } from './shared.tsx'
 
 export const contentKeys = {
   matrix: (projectId: string) => ['content', 'matrix', projectId] as const,
@@ -48,15 +41,16 @@ function rowMatches(
   if (filter === 'all') return true
   return langs.some((l) => {
     const cell = row.cells[l.lang]
-    if (filter === 'missing') return !cell?.text
+    const text = cell?.text
+    if (filter === 'missing') return !text?.title.trim() || !text.body.trim()
     if (filter === 'review')
       return cell?.text?.status === 'review' || cell?.text?.status === 'machine'
     if (filter === 'stale') return cell?.audio.status === 'stale'
-    return Boolean(cell?.text?.issues.length)
+    return visibleIssues(cell?.text?.issues ?? []).length > 0
   })
 }
 
-/** 一格：标题 + 文本状态 + 字数 / 朗读时长 + 音频状态；缺失时虚线框高亮 */
+/** 一格：标题 + 有没有介绍 + 文本与音频状态；没有介绍时是小凹槽 */
 function MatrixCell({
   cell,
   onOpen,
@@ -67,6 +61,8 @@ function MatrixCell({
   label: string
 }) {
   const text = cell?.text
+  const hasIntro = Boolean(text?.body.trim())
+  const issues = text ? visibleIssues(text.issues) : []
   return (
     <button
       type="button"
@@ -77,17 +73,30 @@ function MatrixCell({
     >
       {text ? (
         <>
-          <span className="truncate text-body text-text-primary">{text.title || '（无标题）'}</span>
-          <span className="flex items-center gap-3">
+          <span className="min-w-0 truncate text-body text-text-primary">
+            {text.title || '（无标题）'}
+          </span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span
+              className={cx(
+                'inline-flex h-6 items-center rounded-tag px-2 text-caption',
+                hasIntro
+                  ? 'bg-surface-raised text-text-secondary'
+                  : 'border border-dashed border-line-strong text-text-muted',
+              )}
+            >
+              介绍
+            </span>
             <StatusLabel meta={STATUS_META[text.status]} compact />
             <span className="font-mono text-caption text-text-muted tabular-nums">
               {text.units}
-              {['zh-Hans', 'zh-Hant', 'ja', 'ko'].includes(text.lang) ? ' 字' : ' 词'} ·{' '}
-              {formatDuration(text.readMs)}
+              {['zh-Hans', 'zh-Hant', 'ja', 'ko'].includes(text.lang) ? ' 字' : ' 词'}
             </span>
             {cell && <StatusLabel meta={AUDIO_META[cell.audio.status]} compact />}
-            {text.issues.length > 0 && (
-              <span className="text-caption text-status-warning">{text.issues.length} 项质检</span>
+            {issues.length > 0 && (
+              <span className="whitespace-nowrap text-caption text-status-warning">
+                {issues.length} 项质检
+              </span>
             )}
           </span>
         </>
@@ -127,7 +136,6 @@ export function ContentMatrixView({
       })) as never,
     })
   }
-  const [mobileLang, setMobileLang] = useState<string>('')
   const matrix = query.data
   const langs = useMemo(() => matrix?.languages.filter((l) => l.enabled) ?? [], [matrix])
   const rows = useMemo(
@@ -139,10 +147,6 @@ export function ContentMatrixView({
         : [],
     [matrix, langs, filter, todo],
   )
-  useEffect(() => {
-    if (!mobileLang && langs[0]) setMobileLang(langs[0].lang)
-  }, [langs, mobileLang])
-
   if (query.isPending) return <RowsSkeleton rows={6} />
   if (query.isError) return <LoadError error={query.error} onRetry={() => query.refetch()} />
   if (!matrix?.rows.length)
@@ -185,40 +189,39 @@ export function ContentMatrixView({
         <span className="zj-matrix-count">{rows.length} 个点位</span>
       </div>
       {mobile ? (
-        <div className="flex flex-col gap-2">
-          <ObjSelect
-            label="语种"
-            items={langs.map((l) => ({ value: l.lang, label: langName(l.lang) }))}
-            value={mobileLang}
-            onValueChange={setMobileLang}
-            className="w-full"
-          />
-          <ul className="zj-matrix-list">
-            {rows.map((r) => (
-              <li key={r.poiId} className="flex flex-col gap-1 px-3 py-2">
-                <span className="flex items-center gap-2 text-small text-text-secondary">
-                  {r.name}
-                  {r.code && (
-                    <span className="font-mono text-caption text-text-muted">{r.code}</span>
-                  )}
-                </span>
-                <MatrixCell
-                  cell={r.cells[mobileLang]}
-                  label={`${r.name} ${langName(mobileLang)}`}
-                  onOpen={() => edit(r, mobileLang)}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul className="zj-matrix-list">
+          {rows.map((r) => (
+            <li key={r.poiId} className="flex flex-col gap-3 px-3 py-3">
+              <span className="flex items-center gap-2 text-body text-text-primary">
+                {r.name}
+                {r.code && <span className="font-mono text-caption text-text-muted">{r.code}</span>}
+              </span>
+              <div className="flex flex-col gap-2">
+                {langs.map((l) => (
+                  <div key={l.lang} className="flex flex-col gap-1">
+                    <span className="flex items-center gap-2 text-caption text-text-muted">
+                      {langName(l.lang, l.displayName)}
+                      {l.isDefault && <span className="zj-tag">默认</span>}
+                    </span>
+                    <MatrixCell
+                      cell={r.cells[l.lang]}
+                      label={`${r.name} ${langName(l.lang)}`}
+                      onOpen={() => edit(r, l.lang)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : (
         <div className="zj-matrix-table">
-          <table className="w-full border-collapse text-left" aria-label="多语言内容表">
+          <table className="w-full table-fixed border-collapse text-left" aria-label="多语言内容表">
             <thead className="sticky top-0 z-(--zj-z-raised) bg-surface-card">
               <tr className="border-b border-line-hairline">
                 <th
                   scope="col"
-                  className="sticky left-0 z-(--zj-z-raised) min-w-(--zj-layout-menu) bg-surface-card px-4 py-3 text-small font-normal text-text-muted"
+                  className="sticky left-0 z-(--zj-z-raised) w-(--zj-layout-menu) bg-surface-card px-4 py-3 text-small font-normal text-text-muted"
                 >
                   点位
                 </th>
@@ -226,7 +229,7 @@ export function ContentMatrixView({
                   <th
                     key={l.lang}
                     scope="col"
-                    className="min-w-(--zj-layout-tooltip) px-3 py-3 text-small font-normal text-text-muted"
+                    className="min-w-0 px-3 py-3 text-small font-normal text-text-muted"
                   >
                     {langName(l.lang, l.displayName)}
                     {l.isDefault && <span className="zj-tag ml-2">默认</span>}
@@ -255,7 +258,7 @@ export function ContentMatrixView({
                     </span>
                   </th>
                   {langs.map((l) => (
-                    <td key={l.lang} className="p-1 align-top">
+                    <td key={l.lang} className="min-w-0 p-1 align-top">
                       <MatrixCell
                         cell={r.cells[l.lang]}
                         label={`${r.name} ${langName(l.lang)}`}
