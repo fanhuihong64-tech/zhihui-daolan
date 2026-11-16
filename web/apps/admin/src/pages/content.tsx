@@ -10,6 +10,7 @@ import { ImportWizard } from './content/import-wizard.tsx'
 import { ProjectLanguagesSheet } from './content/languages-sheet.tsx'
 import { ContentMatrixView, useContentMatrix } from './content/matrix.tsx'
 import { MediaLibraryView } from './content/media-library.tsx'
+import { TypeNamesBlock } from './content/type-names.tsx'
 import { VoicePanel } from './content/voice-panel.tsx'
 import { Page, RequirePermission } from './page.tsx'
 import { RowsSkeleton } from './states.tsx'
@@ -121,6 +122,15 @@ export function ContentPage() {
               onImport={() => setTab('import')}
               todo={todoFilter}
             />
+            {matrix.data && (
+              <TypeNamesBlock
+                projectId={project.id}
+                languages={matrix.data.languages}
+                canEdit={can(session, 'space.poi.create')}
+                canAddLanguage={can(session, 'project.language.update')}
+                onAddLanguage={() => setLangsOpen(true)}
+              />
+            )}
           </div>
         )}
       </RequirePermission>
