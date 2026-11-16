@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +66,8 @@ import com.zhijing.core.content.RouteSteps
 import com.zhijing.core.content.StepKind
 import com.zhijing.core.content.TakeawayLink
 import com.zhijing.core.map.ConnectorRoute
+import com.zhijing.core.map.NavDirections
+import com.zhijing.core.map.NavTurn
 import com.zhijing.core.map.ViewPoint
 import com.zhijing.core.content.TakeawayLinks
 import com.zhijing.core.design.TerminalTokens
@@ -334,19 +337,15 @@ fun RouteLayer(
                 }
             }
         }
-        // 转向点：路线折角处（用完整路径，终点截掉的最后一段没有折角）
+        // 转向点：路线折角处（用完整路径，终点截掉的最后一段没有折角）。
+        // 判定与步骤文案、转向箭头同一套（:core NavDirections，先抵消地图旋转再判左右）
         for (leg in plan.legs) {
             val pts = leg.path.points
             for (i in 1 until pts.size - 1) {
                 val (px, py) = pts[i - 1]
                 val (ax, ay) = pts[i]
                 val (bx, by) = pts[i + 1]
-                val a1 = atan2(ay - py, ax - px)
-                val a2 = atan2(by - ay, bx - ax)
-                var d = Math.toDegrees(a2 - a1)
-                while (d > 180) d -= 360
-                while (d < -180) d += 360
-                if (kotlin.math.abs(d) > RouteSteps.TURN_DEGREES) {
+                if (NavDirections.at(px, py, ax, ay, bx, by) != NavTurn.STRAIGHT) {
                     // 终点那个路网节点若在印字区里（名字就印在旁边），不画转向点，免得压字
                     val node = end.node
                     if (end.nodeInside && node != null && ax == node.first && ay == node.second) continue
@@ -731,7 +730,11 @@ fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi,
         !content.onNetwork(poi) -> n.poiOff
         else -> null
     }
-    Column(modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // 只有极窄栏（不到 480）才把两个次级按钮改成一上一下；横屏 600 右栏并排仍放得下
+        // （label 字号 26，最长英文名约 187 + 图标），这样详情首屏不会被按钮吃掉高度
+        val stacked = maxWidth < 480.dp
+        Column(Modifier.fillMaxWidth()) {
         if (unavailable == null) {
             ZjButton(
                 ZjButtonVariant.Primary,
@@ -740,27 +743,40 @@ fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi,
                 height = TerminalTokens.Touch.primary,
             ) { ZjButtonLabel(s.goHere) }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                val inTrip = session.inTrip(poi.id)
-                val full = !inTrip && session.trip.size >= GuideSession.TRIP_MAX
+            val inTrip = session.inTrip(poi.id)
+            val full = !inTrip && session.trip.size >= GuideSession.TRIP_MAX
+            val tripButton: @Composable (Modifier) -> Unit = { m ->
                 ZjButton(
                     ZjButtonVariant.Secondary,
                     if (full) null else ({ session.toggleTrip(poi.id) }),
-                    Modifier.weight(1f),
+                    m,
                     enabled = !full,
                     height = TerminalTokens.Touch.regular,
                 ) {
                     Glyph(if (inTrip) GuideGlyph.CHECK else GuideGlyph.PLUS, 32.dp, if (full) c.textMuted else c.textPrimary)
                     ZjButtonLabel(if (full) n.tripFull else if (inTrip) n.inTrip else n.addTrip, TerminalType.label)
                 }
+            }
+            val takeawayButton: @Composable (Modifier) -> Unit = { m ->
                 ZjButton(
                     ZjButtonVariant.Secondary,
                     { session.takeawayOpen = true },
-                    Modifier.weight(1f),
+                    m,
                     height = TerminalTokens.Touch.regular,
                 ) {
                     Glyph(GuideGlyph.QR, 32.dp, c.textPrimary)
                     ZjButtonLabel(n.takeaway, TerminalType.label)
+                }
+            }
+            if (stacked) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    tripButton(Modifier.fillMaxWidth())
+                    takeawayButton(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    tripButton(Modifier.weight(1f))
+                    takeawayButton(Modifier.weight(1f))
                 }
             }
         } else {
@@ -773,6 +789,7 @@ fun DetailActions(content: GuideContent, session: GuideSession, poi: PackagePoi,
             ) { ZjButtonLabel(s.goHere) }
             Spacer(Modifier.height(12.dp))
             Txt(unavailable, TerminalType.label, c.textMuted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
         }
     }
 }

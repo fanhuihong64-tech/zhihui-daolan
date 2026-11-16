@@ -282,7 +282,7 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                         contentPadding = 12.dp,
                     ) {
                         Column(
-                            Modifier.fillMaxHeight(),
+                            Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
@@ -299,8 +299,14 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                                 modifier = Modifier.size(LocalTerminalMetrics.current.icon(40.dp)),
                             )
                             Spacer(Modifier.height(TerminalTokens.Space.tight))
-                            // 没有点位的分类整块变弱、不可点（不显示「0」这类数字）
-                            Txt(name, TerminalType.label, if (on) c.textPrimary else if (count == 0) c.textMuted else c.textSecondary, maxLines = 1)
+                            // 没有点位的分类整块变弱、不可点（不显示「0」这类数字）；
+                            // 长英文名最多两行，格子高度已按两行留足，不截断也不挤压
+                            Txt(
+                                name,
+                                TerminalType.label,
+                                if (on) c.textPrimary else if (count == 0) c.textMuted else c.textSecondary,
+                                maxLines = 2,
+                            )
                         }
                     }
                 }

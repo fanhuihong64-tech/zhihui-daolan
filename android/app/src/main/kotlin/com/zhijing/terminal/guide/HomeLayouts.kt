@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -74,11 +75,13 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
         list -> if (portrait) 8 else 7
         else -> if (portrait) 3 else 4
     }
-    // 横屏：附近吃掉剩余高度；竖屏整栏可滚动（地图固定占比后，列表不能把内容裁掉）
-    val nearbyFills = !portrait
+    // 整栏可滚动：地图固定占比 / 右侧栏宽度定死后，分类、附近、公告在小档也不会被裁掉
+    BoxWithConstraints(modifier) {
+    val columns = categoryColumns(maxWidth, large)
     Column(
-        modifier
-            .then(if (portrait) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(LocalTerminalMetrics.current.edge),
     ) {
         // 品牌欢迎语（后台「项目品牌」里填的，按游客语言回退）：首页最上方一行，没填就不占位
@@ -109,14 +112,16 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
                     if (content.categories.isEmpty()) continue
                     if (!first) Spacer(Modifier.height(gap))
                     when {
-                        large -> BigCategoryGrid(content, session, columns = if (portrait) 2 else 2)
-                        portrait -> CategoryGrid(content, session, columns = if (list) 6 else 6, tileHeight = if (list) 120.dp else 136.dp)
-                        else -> CategoryGrid(content, session, columns = 3, tileHeight = 112.dp)
+                        large -> BigCategoryGrid(content, session, columns = 2)
+                        // 列数按可用宽度（不是固定 6 列）：长英文名（Gates & Transport）不截断，
+                        // 最后一行落单时用等宽占位，不把最后一个拉满整行
+                        portrait -> CategoryGrid(content, session, columns = columns, tileHeight = if (list) 128.dp else 144.dp)
+                        else -> CategoryGrid(content, session, columns = columns, tileHeight = 136.dp)
                     }
                 }
                 PackageModuleKey.NEARBY -> {
                     if (!first) Spacer(Modifier.height(gap))
-                    NearbyList(content, session, max = nearbyMax, modifier = if (nearbyFills) Modifier.weight(1f) else Modifier)
+                    NearbyList(content, session, max = nearbyMax)
                 }
                 PackageModuleKey.NOTICES -> {
                     // 公告条数很少，直接按当前时间算（宿主每秒刷新）：到点自动撤下，不用重启；
@@ -131,12 +136,22 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
             }
             first = false
         }
-        if (nearbyFills && PackageModuleKey.NEARBY !in modules) Spacer(Modifier.weight(1f))
         if (content.hasRoutes) {
             Spacer(Modifier.height(if (portrait) 24.dp else 16.dp))
             RouteBar(content, session)
         }
     }
+    }
+}
+
+/**
+ * 分类网格列数：按面板可用宽度取，长英文名放得下为准。
+ * 竖屏 1080 设计单位 → 3 列；横屏右栏 600–840 → 2 列；大按钮模板固定 2 列（块更大、字更大）。
+ */
+internal fun categoryColumns(width: Dp, large: Boolean): Int = when {
+    large -> 2
+    width >= 980.dp -> 3
+    else -> 2
 }
 
 /**
@@ -202,46 +217,60 @@ private fun BigSearch(hint: String, onClick: () -> Unit) {
     }
 }
 
-/** 大按钮分类：两列、每块 176 高，图标 64；没有点位的分类不亮、不可点 */
+/**
+ * 大按钮分类：两列、每块 176 高；没有点位的分类不亮、不可点。
+ * 窄栏（横屏 600–840）用 label 字号、图标 48，长英文名最多两行也放得下；宽栏保持 item 字号。
+ */
 @Composable
 private fun BigCategoryGrid(content: GuideContent, session: GuideSession, columns: Int) {
     val c = LocalTerminalColors.current
     val m = LocalTerminalMetrics.current
-    Column(verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
-        for (row in content.categories.chunked(columns)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
-                for (cat in row) {
-                    val count = content.countIn(cat.key)
-                    val on = session.category == cat.key
-                    val name = content.pick(cat.names, session.lang)?.text ?: cat.key
-                    ZjCard(
-                        modifier = Modifier.weight(1f).height(176.dp),
-                        onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
-                        selected = on,
-                        contentPadding = 0.dp,
-                    ) {
-                        Row(
-                            Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.block),
-                            verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints {
+        val narrow = maxWidth < 760.dp
+        val labelStyle = if (narrow) TerminalType.label else TerminalType.item
+        val iconSize = if (narrow) 48.dp else 56.dp
+        Column(verticalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
+            for (row in content.categories.chunked(columns)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TerminalTokens.Space.row)) {
+                    for (cat in row) {
+                        val count = content.countIn(cat.key)
+                        val on = session.category == cat.key
+                        val name = content.pick(cat.names, session.lang)?.text ?: cat.key
+                        ZjCard(
+                            modifier = Modifier.weight(1f).height(176.dp),
+                            onClick = if (count > 0) ({ session.toggleCategory(cat.key) }) else null,
+                            selected = on,
+                            contentPadding = 0.dp,
                         ) {
-                            androidx.compose.foundation.Image(
-                                painter = poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
-                                contentDescription = null,
-                                colorFilter = ColorFilter.tint(
-                                    when {
-                                        on -> c.actionFill
-                                        count == 0 -> c.textMuted.copy(alpha = 0.5f)
-                                        else -> c.textPrimary
-                                    },
-                                ),
-                                modifier = Modifier.size(m.icon(64.dp)),
-                            )
-                            Spacer(Modifier.width(TerminalTokens.Space.section))
-                            Txt(name, TerminalType.item, if (on) c.textPrimary else if (count == 0) c.textMuted else c.textPrimary, maxLines = 1)
+                            Row(
+                                Modifier.fillMaxSize().padding(horizontal = TerminalTokens.Space.row),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painter = poiIconPainter(cat.iconKey, content.customIcon(cat.iconKey)),
+                                    contentDescription = null,
+                                    colorFilter = ColorFilter.tint(
+                                        when {
+                                            on -> c.actionFill
+                                            count == 0 -> c.textMuted.copy(alpha = 0.5f)
+                                            else -> c.textPrimary
+                                        },
+                                    ),
+                                    modifier = Modifier.size(m.icon(iconSize)),
+                                )
+                                Spacer(Modifier.width(TerminalTokens.Space.row))
+                                Txt(
+                                    name,
+                                    labelStyle,
+                                    if (on) c.textPrimary else if (count == 0) c.textMuted else c.textPrimary,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                )
+                            }
                         }
                     }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
