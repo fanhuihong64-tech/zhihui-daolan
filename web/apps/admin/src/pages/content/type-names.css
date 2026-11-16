@@ -3,6 +3,11 @@
  * 左：类型图标 + 中文名（只读）；右：每个能存的语种一个凹槽（空着 = 缺译）。
  * 状态只靠格子边框与右上角记号说话：保存中细线、已存成功色 + 勾、失败危险色 + 叹号。
  */
+.zj-type-names__langs {
+  display: none;
+  font-size: 12px;
+  color: var(--zj-obj-ink-3);
+}
 .zj-type-names__missing {
   display: inline-flex;
   align-items: baseline;
@@ -134,6 +139,13 @@
   background: var(--zj-obj-card);
   box-shadow: none;
 }
+/* 清空并保存后回到其他空凹槽的样子（米色内凹虚线），只留小勾说明已存 */
+.zj-type-name-cell[data-status="saved"]:not([data-filled]) {
+  border-style: dashed;
+  border-color: var(--zj-obj-slot-line);
+  background: var(--zj-obj-raised);
+  box-shadow: var(--zj-obj-shadow-slot);
+}
 .zj-type-name-cell[data-status="error"] {
   border-color: var(--zj-status-danger);
   background: var(--zj-obj-card);
@@ -207,6 +219,38 @@
   margin: 0;
   font-size: 14px;
   color: var(--zj-obj-ink-2);
+}
+
+/* 宽屏（≥1024）：两列网格，13 个类型也压在 480 以内；列头换成卡头的语种名，
+   阅读顺序按行（左到右、上到下），Tab / Enter 都按这个 DOM 顺序走 */
+@media (min-width: 1024px) {
+  .zj-type-names__langs {
+    display: inline;
+  }
+  .zj-type-names__head {
+    display: none;
+  }
+  .zj-type-names__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+    padding-top: 4px;
+  }
+  .zj-type-names__row {
+    padding: 4px 0;
+  }
+  .zj-type-names__row:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  .zj-type-names__id {
+    flex-basis: 120px;
+  }
+  .zj-type-name-cell {
+    min-height: 40px;
+  }
+  .zj-type-name-cell__input {
+    height: 36px;
+  }
 }
 
 /* 手机 390：一类型一张卡，语种上下排，触控高度不小于 44 */

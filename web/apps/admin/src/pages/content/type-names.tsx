@@ -92,6 +92,13 @@ export function TypeNamesPanel({
   return (
     <Panel
       title="类型名称"
+      meta={
+        langs.length > 0 ? (
+          <span className="zj-type-names__langs">
+            {langs.map((lang) => languageLabel(lang)).join(' · ')}
+          </span>
+        ) : undefined
+      }
       action={
         missing > 0 ? (
           <span className="zj-type-names__missing">

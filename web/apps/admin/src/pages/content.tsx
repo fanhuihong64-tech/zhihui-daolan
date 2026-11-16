@@ -117,6 +117,11 @@ export function ContentPage() {
                 </ObjButton>
               </div>
             )}
+            <ContentMatrixView
+              projectId={project.id}
+              onImport={() => setTab('import')}
+              todo={todoFilter}
+            />
             {matrix.data && (
               <TypeNamesBlock
                 projectId={project.id}
@@ -126,11 +131,6 @@ export function ContentPage() {
                 onAddLanguage={() => setLangsOpen(true)}
               />
             )}
-            <ContentMatrixView
-              projectId={project.id}
-              onImport={() => setTab('import')}
-              todo={todoFilter}
-            />
           </div>
         )}
       </RequirePermission>
