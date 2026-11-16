@@ -45,7 +45,18 @@ class MarkerGeoJsonTest {
         title: String = "同心亭",
         labelPrinted: Boolean = false,
         group: String? = null,
-    ) = MarkerGeoInput(id, x, y, level, selected, closed, priority, title, labelPrinted, group)
+    ) = MarkerGeoInput(
+        id = id,
+        x = x,
+        y = y,
+        level = level,
+        selected = selected,
+        closed = closed,
+        priority = priority,
+        title = title,
+        labelPrinted = labelPrinted,
+        group = group,
+    )
 
     private fun features(json: String) =
         Json.parseToJsonElement(json).jsonObject["features"]!!.jsonArray
