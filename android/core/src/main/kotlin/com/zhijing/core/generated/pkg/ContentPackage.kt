@@ -484,6 +484,7 @@ data class PackagePoi(
     val audio: List<PackageMediaRef>,
     val videos: List<PackageMediaRef>? = null,
     val playback: PackagePoiPlayback? = null,
+    val typeId: String? = null,
 )
 
 @Serializable
@@ -555,11 +556,20 @@ data class PackagePoiText(
     val script: String? = null,
 )
 
+/** 点位类型（v1.8） */
+@Serializable
+data class PackagePoiType(
+    val id: String,
+    val iconKey: String? = null,
+    val names: List<PackageText>,
+)
+
 /** pois.json */
 @Serializable
 data class PackagePois(
     val pois: List<PackagePoi>,
     val icons: List<PackagePoiIcon>? = null,
+    val types: List<PackagePoiType>? = null,
 )
 
 /** 开关机计划（项目时区） */

@@ -15,7 +15,7 @@ import {
   packagePoisSchema,
   packageRoutesSchema,
 } from '@zhijing/contract'
-import { POI_CATEGORY_GROUPS } from '@zhijing/core'
+import { deriveSummary, POI_CATEGORY_GROUPS } from '@zhijing/core'
 import {
   type CollectOptions,
   collectPackage,
@@ -292,6 +292,7 @@ function fakeDb(f: Fixture): Queryable {
       if (sql.includes('from phrases p')) return rows(f.phrases ?? [])
       if (sql.includes('from phrase_texts')) return rows(f.phraseTexts ?? [])
       if (sql.includes('from project_poi_icons')) return rows(f.poiIcons ?? [])
+      if (sql.includes('from poi_types')) return rows([])
       if (sql.includes('from notices')) return rows(f.notices ?? [])
       if (sql.includes('from device_groups')) return rows(f.groups ?? [])
       if (sql.includes('from project_brands')) return rows([])
@@ -359,8 +360,31 @@ describe('内容包 v1.1：多语言文本与语种设置', () => {
       script: '讲解稿：欢迎从东门进入。',
     })
     expect(a.texts[1]?.script).toBeNull()
-    expect(b.texts[0]?.summary).toBeNull()
+    // 简介留空时从介绍自动摘（二期 2C）
+    expect(b.texts[0]?.summary).toBe('正文：展厅。')
     expect(a.searchKeys).toEqual(expect.arrayContaining(['dongmen', 'dm', 'eastgate', 'eg']))
+  })
+
+  it('服务端自动补的简介按列表口径重摘成开头一两句', async () => {
+    const body = '东门在园区北侧。从这里进园最近。往南走五分钟是游客中心。'
+    const f = fixture()
+    f.texts = [text(POI_A, 'zh-Hans', '东门', deriveSummary(body), body, '')]
+    const [a] = poisOf(await collect(f)) as [PackagePoi]
+    expect(a.texts[0]?.summary).toBe('东门在园区北侧。从这里进园最近。')
+    expect(a.texts[0]?.body).toBe(body)
+  })
+
+  it('简介：手写的原样保留；空的从介绍自动摘；介绍也空则 null', async () => {
+    const f = fixture()
+    f.texts = [
+      text(POI_A, 'zh-Hans', '东门', '手写简介', '东门在园区北侧。从这里进园最近。', ''),
+      text(POI_A, 'en', 'East Gate', '', 'The gate opens at nine.', ''),
+      text(POI_B, 'zh-Hans', '展厅', '', '', ''),
+    ]
+    const [a, b] = poisOf(await collect(f)) as [PackagePoi, PackagePoi]
+    expect(a.texts[0]?.summary).toBe('手写简介')
+    expect(a.texts[1]?.summary).toBe('The gate opens at nine.')
+    expect(b.texts[0]?.summary).toBeNull()
   })
 
   it('没选图标的点位按名称配图标（展厅 → 展馆），编号可搜', async () => {

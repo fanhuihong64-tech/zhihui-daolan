@@ -282,7 +282,7 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                         contentPadding = 12.dp,
                     ) {
                         Column(
-                            Modifier.fillMaxHeight(),
+                            Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
@@ -299,8 +299,14 @@ fun CategoryGrid(content: GuideContent, session: GuideSession, columns: Int, til
                                 modifier = Modifier.size(LocalTerminalMetrics.current.icon(40.dp)),
                             )
                             Spacer(Modifier.height(TerminalTokens.Space.tight))
-                            // 没有点位的分类整块变弱、不可点（不显示「0」这类数字）
-                            Txt(name, TerminalType.label, if (on) c.textPrimary else if (count == 0) c.textMuted else c.textSecondary, maxLines = 1)
+                            // 没有点位的分类整块变弱、不可点（不显示「0」这类数字）；
+                            // 长英文名最多两行，格子高度已按两行留足，不截断也不挤压
+                            Txt(
+                                name,
+                                TerminalType.label,
+                                if (on) c.textPrimary else if (count == 0) c.textMuted else c.textSecondary,
+                                maxLines = 2,
+                            )
                         }
                     }
                 }
@@ -322,7 +328,7 @@ fun PoiRow(
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(lang)
     val title = content.title(poi, lang)
-    val cat = content.categoryOf(poi)?.let { content.pick(it.names, lang)?.text }
+    val cat = content.kindName(poi, lang)
     // 距离只在同一空间里有意义：别的空间的点位右侧改挂它所在空间的名字（点了会切过去）
     val sameSpace = poi.spaceId == content.space.id
     val here = content.here
@@ -352,11 +358,13 @@ fun PoiRow(
                     text = highlighted(title.text, highlight, if (closed) c.textMuted else c.textPrimary, c.textSecondary),
                     style = TerminalType.item.scaledForUi(LocalTerminalMetrics.current.uiScale)
                         .copy(color = if (closed) c.textMuted else c.textPrimary),
-                    maxLines = 1,
+                    // 长英文点名完整显示，不省略；两行时整行自然变高
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val sub = listOfNotNull(closedNote, cat, if (title.isFallbackFor(lang)) s.missingLang(GuideStrings.languageName(lang, lang)) else null).joinToString(" · ")
-                if (sub.isNotEmpty()) Txt(sub, TerminalType.label, c.textMuted, maxLines = 1)
+                // 副行可能同时有「临时关闭原因 / 类型 / 缺译说明」，两行放全，不省略
+                if (sub.isNotEmpty()) Txt(sub, TerminalType.label, c.textMuted, maxLines = 2)
             }
             if (meters != null) {
                 Spacer(Modifier.width(TerminalTokens.Space.row))

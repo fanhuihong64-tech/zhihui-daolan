@@ -17,6 +17,12 @@
           "items": {
             "$ref": "#/$defs/PackagePoiIcon"
           }
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackagePoiType"
+          }
         }
       },
       "required": ["pois"],
@@ -133,6 +139,9 @@
         },
         "playback": {
           "$ref": "#/$defs/PackagePoiPlayback"
+        },
+        "typeId": {
+          "type": ["string", "null"]
         }
       },
       "required": [
@@ -443,6 +452,34 @@
       "required": ["iconKey", "file", "sha256", "format", "size"],
       "additionalProperties": false,
       "title": "项目自定义点位图标（v1.4）"
+    },
+    "PackagePoiType": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "iconKey": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^ic_poi_[a-z_]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageText"
+          }
+        }
+      },
+      "required": ["id", "iconKey", "names"],
+      "additionalProperties": false,
+      "title": "点位类型（v1.8）"
     }
   }
 }

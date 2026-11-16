@@ -165,6 +165,28 @@ test.describe('内容 @content', () => {
     expect(await importedCells(page.request, projectId)).toBe(before)
   })
 
+  test('多语言内容表 1440：启用四种语言时最右一列完整可见', async ({ page }) => {
+    const projectId = await setup(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`/content?p=${projectId}`)
+    const table = page.getByRole('table', { name: '多语言内容表' })
+    await expect(table).toBeVisible({ timeout: 20_000 })
+    await expect(table.getByRole('columnheader')).toHaveCount(5)
+    const scroller = page.locator('.zj-matrix-table')
+    const scrollerBox = await scroller.boundingBox()
+    const lastHeaderBox = await table.getByRole('columnheader').last().boundingBox()
+    if (!scrollerBox || !lastHeaderBox) throw new Error('多语言内容表没有布局尺寸')
+    // 列宽按可用宽度均分：最右一列整列落在表容器里，且宽度能放下标题与状态
+    expect(lastHeaderBox.x + lastHeaderBox.width).toBeLessThanOrEqual(
+      scrollerBox.x + scrollerBox.width + 1,
+    )
+    expect(lastHeaderBox.width).toBeGreaterThan(120)
+    const lastCellBox = await table.locator('tbody tr').first().locator('td').last().boundingBox()
+    if (!lastCellBox) throw new Error('多语言内容表没有数据格')
+    expect(lastCellBox.x + lastCellBox.width).toBeLessThanOrEqual(1440)
+    expect(lastCellBox.width).toBeGreaterThan(120)
+  })
+
   test('讲解语音页：只讲 Edge 朗读与「导入 → 生成 → 发布 → 离线播放」流程，不出现其他提供方', async ({
     page,
   }) => {

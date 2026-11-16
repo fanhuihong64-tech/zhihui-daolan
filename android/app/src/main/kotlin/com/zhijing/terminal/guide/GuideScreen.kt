@@ -59,8 +59,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.core.design.TerminalTokens
@@ -91,6 +93,7 @@ import com.zhijing.terminal.ui.theme.LocalTerminalColors
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
 import com.zhijing.terminal.ui.theme.ZjMono
+import com.zhijing.terminal.ui.theme.scaledForUi
 import kotlin.math.roundToInt
 
 /** 地图区：底图引擎 + 叠加层 + 左上「北」+ 右下 +/−/回到您在这里（各 96） */
@@ -124,12 +127,20 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
         )
     }
     LaunchedEffect(camera.viewWidth, camera.viewHeight, session.homeRevision, insets) {
-        if (camera.viewWidth > 0 && session.mode != GuideMode.NAV && (!camera.initialized || session.selectedId == null)) camera.home(content, portrait, insets)
+        // 首页 / 无选中时才摆默认视野；选中点位时交给下面的可见区居中，别让首页取景把选中点冲掉
+        if (camera.viewWidth > 0 && session.mode != GuideMode.NAV && session.selectedId == null) camera.home(content, portrait, insets)
     }
-    // 选中点位：相机平滑飞过去把它移到画面中上部（第七件·4）；系统减动效时直接到位
-    LaunchedEffect(session.selectedId, camera.viewHeight) {
+    // 选中点位：相机平滑飞过去，把它放在**可见区**正中（扣掉右下按钮列 / 切换条 / 导航面板等 insets）；
+    // 「您在这里」同时能看见时两点一起放进可见区。系统减动效时直接到位。
+    LaunchedEffect(session.selectedId, session.mode, camera.viewWidth, camera.viewHeight, insets) {
         if (session.mode != GuideMode.NAV) session.selected?.let {
-            if (reduced) camera.focus(it.x, it.y) else camera.focusAnimated(it.x, it.y)
+            camera.focusInInsets(
+                it.x,
+                it.y,
+                insets = insets,
+                keep = listOfNotNull(content.here),
+                animate = !reduced,
+            )
         }
     }
     LaunchedEffect(session.navRevision, nav?.reachable, camera.viewWidth, camera.viewHeight, insets) {
@@ -180,6 +191,7 @@ fun MapPane(content: GuideContent, session: GuideSession, camera: MapCamera, mod
                 categoryKey = if (navigating) null else session.category,
                 selectedId = if (navigating) nav!!.ordered.lastOrNull()?.id else session.selectedId,
                 onSelect = { if (!navigating) session.select(it) },
+                destinationId = if (navigating) nav!!.ordered.lastOrNull()?.id else null,
             )
         }
         // 北：手绘图不旋转，左上固定一个指示，方便对照（终端体验设计 §4.2）
@@ -276,7 +288,12 @@ fun BasemapCrop(source: TileSource, x: Double, y: Double, modifier: Modifier = M
     }
 }
 
-/** 景点详情（竖屏在地图下方，横屏为右侧 840 栏）：方形小地图与标题并排、图片视频轮播、讲解播放条、多语言正文（栏内滚动）、开放时间 */
+/**
+ * 景点详情（竖屏在地图下方，横屏为右侧 840 栏）。从上到下按「看什么 → 听 → 读 → 去」排：
+ * 标题行（小地图 + 名称 + 类型 + 方向距离）吸在顶部不动，媒体区、讲解条、正文、开放时间在同一栏里滚动，
+ * 最底下固定唯一主按钮「去这里」。组与组之间用 [DetailTransition.groupGap]，小地图卡不会和媒体区贴边；
+ * 没有媒体 / 没有讲解时整块不占位，不留空框。
+ */
 @Composable
 fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, tiles: TileSource, modifier: Modifier = Modifier) {
     val c = LocalTerminalColors.current
@@ -284,7 +301,7 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
     val lang = session.lang
     val s = GuideStrings.of(lang)
     val title = content.title(poi, lang)
-    val cat = content.categoryOf(poi)?.let { content.pick(it.names, lang)?.text }
+    val cat = content.kindName(poi, lang)
     val summary = content.summary(poi, lang)
     val body = content.body(poi, lang)
     val hours = content.pick(poi.openHours, lang)
@@ -292,7 +309,22 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
     val here = content.here
     val meters = here?.let { content.metersBetween(it.first, it.second, poi.x, poi.y) }
     val audio = content.audio(poi, lang)
+    val gap = DetailTransition.groupGap(compact)
+    val inner = DetailTransition.itemGap(compact)
+    val mediaModifier = Modifier
+        .fillMaxWidth()
+        // 横屏右栏只有 600×1080：媒体 160，正文能在首屏露出一整行；竖屏 240，露三行左右
+        .height(if (compact) 160.dp else 240.dp)
+        .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
+    // R25：存过 blocks 编排时按 blocks 顺序逐段渲染；没存过（旧包 / 未排过）时维持整组轮播。
+    val ordered = !poi.blocks.isNullOrEmpty()
+    val position = listOfNotNull(
+        dir?.let { s.position(s.directions[it]) },
+        meters?.let { s.meters(((it / 10).roundToInt() * 10)) },
+    ).joinToString(" · ")
+    val text = body ?: summary
     Column(modifier.padding(LocalTerminalMetrics.current.edge)) {
+        // 返回：次操作，留在标题上方，不抢主按钮
         Row(verticalAlignment = Alignment.CenterVertically) {
             ZjButton(
                 ZjButtonVariant.Secondary,
@@ -304,30 +336,9 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
                 Glyph(GuideGlyph.BACK, 36.dp, c.textPrimary)
                 ZjButtonLabel(s.back)
             }
-            Spacer(Modifier.weight(1f))
-            if (cat != null) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(TerminalTokens.Radius.tag))
-                        .background(c.surfaceRaised)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) { Txt(cat, TerminalType.label, c.textSecondary) }
-            }
         }
-        Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
-        val mediaModifier = Modifier
-            .fillMaxWidth()
-            .height(if (compact) 200.dp else 320.dp)
-            .clip(RoundedCornerShape(TerminalTokens.Radius.panel))
-        // R25：存过 blocks 编排时不在这里放整组轮播，媒体/图集/讲解/正文都到下面按 blocks 顺序逐段渲染；
-        // 没存过编排（旧包/未排过）时维持原来的整组轮播。
-        val ordered = !poi.blocks.isNullOrEmpty()
-        val position = listOfNotNull(
-            dir?.let { s.position(s.directions[it]) },
-            meters?.let { s.meters(((it / 10).roundToInt() * 10)) },
-        ).joinToString(" · ")
-        // 方形小地图 + 标题（第七件·4）：详情里的地图退成标题旁的方形小块——竖屏在标题左侧、横屏左图右文；
-        // 点位在小地图正中，用朱砂点标出（朱砂只给「当前选中」）。有照片 / 视频时轮播在标题行下方整幅放。
+        Spacer(Modifier.height(inner))
+        // 标题行（吸顶）：方形小地图 + 名称 + 类型名 + 距离 / 方向。点位在小地图正中，朱砂点只代表当前选中。
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Box(
                 Modifier
@@ -344,11 +355,18 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
                         .border(3.dp, Color.White, CircleShape),
                 )
             }
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(TerminalTokens.Space.section))
             Column(Modifier.weight(1f)) {
-                Txt(title.text, TerminalType.title, if (poi.closed == true) c.textMuted else c.textPrimary, maxLines = 2)
+                // 名称整块优先：占满标题列，长英文名不被类型标签切成两行；
+                // 类型标签与方向距离放到名称下方一行，放不下时距离文字自己换行
+                Txt(
+                    title.text,
+                    TerminalType.title,
+                    if (poi.closed == true) c.textMuted else c.textPrimary,
+                    maxLines = 5,
+                )
                 if (poi.closed == true) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(inner))
                     val reason = poi.closedReason?.let { content.pick(it, lang)?.text }
                     Txt(
                         listOfNotNull(s.temporarilyClosed, reason).joinToString(" · "),
@@ -357,95 +375,107 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
                     )
                 }
                 if (title.isFallbackFor(lang)) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(inner))
                     Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
                 }
+                if (cat != null) {
+                    Spacer(Modifier.height(inner))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(TerminalTokens.Radius.tag))
+                            .background(c.surfaceRaised)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) { Txt(cat, TerminalType.label, c.textSecondary, maxLines = 1) }
+                }
                 if (position.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Txt(position, TerminalType.body, c.textSecondary)
+                    Spacer(Modifier.height(inner))
+                    // 方向距离单独一行（占满标题列），长英文也不省略
+                    Txt(
+                        position,
+                        TerminalType.body,
+                        c.textSecondary,
+                        maxLines = if (compact) 6 else 3,
+                    )
                 }
             }
         }
-        if (!ordered) {
-            // 图片视频按后台编排轮播（PoiMedia.kt）；一项都没有时不占位（小地图已在标题旁）
-            if (PoiMediaCarousel(content, poi, lang, mediaModifier)) {
-                Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
-            }
-        }
-        // 正文（没有时用简介）；语种回退时在段首标注
-        val text = body ?: summary
-        if (!ordered) {
-            if (audio != null) {
-                Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
-                NarrationBar(poi.id, audio, lang)
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-            ) {
+        Spacer(Modifier.height(gap))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (!ordered) {
+                // 媒体区：一项都没有时整块不占位（小地图已在标题旁），不留空框、不放占位插画
+                if (PoiMediaCarousel(content, poi, lang, mediaModifier)) Spacer(Modifier.height(gap))
+                // 讲解：没有音频时整条不出现
+                if (audio != null) {
+                    NarrationBar(poi.id, audio, lang)
+                    Spacer(Modifier.height(gap))
+                }
+                // 正文（没有时用简介）；语种回退时在段首标注
                 if (text != null) {
-                    Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
                     if (text.isFallbackFor(lang) && !title.isFallbackFor(lang)) {
                         Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(TerminalTokens.Space.tight))
                     }
                     Txt(text.text, TerminalType.body, c.textPrimary)
                 }
-            }
-        } else {
-            // 按 blocks 顺序逐段编排（编排规则在 :core PoiBlockPlan，含图集块与失效引用剔除）：
-            // 整段区域滚动，段与段之间统一间距；某一段没有内容（没讲解、没正文）就不占位。
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 28.dp),
-            ) {
-                Spacer(Modifier.height(4.dp))
-                for (section in com.zhijing.core.content.PoiBlockPlan.plan(poi)) {
-                    when (section) {
-                        is com.zhijing.core.content.PoiBlockPlan.Section.Text -> {
-                            if (text != null) {
-                                Column {
-                                    if (text.isFallbackFor(lang) && !title.isFallbackFor(lang)) {
-                                        Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
-                                        Spacer(Modifier.height(8.dp))
+            } else {
+                // 按 blocks 顺序逐段编排（编排规则在 :core PoiBlockPlan，含图集块与失效引用剔除）：
+                // 段与段之间用同一个组间距；某一段没有内容（没讲解、没正文）就不占位。
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    for (section in com.zhijing.core.content.PoiBlockPlan.plan(poi)) {
+                        when (section) {
+                            is com.zhijing.core.content.PoiBlockPlan.Section.Text -> {
+                                if (text != null) {
+                                    Column {
+                                        if (text.isFallbackFor(lang) && !title.isFallbackFor(lang)) {
+                                            Txt(s.missingLang(GuideStrings.languageName(lang, lang)), TerminalType.label, c.textMuted)
+                                            Spacer(Modifier.height(TerminalTokens.Space.tight))
+                                        }
+                                        Txt(text.text, TerminalType.body, c.textPrimary)
                                     }
-                                    Txt(text.text, TerminalType.body, c.textPrimary)
                                 }
                             }
-                        }
-                        is com.zhijing.core.content.PoiBlockPlan.Section.Audio -> {
-                            if (audio != null) NarrationBar(poi.id, audio, lang)
-                        }
-                        is com.zhijing.core.content.PoiBlockPlan.Section.Media -> {
-                            val ref = section.ref
-                            val single = if (poi.videos.orEmpty().any { it.file == ref.file }) {
-                                poi.copy(images = emptyList(), videos = listOf(ref), playback = null)
-                            } else {
-                                poi.copy(images = listOf(ref), videos = emptyList(), playback = null)
+                            is com.zhijing.core.content.PoiBlockPlan.Section.Audio -> {
+                                if (audio != null) NarrationBar(poi.id, audio, lang)
                             }
-                            if (!PoiMediaCarousel(content, single, lang, mediaModifier)) {
-                                BasemapCrop(tiles, poi.x, poi.y, mediaModifier)
+                            is com.zhijing.core.content.PoiBlockPlan.Section.Media -> {
+                                val ref = section.ref
+                                val single = if (poi.videos.orEmpty().any { it.file == ref.file }) {
+                                    poi.copy(images = emptyList(), videos = listOf(ref), playback = null)
+                                } else {
+                                    poi.copy(images = listOf(ref), videos = emptyList(), playback = null)
+                                }
+                                // 文件缺失时 PoiBlockPlan 已剔除；这里再兜底一次，不拿底图裁切冒充照片
+                                PoiMediaCarousel(content, single, lang, mediaModifier)
                             }
-                        }
-                        is com.zhijing.core.content.PoiBlockPlan.Section.Gallery -> {
-                            GalleryBlock(content, section.refs, compact)
+                            is com.zhijing.core.content.PoiBlockPlan.Section.Gallery -> {
+                                GalleryBlock(content, section.refs, compact)
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
             }
+            // 开放时间（信息，不是操作）：紧接正文之后，和底部主按钮分开
+            Spacer(Modifier.height(gap))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = TerminalTokens.Space.row),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Txt(s.openHours, TerminalType.label, c.textMuted, modifier = Modifier.width(200.dp))
+                Txt(hours?.text ?: s.openHoursMissing, TerminalType.body, if (hours != null) c.textPrimary else c.textSecondary)
+            }
+            // 滚到底时最后一行不贴着底部主按钮
+            Spacer(Modifier.height(TerminalTokens.Space.row))
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineHairline))
-        Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 16.dp else 24.dp), verticalAlignment = Alignment.Top) {
-            Txt(s.openHours, TerminalType.label, c.textMuted, modifier = Modifier.width(200.dp))
-            Txt(hours?.text ?: s.openHoursMissing, TerminalType.body, if (hours != null) c.textPrimary else c.textSecondary)
-        }
-        // 主操作「到这去」：有路网且起点、目的地都接上时可用；否则如实说明，不给假导航
+        // 滚动区与底部操作之间一条细线：正文被滚动裁掉时，边界是「还有内容」的界面边，不像被按钮盖住
+        Box(Modifier.fillMaxWidth().height(TerminalTokens.Stroke.hairline).background(c.lineHairline))
+        Spacer(Modifier.height(if (compact) TerminalTokens.Space.row else TerminalTokens.Space.control))
+        // 主操作「到这去」：一屏唯一主按钮；有路网且起点、目的地都接上时可用，否则如实说明，不给假导航
         DetailActions(content, session, poi)
     }
 }
@@ -485,17 +515,19 @@ fun PoiImage(file: File, modifier: Modifier = Modifier, crossfade: Boolean = fal
     ZjImage(file, modifier, ContentScale.Crop, crossfade)
 }
 
+/** 讲解时间固定 mm:ss（等宽字体，两位分钟补零），宽度不随数字变化 */
 private fun mmss(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(total / 60, total % 60)
+    return "%02d:%02d".format(total / 60, total % 60)
 }
 
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0×" else "${speed.toString().trimEnd('0')}×"
 
 /**
- * 讲解播放条：96 圆形播放 / 暂停键（主操作色）、可拖动进度、已播 / 总长、倍速（1.0 → 1.25 → 1.5 → 0.75）。
- * 缺所选语种时按回退链放别的语种，并写明「暂无韩文讲解，播放英文」。
+ * 讲解播放条：播放 / 暂停是条里唯一的实心按钮；进度条与时间同一行，时间等宽、固定宽度、绝不换行
+ * （栏窄时先缩进度条）。倍速是次级，做成小卡片。缺所选语种、回退到别的语种时，只在语种小标签上写
+ * 实际播放的语种（如「中」），不再弹一句说明。
  */
 @Composable
 fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modifier = Modifier) {
@@ -510,61 +542,139 @@ fun NarrationBar(poiId: String, audio: GuideAudio, lang: String, modifier: Modif
     val duration = (if (mine && state.durationMs > 0) state.durationMs else audio.durationMs ?: 0L).coerceAtLeast(0L)
     val position = if (mine) state.positionMs.coerceIn(0L, duration.coerceAtLeast(0L)) else 0L
     val speed = state.speed
+    val metrics = LocalTerminalMetrics.current
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    // 时间盒按当前字体实测「00:00 / 00:00」的宽度（随大字系数变化），只留这一行的宽度
+    val timeStyle = TerminalType.monoLabel.scaledForUi(metrics.uiScale)
+    val timeWidth = remember(metrics.uiScale, density.fontScale) {
+        with(density) { measurer.measure("00:00 / 00:00", timeStyle).size.width.toDp() } + 4.dp
+    }
     ZjCard(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = 12.dp,
+        contentPadding = TerminalTokens.Space.row,
     ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ZjButton(
-            ZjButtonVariant.Secondary,
-            {
-                val p = player ?: return@ZjButton
-                if (mine) p.toggle() else p.play(audio.file, key, audio.durationMs)
-            },
-            Modifier
-                .size(TerminalTokens.Touch.regular)
-                .semantics { contentDescription = if (playing) s.pause else s.play },
-            height = TerminalTokens.Touch.regular,
-            horizontalPadding = 0.dp,
-            contentSpacing = 0.dp,
-        ) {
-            Glyph(if (playing) GuideGlyph.PAUSE else GuideGlyph.PLAY, 44.dp, c.textPrimary)
-        }
-        Spacer(Modifier.width(20.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(s.narration, TerminalType.item, c.textPrimary)
-                Spacer(Modifier.width(12.dp))
-                Txt(GuideStrings.languageName(audio.lang, lang), TerminalType.label, c.textSecondary)
-                Spacer(Modifier.weight(1f))
-                Txt("${mmss(position)} / ${mmss(duration)}", TerminalType.monoLabel, c.textSecondary)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 窄栏或大字模式把倍速挪到下面，标题、语种、时间都不挤
+            val narrow = maxWidth < 420.dp || LocalDensity.current.fontScale > 1.15f
+            val speedWidth = if (narrow) 136.dp else 96.dp
+            val speedCard: @Composable () -> Unit = {
+                ZjCard(
+                    modifier = Modifier.height(TerminalTokens.Touch.min).width(speedWidth),
+                    onClick = { player?.setSpeed(NarrationPlayback.nextSpeed(speed)) },
+                    contentPadding = 0.dp,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Txt(
+                            speedLabel(speed),
+                            TerminalType.monoLabel,
+                            c.textSecondary,
+                            maxLines = 1,
+                            modifier = Modifier.semantics { contentDescription = s.speed },
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            SeekBar(
-                fraction = if (duration > 0) position.toFloat() / duration else 0f,
-                enabled = mine && duration > 0,
-                onSeek = { f -> player?.seekTo((f * duration).toLong()) },
-            )
-            if (audio.fallback) {
-                Txt(
-                    s.narrationFallback(GuideStrings.languageName(lang, lang), GuideStrings.languageName(audio.lang, lang)),
-                    TerminalType.label,
-                    c.textMuted,
-                )
+            val timeBox: @Composable () -> Unit = {
+                Box(Modifier.width(timeWidth), contentAlignment = Alignment.CenterEnd) {
+                    Txt(
+                        "${mmss(position)} / ${mmss(duration)}",
+                        TerminalType.monoLabel,
+                        c.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            // 进度条至少留 160dp；放不下就把时间整块挪到进度条下方右对齐，时间仍一行
+            val contentWidth = maxWidth - TerminalTokens.Touch.min - TerminalTokens.Space.row
+            val timeBelow = contentWidth - timeWidth - TerminalTokens.Space.control < 160.dp
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 唯一的实心按钮：播放 / 暂停
+                ZjButton(
+                    ZjButtonVariant.Secondary,
+                    {
+                        val p = player ?: return@ZjButton
+                        if (mine) p.toggle() else p.play(audio.file, key, audio.durationMs)
+                    },
+                    Modifier
+                        .size(TerminalTokens.Touch.min)
+                        .semantics { contentDescription = if (playing) s.pause else s.play },
+                    height = TerminalTokens.Touch.min,
+                    horizontalPadding = 0.dp,
+                    contentSpacing = 0.dp,
+                ) {
+                    Glyph(if (playing) GuideGlyph.PAUSE else GuideGlyph.PLAY, 40.dp, c.textPrimary)
+                }
+                Spacer(Modifier.width(TerminalTokens.Space.row))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(s.narration, TerminalType.item, c.textPrimary, maxLines = 1)
+                        Spacer(Modifier.width(TerminalTokens.Space.control))
+                        // 语种小标签：显示实际播放的语种（形态表达回退，不写说明句）
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(TerminalTokens.Radius.tag))
+                                .background(c.surfaceRaised)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Txt(
+                                GuideStrings.switchLabel(audio.lang),
+                                TerminalType.label,
+                                c.textSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                        if (!narrow) {
+                            Spacer(Modifier.weight(1f))
+                            // 倍速：次级可选值，做成小卡片，不跟播放键抢「实心按钮」
+                            speedCard()
+                        }
+                    }
+                    Spacer(Modifier.height(TerminalTokens.Space.tight))
+                    if (timeBelow) {
+                        // 进度条吃满整行；时间挪到下方右对齐，与倍速并排
+                        Box(Modifier.fillMaxWidth()) {
+                            SeekBar(
+                                fraction = if (duration > 0) position.toFloat() / duration else 0f,
+                                enabled = mine && duration > 0,
+                                onSeek = { f -> player?.seekTo((f * duration).toLong()) },
+                            )
+                        }
+                        Spacer(Modifier.height(TerminalTokens.Space.hairline))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.weight(1f))
+                            timeBox()
+                            if (narrow) {
+                                Spacer(Modifier.width(TerminalTokens.Space.control))
+                                speedCard()
+                            }
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                SeekBar(
+                                    fraction = if (duration > 0) position.toFloat() / duration else 0f,
+                                    enabled = mine && duration > 0,
+                                    onSeek = { f -> player?.seekTo((f * duration).toLong()) },
+                                )
+                            }
+                            Spacer(Modifier.width(TerminalTokens.Space.control))
+                            timeBox()
+                        }
+                        if (narrow) {
+                            Spacer(Modifier.height(TerminalTokens.Space.tight))
+                            Row(Modifier.fillMaxWidth()) {
+                                Spacer(Modifier.weight(1f))
+                                speedCard()
+                            }
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.width(16.dp))
-        ZjButton(
-            ZjButtonVariant.Secondary,
-            { player?.setSpeed(NarrationPlayback.nextSpeed(speed)) },
-            Modifier.width(120.dp).semantics { contentDescription = s.speed },
-            height = TerminalTokens.Touch.min + 8.dp,
-            horizontalPadding = 0.dp,
-        ) { ZjButtonLabel(speedLabel(speed), TerminalType.monoLabel) }
-    }
     }
 }
 
@@ -578,6 +688,7 @@ private fun SeekBar(fraction: Float, enabled: Boolean, onSeek: (Float) -> Unit) 
         Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .testTag("narrationSeek")
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
             .then(
                 if (enabled) {

@@ -1,12 +1,11 @@
 /*
- * 类型名称（二期 2C）：一块纸面，一行一个类型。
- * 左：类型图标 + 中文名（只读）；右：每个能存的语种一个凹槽（空着 = 缺译）。
+ * 类型名称（二期 2C）：一块纸面。
+ * 宽度够（每个语种格 ≥ 200px）时是 t2s 的表格式：一行一个类型，左图标 + 中文名，右每语种一格，列头写语种；
+ * 宽度不够时换成一类型一张卡，语种在卡内竖排、标签在格左边，820 以上两列卡。
  * 状态只靠格子边框与右上角记号说话：保存中细线、已存成功色 + 勾、失败危险色 + 叹号。
  */
-.zj-type-names__langs {
-  display: none;
-  font-size: 12px;
-  color: var(--zj-obj-ink-3);
+.zj-type-names__body {
+  width: 100%;
 }
 .zj-type-names__missing {
   display: inline-flex;
@@ -28,17 +27,15 @@
   list-style: none;
 }
 
-/* 表头只在宽屏出现：图标位、类型名位与每语种各占一列，和下面的行对齐 */
+/* ── 行式：一类型一行 + 列头 ─────────────────────────────────────── */
 .zj-type-names__head,
 .zj-type-names__row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 0;
 }
 .zj-type-names__head {
-  padding-top: 12px;
-  padding-bottom: 8px;
+  padding: 6px 0;
   border-bottom: var(--zj-obj-hairline) solid var(--zj-obj-line);
 }
 .zj-type-names__head > span,
@@ -47,6 +44,7 @@
   color: var(--zj-obj-ink-3);
 }
 .zj-type-names__row {
+  min-height: 40px;
   border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
 }
 .zj-type-names__row:first-child {
@@ -55,9 +53,9 @@
 
 .zj-type-names__id {
   display: flex;
+  flex: 0 0 160px;
   align-items: center;
   gap: 12px;
-  flex: 0 0 168px;
   min-width: 0;
 }
 .zj-type-names__glyph {
@@ -94,23 +92,22 @@
 }
 .zj-type-names__head .zj-type-names__cells > span {
   flex: 1;
-  max-width: 360px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 一格：空着是凹槽（虚线内凹），填了变卡片；边框与右上角记号说出保存状态 */
+/* 一格：空着是凹槽（虚线内凹），填了变卡片；边框与右上角记号说出保存状态。
+   行式里语种由列头说明，格内不再重复标签。 */
 .zj-type-name-cell {
   position: relative;
   display: flex;
   flex: 1;
   align-items: center;
   gap: 8px;
-  max-width: 360px;
   min-width: 0;
-  min-height: 44px;
+  min-height: 40px;
   padding: 0 12px;
   border: var(--zj-obj-slot-stroke) dashed var(--zj-obj-slot-line);
   border-radius: var(--zj-obj-radius-input);
@@ -161,13 +158,14 @@
 
 .zj-type-name-cell__lang {
   display: none;
+  flex: 0 0 44px;
   font-size: 12px;
   color: var(--zj-obj-ink-3);
 }
 .zj-type-name-cell__input {
   flex: 1;
   min-width: 0;
-  height: 42px;
+  height: 36px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -195,6 +193,15 @@
 }
 
 /* 没有编辑权限：纸面上的只读值，不给凹槽的「放这里」暗示 */
+.zj-type-names__value-cell {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.zj-type-names__value-cell .zj-type-name-cell__lang {
+  display: none;
+}
 .zj-type-names__value {
   flex: 1;
   min-width: 0;
@@ -221,90 +228,93 @@
   color: var(--zj-obj-ink-2);
 }
 
-/* 宽屏（≥1024）：两列网格，13 个类型也压在 480 以内；列头换成卡头的语种名，
-   阅读顺序按行（左到右、上到下），Tab / Enter 都按这个 DOM 顺序走 */
-@media (min-width: 1024px) {
-  .zj-type-names__langs {
-    display: inline;
-  }
-  .zj-type-names__head {
-    display: none;
-  }
-  .zj-type-names__list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 32px;
-    padding-top: 4px;
-  }
-  .zj-type-names__row {
-    padding: 4px 0;
-  }
-  .zj-type-names__row:nth-child(-n + 2) {
-    border-top: 0;
-  }
-  .zj-type-names__id {
-    flex-basis: 120px;
-  }
-  .zj-type-name-cell {
-    min-height: 40px;
-  }
-  .zj-type-name-cell__input {
-    height: 36px;
+/* 行式在窄屏（单语种时可能命中也算）把触控高度补到 44 */
+@media (max-width: 1023.98px) {
+  .zj-type-names__list[data-layout="row"] .zj-type-names__row,
+  .zj-type-names__list[data-layout="row"] .zj-type-name-cell {
+    min-height: 44px;
   }
 }
 
-/* 手机 390：一类型一张卡，语种上下排，触控高度不小于 44 */
+/* ── 卡片式：宽度放不下时一类型一张卡，语种竖排、标签在格左边 ────── */
+.zj-type-names__list[data-layout="cards"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-top: 4px;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-names__row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-height: 0;
+  padding: 0 12px;
+  border: var(--zj-obj-hairline) solid var(--zj-obj-line);
+  border-radius: var(--zj-obj-radius-card);
+  background: var(--zj-obj-card);
+  box-shadow: var(--zj-obj-shadow-card);
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-names__row:first-child {
+  border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-names__id {
+  flex: none;
+  min-height: 24px;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-names__cells {
+  flex-direction: column;
+  gap: 4px;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-name-cell {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  max-width: none;
+  min-height: 44px;
+  padding: 0 8px 0 12px;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-name-cell__lang {
+  display: block;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-name-cell__input {
+  height: 40px;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-names__value-cell {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-names__value-cell .zj-type-name-cell__lang {
+  display: block;
+}
+.zj-type-names__list[data-layout="cards"] .zj-type-names__value {
+  flex: 1;
+}
+
+/* 820 左右：卡片两列，块高收回一半 */
+@media (min-width: 768px) {
+  .zj-type-names__list[data-layout="cards"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    row-gap: 8px;
+  }
+}
+
+/* 手机：空状态改为上下排 */
 @media (max-width: 767.98px) {
-  .zj-type-names__head {
-    display: none;
-  }
-  .zj-type-names__list {
-    gap: 8px;
-    padding-top: 8px;
-  }
-  .zj-type-names__row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 12px;
-    border: var(--zj-obj-hairline) solid var(--zj-obj-line);
-    border-radius: var(--zj-obj-radius-card);
-    background: var(--zj-obj-card);
-    box-shadow: var(--zj-obj-shadow-card);
-  }
-  .zj-type-names__row:first-child {
-    border-top: var(--zj-obj-hairline) solid var(--zj-obj-line);
-  }
-  .zj-type-names__id {
-    flex: none;
-  }
-  .zj-type-names__cells {
-    flex-direction: column;
-    gap: 8px;
-  }
-  .zj-type-name-cell {
-    flex: none;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 0;
-    max-width: none;
-    min-height: 56px;
-    padding: 4px 12px;
-  }
-  .zj-type-name-cell__lang {
-    display: block;
-  }
-  .zj-type-name-cell__input {
-    height: 36px;
-  }
-  .zj-type-name-cell__mark {
-    position: absolute;
-    top: 8px;
-    right: 12px;
-  }
   .zj-type-names__empty {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* 无字测试（?notext=1）：只遮说明性文字，类型名、语种标签与可编辑格都留着 */
+.zj-type-names--notext .zj-type-names__missing,
+.zj-type-names--notext .zj-type-names__empty p,
+.zj-type-names--notext .zj-type-names__head .zj-type-names__id > span:last-child {
+  visibility: hidden;
 }

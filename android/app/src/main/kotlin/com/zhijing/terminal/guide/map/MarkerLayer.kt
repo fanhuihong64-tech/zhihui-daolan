@@ -1,5 +1,10 @@
 package com.zhijing.terminal.guide.map
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,8 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -43,6 +51,7 @@ import com.zhijing.core.content.MarkerPlanner
 import com.zhijing.terminal.R
 import com.zhijing.terminal.media.ImageStore
 import com.zhijing.terminal.guide.MapCamera
+import com.zhijing.terminal.guide.reducedMotion
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.theme.LocalTerminalMetrics
 import com.zhijing.terminal.ui.theme.TerminalType
@@ -187,13 +196,33 @@ fun NamePlate(text: String, color: Color, modifier: Modifier = Modifier) {
     ) { Txt(text, TerminalType.body.copy(lineHeight = TerminalType.body.fontSize * 1.3f), MapInk.stroke, maxLines = 1) }
 }
 
-/** 「您在这里」：朱砂实心圆 40 + 白描边 6 + 浅朱砂外圈 88 + 下方朱砂名称牌（每屏唯一，永远在最上层） */
+/**
+ * 「您在这里」：朱砂实心圆 40 + 白描边 6 + 浅朱砂外圈 88 + 下方朱砂名称牌（每屏唯一，永远在最上层）。
+ * 外圈 2 s 呼吸一次（[ZjObject.hereBreathMs]，全系统唯一允许的循环动效）；系统减弱动效时保持静止。
+ */
 @Composable
 fun YouAreHere(label: String, modifier: Modifier = Modifier) {
+    val reduced = reducedMotion()
+    val phase = if (reduced) {
+        0f
+    } else {
+        val t = rememberInfiniteTransition(label = "you-are-here")
+        val v by t.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(ZjObject.hereBreathMs, easing = ZjObject.ease), RepeatMode.Reverse),
+            label = "here-breath",
+        )
+        v
+    }
     Column(modifier.semantics { contentDescription = label }, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.matchParentSize()) {
-                drawCircle(MapInk.hereHalo)
+                val halo = 44.dp.toPx()
+                drawCircle(
+                    MapInk.hereHalo.copy(alpha = 0.13f + 0.12f * phase),
+                    radius = halo * (1f + 0.22f * phase),
+                )
                 drawCircle(MapInk.stroke, radius = 20.dp.toPx() + 6.dp.toPx())
                 drawCircle(MapInk.here, radius = 20.dp.toPx())
             }
@@ -208,6 +237,32 @@ fun YouAreHere(label: String, modifier: Modifier = Modifier) {
                 .background(MapInk.here)
                 .padding(horizontal = 14.dp, vertical = 4.dp),
         ) { Txt(label, TerminalType.label, MapInk.stroke, maxLines = 1) }
+    }
+}
+
+/**
+ * 导航终点：朱砂实心圆点 + 细环（「终点圆点 + 细环」记号），与点位底板明显不同——
+ * 形状自己说明「这是要去的地方」，不靠文字。中心对准目的地锚点。
+ */
+@Composable
+fun DestinationMark(modifier: Modifier = Modifier) {
+    // 72×96：圆环在上半部，底部 12dp 白尖角对准锚点（与选中底板的锚点一致），不压底图印字
+    Box(modifier.size(width = 72.dp, height = 96.dp)) {
+        Canvas(Modifier.matchParentSize()) {
+            val u = 1.dp.toPx()
+            val cx = size.width / 2
+            val cy = 36 * u
+            val tip = Path().apply {
+                moveTo(cx - 12 * u, 80 * u)
+                lineTo(cx, 96 * u)
+                lineTo(cx + 12 * u, 80 * u)
+                close()
+            }
+            drawPath(tip, MapInk.stroke)
+            drawCircle(MapInk.stroke, radius = 30 * u, center = Offset(cx, cy))
+            drawCircle(MapInk.here, radius = 26 * u, center = Offset(cx, cy), style = Stroke(3 * u))
+            drawCircle(MapInk.here, radius = 14 * u, center = Offset(cx, cy))
+        }
     }
 }
 
@@ -237,6 +292,8 @@ fun MarkerLayer(
     selectedId: String?,
     onSelect: (String) -> Unit,
     showPois: Boolean = true,
+    /** 导航终点：画「终点圆点 + 细环」，与普通选中点位的底板分开 */
+    destinationId: String? = null,
 ) {
     val density = LocalDensity.current
     val d = density.density
@@ -273,6 +330,7 @@ fun MarkerLayer(
                     title = content.title(poi, lang).text,
                     closed = poi.closed == true,
                     selected = poi.id == selectedId,
+                    destination = poi.id == destinationId,
                     level = poi.displayLevel.toDisplayLevel(),
                     labelPrinted = poi.labelPrinted,
                     priority = when {
@@ -331,27 +389,37 @@ fun MarkerLayer(
             val px = m.x * d
             val py = m.y * d
             val title = content.title(poi, lang).text
-            Anchored(px, py, 0f, 1f) {
-                Row(
-                    Modifier.offset(x = -(size / 2).dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    MarkerPlate(
-                        iconKey = poi.iconKey,
-                        customIcon = content.customIcon(poi.iconKey),
-                        size = size.dp,
-                        color = when {
-                            m.selected -> MapInk.selected
-                            poi.closed == true -> MapInk.closed
-                            else -> MapInk.plate
-                        },
-                        count = m.count,
-                        modifier = Modifier
-                            .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) {
-                                if (m.count > 1) camera.moveTo(poi.x, poi.y, camera.scale * 2) else onSelect(m.id)
-                            }
-                            .semantics { contentDescription = title },
+            if (poi.id == destinationId) {
+                // 导航终点：终点圆点 + 细环，居中压在目的地锚点上；不画点位底板
+                // 记号整体上移一个身位，底部小尖角仍指向目的地锚点，避免圆环压住底图印字
+                Anchored(px, py, 0.5f, 1f) {
+                    DestinationMark(
+                        Modifier.semantics { contentDescription = title },
                     )
+                }
+            } else {
+                Anchored(px, py, 0f, 1f) {
+                    Row(
+                        Modifier.offset(x = -(size / 2).dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        MarkerPlate(
+                            iconKey = poi.iconKey,
+                            customIcon = content.customIcon(poi.iconKey),
+                            size = size.dp,
+                            color = when {
+                                m.selected -> MapInk.selected
+                                poi.closed == true -> MapInk.closed
+                                else -> MapInk.plate
+                            },
+                            count = m.count,
+                            modifier = Modifier
+                                .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) {
+                                    if (m.count > 1) camera.moveTo(poi.x, poi.y, camera.scale * 2) else onSelect(m.id)
+                                }
+                                .semantics { contentDescription = title },
+                        )
+                    }
                 }
             }
             if (m.showLabel) {

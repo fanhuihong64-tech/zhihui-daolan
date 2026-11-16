@@ -14,6 +14,7 @@ import com.zhijing.core.map.MapViewport
 import com.zhijing.core.map.ScaleRange
 import com.zhijing.core.map.ViewInsets
 import com.zhijing.core.map.ViewPoint
+import com.zhijing.core.map.ViewportFocus
 import com.zhijing.core.map.ViewportInput
 import com.zhijing.core.map.ViewportOptions
 import com.zhijing.core.map.ViewportResult
@@ -544,6 +545,42 @@ class MapCamera(val basemapWidth: Double, val basemapHeight: Double) {
         }
         val p = MapViewport.settleCenter(basemapWidth, basemapHeight, viewWidth, viewHeight, scale, x, y + viewHeight / 8 / scale)
         val target = CameraView(p.x, p.y, scale)
+        if (MapViewport.near(CameraView(cx, cy, scale), target)) return
+        animTarget = target
+        animRevision++
+    }
+
+    /**
+     * 选中点位放在**可见区**正中（扣掉右侧详情栏 / 底部面板等 insets），
+     * 不再放在整屏中上部。`keep` 里的点（通常「您在这里」）若在当前缩放下能一起放进可见区，
+     * 就按两点外框居中；放不下时仍以选中点位为中心。
+     * [animate] 为真走回中同一条 600 ms 轨道；减弱动效时调用方传 false 直接到位。
+     */
+    fun focusInInsets(
+        x: Double,
+        y: Double,
+        insets: ViewInsets = ViewInsets.NONE,
+        keep: List<Pair<Double, Double>> = emptyList(),
+        animate: Boolean = true,
+    ) {
+        if (viewWidth <= 0) {
+            if (!animate) return
+            focus(x, y)
+            return
+        }
+        val target = ViewportFocus.cameraFor(
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+            scale = scale,
+            x = x,
+            y = y,
+            insets = insets,
+            keep = keep.map { ViewPoint(it.first, it.second) },
+        )
+        if (!animate) {
+            place(target)
+            return
+        }
         if (MapViewport.near(CameraView(cx, cy, scale), target)) return
         animTarget = target
         animRevision++

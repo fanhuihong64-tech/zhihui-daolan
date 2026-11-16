@@ -1,4 +1,4 @@
-import type { EventType, I18nText, Poi, PoiType } from '@zhijing/contract'
+import type { EventType, I18nText, Poi, PoiType, PoiTypeName } from '@zhijing/contract'
 import {
   findPoiConflicts,
   georefPixelToGeo,
@@ -779,7 +779,7 @@ export class PoiEditor {
   // 类型写的项目数据范围：路由层先过 projects.get，编辑层再自检一遍（R18，防绕过路由的调用）。
   async createType(
     actor: SpaceActor,
-    input: { projectId: string; name: I18nText; iconKey?: Poi['iconKey'] | null | undefined },
+    input: { projectId: string; name: PoiTypeName; iconKey?: Poi['iconKey'] | null | undefined },
   ) {
     await this.#spaces.project(actor, input.projectId)
     const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
@@ -788,7 +788,7 @@ export class PoiEditor {
         .from(poiTypes)
         .where(and(eq(poiTypes.projectId, input.projectId), isNull(poiTypes.deletedAt)))
       const zh = input.name.zh.trim()
-      if (siblings.some((s) => (s.name as I18nText).zh.trim() === zh))
+      if (siblings.some((s) => (s.name as PoiTypeName).zh.trim() === zh))
         throw contractError('NAME_TAKEN', { field: 'name' })
       const sort = siblings.reduce((m, s) => Math.max(m, s.sort), 0) + 10
       const [inserted] = await tx
@@ -815,7 +815,7 @@ export class PoiEditor {
     input: {
       id: string
       expectedVersion: number
-      name?: I18nText | undefined
+      name?: PoiTypeName | undefined
       iconKey?: Poi['iconKey'] | null | undefined
       iconAssetId?: string | null | undefined
     },
@@ -825,14 +825,29 @@ export class PoiEditor {
       const current = await this.#typeRow(tx, actor, input.id)
       const patch: Partial<typeof poiTypes.$inferInsert> = {}
       if (input.name) {
-        const zh = input.name.zh.trim()
+        // 按语种合并：入参带上的语种覆盖（null 删键），没带的语种保持原值。
+        // 老客户端带全量 name 的请求结果不变；靠「省略键」删语种的老写法不再删（后台已改传 null）。
+        const merged: PoiTypeName = { ...(current.name as PoiTypeName) }
+        for (const [lang, value] of Object.entries(input.name)) {
+          if (lang === 'zh') {
+            merged.zh = value as string
+            continue
+          }
+          if (value === null || value === undefined) delete merged[lang]
+          else merged[lang] = value
+        }
+        const zh = typeof merged.zh === 'string' ? merged.zh.trim() : ''
+        if (!zh)
+          throw contractError('VALIDATION_FAILED', {
+            issues: [{ path: ['name', 'zh'], message: '中文名称不能为空' }],
+          })
         const dup = await tx
           .select({ id: poiTypes.id, name: poiTypes.name })
           .from(poiTypes)
           .where(and(eq(poiTypes.projectId, current.projectId), isNull(poiTypes.deletedAt)))
-        if (dup.some((d) => d.id !== input.id && (d.name as I18nText).zh.trim() === zh))
+        if (dup.some((d) => d.id !== input.id && (d.name as PoiTypeName).zh.trim() === zh))
           throw contractError('NAME_TAKEN', { field: 'name' })
-        patch.name = input.name
+        patch.name = merged
       }
       if (input.iconKey !== undefined) patch.iconKey = input.iconKey
       if (input.iconAssetId !== undefined) patch.iconAssetId = input.iconAssetId
@@ -982,7 +997,7 @@ export class PoiEditor {
       id: row.id,
       tenantId: row.tenantId,
       projectId: row.projectId,
-      name: row.name as I18nText,
+      name: row.name as PoiTypeName,
       icon,
       iconKey: (row.iconKey as PoiType['iconKey']) ?? null,
       sort: row.sort,

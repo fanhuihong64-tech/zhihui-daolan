@@ -25,7 +25,7 @@
           "example": "019a5d3e-8f00-7c3a-9b2e-4d5f6a7b8c9d"
         },
         "name": {
-          "$ref": "#/$defs/I18nText"
+          "$ref": "#/$defs/PoiTypeName"
         },
         "icon": {
           "anyOf": [
@@ -121,7 +121,7 @@
       "additionalProperties": false,
       "title": "点位类型"
     },
-    "I18nText": {
+    "PoiTypeName": {
       "type": "object",
       "properties": {
         "zh": {
@@ -129,17 +129,23 @@
           "minLength": 1,
           "maxLength": 2000,
           "description": "中文（必填）"
-        },
-        "en": {
-          "description": "英文",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2000
         }
       },
       "required": ["zh"],
-      "additionalProperties": false,
-      "title": "多语言文本"
+      "additionalProperties": {
+        "description": "该语种的名称；null 表示删除这个语种",
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": "点位类型名称"
     },
     "AssetRef": {
       "type": "object",

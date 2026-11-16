@@ -38,9 +38,9 @@ import { Figure } from './shared.tsx'
 const FIELD_LABELS: Record<NonNullable<ImportColumn['field']>, string> = {
   code: '编号',
   title: '标题 / 名称',
-  summary: '简介',
-  body: '正文',
-  script: '讲解稿',
+  summary: '简介（可选，默认自动摘）',
+  body: '介绍',
+  script: '讲解稿（可选）',
   lang: '语种列',
   alias: '别名',
   type: '类型',
@@ -592,7 +592,7 @@ export function ImportWizard({
             <span className="max-w-(--zj-layout-dialog) text-small text-text-muted">
               表格（xlsx / csv）、文档（docx / pdf，没表格的按「标题 + 段落」切分）、压缩包（zip，含
               表格和图片视频，图片按文件名如「烈士陵园-1.jpg」配到点位）都能导入，不超过 20
-              MB。没有表头也能按内容认列；标准模板不用填坐标。识别都在本地做，文件不会发给任何外部服务
+              MB。有名称和介绍就能导入；没有表头也能按内容认列；标准模板不用填坐标。识别都在本地做，文件不会发给任何外部服务
             </span>
             <input
               ref={input}
