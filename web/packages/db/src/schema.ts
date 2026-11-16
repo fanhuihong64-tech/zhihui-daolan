@@ -275,7 +275,10 @@ export const poiTypes = pgTable(
   {
     ...entityColumns(),
     ...projectScopedColumns(),
-    name: jsonb('name').$type<{ zh: string; en?: string }>().notNull(),
+    // 类型名称按语种存：zh 必填；en、ja、ko……与 zh-Hant 可选，值是该语种名称或 null
+    name: jsonb('name')
+      .$type<{ zh: string; [lang: string]: string | null | undefined }>()
+      .notNull(),
     iconAssetId: uuid('icon_asset_id').references(() => assets.id, { onDelete: 'set null' }),
     sort: integer('sort').notNull().default(0),
     // M2（0006）：图标集里的图标（ic_poi_*），终端与后台同一套 SVG

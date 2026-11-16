@@ -386,6 +386,15 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
          values ($1, $2, $3, true, $4, $5, $6, $7)`,
         [TENANT, ids.project, lang, isDefault, sort, fallback, display],
       )
+    // v1.8：一号馆挂一个三语种类型，用来核对 pois.json 的 types 与 typeId
+    const typeA = (
+      await admin.query<{ id: string }>(
+        `insert into poi_types (tenant_id, project_id, name, sort, icon_key)
+         values ($1, $2, $3, 10, 'ic_poi_exhibition') returning id`,
+        [TENANT, ids.project, { zh: '一号馆类', en: 'Hall 1 type', ja: '一号館' }],
+      )
+    ).rows[0]?.id as string
+    await admin.query('update pois set type_id = $1 where id = $2', [typeA, ids.poiA])
     const hash = (s: string) => sha256Hex(s)
     const textId = async (poi: string, lang: string, f: Record<string, string>, status: string) =>
       (
@@ -511,7 +520,7 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
     const manifest = packageManifestSchema.parse(
       JSON.parse(Buffer.from(files.get('manifest.json') as Uint8Array).toString()),
     )
-    expect(manifest.formatRevision).toBe(7)
+    expect(manifest.formatRevision).toBe(8)
     expect(manifest.languages).toEqual(['zh-Hans', 'en', 'ja'])
     expect(manifest.languageSettings?.find((l) => l.lang === 'ja')?.fallbackLang).toBe('en')
     expect(manifest.deviceLayers).toEqual([
@@ -521,9 +530,19 @@ describe.skipIf(!hasTestDatabase())('发布与下发（PostgreSQL）', () => {
       Buffer.from(files.get(`devices/${slot}.json`) as Uint8Array).toString(),
     )
     expect(layer).toMatchObject({ hereX: 640, hereY: 480, headingDeg: 90, orientation: 'portrait' })
-    const pois = packagePoisSchema.parse(
+    const poisJson = packagePoisSchema.parse(
       JSON.parse(Buffer.from(files.get('pois.json') as Uint8Array).toString()),
-    ).pois
+    )
+    const pois = poisJson.pois
+    const typeInPackage = poisJson.types?.find((t) => t.id === typeA)
+    expect(typeInPackage?.iconKey).toBe('ic_poi_exhibition')
+    expect(typeInPackage?.names).toEqual([
+      { lang: 'zh-Hans', text: '一号馆类' },
+      { lang: 'en', text: 'Hall 1 type' },
+      { lang: 'ja', text: '一号館' },
+    ])
+    expect(pois.find((p) => p.id === ids.poiA)?.typeId).toBe(typeA)
+    expect(pois.find((p) => p.id === ids.poiB)?.typeId).toBeUndefined()
     const a = pois.find((p) => p.id === ids.poiA)
     expect(a?.texts.find((t) => t.lang === 'zh-Hans')).toEqual({ lang: 'zh-Hans', ...zhA })
     expect(a?.audio.map((x) => [x.lang, x.format])).toEqual([

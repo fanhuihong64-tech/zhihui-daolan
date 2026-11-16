@@ -5718,18 +5718,25 @@
                 "minLength": 1,
                 "maxLength": 2000,
                 "description": "中文（必填）"
-              },
-              "en": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 2000,
-                "description": "英文"
               }
             },
             "required": [
               "zh"
             ],
-            "title": "多语言文本"
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "该语种的名称；null 表示删除这个语种"
+            },
+            "title": "点位类型名称"
           },
           "icon": {
             "anyOf": [
@@ -43160,18 +43167,25 @@
                         "minLength": 1,
                         "maxLength": 2000,
                         "description": "中文（必填）"
-                      },
-                      "en": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000,
-                        "description": "英文"
                       }
                     },
                     "required": [
                       "zh"
                     ],
-                    "title": "多语言文本"
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "该语种的名称；null 表示删除这个语种"
+                    },
+                    "title": "点位类型名称"
                   },
                   "iconKey": {
                     "anyOf": [
@@ -43892,18 +43906,25 @@
                         "minLength": 1,
                         "maxLength": 2000,
                         "description": "中文（必填）"
-                      },
-                      "en": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000,
-                        "description": "英文"
                       }
                     },
                     "required": [
                       "zh"
                     ],
-                    "title": "多语言文本"
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "该语种的名称；null 表示删除这个语种"
+                    },
+                    "title": "点位类型名称"
                   },
                   "iconKey": {
                     "anyOf": [
@@ -81857,6 +81878,16 @@
                                       "items"
                                     ],
                                     "title": "点位图片视频播放编排（v1.4）"
+                                  },
+                                  "typeId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [

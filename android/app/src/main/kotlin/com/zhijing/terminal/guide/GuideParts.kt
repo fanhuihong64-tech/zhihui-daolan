@@ -322,7 +322,7 @@ fun PoiRow(
     val c = LocalTerminalColors.current
     val s = GuideStrings.of(lang)
     val title = content.title(poi, lang)
-    val cat = content.categoryOf(poi)?.let { content.pick(it.names, lang)?.text }
+    val cat = content.kindName(poi, lang)
     // 距离只在同一空间里有意义：别的空间的点位右侧改挂它所在空间的名字（点了会切过去）
     val sameSpace = poi.spaceId == content.space.id
     val here = content.here

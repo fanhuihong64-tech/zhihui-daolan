@@ -1,4 +1,4 @@
-import type { I18nText, PoiIconKey, PoiType, ProjectPoiIcon } from '@zhijing/contract'
+import type { I18nText, PoiIconKey, PoiType, PoiTypeName, ProjectPoiIcon } from '@zhijing/contract'
 import { POI_ICON_MAX_BYTES } from '@zhijing/contract'
 import {
   and,
@@ -320,7 +320,7 @@ export class PoiIconLibrary {
       id: updated.id,
       tenantId: updated.tenantId,
       projectId: updated.projectId,
-      name: updated.name as I18nText,
+      name: updated.name as PoiTypeName,
       icon: assetsById.get(stored.id) ?? null,
       iconKey: (updated.iconKey as PoiType['iconKey']) ?? null,
       sort: updated.sort,

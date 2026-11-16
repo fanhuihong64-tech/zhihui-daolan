@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { auditFieldsSchema, idSchema } from '../conventions/index.js'
-import { assetRefSchema, geoPointSchema, i18nTextSchema, pixelPointSchema } from './common.js'
+import {
+  assetRefSchema,
+  geoPointSchema,
+  i18nTextSchema,
+  pixelPointSchema,
+  poiTypeNameSchema,
+} from './common.js'
 
 /** 图标集（终端体验设计 §9.2，docs/assets/terminal-icons/）：后台 SVG 与终端 VectorDrawable 同源。 */
 export const POI_ICON_KEYS = [
@@ -87,7 +93,7 @@ export const poiTypeSchema = z
     id: idSchema,
     tenantId: idSchema,
     projectId: idSchema,
-    name: i18nTextSchema,
+    name: poiTypeNameSchema,
     icon: assetRefSchema.nullable().meta({ description: '类型图标' }),
     iconKey: poiIconKeySchema.nullable(),
     sort: z.int().meta({ description: '图例排序，小的在前' }),

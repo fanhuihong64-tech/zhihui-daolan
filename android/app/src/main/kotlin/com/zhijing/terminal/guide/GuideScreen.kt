@@ -284,7 +284,7 @@ fun DetailPanel(content: GuideContent, session: GuideSession, poi: PackagePoi, t
     val lang = session.lang
     val s = GuideStrings.of(lang)
     val title = content.title(poi, lang)
-    val cat = content.categoryOf(poi)?.let { content.pick(it.names, lang)?.text }
+    val cat = content.kindName(poi, lang)
     val summary = content.summary(poi, lang)
     val body = content.body(poi, lang)
     val hours = content.pick(poi.openHours, lang)
