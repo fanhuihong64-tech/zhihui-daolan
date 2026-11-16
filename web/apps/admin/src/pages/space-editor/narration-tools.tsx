@@ -22,9 +22,9 @@ type Fields = Pick<PoiText, 'title' | 'summary' | 'body' | 'script'>
 const SKIP = '__skip'
 
 const FIELD_OPTIONS = [
-  { value: 'body', label: '正文', description: '详情页上的完整介绍' },
-  { value: 'script', label: '讲解稿', description: '朗读生成语音用' },
-  { value: 'summary', label: '简介', description: '列表与卡片上的一两句' },
+  { value: 'body', label: '介绍', description: '详情页与语音的完整介绍' },
+  { value: 'script', label: '讲解稿（可选）', description: '只在想让语音念得不一样时写' },
+  { value: 'summary', label: '简介（可选）', description: '默认从介绍自动摘，手写会覆盖' },
 ] as const
 
 async function saveFields(
@@ -365,28 +365,12 @@ export function CompareDialog({
                 onChange={(e) => set(l.lang, 'title', e.target.value)}
               />
               <Textarea
-                aria-label={`${languageNameZh(l.lang)}简介`}
-                placeholder="简介"
-                rows={2}
-                value={d.summary}
-                disabled={off}
-                onChange={(e) => set(l.lang, 'summary', e.target.value)}
-              />
-              <Textarea
-                aria-label={`${languageNameZh(l.lang)}正文`}
-                placeholder="正文"
-                rows={expanded ? 14 : 5}
+                aria-label={`${languageNameZh(l.lang)}介绍`}
+                placeholder="介绍：一段话就够"
+                rows={expanded ? 14 : 6}
                 value={d.body}
                 disabled={off}
                 onChange={(e) => set(l.lang, 'body', e.target.value)}
-              />
-              <Textarea
-                aria-label={`${languageNameZh(l.lang)}讲解稿`}
-                placeholder="讲解稿（留空时朗读正文）"
-                rows={expanded ? 10 : 3}
-                value={d.script}
-                disabled={off}
-                onChange={(e) => set(l.lang, 'script', e.target.value)}
               />
             </section>
           )

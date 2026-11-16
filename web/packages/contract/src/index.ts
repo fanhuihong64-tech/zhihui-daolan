@@ -1,5 +1,6 @@
 export * from './ai/index.js'
 export * from './api/index.js'
+export * from './content/auto-summary.js'
 export * from './conventions/index.js'
 export * from './customize/index.js'
 export * from './datasets/index.js'

@@ -160,7 +160,7 @@ test.describe('点位内容 @poi-content', () => {
     await narration(page).getByRole('button', { name: '整段粘贴' }).click()
     const sheet = page.getByRole('dialog', { name: '整段粘贴，自动分语言' })
     await sheet.getByRole('textbox', { name: '粘贴混排介绍' }).fill(MIXED)
-    await sheet.getByRole('radio', { name: /简介/ }).check()
+    await sheet.getByRole('radio', { name: /^介绍/ }).check()
     const segs = sheet.getByTestId('split-segment')
     await expect(segs).toHaveCount(3)
     await expect(segs.nth(0)).toHaveAttribute('data-lang', 'zh-Hans')
@@ -168,10 +168,10 @@ test.describe('点位内容 @poi-content', () => {
     await expect(segs.nth(2)).toHaveAttribute('data-lang', 'ko')
     await sheet.getByRole('button', { name: '写入 3 种语言' }).click()
     await expect(sheet).toBeHidden({ timeout: 15_000 })
-    await expect(langRow(page, /^韩文/).getByRole('textbox', { name: '韩文简介' })).toHaveValue(
+    await expect(langRow(page, /^韩文/).getByRole('textbox', { name: '韩文介绍' })).toHaveValue(
       '테스트 문장: 한국어 소개입니다.',
     )
-    await expect(langRow(page, /^英文/).getByRole('textbox', { name: '英文简介' })).toHaveValue(
+    await expect(langRow(page, /^英文/).getByRole('textbox', { name: '英文介绍' })).toHaveValue(
       'Test text: this is an English intro.',
     )
 
@@ -186,7 +186,7 @@ test.describe('点位内容 @poi-content', () => {
     await narration(page).getByRole('button', { name: '多语对照' }).click()
     const compare = page.getByRole('dialog', { name: /^多语对照/ })
     await expect(compare.getByTestId('compare-grid')).toBeVisible()
-    await expect(compare.getByRole('textbox', { name: '韩文简介' })).toHaveValue(
+    await expect(compare.getByRole('textbox', { name: '韩文介绍' })).toHaveValue(
       '테스트 문장: 한국어 소개입니다.',
     )
     await compare.press('Escape')
