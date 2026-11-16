@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,10 +28,16 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.zhijing.core.content.FilePackageSource
 import com.zhijing.core.content.GuideContent
 import com.zhijing.core.content.ImportResult
+import com.zhijing.core.content.LoadedPackage
 import com.zhijing.core.content.PackageStore
 import com.zhijing.core.content.PackageTrust
 import com.zhijing.core.design.TerminalTokens
+import com.zhijing.core.map.ViewInsets
 import com.zhijing.core.generated.pkg.PackageLayoutTemplate
+import com.zhijing.core.generated.pkg.PackagePois
+import com.zhijing.core.generated.pkg.PackagePoiText
+import com.zhijing.core.generated.pkg.PackageSpaces
+import com.zhijing.core.generated.pkg.PackageText
 import com.zhijing.core.generated.pkg.PackagePoi
 import com.zhijing.terminal.guide.DetailPanel
 import com.zhijing.terminal.guide.GuideScreen
@@ -86,7 +93,7 @@ class DetailLayoutScreenshotTest {
             if (node.config.contains(SemanticsProperties.Text)) out += node.boundsInRoot
             node.children.forEach(::walk)
         }
-        walk(compose.onRoot().fetchSemanticsNode())
+        walk(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
         return out
     }
 
@@ -178,6 +185,7 @@ class DetailLayoutScreenshotTest {
         val content = imported()
         val session = GuideSession(content, now)
         var template by mutableStateOf(PackageLayoutTemplate.MAP)
+        var masks by mutableStateOf<List<Rect>>(emptyList())
         compose.mainClock.autoAdvance = false
         compose.setContent {
             val c = LocalTerminalColors.current
@@ -196,10 +204,16 @@ class DetailLayoutScreenshotTest {
                             }
                         }
                     }
+                    Canvas(Modifier.matchParentSize()) {
+                        masks.forEach { r -> drawRect(TerminalTokens.Light.surfacePage, topLeft = r.topLeft, size = r.size) }
+                    }
                 }
             }
         }
         capture("$namePrefix-map")
+        masks = textBounds()
+        capture("$namePrefix-map-notext")
+        masks = emptyList()
         template = PackageLayoutTemplate.LIST
         capture("$namePrefix-list")
         template = PackageLayoutTemplate.LARGE
@@ -309,6 +323,226 @@ class DetailLayoutScreenshotTest {
         val camera = MapCamera(content.basemap.width.toDouble(), content.basemap.height.toDouble())
         compose.mainClock.autoAdvance = false
         compose.setContent { TerminalTheme { GuideScreen(content, session, camera, now) } }
+        capture(name)
+    }
+
+    // —— 返工一新增：多语种首页、长英文名详情、贴边点位 ——
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun homeLanguagesPortrait() = homeLanguageStates("home-lang-portrait", true)
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun homeLanguagesLandscape() = homeLanguageStates("home-lang-landscape", false)
+
+    @Test
+    @Config(sdk = [35], qualifiers = SMALL_PORTRAIT)
+    fun homeLanguagesSmallPortrait() = homeLanguageStates("home-lang-small-portrait", true)
+
+    @Test
+    @Config(sdk = [35], qualifiers = SMALL_LANDSCAPE)
+    fun homeLanguagesSmallLandscape() = homeLanguageStates("home-lang-small-landscape", false)
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun homeLargeTextPortrait() = homeLargeText("home-large-text-portrait", true)
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun homeLargeTextLandscape() = homeLargeText("home-large-text-landscape", false)
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun longNamePortrait() = longNameDetail("detail-longname-portrait", true)
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun longNameLandscape() = longNameDetail("detail-longname-landscape", false)
+
+    @Test
+    @Config(sdk = [35], qualifiers = PORTRAIT)
+    fun edgePortrait() = edgeShot("center-edge-portrait", true)
+
+    @Test
+    @Config(sdk = [35], qualifiers = LANDSCAPE)
+    fun edgeLandscape() = edgeShot("center-edge-landscape", false)
+
+    private fun homeLanguageStates(namePrefix: String, portrait: Boolean) {
+        val content = imported()
+        val session = GuideSession(content, now)
+        var lang by mutableStateOf("en")
+        var template by mutableStateOf(PackageLayoutTemplate.MAP)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.key(lang, template) {
+                TerminalTheme { HomeFrame(content, session, template, portrait, now) }
+            }
+        }
+        for (l in listOf("en", "ja", "ko")) {
+            lang = l
+            session.lang = l
+            for (t in listOf(PackageLayoutTemplate.MAP, PackageLayoutTemplate.LIST, PackageLayoutTemplate.LARGE)) {
+                template = t
+                capture("$namePrefix-$l-${t.name.lowercase()}")
+            }
+        }
+    }
+
+    private fun homeLargeText(name: String, portrait: Boolean) {
+        val content = imported()
+        val session = GuideSession(content, now)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            TerminalTheme(fontCoefficientOverride = 1.25f) {
+                HomeFrame(content, session, PackageLayoutTemplate.MAP, portrait, now)
+            }
+        }
+        capture(name)
+    }
+
+    @Composable
+    private fun HomeFrame(
+        content: GuideContent,
+        session: GuideSession,
+        template: PackageLayoutTemplate,
+        portrait: Boolean,
+        now: Long,
+    ) {
+        val c = LocalTerminalColors.current
+        Box(Modifier.fillMaxSize().background(c.surfacePage)) {
+            if (portrait) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(0.55f).fillMaxWidth().background(TerminalTokens.Light.surfaceRaised))
+                    HomePanel(content, session, template, true, now, Modifier.weight(0.45f).fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(TerminalTokens.Light.surfaceRaised))
+                    Box(Modifier.width(600.dp).fillMaxHeight().background(c.surfacePanel)) {
+                        HomePanel(content, session, template, false, now, Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+    }
+
+    private fun longNameDetail(name: String, portrait: Boolean) {
+        // v11 有英文长正文；长英文名只改英文标题，正文仍用夹具里的英文正文（不编业务内容）
+        val content = imported("fixture-v11.zip")
+        val base = hall(content)
+        val poi = base.copy(
+            texts = base.texts.map {
+                if (it.lang == "en") it.copy(title = "Visitor Centre & Ticket Hall") else it
+            },
+            images = emptyList(),
+            videos = emptyList(),
+            audio = emptyList(),
+            playback = null,
+        )
+        val session = GuideSession(content, now)
+        session.lang = "en"
+        val tiles = TileSource(content.basemap, content.basemapFile)
+        val player = StaticNarration(NarrationState())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val c = LocalTerminalColors.current
+            TerminalTheme {
+                CompositionLocalProvider(LocalNarration provides player) {
+                    Box(Modifier.fillMaxSize().background(c.surfacePage)) {
+                        if (portrait) {
+                            Column(Modifier.fillMaxSize()) {
+                                Box(Modifier.weight(0.34f).fillMaxWidth().background(TerminalTokens.Light.surfaceRaised))
+                                Box(Modifier.weight(0.66f).fillMaxWidth()) {
+                                    DetailPanel(content, session, poi, tiles, Modifier.fillMaxSize())
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxSize()) {
+                                Box(Modifier.weight(1f).fillMaxHeight().background(TerminalTokens.Light.surfaceRaised))
+                                Box(Modifier.width(600.dp).fillMaxHeight().background(c.surfacePanel)) {
+                                    DetailPanel(content, session, poi, tiles, Modifier.fillMaxSize())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        capture(name)
+    }
+
+    /** 2 空间测试包（同 MultiScreenShotTest）：s2 上有一个贴右缘的点位（x=1420 / 1600） */
+    private fun twoSpaceContent(): GuideContent {
+        val dir = java.io.File(tmp.root, "two")
+        dir.mkdirs()
+        val zipFile = java.io.File(dir, "fixture-v12.zip")
+        zipFile.writeBytes(javaClass.classLoader!!.getResourceAsStream("fixture-v12.zip")!!.readBytes())
+        val root = java.io.File(dir, "content")
+        val store = PackageStore(root, PackageTrust.parse(DEV_KEY))
+        assertTrue(store.importPackage(FilePackageSource(zipFile)).let { it is ImportResult.Activated || it is ImportResult.Unchanged })
+        val pkg = store.active()!!
+        val first = pkg.spaces.spaces.first()
+        val f1 = first.copy(names = listOf(PackageText("zh-Hans", "1F"), PackageText("en", "1F")))
+        val f2 = first.copy(id = "s2", names = listOf(PackageText("zh-Hans", "2F"), PackageText("en", "2F")))
+        fun moved(id: String, title: String, en: String, x: Double, y: Double) =
+            pkg.pois.pois.first { it.texts.first().title == id }.copy(
+                id = "f2-$id",
+                spaceId = "s2",
+                x = x,
+                y = y,
+                labelPrinted = false,
+                texts = listOf(PackagePoiText("zh-Hans", title), PackagePoiText("en", en)),
+            )
+        val second = listOf(
+            moved("HALL B", "2F 观景平台东侧入口", "2F East entrance", 1420.0, 260.0),
+            moved("GATE A", "东南出口", "Southeast exit", 1120.0, 760.0),
+        )
+        val p = LoadedPackage(
+            pkg.slot,
+            pkg.manifest,
+            PackageSpaces(listOf(f1, f2)),
+            PackagePois(pkg.pois.pois + second, pkg.pois.icons),
+            pkg.routes,
+            pkg.device,
+            java.io.File(java.io.File(root, "slots"), pkg.slot),
+            java.io.File(root, "blobs"),
+        )
+        return GuideContent(p)
+    }
+
+    private fun edgeShot(name: String, portrait: Boolean) {
+        android.provider.Settings.Global.putFloat(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            0f,
+        )
+        val content = twoSpaceContent()
+        val session = GuideSession(content, now)
+        session.switchSpace("s2")
+        val active = session.content
+        val poi = active.pois.first { it.texts.first().title.startsWith("2F 观景") }
+        session.select(poi.id)
+        val camera = MapCamera(active.basemap.width.toDouble(), active.basemap.height.toDouble())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.key(session.mode, session.selectedId) {
+                TerminalTheme { GuideScreen(active, session, camera, now) }
+            }
+        }
+        repeat(30) { compose.mainClock.advanceTimeBy(16) }
+        compose.waitForIdle()
+        // 放到最大清晰缩放再取景：贴边点位允许地图越界，越界处由底图边缘色填（不出黑边）
+        compose.runOnIdle {
+            camera.scale = camera.maxScale
+            camera.focusInInsets(
+                poi.x,
+                poi.y,
+                insets = ViewInsets(top = 40.0, right = 184.0, bottom = 40.0, left = 40.0),
+                keep = emptyList(),
+                animate = false,
+            )
+        }
         capture(name)
     }
 

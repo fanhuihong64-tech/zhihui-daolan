@@ -1,5 +1,11 @@
 package com.zhijing.core.map
 
+import com.zhijing.core.content.PathResult
+import com.zhijing.core.content.RouteEndpoint
+import com.zhijing.core.content.RouteLeg
+import com.zhijing.core.content.RoutePlan
+import com.zhijing.core.content.RouteSteps
+import com.zhijing.core.content.StepKind
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -59,5 +65,67 @@ class NavTurnTest {
         assertEquals(NavTurn.RIGHT, NavDirections.at(-100.0, 0.0, 0.0, 0.0, 0.0, 100.0))
         // 继续向右：直行
         assertEquals(NavTurn.STRAIGHT, NavDirections.at(-100.0, 0.0, 0.0, 0.0, 100.0, 0.0))
+    }
+}
+
+
+/** 同一条折线：RouteSteps（步骤文案）与 NavDirections.at（图上转向点）判定一致，不各算各的 */
+class RouteStepsDirectionConsistencyTest {
+    private fun plan(points: List<Pair<Double, Double>>): RoutePlan.Reachable {
+        val path = PathResult(
+            nodeIds = emptyList(),
+            edgeIds = emptyList(),
+            length = 0.0,
+            cost = 0.0,
+            hasStairs = false,
+            points = points,
+        )
+        val leg = RouteLeg(path, RouteEndpoint.Slot("a"), RouteEndpoint.Poi("b"), null, null)
+        return RoutePlan.Reachable(
+            legs = listOf(leg),
+            order = listOf(0),
+            meters = null,
+            seconds = null,
+            lengthPx = 0.0,
+            hasStairs = false,
+            accessible = true,
+        )
+    }
+
+    private fun turnAt(points: List<Pair<Double, Double>>, index: Int): NavTurn {
+        val a = points[index - 1]
+        val b = points[index]
+        val c = points[index + 1]
+        return NavDirections.at(a.first, a.second, b.first, b.second, c.first, c.second)
+    }
+
+    @Test
+    fun routeStepsLeftAndRightMatchNavDirections() {
+        val cases = listOf(
+            // 向右走，再向上：左转
+            listOf(0.0 to 100.0, 100.0 to 100.0, 100.0 to 0.0) to 1,
+            // 向右走，再向下：右转
+            listOf(0.0 to 100.0, 100.0 to 100.0, 100.0 to 200.0) to 1,
+        )
+        for ((points, index) in cases) {
+            val expected = turnAt(points, index)
+            val steps = RouteSteps.of(plan(points), metric = false)
+            val stepTurn = steps.mapNotNull {
+                when (it.kind) {
+                    StepKind.LEFT -> NavTurn.LEFT
+                    StepKind.RIGHT -> NavTurn.RIGHT
+                    else -> null
+                }
+            }.single()
+            assertEquals(expected, stepTurn)
+        }
+    }
+
+    @Test
+    fun routeStepsStraightWhenBarelyBent() {
+        val points = listOf(0.0 to 100.0, 100.0 to 100.0, 200.0 to 105.0)
+        val steps = RouteSteps.of(plan(points), metric = false)
+        assertEquals(listOf(StepKind.START, StepKind.ARRIVE), steps.map { it.kind })
+        assertEquals(NavTurn.STRAIGHT, turnAt(points, 1))
     }
 }
