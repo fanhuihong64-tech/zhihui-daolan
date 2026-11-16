@@ -418,7 +418,12 @@ function TypeRow({
       return
     }
     void run(
-      () => api.poi.updateType({ id: type.id, expectedVersion: type.version, name: { zh: next } }),
+      () =>
+        api.poi.updateType({
+          id: type.id,
+          expectedVersion: type.version,
+          name: { ...type.name, zh: next },
+        }),
       '已改名',
     )
   }
