@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ProjectLanguage } from '@zhijing/contract'
-import { act, createElement as h, type ReactElement } from 'react'
+import { act, createElement as h, type ReactElement, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Cell } from '../src/pages/content/shared.tsx'
-import { LangRow } from '../src/pages/space-editor/narration-panel.tsx'
+import { LangRow, TextSheet } from '../src/pages/space-editor/narration-panel.tsx'
 
 /**
  * 点位面板「介绍与讲解」的编辑面（二期 2C）：默认只有标题 + 介绍，
@@ -29,7 +29,40 @@ vi.mock('../src/auth/session.tsx', () => ({
   can: () => true,
 }))
 
+// 抽屉用真实的对话壳在 jsdom 里会依赖焦点陷阱；只换掉 Sheet 与 toast，其余控件保持真实
+vi.mock('@zhijing/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@zhijing/ui')>()
+  return {
+    ...actual,
+    Sheet: ({
+      open = true,
+      children,
+      footer,
+    }: {
+      open?: boolean
+      children?: ReactNode
+      footer?: ReactNode
+    }) => (open === false ? null : h('div', { role: 'dialog' }, children, footer)),
+    useToast: () => ({ toast: () => {} }),
+  }
+})
+
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+// Tabs / 抽屉的动效判断要 matchMedia（jsdom 没有）
+if (!window.matchMedia) {
+  Object.defineProperty(window, 'matchMedia', {
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  })
+}
 
 const zh = { lang: 'zh-Hans', isDefault: true, enabled: true } as unknown as ProjectLanguage
 
@@ -78,6 +111,21 @@ function render(ui: ReactElement) {
     ),
   )
 }
+
+function renderPlain(ui: ReactElement) {
+  act(() =>
+    root.render(
+      h(QueryClientProvider, { client: qc }, h('div', null, ui)) as ReactElement<
+        Record<string, unknown>
+      >,
+    ),
+  )
+}
+
+const buttonByText = (label: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === label) as
+    | HTMLButtonElement
+    | undefined
 
 function row(cellValue: Cell | undefined) {
   return h(LangRow, {
@@ -147,7 +195,22 @@ describe('点位面板：介绍简化', () => {
     expect(container.querySelector('textarea[aria-label="简体中文介绍"]')).toBeTruthy()
     expect(container.querySelector('input[aria-label="简体中文简介"]')).toBeNull()
     expect(container.querySelector('textarea[aria-label="简体中文讲解稿"]')).toBeNull()
-    expect(container.textContent).toContain('另写讲解稿')
+    for (const label of ['另写讲解稿', '全屏写']) {
+      const button = buttonByText(label)
+      expect(button, label).toBeTruthy()
+      expect(button?.className, label).toContain('h-(--zj-control-lg)')
+    }
+  })
+
+  it('自动简介时可展开「改简介」；「改简介/用自动简介」也是 44px 触控高', async () => {
+    render(row(cell({ summary: body })))
+    const change = buttonByText('改简介')
+    expect(change).toBeTruthy()
+    expect(change?.className).toContain('h-(--zj-control-lg)')
+    await click(change as HTMLButtonElement)
+    const auto = buttonByText('用自动简介')
+    expect(auto).toBeTruthy()
+    expect(auto?.className).toContain('h-(--zj-control-lg)')
   })
 
   it('介绍写好后自动摘出简介；「改简介」展开，「用自动简介」清空', async () => {
@@ -215,5 +278,26 @@ describe('点位面板：介绍简化', () => {
       body,
       script: '原来的讲解稿',
     })
+  })
+
+  it('抽屉里的「改简介」也是 44px 触控高', () => {
+    const rowData = {
+      poiId: 'poi-1',
+      name: '示例点位',
+      code: null,
+      cells: { 'zh-Hans': cell({ summary: body }) },
+    } as unknown as Parameters<typeof TextSheet>[0]['row']
+    renderPlain(
+      h(TextSheet, {
+        row: rowData,
+        languages: [zh],
+        lang: 'zh-Hans',
+        onLang: () => {},
+        onClose: () => {},
+      }),
+    )
+    const change = buttonByText('改简介')
+    expect(change).toBeTruthy()
+    expect(change?.className).toContain('h-(--zj-control-lg)')
   })
 })

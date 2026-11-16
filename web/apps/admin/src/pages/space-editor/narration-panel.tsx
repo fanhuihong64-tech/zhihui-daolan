@@ -58,6 +58,7 @@ import {
   type Fields,
   fieldsOf,
   payloadOf,
+  SMALL_ACTION_CLASS,
   type SummaryMode,
   summaryModeOf,
   visibleIssues,
@@ -461,10 +462,7 @@ export function LangRow({
               type="button"
               disabled={!canEdit}
               onClick={() => persist({ summary: '' }, { mode: 'auto' })}
-              className={cx(
-                focusRing,
-                'h-(--zj-control-lg) shrink-0 rounded-control text-caption text-text-secondary hover:text-text-primary',
-              )}
+              className={cx(focusRing, SMALL_ACTION_CLASS, 'shrink-0')}
             >
               用自动简介
             </button>
@@ -480,10 +478,7 @@ export function LangRow({
                 setDraft({ ...draft, summary })
                 requestAnimationFrame(() => summaryRef.current?.focus())
               }}
-              className={cx(
-                focusRing,
-                'shrink-0 rounded-control text-caption text-text-secondary hover:text-text-primary',
-              )}
+              className={cx(focusRing, SMALL_ACTION_CLASS, 'shrink-0')}
             >
               改简介
             </button>
@@ -518,10 +513,7 @@ export function LangRow({
               type="button"
               disabled={!canEdit}
               onClick={() => persist({ script: '' }, { open: false })}
-              className={cx(
-                focusRing,
-                'inline-flex h-(--zj-control-lg) items-center gap-1 self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
-              )}
+              className={cx(focusRing, SMALL_ACTION_CLASS, 'gap-1 self-start')}
             >
               改回念介绍
             </button>
@@ -533,10 +525,7 @@ export function LangRow({
               setScriptOpen(true)
               requestAnimationFrame(() => scriptRef.current?.focus())
             }}
-            className={cx(
-              focusRing,
-              'inline-flex h-(--zj-control-lg) items-center gap-1 self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
-            )}
+            className={cx(focusRing, SMALL_ACTION_CLASS, 'gap-1 self-start')}
           >
             <PencilLine {...icon} aria-hidden />
             另写讲解稿
@@ -547,10 +536,7 @@ export function LangRow({
         <button
           type="button"
           onClick={onExpand}
-          className={cx(
-            focusRing,
-            'inline-flex items-center gap-1 rounded-control text-caption text-text-secondary hover:text-text-primary',
-          )}
+          className={cx(focusRing, SMALL_ACTION_CLASS, 'gap-1')}
         >
           <Maximize2 {...icon} aria-hidden />
           全屏写
@@ -856,10 +842,7 @@ export function TextSheet({
                 setSummaryMode('auto')
                 setDraft({ ...draft, summary: '' })
               }}
-              className={cx(
-                focusRing,
-                'inline-flex h-(--zj-control-lg) items-center self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
-              )}
+              className={cx(focusRing, SMALL_ACTION_CLASS, 'self-start')}
             >
               用自动简介
             </button>
@@ -874,10 +857,7 @@ export function TextSheet({
                 setSummaryMode('custom')
                 setDraft({ ...draft, summary })
               }}
-              className={cx(
-                focusRing,
-                'shrink-0 rounded-control text-caption text-text-secondary hover:text-text-primary',
-              )}
+              className={cx(focusRing, SMALL_ACTION_CLASS, 'shrink-0')}
             >
               改简介
             </button>
@@ -902,10 +882,7 @@ export function TextSheet({
                 setScriptOpen(false)
                 setDraft({ ...draft, script: '' })
               }}
-              className={cx(
-                focusRing,
-                'inline-flex h-(--zj-control-lg) items-center self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
-              )}
+              className={cx(focusRing, SMALL_ACTION_CLASS, 'self-start')}
             >
               改回念介绍
             </button>
@@ -913,7 +890,7 @@ export function TextSheet({
         ) : (
           <Button
             variant="ghost"
-            size="sm"
+            size="lg"
             className="self-start"
             disabled={locked}
             leading={<PencilLine {...icon} aria-hidden />}

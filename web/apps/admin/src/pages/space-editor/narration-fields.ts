@@ -48,6 +48,10 @@ export function payloadOf(
   }
 }
 
+/** 次级文字按钮：触控高度与其它控件一致（44px），外观仍是弱按钮 */
+export const SMALL_ACTION_CLASS =
+  'inline-flex h-(--zj-control-lg) items-center rounded-control text-caption text-text-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50'
+
 /** 质检里与「不设字数上限、讲解稿可选」冲突的提示不展示（服务端规则不动） */
 export function visibleIssues<T extends { rule: string; field: string }>(
   issues: readonly T[],
