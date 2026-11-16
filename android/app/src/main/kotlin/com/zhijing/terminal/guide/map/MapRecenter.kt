@@ -18,6 +18,8 @@ import com.zhijing.terminal.guide.GuideMode
 import com.zhijing.terminal.guide.GuideSession
 import com.zhijing.terminal.guide.MapCamera
 import com.zhijing.terminal.guide.NavView
+import com.zhijing.terminal.guide.reducedMotion
+import com.zhijing.terminal.ui.theme.ZjEase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -52,19 +54,22 @@ fun MapRecenter(
     }
     val navigating = session.mode == GuideMode.NAV && nav != null
     val detail = session.mode == GuideMode.DETAIL && session.selected != null
+    val reduced = reducedMotion()
     LaunchedEffect(camera.lastTouchMs, seconds, session.mode, session.selectedId, nav?.reachable, navigating, content.mapKey) {
         if (seconds <= 0 || camera.lastTouchMs == 0L) return@LaunchedEffect
         delay(seconds * 1000L)
         if (camera.viewWidth <= 0) return@LaunchedEffect
         val target = when {
-            // 导航回中：全程 + 起终点（连同印刷字缓冲区，见 MapViewport.fitAll）
+            // 导航回中：全程 + 起终点（连同印刷字缓冲区，见 MapViewport.fitAll），扣掉 NavPanel 遮挡区的同一套 insets
             navigating -> camera.fitCamera(content, nav!!.fitPoints(content), insets)
-            // 点位详情：选中点位与「您在这里」一起放进视野
+            // 点位详情：选中点位与「您在这里」一起放进可见区（insets 已扣掉详情栏 / 按钮列）
             detail -> camera.defaultView(content, listOfNotNull(session.selected?.let { it.x to it.y }, content.here), insets).camera
             // 首页：当前空间全部点位 + 印字缓冲区
             else -> camera.cleanView(content, emptyList(), insets).camera
         }
-        if (target != null) camera.recenter(target)
+        if (target != null) {
+            if (reduced) camera.place(target) else camera.recenter(target)
+        }
     }
 }
 
@@ -90,7 +95,8 @@ fun AnimateCamera(camera: MapCamera) {
             val now = withFrameNanos { it }
             if (camera.animTarget != target) return@LaunchedEffect
             val t = ((now - start) / 1_000_000.0 / MapViewport.RECENTER_ANIMATION_MS).coerceAtMost(1.0)
-            val v = MapViewport.interpolate(from, target, MapViewport.easeInOutCubic(t))
+            // 与界面同一条 cubic-bezier(0.22, 1, 0.36, 1)，不做弹跳；减弱动效由调用方直接 place
+            val v = MapViewport.interpolate(from, target, ZjEase.transform(t.toFloat()).toDouble())
             camera.cx = v.cx
             camera.cy = v.cy
             camera.scale = v.scale
