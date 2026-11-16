@@ -3,6 +3,7 @@
  *
  * 管理员只写介绍，简介不用另写。规则（后台预览、服务端内容包共用这一份）：
  * - 断句：。！？；!?; 与换行；拉丁句点只在后面是空白或结尾时算句末（3.14、e.g 不断开）
+ * - 换行切出来、末尾没有句末标点的句子补一个（中日韩「。」，拉丁「.」），避免拼接后粘连
  * - 取开头 1–2 句：第一句不到上限一半时再带第二句，超过就不带
  * - 上限：中日韩 60 字，其他语言 140 字符；省略号算在上限内
  * - 超长先按句末收，再按空格收口（不劈断拉丁词），按字形簇切（不劈断表情）
@@ -59,10 +60,25 @@ function limitOf(text: string, lang: string | null | undefined): number {
 /** 断句：保留句末标点；连续省略号不拆开，换行即句末 */
 function splitSentences(text: string): string[] {
   const parts = text.split(/(?<=[。！？；!?;])\s*|(?<=\.)(?=\s|$)|\n+/u)
-  return parts.map(collapseWhitespace).filter(Boolean)
+  return parts.map(collapseWhitespace).filter(Boolean).map(ensureSentenceEnd)
 }
 
 const CJK_CHAR = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u
+const SENTENCE_END = /[。！？；!?;.…]/
+const CLOSING = /[”’」』）)\]】》]/u
+
+/** 末尾是否已有句末标点（允许后面跟着引号/括号） */
+function hasSentenceEnd(text: string): boolean {
+  let i = text.length - 1
+  while (i >= 0 && CLOSING.test(text[i] as string)) i--
+  return i >= 0 && SENTENCE_END.test(text[i] as string)
+}
+
+/** 换行切出来的句子没有句末标点时补一个，避免「游客中心提供轮椅租借」粘连 */
+function ensureSentenceEnd(text: string): string {
+  if (!text || hasSentenceEnd(text)) return text
+  return `${text}${CJK_CHAR.test(text) ? '。' : '.'}`
+}
 
 /** 中文、日文、韩文句子之间不加空格；拉丁句子之间留一个空格 */
 function joiner(a: string, b: string): string {

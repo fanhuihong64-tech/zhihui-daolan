@@ -49,8 +49,20 @@ describe('autoSummary：从介绍里摘列表上的一两句', () => {
     expect(autoSummary(body, 'en')).toBe(body)
   })
 
-  it('换行也算断句', () => {
-    expect(autoSummary('第一行介绍\n第二行介绍\n第三行', 'zh-Hans')).toBe('第一行介绍第二行介绍')
+  it('换行也算断句；换行切出的句子没有句末标点时补一个，不粘连', () => {
+    expect(autoSummary('第一行介绍\n第二行介绍\n第三行', 'zh-Hans')).toBe(
+      '第一行介绍。第二行介绍。',
+    )
+    expect(autoSummary('游客中心\n提供轮椅租借\n还有母婴室', 'zh-Hans')).toBe(
+      '游客中心。提供轮椅租借。',
+    )
+    expect(autoSummary('East Gate\nThe gate opens at nine.', 'en')).toBe(
+      'East Gate. The gate opens at nine.',
+    )
+  })
+
+  it('标题行 + 正文：标题行补句号，正文原有标点不重复', () => {
+    expect(autoSummary('东门\n东门在园区北侧。', 'zh-Hans')).toBe('东门。东门在园区北侧。')
   })
 
   it('空文本、只有空白、只有标题（没有介绍）都返回空串', () => {
