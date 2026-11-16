@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ContentRow, PoiText, ProjectLanguage } from '@zhijing/contract'
+import type { ContentRow, ProjectLanguage } from '@zhijing/contract'
 import { defaultVoiceOf } from '@zhijing/core'
 import {
   Button,
@@ -24,6 +24,7 @@ import {
   Languages,
   Maximize2,
   Pause,
+  PencilLine,
   Play,
   RefreshCw,
   WandSparkles,
@@ -52,12 +53,16 @@ import {
   voiceShortName,
 } from '../content/voice-jobs.ts'
 import { LoadError, toUserMessage } from '../states.tsx'
+import {
+  effectiveSummary,
+  type Fields,
+  fieldsOf,
+  payloadOf,
+  type SummaryMode,
+  summaryModeOf,
+  visibleIssues,
+} from './narration-fields.ts'
 import { CompareDialog, PasteSplitSheet, useFillMissing } from './narration-tools.tsx'
-
-type Fields = Pick<PoiText, 'title' | 'summary' | 'body' | 'script'>
-const EMPTY: Fields = { title: '', summary: '', body: '', script: '' }
-const fieldsOf = (t: PoiText | null | undefined): Fields =>
-  t ? { title: t.title, summary: t.summary, body: t.body, script: t.script } : EMPTY
 
 export function usePoiContent(poiId: string) {
   return useQuery({
@@ -67,9 +72,9 @@ export function usePoiContent(poiId: string) {
 }
 
 /**
- * 点位面板「介绍与讲解」：按项目启用语种每种一行——标题与简介就地编辑（长文进抽屉）、状态、讲解音频
- * （试听、时长、生成 / 重新生成、过期提示）、声音。顶部一键为本点位生成全部语种。
- * 人写的文字保存即为已审（可发布）；机器译稿要点「通过」。只有已审的进内容包。
+ * 点位面板「介绍与讲解」：按项目启用语种每种一行——标题 + 一段介绍就地编辑；简介从介绍自动摘（可改），
+ * 讲解稿默认收起（语音念介绍）；讲解音频挂在介绍下（试听、时长、生成 / 重新生成、过期提示）、声音。
+ * 顶部一键为本点位生成全部语种。人写的文字保存即为已审（可发布）；机器译稿要点「通过」。
  */
 export function NarrationPanel({
   projectId,
@@ -313,7 +318,7 @@ export function NarrationPanel({
   )
 }
 
-function LangRow({
+export function LangRow({
   lang,
   cell,
   poiId,
@@ -342,29 +347,48 @@ function LangRow({
 }) {
   const session = useSession()
   const text = cell?.text ?? null
-  const [open, setOpen] = useState(Boolean(text))
-  useEffect(() => {
-    if (text) setOpen(true)
-  }, [text])
+  const name = langName(lang.lang)
   const save = useSaveText(poiId, lang.lang)
-  const [draft, setDraft] = useState({ title: text?.title ?? '', summary: text?.summary ?? '' })
-  useEffect(() => {
-    setDraft({ title: text?.title ?? '', summary: text?.summary ?? '' })
-  }, [text?.title, text?.summary])
-  // 实时预览：默认语种的草稿输入即上报（父级合并时按值去重，不会循环渲染）
-  useEffect(() => {
-    onTextDraft?.(draft)
-  }, [draft, onTextDraft])
-  const titleRef = useRef<HTMLInputElement>(null)
+  const [draft, setDraft] = useState<Fields>(() => fieldsOf(text))
+  const [summaryMode, setSummaryMode] = useState<SummaryMode>(() => summaryModeOf(text, lang.lang))
+  const [scriptOpen, setScriptOpen] = useState(() => Boolean(text?.script.trim()))
+  const summaryRef = useRef<HTMLInputElement>(null)
+  const scriptRef = useRef<HTMLTextAreaElement>(null)
   const id = useId()
   const canEdit = can(session, 'content.translation.edit') && text?.status !== 'locked'
-  const commit = () => {
-    if (draft.title === (text?.title ?? '') && draft.summary === (text?.summary ?? '')) return
-    if (!text && !draft.title.trim() && !draft.summary.trim()) return
-    save.mutate({ fields: draft, version: text?.version })
+  const summary = effectiveSummary(draft.body, draft.summary, summaryMode, lang.lang)
+  // 实时预览：默认语种的草稿输入即上报（父级合并时按值去重，不会循环渲染）
+  useEffect(() => {
+    onTextDraft?.({ title: draft.title, summary })
+  }, [draft.title, summary, onTextDraft])
+  // 只有服务端版本变了（保存回来 / 换点位）才对齐，不覆盖正在输入的内容
+  useEffect(() => {
+    setDraft(fieldsOf(text))
+    setSummaryMode(summaryModeOf(text, lang.lang))
+    setScriptOpen(Boolean(text?.script.trim()))
+  }, [text?.id, text?.version, lang.lang])
+
+  const reference = payloadOf(fieldsOf(text), {
+    summaryMode: summaryModeOf(text, lang.lang),
+    scriptOpen: Boolean(text?.script.trim()),
+  })
+  const persist = (patch: Partial<Fields>, opts: { mode?: SummaryMode; open?: boolean } = {}) => {
+    if (!canEdit) return
+    const next = { ...draft, ...patch }
+    const mode = opts.mode ?? summaryMode
+    const open = opts.open ?? scriptOpen
+    setDraft(next)
+    setSummaryMode(mode)
+    setScriptOpen(open)
+    const payload = payloadOf(next, { summaryMode: mode, scriptOpen: open })
+    const dirty = (Object.keys(payload) as (keyof Fields)[]).some(
+      (k) => payload[k] !== reference[k],
+    )
+    if (!dirty) return
+    if (!text && !payload.title.trim() && !payload.body.trim() && !payload.script.trim()) return
+    save.mutate({ fields: payload, version: text?.version })
   }
   const status = cell?.audio.status ?? 'missing'
-  const name = langName(lang.lang)
 
   return (
     <li className="flex flex-col gap-3 py-4" aria-labelledby={`${id}-name`}>
@@ -389,79 +413,152 @@ function LangRow({
           )}
         </span>
       </div>
-      {!open ? (
-        <button
-          type="button"
+      <div className="flex flex-col gap-2">
+        <Input
+          aria-label={`${name}标题`}
+          placeholder="标题"
+          value={draft.title}
           disabled={!canEdit}
-          onClick={() => {
-            setOpen(true)
-            requestAnimationFrame(() => titleRef.current?.focus())
-          }}
+          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          onBlur={() => persist({})}
+          onKeyDown={(e) => e.key === 'Enter' && persist({})}
+        />
+        <div
           className={cx(
-            focusRing,
-            'flex h-(--zj-control-lg) items-center rounded-control border border-dashed border-line-strong px-3 text-left text-small text-text-muted transition-colors hover:bg-surface-hover',
+            'rounded-control border px-3 py-2 transition-colors',
+            draft.body.trim()
+              ? 'border-line-hairline bg-surface-card'
+              : 'border-dashed border-line-strong bg-surface-raised',
           )}
         >
-          缺 · 点击填写{name}介绍
-        </button>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <Input
-            ref={titleRef}
-            aria-label={`${name}标题`}
-            placeholder="标题"
-            value={draft.title}
+          <textarea
+            aria-label={`${name}介绍`}
+            placeholder="介绍：一段话就够。简介自动从这段里摘，语音默认念这段"
+            rows={3}
+            value={draft.body}
             disabled={!canEdit}
-            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === 'Enter' && commit()}
+            className={cx(
+              focusRing,
+              'field-sizing-content block max-h-(--zj-layout-popover) w-full resize-none overflow-y-auto bg-transparent text-body text-text-primary placeholder:text-(--zj-input-placeholder) disabled:cursor-not-allowed disabled:opacity-50',
+            )}
+            onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+            onBlur={() => persist({})}
           />
-          <Textarea
-            aria-label={`${name}简介`}
-            placeholder="简介：列表、卡片与屏保上的一两句"
-            rows={2}
-            value={draft.summary}
-            disabled={!canEdit}
-            onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
-            onBlur={commit}
-          />
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        </div>
+        {summaryMode === 'custom' ? (
+          <div className="flex items-end gap-2">
+            <Input
+              ref={summaryRef}
+              aria-label={`${name}简介`}
+              placeholder="简介：列表、卡片上的一两句"
+              className="flex-1"
+              value={draft.summary}
+              disabled={!canEdit}
+              onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
+              onBlur={() => persist({})}
+            />
             <button
               type="button"
-              onClick={onExpand}
+              disabled={!canEdit}
+              onClick={() => persist({ summary: '' }, { mode: 'auto' })}
               className={cx(
                 focusRing,
-                'inline-flex items-center gap-1 rounded-control text-caption text-text-secondary hover:text-text-primary',
+                'h-(--zj-control-lg) shrink-0 rounded-control text-caption text-text-secondary hover:text-text-primary',
               )}
             >
-              <Maximize2 {...icon} aria-hidden />
-              正文与讲解稿
-              {text && (
-                <span className="font-mono tabular-nums text-text-muted">
-                  · {text.units}
-                  {['zh-Hans', 'zh-Hant', 'ja', 'ko'].includes(lang.lang) ? ' 字' : ' 词'}
-                </span>
-              )}
+              用自动简介
             </button>
-            {text?.status === 'machine' && can(session, 'content.translation.review') && (
-              <ApproveButton id={text.id} projectId={projectId} />
-            )}
           </div>
-        </div>
-      )}
-      {text && (
-        <AudioStrip
-          lang={lang}
-          cell={cell as Cell}
-          hasScript={text.units > 0}
-          generating={generating}
-          playing={playing}
-          edgeOk={edgeOk}
-          busy={busy}
-          onPlay={onPlay}
-          onGenerate={onGenerate}
-        />
-      )}
+        ) : summary ? (
+          <div className="flex items-start justify-between gap-2">
+            <p className="min-w-0 text-caption text-text-muted">{summary}</p>
+            <button
+              type="button"
+              disabled={!canEdit}
+              onClick={() => {
+                setSummaryMode('custom')
+                setDraft({ ...draft, summary })
+                requestAnimationFrame(() => summaryRef.current?.focus())
+              }}
+              className={cx(
+                focusRing,
+                'shrink-0 rounded-control text-caption text-text-secondary hover:text-text-primary',
+              )}
+            >
+              改简介
+            </button>
+          </div>
+        ) : null}
+        {text && (
+          <AudioStrip
+            lang={lang}
+            cell={cell as Cell}
+            hasScript={text.units > 0}
+            generating={generating}
+            playing={playing}
+            edgeOk={edgeOk}
+            busy={busy}
+            onPlay={onPlay}
+            onGenerate={onGenerate}
+          />
+        )}
+        {scriptOpen ? (
+          <div className="flex flex-col gap-1">
+            <Textarea
+              ref={scriptRef}
+              aria-label={`${name}讲解稿`}
+              placeholder="讲解稿：只在想让语音念得和介绍不一样时写"
+              rows={4}
+              value={draft.script}
+              disabled={!canEdit}
+              onChange={(e) => setDraft({ ...draft, script: e.target.value })}
+              onBlur={() => persist({})}
+            />
+            <button
+              type="button"
+              disabled={!canEdit}
+              onClick={() => persist({ script: '' }, { open: false })}
+              className={cx(
+                focusRing,
+                'inline-flex h-(--zj-control-lg) items-center gap-1 self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
+              )}
+            >
+              改回念介绍
+            </button>
+          </div>
+        ) : canEdit ? (
+          <button
+            type="button"
+            onClick={() => {
+              setScriptOpen(true)
+              requestAnimationFrame(() => scriptRef.current?.focus())
+            }}
+            className={cx(
+              focusRing,
+              'inline-flex h-(--zj-control-lg) items-center gap-1 self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
+            )}
+          >
+            <PencilLine {...icon} aria-hidden />
+            另写讲解稿
+          </button>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          type="button"
+          onClick={onExpand}
+          className={cx(
+            focusRing,
+            'inline-flex items-center gap-1 rounded-control text-caption text-text-secondary hover:text-text-primary',
+          )}
+        >
+          <Maximize2 {...icon} aria-hidden />
+          全屏写
+        </button>
+        {text?.status === 'machine' && can(session, 'content.translation.review') && (
+          <ApproveButton id={text.id} projectId={projectId} />
+        )}
+      </div>
       {save.isError && (
         <span className="text-caption text-status-danger">{toUserMessage(save.error)}</span>
       )}
@@ -548,7 +645,7 @@ function AudioStrip({
               : stale
                 ? '文字已改，可更新'
                 : !hasScript
-                  ? '先写正文或讲解稿'
+                  ? '先写介绍'
                   : AUDIO_META[status].label}
           </span>
         </span>
@@ -617,19 +714,14 @@ function useSaveText(poiId: string, lang: string) {
   })
 }
 
-const FIELDS: { key: keyof Fields; label: string; rows?: number; hint?: string }[] = [
-  { key: 'title', label: '标题' },
-  { key: 'summary', label: '简介', rows: 2, hint: '列表、卡片、屏保用的一两句' },
-  { key: 'body', label: '正文', rows: 6 },
-  {
-    key: 'script',
-    label: '讲解稿',
-    rows: 6,
-    hint: '朗读用；留空时朗读正文。「[停顿 1 秒]」会转成停顿',
-  },
-]
+const FIELD_NAMES: Record<keyof Fields, string> = {
+  title: '标题',
+  summary: '简介',
+  body: '介绍',
+  script: '讲解稿',
+}
 
-/** 长文抽屉：逐语种编辑标题、简介、正文、讲解稿；非默认语种上方对照默认语种原文 */
+/** 长文抽屉：标题 + 介绍；简介默认从介绍自动摘（可改）；讲解稿只在想另写时展开 */
 export function TextSheet({
   row,
   languages,
@@ -645,15 +737,27 @@ export function TextSheet({
 }) {
   const { toast } = useToast()
   const cell = row.cells[lang]
+  const text = cell?.text ?? null
   const defaultLang = languages.find((l) => l.isDefault)?.lang ?? languages[0]?.lang ?? 'zh-Hans'
   const source = row.cells[defaultLang]?.text
-  const [draft, setDraft] = useState<Fields>(fieldsOf(cell?.text))
-  useEffect(() => setDraft(fieldsOf(cell?.text)), [cell?.text])
+  const [draft, setDraft] = useState<Fields>(() => fieldsOf(text))
+  const [summaryMode, setSummaryMode] = useState<SummaryMode>(() => summaryModeOf(text, lang))
+  const [scriptOpen, setScriptOpen] = useState(() => Boolean(text?.script.trim()))
   const save = useSaveText(row.poiId, lang)
-  const dirty = (Object.keys(EMPTY) as (keyof Fields)[]).some(
-    (k) => draft[k] !== (cell?.text?.[k] ?? ''),
-  )
-  const locked = cell?.text?.status === 'locked'
+  const locked = text?.status === 'locked'
+  useEffect(() => {
+    setDraft(fieldsOf(cell?.text))
+    setSummaryMode(summaryModeOf(cell?.text, lang))
+    setScriptOpen(Boolean(cell?.text?.script.trim()))
+  }, [cell?.text?.id, cell?.text?.version, lang])
+  const reference = payloadOf(fieldsOf(cell?.text), {
+    summaryMode: summaryModeOf(cell?.text, lang),
+    scriptOpen: Boolean(cell?.text?.script.trim()),
+  })
+  const payload = payloadOf(draft, { summaryMode, scriptOpen })
+  const dirty = (Object.keys(payload) as (keyof Fields)[]).some((k) => payload[k] !== reference[k])
+  const summary = effectiveSummary(draft.body, draft.summary, summaryMode, lang)
+  const issues = text ? visibleIssues(text.issues) : []
   return (
     <Sheet
       open
@@ -663,7 +767,7 @@ export function TextSheet({
       footer={
         <div className="flex items-center justify-between gap-2">
           <span className="text-caption text-text-muted">
-            {cell?.text ? STATUS_META[cell.text.status].label : '新建'}
+            {text ? STATUS_META[text.status].label : '新建'}
           </span>
           <Button
             variant="primary"
@@ -671,7 +775,7 @@ export function TextSheet({
             loading={save.isPending}
             onClick={() =>
               save.mutate(
-                { fields: draft, version: cell?.text?.version },
+                { fields: payload, version: cell?.text?.version },
                 {
                   onSuccess: (t) =>
                     toast({
@@ -680,7 +784,7 @@ export function TextSheet({
                         t.status === 'machine'
                           ? '机器译稿点「通过」后发布'
                           : cell?.audio.status === 'ready'
-                            ? '讲解稿有变化时音频会提示可更新'
+                            ? '讲解内容有变化时音频会提示可更新'
                             : undefined,
                     }),
                   onError: (e) =>
@@ -711,36 +815,117 @@ export function TextSheet({
               {langName(defaultLang)}原文
             </span>
             <span className="text-body text-text-primary">{source.title}</span>
-            {(source.summary || source.body) && (
-              <span className="line-clamp-4 text-small text-text-secondary">
-                {source.summary || source.body}
+            {(source.body || source.summary) && (
+              <span className="line-clamp-6 text-small text-text-secondary">
+                {source.body || source.summary}
               </span>
             )}
           </section>
         )}
         {locked && <p className="text-small text-text-muted">这条内容已锁定，解锁后才能编辑</p>}
-        {FIELDS.map((f) => (
-          <Field key={f.key} label={f.label} hint={f.hint}>
-            {f.rows ? (
-              <Textarea
-                rows={f.rows}
-                value={draft[f.key]}
-                disabled={locked}
-                onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-              />
-            ) : (
+        <Field label="标题">
+          <Input
+            value={draft.title}
+            disabled={locked}
+            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          />
+        </Field>
+        <Field label="介绍">
+          <Textarea
+            rows={10}
+            value={draft.body}
+            disabled={locked}
+            placeholder="一段话就够。简介自动从这段里摘，语音默认念这段"
+            onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+          />
+        </Field>
+        {summaryMode === 'custom' ? (
+          <div className="flex flex-col gap-2">
+            <Field label="简介">
               <Input
-                value={draft[f.key]}
+                aria-label="简介"
+                value={draft.summary}
                 disabled={locked}
-                onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
               />
-            )}
-          </Field>
-        ))}
-        {cell?.text && cell.text.issues.length > 0 && (
+            </Field>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                setSummaryMode('auto')
+                setDraft({ ...draft, summary: '' })
+              }}
+              className={cx(
+                focusRing,
+                'inline-flex h-(--zj-control-lg) items-center self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
+              )}
+            >
+              用自动简介
+            </button>
+          </div>
+        ) : summary ? (
+          <div className="flex items-start justify-between gap-2">
+            <p className="min-w-0 text-caption text-text-muted">{summary}</p>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                setSummaryMode('custom')
+                setDraft({ ...draft, summary })
+              }}
+              className={cx(
+                focusRing,
+                'shrink-0 rounded-control text-caption text-text-secondary hover:text-text-primary',
+              )}
+            >
+              改简介
+            </button>
+          </div>
+        ) : null}
+        {scriptOpen ? (
+          <div className="flex flex-col gap-2">
+            <Field label="讲解稿">
+              <Textarea
+                aria-label="讲解稿"
+                rows={6}
+                value={draft.script}
+                disabled={locked}
+                placeholder="只在想让语音念得和介绍不一样时写"
+                onChange={(e) => setDraft({ ...draft, script: e.target.value })}
+              />
+            </Field>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                setScriptOpen(false)
+                setDraft({ ...draft, script: '' })
+              }}
+              className={cx(
+                focusRing,
+                'inline-flex h-(--zj-control-lg) items-center self-start rounded-control text-caption text-text-secondary hover:text-text-primary',
+              )}
+            >
+              改回念介绍
+            </button>
+          </div>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            disabled={locked}
+            leading={<PencilLine {...icon} aria-hidden />}
+            onClick={() => setScriptOpen(true)}
+          >
+            另写讲解稿
+          </Button>
+        )}
+        {issues.length > 0 && (
           <section aria-label="质检" className="flex flex-col gap-1">
             <span className="text-caption text-text-muted">质检</span>
-            {cell.text.issues.map((i) => (
+            {issues.map((i) => (
               <span
                 key={`${i.rule}-${i.field}-${i.message}`}
                 className={cx(
@@ -748,7 +933,7 @@ export function TextSheet({
                   i.level === 'error' ? 'text-status-danger' : 'text-status-warning',
                 )}
               >
-                {FIELDS.find((f) => f.key === i.field)?.label}：{i.message}
+                {FIELD_NAMES[i.field]}：{i.message}
               </span>
             ))}
           </section>

@@ -143,11 +143,10 @@ test.describe('介绍与讲解 @narration', () => {
     console.log('讲解音频时长', durations)
 
     // 英文改讲解稿：音频提示「文字已改，可更新」，点「更新」后恢复
-    await row(page, 'en')
-      .getByRole('button', { name: /正文与讲解稿/ })
-      .click()
+    await row(page, 'en').getByRole('button', { name: '全屏写' }).click()
     const sheet = page.getByRole('dialog', { name: SPOT.zh })
     await expect(sheet).toBeVisible()
+    await sheet.getByRole('button', { name: '另写讲解稿' }).click()
     await sheet
       .getByLabel('讲解稿')
       .fill(`Test text: a changed narration script, run ${Date.now() % 1000}.`)
@@ -162,15 +161,14 @@ test.describe('介绍与讲解 @narration', () => {
     })
   })
 
-  test('缺译：显示「缺 · 点击填写」，就地填写保存即已审', async ({ page }) => {
+  test('缺译：标题与介绍就在面板上，填写保存即已审', async ({ page }) => {
     const { projectId, sparseId } = await setup(page)
     const before = await (await page.request.get(`/v1/pois/${sparseId}/content`)).json()
     test.skip(Boolean(before.row.cells.ko?.text), '缺译点的韩文已在之前的运行里填过')
     await page.goto(`/space?p=${projectId}&poi=${sparseId}&panel=narration`)
     const ko = row(page, 'ko')
-    await ko.getByRole('button', { name: /缺 · 点击填写韩文介绍/ }).click()
     await ko.getByLabel('韩文标题').fill('샘플 지점 둘')
-    await ko.getByLabel('韩文简介').fill('테스트용 문장입니다.')
+    await ko.getByLabel('韩文介绍').fill('테스트용 문장입니다.')
     await ko.getByLabel('韩文标题').focus()
     await expect(ko.getByText('已保存')).toBeVisible({ timeout: 15_000 })
     await expect(ko.getByText('已审', { exact: true })).toBeVisible()
