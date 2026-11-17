@@ -38,6 +38,7 @@ import { formatNumber } from './format.ts'
 import { EditorMap, type EditorMapApi } from './space-editor/editor-map.tsx'
 import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
 import { iconOverridesOf } from './space-editor/icon-manager.tsx'
+import { PoiSheetImport } from './space-editor/import-panel.tsx'
 import { type BasemapSource, basemapSourceOf, type Pixel } from './space-editor/map-shared.ts'
 import { MovePanel } from './space-editor/move-panel.tsx'
 import { NarrationPanel } from './space-editor/narration-panel.tsx'
@@ -218,6 +219,7 @@ function SpacePage() {
   const operations = useSpaceOperations(space?.id)
   const recompute = useRecomputeRun(space?.id)
   const [operationsOpen, setOperationsOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
 
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(params().get('poi') ? [params().get('poi') as string] : []),
@@ -1373,7 +1375,17 @@ function SpacePage() {
               />
             )}
             {space && <OperationsOpenButton onPress={() => setOperationsOpen(true)} />}
-            {!mobile && basemap && mode !== 'place' && (
+            {space && (
+              <PoiSheetImport
+                projectId={current.project?.id ?? ''}
+                space={space}
+                pois={pois.data ?? []}
+                types={poiTypes.data ?? []}
+                mapApi={mapApi}
+                onOpenChange={setImportOpen}
+              />
+            )}
+            {!mobile && basemap && mode !== 'place' && !importOpen && (
               <Button
                 variant="primary"
                 leading={<MapPinPlus {...icon} aria-hidden />}
