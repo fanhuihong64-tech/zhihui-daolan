@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/tokens",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "墨白 MONO 设计 token：一份源文件三层（原始值 → 语义 → 组件），生成 CSS 变量、TS 常量、Tailwind 4 @theme、Kotlin 与 JSON",
   "type": "module",

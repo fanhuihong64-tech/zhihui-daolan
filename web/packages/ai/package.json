@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/ai",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "AI 底层框架骨架：可选能力接口、提供者注册表、统一调用入口（超时 / 降级 / 用量钩子 / 开关）与空提供者；默认关闭，不接任何模型",
   "type": "module",
