@@ -35,6 +35,7 @@ import { useCurrentProject } from '../shell/project.ts'
 import { PreviewDevicePicker } from './device-preview/entry.tsx'
 import { formatMoment } from './format.ts'
 import { Page, RequirePermission } from './page.tsx'
+import { PublishCeremony } from './release/ceremony.tsx'
 import { DeployDialog, PublishDialog, RollbackDialog } from './release/dialogs.tsx'
 import {
   currentRelease,
@@ -571,6 +572,9 @@ export function ReleasePage() {
   const rolloutId = selected ?? rollouts.data?.[0]?.id
   const detail = useRollout(rolloutId)
   const [deployOf, setDeployOf] = useState<Release | undefined>()
+  const [ceremony, setCeremony] = useState<
+    { release: Release; rolloutId: string | null } | undefined
+  >()
   const [showAll, setShowAll] = useState(false)
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -641,6 +645,16 @@ export function ReleasePage() {
       }
     >
       <RequirePermission permission="release.version.read">
+        {project && ceremony && (
+          <PublishCeremony
+            release={ceremony.release}
+            rolloutId={ceremony.rolloutId}
+            projectId={project.id}
+            canManage={canManage}
+            canOpenDevices={can(session, 'device.slot.read')}
+            onDismiss={() => setCeremony(undefined)}
+          />
+        )}
         {project && <SchedulesSection project={project} canPublish={canPublish} />}
         {releases.error ? (
           <LoadError error={releases.error} onRetry={() => void releases.refetch()} />
@@ -731,14 +745,20 @@ export function ReleasePage() {
               nextSeq={(list[0]?.seq ?? 0) + 1}
               deployAll={search.all === '1'}
               initialNotes={search.notes}
-              onPublished={(_r, id) => id && setSelected(id)}
+              onPublished={(_r, id) => {
+                setCeremony({ release: _r, rolloutId: id })
+                if (id) setSelected(id)
+              }}
             />
             <DeployDialog
               open={!!deployOf}
               onOpenChange={(o) => !o && setDeployOf(undefined)}
               release={deployOf}
               projectId={project.id}
-              onDeployed={setSelected}
+              onDeployed={(id) => {
+                if (deployOf) setCeremony({ release: deployOf, rolloutId: id })
+                setSelected(id)
+              }}
             />
             <RollbackDialog
               open={openRollback}

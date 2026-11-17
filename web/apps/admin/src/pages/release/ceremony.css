@@ -1,0 +1,170 @@
+/* 发布仪式（t3g）：卡片落下 → 格子逐台亮起 → 全部到位时收束一次。
+   只动 transform / opacity；颜色变化也走同一套缓动。减弱动效时直接是结果态（见文件末尾）。 */
+
+.zj-ceremony {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--zj-space-4);
+  padding: var(--zj-space-6) var(--zj-space-4);
+  overflow: hidden;
+  border: 1px solid var(--zj-line-hairline);
+  border-radius: var(--zj-radius-card);
+  background: var(--zj-surface-card);
+}
+
+.zj-ceremony__card {
+  width: 100%;
+  max-width: 424px;
+  padding: var(--zj-space-4);
+  border: 1px solid var(--zj-line-hairline);
+  border-radius: var(--zj-radius-control);
+  background: var(--zj-surface-raised);
+}
+
+.zj-ceremony__field {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--zj-space-3);
+  width: 100%;
+}
+
+.zj-ceremony__grid {
+  display: grid;
+  justify-content: center;
+  justify-items: center;
+}
+
+.zj-ceremony__cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--zj-radius-control);
+  background: transparent;
+  transition:
+    transform var(--zj-duration-fast) var(--zj-obj-ease),
+    background-color var(--zj-duration-fast) var(--zj-obj-ease),
+    border-color var(--zj-duration-fast) var(--zj-obj-ease);
+}
+
+.zj-ceremony__cell[data-tiled] {
+  border-color: var(--zj-line-hairline);
+  background: var(--zj-surface-page);
+}
+
+.zj-ceremony__cell[data-tiled]:hover {
+  background: var(--zj-surface-hover);
+}
+
+.zj-ceremony__cell:active {
+  transform: scale(0.98);
+}
+
+.zj-ceremony__cell:focus-visible {
+  outline: 2px solid var(--zj-accent-primary);
+  outline-offset: 1px;
+}
+
+.zj-ceremony__glyph {
+  display: block;
+}
+
+.zj-ceremony__glyph circle {
+  transition:
+    fill var(--zj-duration-base) var(--zj-obj-ease),
+    stroke var(--zj-duration-base) var(--zj-obj-ease);
+}
+
+/* 落定：一条 1px 朱砂线从左扫到右、随后淡出，只在全部到位时出现一次 */
+.zj-ceremony__settle {
+  width: 100%;
+  max-width: 424px;
+  height: 1px;
+  background: var(--zj-accent-fill);
+  transform-origin: center;
+  animation: zj-ceremony-sweep 1400ms var(--zj-obj-ease) both;
+}
+
+@keyframes zj-ceremony-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(1.02);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes zj-ceremony-cell {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes zj-ceremony-settle {
+  from {
+    transform: scale(1.12);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes zj-ceremony-sweep {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  40% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+.zj-ceremony[data-motion="full"] .zj-ceremony__card {
+  animation: zj-ceremony-drop 480ms var(--zj-obj-ease) both;
+}
+
+.zj-ceremony[data-motion="full"] .zj-ceremony__cell {
+  animation: zj-ceremony-cell 300ms var(--zj-obj-ease) both;
+}
+
+.zj-ceremony[data-motion="full"][data-phase="settled"] .zj-ceremony__cell[data-shape="applied"] {
+  animation: zj-ceremony-settle 600ms var(--zj-obj-ease) both;
+}
+
+/* 应用内或系统开了减弱动效：不位移、不缩放、不扫光，直接显示结果态 */
+.zj-ceremony[data-motion="reduce"] .zj-ceremony__settle {
+  display: none;
+}
+
+.zj-ceremony[data-motion="reduce"] .zj-ceremony__card,
+.zj-ceremony[data-motion="reduce"] .zj-ceremony__cell {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zj-ceremony .zj-ceremony__card,
+  .zj-ceremony .zj-ceremony__cell,
+  .zj-ceremony .zj-ceremony__settle {
+    animation: none;
+    transition: none;
+  }
+}
