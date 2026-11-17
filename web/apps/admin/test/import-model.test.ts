@@ -6,6 +6,7 @@ import {
   evaluateRows,
   type ImportContext,
   type ImportRow,
+  leadIssue,
   type RowInput,
   rowInputsOf,
   statusText,
@@ -123,11 +124,11 @@ describe('坐标落位', () => {
     expect(writeCount([row as ImportRow])).toBe(1)
   })
 
-  it('坐标越界 → 阻塞并说清底图尺寸', () => {
+  it('坐标越界 → 阻塞；短语就地，底图尺寸放进细节', () => {
     const [row] = evaluateRows([input({ pixelInput: { x: '9999', y: '10' } })], ctx())
     expect(row?.action).toBe('blocked')
-    expect(statusText(row as ImportRow)).toContain('坐标越界')
-    expect(statusText(row as ImportRow)).toContain('2000×1500')
+    expect(statusText(row as ImportRow)).toBe('坐标越界')
+    expect(leadIssue(row as ImportRow)?.detail).toContain('2000×1500')
   })
 
   it('有配准时经纬度换算成像素', () => {
@@ -148,18 +149,13 @@ describe('坐标落位', () => {
 })
 
 describe('校验', () => {
-  it('缺名称、类型不存在、楼层对不上都阻塞', () => {
+  it('缺名称、楼层对不上都阻塞', () => {
     const rows = evaluateRows(
-      [
-        input({ name: '' }),
-        input({ id: 'row-2', name: '广场', typeName: '不存在' }),
-        input({ id: 'row-3', name: '广场', floorText: '2' }),
-      ],
+      [input({ name: '' }), input({ id: 'row-3', name: '广场', floorText: '2' })],
       ctx(),
     )
     expect(rows[0]?.issues.map((i) => i.code)).toContain('missing_name')
-    expect(rows[1]?.issues.map((i) => i.code)).toContain('type_unknown')
-    expect(rows[2]?.issues.map((i) => i.code)).toContain('floor_mismatch')
+    expect(rows[1]?.issues.map((i) => i.code)).toContain('floor_mismatch')
     expect(rows.every((row) => row.action === 'blocked')).toBe(true)
   })
 
@@ -173,6 +169,69 @@ describe('校验', () => {
     )
     expect(rows[0]?.action).toBe('create')
     expect(rows[1]?.issues.map((i) => i.code)).toContain('duplicate_in_file')
+  })
+
+  it('勾掉的错误行：不入、不再报错', () => {
+    const [row] = evaluateRows([input({ name: '', included: false })], ctx())
+    expect(row?.action).toBe('blocked')
+    expect(statusText(row as ImportRow)).toBe('不入')
+    expect(leadIssue(row as ImportRow)).toBeNull()
+  })
+})
+
+describe('分类自动建', () => {
+  it('类型在项目里没有 → 按表里名字新建分类，不拦，照样新建点位', () => {
+    const [row] = evaluateRows(
+      [input({ name: '研学点', typeName: ' 研学基地 ', pixelInput: { x: '10', y: '10' } })],
+      ctx(),
+    )
+    expect(row?.action).toBe('create')
+    expect(row?.newType).toBe('研学基地')
+    expect(row?.typeId).toBeNull()
+    expect(row?.issues.every((i) => !i.blocking)).toBe(true)
+    expect(statusText(row as ImportRow)).toBe('新建 · 新分类')
+    expect(writeCount([row as ImportRow])).toBe(1)
+  })
+
+  it('已有点位换成新分类 → 算更新', () => {
+    const existing = poi({ id: 'p1', name: { zh: '故居' }, typeId: 't-scenic' })
+    const [row] = evaluateRows(
+      [input({ name: '故居', typeName: '研学基地' })],
+      ctx({ pois: [existing] }),
+    )
+    expect(row?.action).toBe('update')
+    expect(statusText(row as ImportRow)).toBe('更新已有 · 新分类')
+  })
+
+  it('改选已有分类后不再新建', () => {
+    const [row] = evaluateRows(
+      [input({ name: '研学点', typeName: '景点', pixelInput: { x: '10', y: '10' } })],
+      ctx(),
+    )
+    expect(row?.newType).toBeNull()
+    expect(row?.typeId).toBe('t-scenic')
+  })
+})
+
+describe('已匹配的已有点位', () => {
+  const existing = poi({ id: 'p1', name: { zh: '韶山北站' }, typeId: 't-square' })
+
+  it('有经纬度但没配准：沿用原位，状态是没有变化，不叫人拖', () => {
+    const [row] = evaluateRows(
+      [input({ name: '韶山北站', geo: { lng: '112.05', lat: '27.85' } })],
+      ctx({ pois: [existing] }),
+    )
+    expect(row?.action).toBe('unchanged')
+    expect(row?.issues.map((i) => i.code)).not.toContain('no_georef')
+    expect(statusText(row as ImportRow)).toBe('没有变化')
+    expect(row?.targetPixel).toEqual({ x: 100, y: 100 })
+  })
+
+  it('表里类型留空：类型显示原分类，不算改动', () => {
+    const [row] = evaluateRows([input({ name: '韶山北站' })], ctx({ pois: [existing] }))
+    expect(row?.typeId).toBe('t-square')
+    expect(row?.action).toBe('unchanged')
+    expect(updatePayloadOf(row as ImportRow, existing)).toBeNull()
   })
 })
 
