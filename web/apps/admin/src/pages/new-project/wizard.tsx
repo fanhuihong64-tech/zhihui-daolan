@@ -95,7 +95,7 @@ interface Pin {
 export function NewProjectWizard() {
   const session = useSession()
   const scope = `${session.user.id}.${session.tenant.id}`
-  const search = useSearch({ strict: false }) as { project?: string }
+  const search = useSearch({ strict: false }) as { project?: string; name?: string }
   const navigate = useNavigate()
   const client = useQueryClient()
   const { toast } = useToast()
@@ -107,7 +107,8 @@ export function NewProjectWizard() {
   const pois = usePois(projectId)
   const slots = useDeviceSlots(projectId)
 
-  const [name, setName] = useState(() => readDraft(scope))
+  // 搜索框「新建项目「X」」用 ?name= 预填；`?project=` 是草稿项目 id，不能混用
+  const [name, setName] = useState(() => search.name?.trim() || readDraft(scope))
   const [step, setStep] = useState<WizardStepKey | null>(null)
   const [creating, setCreating] = useState(false)
   const [file, setFile] = useState<File | null>(null)

@@ -27,6 +27,9 @@ export function initialsOf(text: string): string {
   return out
 }
 
+/** 只有纯拉丁字母的查询才走拼音首字母；中文查询（成员、韶山）只做汉字子串 */
+const LATIN_QUERY = /^[a-z]{2,}$/
+
 /**
  * 0 表示不匹配；分数只用于排序：
  * 完全相同 > 前缀 > 包含 > 首字母相同 > 首字母前缀 > 首字母包含。
@@ -38,9 +41,10 @@ export function scoreText(query: string, text: string): number {
   if (t === q) return 100
   if (t.startsWith(q)) return 92
   if (t.includes(q)) return 84
-  // 单字母首字母命中太吵（s 能命中半个后台），至少两个字母才参与
-  if (q.length < 2) return 0
-  const qi = initialsOf(q)
+  // 首字母只给纯字母查询用：中文查询再转首字母会把「成员」配到「餐饮」，
+  // 单字母又太吵（s 能命中半个后台），所以至少两个字母
+  if (!LATIN_QUERY.test(q)) return 0
+  const qi = q
   if (qi.length < 2) return 0
   const ti = initialsOf(t)
   if (!ti) return 0

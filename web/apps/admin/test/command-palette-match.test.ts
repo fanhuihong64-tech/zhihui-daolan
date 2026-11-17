@@ -34,6 +34,29 @@ describe('中文首字母与部分匹配', () => {
     expect(scoreText('sb', '导入介绍表')).toBe(0)
   })
 
+  it('中文查询只做汉字子串，不转拼音首字母乱配', () => {
+    const cases: [string, string[]][] = [
+      ['成员', ['餐饮', '实时翻译']],
+      ['韶山', ['切换到深色主题', '实时翻译']],
+      ['烈士', ['新建公告', '切换到浅色主题']],
+      ['体检', ['数据', '新建点位']],
+      ['角色', ['导入介绍表', '减弱动效']],
+      ['青松', ['切换到浅色主题']],
+    ]
+    for (const [query, wrong] of cases)
+      for (const text of wrong) expect(scoreText(query, text), `${query} → ${text}`).toBe(0)
+    // 真正包含这几个字的名称照旧命中
+    expect(scoreText('成员', '成员')).toBe(100)
+    expect(scoreText('韶山', '韶山广场')).toBeGreaterThan(0)
+  })
+
+  it('纯字母首字母照旧命中', () => {
+    expect(scoreText('dsd', '东山岛')).toBeGreaterThan(0)
+    expect(scoreText('mzd', '毛泽东故居')).toBeGreaterThan(0)
+    expect(scoreText('sslsly', '韶山烈士陵园')).toBeGreaterThan(0)
+    expect(scoreText('dmdlj', '东门导览机')).toBeGreaterThan(0)
+  })
+
   it('别名、编号与关键词参与匹配', () => {
     const target = {
       title: '游客中心',

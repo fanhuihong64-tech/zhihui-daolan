@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react'
-import { canEnterSystem, showSystemNav } from '../auth/access.ts'
+import { showSystemNav } from '../auth/access.ts'
 
 export type ModuleId =
   | 'home'
@@ -362,15 +362,6 @@ export function navForLayer(session: Session): {
     return {
       system: true,
       items: isPlatformSession(session) ? PLATFORM_NAV : [PROJECTS_NAV],
-      settings: SETTINGS_NAV,
-    }
-  }
-  // 系统级账号进入项目后，侧栏仍保留「全部项目」与本单位设置（成员、角色、审计、单位信息），
-  // 方便一边做项目一边回看别的项目或改人；只有项目级权限的账号照旧只看到项目菜单。
-  if (canEnterSystem(session)) {
-    return {
-      system: false,
-      items: [PROJECTS_NAV, ...PROJECT_NAV],
       settings: SETTINGS_NAV,
     }
   }

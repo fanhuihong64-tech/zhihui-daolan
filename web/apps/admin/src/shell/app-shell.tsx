@@ -25,7 +25,7 @@ import {
   useToast,
 } from '@zhijing/ui'
 import { ChevronRight, Ellipsis, Leaf, LogOut, Moon, Search, Sun } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { deniedSystemRoute, levelTarget } from '../auth/access.ts'
@@ -173,7 +173,7 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
   const settings = settingsEntry(session)
   const items = visibleNav(session, nav.items)
   const path = useRouterState({ select: (s) => s.location.pathname })
-  const showSettings = nav.settings.length > 0 && settings.access.state === 'ok'
+  const showSettings = nav.system && settings.access.state === 'ok'
   return (
     <nav aria-label="主导航" className={cx('zj-sidebar', rail && 'zj-sidebar--rail')}>
       <div className={cx('zj-sidebar__brand', rail && 'zj-sidebar__brand--rail')}>
@@ -208,7 +208,7 @@ function Sidebar({ module, rail }: { module: ModuleId; rail: boolean }) {
             access={settings.access}
           />
         )}
-        {!rail && nav.settings.length > 0 && module === 'settings' && (
+        {!rail && nav.system && module === 'settings' && (
           <div className="zj-sidebar__subnav">
             {SETTINGS_NAV.map((d) => {
               const access = accessOf(session, d)

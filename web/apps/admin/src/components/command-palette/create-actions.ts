@@ -26,7 +26,7 @@ export function createActionsFor(
   const onPlatform = pathname.startsWith('/platform')
   const candidates: Candidate[] = []
 
-  if (access.projectId && can('space.poi.create'))
+  if (!access.system && access.projectId && can('space.poi.create'))
     candidates.push({
       rank: onSpace ? 0 : 3,
       action: {
@@ -36,11 +36,11 @@ export function createActionsFor(
         group: '新建',
         icon: MapPin,
         run: ({ go, projectId }) =>
-          go('/space', { create: '1', name }, projectId ?? access.projectId),
+          go('/space', { create: 1, name }, projectId ?? access.projectId),
       },
     })
 
-  if (can('project.project.create'))
+  if (access.system && access.canEnterSystem && !access.platform && can('project.project.create'))
     candidates.push({
       rank: onProjects ? 0 : 4,
       action: {
@@ -49,11 +49,11 @@ export function createActionsFor(
         title: `新建项目「${name}」`,
         group: '新建',
         icon: FolderPlus,
-        run: ({ go }) => go('/projects/new', { project: name }),
+        run: ({ go }) => go('/projects/new', { name }),
       },
     })
 
-  if (access.platform && can('platform.tenant.manage'))
+  if (access.platform && access.system && can('platform.tenant.manage'))
     candidates.push({
       rank: onPlatform ? 0 : 5,
       action: {
@@ -66,7 +66,7 @@ export function createActionsFor(
       },
     })
 
-  if (access.projectId && can('device.slot.manage'))
+  if (!access.system && access.projectId && can('device.slot.manage'))
     candidates.push({
       rank: onDevices ? 0 : 6,
       action: {
@@ -75,11 +75,11 @@ export function createActionsFor(
         title: '新建设备位',
         group: '新建',
         icon: Plus,
-        run: ({ go, projectId }) => go('/devices', { create: '1' }, projectId ?? access.projectId),
+        run: ({ go, projectId }) => go('/devices', { create: 1 }, projectId ?? access.projectId),
       },
     })
 
-  if (access.projectId && can('media.asset.upload'))
+  if (!access.system && access.projectId && can('media.asset.upload'))
     candidates.push({
       rank: onContent ? 0 : 7,
       action: {

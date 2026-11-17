@@ -33,6 +33,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react'
 import { Dialog as D } from 'radix-ui'
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { canEnterSystem, showSystemNav } from '../../auth/access.ts'
 import { ObjButton } from '../../objects/components.tsx'
 import { isPlatformSession } from '../../shell/nav.ts'
 import type { CurrentProject } from '../../shell/project.ts'
@@ -260,9 +261,18 @@ export function CommandPalette({
     () => ({
       permissions: new Set(session.permissions),
       platform: isPlatformSession(session),
+      // 和侧栏 navForLayer 同口径：系统动作只在系统层出现，项目层只给项目动作
+      system: showSystemNav(session),
+      canEnterSystem: canEnterSystem(session),
       projectId: current.project?.id,
     }),
-    [session.permissions, session.tenant.kind, current.project?.id],
+    [
+      session.permissions,
+      session.tenant.kind,
+      session.access?.level,
+      session.access?.canEnterSystem,
+      current.project?.id,
+    ],
   )
   const actions = useMemo(() => visibleActions(ACTIONS, access), [access])
   const entities = usePaletteEntities(open, session, current, go, switchProject)

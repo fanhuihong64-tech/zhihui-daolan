@@ -10,7 +10,7 @@ export interface PaletteIo {
   query: string
   go: (
     to: string,
-    search?: Record<string, string | undefined>,
+    search?: Record<string, string | number | undefined>,
     projectId?: string,
     params?: Record<string, string>,
   ) => void
@@ -19,10 +19,16 @@ export interface PaletteIo {
   setMotion: (motion: 'reduce' | 'full') => void
 }
 
+export type PaletteScope = 'any' | 'project' | 'system' | 'platform'
+
 export interface PaletteAction {
   id: string
   /** 声明这个动作的页面（路由模板）；'*' 表示与页面无关 */
   page: string
+  /** 在哪个层出现；默认 any（外观类），和侧栏 navForLayer 同口径 */
+  scope?: PaletteScope
+  /** 只给客户单位会话（平台总控里不出现） */
+  customerOnly?: boolean
   title: string
   /** 搜索无输入时的分组，也是"要做的事"的分类 */
   group: string
@@ -42,6 +48,10 @@ export interface PaletteAction {
 export interface PaletteAccess {
   permissions: ReadonlySet<string>
   platform: boolean
+  /** 当前在系统层（showSystemNav） */
+  system: boolean
+  /** 能不能进系统层（canEnterSystem） */
+  canEnterSystem: boolean
   projectId?: string | undefined
 }
 
@@ -52,17 +62,27 @@ export function definePageActions(page: string, actions: readonly ActionInput[])
   return actions.map((action) => ({ ...action, page }))
 }
 
+/** 给一组页面动作标上所属层（项目层/系统层/任何层），和侧栏同口径 */
+export function withScope(actions: readonly PaletteAction[], scope: PaletteScope): PaletteAction[] {
+  return actions.map((action) => ({ ...action, scope }))
+}
+
 /** 只保留当前账号能用的动作：越权、平台专属项直接不出现 */
 export function visibleActions(
   actions: readonly PaletteAction[],
   access: PaletteAccess,
 ): PaletteAction[] {
-  return actions.filter(
-    (action) =>
-      (!action.platformOnly || access.platform) &&
-      (!action.permissions?.length ||
-        action.permissions.some((permission) => access.permissions.has(permission))),
-  )
+  return actions.filter((action) => {
+    if (action.platformOnly && !access.platform) return false
+    if (action.customerOnly && access.platform) return false
+    if (action.scope === 'platform' && !access.platform) return false
+    if (action.scope === 'system' && (!access.system || !access.canEnterSystem)) return false
+    if (action.scope === 'project' && access.system) return false
+    return (
+      !action.permissions?.length ||
+      action.permissions.some((permission) => access.permissions.has(permission))
+    )
+  })
 }
 
 /** 当前路由对应的页面入口（最长前缀匹配，/devices/abc 记成 /devices） */

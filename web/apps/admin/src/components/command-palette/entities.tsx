@@ -4,10 +4,8 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import type { Media, Session } from '@zhijing/contract'
-import { deviceNumberAliases } from '@zhijing/intent/aliases'
 import {
   Building2,
-  Cpu,
   FolderKanban,
   Image,
   MapPin,
@@ -19,6 +17,7 @@ import { useMemo } from 'react'
 import { api } from '../../api/client.ts'
 import {
   platformKeys,
+  useDeviceSlots,
   useDevices,
   usePois,
   usePoiTypes,
@@ -27,6 +26,7 @@ import {
 } from '../../api/queries.ts'
 import { isPlatformSession } from '../../shell/nav.ts'
 import type { CurrentProject } from '../../shell/project.ts'
+import { deviceEntities } from './device-rows.ts'
 import type { PaletteIo } from './registry.ts'
 
 export type EntityKind =
@@ -34,6 +34,7 @@ export type EntityKind =
   | 'space'
   | 'poi'
   | 'device'
+  | 'deviceSlot'
   | 'customer'
   | 'media'
   | 'poiType'
@@ -56,6 +57,7 @@ const KIND_LABEL: Record<EntityKind, string> = {
   space: '空间',
   poi: '点位',
   device: '设备',
+  deviceSlot: '设备',
   customer: '客户',
   media: '媒体',
   poiType: '点位类型',
@@ -85,6 +87,7 @@ export function usePaletteEntities(
   const pois = usePois(open && can('space.poi.read') ? projectId : undefined)
   const poiTypes = usePoiTypes(open && can('space.poi.read') ? projectId : undefined)
   const devices = useDevices(projectId, open && Boolean(projectId) && can('device.unit.read'))
+  const slots = useDeviceSlots(projectId, open && Boolean(projectId) && can('device.slot.read'))
   const platformRead = open && platform && can('platform.tenant.read')
   const customers = useQuery({
     queryKey: platformKeys.customers,
@@ -162,21 +165,7 @@ export function usePaletteEntities(
         run: ({ go: navigate, projectId: pid }) => navigate('/space', {}, pid ?? t.projectId),
       })
 
-    for (const d of devices.data ?? [])
-      out.push({
-        key: `entity:device:${d.id}`,
-        type: 'device',
-        typeLabel: KIND_LABEL.device,
-        title: d.name,
-        meta: d.assetTag ?? projectName,
-        aliases: [
-          ...[d.assetTag, d.serialNumber].filter((x): x is string => Boolean(x)),
-          ...deviceNumberAliases(d.name),
-        ],
-        icon: Cpu,
-        run: ({ go: navigate, projectId: pid }) =>
-          navigate('/devices', { device: d.id }, pid ?? d.projectId),
-      })
+    out.push(...deviceEntities(slots.data ?? [], devices.data ?? [], projectName))
 
     if (platform)
       for (const c of customers.data?.items ?? [])
@@ -226,6 +215,7 @@ export function usePaletteEntities(
     pois.data,
     poiTypes.data,
     devices.data,
+    slots.data,
     customers.data,
     deviceTypes.data,
     media.data,

@@ -7,6 +7,7 @@ export const projectActions = [
     {
       id: 'overview.open',
       title: '概览',
+      scope: 'project',
       group: '前往',
       icon: LayoutDashboard,
       keywords: ['首页', '项目概览', '工作台'],
@@ -19,6 +20,8 @@ export const projectActions = [
     {
       id: 'project.list',
       title: '全部项目',
+      scope: 'system',
+      customerOnly: true,
       group: '前往',
       icon: LayoutGrid,
       keywords: ['项目', '项目一览', '所有项目'],
@@ -30,12 +33,14 @@ export const projectActions = [
     {
       id: 'project.new',
       title: '新建项目',
+      scope: 'system',
+      customerOnly: true,
       group: '新建',
       icon: FolderPlus,
       keywords: ['创建项目', '新项目', '起项目'],
       pinned: true,
       permissions: ['project.project.create'],
-      run: ({ go, query }) => go('/projects/new', { project: query.trim() || undefined }),
+      run: ({ go, query }) => go('/projects/new', { name: query.trim() || undefined }),
     },
   ]),
 ]

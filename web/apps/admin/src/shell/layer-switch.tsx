@@ -112,7 +112,7 @@ export function LayerSwitch({
   const trigger = (
     <button
       type="button"
-      data-testid="zj-project-switcher"
+      data-testid="zj-layer-switch"
       aria-label={`切换项目，当前${systemLayer ? '系统层' : name}`}
       className={cx(focusRing, 'zj-obj-btn zj-layer__trigger', rail && 'zj-layer__trigger--rail')}
       data-variant="secondary"
@@ -137,7 +137,7 @@ export function LayerSwitch({
       }}
       className="zj-layer__panel"
     >
-      <div role="menu" aria-label="切换项目" className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
         {compact && step !== 'none' && <ReturnSystemRow step={step} onPress={back} />}
         {systemLayer && access?.canEnterSystem && (
           <div
@@ -170,7 +170,6 @@ export function LayerSwitch({
                 <li key={p.id}>
                   <button
                     type="button"
-                    role="menuitem"
                     {...cardAttrs({ row: true, extra: 'zj-layer__row' })}
                     aria-current={on ? 'true' : undefined}
                     onClick={() => {
