@@ -1,50 +1,27 @@
 /*
- * 物件语法的数值层（2A-1）：纸面 / 卡片 / 按钮 / 抓手件 / 凹槽各自的影、边、圆角、按下深度、光标与动效
- * 只在这里定义一次，components.css 与 objects-page.css 只引用变量。
+ * 后台 token 层：三套主题（浅色 / 深色 / 护眼）的语义色，加物件语法（纸面 / 卡片 / 按钮 / 抓手件 / 凹槽）的
+ * 影、边、圆角、按下深度、光标与动效。components.css、layout.css、objects-page.css 只引用变量。
  *
- * 色值取自《知径设计规范 v2》与《形状即用法》2A-1 的取值：页面底更暖、线一律墨黑 8%。
- * tokens 包本期不动（任务书要求），因此写成这里的局部变量。挂在 :root 而不是 .zj-objects：
- * 手机抽屉、弹窗都 portal 到 body，离开 .zj-objects 后按钮会丢面、边和底部暗边。
- * 行尾的 check-styles-ignore 与 customize/terminal-preview.css 同一做法：局部调色板在这里集中说明来处。
+ * 为什么在后台里写而不是改共享 tokens 包：共享包的 token 同时生成安卓 Kotlin（大屏），
+ * 本单只动后台外观，改共享包会波及大屏；后台的暖纸色板从 2A-1 起就写在这一层。
+ *
+ * 主题选择器写成 `html:root[data-theme=…]` + `[data-theme=…]`：
+ * 前者压过共享包 tokens.css 里 `@media (prefers-color-scheme: dark) :root:not([data-theme="light"])`
+ * 的系统深色兜底（护眼在系统深色时不会被它盖成深色）；后者让局部元素（图片检视器、A4 标签、品牌小样）
+ * 上的 data-theme 仍能局部翻主题。settings.ts 与 index.html 首帧脚本总是写明确的 data-theme，
+ * 所以「跟随系统」在首帧就解析成浅色或深色，不依赖媒体查询。
+ *
+ * 色值只在这里出现；行尾 check-styles-ignore 是样式门的要求（token 层是色值唯一出处）。
  */
+
 :root {
-  /* 面与字（warm 墨白） */
-  --zj-obj-page: #f7f4ee; /* check-styles-ignore 物件语法 2A-1：页面底 */
-  --zj-obj-card: #fdfbf7; /* check-styles-ignore 物件语法 2A-1：卡片底 */
-  --zj-obj-raised: #efe9df; /* check-styles-ignore 物件语法 2A-1：抬起的浅底 / 凹槽底 */
-  --zj-obj-ink: #1f1b16; /* check-styles-ignore 物件语法 2A-1：主文字墨黑 */
-  --zj-obj-ink-2: #5e554a; /* check-styles-ignore 物件语法 2A-1：次文字 */
-  --zj-obj-ink-3: #7b7266; /* check-styles-ignore 物件语法 2A-1：弱文字 */
-  /* 禁用：平面一块 + 弱字。禁用不整体降透明度（透明度会让图标和文字一起发灰）；
-     ink-3 在 raised 上只有 3.9:1，这里取 ink-2（约 6:1），读得清但弱于主文字 */
-  --zj-obj-disabled-face: var(--zj-obj-raised);
-  --zj-obj-disabled-ink: var(--zj-obj-ink-2);
-  --zj-obj-line: rgb(31 27 22 / 0.08); /* check-styles-ignore 细线 = 墨黑 8% */
-  --zj-obj-line-strong: rgb(31 27 22 / 0.14); /* check-styles-ignore 握纹 / 空心记号用的稍深线 */
-
-  /* 品牌与状态（晨光渐变只给主按钮、重点卡描边、系统面板高光线） */
-  --zj-obj-accent: #c0462c; /* check-styles-ignore 朱砂：选中、当前、关键数字、发布 */
-  --zj-obj-gold: #c98a3e; /* check-styles-ignore 赭金：晨光渐变终点 */
-  --zj-obj-danger: #c62f48; /* check-styles-ignore 危险色 */
-  --zj-obj-success: var(--zj-status-success);
-  --zj-obj-warning: var(--zj-status-warning);
-  --zj-obj-on-accent: #ffffff; /* check-styles-ignore 主按钮 / 危险按钮上的白字 */
-
-  /* 深色系统面板 */
-  --zj-obj-dark: #12110f; /* check-styles-ignore 系统面板深色底 */
-  --zj-obj-dark-panel: #161513; /* check-styles-ignore 系统面板面 */
-  --zj-obj-dark-raised: #1c1a18; /* check-styles-ignore 系统面板抬起 */
-  --zj-obj-dark-ink: #f2eee7; /* check-styles-ignore 深色面板主文字 */
-  --zj-obj-dark-ink-2: #a39b8e; /* check-styles-ignore 深色面板次文字 */
-  --zj-obj-dark-accent: #db6848; /* check-styles-ignore 深色上的关键数字朱砂 */
-  --zj-obj-dark-line: rgb(242 238 231 / 0.1); /* check-styles-ignore 深色面板细线 */
-
-  /* 形状：卡片 16、面板 20、按钮胶囊 999、tag 6 */
+  /* ── 三种主题共用的形状、手感、光标与动效 ───────────────────────── */
   --zj-obj-radius-card: 16px;
   --zj-obj-radius-grip: 12px;
   --zj-obj-radius-panel: 20px;
   --zj-obj-radius-tag: 6px;
   --zj-obj-radius-pill: 999px;
+  --zj-obj-radius-input: 10px;
   --zj-obj-hairline: 1px;
   --zj-obj-stroke: 1.75px;
   --zj-obj-slot-stroke: 1.5px;
@@ -53,36 +30,19 @@
   --zj-obj-btn-edge: 2px;
   --zj-obj-btn-press: 2px;
   --zj-obj-btn-scale: 0.98;
-  --zj-obj-edge-primary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #a33a24; /* check-styles-ignore 主按钮底部暗边（朱砂压深） */
-  --zj-obj-edge-secondary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 rgb(31 27 22 / 0.14); /* check-styles-ignore 次按钮底部暗边（墨黑 14%） */
-  --zj-obj-edge-danger: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #9e2138; /* check-styles-ignore 危险按钮底部暗边 */
   --zj-obj-hold: 1000ms;
 
-  /* 影：卡片取 token 包同一组浅影；抓手件拖起与凹槽内凹另写 */
-  --zj-obj-shadow-card: var(--zj-shadow-sm);
-  --zj-obj-shadow-float: var(--zj-shadow-lg);
-  --zj-obj-shadow-grip: 0 2px 6px rgb(31 27 22 / 0.08); /* check-styles-ignore 抓手件常态：比卡片深一级 */
-  --zj-obj-shadow-grip-lift: 0 12px 28px rgb(31 27 22 / 0.12); /* check-styles-ignore 抓手件拖起后加深的投影 */
-  --zj-obj-dark-inset: inset 0 1px 0 rgb(255 255 255 / 0.12); /* check-styles-ignore 深色面板顶部内高光（规范唯一例外） */
-  --zj-obj-shadow-slot: inset 0 1px 3px rgb(31 27 22 / 0.06); /* check-styles-ignore 凹槽内凹 */
-  --zj-obj-slot-line: rgb(31 27 22 / 0.22); /* check-styles-ignore 凹槽虚线描边 */
-
-  /* 凹槽虚线、焦点与输入、列表行、导航项：都从上面那组面与线派生，不另起色 */
-  --zj-obj-radius-input: 10px;
   --zj-obj-row-height: 56px;
   --zj-obj-tab-height: 36px;
   --zj-obj-nav-height: var(--zj-layout-nav-item);
-  /* 层切换面板里的项目列表高度：四行半，滚动不顶满屏 */
   --zj-layer-list: 320px;
 
-  /* 光标：一种外观对应一种用法，光标也由物件决定 */
   --zj-obj-cursor-surface: default;
   --zj-obj-cursor-card: pointer;
   --zj-obj-cursor-grip: grab;
   --zj-obj-cursor-grip-active: grabbing;
   --zj-obj-cursor-disabled: not-allowed;
 
-  /* 动效：唯一曲线 cubic-bezier(0.22,1,0.36,1)，悬停 / 按下 150ms */
   --zj-obj-dur: 150ms;
   --zj-obj-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --zj-obj-card-lift: -1px;
@@ -92,51 +52,414 @@
   --zj-obj-grip-scale: 1.02;
   --zj-obj-slot-near-scale: 1.01;
 
-  /* 晨光渐变：三处用途，别处禁用。下面三条必须一行写完：样式门按行识别色值与渐变，格式器不许拆行 */
+  /* 固定深色面板（系统总览、终端预览、大屏夜间）：不随后台主题变 */
+  --zj-obj-dark: #12110f; /* check-styles-ignore 固定深色面板底 */
+  --zj-obj-dark-panel: #161513; /* check-styles-ignore 固定深色面板面 */
+  --zj-obj-dark-raised: #1c1a18; /* check-styles-ignore 固定深色面板抬起 */
+  --zj-obj-dark-ink: #f2eee7; /* check-styles-ignore 固定深色面板主文字 */
+  --zj-obj-dark-ink-2: #a39b8e; /* check-styles-ignore 固定深色面板次文字 */
+  --zj-obj-dark-accent: #db6848; /* check-styles-ignore 固定深色面板上的朱砂 */
+  --zj-obj-dark-line: rgb(242 238 231 / 0.1); /* check-styles-ignore 固定深色面板细线 */
+  --zj-obj-dark-inset: inset 0 1px 0 rgb(255 255 255 / 0.12); /* check-styles-ignore 深色面板顶部内高光（规范唯一例外） */
+
+  /* 品牌色：logo 与主按钮之外的固定项（深夜色面板、纸色） */
+  --zj-brand-night: #141b24; /* check-styles-ignore 品牌深夜色（固定） */
+  --zj-brand-night-raised: #1a2330; /* check-styles-ignore 品牌深夜色抬起（固定） */
+  --zj-brand-paper: #f6f3ec; /* check-styles-ignore 品牌纸色（固定） */
+}
+
+/* ══════════════════════════════════════════════════════════════════
+ * 浅色（默认）：暖白纸面，墨黑字，朱砂与赭金只做重点
+ * ══════════════════════════════════════════════════════════════════ */
+html:root,
+html:root[data-theme="light"],
+[data-theme="light"] {
+  color-scheme: light;
+
+  --zj-surface-sidebar: #f2ede3; /* check-styles-ignore 浅色：侧栏面 */
+  --zj-surface-page: #f7f4ee; /* check-styles-ignore 浅色：页面底 */
+  --zj-surface-card: #fdfbf7; /* check-styles-ignore 浅色：卡片 */
+  --zj-surface-raised: #efe9df; /* check-styles-ignore 浅色：抬起 / 凹槽 */
+  --zj-surface-sunken: #e8e0d2; /* check-styles-ignore 浅色：下沉面（地图画布） */
+  --zj-surface-hover: rgb(31 27 22 / 0.04); /* check-styles-ignore 浅色：悬停 */
+  --zj-surface-inverse: #1f1b16; /* check-styles-ignore 浅色：反色面 */
+  --zj-surface-inverse-hover: #2e2822; /* check-styles-ignore 浅色：反色面悬停 */
+  --zj-surface-overlay: rgb(31 27 22 / 0.48); /* check-styles-ignore 浅色：遮罩 */
+
+  --zj-text-primary: #1f1b16; /* check-styles-ignore 浅色：主文字 */
+  --zj-text-secondary: #5e554a; /* check-styles-ignore 浅色：次文字 */
+  --zj-text-muted: #6b6255; /* check-styles-ignore 浅色：弱文字 */
+  --zj-text-inverse: #fbf8f2; /* check-styles-ignore 浅色：反色面文字 */
+
+  --zj-line-hairline: rgb(31 27 22 / 0.08); /* check-styles-ignore 浅色：细线 = 墨黑 8% */
+  --zj-line-strong: rgb(31 27 22 / 0.16); /* check-styles-ignore 浅色：稍深线 */
+
+  --zj-accent-primary: #b4412a; /* check-styles-ignore 浅色：朱砂（文字/图标/选中） */
+  --zj-accent-fill: #c0462c; /* check-styles-ignore 浅色：朱砂实色（主按钮/发布） */
+  --zj-accent-fill-hover: #a93a24; /* check-styles-ignore 浅色：朱砂按下 */
+  --zj-accent-on-fill: #ffffff; /* check-styles-ignore 浅色：朱砂上的白字 */
+  --zj-accent-subtle: rgb(192 70 44 / 0.08); /* check-styles-ignore 浅色：朱砂浅底 */
+  --zj-accent-secondary: #2b5f92; /* check-styles-ignore 浅色：石青（链接/次要操作） */
+  --zj-accent-secondary-hover: #24537f; /* check-styles-ignore 浅色：石青悬停 */
+  --zj-accent-secondary-subtle: rgb(43 95 146 / 0.08); /* check-styles-ignore 浅色：石青浅底 */
+
+  --zj-status-success: #12683b; /* check-styles-ignore 浅色：成功 */
+  --zj-status-success-subtle: rgb(18 104 59 / 0.08); /* check-styles-ignore 浅色：成功浅底 */
+  --zj-status-warning: #7a4c00; /* check-styles-ignore 浅色：警告 */
+  --zj-status-warning-subtle: rgb(122 76 0 / 0.08); /* check-styles-ignore 浅色：警告浅底 */
+  --zj-status-danger: #a9263c; /* check-styles-ignore 浅色：危险 */
+  --zj-status-danger-subtle: rgb(169 38 60 / 0.08); /* check-styles-ignore 浅色：危险浅底 */
+  --zj-status-info: #2b5f92; /* check-styles-ignore 浅色：信息 */
+  --zj-status-info-subtle: rgb(43 95 146 / 0.08); /* check-styles-ignore 浅色：信息浅底 */
+  --zj-status-danger-fill: #c62f48; /* check-styles-ignore 浅色：危险按钮底 */
+  --zj-status-danger-fill-hover: #a62640; /* check-styles-ignore 浅色：危险按钮按下 */
+  --zj-status-on-danger-fill: #ffffff; /* check-styles-ignore 浅色：危险按钮上的字 */
+
+  /* 地图点位与大屏同一套墨色，三主题恒定（不随主题变，见下方深色/护眼段原样重复） */
+  --zj-map-poi: #1f1b16; /* check-styles-ignore 图上点位 = 大屏立牌墨黑 */
+  --zj-map-poi-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-selected: #c0462c; /* check-styles-ignore 选中点位 = 大屏朱砂 */
+  --zj-map-you-are-here: #c0462c; /* check-styles-ignore 您在这里 = 大屏朱砂 */
+  --zj-map-device: #1f1b16; /* check-styles-ignore 终端点位 = 大屏墨黑 */
+  --zj-map-route: #2b5f92; /* check-styles-ignore 路线 = 大屏石青 */
+  --zj-map-highlight: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+
+  /* 组件层的地图记号（mapMarker.*）：共享包在深色下会把这组换成浅色，
+     后台这里按「与大屏同一套墨色」钉死，三主题逐字节相同 */
+  --zj-map-marker-default-fill: #1f1b16; /* check-styles-ignore 点位墨点 = 大屏 */
+  --zj-map-marker-default-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-marker-selected-fill: #c0462c; /* check-styles-ignore 选中点位朱砂 = 大屏 */
+  --zj-map-marker-selected-ring: #ffffff; /* check-styles-ignore 选中点位白描边 = 大屏 */
   /* biome-ignore format: 与 check-styles-ignore 同处一行 */
-  --zj-obj-sweep: linear-gradient(135deg, #c0462c 0%, #c98a3e 100%); /* check-styles-ignore 晨光渐变：主按钮 / 重点卡 1px 描边 */
+  --zj-map-marker-selected-halo: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-fill: #c0462c; /* check-styles-ignore 您在这里朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-ring: #ffffff; /* check-styles-ignore 您在这里白描边 = 大屏 */
+  --zj-map-marker-device-fill: #1f1b16; /* check-styles-ignore 终端记号墨色 = 大屏 */
+  --zj-map-marker-device-ring: #ffffff; /* check-styles-ignore 终端记号白屏 = 大屏 */
+  --zj-map-marker-route-stroke: #2b5f92; /* check-styles-ignore 路线石青 = 大屏 */
+
+  --zj-dataviz-1: #326699; /* check-styles-ignore 浅色：图表 1 */
+  --zj-dataviz-2: #f2af30; /* check-styles-ignore 浅色：图表 2 */
+  --zj-dataviz-3: #bd4c31; /* check-styles-ignore 浅色：图表 3 */
+  --zj-dataviz-4: #038c65; /* check-styles-ignore 浅色：图表 4 */
+  --zj-dataviz-5: #8bbfde; /* check-styles-ignore 浅色：图表 5 */
+  --zj-dataviz-6: #5e3312; /* check-styles-ignore 浅色：图表 6 */
+  --zj-dataviz-7: #d06188; /* check-styles-ignore 浅色：图表 7 */
+  --zj-dataviz-8: #27303b; /* check-styles-ignore 浅色：图表 8 */
+
+  --zj-tag-cinnabar-dot: #b4412a; /* check-styles-ignore 浅色：标签朱砂点 */
+  --zj-tag-cinnabar-text: #9e3822; /* check-styles-ignore 浅色：标签朱砂字 */
+  --zj-tag-cinnabar-bg: rgb(180 65 42 / 0.1); /* check-styles-ignore 浅色：标签朱砂底 */
+  --zj-tag-ochre-dot: #9c6440; /* check-styles-ignore 浅色：标签赭石点 */
+  --zj-tag-ochre-text: #7e4f30; /* check-styles-ignore 浅色：标签赭石字 */
+  --zj-tag-ochre-bg: rgb(156 100 64 / 0.1); /* check-styles-ignore 浅色：标签赭石底 */
+  --zj-tag-gamboge-dot: #e2a43a; /* check-styles-ignore 浅色：标签藤黄点 */
+  --zj-tag-gamboge-text: #7a5300; /* check-styles-ignore 浅色：标签藤黄字 */
+  --zj-tag-gamboge-bg: rgb(226 164 58 / 0.1); /* check-styles-ignore 浅色：标签藤黄底 */
+  --zj-tag-malachite-dot: #2c7653; /* check-styles-ignore 浅色：标签石绿点 */
+  --zj-tag-malachite-text: #23664a; /* check-styles-ignore 浅色：标签石绿字 */
+  --zj-tag-malachite-bg: rgb(44 118 83 / 0.1); /* check-styles-ignore 浅色：标签石绿底 */
+  --zj-tag-azurite-dot: #2b5f92; /* check-styles-ignore 浅色：标签石青点 */
+  --zj-tag-azurite-text: #24537f; /* check-styles-ignore 浅色：标签石青字 */
+  --zj-tag-azurite-bg: rgb(43 95 146 / 0.1); /* check-styles-ignore 浅色：标签石青底 */
+  --zj-tag-sky-dot: #4e93c2; /* check-styles-ignore 浅色：标签天青点 */
+  --zj-tag-sky-text: #276080; /* check-styles-ignore 浅色：标签天青字 */
+  --zj-tag-sky-bg: rgb(78 147 194 / 0.1); /* check-styles-ignore 浅色：标签天青底 */
+  --zj-tag-rouge-dot: #be2d4e; /* check-styles-ignore 浅色：标签胭脂点 */
+  --zj-tag-rouge-text: #a3274a; /* check-styles-ignore 浅色：标签胭脂字 */
+  --zj-tag-rouge-bg: rgb(190 45 78 / 0.1); /* check-styles-ignore 浅色：标签胭脂底 */
+  --zj-tag-ink-dot: #52524f; /* check-styles-ignore 浅色：标签墨灰点 */
+  --zj-tag-ink-text: #3f3f3c; /* check-styles-ignore 浅色：标签墨灰字 */
+  --zj-tag-ink-bg: rgb(82 82 79 / 0.1); /* check-styles-ignore 浅色：标签墨灰底 */
+
+  --zj-brand-seal: #c0462c; /* check-styles-ignore 浅色：印章朱砂 */
+  --zj-brand-on-seal: #ffffff; /* check-styles-ignore 浅色：印章上的字 */
+  --zj-focus-ring: #1f1b16; /* check-styles-ignore 浅色：焦点环 */
+
+  --zj-shadow-sm: 0 1px 2px rgb(31 27 22 / 0.05); /* check-styles-ignore 浅色：小影 */
+  --zj-shadow-lg: 0 8px 24px rgb(31 27 22 / 0.06); /* check-styles-ignore 浅色：浮起影 */
+
+  /* 物件语法的语义映射：面与字引用上面的语义层，切主题自动跟随 */
+  --zj-obj-page: var(--zj-surface-page);
+  --zj-obj-card: var(--zj-surface-card);
+  --zj-obj-raised: var(--zj-surface-raised);
+  --zj-obj-sunken: var(--zj-surface-sunken);
+  --zj-obj-ink: var(--zj-text-primary);
+  --zj-obj-ink-2: var(--zj-text-secondary);
+  --zj-obj-ink-3: var(--zj-text-muted);
+  --zj-obj-line: var(--zj-line-hairline);
+  --zj-obj-line-strong: var(--zj-line-strong);
+  --zj-obj-disabled-face: var(--zj-obj-raised);
+  --zj-obj-disabled-ink: var(--zj-obj-ink-2);
+  --zj-obj-accent: var(--zj-accent-primary);
+  --zj-obj-gold: #c98a3e; /* check-styles-ignore 浅色：赭金（晨光渐变终点） */
+  --zj-obj-danger: var(--zj-status-danger);
+  /* 危险按钮的实心底与“故障”记号的文字色分开：深色下文字色要亮（≥3:1），按钮底要压暗 */
+  --zj-obj-danger-fill: var(--zj-status-danger-fill);
+  --zj-obj-success: var(--zj-status-success);
+  --zj-obj-warning: var(--zj-status-warning);
+  --zj-obj-on-accent: var(--zj-accent-on-fill);
+  --zj-obj-edge-primary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #8e3019; /* check-styles-ignore 浅色：主按钮底部暗边（朱砂压深） */
+  --zj-obj-edge-secondary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 var(--zj-line-strong);
+  --zj-obj-edge-danger: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #8f1f33; /* check-styles-ignore 浅色：危险按钮底部暗边 */
+  --zj-obj-shadow-card: var(--zj-shadow-sm);
+  --zj-obj-shadow-float: var(--zj-shadow-lg);
+  --zj-obj-shadow-grip: 0 2px 6px rgb(31 27 22 / 0.08); /* check-styles-ignore 浅色：抓手件常态 */
+  --zj-obj-shadow-grip-lift: 0 12px 28px rgb(31 27 22 / 0.12); /* check-styles-ignore 浅色：抓手件拖起 */
+  --zj-obj-shadow-slot: inset 0 1px 3px rgb(31 27 22 / 0.06); /* check-styles-ignore 浅色：凹槽内凹 */
+  --zj-obj-slot-line: rgb(31 27 22 / 0.22); /* check-styles-ignore 浅色：凹槽虚线 */
+
+  /* 晨光渐变：只给主按钮 / 重点卡 1px 描边 / Logo / 系统面板高光线 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-obj-sweep: linear-gradient(135deg, #c0462c 0%, #c98a3e 100%); /* check-styles-ignore 浅色：晨光渐变 */
   /* biome-ignore format: 与 check-styles-ignore 同处一行 */
   --zj-obj-card-fill: linear-gradient(var(--zj-obj-card), var(--zj-obj-card)); /* check-styles-ignore 重点卡描边技术的底色层，不是装饰渐变 */
   /* biome-ignore format: 与 check-styles-ignore 同处一行 */
   --zj-obj-panel-line: linear-gradient(90deg, var(--zj-obj-accent), var(--zj-obj-gold)); /* check-styles-ignore 系统面板顶边高光线（晨光渐变） */
 }
 
-/* 深色主题：同一组语义换成深色面阶（设计规范 v2 的深色面板三档）。
-   只换面与字，形状与手感不动；跟着 <html data-theme> 或系统偏好翻面。 */
+/* ══════════════════════════════════════════════════════════════════
+ * 深色：面阶代替投影，朱砂降亮度、不发光
+ * ══════════════════════════════════════════════════════════════════ */
+html:root[data-theme="dark"],
 [data-theme="dark"] {
-  --zj-obj-page: var(--zj-obj-dark);
-  --zj-obj-card: var(--zj-obj-dark-panel);
-  --zj-obj-raised: var(--zj-obj-dark-raised);
-  --zj-obj-ink: var(--zj-obj-dark-ink);
-  --zj-obj-ink-2: var(--zj-obj-dark-ink-2);
-  --zj-obj-ink-3: var(--zj-obj-dark-ink-2);
-  --zj-obj-line: var(--zj-obj-dark-line);
-  --zj-obj-line-strong: var(--zj-obj-dark-line);
-  --zj-obj-accent: var(--zj-obj-dark-accent);
+  color-scheme: dark;
+
+  --zj-surface-sidebar: #0e0d0c; /* check-styles-ignore 深色：侧栏面 */
+  --zj-surface-page: #12110f; /* check-styles-ignore 深色：页面底 */
+  --zj-surface-card: #161513; /* check-styles-ignore 深色：卡片 */
+  --zj-surface-raised: #1c1a18; /* check-styles-ignore 深色：抬起 / 凹槽 */
+  --zj-surface-sunken: #0b0a09; /* check-styles-ignore 深色：下沉面（地图画布） */
+  --zj-surface-hover: rgb(242 238 231 / 0.04); /* check-styles-ignore 深色：悬停 */
+  --zj-surface-inverse: #f2eee7; /* check-styles-ignore 深色：反色面 */
+  --zj-surface-inverse-hover: #ffffff; /* check-styles-ignore 深色：反色面悬停 */
+  --zj-surface-overlay: rgb(0 0 0 / 0.6); /* check-styles-ignore 深色：遮罩 */
+
+  --zj-text-primary: #f2eee7; /* check-styles-ignore 深色：主文字 */
+  --zj-text-secondary: #b5ac9d; /* check-styles-ignore 深色：次文字 */
+  --zj-text-muted: #9a9184; /* check-styles-ignore 深色：弱文字 */
+  --zj-text-inverse: #1f1b16; /* check-styles-ignore 深色：反色面文字 */
+
+  --zj-line-hairline: rgb(242 238 231 / 0.1); /* check-styles-ignore 深色：细线 */
+  --zj-line-strong: rgb(242 238 231 / 0.16); /* check-styles-ignore 深色：稍深线 */
+
+  --zj-accent-primary: #db6848; /* check-styles-ignore 深色：朱砂（文字/图标） */
+  --zj-accent-fill: #b8412a; /* check-styles-ignore 深色：朱砂实色（亮度降） */
+  --zj-accent-fill-hover: #c0512f; /* check-styles-ignore 深色：朱砂按下 */
+  --zj-accent-on-fill: #fff8ec; /* check-styles-ignore 深色：朱砂上的字 */
+  --zj-accent-subtle: rgb(219 104 72 / 0.1); /* check-styles-ignore 深色：朱砂浅底 */
+  --zj-accent-secondary: #8db3e0; /* check-styles-ignore 深色：石青 */
+  --zj-accent-secondary-hover: #a7c6ec; /* check-styles-ignore 深色：石青悬停 */
+  --zj-accent-secondary-subtle: rgb(141 179 224 / 0.1); /* check-styles-ignore 深色：石青浅底 */
+
+  --zj-status-success: #6cc89a; /* check-styles-ignore 深色：成功 */
+  --zj-status-success-subtle: rgb(108 200 154 / 0.1); /* check-styles-ignore 深色：成功浅底 */
+  --zj-status-warning: #e6b24f; /* check-styles-ignore 深色：警告 */
+  --zj-status-warning-subtle: rgb(230 178 79 / 0.1); /* check-styles-ignore 深色：警告浅底 */
+  --zj-status-danger: #ee8197; /* check-styles-ignore 深色：危险 */
+  --zj-status-danger-subtle: rgb(238 129 151 / 0.1); /* check-styles-ignore 深色：危险浅底 */
+  --zj-status-info: #8db3e0; /* check-styles-ignore 深色：信息 */
+  --zj-status-info-subtle: rgb(141 179 224 / 0.1); /* check-styles-ignore 深色：信息浅底 */
+  --zj-status-danger-fill: #b32c46; /* check-styles-ignore 深色：危险按钮底 */
+  --zj-status-danger-fill-hover: #c33a54; /* check-styles-ignore 深色：危险按钮按下 */
+  --zj-status-on-danger-fill: #fff8f2; /* check-styles-ignore 深色：危险按钮上的字 */
+
+  /* 与大屏同一套点位墨色：三主题恒定，深色不翻白 */
+  --zj-map-poi: #1f1b16; /* check-styles-ignore 图上点位 = 大屏立牌墨黑 */
+  --zj-map-poi-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-selected: #c0462c; /* check-styles-ignore 选中点位 = 大屏朱砂 */
+  --zj-map-you-are-here: #c0462c; /* check-styles-ignore 您在这里 = 大屏朱砂 */
+  --zj-map-device: #1f1b16; /* check-styles-ignore 终端点位 = 大屏墨黑 */
+  --zj-map-route: #2b5f92; /* check-styles-ignore 路线 = 大屏石青 */
+  --zj-map-highlight: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+
+  /* 组件层的地图记号（mapMarker.*）：共享包在深色下会把这组换成浅色，
+     后台这里按「与大屏同一套墨色」钉死，三主题逐字节相同 */
+  --zj-map-marker-default-fill: #1f1b16; /* check-styles-ignore 点位墨点 = 大屏 */
+  --zj-map-marker-default-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-marker-selected-fill: #c0462c; /* check-styles-ignore 选中点位朱砂 = 大屏 */
+  --zj-map-marker-selected-ring: #ffffff; /* check-styles-ignore 选中点位白描边 = 大屏 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-map-marker-selected-halo: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-fill: #c0462c; /* check-styles-ignore 您在这里朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-ring: #ffffff; /* check-styles-ignore 您在这里白描边 = 大屏 */
+  --zj-map-marker-device-fill: #1f1b16; /* check-styles-ignore 终端记号墨色 = 大屏 */
+  --zj-map-marker-device-ring: #ffffff; /* check-styles-ignore 终端记号白屏 = 大屏 */
+  --zj-map-marker-route-stroke: #2b5f92; /* check-styles-ignore 路线石青 = 大屏 */
+
+  --zj-dataviz-1: #6fa1d4; /* check-styles-ignore 深色：图表 1 */
+  --zj-dataviz-2: #fbb633; /* check-styles-ignore 深色：图表 2 */
+  --zj-dataviz-3: #e96849; /* check-styles-ignore 深色：图表 3 */
+  --zj-dataviz-4: #6ad4a9; /* check-styles-ignore 深色：图表 4 */
+  --zj-dataviz-5: #a7d1ea; /* check-styles-ignore 深色：图表 5 */
+  --zj-dataviz-6: #955c32; /* check-styles-ignore 深色：图表 6 */
+  --zj-dataviz-7: #e383a2; /* check-styles-ignore 深色：图表 7 */
+  --zj-dataviz-8: #d6e8ff; /* check-styles-ignore 深色：图表 8 */
+
+  --zj-tag-cinnabar-dot: #b4412a; /* check-styles-ignore 深色：标签朱砂点 */
+  --zj-tag-cinnabar-text: #e58a6e; /* check-styles-ignore 深色：标签朱砂字 */
+  --zj-tag-cinnabar-bg: rgb(180 65 42 / 0.16); /* check-styles-ignore 深色：标签朱砂底 */
+  --zj-tag-ochre-dot: #9c6440; /* check-styles-ignore 深色：标签赭石点 */
+  --zj-tag-ochre-text: #d3a27d; /* check-styles-ignore 深色：标签赭石字 */
+  --zj-tag-ochre-bg: rgb(156 100 64 / 0.16); /* check-styles-ignore 深色：标签赭石底 */
+  --zj-tag-gamboge-dot: #e2a43a; /* check-styles-ignore 深色：标签藤黄点 */
+  --zj-tag-gamboge-text: #e9bc64; /* check-styles-ignore 深色：标签藤黄字 */
+  --zj-tag-gamboge-bg: rgb(226 164 58 / 0.16); /* check-styles-ignore 深色：标签藤黄底 */
+  --zj-tag-malachite-dot: #2c7653; /* check-styles-ignore 深色：标签石绿点 */
+  --zj-tag-malachite-text: #6cc89a; /* check-styles-ignore 深色：标签石绿字 */
+  --zj-tag-malachite-bg: rgb(44 118 83 / 0.16); /* check-styles-ignore 深色：标签石绿底 */
+  --zj-tag-azurite-dot: #2b5f92; /* check-styles-ignore 深色：标签石青点 */
+  --zj-tag-azurite-text: #8db3e0; /* check-styles-ignore 深色：标签石青字 */
+  --zj-tag-azurite-bg: rgb(43 95 146 / 0.16); /* check-styles-ignore 深色：标签石青底 */
+  --zj-tag-sky-dot: #4e93c2; /* check-styles-ignore 深色：标签天青点 */
+  --zj-tag-sky-text: #9ccbea; /* check-styles-ignore 深色：标签天青字 */
+  --zj-tag-sky-bg: rgb(78 147 194 / 0.16); /* check-styles-ignore 深色：标签天青底 */
+  --zj-tag-rouge-dot: #be2d4e; /* check-styles-ignore 深色：标签胭脂点 */
+  --zj-tag-rouge-text: #ee8197; /* check-styles-ignore 深色：标签胭脂字 */
+  --zj-tag-rouge-bg: rgb(190 45 78 / 0.16); /* check-styles-ignore 深色：标签胭脂底 */
+  --zj-tag-ink-dot: #52524f; /* check-styles-ignore 深色：标签墨灰点 */
+  --zj-tag-ink-text: #bdbdba; /* check-styles-ignore 深色：标签墨灰字 */
+  --zj-tag-ink-bg: rgb(82 82 79 / 0.16); /* check-styles-ignore 深色：标签墨灰底 */
+
+  --zj-brand-seal: #c0462c; /* check-styles-ignore 深色：印章朱砂 */
+  --zj-brand-on-seal: #fff8ec; /* check-styles-ignore 深色：印章上的字 */
+  --zj-focus-ring: #f2eee7; /* check-styles-ignore 深色：焦点环 */
+
+  --zj-shadow-sm: none;
+  --zj-shadow-lg: none;
+
+  --zj-obj-gold: #a8752f; /* check-styles-ignore 深色：赭金（亮度降） */
+  --zj-obj-edge-primary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #7a2513; /* check-styles-ignore 深色：主按钮底部暗边 */
+  --zj-obj-edge-danger: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #7a1b2c; /* check-styles-ignore 深色：危险按钮底部暗边 */
   --zj-obj-shadow-card: none;
   --zj-obj-shadow-float: var(--zj-obj-dark-inset);
+  --zj-obj-shadow-grip: none;
+  --zj-obj-shadow-grip-lift: var(--zj-obj-dark-inset);
   --zj-obj-shadow-slot: none;
   --zj-obj-slot-line: var(--zj-obj-dark-line);
-  --zj-obj-edge-secondary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 var(--zj-obj-dark-line);
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-obj-sweep: linear-gradient(135deg, #b8412a 0%, #a8752f 100%); /* check-styles-ignore 深色：晨光渐变（亮度降、不发光） */
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --zj-obj-page: var(--zj-obj-dark);
-    --zj-obj-card: var(--zj-obj-dark-panel);
-    --zj-obj-raised: var(--zj-obj-dark-raised);
-    --zj-obj-ink: var(--zj-obj-dark-ink);
-    --zj-obj-ink-2: var(--zj-obj-dark-ink-2);
-    --zj-obj-ink-3: var(--zj-obj-dark-ink-2);
-    --zj-obj-line: var(--zj-obj-dark-line);
-    --zj-obj-line-strong: var(--zj-obj-dark-line);
-    --zj-obj-accent: var(--zj-obj-dark-accent);
-    --zj-obj-shadow-card: none;
-    --zj-obj-shadow-float: var(--zj-obj-dark-inset);
-    --zj-obj-shadow-slot: none;
-    --zj-obj-slot-line: var(--zj-obj-dark-line);
-    --zj-obj-edge-secondary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 var(--zj-obj-dark-line);
-  }
+/* ══════════════════════════════════════════════════════════════════
+ * 护眼：纸色偏暖（羊皮纸），压掉蓝紫，只留低蓝的墨、赭、石绿
+ * ══════════════════════════════════════════════════════════════════ */
+html:root[data-theme="sepia"],
+[data-theme="sepia"] {
+  color-scheme: light;
+
+  --zj-surface-sidebar: #eae1cc; /* check-styles-ignore 护眼：侧栏面 */
+  --zj-surface-page: #f0e8d6; /* check-styles-ignore 护眼：页面底（羊皮纸） */
+  --zj-surface-card: #f8f2e4; /* check-styles-ignore 护眼：卡片 */
+  --zj-surface-raised: #e6dac1; /* check-styles-ignore 护眼：抬起 / 凹槽 */
+  --zj-surface-sunken: #dccfb4; /* check-styles-ignore 护眼：下沉面（地图画布） */
+  --zj-surface-hover: rgb(36 30 20 / 0.05); /* check-styles-ignore 护眼：悬停 */
+  --zj-surface-inverse: #241e14; /* check-styles-ignore 护眼：反色面 */
+  --zj-surface-inverse-hover: #332a1d; /* check-styles-ignore 护眼：反色面悬停 */
+  --zj-surface-overlay: rgb(36 30 20 / 0.5); /* check-styles-ignore 护眼：遮罩 */
+
+  --zj-text-primary: #241e14; /* check-styles-ignore 护眼：主文字 */
+  --zj-text-secondary: #574b36; /* check-styles-ignore 护眼：次文字 */
+  --zj-text-muted: #63573f; /* check-styles-ignore 护眼：弱文字 */
+  --zj-text-inverse: #fbf5e7; /* check-styles-ignore 护眼：反色面文字 */
+
+  --zj-line-hairline: rgb(36 30 20 / 0.1); /* check-styles-ignore 护眼：细线 */
+  --zj-line-strong: rgb(36 30 20 / 0.18); /* check-styles-ignore 护眼：稍深线 */
+
+  --zj-accent-primary: #a83f26; /* check-styles-ignore 护眼：朱砂（压暗） */
+  --zj-accent-fill: #a83f26; /* check-styles-ignore 护眼：朱砂实色 */
+  --zj-accent-fill-hover: #8f341e; /* check-styles-ignore 护眼：朱砂按下 */
+  --zj-accent-on-fill: #fff8ec; /* check-styles-ignore 护眼：朱砂上的字 */
+  --zj-accent-subtle: rgb(168 63 38 / 0.1); /* check-styles-ignore 护眼：朱砂浅底 */
+  --zj-accent-secondary: #3f6060; /* check-styles-ignore 护眼：石绿（低蓝的次要色） */
+  --zj-accent-secondary-hover: #345050; /* check-styles-ignore 护眼：石绿悬停 */
+  --zj-accent-secondary-subtle: rgb(63 96 96 / 0.1); /* check-styles-ignore 护眼：石绿浅底 */
+
+  --zj-status-success: #275c30; /* check-styles-ignore 护眼：成功 */
+  --zj-status-success-subtle: rgb(39 92 48 / 0.1); /* check-styles-ignore 护眼：成功浅底 */
+  --zj-status-warning: #6e4800; /* check-styles-ignore 护眼：警告 */
+  --zj-status-warning-subtle: rgb(110 72 0 / 0.1); /* check-styles-ignore 护眼：警告浅底 */
+  --zj-status-danger: #8e2539; /* check-styles-ignore 护眼：危险 */
+  --zj-status-danger-subtle: rgb(142 37 57 / 0.1); /* check-styles-ignore 护眼：危险浅底 */
+  --zj-status-info: #385858; /* check-styles-ignore 护眼：信息（石绿） */
+  --zj-status-info-subtle: rgb(56 88 88 / 0.1); /* check-styles-ignore 护眼：信息浅底 */
+  --zj-status-danger-fill: #a62c44; /* check-styles-ignore 护眼：危险按钮底 */
+  --zj-status-danger-fill-hover: #8c2138; /* check-styles-ignore 护眼：危险按钮按下 */
+  --zj-status-on-danger-fill: #fff8ec; /* check-styles-ignore 护眼：危险按钮上的字 */
+
+  /* 与大屏同一套点位墨色：三主题恒定 */
+  --zj-map-poi: #1f1b16; /* check-styles-ignore 图上点位 = 大屏立牌墨黑 */
+  --zj-map-poi-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-selected: #c0462c; /* check-styles-ignore 选中点位 = 大屏朱砂 */
+  --zj-map-you-are-here: #c0462c; /* check-styles-ignore 您在这里 = 大屏朱砂 */
+  --zj-map-device: #1f1b16; /* check-styles-ignore 终端点位 = 大屏墨黑 */
+  --zj-map-route: #2b5f92; /* check-styles-ignore 路线 = 大屏石青 */
+  --zj-map-highlight: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+
+  /* 组件层的地图记号（mapMarker.*）：共享包在深色下会把这组换成浅色，
+     后台这里按「与大屏同一套墨色」钉死，三主题逐字节相同 */
+  --zj-map-marker-default-fill: #1f1b16; /* check-styles-ignore 点位墨点 = 大屏 */
+  --zj-map-marker-default-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-marker-selected-fill: #c0462c; /* check-styles-ignore 选中点位朱砂 = 大屏 */
+  --zj-map-marker-selected-ring: #ffffff; /* check-styles-ignore 选中点位白描边 = 大屏 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-map-marker-selected-halo: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-fill: #c0462c; /* check-styles-ignore 您在这里朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-ring: #ffffff; /* check-styles-ignore 您在这里白描边 = 大屏 */
+  --zj-map-marker-device-fill: #1f1b16; /* check-styles-ignore 终端记号墨色 = 大屏 */
+  --zj-map-marker-device-ring: #ffffff; /* check-styles-ignore 终端记号白屏 = 大屏 */
+  --zj-map-marker-route-stroke: #2b5f92; /* check-styles-ignore 路线石青 = 大屏 */
+
+  --zj-dataviz-1: #7e4f30; /* check-styles-ignore 护眼：图表 1（赭） */
+  --zj-dataviz-2: #c98a3e; /* check-styles-ignore 护眼：图表 2（金） */
+  --zj-dataviz-3: #a83f26; /* check-styles-ignore 护眼：图表 3（朱砂） */
+  --zj-dataviz-4: #2c7653; /* check-styles-ignore 护眼：图表 4（石绿） */
+  --zj-dataviz-5: #4a6f75; /* check-styles-ignore 护眼：图表 5（低蓝青灰） */
+  --zj-dataviz-6: #5e3312; /* check-styles-ignore 护眼：图表 6（深赭） */
+  --zj-dataviz-7: #8e2740; /* check-styles-ignore 护眼：图表 7（胭脂） */
+  --zj-dataviz-8: #3f3f3c; /* check-styles-ignore 护眼：图表 8（墨灰） */
+
+  --zj-tag-cinnabar-dot: #a83f26; /* check-styles-ignore 护眼：标签朱砂点 */
+  --zj-tag-cinnabar-text: #8e3620; /* check-styles-ignore 护眼：标签朱砂字 */
+  --zj-tag-cinnabar-bg: rgb(168 63 38 / 0.1); /* check-styles-ignore 护眼：标签朱砂底 */
+  --zj-tag-ochre-dot: #9c6440; /* check-styles-ignore 护眼：标签赭石点 */
+  --zj-tag-ochre-text: #6b4a24; /* check-styles-ignore 护眼：标签赭石字 */
+  --zj-tag-ochre-bg: rgb(156 100 64 / 0.1); /* check-styles-ignore 护眼：标签赭石底 */
+  --zj-tag-gamboge-dot: #b07a33; /* check-styles-ignore 护眼：标签藤黄点 */
+  --zj-tag-gamboge-text: #6e4b00; /* check-styles-ignore 护眼：标签藤黄字 */
+  --zj-tag-gamboge-bg: rgb(176 122 51 / 0.1); /* check-styles-ignore 护眼：标签藤黄底 */
+  --zj-tag-malachite-dot: #2c7653; /* check-styles-ignore 护眼：标签石绿点 */
+  --zj-tag-malachite-text: #2b5c35; /* check-styles-ignore 护眼：标签石绿字 */
+  --zj-tag-malachite-bg: rgb(44 118 83 / 0.1); /* check-styles-ignore 护眼：标签石绿底 */
+  --zj-tag-azurite-dot: #3f6060; /* check-styles-ignore 护眼：标签石绿点 */
+  --zj-tag-azurite-text: #365a5a; /* check-styles-ignore 护眼：标签石绿字 */
+  --zj-tag-azurite-bg: rgb(63 96 96 / 0.1); /* check-styles-ignore 护眼：标签石绿底 */
+  --zj-tag-sky-dot: #4a6f75; /* check-styles-ignore 护眼：标签青灰点 */
+  --zj-tag-sky-text: #36545c; /* check-styles-ignore 护眼：标签青灰字 */
+  --zj-tag-sky-bg: rgb(74 111 117 / 0.1); /* check-styles-ignore 护眼：标签青灰底 */
+  --zj-tag-rouge-dot: #a62c44; /* check-styles-ignore 护眼：标签胭脂点 */
+  --zj-tag-rouge-text: #8e2740; /* check-styles-ignore 护眼：标签胭脂字 */
+  --zj-tag-rouge-bg: rgb(166 44 68 / 0.1); /* check-styles-ignore 护眼：标签胭脂底 */
+  --zj-tag-ink-dot: #574b36; /* check-styles-ignore 护眼：标签墨褐点 */
+  --zj-tag-ink-text: #4a4234; /* check-styles-ignore 护眼：标签墨褐字 */
+  --zj-tag-ink-bg: rgb(87 75 54 / 0.1); /* check-styles-ignore 护眼：标签墨褐底 */
+
+  --zj-brand-seal: #a83f26; /* check-styles-ignore 护眼：印章朱砂 */
+  --zj-brand-on-seal: #fff8ec; /* check-styles-ignore 护眼：印章上的字 */
+  --zj-focus-ring: #241e14; /* check-styles-ignore 护眼：焦点环 */
+
+  --zj-shadow-sm: 0 1px 2px rgb(80 55 20 / 0.06); /* check-styles-ignore 护眼：小影（暖） */
+  --zj-shadow-lg: 0 8px 24px rgb(80 55 20 / 0.08); /* check-styles-ignore 护眼：浮起影（暖） */
+
+  --zj-obj-gold: #b07a33; /* check-styles-ignore 护眼：赭金 */
+  --zj-obj-edge-primary: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #7e2c18; /* check-styles-ignore 护眼：主按钮底部暗边 */
+  --zj-obj-edge-danger: inset 0 calc(var(--zj-obj-btn-edge) * -1) 0 #7d1e31; /* check-styles-ignore 护眼：危险按钮底部暗边 */
+  --zj-obj-shadow-grip: 0 2px 6px rgb(80 55 20 / 0.1); /* check-styles-ignore 护眼：抓手件常态 */
+  --zj-obj-shadow-grip-lift: 0 12px 28px rgb(80 55 20 / 0.14); /* check-styles-ignore 护眼：抓手件拖起 */
+  --zj-obj-shadow-slot: inset 0 1px 3px rgb(80 55 20 / 0.08); /* check-styles-ignore 护眼：凹槽内凹 */
+  --zj-obj-slot-line: rgb(36 30 20 / 0.24); /* check-styles-ignore 护眼：凹槽虚线 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-obj-sweep: linear-gradient(135deg, #a83f26 0%, #b07a33 100%); /* check-styles-ignore 护眼：晨光渐变 */
 }
 
 /* 减弱动效：位移与缩放归零，只留颜色 / 影的短过渡 */
@@ -150,4 +473,13 @@
     --zj-obj-grip-scale: 1;
     --zj-obj-slot-near-scale: 1;
   }
+}
+html[data-motion="reduce"] .zj-objects {
+  --zj-obj-dur: 1ms;
+  --zj-obj-card-lift: 0px;
+  --zj-obj-btn-press: 0px;
+  --zj-obj-btn-scale: 1;
+  --zj-obj-grip-tilt: 0deg;
+  --zj-obj-grip-scale: 1;
+  --zj-obj-slot-near-scale: 1;
 }

@@ -4,7 +4,7 @@
  */
 
 .zj-dp-screen {
-  --term-route: #2b5f92; /* check-styles-ignore 路线与选中标记石青 azurite.600（终端体验设计 §6.1，安卓 MapInk.selected） */
+  --term-route: var(--zj-map-route); /* 路线与选中标记石青：与大屏同一 token，三套后台主题下恒定 */
   user-select: none;
   flex: none;
   box-shadow: 0 0 0 1px var(--term-line);
