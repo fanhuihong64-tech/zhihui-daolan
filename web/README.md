@@ -80,7 +80,7 @@ pnpm test:e2e --grep @voice-translate  # 常用短语页加载 → 导入预置 
   并把基线提交回该分支；确认差异图无误后把那条提交 cherry-pick 回功能分支。
 - CI（`ci.yml`）默认不自动跑，在 Actions 页手动触发；`e2e` 任务跑键盘冒烟与视觉回归，失败时上传报告与差异图。
 
-### D5–D6 与计划的偏离
+### 界面动效与 token 实现说明（D5–D6）
 
 - **按压缩放用 CSS**（`active:scale-(--zj-scale-press)`），不用 Motion 的 `whileTap`：Motion 的按压手势会在键盘
   Enter 时补发 pointerdown，叠加 Radix 触发器的键盘处理，菜单与弹出面板会"开了又关"。缩放值仍来自 token，减弱动效时为 1。
@@ -100,24 +100,26 @@ pnpm test:e2e --grep @voice-translate  # 常用短语页加载 → 导入预置 
 
 ## 目录
 
-- `apps/` 可运行的应用：api（已启用）、h5（扫码带走手机页，M3）、admin（D5–D6 最小壳 + `/_design` 组件预览页，外壳于 D8）、gateway（M1）、mobile（M5）、vision（M2）
+- `apps/` 可运行的应用：`api`（业务 API）、`admin`（后台网站）、`gateway`（设备网关，Go）、`h5`（扫码带走手机页）
 - `packages/` 共享包
   - `config` 共享 tsconfig 与 Vitest 配置
-  - `core` UUIDv7、Result、游标分页、幂等键、坐标系转换（BD-09 / GCJ-02 → WGS-84）与底图两角配准
-  - `contract` 单一契约源（Zod 4 + oRPC）：实体、接口、错误目录、事件、权限点、设备协议
+  - `core` UUIDv7、Result、游标分页、幂等键、坐标系转换与底图配准、路网与寻路、内容包选取
+  - `contract` 单一契约源（Zod 4 + oRPC）：实体、接口、错误目录、事件、权限点、设备协议、内容包格式
   - `sdk` 类型安全客户端 + 生成的 OpenAPI 3.1 / JSON Schema
   - `db` Drizzle schema、可回退迁移、RLS 多租户、Outbox、pg-boss 队列、演示租户与测试夹具
-  - `storage` 对象存储抽象：文件系统驱动（本地开发，默认 `web/.data/objects`）与 S3 兼容驱动（SigV4，无第三方依赖），同一接口
-  - `tokens` 墨白设计 token 唯一源（三层：原始值 → 语义 → 组件）→ CSS 变量（浅/深/跟随系统/减弱动效）、Tailwind 4 @theme、TS、JSON、Kotlin
-  - `fonts` Geist / Geist Mono + 思源黑体常用汉字子集（woff2 与 @font-face，子集化脚本需 Python + fonttools）
-  - `motion` 动效预设（Motion 14 的 transition / variants，含减弱动效降级）
+  - `storage` 对象存储抽象：文件系统驱动（本地开发，默认 `web/.data/objects`）与 S3 兼容驱动（SigV4，无第三方依赖）
+  - `tokens` 墨白设计 token 唯一源（三层：原始值 → 语义 → 组件）→ CSS 变量、Tailwind 4 @theme、TS、JSON、Kotlin
+  - `fonts` Geist / Geist Mono + 思源黑体常用汉字子集（woff2 与 @font-face）
+  - `motion` 动效预设（Motion 的 transition / variants，含减弱动效降级）
   - `ui` 墨白组件库：Radix Primitives 只取行为，外观全自研，只用 token 类名
-  - `icons` 品牌标「径印」：几何唯一来源、Logo 组件，生成 SVG / favicon / PWA / 安卓图标（PNG 用 `scripts/export-png.sh` 手动导出）
-  - i18n、renderer 按计划陆续加入
-- `infra/` 部署：`docker/`（postgres、api、admin、gateway 镜像）、`compose/dev.yml`（本地依赖）、`deploy/`（生产部署包：compose、`.env.example`、安装 / 备份 / 恢复 / 升级 / 回滚脚本，见 [docs/部署与运维.md](../docs/部署与运维.md)）
-- `apps/gateway/` 设备网关（Go，M0 骨架，M1 启用）；api 可观测性在 `apps/api/src/observability/`（日志、指标、追踪），私有化许可证校验在 `apps/api/src/license/`
-- `tools/codegen` 契约 → OpenAPI / JSON Schema（Go / Kotlin 于 M1 接入）
-- `tools/dataset-import` 数据集导入：读数据集目录，幂等导入到指定租户，资源写入对象存储
+  - `icons` 品牌标「径印」：几何唯一来源、Logo 组件，生成 SVG / favicon / PWA / 安卓图标
+  - `ai` AI 能力骨架：提供者注册、开关、超时与降级；默认关闭、不接模型（[AI 框架](../docs/AI%20框架.md)）
+  - `guide` 导览问答与知识检索（切词、BM25、规则回答），后台 / 服务端 / 终端同一套规则
+  - `intent` ⌘K 意图解析：本地规则引擎，预留大模型与向量检索适配位
+  - `pack` 内容包生成与校验：格式原语、差分、从数据库收集完整包
+- `infra/` 部署：`docker/`（postgres、api、admin、gateway、h5 镜像）、`compose/dev.yml`（本地依赖）、`deploy/`（生产部署包，见 [docs/部署与运维.md](../docs/部署与运维.md)）
+- `services/tts-edge` 可选边车：Edge 朗读合成讲解音频
+- `tools/` 开发与运维工具：`codegen`、`dataset-import`、`package-build`、`device-sim`、`perf`、`check-styles`、`glyphs`
 
 设计系统的决策与配色定稿见 [ADR-004](../docs/adr/ADR-004-墨白设计系统与token三层.md)；改色值的步骤见 [tokens README](packages/tokens/README.md)。
 
@@ -125,4 +127,4 @@ pnpm test:e2e --grep @voice-translate  # 常用短语页加载 → 导入预置 
 
 提交说明格式 `类型(范围): 一句话`，正文写原因与影响；PR 上由 commit-lint 检查。详见 [版本与发布规范](../docs/版本与发布规范.md)。
 
-详见 [M0 实施计划](../docs/历史/M0-实施计划.md)。
+模块边界与取舍见 [ADR-001 模块化单体](../docs/adr/ADR-001-模块化单体.md)。

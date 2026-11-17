@@ -1,7 +1,7 @@
 # ADR-004 墨白设计系统与 token 三层
 
-- 状态：已采纳（2026-11-07，M0 D4）
-- 相关：《M0 实施计划》§5；《产品与架构总纲》§6；代码 `web/packages/tokens`、`web/packages/fonts`、`web/packages/motion`
+- 状态：已采纳（2026-11-07，一期基座 D4）
+- 相关：[终端体验设计](../终端体验设计.md) §10；代码 `web/packages/tokens`、`web/packages/fonts`、`web/packages/motion`
 
 ## 背景
 
@@ -71,7 +71,7 @@
   - 任意值（`p-[13px]`）Tailwind 总能生成，`--*: initial` 拦不住，需要 D5 起加检查脚本。
   - 中文字体不是计划里的鸿蒙黑体，字形略有差异；子集外的生僻字会以系统字体显示（字形不统一，可往 `extra-chars.txt` 补）。仓库多了约 1.3 MB 字体文件。
   - 深色模式下朱砂文字、按钮底是两档不同的颜色（#DB6848 / #C0462C），组件要用对语义 key（`accent.primary` 写字和指示，`accent.fill` 做底）。
-  - Kotlin 产物目前只是常量，没在 Gradle 里编译过（安卓 Gradle 骨架在 D9）；包名 `com.zhijing.core.generated` 是暂定，M1 定 applicationId 时可能改。
+  - Kotlin 产物已随安卓 `:core` 一起编译，包名固定为 `com.zhijing.core.generated`。
 - **没选**：
   - Style Dictionary / Tokens Studio 等现成工具链：见上，需要的格式都得定制，引入依赖不划算。
   - 直接用 Tailwind 默认调色板加约定：约定挡不住 `bg-blue-500`，深色模式也要每处写 `dark:`。
