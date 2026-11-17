@@ -17,8 +17,6 @@ import {
   MapPin,
   Minus,
   Navigation2,
-  Pause,
-  Play,
   Plus,
   Route as RouteIcon,
   Search,
@@ -45,9 +43,11 @@ import {
   type StandbyEntry,
   walkMinutes,
 } from './model.ts'
+import { PoiDetailBody } from './poi-detail-view.tsx'
 import { recenterSecondsOf, shouldRecenter } from './recenter.ts'
 import { type GuideActions, type GuideSession, TRIP_MAX } from './session.ts'
 import { languageName, stringsOf, switchLabel, type TermStrings } from './strings.ts'
+import { ic, Press } from './ui-parts.tsx'
 import '../customize/terminal-preview.css'
 import './device-preview.css'
 
@@ -67,8 +67,6 @@ export interface TerminalScreenProps {
   idleLeft: number | null
   onNav?: (nav: NavResult | null) => void
 }
-
-const ic = (n: number, u: number) => ({ size: n * u, strokeWidth: 1.75, 'aria-hidden': true })
 
 /** 项目自定义点位图标（图标位 → 地址）；TerminalScreen 顶层提供，分类格、列表、搜索结果都读它 */
 const CustomIconsContext = createContext<ReadonlyMap<string, string>>(new Map())
@@ -99,45 +97,6 @@ function PoiGlyph({ iconKey, size, u }: { iconKey: string; size: number; u: numb
       // 图标集 SVG 来自仓库（docs/assets/terminal-icons 同源），不是用户输入
       dangerouslySetInnerHTML={{ __html: tintSvg(svg, 'currentColor') }}
     />
-  )
-}
-
-/** 终端上的可按元素：带 data-hit，调试面板据此显示「最近一次点击命中了什么」 */
-function Press({
-  hit,
-  onClick,
-  disabled,
-  className,
-  style,
-  children,
-  label,
-  testId,
-  pressed,
-}: {
-  hit: string
-  onClick?: (() => void) | undefined
-  disabled?: boolean
-  className?: string
-  style?: CSSProperties
-  children: ReactNode
-  label?: string
-  testId?: string
-  pressed?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      className={cx('zj-dp-press', className)}
-      style={style}
-      data-hit={hit}
-      data-testid={testId}
-      aria-label={label}
-      aria-pressed={pressed}
-      disabled={disabled || !onClick}
-      onClick={onClick}
-    >
-      {children}
-    </button>
   )
 }
 
@@ -721,110 +680,6 @@ function SearchPanel({ model, s, act, t, u, portrait }: PartProps & { portrait: 
   )
 }
 
-function Narration({
-  url,
-  lang,
-  fallbackFrom,
-  t,
-  u,
-  uiLang,
-}: {
-  url: string
-  lang: string
-  fallbackFrom: string | null
-  t: TermStrings
-  u: number
-  uiLang: string
-}) {
-  const audio = useRef<HTMLAudioElement>(null)
-  const [playing, setPlaying] = useState(false)
-  const [pos, setPos] = useState({ at: 0, dur: 0 })
-  useEffect(() => {
-    setPlaying(false)
-    setPos({ at: 0, dur: 0 })
-  }, [url])
-  const mmss = (sec: number) =>
-    `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
-  return (
-    <div className="zj-dp-narr" data-testid="term-narration">
-      {/* biome-ignore lint/a11y/useMediaCaption: 讲解音频的文字就是下方正文 */}
-      <audio
-        ref={audio}
-        src={url}
-        preload="metadata"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onTimeUpdate={(e) =>
-          setPos({ at: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 })
-        }
-        onLoadedMetadata={(e) => setPos({ at: 0, dur: e.currentTarget.duration || 0 })}
-      />
-      <Press
-        hit={playing ? '暂停讲解' : '播放讲解'}
-        label={playing ? t.pause : t.play}
-        className="zj-dp-play"
-        onClick={() => {
-          const a = audio.current
-          if (!a) return
-          if (a.paused) void a.play().catch(() => {})
-          else a.pause()
-        }}
-      >
-        {playing ? <Pause {...ic(40, u)} /> : <Play {...ic(40, u)} />}
-      </Press>
-      <div className="zj-dp-narr-text">
-        <b>
-          {t.narration} · {languageName(lang, uiLang)}
-        </b>
-        <div className="zj-dp-progress" aria-hidden>
-          <i style={{ width: pos.dur ? `${(pos.at / pos.dur) * 100}%` : 0 }} />
-        </div>
-        <span>
-          {fallbackFrom
-            ? t.narrationFallback(languageName(fallbackFrom, uiLang), languageName(lang, uiLang))
-            : `${mmss(pos.at)} / ${mmss(pos.dur)}`}
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function Media({ model, poi, u }: { model: GuideModel; poi: PackagePoi; u: number }) {
-  const images = model.images(poi)
-  const videos = model.videos(poi)
-  const items = [
-    ...images.map((i) => ({ kind: 'image' as const, url: i.url, poster: null as string | null })),
-    ...videos.map((v) => ({ kind: 'video' as const, url: v.url, poster: v.poster })),
-  ]
-  const [i, setI] = useState(0)
-  const ms = model.carouselMs(poi)
-  useEffect(() => setI(0), [poi.id])
-  useEffect(() => {
-    if (items.length < 2) return
-    const timer = setInterval(() => setI((x) => (x + 1) % items.length), ms)
-    return () => clearInterval(timer)
-  }, [items.length, ms])
-  const cur = items[i % Math.max(1, items.length)]
-  if (!cur) return null
-  return (
-    <div className="zj-dp-cover" style={{ height: 360 * u }} data-hit="点位图片">
-      {cur.kind === 'image' ? (
-        <img src={cur.url} alt="" />
-      ) : (
-        <video src={cur.url} poster={cur.poster ?? undefined} muted autoPlay loop playsInline />
-      )}
-      {items.length > 1 && (
-        <div className="zj-dp-dots" aria-hidden>
-          {items.map((it, k) => (
-            <i key={it.url} data-on={k === i % items.length} />
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function DetailPanel({ model, s, act, t, u, poi }: PartProps & { poi: PackagePoi }) {
   const lang = s.lang
   const title = model.title(poi, lang)
@@ -841,7 +696,7 @@ function DetailPanel({ model, s, act, t, u, poi }: PartProps & { poi: PackagePoi
   const sub = [
     dir !== null ? t.position(t.directions[dir] as string) : null,
     meters !== null ? t.meters(roundMeters(meters)) : null,
-  ].filter(Boolean)
+  ].filter((x): x is string => Boolean(x))
   return (
     <div className="zj-dp-detail" data-testid="term-detail">
       <div className="zj-dp-row">
@@ -852,30 +707,30 @@ function DetailPanel({ model, s, act, t, u, poi }: PartProps & { poi: PackagePoi
         <span className="zj-term-spacer" />
         {catName && <span className="zj-dp-tag">{catName}</span>}
       </div>
-      <div className="zj-dp-scroll">
-        <Media model={model} poi={poi} u={u} />
-        <h2 className="zj-dp-title">{title.text}</h2>
-        {title.lang !== lang && (
-          <p className="zj-dp-muted">{t.missingLang(languageName(lang, lang))}</p>
-        )}
-        {sub.length > 0 && <p className="zj-dp-sub">{sub.join(' · ')}</p>}
-        {audio && (
-          <Narration
-            url={audio.url}
-            lang={audio.lang}
-            fallbackFrom={audio.fallback ? lang : null}
-            t={t}
-            u={u}
-            uiLang={lang}
-          />
-        )}
-        {summary && <p className="zj-dp-summary">{summary.text}</p>}
-        {body && <p className="zj-dp-text">{body.text}</p>}
-        <div className="zj-dp-hours">
-          <span>{t.openHours}</span>
-          <b className={hours ? undefined : 'zj-dp-muted'}>{hours?.text ?? t.openHoursMissing}</b>
-        </div>
-      </div>
+      <PoiDetailBody
+        u={u}
+        lang={lang}
+        t={t}
+        title={title}
+        sub={sub}
+        audio={
+          audio
+            ? { url: audio.url, lang: audio.lang, fallbackFrom: audio.fallback ? lang : null }
+            : null
+        }
+        summary={summary}
+        body={body}
+        hours={hours}
+        media={[
+          ...model.images(poi).map((i) => ({ kind: 'image' as const, url: i.url, poster: null })),
+          ...model.videos(poi).map((v) => ({
+            kind: 'video' as const,
+            url: v.url,
+            poster: v.poster,
+          })),
+        ]}
+        carouselMs={model.carouselMs(poi)}
+      />
       <div className="zj-dp-actions">
         {model.hasRoutes && (
           <Press

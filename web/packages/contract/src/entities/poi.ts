@@ -33,7 +33,14 @@ export const POI_ICON_KEYS = [
   'ic_poi_accessible',
 ] as const
 
-export const poiIconKeySchema = z.enum(POI_ICON_KEYS).meta({ description: '图标集里的图标' })
+/**
+ * 点位图标键：内置图标位（POI_ICON_KEYS）或项目图标库里自动生成的 ic_poi_custom_<字母>。
+ * 终端按这个键在内容包的 icons 里找项目自己的图，找不到再用内置墨白线性图标。
+ */
+export const poiIconKeySchema = z
+  .string()
+  .regex(/^ic_poi_[a-z_]+$/, '图标键只能是 ic_poi_ 开头的小写字母与下划线')
+  .meta({ description: '图标键：内置图标位或项目图标库里的自定义图标' })
 export type PoiIconKey = z.infer<typeof poiIconKeySchema>
 
 /**
@@ -119,7 +126,12 @@ export const poiSchema = z
     tenantId: idSchema,
     projectId: idSchema,
     spaceId: idSchema.meta({ description: '所在空间' }),
-    typeId: idSchema.nullable().meta({ description: '点位类型' }),
+    typeId: idSchema
+      .nullable()
+      .meta({ description: '第一个分类（旧字段；多分类见 typeIds，终端旧包读这个）' }),
+    typeIds: z
+      .array(idSchema)
+      .meta({ description: '分类（可多选）；为空时按 typeId 回退。第一个同时写进 typeId' }),
     name: i18nTextSchema,
     intro: i18nTextSchema.nullable().meta({ description: '介绍' }),
     pixel: pixelPointSchema.meta({ description: '在所在空间底图上的位置' }),
@@ -172,6 +184,8 @@ export type Poi = z.infer<typeof poiSchema>
 export const projectPoiIconSchema = z
   .object({
     iconKey: poiIconKeySchema,
+    /** 图标库里的显示名（默认取文件名，可改） */
+    name: z.string(),
     asset: assetRefSchema,
     format: z.enum(['svg', 'png']),
     fileName: z.string().meta({ description: '上传时的文件名' }),

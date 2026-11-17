@@ -301,6 +301,7 @@ export const AUDIT_ACTIONS = [
   'auth.tenant.entered',
   'platform.customer.created',
   'platform.customer.admin_added',
+  'platform.project.attached',
   'platform.project.created',
   'platform.template.created',
   'platform.device_type.saved',

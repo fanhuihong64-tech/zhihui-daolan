@@ -157,6 +157,7 @@ export class PoiIconLibrary {
         ? [
             {
               iconKey: r.iconKey as PoiIconKey,
+              name: r.name || r.fileName,
               asset,
               format: r.format as 'svg' | 'png',
               fileName: r.fileName,
@@ -179,12 +180,39 @@ export class PoiIconLibrary {
     return this.#toItems(actor.tenantId, rows)
   }
 
-  async upload(actor: SpaceActor, input: { projectId: string; iconKey: PoiIconKey; file: File }) {
+  /** 图标库的新键：ic_poi_custom_a、b……（终端键只允许小写字母与下划线，不塞数字） */
+  async #nextKey(tx: Parameters<Parameters<Database['transaction']>[0]>[0], projectId: string) {
+    const rows = await tx
+      .select({ iconKey: projectPoiIcons.iconKey })
+      .from(projectPoiIcons)
+      .where(and(eq(projectPoiIcons.projectId, projectId), isNull(projectPoiIcons.deletedAt)))
+    const used = new Set(rows.map((r) => r.iconKey))
+    const letters = (n: number): string => {
+      let s = ''
+      let v = n
+      do {
+        s = String.fromCharCode(97 + (v % 26)) + s
+        v = Math.floor(v / 26) - 1
+      } while (v >= 0)
+      return s
+    }
+    for (let i = 0; i < 5000; i += 1) {
+      const key = `ic_poi_custom_${letters(i)}`
+      if (!used.has(key)) return key as PoiIconKey
+    }
+    throw invalid('图标库满了')
+  }
+
+  async upload(
+    actor: SpaceActor,
+    input: { projectId: string; file: File; name?: string | undefined; iconKey?: PoiIconKey | undefined },
+  ) {
     await this.#spaces.project(actor, input.projectId)
     const raw = new Uint8Array(await input.file.arrayBuffer())
     if (!raw.byteLength) throw invalid('文件是空的')
     if (raw.byteLength > POI_ICON_MAX_BYTES) throw invalid('文件超过 512 KB')
-    const name = (input.file.name || input.iconKey).slice(0, 200)
+    const fileName = (input.file.name || '图标').slice(0, 200)
+    const name = (input.name ?? fileName.replace(/\.[a-z0-9]+$/i, '')).slice(0, 60)
     const isPng = raw[0] === 0x89 && raw[1] === 0x50
     let bytes: Uint8Array
     let format: 'svg' | 'png'
@@ -204,28 +232,33 @@ export class PoiIconLibrary {
       bytes,
       format === 'png' ? 'image/png' : 'image/svg+xml',
       `.${format}`,
-      name,
+      fileName,
     )
     const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
-      await tx
-        .update(projectPoiIcons)
-        .set({ deletedAt: new Date(), version: sql`${projectPoiIcons.version} + 1` })
-        .where(
-          and(
-            eq(projectPoiIcons.projectId, input.projectId),
-            eq(projectPoiIcons.iconKey, input.iconKey),
-            isNull(projectPoiIcons.deletedAt),
-          ),
-        )
+      const iconKey = input.iconKey ?? (await this.#nextKey(tx, input.projectId))
+      if (input.iconKey) {
+        // 替换库里已有的那一个：同一个键换文件，点位不用改
+        await tx
+          .update(projectPoiIcons)
+          .set({ deletedAt: new Date(), version: sql`${projectPoiIcons.version} + 1` })
+          .where(
+            and(
+              eq(projectPoiIcons.projectId, input.projectId),
+              eq(projectPoiIcons.iconKey, input.iconKey),
+              isNull(projectPoiIcons.deletedAt),
+            ),
+          )
+      }
       const [inserted] = await tx
         .insert(projectPoiIcons)
         .values({
           tenantId: actor.tenantId,
           projectId: input.projectId,
-          iconKey: input.iconKey,
+          iconKey,
+          name,
           assetId: stored.id,
           format,
-          fileName: name,
+          fileName,
           updatedBy: actor.userId,
         })
         .returning()
@@ -235,7 +268,7 @@ export class PoiIconLibrary {
         action: 'poi.icon.uploaded',
         targetType: 'project',
         targetId: input.projectId,
-        targetLabel: `${input.iconKey} ← ${name}`.slice(0, 100),
+        targetLabel: `${name}`.slice(0, 100),
         ...(actor.traceId ? { traceId: actor.traceId } : {}),
       })
       return inserted as ProjectPoiIconRow
@@ -329,6 +362,26 @@ export class PoiIconLibrary {
       updatedAt: updated.updatedAt.toISOString(),
       version: updated.version,
     }
+  }
+
+  async rename(actor: SpaceActor, input: { projectId: string; iconKey: PoiIconKey; name: string }) {
+    await this.#spaces.project(actor, input.projectId)
+    const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
+      const [updated] = await tx
+        .update(projectPoiIcons)
+        .set({ name: input.name.trim(), version: sql`${projectPoiIcons.version} + 1` })
+        .where(
+          and(
+            eq(projectPoiIcons.projectId, input.projectId),
+            eq(projectPoiIcons.iconKey, input.iconKey),
+            isNull(projectPoiIcons.deletedAt),
+          ),
+        )
+        .returning()
+      if (!updated) throw invalid('图标库里没有这个图标')
+      return updated as ProjectPoiIconRow
+    })
+    return (await this.#toItems(actor.tenantId, [row]))[0] as ProjectPoiIcon
   }
 
   async remove(actor: SpaceActor, input: { projectId: string; iconKey: PoiIconKey }) {

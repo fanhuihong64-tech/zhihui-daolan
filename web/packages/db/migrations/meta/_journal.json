@@ -309,6 +309,13 @@
       "when": 1796300000007,
       "tag": "0049_activation_code_format",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796300000008,
+      "tag": "0050_poi_multi_type_intro_icon_library",
+      "breakpoints": true
     }
   ]
 }

@@ -163,12 +163,25 @@ const spaceRoute = page(
   { module: 'space', crumbs: ['空间与点位'] },
   ['poi', 'create', 'space', 'panel', 'lang', 'todo', 'move', 'near', 'name'],
 )
-const contentRoute = page(
-  '/content',
-  () => import('./pages/content.tsx'),
-  'ContentPage',
-  { module: 'content', crumbs: ['内容'] },
-  ['tab', 'lang', 'todo'],
+/** 「内容与讲解」已并入空间与点位：旧链接重定向过去，不再有这一页 */
+const contentRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/content',
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: '/space', search: search as never })
+  },
+})
+const poiTypesRoute = page(
+  '/poi-types',
+  () => import('./pages/poi-types.tsx'),
+  'PoiTypesPage',
+  { module: 'space', crumbs: ['空间与点位', '分类'] },
+)
+const poiIconsRoute = page(
+  '/poi-icons',
+  () => import('./pages/poi-icons.tsx'),
+  'PoiIconsPage',
+  { module: 'space', crumbs: ['空间与点位', '点位图标'] },
 )
 const knowledgeRoute = page(
   '/knowledge',
@@ -346,6 +359,8 @@ export const routeTree = rootRoute.addChildren([
     projectsRoute,
     newProjectRoute,
     spaceRoute,
+    poiTypesRoute,
+    poiIconsRoute,
     contentRoute,
     knowledgeRoute,
     translateIndexRoute,

@@ -106,6 +106,7 @@ export {
   poiTextRevisions,
   poiTexts,
   poiTypes,
+  poiTypeLinks,
   projectLanguages,
   projects,
   roles,

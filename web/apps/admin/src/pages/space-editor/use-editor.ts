@@ -45,6 +45,8 @@ export type PoiPatch = Partial<{
   status: Poi['status']
   labelVisible: boolean
   typeId: string | null
+  /** 分类多选；传了就整组替换（服务端把第一个同步进 typeId） */
+  typeIds: string[]
   tags: string[]
   closedReason: I18nText | null
   openHours: Poi['openHours']
