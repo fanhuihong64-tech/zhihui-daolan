@@ -41,7 +41,7 @@ import {
 import { Copy, Palette, Save, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, assetUrl, thumbUrl } from '../api/client.ts'
-import { useNotices, usePois, useSpaces } from '../api/queries.ts'
+import { useNotices, usePois, usePoiTypes, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { BrandPanel, pickLogo, useBrand } from './customize/brand.tsx'
@@ -49,6 +49,7 @@ import { CustomizeForm, ownCount, setInPatch } from './customize/form.tsx'
 import {
   LAYER_LABEL,
   nearestSize,
+  previewCategoriesOf,
   type ScreenSize,
   type SourceNames,
   themeNow,
@@ -507,6 +508,10 @@ export function CustomizePage() {
     () => resolveCustomization(layersFor(edit), platform),
     [o, kind, scopeId, edit, platform, batch],
   )
+  const poiTypes = usePoiTypes(projectId)
+  const previewCategories = poiTypes.data?.length
+    ? previewCategoriesOf(resolved.values.categories, poiTypes.data)
+    : undefined
   const parent = useMemo(
     () =>
       resolveCustomization(
@@ -1118,6 +1123,7 @@ export function CustomizePage() {
                 onScreen={setScreen}
               />
               <TerminalPreview
+                categories={previewCategories}
                 values={resolved.values}
                 orientation={orientation}
                 size={size}

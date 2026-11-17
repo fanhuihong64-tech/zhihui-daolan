@@ -1,55 +1,36 @@
-import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
-import type { Poi, Space } from '@zhijing/contract'
-import type { Pt } from '@zhijing/core'
-import { chainOf, selectInBox } from '@zhijing/core'
+import type { Poi } from '@zhijing/contract'
+import { chainOf, type Pt, selectInBox } from '@zhijing/core'
 import {
-  Button,
-  cx,
+  Dialog,
   EmptyState,
   icon,
-  Input,
-  Kbd,
-  Notice,
-  Select,
-  Sheet,
+  Menu,
+  type MenuEntry,
   Skeleton,
-  Switch,
+  setSheetPresent,
   Tooltip,
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import {
-  ChevronDown,
-  ChevronRight,
-  Download,
-  History,
-  MapPinned,
-  MonitorPlay,
-  MousePointer2,
-  Palette,
-  Route as RouteIcon,
-  Upload,
-} from 'lucide-react'
+import { ChevronDown, Ellipsis, History, MapPinned, MonitorPlay, Redo2, Undo2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api/client.ts'
-import {
-  keys,
-  useDeviceSlots,
-  useDevices,
-  usePoiIcons,
-  usePois,
-  usePoiTypes,
-  useSpaces,
-} from '../api/queries.ts'
+import { useDeviceSlots, usePoiIcons, usePois, usePoiTypes, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
+import { Choice, ObjButton } from '../objects/components.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { useRegisterSelection } from '../shell/selection.ts'
-import { formatNumber } from './format.ts'
+import { ImportWizard } from './content/import-wizard.tsx'
+import { ProjectLanguagesSheet } from './content/languages-sheet.tsx'
+import { ContentMatrixView, useContentMatrix } from './content/matrix.tsx'
+import { MediaLibraryView } from './content/media-library.tsx'
+import { TypeNamesBlock } from './content/type-names.tsx'
+import { VoicePanel } from './content/voice-panel.tsx'
+import { CategoryManager } from './space-editor/category-manager.tsx'
 import { EditorMap, type EditorMapApi } from './space-editor/editor-map.tsx'
 import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
+import { IconLibrary } from './space-editor/icon-library.tsx'
 import { iconOverridesOf } from './space-editor/icon-manager.tsx'
-import { PoiSheetImport } from './space-editor/import-panel.tsx'
+import { PoiSheetImport, type PoiSheetImportControl } from './space-editor/import-panel.tsx'
 import { type BasemapSource, basemapSourceOf, type Pixel } from './space-editor/map-shared.ts'
 import { MovePanel } from './space-editor/move-panel.tsx'
 import { type Locate, NetworkPanel } from './space-editor/network-panel.tsx'
@@ -62,31 +43,54 @@ import {
   useUndoOperations,
 } from './space-editor/operations-panel.tsx'
 import { BasemapPanel, NewRootSpace, SlotPanel, SpaceTree } from './space-editor/panels.tsx'
-import { PoiEditorPane, PoiListPane } from './space-editor/poi-side-panel.tsx'
+import { type PoiDraft, PoiEditPane } from './space-editor/poi-edit-pane.tsx'
+import { type ListFilter, PoiListPane } from './space-editor/poi-list-pane.tsx'
 import { PoiPreviewDialog } from './space-editor/poi-terminal-preview.tsx'
 import type { RouteCheckView } from './space-editor/route-check.tsx'
 import { alignMoves, rotateMoves, translateMoves } from './space-editor/slot-move.ts'
-import { UndoRedoButtons } from './space-editor/undo-bar.tsx'
+import { StartZone } from './space-editor/start-zone.tsx'
 import { type SlotMove, useEditorActions } from './space-editor/use-editor.ts'
 import { useNetwork } from './space-editor/use-network.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
+import './space-editor/space-page.css'
 
 /**
- * 空间与点位（三期重做，14:17 的硬布局）：
- * 左边地图铺满导航栏右侧到右栏之间的全部空间，上沿一条细工具条（点位 | 路线 | 底图，
- * 撤销、重做、大屏预览、显示菜单）；右边一个固定宽度的侧栏——没选点位时是搜索 + 分类标签 + 列表，
- * 选中点位时整栏变成这个点位的编辑。没有第三块区域，不写说明段落与快捷键提示。
+ * 空间与点位（t3g 整页重做）：
+ * 左边地图铺满，上沿一条细工具条（点位 | 路线 | 底图，撤销、重做、操作记录、显示、大屏预览、更多）；
+ * 右边一个固定宽度的侧栏，在「列表 / 分类 / 图标 / 编辑」之间切换——没选点位时是搜索 + 分类 + 列表，
+ * 选中点位时整栏变成这个点位的编辑。底图有了、还没有点位时右栏是起步区三块凹槽。
  *
  * 落点：点位页签下，没选中任何东西时点地图空白处直接放下一个新点位（名称框聚焦，侧栏打开）；
- * 已选中的时候点空白先取消选中（防误触）。撤销/操作记录照旧，落点后 5 秒内可一键撤掉。
+ * 已选中的时候点空白先取消选中（防误触）。落点后 5 秒内可一键撤掉。
+ *
+ * 原「内容与讲解」页并进来：批量生成讲解、项目语种、素材库、导入介绍表、多语言总表都在「更多」里，
+ * 旧链接 /content?tab=… 重定向到 /space?panel=… 直接打开对应的那一块。
  */
 function params() {
   return new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
 }
 
-const toolIcon = { size: 16, strokeWidth: 1.75 } as const
+type Pane = 'list' | 'categories' | 'icons'
 
-function ToolButton({
+/** 「更多」里的内容工具（原 /content 的各分区） */
+export type ContentPanel = 'voice' | 'languages' | 'media' | 'import' | 'texts'
+
+const CONTENT_PANELS: Record<ContentPanel, string> = {
+  voice: '批量生成讲解',
+  languages: '项目语种',
+  media: '素材库',
+  import: '导入介绍表',
+  texts: '多语言总表',
+}
+
+/** 地址里的 panel=…（也接旧 /content 的 tab 名）→ 要打开的内容工具 */
+export function contentPanelOf(value: string | null | undefined): ContentPanel | null {
+  if (!value) return null
+  if (value === 'langs') return 'languages'
+  return value in CONTENT_PANELS ? (value as ContentPanel) : null
+}
+
+function BarTool({
   label,
   pressed,
   disabled,
@@ -97,7 +101,7 @@ function ToolButton({
   label: string
   pressed?: boolean
   disabled?: boolean
-  onClick: () => void
+  onClick?: () => void
   children: ReactNode
   testId?: string
 }) {
@@ -105,19 +109,12 @@ function ToolButton({
     <Tooltip content={label}>
       <button
         type="button"
+        className="zj-sp-tool"
         aria-label={label}
         aria-pressed={pressed}
         disabled={disabled}
         onClick={onClick}
         data-testid={testId}
-        className={cx(
-          'inline-flex size-9 items-center justify-center rounded-control transition-colors',
-          disabled
-            ? 'opacity-40'
-            : pressed
-              ? 'bg-surface-hover text-text-primary'
-              : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
-        )}
       >
         {children}
       </button>
@@ -129,7 +126,6 @@ type Tab = 'pois' | 'roads' | 'basemap'
 
 function SpacePage() {
   const bp = useBreakpoint()
-  const desktop = bp === 'desktop'
   const mobile = bp === 'mobile'
   const toast = useToast()
   const current = useCurrentProject()
@@ -151,21 +147,23 @@ function SpacePage() {
   const session = useSession()
   const canNarration = can(session, 'content.translation.read')
   const canMoveSlots = can(session, 'device.slot.manage')
-  const [importOpen, setImportOpen] = useState(false)
 
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(params().get('poi') ? [params().get('poi') as string] : []),
   )
   const [slotId, setSlotId] = useState<string | null>(() => params().get('slot'))
-  const [mode, setMode] = useState<'select' | 'place' | 'draw' | 'move'>(() =>
-    params().get('create') === '1' ? 'select' : 'select',
-  )
+  const [mode, setMode] = useState<'select' | 'place' | 'draw' | 'move'>('select')
   const [slotSel, setSlotSel] = useState<Set<string>>(new Set())
   const [rotateHeading, setRotateHeading] = useState(true)
   const mapApi = useRef<EditorMapApi | null>(null)
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
-  const [category, setCategory] = useState<string | null>(null)
-  const [missingOnly, setMissingOnly] = useState(false)
+  const [filter, setFilter] = useState<ListFilter>('all')
+  const [pane, setPane] = useState<Pane>('list')
+  const [freshId, setFreshId] = useState<string | null>(null)
+  const [contentPanel, setContentPanel] = useState<ContentPanel | null>(() =>
+    contentPanelOf(params().get('panel')),
+  )
+  const importControl = useRef<PoiSheetImportControl | null>(null)
   const [snap, setSnap] = useState(true)
   const [collision, setCollision] = useState(false)
   const [showRoutes, setShowRoutes] = useState(true)
@@ -174,21 +172,10 @@ function SpacePage() {
   const [justPlaced, setJustPlaced] = useState<Poi | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [live, setLive] = useState<{ name?: string; body?: string; status?: Poi['status'] }>({})
-  const routeSearch = useSearch({ strict: false }) as { todo?: string }
-  const navigate = useNavigate()
+  const onDraft = useCallback((d: PoiDraft) => setLive({ name: d.name, body: d.body }), [])
   const poiTypes = usePoiTypes(projectId)
-  const devices = useDevices(projectId)
-  const matrix = useQuery({
-    queryKey: ['content', 'matrix', projectId, 'space'],
-    queryFn: () => api.poiText.matrix({ projectId: projectId as string }),
-    enabled: Boolean(projectId) && canNarration,
-  })
-  const offlineCount = devices.data
-    ? devices.data.filter((d) => d.status !== 'online' && d.lifecycle === 'active').length
-    : undefined
-  void offlineCount
+  const languages = useContentMatrix(canNarration ? projectId : undefined)
 
-  const [tier, setTier] = useState<'far' | 'mid' | 'near'>('far')
   const [edgeSel, setEdgeSel] = useState<Set<string>>(new Set())
   const [nodeSel, setNodeSel] = useState<Set<string>>(new Set())
   const [checkView, setCheckView] = useState<RouteCheckView | null>(null)
@@ -247,6 +234,13 @@ function SpacePage() {
   }, [one?.id])
   const slot = spaceSlots.find((s) => s.id === slotId) ?? null
   useRegisterSelection(one ? { type: 'poi', id: one.id, name: one.name.zh } : undefined)
+  // 编辑栏底部有主按钮：编辑期间通知挪到左上，不压住「保存这个点位」（与抽屉同一套避让）
+  const editing = Boolean(one)
+  useEffect(() => {
+    if (!editing) return
+    setSheetPresent(true)
+    return () => setSheetPresent(false)
+  }, [editing])
 
   const basemap: BasemapSource | null = useMemo(() => basemapSourceOf(space), [space])
 
@@ -268,7 +262,9 @@ function SpacePage() {
         .then(() =>
           toast.toast({
             title:
-              moves.length === 1 ? '已保存并下发终端' : `${label ?? `移动 ${moves.length} 台`}，已下发终端`,
+              moves.length === 1
+                ? '已保存并下发终端'
+                : `${label ?? `移动 ${moves.length} 台`}，已下发终端`,
             tone: 'success',
             onUndo: () => void actions.undo(),
           }),
@@ -433,9 +429,14 @@ function SpacePage() {
         .then((created) => {
           setSelected(new Set([created.id]))
           setTab('pois')
+          setPane('list')
+          setFreshId(created.id)
           setFocus({ id: created.id, nonce: Date.now() })
           setJustPlaced(created)
-          window.setTimeout(() => setJustPlaced((cur) => (cur?.id === created.id ? null : cur)), 5000)
+          window.setTimeout(
+            () => setJustPlaced((cur) => (cur?.id === created.id ? null : cur)),
+            5000,
+          )
         })
         .catch(fail)
     },
@@ -448,6 +449,8 @@ function SpacePage() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (t.closest('input, textarea, [role="dialog"], [contenteditable="true"]')) return
+      // 下拉、弹窗开着时 Esc 是关它们的，不能顺带把正在编辑的点位关掉（焦点可能已不在框里）
+      if (document.querySelector('[data-radix-popper-content-wrapper], [role="dialog"]')) return
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault()
@@ -524,9 +527,20 @@ function SpacePage() {
 
   const error = current.error ?? spaces.error ?? pois.error ?? net.error
   const loading = current.isPending || spaces.isPending || pois.isPending
+  const canEdit = can(session, 'space.poi.create')
+  const types = poiTypes.data ?? []
+  const icons = poiIcons.data ?? []
 
-  const sideBody: ReactNode = space ? (
-    mode === 'move' ? (
+  const toPane = (next: Pane) => {
+    setSelected(new Set())
+    setSlotId(null)
+    setPane(next)
+  }
+
+  const scroll = (children: ReactNode) => <div className="zj-sp-side__scroll">{children}</div>
+
+  const sideBody: ReactNode = !space ? null : mode === 'move' ? (
+    scroll(
       <MovePanel
         slots={spaceSlots}
         selected={slotSel}
@@ -540,25 +554,29 @@ function SpacePage() {
         onNudge={nudgeSlots}
         onRotate={rotateSlots}
         onAlign={alignSlots}
-      />
-    ) : slot ? (
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <span className="text-body text-text-primary">设备位</span>
-          <Button
-            variant="ghost"
+      />,
+    )
+  ) : slot ? (
+    <>
+      <div className="zj-sp-side__head">
+        <div className="zj-sp-title">
+          <h2>设备位</h2>
+          <ObjButton
+            variant="secondary"
             size="sm"
-            onClick={() => {
+            onPress={() => {
               setSlotId(null)
               setSlotSel(new Set())
             }}
           >
             关闭
-          </Button>
+          </ObjButton>
         </div>
-        <SlotPanel slot={slot} space={space} onMoveSlot={moveSlotWithToast} />
       </div>
-    ) : tab === 'roads' ? (
+      {scroll(<SlotPanel slot={slot} space={space} onMoveSlot={moveSlotWithToast} />)}
+    </>
+  ) : tab === 'roads' ? (
+    scroll(
       <NetworkPanel
         net={net}
         pois={spacePois}
@@ -573,9 +591,11 @@ function SpacePage() {
         onCheckView={setCheckView}
         onLocate={(l) => setHighlight({ ...l, nonce: Date.now() })}
         onPlan={setPlanView}
-      />
-    ) : tab === 'basemap' ? (
-      <div className="flex flex-col gap-6">
+      />,
+    )
+  ) : tab === 'basemap' ? (
+    scroll(
+      <>
         <SpaceTree
           spaces={spaces.data ?? []}
           currentId={space.id}
@@ -586,57 +606,110 @@ function SpacePage() {
           onChanged={() => void spaces.refetch()}
         />
         <BasemapPanel space={space} onReady={() => void spaces.refetch()} />
-      </div>
-    ) : one ? (
-      <PoiEditorPane
-        key={`${one.id}-${one.version}`}
-        projectId={projectId as string}
-        poi={one}
-        types={poiTypes.data ?? []}
-        icons={poiIcons.data ?? []}
-        actions={actions}
-        onBack={() => setSelected(new Set())}
-        onSaved={() => void Promise.all([pois.refetch(), poiTypes.refetch()])}
-        onDeleted={() => setSelected(new Set())}
-        onDraft={(d) => setLive({ name: d.name, body: d.body, status: d.status })}
-        onManageIcons={() => void navigate({ to: '/poi-icons' })}
-      />
-    ) : (
-      <PoiListPane
-        projectId={projectId as string}
-        pois={spacePois}
-        types={poiTypes.data ?? []}
-        selectedId={null}
-        onPick={(poi) => {
-          setSelected(new Set([poi.id]))
-          setFocus({ id: poi.id, nonce: Date.now() })
-        }}
-        category={category}
-        onCategory={setCategory}
-        matrix={canNarration ? matrix.data : undefined}
-        missingOnly={missingOnly}
-        onMissingOnly={setMissingOnly}
-        onStart={
-          spacePois.length === 0 && basemap ? (
-            <StartZone
-              projectId={projectId as string}
-              space={space}
-              pois={pois.data ?? []}
-              types={poiTypes.data ?? []}
-              icons={poiIcons.data ?? []}
-              mapApi={mapApi}
-              onPlaced={() => void pois.refetch()}
-            />
-          ) : undefined
-        }
-      />
+      </>,
     )
-  ) : null
+  ) : one ? (
+    <PoiEditPane
+      key={one.id}
+      projectId={projectId as string}
+      poi={one}
+      types={types}
+      icons={icons}
+      actions={actions}
+      canEdit={canEdit}
+      fresh={freshId === one.id}
+      onBack={() => setSelected(new Set())}
+      onDeleted={() => setSelected(new Set())}
+      onDraft={onDraft}
+    />
+  ) : pane === 'categories' ? (
+    <CategoryManager
+      projectId={projectId as string}
+      types={types}
+      pois={pois.data ?? []}
+      canEdit={canEdit}
+      onBack={() => setPane('list')}
+    />
+  ) : pane === 'icons' ? (
+    <IconLibrary
+      projectId={projectId as string}
+      icons={icons}
+      canEdit={canEdit}
+      onBack={() => setPane('list')}
+    />
+  ) : (
+    <PoiListPane
+      pois={spacePois}
+      types={types}
+      filter={filter}
+      onFilter={setFilter}
+      onPick={(poi) => {
+        setSelected(new Set([poi.id]))
+        setFocus({ id: poi.id, nonce: Date.now() })
+      }}
+      onCategories={() => toPane('categories')}
+      onIcons={() => toPane('icons')}
+      onImport={canEdit ? () => importControl.current?.pick() : undefined}
+      start={
+        spacePois.length === 0 && basemap ? (
+          <StartZone
+            projectId={projectId as string}
+            iconCount={icons.length}
+            poiCount={spacePois.length}
+            importControl={importControl}
+            canEdit={canEdit}
+          />
+        ) : undefined
+      }
+    />
+  )
 
-  // 手机：地图在上、右栏内容在下面（选点位时改成抽屉）
+  const canUndoNow = roadsActive
+    ? net.canUndo
+    : (actions.canUndo && !actions.busy) || Boolean(undoableOperation)
+  const canRedoNow = roadsActive ? net.canRedo : actions.canRedo && !actions.busy
+
+  const displayItems: MenuEntry[] = [
+    { type: 'checkbox', label: '吸附对齐', checked: snap, onCheckedChange: setSnap },
+    { type: 'checkbox', label: '碰撞避让', checked: collision, onCheckedChange: setCollision },
+    { type: 'checkbox', label: '路网', checked: showRoutes, onCheckedChange: setShowRoutes },
+    { type: 'checkbox', label: '名称', checked: showLabels, onCheckedChange: setShowLabels },
+  ]
+
+  const moreItems: MenuEntry[] = [
+    ...(canNarration
+      ? ([
+          { label: CONTENT_PANELS.voice, onSelect: () => setContentPanel('voice') },
+          { label: CONTENT_PANELS.languages, onSelect: () => setContentPanel('languages') },
+          { label: CONTENT_PANELS.import, onSelect: () => setContentPanel('import') },
+          { label: CONTENT_PANELS.texts, onSelect: () => setContentPanel('texts') },
+        ] satisfies MenuEntry[])
+      : []),
+    ...(can(session, 'media.asset.read')
+      ? ([
+          { label: CONTENT_PANELS.media, onSelect: () => setContentPanel('media') },
+        ] satisfies MenuEntry[])
+      : []),
+    ...(canMoveSlots
+      ? ([
+          { type: 'separator' },
+          {
+            type: 'checkbox',
+            label: '拖动设备位',
+            checked: mode === 'move',
+            onCheckedChange: (on: boolean) => {
+              setMode(on ? 'move' : 'select')
+              setSlotSel(new Set())
+              setSelected(new Set())
+            },
+          },
+        ] satisfies MenuEntry[])
+      : []),
+  ]
+
   const toolbar = (
-    <div className="flex min-h-12 items-center gap-2 border-b border-line-hairline px-2">
-      <div className="flex items-center gap-0.5" role="tablist" aria-label="编辑内容">
+    <div className="zj-sp-bar" data-testid="zj-space-bar">
+      <div className="zj-sp-bar__tabs" role="tablist" aria-label="编辑内容">
         {(
           [
             ['pois', '点位'],
@@ -644,79 +717,83 @@ function SpacePage() {
             ['basemap', '底图'],
           ] as const
         ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            onClick={() => {
-              setTab(value)
-              if (value !== 'roads' && mode === 'draw') net.endDraw()
-              setSelected(new Set())
-            }}
-            data-testid={`zj-tab-${value}`}
-            className={cx(
-              'min-h-9 rounded-round px-3 text-small transition-colors',
-              tab === value
-                ? 'bg-surface-hover text-text-primary'
-                : 'text-text-secondary hover:text-text-primary',
-            )}
-          >
-            {label}
-          </button>
+          <span key={value} data-testid={`zj-tab-${value}`} className="contents">
+            <Choice
+              role="tab"
+              selected={tab === value}
+              onSelect={() => {
+                setTab(value)
+                if (value !== 'roads' && mode === 'draw') net.endDraw()
+                setSelected(new Set())
+              }}
+            >
+              {label}
+            </Choice>
+          </span>
         ))}
       </div>
-      <span className="flex-1" />
+      <span className="zj-sp-bar__fill">
+        {roadsActive && <RecomputeNote run={recompute.data} />}
+      </span>
       {space && (
         <>
-          <UndoRedoButtons
-            canUndo={
-              roadsActive
-                ? net.canUndo
-                : (actions.canUndo && !actions.busy) || Boolean(undoableOperation)
+          <BarTool
+            label="撤销"
+            disabled={!canUndoNow || undoOperations.busyId !== null}
+            onClick={performUndo}
+            testId="zj-undo"
+          >
+            <Undo2 aria-hidden />
+          </BarTool>
+          <BarTool label="重做" disabled={!canRedoNow} onClick={performRedo} testId="zj-redo">
+            <Redo2 aria-hidden />
+          </BarTool>
+          <BarTool label="操作记录" onClick={() => setOperationsOpen(true)} testId="zj-history">
+            <History aria-hidden />
+          </BarTool>
+          <span className="zj-sp-bar__sep" aria-hidden />
+          <Menu
+            aria-label="显示"
+            align="end"
+            items={displayItems}
+            trigger={
+              <button
+                type="button"
+                className="zj-sp-tool"
+                aria-label="显示"
+                data-testid="zj-display-menu"
+              >
+                <Layers aria-hidden />
+                <span className="zj-sp-tool__label">显示</span>
+                <ChevronDown aria-hidden className="zj-sp-tool__label" />
+              </button>
             }
-            undoBusy={actions.busy || undoOperations.busyId !== null}
-            canRedo={roadsActive ? net.canRedo : actions.canRedo && !actions.busy}
-            onUndo={performUndo}
-            onRedo={performRedo}
           />
-          <ToolButton label="操作记录" onClick={() => setOperationsOpen(true)} testId="zj-history">
-            <History {...toolIcon} aria-hidden />
-          </ToolButton>
-          <ToolButton
+          <BarTool
             label={one ? '大屏预览' : '先选一个点位'}
             disabled={!one}
             onClick={() => setPreviewOpen(true)}
             testId="zj-open-preview"
           >
-            <MonitorPlay {...toolIcon} aria-hidden />
-          </ToolButton>
-          <details className="relative">
-            <summary
-              className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-control px-2 text-small text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-              data-testid="zj-display-menu"
-            >
-              显示
-              <ChevronDown {...toolIcon} aria-hidden />
-            </summary>
-            <div className="absolute top-full right-0 z-(--zj-z-raised) mt-1 flex w-56 flex-col gap-3 rounded-card border border-line-hairline bg-surface-card p-3 shadow-lg">
-              <Switch label="吸附对齐" checked={snap} onCheckedChange={setSnap} />
-              <Switch label="碰撞避让" checked={collision} onCheckedChange={setCollision} />
-              <Switch label="路网" checked={showRoutes} onCheckedChange={setShowRoutes} />
-              <Switch label="名称" checked={showLabels} onCheckedChange={setShowLabels} />
-              {canMoveSlots && (
-                <Switch
-                  label="拖动设备位"
-                  checked={mode === 'move'}
-                  onCheckedChange={(on) => {
-                    setMode(on ? 'move' : 'select')
-                    setSlotSel(new Set())
-                    setSelected(new Set())
-                  }}
-                />
-              )}
-            </div>
-          </details>
+            <MonitorPlay aria-hidden />
+          </BarTool>
+          {moreItems.length > 0 && (
+            <Menu
+              aria-label="更多"
+              align="end"
+              items={moreItems}
+              trigger={
+                <button
+                  type="button"
+                  className="zj-sp-tool"
+                  aria-label="更多"
+                  data-testid="zj-more-menu"
+                >
+                  <Ellipsis aria-hidden />
+                </button>
+              }
+            />
+          )}
         </>
       )}
     </div>
@@ -725,15 +802,20 @@ function SpacePage() {
   let body: ReactNode
   if (error) {
     body = (
-      <LoadError error={error} onRetry={() => void Promise.all([spaces.refetch(), pois.refetch()])} />
+      <LoadError
+        error={error}
+        onRetry={() => void Promise.all([spaces.refetch(), pois.refetch()])}
+      />
     )
   } else if (loading) {
     body = (
-      <div aria-busy className="flex min-h-0 flex-1 gap-0">
-        <Skeleton shape="block" className="min-h-(--zj-layout-sheet) flex-1" />
-        <div className="w-[380px] shrink-0 border-l border-line-hairline">
-          <RowsSkeleton rows={6} />
+      <div aria-busy className="zj-sp-body">
+        <div className="zj-sp-map">
+          <Skeleton shape="block" className="zj-sp-map__fill" />
         </div>
+        <aside className="zj-sp-side">
+          <RowsSkeleton rows={6} />
+        </aside>
       </div>
     )
   } else if (!current.project || !space) {
@@ -761,194 +843,161 @@ function SpacePage() {
   } else if (!basemap) {
     body = (
       <div className="flex max-w-(--zj-layout-sheet) flex-col gap-6 p-6">
-        <EmptyState
-          icon={<MapPinned {...icon} aria-hidden />}
-          title="这个空间还没有底图"
-        />
+        <EmptyState icon={<MapPinned {...icon} aria-hidden />} title="这个空间还没有底图" />
         <BasemapPanel space={space} onReady={() => void spaces.refetch()} />
       </div>
     )
   } else {
-    const map = (
-      <EditorMap
-        basemap={basemap}
-        pois={spacePois}
-        iconOverrides={iconOverrides}
-        network={net.graph}
-        selectedEdgeIds={edgeSel}
-        highlight={highlight}
-        plan={planView}
-        drawFrom={net.drawFrom}
-        showLabels={showLabels}
-        onDrawPoint={(t) => net.drawTo(t)}
-        onDrawEnd={net.endDraw}
-        onSelectEdges={(ids, additive) => {
-          setEdgeSel((prev) => {
-            if (!additive) return new Set(ids)
-            const next = new Set(prev)
-            for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
-            return next
-          })
-          if (ids.length) {
-            setSelected(new Set())
-            setSlotId(null)
-          }
-        }}
-        onMoveNode={net.dragNode}
-        roadsActive={roadsActive}
-        selectedNodeIds={nodeSel}
-        onSelectNodes={(ids, additive) => {
-          setNodeSel((prev) => {
-            if (!additive) return new Set(ids)
-            const next = new Set(prev)
-            for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
-            return next
-          })
-          if (ids.length) {
-            if (!additive) setEdgeSel(new Set())
-            setSelected(new Set())
-            setSlotId(null)
-          }
-        }}
-        onBoxRoads={(box, additive) => {
-          if (!roadsActive) return
-          const hit = selectInBox(net.graph, box)
-          setEdgeSel((prev) => new Set([...(additive ? prev : []), ...hit.edgeIds]))
-          setNodeSel((prev) => new Set([...(additive ? prev : []), ...hit.nodeIds]))
-        }}
-        onSelectChain={(edgeId) => {
-          setEdgeSel(new Set(chainOf(net.graph, edgeId)))
-          setNodeSel(new Set())
-        }}
-        marks={roadsActive ? net.marks : null}
-        routeCheck={tab === 'roads' ? checkView : null}
-        onPickCheckRoute={(poiId) => setCheckView((v) => (v ? { ...v, active: poiId } : v))}
-        slots={placedSlots}
-        selectedIds={selected}
-        selectedSlotId={slotId}
-        selectedSlotIds={slotSel}
-        mode={mode}
-        readOnly={false}
-        touchEdit
-        apiRef={mapApi}
-        showRoutes={showRoutes}
-        collisionPreview={collision}
-        snap={snap}
-        focus={focus}
-        onZoomTier={setTier}
-        onSelect={(ids, additive) => {
-          setSlotId(null)
-          setSelected((prev) => {
-            if (!additive) return new Set(ids)
-            const next = new Set(prev)
-            for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
-            return next
-          })
-        }}
-        onSelectSlot={(id) => {
-          setSlotId(id)
-          if (id) {
-            setSelected(new Set())
-            if (mode === 'move') setSlotSel(new Set([id]))
-          }
-        }}
-        onSelectSlots={(ids, additive) => {
-          setSelected(new Set())
-          setSlotSel((prev) => {
-            if (!additive) return new Set(ids)
-            const next = new Set(prev)
-            for (const id of ids) next.add(id)
-            return next
-          })
-          if (!ids.length) setSlotId(null)
-        }}
-        onPlace={placePoi}
-        onMovePois={(moves) => void actions.move(moves).catch(fail)}
-        onMoveSlots={(moves) => moveSlotsWithToast(moves)}
-        className="min-h-0 flex-1 rounded-none border-0"
-      />
-    )
     body = (
-      <div className="flex min-h-0 flex-1 flex-col desktop:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {toolbar}
-          <div className="relative min-h-0 flex-1">
-            {map}
-            {justPlaced && (
-              <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-round bg-surface-card px-3 py-2 shadow-lg">
-                <span className="text-small text-text-primary">已放下「{justPlaced.name.zh}」</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    void actions
-                      .remove([justPlaced.id])
-                      .then(() => {
-                        setSelected(new Set())
-                        setJustPlaced(null)
-                        toast.toast({ title: '已撤掉这个点位' })
-                      })
-                      .catch(fail)
-                  }}
-                >
-                  撤销
-                </Button>
-              </div>
-            )}
-          </div>
-          {mobile && tab === 'pois' && !one && (
-            <div className="max-h-[45vh] shrink-0 overflow-auto border-t border-line-hairline p-3">
-              {sideBody}
+      <div className="zj-sp-body">
+        <div className="zj-sp-map" data-testid="zj-space-map">
+          <EditorMap
+            basemap={basemap}
+            pois={spacePois}
+            iconOverrides={iconOverrides}
+            network={net.graph}
+            selectedEdgeIds={edgeSel}
+            highlight={highlight}
+            plan={planView}
+            drawFrom={net.drawFrom}
+            showLabels={showLabels}
+            onDrawPoint={(t) => net.drawTo(t)}
+            onDrawEnd={net.endDraw}
+            onSelectEdges={(ids, additive) => {
+              setEdgeSel((prev) => {
+                if (!additive) return new Set(ids)
+                const next = new Set(prev)
+                for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
+                return next
+              })
+              if (ids.length) {
+                setSelected(new Set())
+                setSlotId(null)
+              }
+            }}
+            onMoveNode={net.dragNode}
+            roadsActive={roadsActive}
+            selectedNodeIds={nodeSel}
+            onSelectNodes={(ids, additive) => {
+              setNodeSel((prev) => {
+                if (!additive) return new Set(ids)
+                const next = new Set(prev)
+                for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
+                return next
+              })
+              if (ids.length) {
+                if (!additive) setEdgeSel(new Set())
+                setSelected(new Set())
+                setSlotId(null)
+              }
+            }}
+            onBoxRoads={(box, additive) => {
+              if (!roadsActive) return
+              const hit = selectInBox(net.graph, box)
+              setEdgeSel((prev) => new Set([...(additive ? prev : []), ...hit.edgeIds]))
+              setNodeSel((prev) => new Set([...(additive ? prev : []), ...hit.nodeIds]))
+            }}
+            onSelectChain={(edgeId) => {
+              setEdgeSel(new Set(chainOf(net.graph, edgeId)))
+              setNodeSel(new Set())
+            }}
+            marks={roadsActive ? net.marks : null}
+            routeCheck={tab === 'roads' ? checkView : null}
+            onPickCheckRoute={(poiId) => setCheckView((v) => (v ? { ...v, active: poiId } : v))}
+            slots={placedSlots}
+            selectedIds={selected}
+            selectedSlotId={slotId}
+            selectedSlotIds={slotSel}
+            mode={mode}
+            readOnly={false}
+            touchEdit
+            apiRef={mapApi}
+            showRoutes={showRoutes}
+            collisionPreview={collision}
+            snap={snap}
+            focus={focus}
+            onSelect={(ids, additive) => {
+              setSlotId(null)
+              setSelected((prev) => {
+                if (!additive) return new Set(ids)
+                const next = new Set(prev)
+                for (const id of ids) next.has(id) ? next.delete(id) : next.add(id)
+                return next
+              })
+            }}
+            onSelectSlot={(id) => {
+              setSlotId(id)
+              if (id) {
+                setSelected(new Set())
+                if (mode === 'move') setSlotSel(new Set([id]))
+              }
+            }}
+            onSelectSlots={(ids, additive) => {
+              setSelected(new Set())
+              setSlotSel((prev) => {
+                if (!additive) return new Set(ids)
+                const next = new Set(prev)
+                for (const id of ids) next.add(id)
+                return next
+              })
+              if (!ids.length) setSlotId(null)
+            }}
+            onPlace={placePoi}
+            onMovePois={(moves) => void actions.move(moves).catch(fail)}
+            onMoveSlots={(moves) => moveSlotsWithToast(moves)}
+            className="zj-sp-map__fill"
+          />
+          {justPlaced && (
+            <div className="zj-sp-placed" data-testid="zj-just-placed">
+              <span>已放下「{justPlaced.name.zh}」</span>
+              <ObjButton
+                size="sm"
+                variant="secondary"
+                onPress={() => {
+                  void actions
+                    .remove([justPlaced.id])
+                    .then(() => {
+                      setSelected(new Set())
+                      setJustPlaced(null)
+                      toast.toast({ title: '已撤掉这个点位' })
+                    })
+                    .catch(fail)
+                }}
+              >
+                撤掉
+              </ObjButton>
             </div>
           )}
         </div>
-        {!mobile && (
-          <aside
-            aria-label="点位面板"
-            className="flex w-[380px] shrink-0 flex-col gap-3 border-l border-line-hairline bg-surface-card p-4 tablet:w-[320px] desktop:w-[380px]"
-            data-testid="zj-space-side"
-          >
-            {sideBody}
-          </aside>
+        <aside aria-label="点位面板" className="zj-sp-side" data-testid="zj-space-side">
+          {sideBody}
+        </aside>
+        {canEdit && (
+          <PoiSheetImport
+            projectId={projectId as string}
+            space={space}
+            pois={pois.data ?? []}
+            types={types}
+            mapApi={mapApi}
+            hideTrigger
+            controlRef={importControl}
+          />
         )}
       </div>
     )
-    if (mobile) {
-      body = (
-        <>
-          {body}
-          <Sheet
-            open={Boolean(one || slot || mode === 'move')}
-            onOpenChange={(open) => {
-              if (!open) {
-                setSelected(new Set())
-                setSlotId(null)
-                setSlotSel(new Set())
-                if (mode === 'move') setMode('select')
-              }
-            }}
-            title={one ? one.name.zh : slot ? '设备位' : '编辑'}
-          >
-            {one || slot || mode === 'move' ? sideBody : null}
-          </Sheet>
-        </>
-      )
-    }
   }
+
+  const panelLanguages = languages.data?.languages ?? []
+  const closePanel = (open: boolean) => !open && setContentPanel(null)
 
   return (
     <IconOverridesContext.Provider value={iconOverrides}>
-      <main className="flex h-full min-h-0 w-full flex-col">
-        <div className="flex items-center justify-between gap-3 px-3 pt-2 pb-1">
-          <div className="flex min-w-0 items-baseline gap-2">
-            <h1 className="truncate text-title text-text-primary">空间与点位</h1>
-            <span className="truncate text-small text-text-muted">
-              {current.project?.name ?? '—'}
-              {space && ` · ${space.name.zh}`}
-            </span>
-          </div>
-          <RecomputeNote run={recompute.data} />
-        </div>
+      <main className="zj-sp" data-testid="zj-space-page">
+        <h1 className="zj-sp-sr">
+          空间与点位 · {current.project?.name ?? '—'}
+          {space && ` · ${space.name.zh}`}
+        </h1>
+        {toolbar}
         {body}
         {space && (
           <>
@@ -964,137 +1013,69 @@ function SpacePage() {
               space={space}
               poi={one}
               live={live}
-              typeName={
-                one
-                  ? (poiTypes.data ?? []).find((t) => t.id === one.typeIds[0])?.name.zh ?? null
-                  : null
-              }
+              typeName={one ? (types.find((t) => t.id === one.typeIds[0])?.name.zh ?? null) : null}
             />
+          </>
+        )}
+        {projectId && (
+          <>
+            <ProjectLanguagesSheet
+              projectId={projectId}
+              open={contentPanel === 'languages'}
+              onOpenChange={closePanel}
+            />
+            <Dialog
+              open={contentPanel !== null && contentPanel !== 'languages'}
+              onOpenChange={closePanel}
+              title={contentPanel ? CONTENT_PANELS[contentPanel] : ''}
+              width="fullscreen"
+            >
+              <div className="pb-2" data-testid={`zj-content-${contentPanel ?? ''}`}>
+                {contentPanel === 'voice' ? (
+                  <VoicePanel
+                    projectId={projectId}
+                    languages={panelLanguages}
+                    initialLang={params().get('lang') ?? undefined}
+                    onImport={() => setContentPanel('import')}
+                  />
+                ) : contentPanel === 'media' ? (
+                  <MediaLibraryView projectId={projectId} />
+                ) : contentPanel === 'import' ? (
+                  languages.data ? (
+                    <ImportWizard
+                      projectId={projectId}
+                      languages={panelLanguages.filter((l) => l.enabled)}
+                      spaces={(spaces.data ?? []).map((s) => ({ id: s.id, name: s.name.zh }))}
+                      onDone={() => setContentPanel('texts')}
+                      onVoice={() => setContentPanel('voice')}
+                    />
+                  ) : (
+                    <RowsSkeleton rows={4} />
+                  )
+                ) : contentPanel === 'texts' ? (
+                  <div className="flex flex-col gap-4">
+                    <ContentMatrixView
+                      projectId={projectId}
+                      onImport={() => setContentPanel('import')}
+                      todo={null}
+                    />
+                    {languages.data && (
+                      <TypeNamesBlock
+                        projectId={projectId}
+                        languages={languages.data.languages}
+                        canEdit={canEdit}
+                        canAddLanguage={can(session, 'project.language.update')}
+                        onAddLanguage={() => setContentPanel('languages')}
+                      />
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            </Dialog>
           </>
         )}
       </main>
     </IconOverridesContext.Provider>
-  )
-}
-
-/**
- * 起步区（点位为 0、底图已上传）：三块按顺序——导入点位表、拖入图标、在地图上点着打。
- * 做完一块就变成完成态并显示数量。
- */
-function StartZone({
-  projectId,
-  space,
-  pois,
-  types,
-  icons,
-  mapApi,
-  onPlaced,
-}: {
-  projectId: string
-  space: Space
-  pois: readonly Poi[]
-  types: Parameters<typeof PoiSheetImport>[0]['types']
-  icons: { iconKey: string }[]
-  mapApi: { current: EditorMapApi | null }
-  onPlaced: () => void
-}) {
-  const { toast } = useToast()
-  const input = useRef<HTMLInputElement>(null)
-  const [over, setOver] = useState(false)
-  const [busy, setBusy] = useState(false)
-
-  const upload = async (files: readonly File[]) => {
-    const list = files.filter((f) => /\.(svg|png)$/i.test(f.name))
-    if (!list.length) return
-    setBusy(true)
-    let ok = 0
-    for (const file of list) {
-      try {
-        await api.poiIcon.upload({ projectId, file })
-        ok += 1
-      } catch (e) {
-        toast({ tone: 'danger', title: `${file.name} 没进库`, description: (e as Error).message })
-      }
-    }
-    setBusy(false)
-    if (ok) toast({ tone: 'success', title: `已入库 ${ok} 个图标` })
-  }
-
-  return (
-    <div className="flex flex-col gap-3 p-3" data-testid="zj-start-zone">
-      <div className="flex flex-col gap-2">
-        <span className="flex items-center gap-2 text-small font-medium text-text-primary">
-          <Download {...toolIcon} aria-hidden />
-          导入点位表
-        </span>
-        <PoiSheetImport
-          projectId={projectId}
-          space={space}
-          pois={pois}
-          types={types}
-          mapApi={mapApi}
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        <span className="flex items-center gap-2 text-small font-medium text-text-primary">
-          <Palette {...toolIcon} aria-hidden />
-          拖入本项目图标
-          {icons.length > 0 && (
-            <span className="font-mono text-caption text-text-muted">{icons.length}</span>
-          )}
-        </span>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept=".svg,.png,image/svg+xml,image/png"
-          className="sr-only"
-          onChange={(e) => {
-            void upload([...(e.target.files ?? [])])
-            e.target.value = ''
-          }}
-        />
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => input.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault()
-            setOver(true)
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setOver(false)
-            void upload([...e.dataTransfer.files])
-          }}
-          className={
-            over
-              ? 'flex min-h-20 flex-col items-center justify-center gap-1 rounded-card border-2 border-dashed border-accent-secondary bg-surface-hover px-3'
-              : 'flex min-h-20 flex-col items-center justify-center gap-1 rounded-card border-2 border-dashed border-line-strong px-3 transition-colors hover:bg-surface-hover'
-          }
-        >
-          <Upload {...toolIcon} aria-hidden className="text-text-secondary" />
-          <span className="text-small text-text-primary">拖图标到这里</span>
-        </button>
-      </div>
-      <div className="flex flex-col gap-2">
-        <span className="flex items-center gap-2 text-small font-medium text-text-primary">
-          <MousePointer2 {...toolIcon} aria-hidden />
-          在地图上点着打
-          {pois.length > 0 && (
-            <span className="font-mono text-caption text-text-muted">{pois.length}</span>
-          )}
-        </span>
-        <button
-          type="button"
-          onClick={() => onPlaced()}
-          className="flex min-h-20 items-center justify-center rounded-card border border-line-hairline text-small text-text-primary transition-colors hover:bg-surface-hover"
-        >
-          点地图空白处放下一个点位
-        </button>
-      </div>
-    </div>
   )
 }
 

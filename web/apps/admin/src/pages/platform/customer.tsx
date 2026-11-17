@@ -593,9 +593,9 @@ function AttachProjectsSheet({
         {error && <Notice tone="danger">{error}</Notice>}
         {projects.isPending ? (
           <div className="flex flex-col gap-2" aria-busy>
-            <Skeleton className="h-14" />
-            <Skeleton className="h-14" />
-            <Skeleton className="h-14" />
+            <Skeleton className="h-16" />
+            <Skeleton className="h-16" />
+            <Skeleton className="h-16" />
           </div>
         ) : listed.length === 0 ? (
           <Surface className="flex flex-col gap-1">

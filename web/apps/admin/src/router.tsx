@@ -163,26 +163,34 @@ const spaceRoute = page(
   { module: 'space', crumbs: ['空间与点位'] },
   ['poi', 'create', 'space', 'panel', 'lang', 'todo', 'move', 'near', 'name'],
 )
-/** 「内容与讲解」已并入空间与点位：旧链接重定向过去，不再有这一页 */
+/**
+ * 「内容与讲解」已并入空间与点位：旧链接重定向过去。旧的 ?tab=voice|import|media 换成
+ * /space?panel=…，直接打开空间页「更多」里对应的那一块（批量讲解、导入介绍表、素材库）。
+ */
 const contentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/content',
   beforeLoad: ({ search }) => {
+    const { tab, ...rest } = search as Record<string, unknown>
+    const panel = typeof tab === 'string' && tab !== 'texts' ? tab : undefined
+    throw redirect({ to: '/space', search: { ...rest, ...(panel ? { panel } : {}) } as never })
+  },
+})
+/** 原「分类」「点位图标」两页已收进空间页右栏：旧链接回到空间页 */
+const poiTypesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/poi-types',
+  beforeLoad: ({ search }) => {
     throw redirect({ to: '/space', search: search as never })
   },
 })
-const poiTypesRoute = page(
-  '/poi-types',
-  () => import('./pages/poi-types.tsx'),
-  'PoiTypesPage',
-  { module: 'space', crumbs: ['空间与点位', '分类'] },
-)
-const poiIconsRoute = page(
-  '/poi-icons',
-  () => import('./pages/poi-icons.tsx'),
-  'PoiIconsPage',
-  { module: 'space', crumbs: ['空间与点位', '点位图标'] },
-)
+const poiIconsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/poi-icons',
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: '/space', search: search as never })
+  },
+})
 const knowledgeRoute = page(
   '/knowledge',
   () => import('./pages/knowledge.tsx'),

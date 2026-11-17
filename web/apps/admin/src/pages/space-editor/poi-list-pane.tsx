@@ -2,7 +2,7 @@
  * 右栏·没选点位：搜索、分类筛选（标签一排）、点位列表；栏头三个小件——
  * 「分类」「图标」两个各管各的入口，「导入点位表」。没有说明文字。
  */
-import type { Poi, PoiType } from '@zhijing/contract'
+import type { Poi, PoiIconKey, PoiType } from '@zhijing/contract'
 import { FileSpreadsheet, Search, Shapes, Tags } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { Choice, Field } from '../../objects/components.tsx'
@@ -36,6 +36,11 @@ export function PoiListPane({
 }) {
   const [query, setQuery] = useState('')
   const typeName = useMemo(() => new Map(types.map((t) => [t.id, t.name.zh])), [types])
+  /** 点位没单独选图标时，列表里用它第一个分类的图标（地图上也是这么显示的） */
+  const typeIcon = useMemo(
+    () => new Map(types.flatMap((t) => (t.iconKey ? [[t.id, t.iconKey] as const] : []))),
+    [types],
+  )
   const uncategorized = pois.filter((p) => typeIdsOf(p).length === 0).length
   const shown = useMemo(
     () =>
@@ -133,8 +138,11 @@ export function PoiListPane({
                 data-testid="zj-poi-row"
                 onClick={() => onPick(p)}
               >
-                {p.iconKey ? (
-                  <IconGlyph name={p.iconKey} className="zj-sp-glyph" />
+                {(p.iconKey ?? typeIcon.get(typeIdsOf(p)[0] ?? '')) ? (
+                  <IconGlyph
+                    name={(p.iconKey ?? typeIcon.get(typeIdsOf(p)[0] ?? '')) as PoiIconKey}
+                    className="zj-sp-glyph"
+                  />
                 ) : (
                   <span className="zj-sp-glyph" />
                 )}

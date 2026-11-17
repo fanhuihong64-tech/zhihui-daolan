@@ -72,6 +72,7 @@ export {
   ZjProvider,
   type ZjProviderProps,
 } from './lib/motion.tsx'
+export { setSheetPresent } from './lib/sheet-presence.ts'
 export {
   floatingSurface,
   focusRing,

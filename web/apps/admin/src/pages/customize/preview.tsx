@@ -14,7 +14,9 @@ import {
 } from 'lucide-react'
 import {
   type CSSProperties,
+  createContext,
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -59,7 +61,19 @@ export interface PreviewNotice {
   level: 'normal' | 'important'
 }
 
+/** 跟随项目分类（t3g）：首页分类格子显示的名字与图标（按开关与顺序排好），不给就用固定 6 组 */
+export interface PreviewCategory {
+  key: string
+  name: string
+  icon: PoiIconKey
+  enabled: boolean
+}
+
+const CategoryIcons = createContext<ReadonlyMap<string, PoiIconKey>>(new Map())
+
 export interface TerminalPreviewProps {
+  /** 项目分类转成的首页分类（customize 页按 projectCategoryRows 算好） */
+  categories?: readonly PreviewCategory[] | undefined
   values: TerminalCustomization
   orientation: Orientation
   size: ScreenSize
@@ -207,6 +221,7 @@ function ModuleBlock({
   pois: readonly PreviewPoi[]
   notices?: readonly PreviewNotice[] | undefined
 }) {
+  const icons = useContext(CategoryIcons)
   if (k === 'search')
     return (
       <div className="zj-term-search" key={k}>
@@ -229,9 +244,10 @@ function ModuleBlock({
       >
         {cats.map((c) => {
           const meta = CATEGORY_META[c.key]
+          const glyph = meta?.icon ?? icons.get(c.key)
           return (
             <div className="zj-term-cat" key={c.key}>
-              {meta && <Glyph name={meta.icon} />}
+              {glyph && <Glyph name={glyph} />}
               <span>{c.name ?? meta?.name ?? c.key}</span>
             </div>
           )
@@ -395,7 +411,15 @@ const WEEK = ['日', '一', '二', '三', '四', '五', '六']
 
 /** 终端主界面的等比预览：按设计单位排版后整体缩放，字号按物理尺寸系数与字体档换算 */
 export function TerminalPreview(props: TerminalPreviewProps) {
-  const { values, orientation, size, screen, projectName, basemap, pois, now } = props
+  const { orientation, size, screen, projectName, basemap, pois, now } = props
+  // 跟随项目分类：首页分类格子换成项目的分类（名字、图标、开关、顺序都按算好的来）
+  const values = props.categories
+    ? {
+        ...props.values,
+        categories: props.categories.map((c) => ({ key: c.key, enabled: c.enabled, name: c.name })),
+      }
+    : props.values
+  const categoryIcons = new Map((props.categories ?? []).map((c) => [c.key, c.icon] as const))
   const brand = values['theme.brandColor'] ?? props.brandColor ?? null
   const caption = values['standby.caption'] ?? '轻触屏幕开始导览'
   const [wrapRef, wrapWidth] = useWidth<HTMLDivElement>()
@@ -427,154 +451,156 @@ export function TerminalPreview(props: TerminalPreviewProps) {
       : {}
 
   return (
-    <div ref={wrapRef} className="flex w-full justify-center" data-testid="term-preview-wrap">
-      <div
-        className="overflow-hidden rounded-card border border-line-strong"
-        style={{ width: W * scale, height: H * scale }}
-      >
-        {scale > 0 && (
-          <div
-            className="zj-term"
-            data-testid="term-preview"
-            data-term-theme={theme}
-            data-term-orient={orientation}
-            data-term-layout={layout}
-            data-term-screen={screen}
-            data-term-contrast={values['a11y.highContrast'] ? 'high' : undefined}
-            style={
-              {
-                width: W,
-                height: H,
-                transform: `scale(${scale})`,
-                transformOrigin: '0 0',
-                '--fs': fs,
-                ...(brand ? { '--term-brand': brand } : {}),
-              } as CSSProperties
-            }
-          >
-            {screen === 'standby' ? (
-              <div className="zj-term-standby" data-testid="term-standby">
-                {values['standby.enabled'] && props.standby?.url ? (
-                  <img src={props.standby.url} alt="" className="zj-term-standby-media" />
-                ) : (
-                  <div className="zj-term-standby-empty">
-                    {values['standby.enabled']
-                      ? props.standby
-                        ? props.standby.title
-                        : '播放列表还是空的'
-                      : '待机播放没开：没人时显示地图屏保'}
-                  </div>
-                )}
-                {props.badgeUrl && (
-                  <img src={props.badgeUrl} alt="" className="zj-term-standby-badge" />
-                )}
-                {props.standbyNotice && (
-                  <div className="zj-term-standby-notice" data-testid="term-standby-notice">
-                    <b>
-                      <em className="zj-term-notice-flag">重要</em>
-                      {props.standbyNotice.title}
-                    </b>
-                    {props.standbyNotice.body && <span>{props.standbyNotice.body}</span>}
-                  </div>
-                )}
-                <div className="zj-term-standby-foot">
-                  <span>{caption}</span>
-                  {values['standby.enabled'] && props.standby && (
-                    <span className="zj-term-standby-count">1 / {props.standby.count}</span>
-                  )}
-                </div>
-              </div>
-            ) : screen === 'attract' ? (
-              <div className="zj-term-body">
-                <MapArea basemap={basemap} pois={[]} style={{ flex: '1 1 0' }} showHere={false}>
-                  <div className="zj-term-attract">
-                    <div className="zj-term-attract-card">
-                      <b>{projectName}</b>
-                      <span>
-                        {values['attract.mode'] === 'drift'
-                          ? `底图慢漂移，一个来回 ${values['attract.driftSeconds']} 秒`
-                          : '底图静止'}
-                        {values['attract.highlights'] &&
-                          ` · 亮点每张 ${values['attract.carouselSeconds']} 秒`}
-                      </span>
-                      {values['attract.highlights'] && (
-                        <span className="zj-term-dots" aria-hidden>
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                      )}
-                    </div>
-                    <span className="zj-term-touch">{caption}</span>
-                  </div>
-                </MapArea>
-              </div>
-            ) : (
-              <>
-                <div className="zj-term-top">
-                  {props.logoUrl ? (
-                    <img src={props.logoUrl} alt={projectName} className="zj-term-logo" />
+    <CategoryIcons.Provider value={categoryIcons}>
+      <div ref={wrapRef} className="flex w-full justify-center" data-testid="term-preview-wrap">
+        <div
+          className="overflow-hidden rounded-card border border-line-strong"
+          style={{ width: W * scale, height: H * scale }}
+        >
+          {scale > 0 && (
+            <div
+              className="zj-term"
+              data-testid="term-preview"
+              data-term-theme={theme}
+              data-term-orient={orientation}
+              data-term-layout={layout}
+              data-term-screen={screen}
+              data-term-contrast={values['a11y.highContrast'] ? 'high' : undefined}
+              style={
+                {
+                  width: W,
+                  height: H,
+                  transform: `scale(${scale})`,
+                  transformOrigin: '0 0',
+                  '--fs': fs,
+                  ...(brand ? { '--term-brand': brand } : {}),
+                } as CSSProperties
+              }
+            >
+              {screen === 'standby' ? (
+                <div className="zj-term-standby" data-testid="term-standby">
+                  {values['standby.enabled'] && props.standby?.url ? (
+                    <img src={props.standby.url} alt="" className="zj-term-standby-media" />
                   ) : (
-                    <>
-                      <span
-                        className="zj-term-seal"
-                        aria-hidden
-                        style={{ background: 'var(--term-brand)', borderRadius: 14 }}
-                      />
-                      <span className="zj-term-name">{projectName}</span>
-                    </>
+                    <div className="zj-term-standby-empty">
+                      {values['standby.enabled']
+                        ? props.standby
+                          ? props.standby.title
+                          : '播放列表还是空的'
+                        : '待机播放没开：没人时显示地图屏保'}
+                    </div>
                   )}
-                  <span className="zj-term-sub">导览</span>
-                  <span className="zj-term-spacer" />
-                  {mods.has('weather') && <span className="zj-term-weather">天气联网获取</span>}
-                  {langs.length > 1 && (
-                    <span className="zj-term-langs" data-testid="term-langs">
-                      {langs.map((l) => (
-                        <span key={l} className="zj-term-lang" data-on={l === defLang}>
-                          {LANG_LABELS[l]?.chip ?? l}
-                        </span>
-                      ))}
-                    </span>
+                  {props.badgeUrl && (
+                    <img src={props.badgeUrl} alt="" className="zj-term-standby-badge" />
                   )}
-                  {mods.has('time') && (
-                    <span className="zj-term-clock">
+                  {props.standbyNotice && (
+                    <div className="zj-term-standby-notice" data-testid="term-standby-notice">
                       <b>
-                        {pad(now.getHours())}:{pad(now.getMinutes())}
+                        <em className="zj-term-notice-flag">重要</em>
+                        {props.standbyNotice.title}
                       </b>
-                      <span>
-                        {now.getMonth() + 1}月{now.getDate()}日 周{WEEK[now.getDay()]}
-                      </span>
-                    </span>
+                      {props.standbyNotice.body && <span>{props.standbyNotice.body}</span>}
+                    </div>
                   )}
+                  <div className="zj-term-standby-foot">
+                    <span>{caption}</span>
+                    {values['standby.enabled'] && props.standby && (
+                      <span className="zj-term-standby-count">1 / {props.standby.count}</span>
+                    )}
+                  </div>
                 </div>
+              ) : screen === 'attract' ? (
                 <div className="zj-term-body">
-                  <MapArea basemap={basemap} pois={pois} style={mapStyle} showHere>
-                    <span className="zj-term-north" aria-hidden>
-                      <Navigation2 size={24} strokeWidth={1.5} />北
-                    </span>
-                    <span className="zj-term-zoom" aria-hidden>
-                      <span>
-                        <Plus size={40} strokeWidth={1.5} />
-                      </span>
-                      <span>
-                        <Minus size={40} strokeWidth={1.5} />
-                      </span>
-                    </span>
+                  <MapArea basemap={basemap} pois={[]} style={{ flex: '1 1 0' }} showHere={false}>
+                    <div className="zj-term-attract">
+                      <div className="zj-term-attract-card">
+                        <b>{projectName}</b>
+                        <span>
+                          {values['attract.mode'] === 'drift'
+                            ? `底图慢漂移，一个来回 ${values['attract.driftSeconds']} 秒`
+                            : '底图静止'}
+                          {values['attract.highlights'] &&
+                            ` · 亮点每张 ${values['attract.carouselSeconds']} 秒`}
+                        </span>
+                        {values['attract.highlights'] && (
+                          <span className="zj-term-dots" aria-hidden>
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        )}
+                      </div>
+                      <span className="zj-term-touch">{caption}</span>
+                    </div>
                   </MapArea>
-                  <HomePanel
-                    values={values}
-                    layout={layout}
-                    pois={pois}
-                    style={panelStyle}
-                    notices={props.notices}
-                  />
                 </div>
-              </>
-            )}
-          </div>
-        )}
+              ) : (
+                <>
+                  <div className="zj-term-top">
+                    {props.logoUrl ? (
+                      <img src={props.logoUrl} alt={projectName} className="zj-term-logo" />
+                    ) : (
+                      <>
+                        <span
+                          className="zj-term-seal"
+                          aria-hidden
+                          style={{ background: 'var(--term-brand)', borderRadius: 14 }}
+                        />
+                        <span className="zj-term-name">{projectName}</span>
+                      </>
+                    )}
+                    <span className="zj-term-sub">导览</span>
+                    <span className="zj-term-spacer" />
+                    {mods.has('weather') && <span className="zj-term-weather">天气联网获取</span>}
+                    {langs.length > 1 && (
+                      <span className="zj-term-langs" data-testid="term-langs">
+                        {langs.map((l) => (
+                          <span key={l} className="zj-term-lang" data-on={l === defLang}>
+                            {LANG_LABELS[l]?.chip ?? l}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {mods.has('time') && (
+                      <span className="zj-term-clock">
+                        <b>
+                          {pad(now.getHours())}:{pad(now.getMinutes())}
+                        </b>
+                        <span>
+                          {now.getMonth() + 1}月{now.getDate()}日 周{WEEK[now.getDay()]}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="zj-term-body">
+                    <MapArea basemap={basemap} pois={pois} style={mapStyle} showHere>
+                      <span className="zj-term-north" aria-hidden>
+                        <Navigation2 size={24} strokeWidth={1.5} />北
+                      </span>
+                      <span className="zj-term-zoom" aria-hidden>
+                        <span>
+                          <Plus size={40} strokeWidth={1.5} />
+                        </span>
+                        <span>
+                          <Minus size={40} strokeWidth={1.5} />
+                        </span>
+                      </span>
+                    </MapArea>
+                    <HomePanel
+                      values={values}
+                      layout={layout}
+                      pois={pois}
+                      style={panelStyle}
+                      notices={props.notices}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </CategoryIcons.Provider>
   )
 }
 

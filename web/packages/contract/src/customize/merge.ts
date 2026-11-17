@@ -336,6 +336,8 @@ export function toPackageTerminal(
   values: TerminalCustomization,
   ctx: {
     categories: readonly PackageCategory[]
+    /** 项目分类转成的首页分类（按 typeId）；定制里有跟随项目分类的项时用它 */
+    projectCategories?: ReadonlyMap<string, PackageCategory> | undefined
     languages: readonly string[]
     defaultLanguage: string
   },
@@ -346,8 +348,43 @@ export function toPackageTerminal(
   >
   const byKey = new Map(ctx.categories.map((c) => [c.key, c]))
   const categories: PackageCategory[] = []
-  for (const c of values.categories) {
-    const def = byKey.get(c.key)
+  // 跟随项目分类（t3g）：项目建了分类，首页分类就是项目的全部分类，默认全开。
+  // - 定制里存过新口径（有 typeId 的项）：按存的顺序与开关，后来新建的打开接在后面，删掉的不出现；
+  // - 老项目只存了固定 6 组：每个分类按图标归到它那一组，继承那一组的开关与先后，归不上的打开放最后。
+  // 项目还没有分类时照旧走固定 6 组（内容包不变）。
+  const pc = ctx.projectCategories
+  const follow = Boolean(pc && pc.size > 0)
+  type Entry = { key: string; typeId?: string | undefined; enabled: boolean; name: string | null }
+  let entries: Entry[] = values.categories
+  if (pc && follow) {
+    const ids = [...pc.keys()]
+    if (values.categories.some((c) => c.typeId)) {
+      const listed = values.categories.filter((c) => c.typeId && pc.has(c.typeId))
+      entries = [
+        ...listed,
+        ...ids
+          .filter((id) => !listed.some((c) => c.typeId === id))
+          .map((typeId) => ({ key: typeId, typeId, enabled: true, name: null })),
+      ]
+    } else {
+      const order = new Map(values.categories.map((c, i) => [c.key, { i, enabled: c.enabled }]))
+      entries = ids
+        .map((typeId, j) => {
+          const icon = pc.get(typeId)?.iconKey ?? ''
+          const group = ctx.categories.find((g) => g.poiIconKeys.includes(icon))?.key
+          const at = group ? order.get(group) : undefined
+          return {
+            e: { key: typeId, typeId, enabled: at?.enabled ?? true, name: null },
+            i: at?.i ?? Number.MAX_SAFE_INTEGER,
+            j,
+          }
+        })
+        .sort((x, y) => x.i - y.i || x.j - y.j)
+        .map((x) => x.e)
+    }
+  }
+  for (const c of entries) {
+    const def = c.typeId ? pc?.get(c.typeId) : byKey.get(c.key)
     if (!def || !c.enabled) continue
     categories.push(
       c.name

@@ -1345,7 +1345,13 @@ export function EditorMap(props: EditorMapProps) {
           start: { x: number; y: number }
           timer: ReturnType<typeof setTimeout>
         }
-      | { kind: 'pending-poi'; id: string; origin: Pixel; start: { x: number; y: number }; timer: ReturnType<typeof setTimeout> }
+      | {
+          kind: 'pending-poi'
+          id: string
+          origin: Pixel
+          start: { x: number; y: number }
+          timer: ReturnType<typeof setTimeout>
+        }
       | ({ kind: 'drag' } & SlotDrag)
       | PoiTouchDrag
       | null = null
@@ -1359,7 +1365,6 @@ export function EditorMap(props: EditorMapProps) {
 
     map.on('touchstart', (e) => {
       const s = latest.current
-      lastTouchAt = Date.now()
       if (s.readOnly || !s.touchEdit || s.mode === 'draw') return
       if (e.points.length !== 1) {
         endTouch()
@@ -1483,8 +1488,10 @@ export function EditorMap(props: EditorMapProps) {
     })
 
     map.on('touchend', (e) => {
-      lastTouchAt = Date.now()
       const d = touch
+      // 只在这次触摸自己处理了（点中点位 / 设备位、长按拖动）时吞掉随后补的 click；
+      // 轻点空白要留给 click 去落点（t3g：触屏点一下就放点位）
+      lastTouchAt = d ? Date.now() : 0
       endTouch()
       if (d?.kind === 'poi-drag') {
         const next = (d as PoiTouchDrag & { next?: Pixel }).next

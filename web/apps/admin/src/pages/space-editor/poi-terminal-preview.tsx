@@ -457,7 +457,7 @@ export function PoiPreviewDialog({
                   aria-pressed={orient === value}
                   onClick={() => setOrient(value)}
                   className={cx(
-                    'min-h-9 rounded-control border px-3 text-small transition-colors',
+                    'min-h-12 rounded-control border px-3 text-small transition-colors',
                     orient === value
                       ? 'border-accent-secondary bg-surface-hover text-text-primary'
                       : 'border-line-hairline text-text-secondary hover:bg-surface-hover',

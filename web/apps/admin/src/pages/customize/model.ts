@@ -1,11 +1,15 @@
-import type {
-  CustomizeField,
-  CustomizeLayerKind,
-  CustomizeSource,
-  PoiIconKey,
-  TerminalCustomization,
-  TerminalModuleKey,
+import {
+  type CustomizeField,
+  type CustomizeLayerKind,
+  type CustomizeSource,
+  type PoiIconKey,
+  type PoiType,
+  type TerminalCustomization,
+  type TerminalModuleKey,
+  typeCategoryKey,
 } from '@zhijing/contract'
+import { POI_CATEGORY_GROUPS } from '@zhijing/core'
+import { guessBuiltinType } from '../space-editor/builtin-poi-types.ts'
 
 /** 首页分类：默认中文名与图标（与 @zhijing/pack 的 DEFAULT_CATEGORIES 同一组） */
 export const CATEGORY_META: Record<string, { name: string; icon: PoiIconKey }> = {
@@ -122,7 +126,14 @@ export function valueText(field: CustomizeField, value: unknown): string {
         .join('、')
     }
     case 'categories': {
-      const list = value as Array<{ key: string; enabled: boolean; name: string | null }>
+      const list = value as Array<{
+        key: string
+        typeId?: string
+        enabled: boolean
+        name: string | null
+      }>
+      // 跟随项目分类时名字在项目分类里，这里只报开了几个
+      if (list.some((c) => c.typeId)) return `开 ${list.filter((c) => c.enabled).length} 个分类`
       return list
         .filter((c) => c.enabled)
         .map((c) => c.name ?? CATEGORY_META[c.key]?.name ?? c.key)
@@ -167,4 +178,81 @@ export function valueText(field: CustomizeField, value: unknown): string {
       if (typeof value === 'boolean') return ON_OFF(value)
       return String(value ?? '—')
   }
+}
+
+/* ── 首页分类跟随项目分类（t3g）──────────────────────────────────── */
+
+type SavedCategories = TerminalCustomization['categories']
+
+export interface ProjectCategoryRow {
+  typeId: string
+  name: string
+  enabled: boolean
+}
+
+/** 老项目的固定 6 组：一个项目分类归到哪一组（按分类图标，其次按名字猜的内置分类的图标） */
+export function legacyGroupOf(type: Pick<PoiType, 'iconKey' | 'name'>): string | null {
+  const icon = type.iconKey ?? guessBuiltinType(type.name.zh)?.iconKey ?? null
+  if (!icon) return null
+  return POI_CATEGORY_GROUPS.find((g) => g.poiIconKeys.includes(icon))?.key ?? null
+}
+
+/**
+ * 定制里的首页分类 → 这一页显示的行：一行一个项目分类，默认全开。
+ * - 已经按项目分类存过（有 typeId 的项）：按存的顺序与开关，后来新建的分类打开接在后面，删掉的不显示；
+ * - 老项目（只有固定 6 组）：每个分类归到它那一组，继承那一组的开关与先后，归不上的打开放最后。
+ */
+export function projectCategoryRows(
+  saved: SavedCategories,
+  types: readonly Pick<PoiType, 'id' | 'name' | 'iconKey' | 'sort'>[],
+): ProjectCategoryRow[] {
+  const sorted = [...types].sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id))
+  const row = (t: (typeof sorted)[number], enabled: boolean) => ({
+    typeId: t.id,
+    name: t.name.zh,
+    enabled,
+  })
+  if (saved.some((c) => c.typeId)) {
+    const byId = new Map(sorted.map((t) => [t.id, t]))
+    const listed = saved.flatMap((c) => {
+      const t = c.typeId ? byId.get(c.typeId) : undefined
+      return t ? [row(t, c.enabled)] : []
+    })
+    const rest = sorted
+      .filter((t) => !listed.some((r) => r.typeId === t.id))
+      .map((t) => row(t, true))
+    return [...listed, ...rest]
+  }
+  const order = new Map(saved.map((c, i) => [c.key, { i, enabled: c.enabled }]))
+  return sorted
+    .map((t, j) => {
+      const g = legacyGroupOf(t)
+      const at = g ? order.get(g) : undefined
+      return { r: row(t, at?.enabled ?? true), i: at?.i ?? Number.MAX_SAFE_INTEGER, j }
+    })
+    .sort((a, b) => a.i - b.i || a.j - b.j)
+    .map((x) => x.r)
+}
+
+/** 行 → 存进定制的值（一律带 typeId；名称跟项目分类走，不另起名） */
+export function categoryValuesOf(rows: readonly ProjectCategoryRow[]): SavedCategories {
+  return rows.map((r) => ({
+    key: typeCategoryKey(r.typeId),
+    typeId: r.typeId,
+    enabled: r.enabled,
+    name: null,
+  }))
+}
+
+/** 预览里首页分类格子：项目分类按开关与顺序，图标取分类图标或按名字猜的内置图标 */
+export function previewCategoriesOf(
+  saved: SavedCategories,
+  types: readonly Pick<PoiType, 'id' | 'name' | 'iconKey' | 'sort'>[],
+): { key: string; name: string; icon: PoiIconKey; enabled: boolean }[] {
+  const byId = new Map(types.map((t) => [t.id, t]))
+  return projectCategoryRows(saved, types).map((r) => {
+    const t = byId.get(r.typeId)
+    const icon = t?.iconKey ?? guessBuiltinType(r.name)?.iconKey ?? 'ic_poi_scenic'
+    return { key: r.typeId, name: r.name, icon, enabled: r.enabled }
+  })
 }

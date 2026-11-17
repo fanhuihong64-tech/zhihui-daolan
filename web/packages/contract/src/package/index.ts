@@ -103,8 +103,10 @@ export const packageCategorySchema = z
     key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
     iconKey: z.string().regex(/^ic_poi_[a-z_]+$/),
     names: z.array(packageTextSchema),
-    /** 归入这个分类的点位图标 */
+    /** 归入这个分类的点位图标（旧终端按它筛；跟随项目分类时是这个分类下点位用到的图标） */
     poiIconKeys: z.array(z.string().regex(/^ic_poi_[a-z_]+$/)),
+    /** 跟随项目分类（t3g）：归入这个首页分类的项目分类 id；新终端优先按点位的分类筛，旧终端忽略 */
+    poiTypeIds: z.array(z.uuid()).optional(),
   })
   .meta({ id: 'PackageCategory', title: '首页分类按钮' })
 

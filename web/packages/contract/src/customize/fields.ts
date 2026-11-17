@@ -68,10 +68,21 @@ const moduleList = z
       ctx.addIssue({ code: 'custom', message: '首页模块要列全且不重复（只改顺序与开关）' })
   })
 
+/**
+ * 跟随项目分类（t3g）：一个项目分类在首页分类里的键——「t」+ 分类 id 去掉连字符后的后 31 位
+ * （内容包分类键的格式 ^[a-z][a-z0-9_]{0,31}$，旧的 6 组固定键照旧合法）。
+ */
+export function typeCategoryKey(typeId: string): string {
+  return `t${typeId.replaceAll('-', '').toLowerCase().slice(1)}`
+}
+
 const categoryList = z
   .array(
     z.object({
-      key: z.enum(TERMINAL_CATEGORY_KEYS),
+      /** 旧的 6 组固定键（scenic…），或跟随项目分类时的 typeCategoryKey(typeId) */
+      key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+      /** 跟随项目分类：这一项对应的项目分类；旧的固定 6 组没有 */
+      typeId: z.uuid().optional(),
       enabled: z.boolean(),
       /** 自定义中文名称；null = 用默认名称（其他语种照常用默认译名） */
       name: z.string().trim().min(1).max(8).nullable(),
@@ -81,7 +92,7 @@ const categoryList = z
     const keys = items.map((m) => m.key)
     if (new Set(keys).size !== keys.length)
       ctx.addIssue({ code: 'custom', message: '分类不能重复' })
-    if (!items.some((c) => c.enabled))
+    if (items.length && !items.some((c) => c.enabled))
       ctx.addIssue({ code: 'custom', message: '至少开一个分类（不要分类就关掉「分类筛选」模块）' })
   })
 

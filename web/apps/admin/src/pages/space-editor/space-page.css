@@ -35,6 +35,15 @@
 .zj-sp-bar__fill {
   flex: 1;
   min-width: 8px;
+  overflow: hidden;
+  padding: 0 12px;
+}
+.zj-sp-bar__fill > p {
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .zj-sp-bar__sep {
   width: 1px;
@@ -176,12 +185,26 @@
 
 /* 手机：地图在上，右栏内容接在下面 */
 @media (max-width: 767px) {
+  .zj-sp {
+    overflow-x: hidden;
+  }
   .zj-sp-bar {
     gap: 0;
-    padding: 0 4px 0 12px;
+    min-width: 0;
+    padding: 0 4px 0 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .zj-sp-bar__tabs {
-    gap: 16px;
+    flex: none;
+    gap: 12px;
+  }
+  .zj-sp-bar__sep,
+  .zj-sp-tool__label {
+    display: none;
+  }
+  .zj-sp-bar__fill {
+    padding: 0;
   }
   .zj-sp-tool {
     min-width: 44px;
@@ -224,7 +247,7 @@
   color: var(--zj-obj-ink-3);
   font-family: var(--zj-font-mono, ui-monospace, monospace);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore 等宽已由同一块的 font-family 指定 */
 }
 .zj-obj-choice[data-state="selected"] .zj-sp-count {
   color: inherit;
@@ -558,7 +581,7 @@
   color: var(--zj-obj-ink-3);
   font-family: var(--zj-font-mono, ui-monospace, monospace);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; /* check-styles-ignore 等宽已由同一块的 font-family 指定 */
 }
 
 /* 「更多」折叠 */
