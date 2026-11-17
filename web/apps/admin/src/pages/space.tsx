@@ -1259,7 +1259,8 @@ function SpacePage() {
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             {toolbar}
             {map}
-            {mobile && (
+            {/* 导入点位表时手机上也能落位，这条「请在电脑上落点」就不摆出来 */}
+            {mobile && !importOpen && (
               <Notice tone="info">
                 手机上可以浏览和改点位的名称、图标、可见层级；落点、拖动与框选请在电脑或平板上进行。手机改设备位位置请到「设备」里用「调整位置」。
               </Notice>
