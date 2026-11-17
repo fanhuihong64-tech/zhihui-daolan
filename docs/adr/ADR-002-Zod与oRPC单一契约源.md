@@ -1,7 +1,7 @@
 # ADR-002 Zod + oRPC 单一契约源
 
-- 状态：已采纳（2026-11-07，M0 D2）
-- 相关：《M0 实施计划》§4；代码 `web/packages/contract`、`web/packages/sdk`、`web/apps/api/src/orpc`
+- 状态：已采纳（2026-11-07，一期基座 D2）
+- 相关：代码 `web/packages/contract`、`web/packages/sdk`、`web/apps/api/src/orpc`
 
 ## 背景
 

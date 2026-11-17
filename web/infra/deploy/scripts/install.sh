@@ -36,7 +36,7 @@ for key in AUTH_SECRET PG_SUPERUSER_PASSWORD PG_APP_PASSWORD PG_RELAY_PASSWORD R
     info "已生成 $key"
   fi
 done
-# 设备令牌密钥对（Ed25519）：api 用私钥签发、网关用公钥验签；只生成一次，换密钥见 docs/历史/M1-实施计划.md §3.3
+# 设备令牌密钥对（Ed25519）：api 用私钥签发、网关用公钥验签；只生成一次，换密钥要同时换 api 与网关（见 docs/部署与运维.md）
 if [[ -z "${DEVICE_TOKEN_PRIVATE_KEY:-}" ]]; then
   pem="$(openssl genpkey -algorithm ed25519)"
   pub="$(printf '%s\n' "$pem" | openssl pkey -pubout -outform DER | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=\n')"
@@ -52,7 +52,7 @@ if [[ -n "${BOOTSTRAP_ADMIN:-}" && -z "${BOOTSTRAP_ADMIN_PASSWORD:-}" ]]; then
 fi
 load_env
 
-[[ -n "${ZJ_VERSION:-}" ]] || die ".env 里 ZJ_VERSION 为空（要部署的版本标签，例如 v0.2.0）"
+[[ -n "${ZJ_VERSION:-}" ]] || die ".env 里 ZJ_VERSION 为空（要部署的版本标签，例如 ZJ1.0.4）"
 [[ -n "${ZJ_SITE_ADDRESS:-}" ]] || die ".env 里 ZJ_SITE_ADDRESS 为空（协议 + 域名/IP，例如 https://zj.example.com）"
 [[ "$ZJ_SITE_ADDRESS" =~ ^https?://[^/]+$ ]] || die ".env 里 ZJ_SITE_ADDRESS 要写成 协议://域名或IP，不带结尾斜杠（例如 https://zj.example.com）"
 [[ ! "$ZJ_SITE_ADDRESS" =~ :[0-9]+$ ]] || die ".env 里 ZJ_SITE_ADDRESS 不要带端口（端口由 ZJ_PUBLIC_PORT 控制）"

@@ -15,6 +15,8 @@ info "回滚 ${ZJ_VERSION:-?} → $TARGET"
 set_env ZJ_VERSION "$TARGET"
 load_env
 "${DC[@]}" pull api admin
+# postgres 镜像带 WAL 压缩归档脚本：老机器必须换上新镜像，否则归档失败、pg_wal 会涨满磁盘
+"${DC[@]}" pull postgres 2>/dev/null || "${DC[@]}" build postgres
 if [[ -n "$DUMP" ]]; then
   "$DEPLOY_DIR/scripts/restore.sh" "$DUMP" --yes
 else
