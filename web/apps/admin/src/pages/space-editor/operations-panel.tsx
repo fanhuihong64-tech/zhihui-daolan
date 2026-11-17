@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { RouteRecomputeRun, SpaceOperation } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
 import { cx, Sheet, useToast } from '@zhijing/ui'
-import { History } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
@@ -66,16 +65,6 @@ function useMemberNames() {
   const names: Record<string, string> = {}
   for (const member of query.data?.items ?? []) names[member.userId] = member.displayName
   return { names, selfId: session.user.id }
-}
-
-/** 记录抽屉的打开按钮（图标 + 文字，手机只留图标） */
-export function OperationsOpenButton({ onPress }: { onPress: () => void }) {
-  return (
-    <ObjButton variant="secondary" onPress={onPress} ariaLabel="操作记录">
-      <History className="size-4" strokeWidth={1.75} aria-hidden />
-      <span className="hidden tablet:inline">操作记录</span>
-    </ObjButton>
-  )
 }
 
 function OperationRow({
