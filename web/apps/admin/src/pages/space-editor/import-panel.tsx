@@ -350,11 +350,15 @@ export function PoiSheetImport({
       dragDepth.current = Math.max(0, dragDepth.current - 1)
       if (dragDepth.current === 0) setFileOver(false)
     }
+    // 投放面要在任何落点都收起：起步区与图标凹槽接住文件后会 stopPropagation，
+    // 冒泡到 window 的 drop 收不到，所以收起放在捕获阶段（t3g×t3i 合并后发现）
+    const clear = () => {
+      dragDepth.current = 0
+      setFileOver(false)
+    }
     const drop = (event: DragEvent) => {
       if (!hasFiles(event)) return
       const file = event.dataTransfer?.files[0]
-      dragDepth.current = 0
-      setFileOver(false)
       // 图片等别的文件留给页面原有的投放区（比如上传底图），这里只接表格
       if (!file || !/\.(xlsx|csv)$/i.test(file.name)) return
       event.preventDefault()
@@ -364,7 +368,11 @@ export function PoiSheetImport({
     window.addEventListener('dragover', over)
     window.addEventListener('dragleave', leave)
     window.addEventListener('drop', drop)
+    window.addEventListener('drop', clear, true)
+    window.addEventListener('dragend', clear, true)
     return () => {
+      window.removeEventListener('drop', clear, true)
+      window.removeEventListener('dragend', clear, true)
       window.removeEventListener('dragenter', enter)
       window.removeEventListener('dragover', over)
       window.removeEventListener('dragleave', leave)
