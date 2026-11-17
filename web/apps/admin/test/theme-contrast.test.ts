@@ -183,6 +183,17 @@ describe('三套主题的对比度（读 tokens.css 实际取值）', () => {
       'map-device',
       'map-route',
       'map-highlight',
+      // 组件层地图记号（概览小地图、MapMarker）也钉成同一套
+      'map-marker-default-fill',
+      'map-marker-default-ring',
+      'map-marker-selected-fill',
+      'map-marker-selected-ring',
+      'map-marker-selected-halo',
+      'map-marker-you-are-here-fill',
+      'map-marker-you-are-here-ring',
+      'map-marker-device-fill',
+      'map-marker-device-ring',
+      'map-marker-route-stroke',
     ] as const
     for (const key of ink) {
       const values = (Object.keys(THEMES) as Theme[]).map((t) => resolve(t, key))

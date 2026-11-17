@@ -124,6 +124,20 @@ html:root[data-theme="light"],
   --zj-map-route: #2b5f92; /* check-styles-ignore 路线 = 大屏石青 */
   --zj-map-highlight: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
 
+  /* 组件层的地图记号（mapMarker.*）：共享包在深色下会把这组换成浅色，
+     后台这里按「与大屏同一套墨色」钉死，三主题逐字节相同 */
+  --zj-map-marker-default-fill: #1f1b16; /* check-styles-ignore 点位墨点 = 大屏 */
+  --zj-map-marker-default-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-marker-selected-fill: #c0462c; /* check-styles-ignore 选中点位朱砂 = 大屏 */
+  --zj-map-marker-selected-ring: #ffffff; /* check-styles-ignore 选中点位白描边 = 大屏 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-map-marker-selected-halo: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-fill: #c0462c; /* check-styles-ignore 您在这里朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-ring: #ffffff; /* check-styles-ignore 您在这里白描边 = 大屏 */
+  --zj-map-marker-device-fill: #1f1b16; /* check-styles-ignore 终端记号墨色 = 大屏 */
+  --zj-map-marker-device-ring: #ffffff; /* check-styles-ignore 终端记号白屏 = 大屏 */
+  --zj-map-marker-route-stroke: #2b5f92; /* check-styles-ignore 路线石青 = 大屏 */
+
   --zj-dataviz-1: #326699; /* check-styles-ignore 浅色：图表 1 */
   --zj-dataviz-2: #f2af30; /* check-styles-ignore 浅色：图表 2 */
   --zj-dataviz-3: #bd4c31; /* check-styles-ignore 浅色：图表 3 */
@@ -259,6 +273,20 @@ html:root[data-theme="dark"],
   --zj-map-route: #2b5f92; /* check-styles-ignore 路线 = 大屏石青 */
   --zj-map-highlight: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
 
+  /* 组件层的地图记号（mapMarker.*）：共享包在深色下会把这组换成浅色，
+     后台这里按「与大屏同一套墨色」钉死，三主题逐字节相同 */
+  --zj-map-marker-default-fill: #1f1b16; /* check-styles-ignore 点位墨点 = 大屏 */
+  --zj-map-marker-default-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-marker-selected-fill: #c0462c; /* check-styles-ignore 选中点位朱砂 = 大屏 */
+  --zj-map-marker-selected-ring: #ffffff; /* check-styles-ignore 选中点位白描边 = 大屏 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-map-marker-selected-halo: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-fill: #c0462c; /* check-styles-ignore 您在这里朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-ring: #ffffff; /* check-styles-ignore 您在这里白描边 = 大屏 */
+  --zj-map-marker-device-fill: #1f1b16; /* check-styles-ignore 终端记号墨色 = 大屏 */
+  --zj-map-marker-device-ring: #ffffff; /* check-styles-ignore 终端记号白屏 = 大屏 */
+  --zj-map-marker-route-stroke: #2b5f92; /* check-styles-ignore 路线石青 = 大屏 */
+
   --zj-dataviz-1: #6fa1d4; /* check-styles-ignore 深色：图表 1 */
   --zj-dataviz-2: #fbb633; /* check-styles-ignore 深色：图表 2 */
   --zj-dataviz-3: #e96849; /* check-styles-ignore 深色：图表 3 */
@@ -367,6 +395,20 @@ html:root[data-theme="sepia"],
   --zj-map-device: #1f1b16; /* check-styles-ignore 终端点位 = 大屏墨黑 */
   --zj-map-route: #2b5f92; /* check-styles-ignore 路线 = 大屏石青 */
   --zj-map-highlight: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+
+  /* 组件层的地图记号（mapMarker.*）：共享包在深色下会把这组换成浅色，
+     后台这里按「与大屏同一套墨色」钉死，三主题逐字节相同 */
+  --zj-map-marker-default-fill: #1f1b16; /* check-styles-ignore 点位墨点 = 大屏 */
+  --zj-map-marker-default-ring: #ffffff; /* check-styles-ignore 点位白描边 = 大屏 */
+  --zj-map-marker-selected-fill: #c0462c; /* check-styles-ignore 选中点位朱砂 = 大屏 */
+  --zj-map-marker-selected-ring: #ffffff; /* check-styles-ignore 选中点位白描边 = 大屏 */
+  /* biome-ignore format: 与 check-styles-ignore 同处一行 */
+  --zj-map-marker-selected-halo: rgb(192 70 44 / 0.22); /* check-styles-ignore 选中外圈浅朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-fill: #c0462c; /* check-styles-ignore 您在这里朱砂 = 大屏 */
+  --zj-map-marker-you-are-here-ring: #ffffff; /* check-styles-ignore 您在这里白描边 = 大屏 */
+  --zj-map-marker-device-fill: #1f1b16; /* check-styles-ignore 终端记号墨色 = 大屏 */
+  --zj-map-marker-device-ring: #ffffff; /* check-styles-ignore 终端记号白屏 = 大屏 */
+  --zj-map-marker-route-stroke: #2b5f92; /* check-styles-ignore 路线石青 = 大屏 */
 
   --zj-dataviz-1: #7e4f30; /* check-styles-ignore 护眼：图表 1（赭） */
   --zj-dataviz-2: #c98a3e; /* check-styles-ignore 护眼：图表 2（金） */

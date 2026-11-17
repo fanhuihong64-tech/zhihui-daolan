@@ -103,6 +103,32 @@ test.describe('顶栏主题切换件 @theme', () => {
     expect(await page.evaluate(() => localStorage.getItem('zj.theme'))).toBe('light')
   })
 
+  test('跟随系统：系统换深浅，切换件图标与下一档跟着变；再点一下确实换外观', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.addInitScript(() => {
+      localStorage.removeItem('zj.theme')
+      localStorage.setItem('zj.motion', 'reduce')
+    })
+    await signIn(page)
+
+    const button = page.getByTestId('zj-theme-switch')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(button).toHaveAttribute('data-theme-mode', 'dark')
+    await expect(button).toHaveAttribute('aria-label', '主题：深色，点按切换到浅色')
+
+    // 系统从深色变浅色（傍晚/早晨自动换）：页面与切换件都要跟着走
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await expect(button).toHaveAttribute('data-theme-mode', 'light')
+    await expect(button).toHaveAttribute('aria-label', '主题：浅色，点按切换到护眼')
+
+    // 从「跟随系统」点一下：必须离开当前外观，不能看着没反应
+    await button.click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'sepia')
+    await expect(button).toHaveAttribute('data-theme-mode', 'sepia')
+    expect(await page.evaluate(() => localStorage.getItem('zj.theme'))).toBe('sepia')
+  })
+
   test('减弱动效时直接换形状，不做旋转淡入', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.addInitScript(() => {

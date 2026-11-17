@@ -552,10 +552,11 @@ html[data-motion="reduce"] .zj-theme-switch__glyph--turn {
   box-sizing: border-box;
   width: 12px;
   height: 12px;
-  border: 1.5px solid var(--zj-obj-ink);
+  /* 图上记号与大屏同一套墨色：三套主题恒定（token 在 objects/tokens.css 钉住） */
+  border: 1.5px solid var(--zj-map-marker-default-fill);
   border-radius: var(--zj-obj-radius-pill);
   background: transparent;
-  box-shadow: 0 0 0 1.5px var(--zj-obj-page);
+  box-shadow: 0 0 0 1.5px var(--zj-map-marker-default-ring);
   transform: translate(-50%, -50%);
 }
 .zj-map-marker-poi::after {
@@ -563,7 +564,7 @@ html[data-motion="reduce"] .zj-theme-switch__glyph--turn {
   position: absolute;
   inset: 2px;
   border-radius: inherit;
-  background: var(--zj-obj-ink);
+  background: var(--zj-map-marker-default-fill);
 }
 .zj-map-marker-terminal {
   position: absolute;
@@ -578,17 +579,18 @@ html[data-motion="reduce"] .zj-theme-switch__glyph--turn {
   left: 50%;
   width: 1px;
   height: 4px;
-  background: var(--zj-obj-ink);
+  background: var(--zj-map-marker-device-fill);
   transform: translateX(-50%);
 }
 .zj-map-marker-terminal__screen {
   position: absolute;
   inset: 0 0 4px;
   box-sizing: border-box;
-  border: 1.5px solid var(--zj-obj-ink);
+  border: 1.5px solid var(--zj-map-marker-device-fill);
   border-radius: 2px;
-  background: var(--zj-obj-card);
-  box-shadow: 0 0 0 1.5px var(--zj-obj-page);
+  /* 屏幕面用记号的描边色（白）：深色主题下终端记号仍是一块亮屏，不跟着纸面变暗 */
+  background: var(--zj-map-marker-device-ring);
+  box-shadow: 0 0 0 1.5px var(--zj-map-marker-device-ring);
 }
 
 /* 开局引导：一行可收起的卡片 + 六步 */

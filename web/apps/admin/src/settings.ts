@@ -114,6 +114,10 @@ function subscribe(listener: () => void) {
     window.matchMedia('(prefers-color-scheme: dark)'),
   ]
   const onChange = () => {
+    // 系统外观变了：存下来的偏好没变（还是 system），但解析结果变了。
+    // useSyncExternalStore 用 Object.is 比快照，同一个 current 对象不会触发重渲染，
+    // 顶栏图标就会停在旧外观、点一下看着没反应。换一个快照对象让订阅方重算。
+    current = { ...current }
     applySettings(current)
     listener()
   }
