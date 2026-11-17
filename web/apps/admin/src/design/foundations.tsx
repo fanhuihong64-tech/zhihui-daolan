@@ -65,9 +65,11 @@ const NOTES: Record<string, string> = {
 const cssVarOf = (key: string) =>
   `var(--zj-${key.replace('.', '-').replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)})`
 
-function tokenValue(theme: 'light' | 'dark', key: string): string {
+function tokenValue(theme: 'light' | 'dark' | 'sepia', key: string): string {
   const [group, name] = key.split('.') as [string, string]
-  const g = (color[theme] as unknown as Record<string, Record<string, string>>)[group]
+  // 色板页只展示共享 token 包的浅/深色值；护眼的色值在本机 token 层，取浅色那组做参照
+  const set = theme === 'sepia' ? color.light : color[theme]
+  const g = (set as unknown as Record<string, Record<string, string>>)[group]
   return g?.[name] ?? ''
 }
 

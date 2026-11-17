@@ -154,7 +154,7 @@ const newProjectRoute = page(
   () => import('./pages/new-project/page.tsx'),
   'NewProjectPage',
   { module: 'project', crumbs: ['项目一览', '新建项目'] },
-  ['project'],
+  ['project', 'name'],
 )
 const spaceRoute = page(
   '/space',

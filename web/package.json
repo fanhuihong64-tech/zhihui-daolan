@@ -1,7 +1,7 @@
 {
   "name": "zhijing-web",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "知径 Zhijing 后台端：后台网站 + 服务端 + 共享包",
   "type": "module",
   "packageManager": "pnpm@12.18.0",

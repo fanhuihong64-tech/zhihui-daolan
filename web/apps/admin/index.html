@@ -11,10 +11,11 @@
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#FAFAF9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)" />
+    <!-- 浏览器地址栏颜色：三套主题各自的页面底，首帧脚本与 settings.ts 会改它 -->
+    <meta name="theme-color" content="#F7F4EE" />
     <script>
-      // 首帧前写好主题与动效属性，避免闪白；逻辑与 src/settings.ts 一致
+      // 首帧前写好主题与动效属性，避免闪白；逻辑与 src/settings.ts 一致：
+      // 跟随系统时解析成明确的浅色或深色（系统没有护眼档），护眼原样写入。
       var root = document.documentElement
       var t = null
       var m = null
@@ -22,7 +23,13 @@
         t = localStorage.getItem('zj.theme')
         m = localStorage.getItem('zj.motion')
       } catch {}
-      if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t)
+      if (t !== 'light' && t !== 'dark' && t !== 'sepia') {
+        t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      }
+      root.setAttribute('data-theme', t)
+      var chrome = { light: '#F7F4EE', sepia: '#F0E8D6', dark: '#12110F' }
+      var meta = document.querySelector('meta[name="theme-color"]')
+      if (meta) meta.setAttribute('content', chrome[t])
       var reduce = m === 'reduce' || (m !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches)
       root.setAttribute('data-motion', reduce ? 'reduce' : 'full')
     </script>
@@ -30,15 +37,12 @@
       /* 静态骨架（返工二 P2-3）：JS 分包与会话检查回来之前先出画，不再整页空白。
          纯内联 CSS、无 JS；React 挂载时 createRoot 会整段换掉 #root 的内容。
          形状与 SessionSkeleton 对齐（品牌标记＋真实文字行＋两条灰条），主题跟
-         data-theme / 系统偏好走（此时还没有任何样式表）。
-         色值与 token 的对应（T5 返工三注：骨架跑在样式表加载前，只能写字面值，
-         换主题时按这张表同步）：#B4412A＝accent.fill（brand.seal，本值）；
-         灰条与文字 P1 返工五起直接写 token 本值（T1：与 React 骨架逐像素
-         一致，切换不再有一丝色差）：灰条＝surface.raised（#F0F0EE 浅 /
-         #242422 深）；文字＝text.secondary（#52524F 浅 / #A1A1A0 深）。
+         data-theme 走（此时还没有任何样式表）。
+         色值与 tokens 的对应（骨架跑在样式表加载前，只能写字面值，换主题时按这张表同步）：
+         灰条＝surface.raised（#EFE9DF 浅 / #E6DAC1 护眼 / #1C1A18 深）；
+         文字＝text.secondary（#5E554A 浅 / #574B36 护眼 / #B5AC9D 深）。
          品牌行是真实文字不是色块：只有色块时浏览器只记 first-paint 不记
-         first-contentful-paint，测速里 FCP 会一直等到登录表单真文字出现
-         （实测 FP 636ms 而 FCP 1656ms），骨架等于白搭。 */
+         first-contentful-paint，测速里 FCP 会一直等到登录表单真文字出现。 */
       body {
         margin: 0;
       }
@@ -54,14 +58,12 @@
         display: block;
         height: 16px;
         border-radius: 6px;
-        background: #F0F0EE;
+        background: #EFE9DF;
       }
-      /* T1 返工三：品牌块直接内联真 Logo 的标记（朱砂底＋白色路径，与 favicon
-         同几何），不再用近黑方块——旧骨架加载完会从黑方块跳成红 Logo、
-         很扎眼；现在骨架与登录页/外壳的品牌标记同色同形。
-         R3 返工四：尺寸与位置对齐登录页——标记 48px（与登录页 Logo 等高），
-         偏移窄屏 24px、桌面（≥1280px）32px，与 AuthLayout 的
-         px-6 pt-6 / desktop:px-8 pt-8 一致，不再一律 24px、40px。 */
+      /* 品牌块直接内联真 Logo 的标记（朱砂底＋白色路径，与 favicon 同几何），
+         骨架与登录页/外壳的品牌标记同色同形，加载完不会跳色。
+         尺寸与位置对齐登录页——标记 48px（与登录页 Logo 等高），
+         偏移窄屏 24px、桌面（≥1280px）32px。 */
       .zj-boot svg {
         display: block;
         width: 48px;
@@ -82,27 +84,34 @@
         font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
         font-size: 14px;
         line-height: 1.5;
-        color: #52524F;
+        color: #5E554A;
       }
+      /* 首帧脚本一定会写 data-theme；没有脚本时退回系统浅/深两档 */
       @media (prefers-color-scheme: dark) {
-        .zj-boot i {
-          background: #242422;
+        html:not([data-theme]) .zj-boot i {
+          background: #1C1A18;
         }
-        .zj-boot span {
-          color: #A1A1A0;
+        html:not([data-theme]) .zj-boot span {
+          color: #B5AC9D;
         }
       }
       html[data-theme='dark'] .zj-boot i {
-        background: #242422;
+        background: #1C1A18;
       }
       html[data-theme='dark'] .zj-boot span {
-        color: #A1A1A0;
+        color: #B5AC9D;
+      }
+      html[data-theme='sepia'] .zj-boot i {
+        background: #E6DAC1;
+      }
+      html[data-theme='sepia'] .zj-boot span {
+        color: #574B36;
       }
       html[data-theme='light'] .zj-boot i {
-        background: #F0F0EE;
+        background: #EFE9DF;
       }
       html[data-theme='light'] .zj-boot span {
-        color: #52524F;
+        color: #5E554A;
       }
     </style>
   </head>

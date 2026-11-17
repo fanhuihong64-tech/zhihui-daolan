@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/admin",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "知径后台网站（Vite 8 + React 19 + TanStack Router / Query）。/_design 组件预览页、/_preview 后台样张（读真实 API）",
   "type": "module",

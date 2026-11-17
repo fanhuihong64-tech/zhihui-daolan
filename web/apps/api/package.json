@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/api",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "业务 API（Fastify 5 + oRPC，模块化单体）",
   "type": "module",

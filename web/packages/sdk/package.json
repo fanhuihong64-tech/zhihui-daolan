@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/sdk",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "由契约推导的类型安全 API 客户端，附生成的 OpenAPI 3.1 与 JSON Schema",
   "type": "module",

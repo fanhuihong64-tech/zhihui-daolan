@@ -1,6 +1,6 @@
 {
   "name": "@zhijing/contract",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "单一契约源：实体、接口、错误、事件、权限点、设备协议（Zod 4 + oRPC）",
   "type": "module",

@@ -119,6 +119,7 @@ export function LayerSwitch({
       data-size="sm"
     >
       <StepDot status="current" />
+      {rail && <span className="sr-only">{name}</span>}
       {!rail && <span className="zj-layer__name">{name}</span>}
       {!rail && <span className="zj-layer__meta">{systemLayer ? '系统' : '项目'}</span>}
       <ChevronsUpDown {...icon} aria-hidden className="shrink-0 text-text-muted" />
