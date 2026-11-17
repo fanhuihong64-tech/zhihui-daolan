@@ -8,31 +8,16 @@ import {
   focusRing,
   Input,
   icon,
-  Notice,
   Select,
   Sheet,
-  Skeleton,
   Tabs,
   Textarea,
   useToast,
 } from '@zhijing/ui'
-import {
-  AudioLines,
-  Check,
-  ClipboardPaste,
-  Columns3,
-  Languages,
-  Maximize2,
-  Pause,
-  PencilLine,
-  Play,
-  RefreshCw,
-  WandSparkles,
-} from 'lucide-react'
+import { Check, Languages, Maximize2, Pause, PencilLine, Play, RefreshCw } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { api, assetUrl } from '../../api/client.ts'
+import { api } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
-import { ProjectLanguagesSheet } from '../content/languages-sheet.tsx'
 import {
   AUDIO_META,
   type Cell,
@@ -42,17 +27,14 @@ import {
   StatusLabel,
 } from '../content/shared.tsx'
 import {
-  finished,
   GENDER,
   ttsErrorText,
-  useVoiceHealth,
-  useVoiceJob,
   useVoices,
   voiceKeys,
   voiceLocaleOf,
   voiceShortName,
 } from '../content/voice-jobs.ts'
-import { LoadError, toUserMessage } from '../states.tsx'
+import { toUserMessage } from '../states.tsx'
 import {
   effectiveSummary,
   type Fields,
@@ -63,256 +45,12 @@ import {
   summaryModeOf,
   visibleIssues,
 } from './narration-fields.ts'
-import { CompareDialog, PasteSplitSheet, useFillMissing } from './narration-tools.tsx'
 
 export function usePoiContent(poiId: string) {
   return useQuery({
     queryKey: voiceKeys.poi(poiId),
     queryFn: () => api.poiText.ofPoi({ poiId }),
   })
-}
-
-/**
- * 点位面板「介绍与讲解」：按项目启用语种每种一行——标题 + 一段介绍就地编辑；简介从介绍自动摘（可改），
- * 讲解稿默认收起（语音念介绍）；讲解音频挂在介绍下（试听、时长、生成 / 重新生成、过期提示）、声音。
- * 顶部一键为本点位生成全部语种。人写的文字保存即为已审（可发布）；机器译稿要点「通过」。
- */
-export function NarrationPanel({
-  projectId,
-  poiId,
-  focusLang,
-  onDefaultTextDraft,
-}: {
-  projectId: string
-  poiId: string
-  /** 从内容表跳过来：直接打开这一语种的编辑 */
-  focusLang?: string | undefined
-  /** 实时预览（R01）：默认语种标题/简介输入即上报草稿 */
-  onDefaultTextDraft?: ((draft: { title: string; summary: string }) => void) | undefined
-}) {
-  const session = useSession()
-  const { toast } = useToast()
-  const query = usePoiContent(poiId)
-  const health = useVoiceHealth()
-  const { job, running, start } = useVoiceJob(projectId, poiId)
-  const [editing, setEditing] = useState<string | null>(focusLang ?? null)
-  const audio = useRef<HTMLAudioElement>(null)
-  const [playing, setPlaying] = useState<string | null>(null)
-  const [tool, setTool] = useState<'languages' | 'paste' | 'compare' | null>(null)
-  const fill = useFillMissing(projectId, poiId)
-  useEffect(() => {
-    if (focusLang) setEditing(focusLang)
-  }, [focusLang])
-  // 换点位时停掉试听
-  useEffect(() => {
-    void poiId
-    audio.current?.pause()
-    setPlaying(null)
-  }, [poiId])
-
-  const langs = useMemo(
-    () => query.data?.languages.filter((l) => l.enabled) ?? [],
-    [query.data?.languages],
-  )
-  const row = query.data?.row
-  const canGenerate = can(session, 'content.voice.generate')
-  const edgeOk = health.data?.available ?? true
-
-  const generate = useMutation({
-    mutationFn: (args: { langs?: string[]; voice?: string; force?: boolean }) =>
-      api.voice.generate({
-        projectId,
-        mode: 'selected',
-        poiIds: [poiId],
-        ...(args.langs ? { langs: args.langs } : {}),
-        ...(args.voice ? { voice: args.voice } : {}),
-        ...(args.force ? { force: true } : {}),
-      }),
-    onSuccess: (r) => {
-      if (r.outcome === 'unconfigured')
-        toast({
-          tone: 'danger',
-          title: 'Edge 朗读服务没有启用',
-          description: '请运维按部署说明打开',
-        })
-      else if (r.outcome === 'nothing') toast({ title: '音频都是最新的' })
-      else start(r.job)
-    },
-    onError: (e) => toast({ tone: 'danger', title: '没开始生成', description: toUserMessage(e) }),
-  })
-
-  if (query.isPending)
-    return (
-      <div className="flex flex-col gap-3" aria-busy>
-        <Skeleton className="h-(--zj-control-md)" />
-        <Skeleton className="h-(--zj-layout-bottom-nav)" />
-        <Skeleton className="h-(--zj-layout-bottom-nav)" />
-      </div>
-    )
-  if (query.isError || !row)
-    return <LoadError error={query.error} onRetry={() => query.refetch()} />
-
-  const withText = langs.filter((l) => row.cells[l.lang]?.text)
-  const withAudio = langs.filter((l) => {
-    const s = row.cells[l.lang]?.audio.status
-    return s === 'ready' || s === 'locked'
-  })
-  const missing = langs.filter((l) => !row.cells[l.lang]?.text).map((l) => l.lang)
-  const canEditText = can(session, 'content.translation.edit')
-  const mine = running && job ? job : null
-  const play = (lang: string, assetId: string) => {
-    const el = audio.current
-    if (!el) return
-    if (playing === lang) {
-      el.pause()
-      setPlaying(null)
-      return
-    }
-    el.src = assetUrl(assetId)
-    void el.play().then(
-      () => setPlaying(lang),
-      () => setPlaying(null),
-    )
-  }
-
-  return (
-    <section aria-label="介绍与讲解" className="flex flex-col gap-4">
-      {/* biome-ignore lint/a11y/useMediaCaption: 讲解试听，文字就在旁边 */}
-      <audio ref={audio} onEnded={() => setPlaying(null)} onPause={() => setPlaying(null)} />
-      <div className="flex flex-col gap-3">
-        <p className="text-small text-text-secondary">
-          <span className="font-mono tabular-nums text-text-primary">{withText.length}</span> /{' '}
-          {langs.length} 种语言有介绍 · 音频{' '}
-          <span className="font-mono tabular-nums text-text-primary">{withAudio.length}</span> 条
-        </p>
-        <div className="flex flex-wrap gap-1" role="toolbar" aria-label="多语言工具">
-          {can(session, 'project.language.update') && (
-            <Button
-              size="sm"
-              variant="ghost"
-              leading={<Languages {...icon} aria-hidden />}
-              onClick={() => setTool('languages')}
-            >
-              语种
-            </Button>
-          )}
-          {canEditText && (
-            <Button
-              size="sm"
-              variant="ghost"
-              leading={<ClipboardPaste {...icon} aria-hidden />}
-              onClick={() => setTool('paste')}
-            >
-              整段粘贴
-            </Button>
-          )}
-          {canEditText && langs.length > 1 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              leading={<Columns3 {...icon} aria-hidden />}
-              onClick={() => setTool('compare')}
-            >
-              多语对照
-            </Button>
-          )}
-          {missing.length > 0 &&
-            withText.length > 0 &&
-            can(session, 'content.translation.machine') && (
-              <Button
-                size="sm"
-                variant="ghost"
-                leading={<WandSparkles {...icon} aria-hidden />}
-                loading={fill.busy}
-                onClick={() => void fill.run(missing)}
-              >
-                补全缺的 <span className="font-mono tabular-nums">{missing.length}</span> 种
-              </Button>
-            )}
-        </div>
-        {canGenerate && (
-          <Button
-            variant="secondary"
-            leading={<AudioLines {...icon} aria-hidden />}
-            disabled={!withText.length || !edgeOk || Boolean(mine)}
-            loading={generate.isPending}
-            onClick={() => generate.mutate({})}
-          >
-            为本点位生成全部语种音频
-          </Button>
-        )}
-        {!edgeOk && health.data?.detail && <Notice tone="warning">{health.data.detail}</Notice>}
-        {mine && (
-          <div className="flex flex-col gap-1" aria-live="polite">
-            <div className="h-1 overflow-hidden rounded-round bg-surface-raised">
-              <div
-                className="h-full origin-left bg-text-primary transition-transform"
-                style={{ transform: `scaleX(${mine.total ? finished(mine) / mine.total : 0})` }}
-              />
-            </div>
-            <span className="font-mono text-caption text-text-muted tabular-nums">
-              正在生成 {finished(mine)} / {mine.total}
-            </span>
-          </div>
-        )}
-      </div>
-      <ul className="flex flex-col divide-y divide-line-hairline border-y border-line-hairline">
-        {langs.map((l) => {
-          const progress = mine?.byLang.find((b) => b.lang === l.lang)
-          return (
-            <LangRow
-              key={l.lang}
-              lang={l}
-              cell={row.cells[l.lang]}
-              poiId={poiId}
-              projectId={projectId}
-              generating={Boolean(progress && finished(progress) < progress.total)}
-              playing={playing === l.lang}
-              edgeOk={edgeOk}
-              busy={Boolean(mine) || generate.isPending}
-              onPlay={(assetId) => play(l.lang, assetId)}
-              onGenerate={(args) => generate.mutate({ langs: [l.lang], ...args })}
-              onExpand={() => setEditing(l.lang)}
-              onTextDraft={l.isDefault ? onDefaultTextDraft : undefined}
-            />
-          )
-        })}
-      </ul>
-      <p className="text-caption text-text-muted">
-        人写的文字保存即为已审，发布时进内容包；机器译稿点「通过」后才发布。音频由 Edge
-        朗读免费生成，终端下载到本地离线播放
-      </p>
-      <ProjectLanguagesSheet
-        projectId={projectId}
-        open={tool === 'languages'}
-        onOpenChange={(o) => setTool(o ? 'languages' : null)}
-      />
-      <PasteSplitSheet
-        poiId={poiId}
-        row={row}
-        languages={langs}
-        open={tool === 'paste'}
-        onOpenChange={(o) => setTool(o ? 'paste' : null)}
-      />
-      <CompareDialog
-        poiId={poiId}
-        poiName={row.name}
-        row={row}
-        languages={langs}
-        open={tool === 'compare'}
-        onOpenChange={(o) => setTool(o ? 'compare' : null)}
-      />
-      {editing && (
-        <TextSheet
-          row={row}
-          languages={langs}
-          lang={editing}
-          onLang={setEditing}
-          onClose={() => setEditing(null)}
-        />
-      )}
-    </section>
-  )
 }
 
 export function LangRow({

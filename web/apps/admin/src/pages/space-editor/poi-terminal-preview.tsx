@@ -9,8 +9,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { Poi, PoiIconKey, Space } from '@zhijing/contract'
 import { cx, Dialog } from '@zhijing/ui'
-import { Maximize2 } from 'lucide-react'
-import { type CSSProperties, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, useEffect, useState } from 'react'
 import { api, assetUrl } from '../../api/client.ts'
 import { useCurrentProject } from '../../shell/project.ts'
 import { PoiDetailBody, type PoiDetailMediaItem } from '../device-preview/poi-detail-view.tsx'
@@ -326,96 +325,6 @@ export function PoiTerminalScreen({
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-/**
- * 侧栏里的预览框：按可用宽度等比缩进一屏（竖屏可再按最大高度收一次），
- * 分段控件切竖 / 横，「放大看」在对话框里按 90% 屏高再画一遍。
- */
-export function PoiTerminalPreview({
-  space,
-  poi,
-  live,
-  typeName,
-  maxHeight,
-  onExpand,
-  orient,
-  onOrient,
-}: {
-  space: Space
-  poi: Poi
-  live: {
-    name?: string
-    summary?: string
-    body?: string
-    status?: Poi['status']
-    closedReason?: string
-  }
-  typeName?: string | null
-  maxHeight: number
-  onExpand: () => void
-  orient: PreviewOrient
-  onOrient: (o: PreviewOrient) => void
-}) {
-  const screen = SCREEN_UNITS[orient]
-  const [lang, setLang] = useState<string>('zh')
-  const u = useMemo(() => Math.min(maxHeight / screen.h, 1), [maxHeight, screen.h])
-  return (
-    <div className="flex flex-col gap-2" data-testid="poi-live-preview">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-small text-text-secondary">大屏预览</span>
-        <span className="flex items-center gap-1">
-          {/* biome-ignore lint/a11y/useSemanticElements: 一排分段按钮，fieldset 的默认边框与 legend 会打乱排版 */}
-          <span role="group" className="flex gap-1" aria-label="预览方向">
-            {(
-              [
-                ['portrait', '竖屏'],
-                ['landscape', '横屏'],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={orient === value}
-                onClick={() => onOrient(value)}
-                className={cx(
-                  'min-h-8 rounded-control border px-2 py-1 text-caption transition-colors',
-                  orient === value
-                    ? 'border-accent-secondary text-text-primary'
-                    : 'border-line-hairline text-text-secondary hover:bg-surface-hover',
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </span>
-          <button
-            type="button"
-            onClick={onExpand}
-            className="flex min-h-8 items-center gap-1 rounded-control border border-line-hairline px-2 py-1 text-caption text-text-secondary transition-colors hover:bg-surface-hover"
-          >
-            <Maximize2 className="size-4" aria-hidden />
-            放大看
-          </button>
-        </span>
-      </div>
-      <div
-        className="mx-auto overflow-hidden rounded-card border border-line-hairline bg-surface-sunken"
-        style={{ width: screen.w * u, height: screen.h * u }}
-      >
-        <PoiTerminalScreen
-          space={space}
-          poi={poi}
-          live={live}
-          orient={orient}
-          u={u}
-          lang={lang}
-          onLang={setLang}
-          typeName={typeName ?? null}
-        />
-      </div>
     </div>
   )
 }
