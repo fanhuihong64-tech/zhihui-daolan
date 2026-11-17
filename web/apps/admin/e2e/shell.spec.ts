@@ -14,9 +14,32 @@ const WIDTHS = [
   { name: '桌面', width: 1440, height: 900 },
 ] as const
 
+/**
+ * 前置：登录后进第一个可进入的项目。系统层账号（平台方或单位管理员）默认落在系统首页，
+ * 而本套件要验的是项目工作区的导航；项目管理员登录本来就在项目层。
+ * 不改任何断言语义，只把测试环境摆到项目层。
+ */
+async function enterFirstProject(page: Page): Promise<boolean> {
+  const session = await (await page.request.get('/v1/auth/session')).json()
+  if (session.tenant.kind === 'platform') {
+    const customer = session.tenants.find((t: { kind: string }) => t.kind === 'customer')
+    if (!customer) return false
+    const switched = await page.request.post('/v1/auth/tenant', {
+      data: { tenantId: customer.id },
+    })
+    if (!switched.ok()) return false
+  }
+  const projects = await (await page.request.get('/v1/projects?limit=100')).json()
+  const projectId = projects.items?.[0]?.id
+  if (!projectId) return false
+  const entered = await page.request.post('/v1/auth/enter-project', { data: { projectId } })
+  return entered.ok()
+}
+
 async function signIn(page: Page, path = '/') {
   const r = await page.request.post('/v1/auth/login', { data: { identifier, password } })
   expect(r.ok(), `登录失败：${r.status()}`).toBe(true)
+  expect(await enterFirstProject(page), '账号至少能进入一个项目').toBe(true)
   await page.goto(path)
   await expect(page.getByTestId('zj-shell')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
@@ -46,13 +69,18 @@ test.describe('后台外壳 @shell', () => {
     await page.getByLabel('密码').fill(password as string)
     await page.getByRole('button', { name: '登录' }).click()
     await expect(page.getByTestId('zj-shell')).toBeVisible()
+    // 登录成功后进入第一个项目，落在项目概览（系统层账号默认先到项目一览）
+    expect(await enterFirstProject(page), '账号至少能进入一个项目').toBe(true)
+    await page.goto('/')
     await expect(page).toHaveURL(/\/(\?.*)?$/)
     await expect(page.getByRole('heading', { level: 1, name: '概览' })).toBeVisible()
-    // 侧栏：最上面「全部项目」，接着「概览」（不再叫工作台）
+    // 2B 分层：项目层侧栏只有项目菜单；「全部项目」与设置不在侧栏，切项目/返回系统在切换块里
     const nav = page.getByRole('navigation', { name: '主导航' })
-    await expect(nav.getByRole('link', { name: '全部项目' })).toBeVisible()
     await expect(nav.getByRole('link', { name: '概览' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: '全部项目' })).toHaveCount(0)
+    await expect(nav.getByRole('link', { name: '设置' })).toHaveCount(0)
     await expect(nav.getByRole('link', { name: '工作台' })).toHaveCount(0)
+    await expect(page.getByTestId('zj-layer-switch')).toBeVisible()
   })
 
   for (const vp of WIDTHS) {
@@ -72,16 +100,23 @@ test.describe('后台外壳 @shell', () => {
         await expect(bottom).toBeVisible()
         await bottom.getByRole('link', { name: '设备' }).click()
         await expect(page).toHaveURL(/\/devices/)
+        // 项目层「更多」里没有系统设置（成员/角色/审计）
         await page.getByRole('button', { name: '更多' }).click()
-        await page.getByRole('dialog', { name: '更多' }).getByRole('link', { name: '成员' }).click()
+        const more = page.getByRole('dialog', { name: '更多' })
+        await expect(more).toBeVisible()
+        await expect(more.getByRole('link', { name: '成员' })).toHaveCount(0)
+        await page.keyboard.press('Escape')
       } else {
         const nav = page.getByRole('navigation', { name: '主导航' })
         await nav.getByRole('link', { name: '设备' }).click()
         await expect(page).toHaveURL(/\/devices/)
-        await nav.getByRole('link', { name: '设置' }).click()
+        // 2B：项目层侧栏没有「全部项目」与「设置」，系统入口走切换块
+        await expect(nav.getByRole('link', { name: '全部项目' })).toHaveCount(0)
+        await expect(nav.getByRole('link', { name: '设置' })).toHaveCount(0)
+        await expect(page.getByTestId('zj-layer-switch')).toBeVisible()
+        // 返回系统也在切换块里（桌面是切换器旁的同列按钮）
+        await expect(page.getByTestId('zj-return-system')).toBeVisible()
       }
-      await expect(page).toHaveURL(/\/settings\/members/)
-      await expect(page.getByRole('heading', { level: 1, name: '成员' })).toBeVisible()
 
       // ⌘K：一句话理解并执行
       const input = await openPalette(page)
@@ -99,24 +134,22 @@ test.describe('后台外壳 @shell', () => {
       await page.keyboard.press('Escape')
       await expect(drawer).toBeHidden()
 
-      // 切换项目：有项目就切过去，没有就显示空状态
-      await page.getByTestId('zj-project-switcher').click()
-      const menu = page.getByRole('menu')
-      await expect(menu).toBeVisible()
-      const items = menu.getByRole('menuitem')
-      const empty = menu.getByText('这个单位还没有项目')
-      // 两种情况都至少有一个菜单项（没有项目时是「去项目页」）
-      await expect(items.first()).toBeVisible()
-      if ((await empty.count()) > 0) {
-        await expect(items.filter({ hasText: '去项目页' })).toBeVisible()
+      // 切换项目：2B 里走层切换块（不是侧栏「全部项目」）；没有项目时显示空状态
+      await page.getByTestId('zj-layer-switch').click()
+      const switcher = page.getByRole('dialog', { name: '切换项目' })
+      await expect(switcher).toBeVisible()
+      if (vp.width < 768) await expect(switcher.getByTestId('zj-return-system')).toBeVisible()
+      const projectButtons = switcher.locator('ul button')
+      if ((await projectButtons.count()) === 0) {
+        await expect(switcher.getByText('还没有可进入的项目')).toBeVisible()
         await page.keyboard.press('Escape')
         return
       }
-      const target = items.filter({ hasNotText: '去项目页' }).first()
+      const target = projectButtons.nth((await projectButtons.count()) > 1 ? 1 : 0)
       const name = (await target.textContent())?.trim() ?? ''
       await target.click()
-      await expect(menu).toBeHidden()
-      await expect(page.getByTestId('zj-project-switcher')).toContainText(name)
+      await expect(switcher).toBeHidden()
+      await expect(page.getByTestId('zj-layer-switch')).toContainText(name)
     })
   }
 })

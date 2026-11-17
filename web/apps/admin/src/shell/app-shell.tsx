@@ -25,12 +25,17 @@ import {
   useToast,
 } from '@zhijing/ui'
 import { ChevronRight, Ellipsis, Leaf, LogOut, Moon, Search, Sun } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { deniedSystemRoute, levelTarget } from '../auth/access.ts'
 import { sessionKey } from '../auth/apply-session.ts'
 import { useLogout, usePreview, useSession } from '../auth/session.tsx'
+import {
+  CommandPalette,
+  loadIntentEngine,
+  type PaletteIo,
+} from '../components/command-palette/index.ts'
 import { ObjButton } from '../objects/components.tsx'
 import { LogoMark } from '../objects/logo-mark.tsx'
 import {
@@ -48,14 +53,12 @@ import { LayerSwitch } from './layer-switch.tsx'
 import {
   type Access,
   accessOf,
-  isPlatformNavId,
   isPlatformSession,
   MOBILE_PLATFORM,
   MOBILE_PRIMARY,
   MOBILE_SYSTEM,
   type ModuleId,
   moduleLayer,
-  NAV_INTENTS,
   type NavDef,
   navForLayer,
   SETTINGS_NAV,
@@ -66,7 +69,6 @@ import {
 import { NotificationBell, NotificationDrawer, useMarkRead } from './notifications.tsx'
 import { useIntentContext } from './palette/context.ts'
 import { execute } from './palette/execute.ts'
-import { IntentPalette, loadIntentEngine } from './palette/intent-palette.tsx'
 import { pushRecent, setProjectScope, useCurrentProject, useSwitchProject } from './project.ts'
 import { useRealtime } from './realtime.ts'
 import { UnitBar } from './unit-bar.tsx'
@@ -544,73 +546,6 @@ function useFrecency(session: Session): FrecencyStore | undefined {
   return store
 }
 
-/** 空输入时的建议：可进的页面 + 常用设置（按当前层给，见 navForLayer） */
-function useSuggestions(session: Session, projectName: string | undefined): Intent[] {
-  return useMemo(() => {
-    const out: Intent[] = []
-    const nav = (action: string, object: Intent['object'], explanation: string) =>
-      out.push({
-        action,
-        verb: 'open',
-        object,
-        slots: {},
-        confidence: 1,
-        explanation,
-        sources: ['rules'],
-      })
-    const layer = navForLayer(session)
-    // 平台页面没有对应意图（NAV_INTENTS 只穷举项目与设置模块）
-    for (const d of visibleNav(session, layer.items)) {
-      const id = d.id
-      if (id === 'settings' || isPlatformNavId(id)) continue
-      const [action, object] = NAV_INTENTS[id]
-      nav(
-        action,
-        object,
-        projectName && d.id !== 'home' && d.id !== 'project'
-          ? `${d.label} · ${projectName}`
-          : d.label,
-      )
-    }
-    for (const d of layer.settings) {
-      const id = d.id
-      if (id === 'settings' || isPlatformNavId(id) || accessOf(session, d).state !== 'ok') continue
-      const [action, object] = NAV_INTENTS[id]
-      nav(action, object, `设置 · ${d.label}`)
-    }
-    out.push(
-      {
-        action: 'theme.set',
-        verb: 'set',
-        object: 'theme',
-        slots: { value: 'dark' },
-        confidence: 1,
-        explanation: '切换到深色主题',
-        sources: ['rules'],
-      },
-      {
-        action: 'theme.set',
-        verb: 'set',
-        object: 'theme',
-        slots: { value: 'light' },
-        confidence: 1,
-        explanation: '切换到浅色主题',
-        sources: ['rules'],
-      },
-      {
-        action: 'motion.set',
-        verb: 'set',
-        object: 'motion',
-        slots: { value: 'reduce' },
-        confidence: 1,
-        explanation: '减弱动效',
-        sources: ['rules'],
-      },
-    )
-    return out
-  }, [session, projectName])
-}
-
 function Shell() {
   const session = useSession()
   const scope = `${session.user.id}.${session.tenant.id}`
@@ -632,7 +567,6 @@ function Shell() {
   useRealtime(true, session.tenant.id)
   const frecency = useFrecency(session)
   const ctx = useIntentContext(session, current, frecency, palette)
-  const suggestions = useSuggestions(session, current.project?.name)
 
   // 层与路由对齐：系统账号在项目层页面（刷新 / 手输网址）→ 回系统首页；
   // 旧会话没有 access 时照旧按平台方 / 客户单位跳。
@@ -745,16 +679,25 @@ function Shell() {
     }
   }, [platform, router])
 
+  const go = useCallback<PaletteIo['go']>(
+    (to, search = {}, projectId, params) =>
+      void navigate({
+        to,
+        ...(params ? { params } : {}),
+        search: ((prev: Record<string, unknown>) => ({
+          p: projectId ?? prev.p,
+          ...Object.fromEntries(Object.entries(search).filter(([, v]) => v !== undefined)),
+        })) as never,
+      } as never),
+    [navigate],
+  )
+
+  const setTheme = (theme: 'light' | 'dark' | 'system') => updateSettings({ theme })
+  const setMotion = (motion: 'reduce' | 'full' | 'system') => updateSettings({ motion })
+
   const run = (intent: Intent) =>
     execute(intent, {
-      go: (to, search = {}, projectId) =>
-        void navigate({
-          to,
-          search: ((prev: Record<string, unknown>) => ({
-            p: projectId ?? prev.p,
-            ...Object.fromEntries(Object.entries(search).filter(([, v]) => v !== undefined)),
-          })) as never,
-        } as never),
+      go,
       switchProject,
       openNotifications: () => setDrawer(true),
       markAllRead: () =>
@@ -765,8 +708,8 @@ function Shell() {
               toast({ title: r.updated ? `已把 ${r.updated} 条通知标为已读` : '没有未读通知' }),
           },
         ),
-      setTheme: (theme) => updateSettings({ theme }),
-      setMotion: (motion) => updateSettings({ motion }),
+      setTheme,
+      setMotion,
       rebootDevice: (deviceId, name, projectId) => {
         api.deviceCommand
           .create(
@@ -833,7 +776,7 @@ function Shell() {
                 )}
               >
                 <Search {...icon} aria-hidden />
-                <span className="zj-obj-field__text">搜索或说一句话</span>
+                <span className="zj-obj-field__text">搜索</span>
                 {/* mod：苹果设备显示 ⌘，Windows / Linux 显示 Ctrl */}
                 <Kbd keys={['mod', 'K']} />
               </button>
@@ -857,13 +800,19 @@ function Shell() {
         </div>
         {mobile && <BottomNav module={module} onMore={() => setMore(true)} blocked={blocked} />}
       </div>
-      <IntentPalette
+      <CommandPalette
         open={palette}
         onOpenChange={setPalette}
+        session={session}
+        current={current}
         ctx={ctx}
         frecency={frecency}
-        suggestions={suggestions}
-        onExecute={run}
+        scope={scope}
+        go={go}
+        switchProject={switchProject}
+        onIntent={run}
+        setTheme={setTheme}
+        setMotion={setMotion}
       />
       <NotificationDrawer open={drawer} onOpenChange={setDrawer} />
       <AssistAlert />
