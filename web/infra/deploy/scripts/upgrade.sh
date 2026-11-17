@@ -45,6 +45,8 @@ set_env ZJ_VERSION "$NEW"
 load_env
 info "拉取 $NEW 镜像"
 "${DC[@]}" pull api admin
+# postgres 镜像带 WAL 压缩归档脚本：老机器必须换上新镜像，否则归档失败、pg_wal 会涨满磁盘
+"${DC[@]}" pull postgres 2>/dev/null || "${DC[@]}" build postgres
 info "数据库迁移"
 MIGRATED=1
 db_cli up
