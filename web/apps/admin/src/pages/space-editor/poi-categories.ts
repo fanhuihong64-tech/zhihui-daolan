@@ -75,7 +75,11 @@ export function matchPoi(poi: Pick<Poi, 'name' | 'aliases'>, query: string): boo
  * 一个介绍框里放什么：以正文 / 简介 / 讲解稿里最长的为底，其余不重复的内容另起一段接在后面
  * （与旧数据里三段各写各的兼容，谁也不丢）。
  */
-export function mergeIntro(text: { body?: string | null; summary?: string | null; script?: string | null }): string {
+export function mergeIntro(text: {
+  body?: string | null
+  summary?: string | null
+  script?: string | null
+}): string {
   const parts = [text.body, text.summary, text.script].map((x) => (x ?? '').trim())
   const base = [...parts].sort((a, b) => b.length - a.length)[0] ?? ''
   let merged = base

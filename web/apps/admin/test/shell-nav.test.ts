@@ -109,28 +109,27 @@ describe('第三版侧栏', () => {
 })
 
 describe('splitMobileNav', () => {
-  const shown = ['home', 'space', 'content', 'device', 'release', 'insight', 'settings'].map(
-    (id) => ({ id }),
-  )
+  // 「内容与讲解」已并入空间页（t3g），底栏常用入口是概览、空间、设备、发布
+  const shown = ['home', 'space', 'device', 'release', 'insight', 'settings'].map((id) => ({ id }))
 
-  it('底栏加「更多」不超过 5 格：第 5 个常用入口进「更多」且不丢', () => {
+  it('底栏加「更多」不超过 5 格：常用入口露出，其余进「更多」且不丢', () => {
     const { primary, rest } = splitMobileNav(shown, MOBILE_PRIMARY)
-    expect(primary.map((d) => d.id)).toEqual(['home', 'space', 'content', 'device'])
+    expect(primary.map((d) => d.id)).toEqual(['home', 'space', 'device', 'release'])
     expect(primary.length + 1).toBeLessThanOrEqual(5)
-    expect(rest.map((d) => d.id)).toEqual(['release', 'insight', 'settings'])
+    expect(rest.map((d) => d.id)).toEqual(['insight', 'settings'])
   })
 
   it('可见入口不足 4 个时按实际个数露出，其余仍进「更多」', () => {
     const few = shown.slice(0, 3)
     const { primary, rest } = splitMobileNav(few, MOBILE_PRIMARY)
-    expect(primary.map((d) => d.id)).toEqual(['home', 'space', 'content'])
+    expect(primary.map((d) => d.id)).toEqual(['home', 'space', 'device'])
     expect(rest).toEqual([])
   })
 
   it('常用名单里不可见的入口不占格，后面的顺延', () => {
     const partial = shown.filter((d) => d.id !== 'space')
     const { primary } = splitMobileNav(partial, MOBILE_PRIMARY)
-    expect(primary.map((d) => d.id)).toEqual(['home', 'content', 'device', 'release'])
+    expect(primary.map((d) => d.id)).toEqual(['home', 'device', 'release'])
   })
 })
 

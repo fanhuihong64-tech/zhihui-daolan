@@ -110,7 +110,8 @@ export function PoiListPane({
           data-testid="zj-poi-search"
           onChange={(e) => setQuery(e.target.value)}
         />
-        <div className="zj-sp-chips" role="group" aria-label="按分类看" data-testid="zj-poi-filter">
+        {/* biome-ignore lint/a11y/useSemanticElements: 一排分段按钮，fieldset 的默认边框与 legend 会打乱排版 */}
+        <div role="group" className="zj-sp-chips" aria-label="按分类看" data-testid="zj-poi-filter">
           <Choice selected={filter === 'all'} onSelect={() => onFilter('all')}>
             全部
           </Choice>

@@ -319,7 +319,10 @@ export const poi = {
     .output(
       z.object({
         id: idSchema,
-        movedPois: z.int().nonnegative().meta({ description: '以这个分类为唯一分类、被转移的点位数' }),
+        movedPois: z
+          .int()
+          .nonnegative()
+          .meta({ description: '以这个分类为唯一分类、被转移的点位数' }),
         detachedPois: z
           .int()
           .nonnegative()
@@ -819,7 +822,13 @@ export const poiIcon = {
       tags: ['space'],
     })
     .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_ICON_INVALID'))
-    .input(z.object({ projectId: idSchema, iconKey: poiIconKeySchema, name: z.string().trim().min(1).max(60) }))
+    .input(
+      z.object({
+        projectId: idSchema,
+        iconKey: poiIconKeySchema,
+        name: z.string().trim().min(1).max(60),
+      }),
+    )
     .output(projectPoiIconSchema),
 
   remove: base

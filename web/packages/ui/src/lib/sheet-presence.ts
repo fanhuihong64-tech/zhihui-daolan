@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 /**
  * 当前是否有抽屉打开。通知据此避开抽屉底栏：抽屉在底部/右侧，通知就移到顶部
- * （桌面档移到左上，不压住右侧抽屉的标题与底栏）。
+ * （各档都移到顶部居中，不压住抽屉的标题与底栏，也不压住左侧导航）。
  */
 let openCount = 0
 const listeners = new Set<() => void>()

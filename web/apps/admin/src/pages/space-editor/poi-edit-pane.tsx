@@ -1,7 +1,7 @@
 /**
  * 右栏·选中一个点位：整栏变成它的编辑。从上到下就是顺序——
  * 名称 → 分类（下拉多选，可就地新建）→ 图标（图标库与内置图标）→ 介绍（只有一个框）→
- * 图片与视频 → 讲解音频 →「更多」（编号、搜索别名、开放状态、英文名，默认收起）。
+ * 图片与视频 → 语音（介绍的朗读音频） →「更多」（编号、搜索别名、开放状态、英文名，默认收起）。
  * 底部只有一个主按钮「保存这个点位」；删除是按住 1 秒的危险按钮。
  *
  * 编号与别名系统自己生成（服务端：新建时按名称给编号与拼音别名，改名时跟着换），这里默认看不见。
@@ -37,7 +37,7 @@ export interface PoiDraft {
 
 const LANG_CHIP: Record<string, string> = {
   'zh-Hans': '中文',
-  'zh-Hant': '繁體',
+  'zh-Hant': '繁体',
   en: 'English',
   ja: '日本語',
   ko: '한국어',
@@ -203,12 +203,12 @@ export function PoiEditPane({
         return
       }
       if (r.outcome === 'nothing') {
-        toast({ title: '讲解已经是最新的' })
+        toast({ title: '语音已经是最新的' })
         return
       }
       voice.start(r.job)
     } catch (e) {
-      toast({ tone: 'danger', title: '讲解没开始生成', description: toUserMessage(e) })
+      toast({ tone: 'danger', title: '语音没开始生成', description: toUserMessage(e) })
     }
   }
 
@@ -268,7 +268,8 @@ export function PoiEditPane({
           <span className="zj-sp-sec__label">
             <span>图标</span>
           </span>
-          <div className="zj-sp-icons" role="group" aria-label="图标" data-testid="zj-poi-icons">
+          {/* biome-ignore lint/a11y/useSemanticElements: 一排分段按钮，fieldset 的默认边框与 legend 会打乱排版 */}
+          <div role="group" className="zj-sp-icons" aria-label="图标" data-testid="zj-poi-icons">
             {shownIcons.map((c) => (
               <button
                 key={c.key}
@@ -305,7 +306,8 @@ export function PoiEditPane({
           <span className="zj-sp-sec__label">
             <span>介绍</span>
             {langs.length > 1 && (
-              <span className="zj-sp-seg" role="group" aria-label="语种">
+              // biome-ignore lint/a11y/useSemanticElements: 一排分段按钮，fieldset 的默认边框与 legend 会打乱排版
+              <span role="group" className="zj-sp-seg" aria-label="语种">
                 {langs.map((l) => (
                   <button
                     key={l.lang}
@@ -337,9 +339,9 @@ export function PoiEditPane({
           <PoiMediaPanel projectId={projectId} poiId={poi.id} compact />
         </section>
 
-        <section className="zj-sp-sec" aria-label="讲解">
+        <section className="zj-sp-sec" aria-label="语音">
           <span className="zj-sp-sec__label">
-            <span>讲解</span>
+            <span>语音</span>
           </span>
           <AudioRow
             url={audioUrl}
@@ -361,7 +363,8 @@ export function PoiEditPane({
               <span className="zj-sp-sec__label">
                 <span>状态</span>
               </span>
-              <span className="zj-sp-seg" role="group" aria-label="状态">
+              {/* biome-ignore lint/a11y/useSemanticElements: 一排分段按钮，fieldset 的默认边框与 legend 会打乱排版 */}
+              <span role="group" className="zj-sp-seg" aria-label="状态">
                 {(
                   [
                     ['active', '开放'],
@@ -493,7 +496,6 @@ function AudioRow({
   const total = durationMs ?? 0
   return (
     <div className="zj-sp-audio" data-testid="zj-poi-audio">
-      {/* biome-ignore lint/a11y/useMediaCaption: 讲解音频的文字就是上面的介绍 */}
       <audio
         ref={audio}
         preload="none"
@@ -506,7 +508,7 @@ function AudioRow({
       <button
         type="button"
         className="zj-sp-audio__play"
-        aria-label={playing ? '暂停讲解' : '播放讲解'}
+        aria-label={playing ? '暂停语音' : '播放语音'}
         disabled={!url}
         onClick={() => {
           const a = audio.current
@@ -536,5 +538,3 @@ function AudioRow({
     </div>
   )
 }
-
-

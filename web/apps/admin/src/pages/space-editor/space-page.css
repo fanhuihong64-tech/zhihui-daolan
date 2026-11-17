@@ -144,7 +144,8 @@
   flex-direction: column;
   gap: 24px;
   min-height: 0;
-  padding: 4px 16px 16px;
+  /* 底部留出一条通知的高度：通知在右下 / 底部导航上方时，最后一行还能滚到它上面去点 */
+  padding: 4px 16px 88px;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -524,6 +525,7 @@
   background: var(--zj-obj-card);
   color: var(--zj-obj-accent);
 }
+/* biome-ignore lint/style/noDescendingSpecificity: 只是图标尺寸/颜色的局部覆盖，与前面的选择器不作用于同一元素状态 */
 .zj-sp-icon .zj-sp-glyph {
   color: inherit;
 }
@@ -684,6 +686,7 @@
   background: var(--zj-obj-card);
   color: var(--zj-obj-ink);
 }
+/* biome-ignore lint/style/noDescendingSpecificity: 只是图标尺寸/颜色的局部覆盖，与前面的选择器不作用于同一元素状态 */
 .zj-sp-start__icon svg {
   width: 20px;
   height: 20px;
@@ -765,6 +768,7 @@
   background: var(--zj-status-danger-subtle);
   color: var(--zj-status-danger);
 }
+/* biome-ignore lint/style/noDescendingSpecificity: 只是图标尺寸/颜色的局部覆盖，与前面的选择器不作用于同一元素状态 */
 .zj-sp-del svg {
   width: 18px;
   height: 18px;
@@ -786,6 +790,7 @@
   background: var(--zj-obj-card);
   color: var(--zj-obj-ink);
 }
+/* biome-ignore lint/style/noDescendingSpecificity: 只是图标尺寸/颜色的局部覆盖，与前面的选择器不作用于同一元素状态 */
 .zj-sp-lib__item .zj-sp-glyph {
   width: 28px;
   height: 28px;

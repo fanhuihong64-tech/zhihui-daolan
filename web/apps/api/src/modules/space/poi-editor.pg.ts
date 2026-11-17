@@ -27,7 +27,6 @@ import {
   withTenant,
 } from '@zhijing/db'
 import { poiCodeBase, uniquePoiCode } from '@zhijing/pack'
-import { aliasesAfterRename, aliasesForNewPoi } from './poi-aliases.js'
 import { appendAudit } from '../../auth/access.js'
 import { contractError } from '../../auth/errors.js'
 import { buildEvent } from '../../events.js'
@@ -38,6 +37,7 @@ import {
   poiOperationSnapshot,
   recordSpaceOperation,
 } from './operations.pg.js'
+import { aliasesAfterRename, aliasesForNewPoi } from './poi-aliases.js'
 import { toPoi } from './repository.pg.js'
 
 /** 编号是不是按这个名称自动生成的：名称首字母（可带同名去重的数字尾巴） */
@@ -956,7 +956,12 @@ export class PoiEditor {
   }
 
   /** 把点位的分类链接整组换成 typeIds（去重、保持顺序）；typeId 同步成第一个 */
-  async #writeTypeLinks(tx: Transaction, actor: SpaceActor, row: PoiRow, typeIds: readonly string[]) {
+  async #writeTypeLinks(
+    tx: Transaction,
+    actor: SpaceActor,
+    row: PoiRow,
+    typeIds: readonly string[],
+  ) {
     const ids = [...new Set(typeIds.filter(Boolean))]
     await tx
       .delete(poiTypeLinks)

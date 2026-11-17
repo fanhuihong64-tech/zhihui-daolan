@@ -27,9 +27,9 @@ import {
   type RouteRow,
   routes,
   type SpaceRow,
-  sql,
   type SQL,
   spaces,
+  sql,
   withTenant,
 } from '@zhijing/db'
 import { poiSearchTerms } from '@zhijing/pack'
@@ -380,7 +380,10 @@ export class PgSpaceRepository implements SpaceRepository {
         ? await tx
             .select({ poiId: poiTypeLinks.poiId, typeId: poiTypeLinks.typeId })
             .from(poiTypeLinks)
-            .innerJoin(poiTypes, and(eq(poiTypes.id, poiTypeLinks.typeId), isNull(poiTypes.deletedAt)))
+            .innerJoin(
+              poiTypes,
+              and(eq(poiTypes.id, poiTypeLinks.typeId), isNull(poiTypes.deletedAt)),
+            )
             .where(
               inArray(
                 poiTypeLinks.poiId,

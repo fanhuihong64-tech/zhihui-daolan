@@ -339,7 +339,7 @@ export function useEditorActions(
               const restore = applied.flatMap((it) => {
                 const m = moves.find((x) => x.id === it.id)
                 const s = back.find((x) => x.id === it.id)
-                return m && m.from && s
+                return m?.from && s
                   ? [
                       {
                         id: it.id,

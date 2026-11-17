@@ -205,7 +205,12 @@ export class PoiIconLibrary {
 
   async upload(
     actor: SpaceActor,
-    input: { projectId: string; file: File; name?: string | undefined; iconKey?: PoiIconKey | undefined },
+    input: {
+      projectId: string
+      file: File
+      name?: string | undefined
+      iconKey?: PoiIconKey | undefined
+    },
   ) {
     await this.#spaces.project(actor, input.projectId)
     const raw = new Uint8Array(await input.file.arrayBuffer())

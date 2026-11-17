@@ -26,7 +26,15 @@ export const SCREEN_UNITS = {
   landscape: { w: 1920, h: 1080 },
 } as const
 
-function Glyph({ iconKey, size, color }: { iconKey: PoiIconKey | null; size: number; color: string }) {
+function Glyph({
+  iconKey,
+  size,
+  color,
+}: {
+  iconKey: PoiIconKey | null
+  size: number
+  color: string
+}) {
   const svg = POI_ICON_SVG[iconKey ?? 'ic_poi_scenic'] ?? ''
   return (
     <span
@@ -212,7 +220,13 @@ export function PoiTerminalScreen({
 }: {
   space: Space
   poi: Poi
-  live: { name?: string; summary?: string; body?: string; status?: Poi['status']; closedReason?: string }
+  live: {
+    name?: string
+    summary?: string
+    body?: string
+    status?: Poi['status']
+    closedReason?: string
+  }
   orient: PreviewOrient
   u: number
   lang: string
@@ -267,14 +281,12 @@ export function PoiTerminalScreen({
         t={t}
         title={{ text: title, lang }}
         sub={[]}
-        audio={
-          audioUrl
-            ? { url: audioUrl, lang: lang, fallbackFrom: null }
-            : null
-        }
+        audio={audioUrl ? { url: audioUrl, lang: lang, fallbackFrom: null } : null}
         summary={summary ? { text: summary } : null}
         body={body ? { text: body } : null}
-        hours={poi.openHours?.[0] ? { text: `${poi.openHours[0].open}–${poi.openHours[0].close}` } : null}
+        hours={
+          poi.openHours?.[0] ? { text: `${poi.openHours[0].open}–${poi.openHours[0].close}` } : null
+        }
         media={items}
         carouselMs={6000}
       />
@@ -334,7 +346,13 @@ export function PoiTerminalPreview({
 }: {
   space: Space
   poi: Poi
-  live: { name?: string; summary?: string; body?: string; status?: Poi['status']; closedReason?: string }
+  live: {
+    name?: string
+    summary?: string
+    body?: string
+    status?: Poi['status']
+    closedReason?: string
+  }
   typeName?: string | null
   maxHeight: number
   onExpand: () => void
@@ -349,7 +367,8 @@ export function PoiTerminalPreview({
       <div className="flex items-center justify-between gap-2">
         <span className="text-small text-text-secondary">大屏预览</span>
         <span className="flex items-center gap-1">
-          <span className="flex gap-1" role="group" aria-label="预览方向">
+          {/* biome-ignore lint/a11y/useSemanticElements: 一排分段按钮，fieldset 的默认边框与 legend 会打乱排版 */}
+          <span role="group" className="flex gap-1" aria-label="预览方向">
             {(
               [
                 ['portrait', '竖屏'],
@@ -444,7 +463,8 @@ export function PoiPreviewDialog({
       {poi && (
         <div className="flex flex-col gap-3 p-4">
           <div className="flex items-center gap-2">
-            <span className="flex gap-1" role="group" aria-label="预览方向">
+            {/* biome-ignore lint/a11y/useSemanticElements: 一排分段按钮，fieldset 的默认边框与 legend 会打乱排版 */}
+            <span role="group" className="flex gap-1" aria-label="预览方向">
               {(
                 [
                   ['portrait', '竖屏'],

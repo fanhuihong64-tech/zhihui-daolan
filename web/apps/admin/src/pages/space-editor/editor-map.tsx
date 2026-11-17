@@ -884,7 +884,7 @@ export function EditorMap(props: EditorMapProps) {
       if (!latest.current.snap || alt) return { p, snapped: false }
       const k = imagePerScreen()
       const hit = snapToGraph(latest.current.network, p, { node: 0, edge: SNAP_EDGE * k })
-      if (!hit || hit.kind !== 'edge') return { p, snapped: false }
+      if (hit?.kind !== 'edge') return { p, snapped: false }
       return { p: { x: Math.round(hit.point.x), y: Math.round(hit.point.y) }, snapped: true }
     }
 
@@ -1853,7 +1853,7 @@ export function EditorMap(props: EditorMapProps) {
 
   function renderSlots(map: MapLibreMap, s: EditorMapProps, moving?: Map<string, Pixel>) {
     // 拖动中：指针事件可能一帧来好几次，合并到下一帧画一次
-    if (moving && moving.size) {
+    if (moving?.size) {
       pendingDrag.current = { map, props: s, moving }
       if (!dragFrame.current)
         dragFrame.current = requestAnimationFrame(() => {
@@ -1879,7 +1879,7 @@ export function EditorMap(props: EditorMapProps) {
     const source = map.getSource('slots') as GeoJSONSource | undefined
     if (!source) return
     const dragSource = map.getSource('slots-drag') as GeoJSONSource | undefined
-    if (!moving || !moving.size) {
+    if (!moving?.size) {
       const features = s.slots
         .map((slot) => slotFeature(s, slot, slot.position?.pixel))
         .filter((f) => f !== null)

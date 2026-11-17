@@ -12,7 +12,16 @@ import {
   useBreakpoint,
   useToast,
 } from '@zhijing/ui'
-import { ChevronDown, Ellipsis, History, MapPinned, MonitorPlay, Redo2, Undo2 } from 'lucide-react'
+import {
+  ChevronDown,
+  Ellipsis,
+  History,
+  Layers,
+  MapPinned,
+  MonitorPlay,
+  Redo2,
+  Undo2,
+} from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDeviceSlots, usePoiIcons, usePois, usePoiTypes, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
@@ -234,7 +243,7 @@ function SpacePage() {
   }, [one?.id])
   const slot = spaceSlots.find((s) => s.id === slotId) ?? null
   useRegisterSelection(one ? { type: 'poi', id: one.id, name: one.name.zh } : undefined)
-  // 编辑栏底部有主按钮：编辑期间通知挪到左上，不压住「保存这个点位」（与抽屉同一套避让）
+  // 编辑栏底部有主按钮：编辑期间通知挪到顶部居中，不压住「保存这个点位」（与抽屉同一套避让）
   const editing = Boolean(one)
   useEffect(() => {
     if (!editing) return

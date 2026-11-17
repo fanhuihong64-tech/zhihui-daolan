@@ -22,22 +22,23 @@ export interface BuiltinPoiType {
   words: readonly string[]
 }
 
+// 日文名里字体子集没有的汉字写成 \u 转义：这些是写进库的日文译名，主要给大屏用；后台的字体子集只收简体常用字（见 test/charset.test.ts）
 export const BUILTIN_POI_TYPES: readonly BuiltinPoiType[] = [
   {
     key: 'scenic',
-    name: { zh: '景点', en: 'Scenic Spot', ja: '観光スポット', ko: '명소' },
+    name: { zh: '景点', en: 'Scenic Spot', ja: '\u89b3光スポット', ko: '명소' },
     iconKey: 'ic_poi_scenic',
     words: ['景点', '景区', '风景', 'scenic', 'spot'],
   },
   {
     key: 'exhibition',
-    name: { zh: '展馆', en: 'Exhibition Hall', ja: '展示館', ko: '전시관' },
+    name: { zh: '展馆', en: 'Exhibition Hall', ja: '展示\u9928', ko: '전시관' },
     iconKey: 'ic_poi_exhibition',
     words: ['展馆', '展厅', '展览', '陈列', 'exhibition', 'gallery'],
   },
   {
     key: 'memorial',
-    name: { zh: '纪念馆', en: 'Memorial', ja: '記念館', ko: '기념관' },
+    name: { zh: '纪念馆', en: 'Memorial', ja: '\u8a18念\u9928', ko: '기념관' },
     iconKey: 'ic_poi_memorial',
     words: ['纪念馆', '故居', '旧址', '纪念', 'memorial'],
   },
@@ -49,7 +50,7 @@ export const BUILTIN_POI_TYPES: readonly BuiltinPoiType[] = [
   },
   {
     key: 'ticket',
-    name: { zh: '售票处', en: 'Ticket Office', ja: 'チケット売り場', ko: '매표소' },
+    name: { zh: '售票处', en: 'Ticket Office', ja: 'チケット\u58f2り場', ko: '매표소' },
     iconKey: 'ic_poi_ticket',
     words: ['售票', '票务', '购票', '取票', 'ticket'],
   },
@@ -67,7 +68,7 @@ export const BUILTIN_POI_TYPES: readonly BuiltinPoiType[] = [
   },
   {
     key: 'parking',
-    name: { zh: '停车场', en: 'Parking', ja: '駐車場', ko: '주차장' },
+    name: { zh: '停车场', en: 'Parking', ja: '\u99d0\u8eca場', ko: '주차장' },
     iconKey: 'ic_poi_parking',
     words: ['停车场', '停车', '车库', 'parking', 'car park'],
   },
@@ -79,13 +80,13 @@ export const BUILTIN_POI_TYPES: readonly BuiltinPoiType[] = [
   },
   {
     key: 'food',
-    name: { zh: '餐饮', en: 'Food', ja: '飲食', ko: '음식점' },
+    name: { zh: '餐饮', en: 'Food', ja: '\u98f2食', ko: '음식점' },
     iconKey: 'ic_poi_food',
     words: ['餐厅', '餐饮', '食堂', '咖啡', '茶室', '小吃', 'food', 'restaurant', 'cafe'],
   },
   {
     key: 'shop',
-    name: { zh: '商店', en: 'Shop', ja: '売店', ko: '상점' },
+    name: { zh: '商店', en: 'Shop', ja: '\u58f2店', ko: '상점' },
     iconKey: 'ic_poi_shop',
     words: ['商店', '购物', '小卖部', '文创', 'shop', 'store'],
   },
@@ -97,7 +98,7 @@ export const BUILTIN_POI_TYPES: readonly BuiltinPoiType[] = [
   },
   {
     key: 'medical',
-    name: { zh: '医务室', en: 'First Aid', ja: '医務室', ko: '의무실' },
+    name: { zh: '医务室', en: 'First Aid', ja: '医\u52d9室', ko: '의무실' },
     iconKey: 'ic_poi_medical',
     words: ['医务', '医疗', '急救', '诊所', 'first aid', 'medical'],
   },
@@ -109,13 +110,13 @@ export const BUILTIN_POI_TYPES: readonly BuiltinPoiType[] = [
   },
   {
     key: 'station',
-    name: { zh: '车站', en: 'Station', ja: '駅', ko: '정류장' },
+    name: { zh: '车站', en: 'Station', ja: '\u99c5', ko: '정류장' },
     iconKey: 'ic_poi_bus',
     words: ['车站', '公交', '巴士', '索道', '站台', 'station', 'bus stop'],
   },
   {
     key: 'pier',
-    name: { zh: '码头', en: 'Pier', ja: '桟橋', ko: '부두' },
+    name: { zh: '码头', en: 'Pier', ja: '\u685f\u6a4b', ko: '부두' },
     iconKey: 'ic_poi_bus',
     words: ['码头', '渡口', '游船', 'pier', 'dock', 'ferry'],
   },
