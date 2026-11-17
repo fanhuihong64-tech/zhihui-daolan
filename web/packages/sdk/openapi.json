@@ -80108,7 +80108,8 @@
                                         "properties": {
                                           "key": {
                                             "type": "string",
-                                            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                                            "description": "分类键：项目点位类型 ID，老包为六个平台默认键"
                                           },
                                           "iconKey": {
                                             "type": "string",
@@ -80140,6 +80141,14 @@
                                             "items": {
                                               "type": "string",
                                               "pattern": "^ic_poi_[a-z_]+$"
+                                            }
+                                          },
+                                          "poiTypeIds": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 64
                                             }
                                           }
                                         },
@@ -82534,7 +82543,8 @@
                                             "properties": {
                                               "key": {
                                                 "type": "string",
-                                                "pattern": "^[a-z][a-z0-9_]{0,31}$"
+                                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                                                "description": "分类键：项目点位类型 ID，老包为六个平台默认键"
                                               },
                                               "iconKey": {
                                                 "type": "string",
@@ -82566,6 +82576,14 @@
                                                 "items": {
                                                   "type": "string",
                                                   "pattern": "^ic_poi_[a-z_]+$"
+                                                }
+                                              },
+                                              "poiTypeIds": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 64
                                                 }
                                               }
                                             },
@@ -179104,15 +179122,9 @@
                             "type": "object",
                             "properties": {
                               "key": {
-                                "enum": [
-                                  "scenic",
-                                  "venue",
-                                  "service",
-                                  "toilet",
-                                  "food",
-                                  "transport"
-                                ],
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
                               },
                               "enabled": {
                                 "type": "boolean"
@@ -179691,15 +179703,9 @@
                                   "type": "object",
                                   "properties": {
                                     "key": {
-                                      "enum": [
-                                        "scenic",
-                                        "venue",
-                                        "service",
-                                        "toilet",
-                                        "food",
-                                        "transport"
-                                      ],
-                                      "type": "string"
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
                                     },
                                     "enabled": {
                                       "type": "boolean"
@@ -180326,15 +180332,9 @@
                                   "type": "object",
                                   "properties": {
                                     "key": {
-                                      "enum": [
-                                        "scenic",
-                                        "venue",
-                                        "service",
-                                        "toilet",
-                                        "food",
-                                        "transport"
-                                      ],
-                                      "type": "string"
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
                                     },
                                     "enabled": {
                                       "type": "boolean"
@@ -180911,15 +180911,9 @@
                                       "type": "object",
                                       "properties": {
                                         "key": {
-                                          "enum": [
-                                            "scenic",
-                                            "venue",
-                                            "service",
-                                            "toilet",
-                                            "food",
-                                            "transport"
-                                          ],
-                                          "type": "string"
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
                                         },
                                         "enabled": {
                                           "type": "boolean"
@@ -182505,15 +182499,9 @@
                             "type": "object",
                             "properties": {
                               "key": {
-                                "enum": [
-                                  "scenic",
-                                  "venue",
-                                  "service",
-                                  "toilet",
-                                  "food",
-                                  "transport"
-                                ],
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
                               },
                               "enabled": {
                                 "type": "boolean"
@@ -183090,15 +183078,9 @@
                                 "type": "object",
                                 "properties": {
                                   "key": {
-                                    "enum": [
-                                      "scenic",
-                                      "venue",
-                                      "service",
-                                      "toilet",
-                                      "food",
-                                      "transport"
-                                    ],
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
                                   },
                                   "enabled": {
                                     "type": "boolean"
@@ -184682,15 +184664,9 @@
                             "type": "object",
                             "properties": {
                               "key": {
-                                "enum": [
-                                  "scenic",
-                                  "venue",
-                                  "service",
-                                  "toilet",
-                                  "food",
-                                  "transport"
-                                ],
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
                               },
                               "enabled": {
                                 "type": "boolean"
@@ -185267,15 +185243,9 @@
                                 "type": "object",
                                 "properties": {
                                   "key": {
-                                    "enum": [
-                                      "scenic",
-                                      "venue",
-                                      "service",
-                                      "toilet",
-                                      "food",
-                                      "transport"
-                                    ],
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
                                   },
                                   "enabled": {
                                     "type": "boolean"
@@ -186562,15 +186532,9 @@
                                 "type": "object",
                                 "properties": {
                                   "key": {
-                                    "enum": [
-                                      "scenic",
-                                      "venue",
-                                      "service",
-                                      "toilet",
-                                      "food",
-                                      "transport"
-                                    ],
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
                                   },
                                   "enabled": {
                                     "type": "boolean"
@@ -187147,15 +187111,9 @@
                                     "type": "object",
                                     "properties": {
                                       "key": {
-                                        "enum": [
-                                          "scenic",
-                                          "venue",
-                                          "service",
-                                          "toilet",
-                                          "food",
-                                          "transport"
-                                        ],
-                                        "type": "string"
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
                                       },
                                       "enabled": {
                                         "type": "boolean"
@@ -189199,15 +189157,9 @@
                                   "type": "object",
                                   "properties": {
                                     "key": {
-                                      "enum": [
-                                        "scenic",
-                                        "venue",
-                                        "service",
-                                        "toilet",
-                                        "food",
-                                        "transport"
-                                      ],
-                                      "type": "string"
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
                                     },
                                     "enabled": {
                                       "type": "boolean"
@@ -189784,15 +189736,9 @@
                                       "type": "object",
                                       "properties": {
                                         "key": {
-                                          "enum": [
-                                            "scenic",
-                                            "venue",
-                                            "service",
-                                            "toilet",
-                                            "food",
-                                            "transport"
-                                          ],
-                                          "type": "string"
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
                                         },
                                         "enabled": {
                                           "type": "boolean"
@@ -191820,15 +191766,9 @@
                                   "type": "object",
                                   "properties": {
                                     "key": {
-                                      "enum": [
-                                        "scenic",
-                                        "venue",
-                                        "service",
-                                        "toilet",
-                                        "food",
-                                        "transport"
-                                      ],
-                                      "type": "string"
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
                                     },
                                     "enabled": {
                                       "type": "boolean"

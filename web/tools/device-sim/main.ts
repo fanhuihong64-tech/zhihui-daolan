@@ -45,6 +45,7 @@ const { values: args } = parseArgs({
     assist: { type: 'string' },
     'assist-offline': { type: 'boolean', default: false },
     'signal-stdio': { type: 'boolean', default: false },
+    tenant: { type: 'string' },
   },
 })
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '')
@@ -79,6 +80,11 @@ const identifier = process.env.DEV_ADMIN_IDENTIFIER
 const password = process.env.DEV_ADMIN_PASSWORD
 if (!identifier || !password) fail('需要 DEV_ADMIN_IDENTIFIER / DEV_ADMIN_PASSWORD（web/.env）')
 await call('POST', '/v1/auth/login', { identifier, password })
+// 一个账号可能同时属于多个租户（平台 + 客户）；指定 --tenant 时切到那个租户再选项目
+if (args.tenant) {
+  await call('POST', '/v1/auth/tenant', { tenantId: args.tenant }, true)
+  step(`已切到租户 ${args.tenant}`)
+}
 let projectId = args.project
 if (!projectId) {
   const page = await call<{ items: Array<{ id: string; name: string }> }>(

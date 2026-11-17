@@ -9,6 +9,7 @@ import com.zhijing.core.gateway.GatewayState
 import com.zhijing.core.gateway.OfflineHeartbeats
 import com.zhijing.core.generated.protocol.DeviceActivation
 import com.zhijing.core.network.HttpClients
+import com.zhijing.core.notice.RolloutNoticeView
 import com.zhijing.core.protocol.DeviceProtocol
 import com.zhijing.core.server.ServerUrls
 import com.zhijing.hal.NetworkStatus
@@ -217,7 +218,22 @@ class TerminalController(private val context: Context, private val graph: AppGra
             offline = OfflineHeartbeats(),
             onOnline = { reconcileContent(graph.contentReconciler.nextOnlineTrigger()) },
             onAssist = { type, payload -> AssistWire.dispatch(graph.assist, type, payload, graph.assistCall::onSignal) },
-            onRolloutNotice = { notice -> graph.rolloutNotices.onRolloutNotice(notice) },
+            onRolloutNotice = { notice ->
+                graph.rolloutNotices.onRolloutNotice(notice)
+                // 提示到了、更新指令却迟迟没来（网关丢帧、终端没收到）：主动对一次账，api 会重投同一条指令。
+                // 只在「还在下载前、连百分比都没有」时补，避免打扰真正在下载/等空闲的更新。
+                graph.scope.launch(handler) {
+                    delay(NOTICE_HEAL_MS)
+                    val view = graph.rolloutNotices.guest.value
+                    if (
+                        view is RolloutNoticeView.Downloading &&
+                        view.percent == null &&
+                        view.versionLabel == notice.versionLabel
+                    ) {
+                        reconcileContent(com.zhijing.core.generated.protocol.DeviceContentTrigger.RECONNECT)
+                    }
+                }
+            },
             usage = graph.usageRecorder.queue,
         )
         currentGateway = client
@@ -306,5 +322,7 @@ class TerminalController(private val context: Context, private val graph: AppGra
         const val USB_POLL_MS = 5_000L
         const val ROTATION_FIRST_CHECK_MS = 60_000L
         const val ROTATION_CHECK_MS = 3_600_000L
+        /** 收到下发提示后等这么久还没有下载进度，就主动对账一次（补网关丢帧） */
+        const val NOTICE_HEAL_MS = 15_000L
     }
 }

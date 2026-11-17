@@ -324,7 +324,8 @@ function Devices() {
     () => mergeFleet(slots.data ?? [], devices.data ?? []),
     [slots.data, devices.data],
   )
-  // R2 返工：已退役设备单独成行（主表 mergeFleet 不列），「已退役」页签里能找到并删掉
+  // 已退役设备单独成行（主表 mergeFleet 不列）：不计入在役数量，默认不在其他页签出现，
+  // 「全部」里排在最后、「已退役」页签里能找到并删掉
   const retiredRows = useMemo<FleetRow[]>(
     () =>
       (devices.data ?? [])
@@ -347,19 +348,16 @@ function Devices() {
     [spaces.data],
   )
   const spaceName = (id: string | null) => (id ? (spaceById.get(id)?.name.zh ?? '—') : '—')
-  const rows = useMemo(
-    () =>
-      filter === 'retired'
-        ? retiredRows.filter((r) => matchesQuery(r, query))
-        : all.filter(
-            (r) =>
-              matchesFilter(r, filter) &&
-              deviceStateMatchesTodo(r.state, todo) &&
-              matchesQuery(r, query) &&
-              (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
-          ),
-    [all, retiredRows, filter, query, typeFilter, todo],
-  )
+  const rows = useMemo(() => {
+    const match = (r: FleetRow) =>
+      deviceStateMatchesTodo(r.state, todo) &&
+      matchesQuery(r, query) &&
+      (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter)
+    // 「已退役」页签只看退役；其余页签默认不列退役，只有「全部」把它们排到最后一起看
+    if (filter === 'retired') return retiredRows.filter(match)
+    const active = all.filter((r) => matchesFilter(r, filter) && match(r))
+    return filter === 'all' ? [...active, ...retiredRows.filter(match)] : active
+  }, [all, retiredRows, filter, query, typeFilter, todo])
 
   // 打开的行：按行 ID，或按设备 ID（⌘K、通知带来的是设备 ID）
   const effectiveOpenId = openId === undefined ? (desktop ? (rows[0]?.id ?? null) : null) : openId

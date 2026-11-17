@@ -22,7 +22,10 @@ export const TERMINAL_MODULE_KEYS = [
 ] as const
 export type TerminalModuleKey = (typeof TERMINAL_MODULE_KEYS)[number]
 
-/** 首页分类（与内容包默认分类同一组键，名称与图标见 @zhijing/pack 的 DEFAULT_CATEGORIES） */
+/**
+ * 老平台的六个默认分类键。现在首页分类跟项目自己的点位类型走（键是类型 ID），
+ * 这组键只用于把老项目的定制映射到项目分类（同名 / 同图标 / 语义相近）。
+ */
 export const TERMINAL_CATEGORY_KEYS = [
   'scenic',
   'venue',
@@ -71,9 +74,13 @@ const moduleList = z
 const categoryList = z
   .array(
     z.object({
-      key: z.enum(TERMINAL_CATEGORY_KEYS),
+      /**
+       * 项目点位类型 ID（新）；老项目保留 scenic/venue/… 六个平台默认键，发布时映射到项目分类。
+       * 名称与图标一律取项目分类，不再在定制里改名。
+       */
+      key: z.string().trim().min(1).max(64),
       enabled: z.boolean(),
-      /** 自定义中文名称；null = 用默认名称（其他语种照常用默认译名） */
+      /** 历史字段：老定制里存过的自定义名称；新界面不再编辑，读取时忽略 */
       name: z.string().trim().min(1).max(8).nullable(),
     }),
   )

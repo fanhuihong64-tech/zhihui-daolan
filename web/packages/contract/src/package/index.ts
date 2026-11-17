@@ -100,11 +100,17 @@ export const packageAttractModeSchema = z
 
 export const packageCategorySchema = z
   .object({
-    key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+    /** 项目点位类型 ID（新）；老包是 scenic/venue/… 六个平台默认键 */
+    key: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/)
+      .meta({ description: '分类键：项目点位类型 ID，老包为六个平台默认键' }),
     iconKey: z.string().regex(/^ic_poi_[a-z_]+$/),
     names: z.array(packageTextSchema),
-    /** 归入这个分类的点位图标 */
+    /** 归入这个分类的点位图标（老终端按图标匹配；新终端优先按 poiTypeIds） */
     poiIconKeys: z.array(z.string().regex(/^ic_poi_[a-z_]+$/)),
+    /** 归入这个分类的点位类型 ID（v1.9；旧包没有这个字段，新终端回退到图标匹配） */
+    poiTypeIds: z.array(z.string().min(1).max(64)).optional(),
   })
   .meta({ id: 'PackageCategory', title: '首页分类按钮' })
 

@@ -152,7 +152,8 @@ class RolloutNoticeCenter(
     private fun publish() {
         val view = render()
         _maintenance.value = view
-        val guest = view?.takeIf { !it.quiet && it !is RolloutNoticeView.Failed && !(it is RolloutNoticeView.Done && expired()) }
+        // 失败也要给游客一个结果（原因 + 正在自动重试），不能静悄悄消失
+        val guest = view?.takeIf { !it.quiet && !(it is RolloutNoticeView.Done && expired()) }
         _guest.value = guest
         if (guest != null && guest !is RolloutNoticeView.Done) {
             active?.rolloutId?.let { id ->

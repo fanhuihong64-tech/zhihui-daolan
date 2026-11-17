@@ -61,36 +61,42 @@ export const DEFAULT_CATEGORIES: PackageCategory[] = [
     iconKey: 'ic_poi_scenic',
     names: names('景点', 'Sights', '見どころ', '명소'),
     poiIconKeys: ['ic_poi_scenic', 'ic_poi_viewpoint', 'ic_poi_photo'],
+    poiTypeIds: [],
   },
   {
     key: 'venue',
     iconKey: 'ic_poi_exhibition',
     names: names('场馆', 'Venues', '施設', '전시관'),
     poiIconKeys: ['ic_poi_exhibition', 'ic_poi_memorial'],
+    poiTypeIds: [],
   },
   {
     key: 'service',
     iconKey: 'ic_poi_visitor_center',
     names: names('服务', 'Services', 'サービス', '서비스'),
     poiIconKeys: ['ic_poi_visitor_center', 'ic_poi_info', 'ic_poi_ticket', 'ic_poi_medical'],
+    poiTypeIds: [],
   },
   {
     key: 'toilet',
     iconKey: 'ic_poi_toilet',
     names: names('厕所', 'Toilets', 'トイレ', '화장실'),
     poiIconKeys: ['ic_poi_toilet', 'ic_poi_toilet_accessible', 'ic_poi_nursery'],
+    poiTypeIds: [],
   },
   {
     key: 'food',
     iconKey: 'ic_poi_food',
     names: names('餐饮购物', 'Food & Shops', '飲食・買い物', '식당·쇼핑'),
     poiIconKeys: ['ic_poi_food', 'ic_poi_shop', 'ic_poi_water', 'ic_poi_rest', 'ic_poi_charging'],
+    poiTypeIds: [],
   },
   {
     key: 'transport',
     iconKey: 'ic_poi_entrance',
     names: names('出入口交通', 'Gates & Transport', '出入口・交通', '출입구·교통'),
     poiIconKeys: ['ic_poi_entrance', 'ic_poi_parking', 'ic_poi_bus', 'ic_poi_accessible'],
+    poiTypeIds: [],
   },
 ]
 

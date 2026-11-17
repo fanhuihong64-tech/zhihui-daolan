@@ -69,10 +69,12 @@ data class PackageBrandLogos(
 /** 首页分类按钮 */
 @Serializable
 data class PackageCategory(
+    /** 分类键：项目点位类型 ID，老包为六个平台默认键 */
     val key: String,
     val iconKey: String,
     val names: List<PackageText>,
     val poiIconKeys: List<String>,
+    val poiTypeIds: List<String>? = null,
 )
 
 /** delta.json（差分包） */

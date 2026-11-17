@@ -41,10 +41,11 @@ import {
 import { Copy, Palette, Save, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, assetUrl, thumbUrl } from '../api/client.ts'
-import { useNotices, usePois, useSpaces } from '../api/queries.ts'
+import { useNotices, usePoiIcons, usePois, usePoiTypes, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import { useCurrentProject } from '../shell/project.ts'
 import { BrandPanel, pickLogo, useBrand } from './customize/brand.tsx'
+import { categoryRows } from './customize/categories.ts'
 import { CustomizeForm, ownCount, setInPatch } from './customize/form.tsx'
 import {
   LAYER_LABEL,
@@ -69,6 +70,8 @@ import { useMediaIndex } from './customize/standby.tsx'
 import { PreviewDevicePicker } from './device-preview/entry.tsx'
 import { formatMoment } from './format.ts'
 import { Page, RequirePermission } from './page.tsx'
+import { IconOverridesContext } from './space-editor/icon-glyph.tsx'
+import { iconOverridesOf } from './space-editor/icon-manager.tsx'
 import { DEFAULT_ICON } from './space-editor/markers.ts'
 import { LoadError, RowsSkeleton, toUserMessage } from './states.tsx'
 
@@ -428,6 +431,10 @@ export function CustomizePage() {
   const brand = useBrand(projectId)
   const spaces = useSpaces(projectId)
   const pois = usePois(projectId)
+  // 终端预览与空间编辑器同一套图标：项目换过的图标按轮廓染色，没换的用内置图标
+  const poiIcons = usePoiIcons(projectId)
+  const iconOverrides = useMemo(() => iconOverridesOf(poiIcons.data), [poiIcons.data])
+  const poiTypes = usePoiTypes(projectId)
   const o = overview.data
   const tab = search.tab === 'brand' ? 'brand' : 'terminal'
 
@@ -506,6 +513,10 @@ export function CustomizePage() {
   const resolved = useMemo(
     () => resolveCustomization(layersFor(edit), platform),
     [o, kind, scopeId, edit, platform, batch],
+  )
+  const previewCategories = useMemo(
+    () => categoryRows(resolved.values.categories, poiTypes.data ?? []),
+    [resolved.values.categories, poiTypes.data],
   )
   const parent = useMemo(
     () =>
@@ -1084,8 +1095,9 @@ export function CustomizePage() {
                       })}
                     />
                   </div>
-                  <CustomizeForm
-                    group={group}
+                  <IconOverridesContext.Provider value={iconOverrides}>
+                    <CustomizeForm
+                      group={group}
                     resolved={resolved}
                     parent={parent}
                     patch={edit.patch}
@@ -1096,12 +1108,13 @@ export function CustomizePage() {
                     onSet={onSet}
                     onReset={onReset}
                     onPatch={onPatch}
-                    projectId={o.projectId}
-                    pois={standbyPois}
-                    logoColors={brand.data?.logoColors ?? []}
-                    projectBrandColor={brand.data?.brandColor ?? null}
-                    isProject={kind === 'project'}
-                  />
+                      projectId={o.projectId}
+                      pois={standbyPois}
+                      logoColors={brand.data?.logoColors ?? []}
+                      projectBrandColor={brand.data?.brandColor ?? null}
+                      isProject={kind === 'project'}
+                    />
+                  </IconOverridesContext.Provider>
                 </div>
               )}
             </section>
@@ -1117,24 +1130,27 @@ export function CustomizePage() {
                 screen={screen}
                 onScreen={setScreen}
               />
-              <TerminalPreview
-                values={resolved.values}
-                orientation={orientation}
-                size={size}
-                screen={screen}
-                projectName={o.projectName}
-                languages={o.languages}
-                defaultLanguage={o.defaultLanguage}
-                basemap={basemap}
-                pois={previewPois}
-                now={now}
-                brandColor={brand.data?.brandColor ?? null}
-                logoUrl={logo?.topbar ?? null}
-                badgeUrl={squareLogo?.saver ?? null}
-                standby={standbyPreview}
-                notices={previewNotices.home}
-                standbyNotice={previewNotices.standby}
-              />
+              <IconOverridesContext.Provider value={iconOverrides}>
+                <TerminalPreview
+                  values={resolved.values}
+                  orientation={orientation}
+                  size={size}
+                  screen={screen}
+                  projectName={o.projectName}
+                  languages={o.languages}
+                  defaultLanguage={o.defaultLanguage}
+                  basemap={basemap}
+                  pois={previewPois}
+                  categories={previewCategories}
+                  now={now}
+                  brandColor={brand.data?.brandColor ?? null}
+                  logoUrl={logo?.topbar ?? null}
+                  badgeUrl={squareLogo?.saver ?? null}
+                  standby={standbyPreview}
+                  notices={previewNotices.home}
+                  standbyNotice={previewNotices.standby}
+                />
+              </IconOverridesContext.Provider>
               <PreviewCaption size={size} values={resolved.values} />
             </section>
             <PublishDialog

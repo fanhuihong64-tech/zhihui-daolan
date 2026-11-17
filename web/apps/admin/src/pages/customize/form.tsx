@@ -21,10 +21,13 @@ import {
   Switch,
   WHITE,
 } from '@zhijing/ui'
-import { ChevronDown, ChevronUp, Plus, Trash2, Undo2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2, Undo2 } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useState } from 'react'
+import { usePoiTypes } from '../../api/queries.ts'
+import { moveItem } from '../space-editor/drag-sort.ts'
+import { IconGlyph } from '../space-editor/icon-glyph.tsx'
+import { categoryChoices, categoryRows } from './categories.ts'
 import {
-  CATEGORY_META,
   LANG_LABELS,
   MODULE_LABELS,
   type SourceNames,
@@ -72,6 +75,7 @@ function Row({
   inline,
   hint,
   draftIssue,
+  plain,
 }: {
   ctx: Ctx
   field: CustomizeField
@@ -80,6 +84,8 @@ function Row({
   hint?: ReactNode
   /** 正在输入、还没提交的值不合法时的提示（边输边提示，不等失焦） */
   draftIssue?: string | null | undefined
+  /** 不显示「本层设置 / 继承值 / 来自…」的说明（首页分类这类只有开关与排序的行） */
+  plain?: boolean
 }) {
   const id = useId()
   const own = Object.hasOwn(ctx.patch, field)
@@ -101,7 +107,8 @@ function Row({
         {children(id)}
       </div>
       {hint && <p className="text-small text-text-muted">{hint}</p>}
-      <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-small">
+      {!plain && (
+        <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-small">
         {own ? (
           <>
             <span className="text-text-secondary" data-testid="source-own">
@@ -129,7 +136,8 @@ function Row({
             来自{sourceText(source, ctx.names)}
           </span>
         )}
-      </div>
+        </div>
+      )}
       {issue && (
         <p className="text-small text-status-danger" role="alert">
           {issue.message}
@@ -559,45 +567,58 @@ function CategoryName({
 }
 
 function CategoriesRow({ ctx }: { ctx: Ctx }) {
-  const list = ctx.resolved.values.categories
-  const set = (next: typeof list) => ctx.onSet('categories', next)
+  const types = usePoiTypes(ctx.projectId)
+  const rows = categoryRows(ctx.resolved.values.categories, types.data ?? [])
+  const set = (next: typeof rows) => ctx.onSet('categories', categoryChoices(next))
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const drop = (to: number) => {
+    if (dragIndex === null || dragIndex === to) return
+    set(moveItem(rows, dragIndex, to))
+    setDragIndex(null)
+  }
   return (
-    <Row ctx={ctx} field="categories" hint="名称留空用默认名称，其他语种照常用默认译名">
+    <Row ctx={ctx} field="categories" plain>
       {(labelId) => (
         <ul aria-labelledby={labelId} className="flex flex-col" data-testid="categories-list">
-          {list.map((c, i) => {
-            const meta = CATEGORY_META[c.key]
-            const name = meta?.name ?? c.key
-            return (
-              <li key={c.key} className="flex h-12 items-center gap-2">
-                <Reorder
-                  index={i}
-                  count={list.length}
-                  name={name}
-                  disabled={ctx.readOnly}
-                  onMove={(d) => set(move(list, i, d))}
-                />
-                <span className="min-w-0 flex-1">
-                  <CategoryName
-                    value={c.name}
-                    placeholder={name}
-                    disabled={ctx.readOnly}
-                    onCommit={(v) =>
-                      set(list.map((x) => (x.key === c.key ? { ...x, name: v } : x)))
-                    }
-                  />
-                </span>
-                <Switch
-                  aria-label={`显示${name}`}
-                  disabled={ctx.readOnly}
-                  checked={c.enabled}
-                  onCheckedChange={(on) =>
-                    set(list.map((x) => (x.key === c.key ? { ...x, enabled: on } : x)))
-                  }
-                />
-              </li>
-            )
-          })}
+          {rows.map((c, i) => (
+            <li
+              key={c.key}
+              draggable={!ctx.readOnly}
+              onDragStart={() => setDragIndex(i)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => drop(i)}
+              onDragEnd={() => setDragIndex(null)}
+              className={cx(
+                'flex h-12 items-center gap-2',
+                dragIndex === i && 'opacity-40',
+              )}
+            >
+              <GripVertical
+                aria-hidden
+                className={cx(
+                  'size-4 shrink-0 text-text-muted',
+                  ctx.readOnly ? 'opacity-40' : 'cursor-grab',
+                )}
+              />
+              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-control bg-surface-raised text-text-primary">
+                <IconGlyph name={c.iconKey} />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-body text-text-primary">
+                {c.name}
+                {c.count === 0 && (
+                  <span className="ml-2 text-caption text-text-muted">暂无点位</span>
+                )}
+              </span>
+              <Switch
+                aria-label={`显示${c.name}`}
+                disabled={ctx.readOnly}
+                checked={c.enabled}
+                onCheckedChange={(on) =>
+                  set(rows.map((x) => (x.key === c.key ? { ...x, enabled: on } : x)))
+                }
+              />
+            </li>
+          ))}
         </ul>
       )}
     </Row>

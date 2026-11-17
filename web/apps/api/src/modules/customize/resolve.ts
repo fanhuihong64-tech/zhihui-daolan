@@ -1,6 +1,7 @@
 import {
   type CustomizePatch,
   customizeLayers,
+  type PackageCategory,
   type PackageTerminalConfig,
   resolveCustomization,
   templateById,
@@ -62,6 +63,132 @@ export async function projectLanguagesOf(db: Queryable, projectId: string) {
   return { languages, defaultLanguage: languages[0] ?? 'zh-Hans' }
 }
 
+/** 老平台六个默认分类的语义别名：老项目的定制按名称 / 图标映射到项目自己的点位类型 */
+const LEGACY_ALIASES: Record<string, readonly string[]> = {
+  scenic: ['景点', '景区', '风景'],
+  venue: ['场馆', '展馆', '纪念馆', '博物馆'],
+  service: ['服务', '游客中心', '问询', '售票', '医疗'],
+  toilet: ['厕所', '卫生间', '洗手间'],
+  food: ['餐饮', '购物', '商店', '餐厅'],
+  transport: ['出入口', '交通', '公交', '停车'],
+}
+
+export interface ProjectCategoryCatalog {
+  /** 项目点位类型 → 内容包分类（顺序跟项目分类） */
+  categories: PackageCategory[]
+  /** 每个分类的点位数（没有点位的默认关） */
+  counts: Map<string, number>
+  /** 老平台默认键 → 项目分类键 */
+  legacy: Map<string, string>
+}
+
+/**
+ * 项目自己的分类（点位类型）→ 内容包分类。顺序按 poi_types.sort；名称按项目启用语种；
+ * 图标用类型图标（空 / 不认识时用景点图标）。老终端按 poiIconKeys 兜底匹配，新终端按 poiTypeIds 精确匹配。
+ */
+export async function projectCategoryCatalog(
+  db: Queryable,
+  projectId: string,
+  languages: readonly string[],
+  defaultLanguage: string,
+): Promise<ProjectCategoryCatalog> {
+  const rows = (
+    await db.query<{
+      id: string
+      icon_key: string | null
+      name: Record<string, string | null>
+      poi_count: number
+    }>(
+      `select t.id, t.icon_key, t.name,
+              (select count(*)::int from pois p
+                where p.type_id = t.id and p.deleted_at is null
+                  and p.status in ('active', 'closed') and p.x is not null and p.y is not null) as poi_count
+         from poi_types t
+        where t.project_id = $1 and t.deleted_at is null
+        order by t.sort, t.id`,
+      [projectId],
+    )
+  ).rows
+  const enabled = new Set(languages)
+  const zhLang = languages.find((l) => l.startsWith('zh')) ?? 'zh-Hans'
+  const nameOf = (raw: Record<string, string | null>): { lang: string; text: string }[] => {
+    const picked = new Map<string, string>()
+    for (const key of Object.keys(raw).sort((a, b) =>
+      a === 'zh' ? -1 : b === 'zh' ? 1 : a.localeCompare(b),
+    )) {
+      const text = raw[key]
+      if (typeof text !== 'string' || !text.trim()) continue
+      const lang = key === 'zh' ? zhLang : normalizeLang(key)
+      if (!enabled.has(lang) || picked.has(lang)) continue
+      picked.set(lang, text.trim())
+    }
+    if (!picked.size && typeof raw.zh === 'string' && raw.zh.trim())
+      picked.set(defaultLanguage, raw.zh.trim())
+    return [...picked].map(([lang, text]) => ({ lang, text }))
+  }
+  const categories: PackageCategory[] = []
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    const iconKey =
+      row.icon_key && /^ic_poi_[a-z_]+$/.test(row.icon_key) ? row.icon_key : 'ic_poi_scenic'
+    const names = nameOf(row.name ?? {})
+    if (!names.length) continue
+    categories.push({
+      key: row.id,
+      iconKey,
+      names,
+      poiIconKeys: [iconKey],
+      poiTypeIds: [row.id],
+    })
+    counts.set(row.id, row.poi_count)
+  }
+  // 老项目的六个默认分类 → 同名 / 同图标 / 语义相近的项目分类（一个项目分类只映射一次）
+  const legacy = new Map<string, string>()
+  const used = new Set<string>()
+  for (const def of DEFAULT_CATEGORIES) {
+    const aliases = [def.names.find((n) => n.lang === zhLang)?.text, ...(LEGACY_ALIASES[def.key] ?? [])]
+      .filter((x): x is string => Boolean(x))
+      .map((x) => x.trim())
+    const match = categories.find((c) => {
+      if (used.has(c.key)) return false
+      if (c.poiIconKeys.some((icon) => def.poiIconKeys.includes(icon))) return true
+      const zhName = c.names.find((n) => n.lang === zhLang)?.text?.trim() ?? ''
+      return aliases.some((a) => zhName === a || zhName.includes(a) || a.includes(zhName))
+    })
+    if (match) {
+      legacy.set(def.key, match.key)
+      used.add(match.key)
+    }
+  }
+  return { categories, counts, legacy }
+}
+
+/**
+ * 老定制（六个平台默认键）换成项目分类键；项目里新增、定制里没提过的分类按项目顺序补在后面。
+ * 没有点位的新分类默认关，但保留在列表里（以后加了点位就能打开）。
+ */
+export function withProjectCategories(
+  values: ReturnType<typeof resolveCustomization>['values'],
+  catalog: ProjectCategoryCatalog,
+): ReturnType<typeof resolveCustomization>['values'] {
+  if (catalog.categories.length === 0) return values
+  const byKey = new Map(catalog.categories.map((c) => [c.key, c] as const))
+  const out: typeof values.categories = []
+  const seen = new Set<string>()
+  for (const item of values.categories) {
+    const key = byKey.has(item.key) ? item.key : catalog.legacy.get(item.key)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push({ key, enabled: item.enabled, name: null })
+  }
+  for (const c of catalog.categories) {
+    if (seen.has(c.key)) continue
+    seen.add(c.key)
+    out.push({ key: c.key, enabled: (catalog.counts.get(c.key) ?? 0) > 0, name: null })
+  }
+  return { ...values, categories: out }
+}
+
 /**
  * 发布时用的终端定制：只取已发布的方案。
  * common = 平台默认 → 模板 → 项目；forSlot = 再叠这个设备位的设备类型层、设备所在的设备组、旧的按设备层与设备位层。
@@ -108,7 +235,20 @@ export async function loadTerminal(
       [projectId],
     )
   ).rows
-  const ctx = { categories: DEFAULT_CATEGORIES, ...(await projectLanguagesOf(db, projectId)) }
+  const langs = await projectLanguagesOf(db, projectId)
+  // 首页分类跟项目自己的点位类型走；老项目的六个平台默认键在 withProjectCategories 里映射过去
+  const catalog = await projectCategoryCatalog(
+    db,
+    projectId,
+    langs.languages,
+    langs.defaultLanguage,
+  )
+  const ctx = {
+    categories: catalog.categories.length ? catalog.categories : DEFAULT_CATEGORIES,
+    ...langs,
+  }
+  const toTerminal = (values: ReturnType<typeof resolveCustomization>['values']) =>
+    toPackageTerminal(withProjectCategories(values, catalog), ctx)
   const project = schemes.find((s) => s.scope_kind === 'project')
   const groupPatch = new Map(
     schemes.filter((s) => s.scope_kind === 'group').map((s) => [s.scope_group_id, s.published]),
@@ -139,9 +279,7 @@ export async function loadTerminal(
     ).rows[0]?.brand_color ?? null
   const withBrand = (t: PackageTerminalConfig): PackageTerminalConfig =>
     t.brandColor || !projectColor ? t : { ...t, brandColor: projectColor }
-  const common = withBrand(
-    toPackageTerminal(resolveCustomization(customizeLayers(base)).values, ctx),
-  )
+  const common = withBrand(toTerminal(resolveCustomization(customizeLayers(base)).values))
   return {
     common,
     forSlot(slot) {
@@ -156,7 +294,7 @@ export async function loadTerminal(
       const mine = slotPatch.get(slot.id)
       if (!own.length && !typed && !legacy && !mine) return null
       return withBrand(
-        toPackageTerminal(
+        toTerminal(
           resolveCustomization(
             customizeLayers({
               ...base,
@@ -167,7 +305,6 @@ export async function loadTerminal(
               slot: mine ? { id: slot.id, patch: mine } : null,
             }),
           ).values,
-          ctx,
         ),
       )
     },

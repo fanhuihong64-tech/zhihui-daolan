@@ -389,7 +389,17 @@ class GuideContent(val pkg: LoadedPackage, spaceId: String? = null) {
         return pkg.file(if (topbar) logo.topbarFile else logo.screensaverFile).takeIf { it.isFile }
     }
 
-    fun categoryOf(poi: PackagePoi): PackageCategory? = categories.firstOrNull { poi.iconKey in it.poiIconKeys }
+    /**
+     * 点位属于哪个首页分类：新包按点位类型 ID 精确匹配（poiTypeIds），
+     * 老包没有 poiTypeIds 时仍按图标归组（旧行为）。
+     */
+    fun categoryOf(poi: PackagePoi): PackageCategory? {
+        val typeId = poi.typeId
+        if (typeId != null) {
+            categories.firstOrNull { it.poiTypeIds?.contains(typeId) == true }?.let { return it }
+        }
+        return categories.firstOrNull { poi.iconKey in it.poiIconKeys }
+    }
 
     /**
      * 类型名（v1.8 内容包 pois.json 的 types）：按当前语种的回退链取这个点位类型自己的名字，

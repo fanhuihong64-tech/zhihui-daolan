@@ -20,9 +20,9 @@ import {
   useRef,
   useState,
 } from 'react'
-import { POI_ICON_SVG, tintSvg } from '../space-editor/markers.ts'
+import { IconGlyph } from '../space-editor/icon-glyph.tsx'
+import type { CategoryRowView } from './categories.ts'
 import {
-  CATEGORY_META,
   fontFactor,
   LANG_LABELS,
   SCREEN_SIZES,
@@ -79,6 +79,8 @@ export interface TerminalPreviewProps {
   badgeUrl?: string | null | undefined
   /** 待机播放第一项（预览用） */
   standby?: { url: string | null; title: string; count: number } | null | undefined
+  /** 项目分类（名称 / 图标 / 点位数）：首页分类按钮按它渲染；不传时回退到老平台六个默认分类 */
+  categories?: readonly CategoryRowView[] | undefined
   /** 当前生效的公告（首页模块用，最多 3 条）；不传时公告模块只显示说明 */
   notices?: readonly PreviewNotice[] | undefined
   /** 屏保上显示的最新 1 条重要公告；没有就不传 */
@@ -90,14 +92,8 @@ const SHORT = 1080
 const LONG = 1920
 
 function Glyph({ name }: { name: PoiIconKey }) {
-  return (
-    <span
-      aria-hidden
-      className="zj-term-icon"
-      // 图标集 SVG 来自仓库（docs/assets/terminal-icons 同源），不是用户输入
-      dangerouslySetInnerHTML={{ __html: tintSvg(POI_ICON_SVG[name], 'currentColor') }}
-    />
-  )
+  // 与空间编辑器同一套：项目换过的图标按轮廓染色，没换的用内置墨白线性图标
+  return <IconGlyph name={name} className="zj-term-icon" />
 }
 
 /** 宽度随容器变：返回元素的布局宽度（不受 transform 影响） */
@@ -201,11 +197,13 @@ function ModuleBlock({
   values,
   pois,
   notices,
+  categories,
 }: {
   k: TerminalModuleKey
   values: TerminalCustomization
   pois: readonly PreviewPoi[]
   notices?: readonly PreviewNotice[] | undefined
+  categories?: readonly CategoryRowView[] | undefined
 }) {
   if (k === 'search')
     return (
@@ -220,22 +218,20 @@ function ModuleBlock({
       </div>
     )
   if (k === 'categories') {
-    const cats = values.categories.filter((c) => c.enabled).slice(0, 6)
+    // categories 已经是「项目分类 + 定制开关/顺序」合并后的结果；没有点位的新分类默认关
+    const cats = (categories ?? []).filter((c) => c.enabled).slice(0, 6)
     return (
       <div
         className="zj-term-cats"
         style={{ '--cols': Math.max(cats.length, 1) } as CSSProperties}
         data-testid="term-cats"
       >
-        {cats.map((c) => {
-          const meta = CATEGORY_META[c.key]
-          return (
-            <div className="zj-term-cat" key={c.key}>
-              {meta && <Glyph name={meta.icon} />}
-              <span>{c.name ?? meta?.name ?? c.key}</span>
-            </div>
-          )
-        })}
+        {cats.map((c) => (
+          <div className="zj-term-cat" key={c.key}>
+            <Glyph name={c.iconKey} />
+            <span>{c.name}</span>
+          </div>
+        ))}
       </div>
     )
   }
@@ -297,12 +293,14 @@ function HomePanel({
   pois,
   style,
   notices,
+  categories,
 }: {
   values: TerminalCustomization
   layout: 'map' | 'large' | 'list'
   pois: readonly PreviewPoi[]
   style: CSSProperties
   notices?: readonly PreviewNotice[] | undefined
+  categories?: readonly CategoryRowView[] | undefined
 }) {
   const enabled = values.modules.filter((m) => m.enabled).map((m) => m.key)
   const has = (k: TerminalModuleKey) => enabled.includes(k)
@@ -381,7 +379,14 @@ function HomePanel({
             ))}
           </div>
         ) : (
-          <ModuleBlock key={k} k={k} values={values} pois={pois} notices={notices} />
+          <ModuleBlock
+            key={k}
+            k={k}
+            values={values}
+            pois={pois}
+            notices={notices}
+            categories={categories}
+          />
         ),
       )}
       {bar}
@@ -567,6 +572,7 @@ export function TerminalPreview(props: TerminalPreviewProps) {
                     pois={pois}
                     style={panelStyle}
                     notices={props.notices}
+                    categories={props.categories}
                   />
                 </div>
               </>

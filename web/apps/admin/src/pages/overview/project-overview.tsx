@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import { thumbUrl } from '../../api/client.ts'
 import {
   useDevices,
+  usePoiIcons,
   usePois,
   useProjectDetail,
   useProjectProgress,
@@ -22,6 +23,8 @@ import {
   StatusMark,
 } from '../../objects/components.tsx'
 import { useCurrentProject } from '../../shell/project.ts'
+import { IconOverridesContext } from '../space-editor/icon-glyph.tsx'
+import { iconOverridesOf } from '../space-editor/icon-manager.tsx'
 import { Count } from '../count.tsx'
 import {
   formatClock,
@@ -63,11 +66,11 @@ function MoreLink({
 function SpaceThumb({
   space,
   pois,
-  devices,
+  iconOverrides,
 }: {
   space: Space
   pois: readonly Poi[]
-  devices: readonly Device[]
+  iconOverrides: Partial<Record<string, string>>
 }) {
   const basemap = space.basemap
   if (!basemap)
@@ -93,12 +96,13 @@ function SpaceThumb({
         label="底图缩略图"
         imgClassName="saturate-50"
       >
-        <MapMarkers
-          spaceWidth={basemap.width}
-          spaceHeight={basemap.height}
-          pois={pois}
-          devices={devices}
-        />
+        <IconOverridesContext.Provider value={iconOverrides}>
+          <MapMarkers
+            spaceWidth={basemap.width}
+            spaceHeight={basemap.height}
+            pois={pois.filter((p) => p.spaceId === space.id && p.status !== 'hidden')}
+          />
+        </IconOverridesContext.Provider>
       </Thumb>
     </Link>
   )
@@ -285,6 +289,7 @@ export function OverviewPage() {
   const progress = useProjectProgress(projectId)
   const spaces = useSpaces(projectId)
   const pois = usePois(projectId)
+  const poiIcons = usePoiIcons(projectId)
   const devices = useDevices(projectId)
   const canRelease = session.features.includes('release') && can(session, 'release.version.read')
   const releases = useReleases(canRelease ? projectId : undefined)
@@ -301,7 +306,8 @@ export function OverviewPage() {
     void pois.refetch()
     void devices.refetch()
   }
-  const list = devices.data ?? []
+  // 已退役不计入、不排前面：概览只看在役设备，「全部设备」里才看退役的
+  const list = (devices.data ?? []).filter((d) => d.lifecycle === 'active')
   const online = list.filter((d) => d.status === 'online').length
   const offline = list.filter((d) => d.status !== 'online' && d.lifecycle === 'active').length
   const pr = progress.data
@@ -351,7 +357,11 @@ export function OverviewPage() {
               <div className="zj-panel-pad">
                 {spaces.data ? (
                   space ? (
-                    <SpaceThumb space={space} pois={pois.data ?? []} devices={list} />
+                    <SpaceThumb
+                      space={space}
+                      pois={pois.data ?? []}
+                      iconOverrides={iconOverridesOf(poiIcons.data)}
+                    />
                   ) : (
                     <EmptySlot title="空间">
                       <Link

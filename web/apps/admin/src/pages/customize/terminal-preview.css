@@ -212,7 +212,11 @@
   align-items: center;
   justify-content: center;
 }
-.zj-term-marker > span,
+.zj-term-marker > span {
+  display: inline-flex;
+  width: calc(32 * var(--u));
+  height: calc(32 * var(--u));
+}
 .zj-term-icon {
   display: inline-flex;
 }
