@@ -540,57 +540,31 @@ html[data-motion="reduce"] .zj-theme-switch__glyph--turn {
   align-items: center;
 }
 
-/* 底图上的记号：点位 12px 圆点 + 细环，终端 14×11 小屏幕 + 站脚。
-   尺寸按屏幕像素固定，不跟着底图缩放；外面一圈底色描边，压到印刷字边上也能分开 */
+/* 底图上的点位：18px 墨色圆角底板 + 12px 图标（内置图标或项目自定义图标，按轮廓染白），
+   与空间编辑器同一套图标来源。尺寸按屏幕像素固定，不跟着底图缩放；白描边压到印刷字边上也能分开 */
 .zj-map-markers {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-.zj-map-marker-poi {
+.zj-thumb-poi {
   position: absolute;
   box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  /* 图上记号与大屏同一套墨色：三套主题恒定（token 在 objects/tokens.css 钉住） */
-  border: 1.5px solid var(--zj-map-marker-default-fill);
-  border-radius: var(--zj-obj-radius-pill);
-  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  /* 与大屏同一套墨色：三套主题恒定（token 在 objects/tokens.css 钉住） */
+  background: var(--zj-map-marker-default-fill);
+  color: var(--zj-map-marker-default-ring);
+  border-radius: var(--zj-obj-radius-control);
   box-shadow: 0 0 0 1.5px var(--zj-map-marker-default-ring);
   transform: translate(-50%, -50%);
 }
-.zj-map-marker-poi::after {
-  content: "";
-  position: absolute;
-  inset: 2px;
-  border-radius: inherit;
-  background: var(--zj-map-marker-default-fill);
-}
-.zj-map-marker-terminal {
-  position: absolute;
-  width: 14px;
-  height: 15px;
-  transform: translate(-50%, -100%);
-}
-.zj-map-marker-terminal::before {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  height: 4px;
-  background: var(--zj-map-marker-device-fill);
-  transform: translateX(-50%);
-}
-.zj-map-marker-terminal__screen {
-  position: absolute;
-  inset: 0 0 4px;
-  box-sizing: border-box;
-  border: 1.5px solid var(--zj-map-marker-device-fill);
-  border-radius: 2px;
-  /* 屏幕面用记号的描边色（白）：深色主题下终端记号仍是一块亮屏，不跟着纸面变暗 */
-  background: var(--zj-map-marker-device-ring);
-  box-shadow: 0 0 0 1.5px var(--zj-map-marker-device-ring);
+.zj-thumb-poi > span {
+  width: 12px;
+  height: 12px;
 }
 
 /* 开局引导：一行可收起的卡片 + 六步 */

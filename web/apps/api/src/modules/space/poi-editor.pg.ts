@@ -20,6 +20,7 @@ import {
   poiAliases,
   pois,
   poiTexts,
+  poiTypeLinks,
   poiTypes,
   sql,
   type Transaction,
@@ -36,10 +37,20 @@ import {
   poiOperationSnapshot,
   recordSpaceOperation,
 } from './operations.pg.js'
+import { aliasesAfterRename, aliasesForNewPoi } from './poi-aliases.js'
 import { toPoi } from './repository.pg.js'
+
+/** 编号是不是按这个名称自动生成的：名称首字母（可带同名去重的数字尾巴） */
+export function isAutoPoiCode(code: string, name: string): boolean {
+  const base = poiCodeBase(name)
+  if (!code.toUpperCase().startsWith(base.toUpperCase())) return false
+  return /^\d*$/.test(code.slice(base.length))
+}
 
 type PoiPatch = {
   typeId?: string | null | undefined
+  /** 分类多选：传了就整组替换链接；typeId 同步成第一个 */
+  typeIds?: string[] | undefined
   iconKey?: Poi['iconKey'] | undefined
   code?: string | null | undefined
   aliases?: string[] | undefined
@@ -78,7 +89,32 @@ export class PoiEditor {
       tenantId,
       rows.map((r) => r.iconAssetId).filter((id): id is string => id !== null),
     )
-    return rows.map((r) => toPoi(r, assetsById))
+    // 多分类：一次查齐这些点位的链接；没有链接的按单一 typeId 回退（导入、复制、旧数据）
+    const links = rows.length
+      ? await withTenant(this.#db, tenantId, (tx) =>
+          tx
+            .select({ poiId: poiTypeLinks.poiId, typeId: poiTypeLinks.typeId })
+            .from(poiTypeLinks)
+            .innerJoin(
+              poiTypes,
+              and(eq(poiTypes.id, poiTypeLinks.typeId), isNull(poiTypes.deletedAt)),
+            )
+            .where(
+              inArray(
+                poiTypeLinks.poiId,
+                rows.map((r) => r.id),
+              ),
+            )
+            .orderBy(poiTypeLinks.sort, poiTypeLinks.createdAt),
+        )
+      : []
+    return rows.map((r) =>
+      toPoi(
+        r,
+        assetsById,
+        links.filter((l) => l.poiId === r.id).map((l) => l.typeId),
+      ),
+    )
   }
 
   async #row(tx: Transaction, actor: SpaceActor, id: string, deleted = false) {
@@ -213,15 +249,21 @@ export class PoiEditor {
           : (input.code ?? null)
         // 类型不给时按名称猜（点位简化：管理员只填名字/位置/介绍）；
         // 猜的结果标待确认，人工选了类型就是已确认。
-        let typeId = input.typeId ?? null
+        // 多分类：typeIds 优先；只给 typeId 的旧写法照旧。都不给时按名称猜一个（标待确认）
+        let typeIds = input.typeIds?.length
+          ? [...input.typeIds]
+          : input.typeId
+            ? [input.typeId]
+            : []
         let typeUnconfirmed = false
-        if (input.typeId === undefined) {
+        if (input.typeIds === undefined && input.typeId === undefined) {
           const guess = await this.#guessType(tx, space.projectId, input.name.zh)
           if (guess) {
-            typeId = guess.typeId
+            typeIds = [guess.typeId]
             typeUnconfirmed = !guess.certain
           }
         }
+        const typeId = typeIds[0] ?? null
         const [inserted] = await tx
           .insert(pois)
           .values({
@@ -237,7 +279,7 @@ export class PoiEditor {
             typeUnconfirmed,
             iconKey: input.iconKey ?? null,
             code,
-            aliases: input.aliases ?? [],
+            aliases: aliasesForNewPoi(input.aliases ?? [], input.name.zh),
             tags: input.tags ?? [],
             displayLevel: input.displayLevel ?? 'far',
             status: input.status ?? 'active',
@@ -249,6 +291,7 @@ export class PoiEditor {
           })
           .returning()
         const row = inserted as PoiRow
+        await this.#writeTypeLinks(tx, actor, row, typeIds)
         await this.#audit(tx, actor, 'poi.created', row, {
           after: { spaceId: space.id, x: row.x, y: row.y, iconKey: row.iconKey },
         })
@@ -347,9 +390,16 @@ export class PoiEditor {
     if (input.name) patch.name = input.name
     if (input.intro !== undefined) patch.intro = input.intro
     if (input.typeId !== undefined) patch.typeId = input.typeId
+    if (input.typeIds !== undefined) patch.typeId = input.typeIds[0] ?? null
     if (input.iconKey !== undefined) patch.iconKey = input.iconKey
     if (input.code !== undefined) patch.code = input.code
     if (input.aliases) patch.aliases = input.aliases
+    // 改名：旧名称自动生成的别名换成新名称的（用户手加的、删掉的不动）。
+    // 名称没变时不重算——用户删掉的自动别名不会被加回来。
+    if (input.name && input.name.zh.trim() !== current.name.zh.trim()) {
+      const base = patch.aliases ?? current.aliases
+      patch.aliases = aliasesAfterRename(base, current.name.zh, input.name.zh)
+    }
     if (input.displayLevel) patch.displayLevel = input.displayLevel
     if (input.status) patch.status = input.status
     if (input.labelVisible !== undefined) patch.labelVisible = input.labelVisible
@@ -370,6 +420,17 @@ export class PoiEditor {
     try {
       const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
         const [beforeRow] = await tx.select().from(pois).where(eq(pois.id, input.id))
+        // 改名且编号是按旧名称自动生成的（没人手改过）：编号跟着新名称重新生成，同空间内仍唯一
+        if (
+          input.code === undefined &&
+          input.name &&
+          input.name.zh.trim() !== current.name.zh.trim() &&
+          current.code &&
+          isAutoPoiCode(current.code, current.name.zh)
+        ) {
+          const taken = (await this.#takenCodes(tx, space.id)).filter((c) => c !== current.code)
+          patch.code = uniquePoiCode(poiCodeBase(input.name.zh), taken)
+        }
         const [updated] = await tx
           .update(pois)
           .set({ ...patch, version: sql`${pois.version} + 1` })
@@ -388,6 +449,24 @@ export class PoiEditor {
             updatedAt: row.updatedAt.toISOString(),
             updatedBy: null,
           })
+        }
+        if (input.typeIds !== undefined)
+          await this.#writeTypeLinks(tx, actor, updated as PoiRow, input.typeIds)
+        else if (input.typeId !== undefined && input.typeId !== current.typeId) {
+          // 旧写法只改 typeId（导入、类型合并）：它就是新的第一个分类，原第一个分类换掉，其余分类保留
+          const others = (
+            await tx
+              .select({ typeId: poiTypeLinks.typeId })
+              .from(poiTypeLinks)
+              .where(eq(poiTypeLinks.poiId, current.id))
+              .orderBy(poiTypeLinks.sort, poiTypeLinks.createdAt)
+          )
+            .map((l) => l.typeId)
+            .filter((id) => id !== current.typeId && id !== input.typeId)
+          await this.#writeTypeLinks(tx, actor, updated as PoiRow, [
+            ...(input.typeId ? [input.typeId] : []),
+            ...others,
+          ])
         }
         await this.#audit(tx, actor, 'poi.updated', updated, {
           before: { name: current.name, pixel: current.pixel, iconKey: current.iconKey },
@@ -876,6 +955,29 @@ export class PoiEditor {
     return this.#toType(actor.tenantId, row)
   }
 
+  /** 把点位的分类链接整组换成 typeIds（去重、保持顺序）；typeId 同步成第一个 */
+  async #writeTypeLinks(
+    tx: Transaction,
+    actor: SpaceActor,
+    row: PoiRow,
+    typeIds: readonly string[],
+  ) {
+    const ids = [...new Set(typeIds.filter(Boolean))]
+    await tx
+      .delete(poiTypeLinks)
+      .where(and(eq(poiTypeLinks.poiId, row.id), eq(poiTypeLinks.tenantId, actor.tenantId)))
+    if (!ids.length) return
+    await tx.insert(poiTypeLinks).values(
+      ids.map((typeId, i) => ({
+        tenantId: actor.tenantId,
+        projectId: row.projectId,
+        poiId: row.id,
+        typeId,
+        sort: i,
+      })),
+    )
+  }
+
   async deleteType(
     actor: SpaceActor,
     input: { id: string; expectedVersion: number; transferToId?: string | null | undefined },
@@ -889,11 +991,50 @@ export class PoiEditor {
         if (target.projectId !== current.projectId || target.id === current.id)
           throw contractError('POI_TYPE_NOT_FOUND', { typeId: input.transferToId })
       }
-      const moved = await tx
-        .update(pois)
-        .set({ typeId: input.transferToId ?? null, version: sql`${pois.version} + 1` })
-        .where(and(eq(pois.typeId, input.id), isNull(pois.deletedAt)))
-        .returning()
+      // 命中这个分类的点位：以它为唯一分类的要处理（转移或转未分类），还属于别的分类的只去掉这一条链接
+      const affected = await tx.execute<{ id: string; exclusive: boolean }>(sql`
+        select p.id,
+          not exists (
+            select 1 from poi_type_links l2
+             where l2.poi_id = p.id and l2.type_id <> ${input.id}
+          ) and (p.type_id = ${input.id} or exists (
+            select 1 from poi_type_links l3 where l3.poi_id = p.id and l3.type_id = ${input.id}
+          )) as exclusive
+        from pois p
+        where p.deleted_at is null and p.project_id = ${current.projectId}
+          and (p.type_id = ${input.id} or exists (
+            select 1 from poi_type_links l where l.poi_id = p.id and l.type_id = ${input.id}
+          ))`)
+      const exclusiveIds = affected.rows.filter((r) => r.exclusive).map((r) => r.id)
+      await tx
+        .delete(poiTypeLinks)
+        .where(and(eq(poiTypeLinks.typeId, input.id), eq(poiTypeLinks.tenantId, actor.tenantId)))
+      const moved = exclusiveIds.length
+        ? await tx
+            .update(pois)
+            .set({ typeId: input.transferToId ?? null, version: sql`${pois.version} + 1` })
+            .where(inArray(pois.id, exclusiveIds))
+            .returning()
+        : []
+      if (input.transferToId && exclusiveIds.length)
+        await tx.insert(poiTypeLinks).values(
+          exclusiveIds.map((poiId) => ({
+            tenantId: actor.tenantId,
+            projectId: current.projectId,
+            poiId,
+            typeId: input.transferToId as string,
+            sort: 0,
+          })),
+        )
+      // 还属于别的分类、但旧字段正好指向被删分类的点位：把 typeId 换成它剩下的第一个分类
+      const detached = affected.rows.filter((r) => !r.exclusive).map((r) => r.id)
+      if (detached.length)
+        await tx.execute(sql`
+          update pois p set type_id = (
+            select l.type_id from poi_type_links l
+             where l.poi_id = p.id order by l.sort, l.created_at limit 1
+          ), version = p.version + 1
+          where p.id = any(${detached}::uuid[]) and p.type_id = ${input.id}`)
       const [deleted] = await tx
         .update(poiTypes)
         .set({ deletedAt: new Date(), version: sql`${poiTypes.version} + 1` })
@@ -918,7 +1059,11 @@ export class PoiEditor {
       })
       // 被转移的点位也要发点位事件（R32）：否则发布打包与缓存感知不到这次改动
       await this.#emitPoiUpdated(tx, actor, moved as PoiRow[])
-      return { id: input.id, movedPois: moved.length }
+      return {
+        id: input.id,
+        movedPois: moved.length,
+        detachedPois: affected.rows.length - moved.length,
+      }
     })
   }
 

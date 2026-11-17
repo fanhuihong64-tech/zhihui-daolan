@@ -572,6 +572,17 @@ export function ReleasePage() {
   const detail = useRollout(rolloutId)
   const [deployOf, setDeployOf] = useState<Release | undefined>()
   const [showAll, setShowAll] = useState(false)
+  const { dismiss } = useToast()
+  /** 刚提交、还在生成的版本与它那条「正在生成」提示：版本一离开生成中就收掉提示 */
+  const [pending, setPending] = useState<{ releaseId: string; toastId: number } | null>(null)
+  useEffect(() => {
+    if (!pending) return
+    const r = releases.data?.find((x) => x.id === pending.releaseId)
+    if (r && r.status !== 'building') {
+      dismiss(pending.toastId)
+      setPending(null)
+    }
+  }, [pending, releases.data, dismiss])
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30_000)
@@ -731,7 +742,10 @@ export function ReleasePage() {
               nextSeq={(list[0]?.seq ?? 0) + 1}
               deployAll={search.all === '1'}
               initialNotes={search.notes}
-              onPublished={(_r, id) => id && setSelected(id)}
+              onPublished={(r, id, toastId) => {
+                if (id) setSelected(id)
+                if (toastId !== null) setPending({ releaseId: r.id, toastId })
+              }}
             />
             <DeployDialog
               open={!!deployOf}

@@ -254,6 +254,9 @@ export function createSpaceRouters(
       upload: guarded.poiIcon.upload.handler(({ input, context }) =>
         iconsNeed().upload(actorOf(context), input),
       ),
+      rename: guarded.poiIcon.rename.handler(({ input, context }) =>
+        iconsNeed().rename(actorOf(context), input),
+      ),
       remove: guarded.poiIcon.remove.handler(({ input, context }) =>
         iconsNeed().remove(actorOf(context), input),
       ),

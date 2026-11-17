@@ -21,12 +21,16 @@ import {
   Switch,
   WHITE,
 } from '@zhijing/ui'
-import { ChevronDown, ChevronUp, Plus, Trash2, Undo2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2, Undo2 } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useState } from 'react'
+import { usePoiTypes } from '../../api/queries.ts'
+import { moveBy, moveItem } from '../space-editor/drag-sort.ts'
 import {
-  CATEGORY_META,
+  categoryValuesOf,
   LANG_LABELS,
   MODULE_LABELS,
+  type ProjectCategoryRow,
+  projectCategoryRows,
   type SourceNames,
   sourceText,
   valueText,
@@ -72,12 +76,15 @@ function Row({
   inline,
   hint,
   draftIssue,
+  quietInherit,
 }: {
   ctx: Ctx
   field: CustomizeField
   children: (labelId: string) => ReactNode
   inline?: boolean
   hint?: ReactNode
+  /** 继承时不写「来自哪一层」（首页分类跟随项目分类，那句来源说法既多余又不准）；本层改过仍可恢复继承 */
+  quietInherit?: boolean
   /** 正在输入、还没提交的值不合法时的提示（边输边提示，不等失焦） */
   draftIssue?: string | null | undefined
 }) {
@@ -101,35 +108,37 @@ function Row({
         {children(id)}
       </div>
       {hint && <p className="text-small text-text-muted">{hint}</p>}
-      <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-small">
-        {own ? (
-          <>
-            <span className="text-text-secondary" data-testid="source-own">
-              本层设置
+      {(own || !quietInherit) && (
+        <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-small">
+          {own ? (
+            <>
+              <span className="text-text-secondary" data-testid="source-own">
+                本层设置
+              </span>
+              <span className="min-w-0 text-text-muted">
+                · 继承值 {valueText(field, ctx.parent.values[field])}（
+                {sourceText(ctx.parent.sources[field], ctx.names)}）
+              </span>
+              {!ctx.readOnly && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="-my-1 ml-auto"
+                  leading={<Undo2 className="size-4" aria-hidden />}
+                  onClick={() => ctx.onReset(field)}
+                  aria-label={`${label}恢复继承`}
+                >
+                  恢复继承
+                </Button>
+              )}
+            </>
+          ) : (
+            <span className="text-text-muted" data-testid="source-inherit">
+              来自{sourceText(source, ctx.names)}
             </span>
-            <span className="min-w-0 text-text-muted">
-              · 继承值 {valueText(field, ctx.parent.values[field])}（
-              {sourceText(ctx.parent.sources[field], ctx.names)}）
-            </span>
-            {!ctx.readOnly && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="-my-1 ml-auto"
-                leading={<Undo2 className="size-4" aria-hidden />}
-                onClick={() => ctx.onReset(field)}
-                aria-label={`${label}恢复继承`}
-              >
-                恢复继承
-              </Button>
-            )}
-          </>
-        ) : (
-          <span className="text-text-muted" data-testid="source-inherit">
-            来自{sourceText(source, ctx.names)}
-          </span>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {issue && (
         <p className="text-small text-status-danger" role="alert">
           {issue.message}
@@ -524,82 +533,86 @@ function ModulesRow({ ctx }: { ctx: Ctx }) {
   )
 }
 
-function CategoryName({
-  value,
-  placeholder,
-  disabled,
-  onCommit,
-}: {
-  value: string | null
-  placeholder: string
-  disabled: boolean
-  onCommit: (v: string | null) => void
-}) {
-  const [text, setText] = useState(value ?? '')
-  useEffect(() => setText(value ?? ''), [value])
-  const commit = () => {
-    const t = text.trim()
-    const next = t === '' || t === placeholder ? null : t.slice(0, 8)
-    if (next !== value) onCommit(next)
-  }
-  return (
-    <Input
-      size="sm"
-      aria-label={`${placeholder}的显示名称`}
-      className="w-full"
-      maxLength={8}
-      disabled={disabled}
-      placeholder={placeholder}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && commit()}
-    />
-  )
-}
-
+/**
+ * 首页分类（t3g）：跟随项目的全部分类，默认全开；一行一个分类，只有开关和拖动排序。
+ * 老项目存的是固定 6 组，打开时按分类图标映射过来（见 projectCategoryRows），动一下就存成新口径。
+ */
 function CategoriesRow({ ctx }: { ctx: Ctx }) {
-  const list = ctx.resolved.values.categories
-  const set = (next: typeof list) => ctx.onSet('categories', next)
+  const types = usePoiTypes(ctx.projectId)
+  const rows = projectCategoryRows(ctx.resolved.values.categories, types.data ?? [])
+  const set = (next: ProjectCategoryRow[]) => ctx.onSet('categories', categoryValuesOf(next))
+  const [drag, setDrag] = useState<number | null>(null)
+  const [over, setOver] = useState<number | null>(null)
   return (
-    <Row ctx={ctx} field="categories" hint="名称留空用默认名称，其他语种照常用默认译名">
-      {(labelId) => (
-        <ul aria-labelledby={labelId} className="flex flex-col" data-testid="categories-list">
-          {list.map((c, i) => {
-            const meta = CATEGORY_META[c.key]
-            const name = meta?.name ?? c.key
-            return (
-              <li key={c.key} className="flex h-12 items-center gap-2">
-                <Reorder
-                  index={i}
-                  count={list.length}
-                  name={name}
-                  disabled={ctx.readOnly}
-                  onMove={(d) => set(move(list, i, d))}
-                />
-                <span className="min-w-0 flex-1">
-                  <CategoryName
-                    value={c.name}
-                    placeholder={name}
-                    disabled={ctx.readOnly}
-                    onCommit={(v) =>
-                      set(list.map((x) => (x.key === c.key ? { ...x, name: v } : x)))
-                    }
-                  />
+    <Row ctx={ctx} field="categories" quietInherit>
+      {(labelId) =>
+        rows.length === 0 ? (
+          <p className="text-small text-text-muted" data-testid="categories-empty">
+            还没有分类
+          </p>
+        ) : (
+          <ul aria-labelledby={labelId} className="flex flex-col" data-testid="categories-list">
+            {rows.map((c, i) => (
+              <li
+                key={c.typeId}
+                draggable={!ctx.readOnly}
+                data-testid="categories-row"
+                data-over={over === i && drag !== i ? '' : undefined}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  setDrag(i)
+                }}
+                onDragOver={(e) => {
+                  if (drag === null) return
+                  e.preventDefault()
+                  setOver(i)
+                }}
+                onDragEnd={() => {
+                  setDrag(null)
+                  setOver(null)
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (drag !== null && drag !== i) set(moveItem(rows, drag, i))
+                  setDrag(null)
+                  setOver(null)
+                }}
+                onKeyDown={(e) => {
+                  if (!e.altKey || ctx.readOnly) return
+                  if (e.key === 'ArrowUp') set(moveBy(rows, i, -1))
+                  if (e.key === 'ArrowDown') set(moveBy(rows, i, 1))
+                }}
+                className={cx(
+                  'flex h-12 items-center gap-2 rounded-control border-t-2 border-transparent',
+                  drag === i && 'opacity-40',
+                  over === i && drag !== i && 'border-accent-secondary',
+                )}
+              >
+                <span
+                  className={cx(
+                    'flex size-6 items-center justify-center text-text-muted',
+                    !ctx.readOnly && 'cursor-grab',
+                  )}
+                  aria-hidden
+                >
+                  <GripVertical className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-body text-text-primary">
+                  {c.name}
                 </span>
                 <Switch
-                  aria-label={`显示${name}`}
+                  aria-label={`显示${c.name}`}
                   disabled={ctx.readOnly}
                   checked={c.enabled}
                   onCheckedChange={(on) =>
-                    set(list.map((x) => (x.key === c.key ? { ...x, enabled: on } : x)))
+                    set(rows.map((x) => (x.typeId === c.typeId ? { ...x, enabled: on } : x)))
                   }
                 />
               </li>
-            )
-          })}
-        </ul>
-      )}
+            ))}
+          </ul>
+        )
+      }
     </Row>
   )
 }

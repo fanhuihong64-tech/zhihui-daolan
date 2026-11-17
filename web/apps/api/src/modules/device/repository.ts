@@ -61,7 +61,9 @@ export class InMemoryDeviceRepository implements DeviceRepository {
   }
 
   async countsForProject(tenantId: string, projectId: string) {
-    const own = this.#rows.filter((d) => d.tenantId === tenantId && d.projectId === projectId)
+    const own = this.#rows.filter(
+      (d) => d.tenantId === tenantId && d.projectId === projectId && d.lifecycle === 'active',
+    )
     return { devices: own.length, online: own.filter((d) => d.status === 'online').length }
   }
 }

@@ -176,6 +176,8 @@ const poiAliases = z.array(z.string().trim().min(1).max(60)).max(20)
 
 const poiWritable = {
   typeId: idSchema.nullable().optional(),
+  /** 分类（多选）。传了这个就按它整组替换；不给则沿用 typeId 的旧写法 */
+  typeIds: z.array(idSchema).max(20).optional(),
   iconKey: poiIconKeySchema.nullable().optional(),
   code: poiCode.nullable().optional(),
   aliases: poiAliases.optional(),
@@ -302,7 +304,8 @@ export const poi = {
       method: 'DELETE',
       path: `${API_PREFIX}/poi-types/{id}`,
       summary: '删除点位类型',
-      description: '该类型的点位自动转移：给了 transferToId 转到目标类型，不给则转未分类。',
+      description:
+        '直接删。以这个分类为唯一分类的点位转到 transferToId（不给就转未分类）；同时属于别的分类的点位只去掉这条分类。',
       tags: ['space'],
     })
     .errors(errorsFor('POI_TYPE_NOT_FOUND', 'VERSION_CONFLICT'))
@@ -313,7 +316,19 @@ export const poi = {
         transferToId: idSchema.nullable().optional(),
       }),
     )
-    .output(z.object({ id: idSchema, movedPois: z.int().nonnegative() })),
+    .output(
+      z.object({
+        id: idSchema,
+        movedPois: z
+          .int()
+          .nonnegative()
+          .meta({ description: '以这个分类为唯一分类、被转移的点位数' }),
+        detachedPois: z
+          .int()
+          .nonnegative()
+          .meta({ description: '同时属于别的分类、只去掉这条分类的点位数' }),
+      }),
+    ),
 
   mergeTypes: base
     .meta({ permission: 'space.poi.create', idempotent: true })
@@ -773,14 +788,47 @@ export const poiIcon = {
     .meta({ permission: 'space.poi.create', idempotent: true })
     .route({
       method: 'POST',
-      path: `${API_PREFIX}/projects/{projectId}/poi-icons/{iconKey}`,
-      summary: '换一个图标位的图标',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons`,
+      summary: '往图标库里加一个图标',
       description:
-        'multipart 上传 SVG 或 PNG（≤ 512 KB）。SVG 去掉注释与元数据，含脚本、事件属性或外链的拒收；PNG 至少 48×48。同一图标位再传就替换。批量导入在后台按文件名匹配好图标位后逐个调用。',
+        'multipart 上传 SVG 或 PNG（≤ 512 KB）。按文件名命名（可另给 name）；不需要对上任何内置图标位，传几个就进几个。给 iconKey 时替换库里那一个。',
       tags: ['space'],
     })
     .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_ICON_INVALID'))
-    .input(z.object({ projectId: idSchema, iconKey: poiIconKeySchema, file: z.file() }))
+    .input(
+      z.object({
+        projectId: idSchema,
+        file: z.file().meta({ description: 'SVG 或 PNG（≤ 512 KB）' }),
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .max(60)
+          .optional()
+          .meta({ description: '图标库里的名字；不给就用文件名' }),
+        iconKey: poiIconKeySchema
+          .optional()
+          .meta({ description: '替换库里已有的图标时给它的键；不给就新建一个' }),
+      }),
+    )
+    .output(projectPoiIconSchema),
+
+  rename: base
+    .meta({ permission: 'space.poi.create', idempotent: true })
+    .route({
+      method: 'PATCH',
+      path: `${API_PREFIX}/projects/{projectId}/poi-icons/{iconKey}`,
+      summary: '改图标库里的名字',
+      tags: ['space'],
+    })
+    .errors(errorsFor('PROJECT_NOT_FOUND', 'POI_ICON_INVALID'))
+    .input(
+      z.object({
+        projectId: idSchema,
+        iconKey: poiIconKeySchema,
+        name: z.string().trim().min(1).max(60),
+      }),
+    )
     .output(projectPoiIconSchema),
 
   remove: base
@@ -788,8 +836,8 @@ export const poiIcon = {
     .route({
       method: 'DELETE',
       path: `${API_PREFIX}/projects/{projectId}/poi-icons/{iconKey}`,
-      summary: '恢复内置图标',
-      description: '这个图标位不再用上传的图，回到内置墨白线性图标。',
+      summary: '从图标库删掉一个图标',
+      description: '删掉库里这一项；用了它的点位回到内置图标。',
       tags: ['space'],
     })
     .errors(errorsFor('PROJECT_NOT_FOUND'))

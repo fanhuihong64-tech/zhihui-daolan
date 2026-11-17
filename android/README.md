@@ -1,7 +1,7 @@
 # 知径 · 安卓端（android）
 
 景区导览大屏终端（Kotlin + Jetpack Compose 原生壳）。竖屏与横屏同等完整，兼容 Android 9–16（API 28–36）。
-设计依据：[终端体验设计](../docs/终端体验设计.md)、[产品与架构总纲 · 第 2、4 节](../docs/历史/产品与架构总纲-v1.0.md)。
+设计依据：[终端体验设计](../docs/终端体验设计.md)、[内容包格式](../docs/内容包格式.md)、[路网与寻路](../docs/路网与寻路.md)。
 
 ## 结构
 
@@ -18,7 +18,7 @@
 - 设计单位按短边 1080 归一：`density = 短边像素 / 1080`，在 `TerminalTheme` 里覆盖 `LocalDensity`，于是 1 设计单位 = 1 dp；720p ×0.667、1080p ×1、4K ×2。布局密度不用系统报告的 xdpi / ydpi。
 - 尺寸基准 `uiScale`（`TerminalViewport`）：以 1920×1080 / 1080×1920、160 dpi 为基准屏，屏幕短边 dp = `短边像素 × 160 / densityDpi`，`uiScale = 短边 dp / 1080`，钳制 **0.75–1.6**。基准屏（1920×1080@160、3840×2160@320）都是 1，旧设备升级后外观不变。**缩小只由上面的短边密度归一负责**：短边密度已经让小屏等比缩小，`uiScale` 再小于 1 会缩两次，所以 `effectiveUiScale` 把小于 1 的值按 1 处理（1080p@320、720p@240 与旧版一致），只保留大于 1 的大屏放大。`densityDpi` 只用来估算短边 dp，异常值由钳制止损。
 - 字号：所有文字按「基准 sp × uiScale」缩放（`Txt` 统一处理，行高同比例），夹在 **14–160 sp 等效**；系统字体缩放尊重但钳在 **0.9–1.3**。公共壳（`Txt`、`ZjButton` / `ZjCard`、`TerminalHeader`、状态小签、列表行、码位、页面安全边距 `TerminalMetrics.edge`）一起缩放，页面不再各自换算。
-- 字号系数按屏幕对角线英寸取表（32:1.15、43:1.0、55:1.0、65:0.92、75:0.88、86:0.85），档间线性插值，小于 32 寸沿 32→43 外推，钳制 0.85–1.25；通过 `Density.fontScale` 作用于 sp 文字，图标用 `TerminalMetrics.icon()` 同步缩放，不改栅格。尺寸来自后台设备位（M1），未知时取 1.0。
+- 字号系数按屏幕对角线英寸取表（32:1.15、43:1.0、55:1.0、65:0.92、75:0.88、86:0.85），档间线性插值，小于 32 寸沿 32→43 外推，钳制 0.85–1.25；通过 `Density.fontScale` 作用于 sp 文字，图标用 `TerminalMetrics.icon()` 同步缩放，不改栅格。尺寸来自后台设备位，未知时取 1.0。
 - 布局断点（`TerminalBreakpoints`，按宽/高）：<0.50 紧凑竖屏、0.50–0.80 普通竖屏、0.80–1.25 方屏（用横屏布局）、1.25–1.60 紧凑横屏、1.60–2.10 普通横屏、>2.10 宽横屏。
 
 ### 终端 token
@@ -43,10 +43,10 @@
 | activity-compose / core-ktx / core-splashscreen / lifecycle | 1.13.0 / 1.19.1 / 1.2.0 / 2.11.0 | 入口、启动页 |
 | kotlinx.coroutines / kotlinx.serialization | 1.11.0 / 1.12.0 | 异步、契约类型编解码 |
 | OkHttp | 5.5.1 | HTTP（选它而不是 Ktor：终端只做客户端，OkHttp 体积小、连接池成熟） |
-| DataStore Preferences | 1.3.0 | 小量键值持久化（设备身份）；结构化离线内容在 M1 再定 |
-| WorkManager | 2.12.0 | 后台同步任务（M1 接入，已锁版本） |
-| Media3 ExoPlayer | 1.11.1 | 视频硬解（M1 接入，已锁版本） |
-| MapLibre Native Android | 13.7.1 | 底图瓦片 + PMTiles（M1 接入，已锁版本） |
+| DataStore Preferences | 1.3.0 | 小量键值持久化（设备身份）；结构化离线内容用内容包（`files/content`） |
+| WorkManager | 2.12.0 | 后台同步任务（已锁版本） |
+| Media3 ExoPlayer | 1.11.1 | 视频硬解（已锁版本） |
+| MapLibre Native Android | 13.7.1 | 底图瓦片 + PMTiles（已锁版本） |
 | ZXing core | 3.5.4 | 设备码二维码 |
 | Robolectric / Roborazzi | 4.17 / 1.77.0 | JVM 上跑 Compose 截图测试 |
 
@@ -142,17 +142,17 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（wo
 启动页（`values/themes_splash.xml`：黛蓝底 + 「径印」居中，Android 12 SplashScreen）由 `web/packages/icons` 生成，勿手改。
 点位图标 `drawable/ic_poi_*.xml` 源在 `docs/assets/terminal-icons/`；联网方式图标 `drawable/ic_net_*.xml` 为手写，同一风格（24 网格、线宽 2）。
 
-## 内容包与导览（M3 起步）
+## 内容包与导览
 
 格式见 [内容包格式](../docs/内容包格式.md)。
 
 - **信任的签名公钥**：`-Pzhijing.packageKeys=<base64>[,<base64>]`；debug 不给时信任开发密钥（keyId `ef2bfba6b870c56f`，私钥只在开发机 `web/.env`）。**release 不给、或含开发公钥时构建失败。**
 - **装内容**：U 盘根目录放 `zhijing-content.zip`（完整包）或 `zhijing-content-delta.zip`（差分包），插上 5 秒内导入；校验全过才切换，失败保持当前版本（`adb logcat -s ContentSync` 看原因）。Android 11+ 读 U 盘同样需要 `MANAGE_EXTERNAL_STORAGE`（见上）。
 - **存储**：`files/content/slots/{a,b}` 双槽 + `files/content/blobs` 内容寻址共享 + `state.json`（临时文件 + fsync + rename）。
-- **底图渲染**：正式用 MapLibre Native，栅格源 `pmtiles://file://<绝对路径>` 直接读包里的 PMTiles（不复制、不联网）；MapLibre 初始化失败时退到 Compose 后备渲染器（`TileMapEngine`，自己读 PMTiles 解码瓦片）。点位、「您在这里」由 Compose 叠加层按同一相机画（中文名称牌进 symbol 层要等 glyph PBF，见 M3 计划 §3.4）。
+- **底图渲染**：正式用 MapLibre Native，栅格源 `pmtiles://file://<绝对路径>` 直接读包里的 PMTiles（不复制、不联网）；MapLibre 初始化失败时退到 Compose 后备渲染器（`TileMapEngine`，自己读 PMTiles 解码瓦片）。点位、「您在这里」由 Compose 叠加层按同一相机画（中文名称牌进 symbol 层要等 glyph PBF 随包下发）。
 - **截图**：`GuideScreenshotTest` 用 `src/test/resources/fixture-v1.zip`（打包工具从端到端测试项目真实生成）走完整导入流程后渲染，产物 `android-m3-*.png`。
 
-## 网络下发（M3 I1）
+## 网络下发
 
 后台「发布 → 下发」后，网关给终端发 `updateContent` 指令（参数 `UpdateContentParams`：目标版本序号与内容哈希、完整包与若干差分包的限时签名地址、`switchWhen`、`maxBytesPerSecond`）。终端（`ContentUpdater` + `RangeDownloader`，在 `:core/content`）按下面的顺序处理：
 
@@ -206,10 +206,12 @@ CI 以 `.github/workflows/android.yml`（ubuntu x64）为准：手动触发（wo
 
 ## 现状与下一步
 
-已完成（M0）：工程骨架、三模块、启动页 / 联网引导 / 设备码三屏（竖横屏）、Kiosk 基础、单测与截图。
-已完成（M1 I5）：激活客户端（两种路径）、加密凭据、网关长连接与指令执行、健康上报、Device Owner + LockTask、看门狗、维护入口、Wi‑Fi 大键盘、扫码配网、U 盘配网；截图测试覆盖设备码 / 激活码 / 冷却 / 激活成功 / Wi‑Fi 键盘 / 扫码配网（竖横屏）。
-已完成（M3 I0）：内容包 v1 管理（验签、双槽、回滚、差分、U 盘导入）与导览主界面（竖横屏首页、分类、附近、语言回退、搜索、详情、屏保、闲置清理）。
-已完成（M3 I1 安卓侧）：网络下发（差分优先、Range 断点续传、限速、空间预检、等空闲切换、回滚本地切回、阶段回执、心跳内容版本）。
+当前版本 `ZJ1.0.4`（versionCode 1000400）。一期（核心导览）已完成并上线；二期与三期在 `dev` 上继续。
+
+已完成（一期基座）：工程骨架、三模块、启动页 / 联网引导 / 设备码三屏（竖横屏）、Kiosk 基础、单测与截图。
+已完成（一期设备闭环）：激活客户端（两种路径）、加密凭据、网关长连接与指令执行、健康上报、Device Owner + LockTask、看门狗、维护入口、Wi‑Fi 大键盘、扫码配网、U 盘配网；截图测试覆盖设备码 / 激活码 / 冷却 / 激活成功 / Wi‑Fi 键盘 / 扫码配网（竖横屏）。
+已完成（一期内容与发布）：内容包 v1 管理（验签、双槽、回滚、差分、U 盘导入）与导览主界面（竖横屏首页、分类、附近、语言回退、搜索、详情、屏保、闲置清理）；网络下发（差分优先、Range 断点续传、限速、空间预检、等空闲切换、回滚本地切回、阶段回执、心跳内容版本）。
 已完成（设备加固）：凭据 30 天轮换（双签，指令可立即轮换）、刷新内容按期望版本对账（开机、重连、指令）、离线心跳补报、截屏原图 PUT 上传（重试）；JVM 单测见 `core/src/test/.../credentials/CredentialRotationTest.kt`、`content/ContentReconcilerTest.kt`、`gateway/OfflineHeartbeatsTest.kt`、`network/ScreenshotUploadTest.kt`。
-已完成（终端「内容到听」）：下载 / 刷新内容进度页、讲解离线播放（本地文件逐格式逐语种回落）、常用语点选对话（无模型降级）；`:core` 单测 `NarrationSelectTest`、`PhraseBoardTest`、`PhraseFixtureTest`。
-未做：BLE 配网、后台一次性维护码、后台设备位下发屏幕尺寸、离线样本落盘（跨重启保留）；偏离与原因见 [M1 实施计划 §11.3](../docs/历史/M1-实施计划.md)。
+已完成（一期「内容到听」）：下载 / 刷新内容进度页、讲解离线播放（本地文件逐格式逐语种回落）、常用语点选对话（无模型降级）；`:core` 单测 `NarrationSelectTest`、`PhraseBoardTest`、`PhraseFixtureTest`。
+已完成（二期第一批）：扫码 / 6 位短码激活、局域网自动找服务器、大图大视频稳定、点位详情重排、类型名称多语种、新视觉与对象化控件、待机长卷与底图 2.5D 样板（lab 内，未接正式页面）。
+未做：BLE 配网、后台一次性维护码、后台设备位下发屏幕尺寸、离线样本落盘（跨重启保留）。历史偏离记录见 git 历史。

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client.ts'
 import { can, useSession } from '../../auth/session.tsx'
 import { EmptySlot, ObjButton } from '../../objects/components.tsx'
+import { ImportOperationRow } from './import-history.tsx'
 import {
   actorLabel,
   conflictTargetIds,
@@ -288,6 +289,7 @@ export function OperationsDrawer({
       description="最近 50 次点位与设备位改动"
     >
       <div className="flex flex-col gap-4 py-2">
+        {spaceId && <ImportOperationRow spaceId={spaceId} />}
         {ops.isPending ? (
           <RowSkeleton />
         ) : ops.isError ? (

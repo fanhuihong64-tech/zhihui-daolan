@@ -241,15 +241,17 @@ services:
           cpus: "2.0"
           memory: 2048M
     logging: *zj-logging
-    # WAL 归档到备份卷：配合每日全量备份可做时间点恢复（PITR）
+    # WAL 归档到备份卷：配合每日 / 每周基础备份可做时间点恢复（PITR）。
+    # archive_timeout 只决定“最坏丢多少分钟数据”，不是省盘手段：压缩后体积≈真实写入量。
+    # 15 分钟切一段（而不是 5 分钟），空段少 2/3；压缩由镜像里的 zj-wal-archive.sh 完成。
     command:
       - postgres
       - -c
       - archive_mode=on
       - -c
-      - archive_command=test ! -f /backups/wal/%f && cp %p /backups/wal/%f
+      - archive_command=/usr/local/bin/zj-wal-archive.sh %p %f
       - -c
-      - archive_timeout=300
+      - archive_timeout=900
       # 慢查询日志（B2-3）：≥500ms 的语句写进 PG 日志，docker compose logs postgres 可查
       - -c
       - log_min_duration_statement=500

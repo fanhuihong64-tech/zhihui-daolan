@@ -24,6 +24,8 @@ export const projectPoiIcons = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     iconKey: text('icon_key').notNull(),
+    /** 图标库里的显示名（拖进来的文件名，可改）；与内置图标位无关 */
+    name: text('name').notNull().default(''),
     assetId: uuid('asset_id')
       .notNull()
       .references(() => assets.id, { onDelete: 'restrict' }),

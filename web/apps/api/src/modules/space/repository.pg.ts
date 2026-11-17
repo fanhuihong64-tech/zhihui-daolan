@@ -22,12 +22,14 @@ import {
   type PoiRow,
   type PoiTypeRow,
   pois,
+  poiTypeLinks,
   poiTypes,
   type RouteRow,
   routes,
   type SpaceRow,
   type SQL,
   spaces,
+  sql,
   withTenant,
 } from '@zhijing/db'
 import { poiSearchTerms } from '@zhijing/pack'
@@ -173,13 +175,28 @@ function toSpace(
   }
 }
 
-export function toPoi(row: PoiRow, assetsById: Map<string, AssetRef>): Poi {
+/**
+ * 点位的分类（多选）：链接表为准；旧字段 type_id 永远算第一个分类——
+ * 导入、复制、旧接口只写 type_id 时也不会丢（它不在链接里就排到最前）。
+ */
+export function mergeTypeIds(typeId: string | null, links?: readonly string[]): string[] {
+  const list = [...new Set(links ?? [])]
+  if (!typeId) return list
+  return list.includes(typeId) ? [typeId, ...list.filter((id) => id !== typeId)] : [typeId, ...list]
+}
+
+export function toPoi(
+  row: PoiRow,
+  assetsById: Map<string, AssetRef>,
+  typeIds?: readonly string[],
+): Poi {
   return {
     id: row.id,
     tenantId: row.tenantId,
     projectId: row.projectId,
     spaceId: row.spaceId,
     typeId: row.typeId,
+    typeIds: mergeTypeIds(row.typeId, typeIds),
     name: row.name as I18nText,
     intro: (row.intro as I18nText | null) ?? null,
     pixel: { x: row.x, y: row.y },
@@ -320,14 +337,17 @@ export class PgSpaceRepository implements SpaceRepository {
           ),
         )
         .orderBy(asc(poiTypes.sort), asc(poiTypes.id))
-      const counts = await tx
-        .select({ typeId: pois.typeId, n: count() })
-        .from(pois)
-        .where(
-          and(eq(pois.tenantId, tenantId), eq(pois.projectId, projectId), isNull(pois.deletedAt)),
-        )
-        .groupBy(pois.typeId)
-      return { rows, counts }
+      const counts = await tx.execute<{ type_id: string; n: string }>(sql`
+        select type_id, count(distinct poi_id)::text as n from (
+          select l.type_id, l.poi_id from poi_type_links l
+            join pois p on p.id = l.poi_id and p.deleted_at is null
+           where l.tenant_id = ${tenantId} and l.project_id = ${projectId}
+          union
+          select p.type_id, p.id from pois p
+           where p.tenant_id = ${tenantId} and p.project_id = ${projectId}
+             and p.deleted_at is null and p.type_id is not null
+        ) x group by type_id`)
+      return { rows, counts: counts.rows.map((r) => ({ typeId: r.type_id, n: Number(r.n) })) }
     })
     const assetsById = await this.#assets.describe(
       tenantId,
@@ -349,21 +369,39 @@ export class PgSpaceRepository implements SpaceRepository {
     if (query.spaceId) conditions.push(eq(pois.spaceId, query.spaceId))
     if (query.typeId) conditions.push(eq(pois.typeId, query.typeId))
     if (cursor.value) conditions.push(gt(pois.id, cursor.value))
-    const rows = await withTenant(this.#db, query.tenantId, (tx) =>
-      tx
+    const { rows, links } = await withTenant(this.#db, query.tenantId, async (tx) => {
+      const rows = await tx
         .select()
         .from(pois)
         .where(and(...conditions))
         .orderBy(asc(pois.id))
-        .limit(query.limit + 1),
-    )
+        .limit(query.limit + 1)
+      const links = rows.length
+        ? await tx
+            .select({ poiId: poiTypeLinks.poiId, typeId: poiTypeLinks.typeId })
+            .from(poiTypeLinks)
+            .innerJoin(
+              poiTypes,
+              and(eq(poiTypes.id, poiTypeLinks.typeId), isNull(poiTypes.deletedAt)),
+            )
+            .where(
+              inArray(
+                poiTypeLinks.poiId,
+                rows.map((r) => r.id),
+              ),
+            )
+            .orderBy(asc(poiTypeLinks.sort), asc(poiTypeLinks.createdAt))
+        : []
+      return { rows, links }
+    })
+    const typeIdsOf = (poiId: string) => links.filter((l) => l.poiId === poiId).map((l) => l.typeId)
     const assetsById = await this.#assets.describe(
       query.tenantId,
       rows.map((r) => r.iconAssetId).filter((id): id is string => id !== null),
     )
     return ok(
       buildCursorPage(
-        rows.map((row) => toPoi(row, assetsById)),
+        rows.map((row) => toPoi(row, assetsById, typeIdsOf(row.id))),
         query.limit,
         (last) => ({ id: last.id }),
       ),
