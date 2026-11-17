@@ -148,16 +148,24 @@ describe('三套主题的对比度（读 tokens.css 实际取值）', () => {
         expect(bad, `${LABEL[theme]}：${bad.join('；')}`).toEqual([])
       })
 
-      it('标签文字在各自浅底上 ≥ 4.5:1', () => {
+      it('状态字与标签字叠在 page / card / raised 的浅底上 ≥ 4.5:1', () => {
         const tags = ['cinnabar', 'ochre', 'gamboge', 'malachite', 'azurite', 'sky', 'rouge', 'ink']
+        const pairs: [string, string][] = [
+          ...['success', 'warning', 'danger', 'info'].map(
+            (s) => [`status-${s}`, `status-${s}-subtle`] as [string, string],
+          ),
+          ...tags.map((t) => [`tag-${t}-text`, `tag-${t}-bg`] as [string, string]),
+        ]
         const bad: string[] = []
-        for (const tag of tags) {
-          const card = rgba(resolve(theme, 'surface-card'))
-          const fill = over(rgba(resolve(theme, `tag-${tag}-bg`)), card)
-          const fg = over(rgba(resolve(theme, `tag-${tag}-text`)), fill)
-          const [hi, lo] = [lum(fg), lum(fill)].sort((a, b) => b - a) as [number, number]
-          const r = (hi + 0.05) / (lo + 0.05)
-          if (r < 4.5) bad.push(`${tag} = ${fmt(r)}`)
+        for (const [fgName, bgName] of pairs) {
+          for (const surface of ['surface-page', 'surface-card', 'surface-raised'] as const) {
+            const base = rgba(resolve(theme, surface))
+            const fill = over(rgba(resolve(theme, bgName)), base)
+            const fg = over(rgba(resolve(theme, fgName)), fill)
+            const [hi, lo] = [lum(fg), lum(fill)].sort((a, b) => b - a) as [number, number]
+            const r = (hi + 0.05) / (lo + 0.05)
+            if (r < 4.5) bad.push(`${fgName} on ${bgName} / ${surface} = ${fmt(r)}`)
+          }
         }
         expect(bad, `${LABEL[theme]}：${bad.join('；')}`).toEqual([])
       })

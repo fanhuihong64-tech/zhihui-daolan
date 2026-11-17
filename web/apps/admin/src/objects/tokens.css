@@ -103,12 +103,12 @@ html:root[data-theme="light"],
   --zj-accent-secondary-hover: #24537f; /* check-styles-ignore 浅色：石青悬停 */
   --zj-accent-secondary-subtle: rgb(43 95 146 / 0.08); /* check-styles-ignore 浅色：石青浅底 */
 
-  --zj-status-success: #157d47; /* check-styles-ignore 浅色：成功 */
-  --zj-status-success-subtle: rgb(21 125 71 / 0.08); /* check-styles-ignore 浅色：成功浅底 */
-  --zj-status-warning: #9d5e00; /* check-styles-ignore 浅色：警告 */
-  --zj-status-warning-subtle: rgb(157 94 0 / 0.08); /* check-styles-ignore 浅色：警告浅底 */
-  --zj-status-danger: #c62f48; /* check-styles-ignore 浅色：危险 */
-  --zj-status-danger-subtle: rgb(198 47 72 / 0.08); /* check-styles-ignore 浅色：危险浅底 */
+  --zj-status-success: #12683b; /* check-styles-ignore 浅色：成功 */
+  --zj-status-success-subtle: rgb(18 104 59 / 0.08); /* check-styles-ignore 浅色：成功浅底 */
+  --zj-status-warning: #7a4c00; /* check-styles-ignore 浅色：警告 */
+  --zj-status-warning-subtle: rgb(122 76 0 / 0.08); /* check-styles-ignore 浅色：警告浅底 */
+  --zj-status-danger: #a9263c; /* check-styles-ignore 浅色：危险 */
+  --zj-status-danger-subtle: rgb(169 38 60 / 0.08); /* check-styles-ignore 浅色：危险浅底 */
   --zj-status-info: #2b5f92; /* check-styles-ignore 浅色：信息 */
   --zj-status-info-subtle: rgb(43 95 146 / 0.08); /* check-styles-ignore 浅色：信息浅底 */
   --zj-status-danger-fill: #c62f48; /* check-styles-ignore 浅色：危险按钮底 */
@@ -163,7 +163,7 @@ html:root[data-theme="light"],
   --zj-tag-azurite-text: #24537f; /* check-styles-ignore 浅色：标签石青字 */
   --zj-tag-azurite-bg: rgb(43 95 146 / 0.1); /* check-styles-ignore 浅色：标签石青底 */
   --zj-tag-sky-dot: #4e93c2; /* check-styles-ignore 浅色：标签天青点 */
-  --zj-tag-sky-text: #2b6a93; /* check-styles-ignore 浅色：标签天青字 */
+  --zj-tag-sky-text: #276080; /* check-styles-ignore 浅色：标签天青字 */
   --zj-tag-sky-bg: rgb(78 147 194 / 0.1); /* check-styles-ignore 浅色：标签天青底 */
   --zj-tag-rouge-dot: #be2d4e; /* check-styles-ignore 浅色：标签胭脂点 */
   --zj-tag-rouge-text: #a3274a; /* check-styles-ignore 浅色：标签胭脂字 */
@@ -375,14 +375,14 @@ html:root[data-theme="sepia"],
   --zj-accent-secondary-hover: #345050; /* check-styles-ignore 护眼：石绿悬停 */
   --zj-accent-secondary-subtle: rgb(63 96 96 / 0.1); /* check-styles-ignore 护眼：石绿浅底 */
 
-  --zj-status-success: #2f6b3a; /* check-styles-ignore 护眼：成功 */
-  --zj-status-success-subtle: rgb(47 107 58 / 0.1); /* check-styles-ignore 护眼：成功浅底 */
-  --zj-status-warning: #805400; /* check-styles-ignore 护眼：警告 */
-  --zj-status-warning-subtle: rgb(128 84 0 / 0.1); /* check-styles-ignore 护眼：警告浅底 */
-  --zj-status-danger: #a62c44; /* check-styles-ignore 护眼：危险 */
-  --zj-status-danger-subtle: rgb(166 44 68 / 0.1); /* check-styles-ignore 护眼：危险浅底 */
-  --zj-status-info: #3f6060; /* check-styles-ignore 护眼：信息（石绿） */
-  --zj-status-info-subtle: rgb(63 96 96 / 0.1); /* check-styles-ignore 护眼：信息浅底 */
+  --zj-status-success: #275c30; /* check-styles-ignore 护眼：成功 */
+  --zj-status-success-subtle: rgb(39 92 48 / 0.1); /* check-styles-ignore 护眼：成功浅底 */
+  --zj-status-warning: #6e4800; /* check-styles-ignore 护眼：警告 */
+  --zj-status-warning-subtle: rgb(110 72 0 / 0.1); /* check-styles-ignore 护眼：警告浅底 */
+  --zj-status-danger: #8e2539; /* check-styles-ignore 护眼：危险 */
+  --zj-status-danger-subtle: rgb(142 37 57 / 0.1); /* check-styles-ignore 护眼：危险浅底 */
+  --zj-status-info: #385858; /* check-styles-ignore 护眼：信息（石绿） */
+  --zj-status-info-subtle: rgb(56 88 88 / 0.1); /* check-styles-ignore 护眼：信息浅底 */
   --zj-status-danger-fill: #a62c44; /* check-styles-ignore 护眼：危险按钮底 */
   --zj-status-danger-fill-hover: #8c2138; /* check-styles-ignore 护眼：危险按钮按下 */
   --zj-status-on-danger-fill: #fff8ec; /* check-styles-ignore 护眼：危险按钮上的字 */
