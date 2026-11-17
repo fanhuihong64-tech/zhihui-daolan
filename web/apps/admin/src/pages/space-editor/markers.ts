@@ -3,7 +3,7 @@ import { POI_ICON_KEYS, type PoiIconKey } from '@zhijing/contract'
 /**
  * 点位图标集（终端体验设计 §9）：poi-icons/ 是 docs/assets/terminal-icons/ 的同一批 SVG（测试保证逐字一致），
  * 终端的 VectorDrawable 由同一份几何生成。这里把它们画进 MapLibre 的精灵图：
- * - 点位：墨色圆角底板 + 白色图标（远处缩成墨点，见编辑器的分级显示）
+ * - 点位：墨色圆角底板 + 白色图标（远处只缩小、不变墨点，见编辑器的分级显示）
  * - 选中：石青底板 + 藤黄光圈
  * - 设备位：墨色小方块；选中的设备位是「您在这里」：朱砂
  * 颜色全取 token（--zj-map-*），浅深主题切换后重画。
@@ -129,7 +129,7 @@ export interface SpriteImage {
 
 /**
  * 生成全部标记图片（按设备像素比画，屏幕上保持固定大小）：
- * marker-<key>、marker-<key>-sel、dot、dot-sel、device、device-here
+ * marker-<key>、marker-<key>-sel、device、device-here
  */
 export async function buildSprites(
   colors: MapColors,
@@ -182,25 +182,6 @@ export async function buildSprites(
       ctx.drawImage(glyph, (size - g) / 2, (size - g) / 2, g, g)
       push(selected ? `marker-${key}-sel` : `marker-${key}`, c)
     }
-  }
-  // 远处的墨点（与旧版地图的标记语言一致）
-  for (const selected of [false, true]) {
-    const size = selected ? 24 : 12
-    const { c, ctx } = canvasOf(size)
-    if (selected) {
-      ctx.fillStyle = colors.halo
-      ctx.beginPath()
-      ctx.arc(12, 12, 12, 0, Math.PI * 2)
-      ctx.fill()
-    }
-    ctx.beginPath()
-    ctx.arc(size / 2, size / 2, selected ? 6 : 4, 0, Math.PI * 2)
-    ctx.fillStyle = selected ? colors.selected : colors.poi
-    ctx.fill()
-    ctx.lineWidth = 1.5
-    ctx.strokeStyle = colors.ring
-    ctx.stroke()
-    push(selected ? 'dot-sel' : 'dot', c)
   }
   // 设备位：墨方块 + 四点手柄，看得见也抓得住（B3-2：可见 28px，命中区另算 44×44）；
   // 选中即「您在这里」：朱砂方块 + 藤黄细圈

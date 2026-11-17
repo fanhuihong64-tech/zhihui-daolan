@@ -68,7 +68,8 @@ export function PublishDialog({
   deployAll: boolean
   /** 从公告页「去发布」进来时预填的发布说明（如「更新公告」） */
   initialNotes?: string | undefined
-  onPublished: (release: Release, rolloutId: string | null) => void
+  /** buildingToast：「正在生成」那条提示的 id（版本已生成好或已下发时为 null） */
+  onPublished: (release: Release, rolloutId: string | null, buildingToast: number | null) => void
   onScheduled?: () => void
 }) {
   const check = useReleaseCheck(project.id, open)
@@ -156,12 +157,18 @@ export function PublishDialog({
           void client.invalidateQueries({ queryKey: ['rollout'] })
         }
       }
-      toast({
+      // 还在生成的那条提示由发布页在版本生成好（可下发 / 失败）时收掉，不和「可下发」并排出现
+      const building = !rolloutId && release.status === 'building'
+      const toastId = toast({
         tone: 'success',
-        title: rolloutId ? `v${release.seq} 已发布并开始下发` : `v${release.seq} 已提交，正在生成`,
+        title: rolloutId
+          ? `v${release.seq} 已发布并开始下发`
+          : building
+            ? `v${release.seq} 已提交，正在生成`
+            : `v${release.seq} 已生成`,
       })
       setNotes('')
-      onPublished(release, rolloutId)
+      onPublished(release, rolloutId, building ? toastId : null)
       onOpenChange(false)
     } catch (error) {
       const u = toUserFacingError(error)

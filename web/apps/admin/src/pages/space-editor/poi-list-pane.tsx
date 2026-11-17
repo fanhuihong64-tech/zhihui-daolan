@@ -115,12 +115,17 @@ export function PoiListPane({
           <Choice selected={filter === 'all'} onSelect={() => onFilter('all')}>
             全部
           </Choice>
-          {types.map((t) => (
-            <Choice key={t.id} selected={filter === t.id} onSelect={() => onFilter(t.id)}>
-              {t.name.zh}
-              <span className="zj-sp-count">{poisInType(pois, t.id).length}</span>
-            </Choice>
-          ))}
+          {/* 没有点位的分类不占筛选位（分类管理里照样看得到）；正选着的那个留着，免得筛选落空 */}
+          {types.map((t) => {
+            const n = poisInType(pois, t.id).length
+            if (n === 0 && filter !== t.id) return null
+            return (
+              <Choice key={t.id} selected={filter === t.id} onSelect={() => onFilter(t.id)}>
+                {t.name.zh}
+                <span className="zj-sp-count">{n}</span>
+              </Choice>
+            )
+          })}
           {uncategorized > 0 && (
             <Choice selected={filter === 'none'} onSelect={() => onFilter('none')}>
               未分类

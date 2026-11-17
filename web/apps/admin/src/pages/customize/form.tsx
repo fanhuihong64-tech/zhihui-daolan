@@ -76,12 +76,15 @@ function Row({
   inline,
   hint,
   draftIssue,
+  quietInherit,
 }: {
   ctx: Ctx
   field: CustomizeField
   children: (labelId: string) => ReactNode
   inline?: boolean
   hint?: ReactNode
+  /** 继承时不写「来自哪一层」（首页分类跟随项目分类，那句来源说法既多余又不准）；本层改过仍可恢复继承 */
+  quietInherit?: boolean
   /** 正在输入、还没提交的值不合法时的提示（边输边提示，不等失焦） */
   draftIssue?: string | null | undefined
 }) {
@@ -105,35 +108,37 @@ function Row({
         {children(id)}
       </div>
       {hint && <p className="text-small text-text-muted">{hint}</p>}
-      <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-small">
-        {own ? (
-          <>
-            <span className="text-text-secondary" data-testid="source-own">
-              本层设置
+      {(own || !quietInherit) && (
+        <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-small">
+          {own ? (
+            <>
+              <span className="text-text-secondary" data-testid="source-own">
+                本层设置
+              </span>
+              <span className="min-w-0 text-text-muted">
+                · 继承值 {valueText(field, ctx.parent.values[field])}（
+                {sourceText(ctx.parent.sources[field], ctx.names)}）
+              </span>
+              {!ctx.readOnly && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="-my-1 ml-auto"
+                  leading={<Undo2 className="size-4" aria-hidden />}
+                  onClick={() => ctx.onReset(field)}
+                  aria-label={`${label}恢复继承`}
+                >
+                  恢复继承
+                </Button>
+              )}
+            </>
+          ) : (
+            <span className="text-text-muted" data-testid="source-inherit">
+              来自{sourceText(source, ctx.names)}
             </span>
-            <span className="min-w-0 text-text-muted">
-              · 继承值 {valueText(field, ctx.parent.values[field])}（
-              {sourceText(ctx.parent.sources[field], ctx.names)}）
-            </span>
-            {!ctx.readOnly && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="-my-1 ml-auto"
-                leading={<Undo2 className="size-4" aria-hidden />}
-                onClick={() => ctx.onReset(field)}
-                aria-label={`${label}恢复继承`}
-              >
-                恢复继承
-              </Button>
-            )}
-          </>
-        ) : (
-          <span className="text-text-muted" data-testid="source-inherit">
-            来自{sourceText(source, ctx.names)}
-          </span>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {issue && (
         <p className="text-small text-status-danger" role="alert">
           {issue.message}
@@ -539,7 +544,7 @@ function CategoriesRow({ ctx }: { ctx: Ctx }) {
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
   return (
-    <Row ctx={ctx} field="categories">
+    <Row ctx={ctx} field="categories" quietInherit>
       {(labelId) =>
         rows.length === 0 ? (
           <p className="text-small text-text-muted" data-testid="categories-empty">

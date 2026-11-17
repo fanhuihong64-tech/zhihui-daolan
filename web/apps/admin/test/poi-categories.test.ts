@@ -168,7 +168,7 @@ function Harness() {
 }
 
 describe('新建分类即时出现', () => {
-  it('分类管理回车建好：下拉小标签与列表筛选立刻有它，不等后台刷新', async () => {
+  it('分类管理回车建好：下拉小标签与分类管理立刻有它，不等后台刷新；还没点位的分类不进列表筛选', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     await act(async () => {
       root.render(h(QueryClientProvider, { client: qc }, h(ToastProvider, null, h(Harness))))
@@ -192,7 +192,8 @@ describe('新建分类即时出现', () => {
     })
     expect(mocks.createType).toHaveBeenCalledWith({ projectId: 'p1', name: { zh: '亲子' } })
     // 后台刷新被挂住了（mock 永不返回），能看到就是缓存即时写入的结果
-    expect(filter()).toContain('亲子')
+    // 新分类还没有点位：列表筛选不显示数量为 0 的分类，分类管理里照样有
+    expect(filter()).not.toContain('亲子')
     expect(picker()).toContain('亲子')
     expect(container.querySelector('[data-testid="zj-category-list"]')?.textContent).toContain(
       '亲子',

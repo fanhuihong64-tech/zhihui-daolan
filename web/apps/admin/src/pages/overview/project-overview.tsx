@@ -251,7 +251,11 @@ function deriveChanges(
         id: `dev-${d.id}`,
         at: d.activatedAt,
         icon: <Cpu {...icon} aria-hidden />,
-        text: `终端「${d.name}」激活上线`,
+        // 从没连上过网关的只说「已激活」，免得与设备状态「从未上线」打架
+        text:
+          d.status === 'never' || !d.lastSeenAt
+            ? `终端「${d.name}」已激活`
+            : `终端「${d.name}」激活上线`,
       })
   return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6)
 }

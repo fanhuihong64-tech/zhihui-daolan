@@ -686,14 +686,16 @@ export function EditorMap(props: EditorMapProps) {
         source: 'guides',
         paint: { 'line-color': colors.selected, 'line-width': 1, 'line-dasharray': [3, 3] },
       })
+      // 任何缩放都画分类图标（与概览同一套），不再退成纯墨点；看全图（中档以下）点位最挤，
+      // 图标缩到概览的尺寸（28→约 19px），放大到中档恢复原大。开「碰撞避让」时压住的自动让位
       const iconExpr = (selected: boolean) =>
         [
-          'step',
-          ['zoom'],
-          selected ? 'dot-sel' : 'dot',
-          minZoom + 0.5,
-          ['concat', 'marker-', ['get', 'icon'], selected ? '-sel' : ''],
+          'concat',
+          'marker-',
+          ['get', 'icon'],
+          selected ? '-sel' : '',
         ] as unknown as ExpressionSpecification
+      const iconSize = ['step', ['zoom'], 0.68, tiers.mid, 1] as unknown as ExpressionSpecification
       const layerFor = (
         id: (typeof POI_LAYERS)[number],
         filter: FilterSpecification,
@@ -708,11 +710,13 @@ export function EditorMap(props: EditorMapProps) {
           filter,
           layout: {
             'icon-image': iconExpr(selected),
+            'icon-size': selected ? 1 : iconSize,
+            'icon-padding': 1,
             'icon-allow-overlap': selected,
             'icon-ignore-placement': selected,
             'symbol-sort-key': ['get', 'rank'],
             'symbol-z-order': 'source',
-            // 名称标签：远档只有墨点不出字；文字参与碰撞（互相压住的标签自动隐藏，图标保留）
+            // 名称标签：远档只有小图标不出字；文字参与碰撞（互相压住的标签自动隐藏，图标保留）
             'text-field': [
               'step',
               ['zoom'],
