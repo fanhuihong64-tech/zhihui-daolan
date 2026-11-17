@@ -42,6 +42,13 @@ import com.zhijing.core.generated.pkg.PackageDeviceOrientation
 import com.zhijing.core.generated.protocol.DeviceUsageEventType
 import com.zhijing.core.usage.UsageNarrationTracker
 import com.zhijing.core.usage.UsageRecorder
+import com.zhijing.terminal.standby.GuideStandbyMount
+import com.zhijing.terminal.standby.LocalClockCalibrated
+import com.zhijing.terminal.standby.LocalTerminalPerf
+import com.zhijing.terminal.standby.StandbyPolicy
+import com.zhijing.terminal.standby.StandbyWakeGate
+import com.zhijing.terminal.standby.rememberTerminalPerfTier
+import com.zhijing.terminal.ZhijingApplication
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 
@@ -95,6 +102,20 @@ private fun GuideHostBody(
     val session = remember(content.mapKey) { GuideSession(content, System.currentTimeMillis()) }
     val active = session.content
     val camera = remember(active.mapKey) { MapCamera(active.basemap.width.toDouble(), active.basemap.height.toDouble()) }
+    // 性能档：开机一次，弱档关背景点缀与待机平移（见 standby/TerminalPerf）
+    val perf = rememberTerminalPerfTier()
+    // 现有校时状态（ServerClock）：还没对上服务器时间时按「时间不准」处理
+    val context = LocalContext.current
+    val clockCalibrated = (context.applicationContext as? ZhijingApplication)?.graph?.clock?.calibrated
+    val reduced = reducedMotion()
+    // 新长卷待机的唤醒闸门：第一下回首页，淡出 300 ms 里吃掉所有按压
+    val standbyWake = remember { StandbyWakeGate() }
+    LaunchedEffect(standbyWake.revision) {
+        if (standbyWake.leaving) {
+            delay(StandbyWakeGate.FADE_MS)
+            standbyWake.finish()
+        }
+    }
     SideEffect { session.replaceContent(content) }
     // ── 数据统计埋点（规则在 :core 的 UsageRecorder / UsageNarrationTracker；这里只接线）──
     val narrationTracker = remember(usage) { usage?.let { UsageNarrationTracker(it) } }
@@ -170,7 +191,13 @@ private fun GuideHostBody(
     // 待机播放（§12.4）：包里有能放的就用它代替地图漂移屏保；进入时刻按「从最后一次触摸算 standby.idleSeconds」，
     // 屏保等待 = 待机秒数 − 回首页秒数（最小 0）。缺文件的项已跳过，一项都放不了时为 null，退回原屏保
     val standby = remember(content) { Standbys.of(content.manifest, content.pkg.device, content.pois) { content.pkg.file(it).isFile } }
-    val attractSeconds = standby?.let { maxOf(0, it.idleSeconds - custom.idleHomeSeconds) } ?: custom.idleAttractSeconds
+    // 老屏保优先：有待机播放（图片 / 视频轮播）或开了亮点轮播时，不用新长卷待机
+    val newStandby = standby == null && !content.custom.attract.highlights
+    val attractSeconds = when {
+        standby != null -> maxOf(0, standby.idleSeconds - custom.idleHomeSeconds)
+        custom.idleAttractSeconds > 0 -> custom.idleAttractSeconds
+        else -> StandbyPolicy.DEFAULT_IDLE_SECONDS
+    }
     val idle = if (session.mode == GuideMode.ATTRACT) {
         IdlePhase.Active
     } else {
@@ -220,11 +247,13 @@ private fun GuideHostBody(
         LocalTerminalColors provides colors,
         LocalTerminalMetrics provides baseMetrics.copy(fontCoefficient = coefficient),
         LocalDensity provides Density(baseDensity.density, coefficient * baseMetrics.systemFontScale),
+        LocalTerminalPerf provides perf,
+        LocalClockCalibrated provides clockCalibrated,
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(session) {
+                .pointerInput(session, standbyWake, newStandby) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -232,6 +261,16 @@ private fun GuideHostBody(
                             val t = System.currentTimeMillis()
                             now = t
                             usage?.touch(t)
+                            // 新长卷待机：第一下只负责回首页；300 ms 淡出里所有按压都被吃掉
+                            if (standbyWake.leaving) {
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+                            if (session.mode == GuideMode.ATTRACT && newStandby) {
+                                event.changes.forEach { it.consume() }
+                                if (standbyWake.press()) session.touch(t)
+                                continue
+                            }
                             if (session.touch(t)) {
                                 event.changes.forEach { it.consume() }
                             } else if (session.content.custom.keySound && !narration.state.value.playing) {
@@ -245,18 +284,26 @@ private fun GuideHostBody(
             CompositionLocalProvider(LocalNarration provides narration) {
                 // 导览界面在场时求助入口嵌顶栏（embeddedButton）；待机播放画面没有顶栏，求助层退回常驻按钮
                 val guideSurface = session.mode != GuideMode.ATTRACT || standby == null
-                if (session.mode == GuideMode.ATTRACT && standby != null) {
-                    StandbyScreen(content, standby, now, dark = tone == ThemeTone.DARK)
-                } else {
-                    GuideScreen(
-                        active, session, camera, now, idle,
-                        topBarAssist = if (assist != null) {
-                            { AssistBarButton(session) { assistChoosing = true } }
-                        } else {
-                            null
-                        },
-                    )
-                }
+                GuideStandbyMount(
+                    attracting = session.mode == GuideMode.ATTRACT,
+                    standbyPlan = standby,
+                    highlights = custom.attract.highlights,
+                    content = content,
+                    nowMs = now,
+                    dark = tone == ThemeTone.DARK,
+                    tier = perf,
+                    reduceMotion = reduced,
+                    home = {
+                        GuideScreen(
+                            active, session, camera, now, idle,
+                            topBarAssist = if (assist != null) {
+                                { AssistBarButton(session) { assistChoosing = true } }
+                            } else {
+                                null
+                            },
+                        )
+                    },
+                )
                 // 现场求助：顶栏求助按钮与求助页（待机画面上由求助层自带常驻按钮）
                 if (assist != null) {
                     AssistLayer(active, session, assist, assistChoosing, { assistChoosing = it }, embeddedButton = guideSurface)

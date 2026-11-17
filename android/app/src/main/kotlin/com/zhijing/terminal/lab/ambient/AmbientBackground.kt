@@ -52,6 +52,9 @@ import kotlin.math.sin
  * - **不跑逐帧动画**：颜色只在参数变化时重画（[AmbientClock] 每分钟给一次新参数）；唯一的微动是
  *   高档次里一片墨晕 52 秒一个来回的漂移（[AmbientMotion]），可关。
  * - **离屏预算**：背景与漂移各一张 1/4 尺寸位图（低档 1/8），纸纹一张短边 1/4 的小图平铺；不建全屏位图。
+ *
+ * @param drift 是否画那片会漂移的墨晕层。正式首页传 false：那一层是持续的动画循环，弱盒子不烧 GPU；
+ *   样板 / 待机预览保持默认 true。
  */
 @Composable
 fun AmbientBackground(
@@ -59,6 +62,7 @@ fun AmbientBackground(
     season: Float,
     quality: AmbientQuality = AmbientQuality.HIGH,
     reduceMotion: Boolean = false,
+    drift: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val moment = remember(timeOfDay, season) { AmbientMoment.at(timeOfDay, season) }
@@ -71,8 +75,8 @@ fun AmbientBackground(
         val scenery = remember(widthPx, heightPx, moment, quality, landscape) {
             AmbientScenery.render(widthPx, heightPx, moment, quality, landscape)
         }
-        val drift = remember(widthPx, heightPx, moment, quality, landscape) {
-            if (quality == AmbientQuality.HIGH) AmbientScenery.renderDriftWash(widthPx, heightPx, moment, landscape) else null
+        val driftBitmap = remember(widthPx, heightPx, moment, quality, landscape, drift) {
+            if (drift && quality == AmbientQuality.HIGH) AmbientScenery.renderDriftWash(widthPx, heightPx, moment, landscape) else null
         }
         val grain = remember(widthPx, heightPx, quality) {
             AmbientPaper.tile(
@@ -82,7 +86,7 @@ fun AmbientBackground(
         }
         // 位图包装与纸纹刷子只建一次：绘制时不再逐帧新建对象
         val sceneryImage = remember(scenery) { scenery.asImageBitmap() }
-        val driftImage = remember(drift) { drift?.asImageBitmap() }
+        val driftImage = remember(driftBitmap) { driftBitmap?.asImageBitmap() }
         val grainBrush = remember(grain) {
             ShaderBrush(ImageShader(grain.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
         }

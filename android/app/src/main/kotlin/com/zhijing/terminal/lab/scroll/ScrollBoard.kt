@@ -67,6 +67,8 @@ internal fun ScrollBoard(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
     scale: Float = 1f,
+    /** 待机长卷里的牌只是画面，不可点、不进无障碍焦点；正式地图 / 样板保持 true */
+    interactive: Boolean = true,
 ) {
     val colors = LocalTerminalColors.current
     val metrics = LocalTerminalMetrics.current
@@ -113,11 +115,8 @@ internal fun ScrollBoard(
     val borderColor = if (selected) colors.actionFill else colors.textPrimary.copy(alpha = 0.82f)
     val borderWidth = if (selected) metrics.scaled(2.dp) else metrics.scaled(1.5.dp)
 
-    Box(
-        modifier
-            .size(touchW, touchH)
-            .offset { IntOffset((anchor.x - touchW.toPx() / 2f).roundToInt(), (anchor.y - touchH.toPx()).roundToInt()) }
-            .zIndex(anchor.y)
+    val interactionModifier = if (interactive) {
+        Modifier
             .semantics {
                 contentDescription = point.name
                 this.selected = isSelected
@@ -127,7 +126,17 @@ internal fun ScrollBoard(
                 indication = null,
                 role = Role.Button,
                 onClick = onSelect,
-            ),
+            )
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier
+            .size(touchW, touchH)
+            .offset { IntOffset((anchor.x - touchW.toPx() / 2f).roundToInt(), (anchor.y - touchH.toPx()).roundToInt()) }
+            .zIndex(anchor.y)
+            .then(interactionModifier),
     ) {
         // 落影留在纸面上，不跟着牌一起转；牌越高影越浓
         Canvas(Modifier.fillMaxSize()) {

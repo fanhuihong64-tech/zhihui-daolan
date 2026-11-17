@@ -44,6 +44,11 @@ import com.zhijing.core.generated.pkg.PackageModuleKey
 import com.zhijing.core.generated.pkg.PackageNotice
 import com.zhijing.core.generated.pkg.PackageNoticeLevel
 import com.zhijing.terminal.guide.map.poiIconPainter
+import com.zhijing.terminal.standby.AmbientHomeBackdrop
+import com.zhijing.terminal.standby.HomeAmbientPolicy
+import com.zhijing.terminal.standby.LocalClockCalibrated
+import com.zhijing.terminal.standby.LocalTerminalPerf
+import com.zhijing.terminal.standby.rememberTerminalPerfTier
 import com.zhijing.terminal.ui.components.Txt
 import com.zhijing.terminal.ui.objects.ZjButton
 import com.zhijing.terminal.ui.objects.ZjButtonLabel
@@ -76,7 +81,15 @@ fun HomePanel(content: GuideContent, session: GuideSession, layout: PackageLayou
         else -> if (portrait) 3 else 4
     }
     // 整栏可滚动：地图固定占比 / 右侧栏宽度定死后，分类、附近、公告在小档也不会被裁掉
+    val tier = LocalTerminalPerf.current ?: rememberTerminalPerfTier()
+    // 每分钟才换一次背景参数；时间明显不对（校时未完成，或本机时间早于内容包生成时间）时退回中性午间色
+    val minuteMs = nowMs / 60_000 * 60_000
+    val calibrated = LocalClockCalibrated.current
+    val clockSkew = remember(content, minuteMs, calibrated) {
+        HomeAmbientPolicy.clockSkew(calibrated, content.noticeSelection(minuteMs).clockSkew)
+    }
     BoxWithConstraints(modifier) {
+    AmbientHomeBackdrop(minuteMs, clockSkew, tier, Modifier.matchParentSize())
     val columns = categoryColumns(maxWidth, large)
     Column(
         Modifier
