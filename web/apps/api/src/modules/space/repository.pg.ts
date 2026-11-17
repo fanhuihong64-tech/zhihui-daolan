@@ -175,6 +175,16 @@ function toSpace(
   }
 }
 
+/**
+ * 点位的分类（多选）：链接表为准；旧字段 type_id 永远算第一个分类——
+ * 导入、复制、旧接口只写 type_id 时也不会丢（它不在链接里就排到最前）。
+ */
+export function mergeTypeIds(typeId: string | null, links?: readonly string[]): string[] {
+  const list = [...new Set(links ?? [])]
+  if (!typeId) return list
+  return list.includes(typeId) ? [typeId, ...list.filter((id) => id !== typeId)] : [typeId, ...list]
+}
+
 export function toPoi(
   row: PoiRow,
   assetsById: Map<string, AssetRef>,
@@ -186,8 +196,7 @@ export function toPoi(
     projectId: row.projectId,
     spaceId: row.spaceId,
     typeId: row.typeId,
-    // 多分类：链接表有就用它；没有（旧数据、导入、复制）按单一 typeId 回退
-    typeIds: typeIds?.length ? [...typeIds] : row.typeId ? [row.typeId] : [],
+    typeIds: mergeTypeIds(row.typeId, typeIds),
     name: row.name as I18nText,
     intro: (row.intro as I18nText | null) ?? null,
     pixel: { x: row.x, y: row.y },
@@ -371,6 +380,7 @@ export class PgSpaceRepository implements SpaceRepository {
         ? await tx
             .select({ poiId: poiTypeLinks.poiId, typeId: poiTypeLinks.typeId })
             .from(poiTypeLinks)
+            .innerJoin(poiTypes, and(eq(poiTypes.id, poiTypeLinks.typeId), isNull(poiTypes.deletedAt)))
             .where(
               inArray(
                 poiTypeLinks.poiId,

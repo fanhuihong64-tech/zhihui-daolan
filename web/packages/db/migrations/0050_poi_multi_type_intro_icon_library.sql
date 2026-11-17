@@ -3,10 +3,8 @@
 -- 1) 点位可以属于多个分类（用户要求：分类多选）。新建 poi_type_links 多对多表；
 --    旧数据里 pois.type_id 那个分类迁成该点位的唯一分类。pois.type_id 保留 = 第一个分类
 --    （终端内容包与旧接口照旧读它，向下兼容）。
--- 2) 点位文字只留「介绍」：把每个语种的简介（summary）与讲解稿（script）并进介绍（body）——
---    以最长的那个为底，其余与之不同的内容追加在后、按行去重；然后清空 summary / script，
---    由服务端与内容包按「介绍」自动摘句、朗读（既有规则：summary 空 → deriveSummary(body)；
---    script 空 → 朗读正文）。
+-- 2) 点位文字只留「介绍」：不在迁移里改旧数据。后台打开点位时把正文/简介/讲解稿合成一个介绍框，
+--    保存这个点位时才写回正文并清空简介与讲解稿——一个点一个点地、经人看过才合，旧数据不被批量改写。
 -- 3) 点位图标库：project_poi_icons 增加显示名 name（拖进来的文件名），不再要求对上内置图标位；
 --    icon_key 仍是终端能读的键（内置 ic_poi_* 或自动生成的 ic_poi_custom_<字母>）。
 -- 4) 分类与图标无关：poi_types.icon_key 保留作终端分类格子的兜底图标，后台不再让用户选。
@@ -44,58 +42,6 @@ SELECT p."tenant_id", p."project_id", p."id", p."type_id", 0
 FROM "pois" p
 WHERE p."type_id" IS NOT NULL AND p."deleted_at" IS NULL
 ON CONFLICT DO NOTHING;
---> statement-breakpoint
-
--- ── 2) 点位文字：合并成一个「介绍」 ────────────────────────────────
--- 每个语种：取 body / summary / script 中最长的非空内容为底，其余不同的内容另起一段追加；
--- 然后清空 summary 与 script（终端与语音按介绍自动摘句、朗读）。
-DO $$
-DECLARE
-  r record;
-  b text;
-  s text;
-  sc text;
-  merged text;
-  c text;
-BEGIN
-  FOR r IN
-    SELECT id, title,
-      btrim(coalesce(body, '')) AS body,
-      btrim(coalesce(summary, '')) AS summary,
-      btrim(coalesce(script, '')) AS script
-    FROM poi_texts
-    WHERE deleted_at IS NULL
-  LOOP
-    b := r.body;
-    s := r.summary;
-    sc := r.script;
-    IF b = '' AND s = '' AND sc = '' THEN
-      CONTINUE;
-    END IF;
-    IF b <> '' AND length(b) >= length(s) AND length(b) >= length(sc) THEN
-      merged := b;
-    ELSIF s <> '' AND length(s) >= length(sc) THEN
-      merged := s;
-    ELSE
-      merged := sc;
-    END IF;
-    FOREACH c IN ARRAY ARRAY[b, s, sc] LOOP
-      IF c <> '' AND position(c in merged) = 0 THEN
-        merged := merged || E'\n\n' || c;
-      END IF;
-    END LOOP;
-    UPDATE poi_texts
-    SET body = merged,
-        summary = '',
-        script = '',
-        content_hash = encode(sha256(convert_to(
-          btrim(coalesce(title, '')) || chr(31) || chr(31) || merged || chr(31), 'UTF8')), 'hex'),
-        script_hash = encode(sha256(convert_to(merged, 'UTF8')), 'hex'),
-        revision = revision + 1,
-        updated_at = now()
-    WHERE id = r.id;
-  END LOOP;
-END $$;
 --> statement-breakpoint
 
 -- ── 3) 图标库：显示名 ────────────────────────────────────────────

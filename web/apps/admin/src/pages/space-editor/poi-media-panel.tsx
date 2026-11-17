@@ -50,7 +50,16 @@ const seconds = (ms: number) => `${Math.round(ms / 100) / 10} 秒`
  * 点位面板「图片与视频」：拖入上传、拖动排序、设封面、每项说明（按启用语种）、图片停留秒数、视频播完下一项或循环与静音；
  * 点位的翻页方式与讲解让路规则；时间轴预览（谁在前、各多少秒、总时长）与试播。发布后原样进内容包，终端离线按这个播。
  */
-export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: string }) {
+export function PoiMediaPanel({
+  projectId,
+  poiId,
+  compact,
+}: {
+  projectId: string
+  poiId: string
+  /** 空间页右栏：不摆说明句，投放区收成一块凹槽 */
+  compact?: boolean
+}) {
   const session = useSession()
   const canEdit = can(session, 'media.asset.upload')
   const { toast } = useToast()
@@ -162,7 +171,7 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
 
   return (
     <section aria-label="图片与视频" className="flex flex-col gap-6" data-testid="poi-media-panel">
-      <p className="text-small text-text-secondary">
+      <p className={cx('text-small text-text-secondary', compact && 'hidden')}>
         终端打开这个点位时，按下面的顺序播放图片和视频
         {items.length > 0 && (
           <>
@@ -175,6 +184,7 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
 
       {canEdit && (
         <DropZone
+          compact={compact}
           busy={upload.isPending}
           progress={uploading}
           onFiles={(files) => upload.mutate(files)}
@@ -199,7 +209,9 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
             <h3 id="poi-media-order" className="text-small font-medium text-text-primary">
               播放顺序
             </h3>
-            <p className="text-caption text-text-muted">按住左侧把手拖动，或用上下箭头调整先后</p>
+            {!compact && (
+              <p className="text-caption text-text-muted">按住左侧把手拖动，或用上下箭头调整先后</p>
+            )}
             <ol className="flex flex-col divide-y divide-line-hairline border-y border-line-hairline">
               {items.map((item, index) => (
                 <ItemRow
@@ -245,10 +257,12 @@ export function PoiMediaPanel({ projectId, poiId }: { projectId: string; poiId: 
 }
 
 function DropZone({
+  compact,
   busy,
   progress,
   onFiles,
 }: {
+  compact?: boolean | undefined
   busy: boolean
   progress: { done: number; total: number } | null
   onFiles: (files: File[]) => void
@@ -281,7 +295,7 @@ function DropZone({
         over ? 'border-text-primary bg-surface-hover' : 'border-line-strong',
       )}
     >
-      <div className="flex flex-col gap-1">
+      <div className={cx('flex flex-col gap-1', compact && 'hidden')}>
         <span className="text-body text-text-primary">把图片或视频拖到这里，可以一次放多个</span>
         <span className="text-caption text-text-muted">
           支持常见图片和视频格式；不是 H.264 或超过 1080p 的视频会在后台自动转成终端能流畅播放的格式
@@ -293,7 +307,7 @@ function DropZone({
         loading={busy}
         onClick={() => input.current?.click()}
       >
-        选择文件
+        {compact ? '加图片或视频' : '选择文件'}
       </Button>
       {progress && (
         <span className="font-mono text-caption text-text-muted tabular-nums" aria-live="polite">

@@ -151,6 +151,7 @@ function SpacePage() {
   const session = useSession()
   const canNarration = can(session, 'content.translation.read')
   const canMoveSlots = can(session, 'device.slot.manage')
+  const [importOpen, setImportOpen] = useState(false)
 
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(params().get('poi') ? [params().get('poi') as string] : []),

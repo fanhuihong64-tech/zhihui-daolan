@@ -1,7 +1,7 @@
 # ADR-003 PostgreSQL 一库三用 + PG 队列
 
-- 状态：已采纳（2026-11-07，M0 D3）
-- 相关：《M0 实施计划》§3、§7；ADR-005；代码 `web/packages/db`（`schema.ts`、`outbox.ts`、`boss.ts`、`migrator.ts`）
+- 状态：已采纳（2026-11-07，一期基座 D3）
+- 相关：ADR-005；[部署与运维](../部署与运维.md) §7；代码 `web/packages/db`（`schema.ts`、`outbox.ts`、`boss.ts`、`migrator.ts`）
 
 ## 背景
 

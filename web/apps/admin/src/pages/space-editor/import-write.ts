@@ -4,24 +4,34 @@
  * - 先更新、后新建；每一步都带幂等键（网络重试用同一个键，不会多建）；
  * - 中途失败就把已经写进去的退回原样，界面按行号报错；
  * - 一整批只记一份「写入前快照」：撤销时删掉新建的、把更新过的还原；
- *   导入后有人又改过的点位保留不动（与内容导入的撤回口径一致）。
+ *   导入后有人又改过的点位保留不动（与内容导入的撤回口径一致）；
+ * - 表里有、项目里没有的分类先随批建好；撤销整批时把本次新建、且已经没有点位的分类一并删掉。
  */
-import type { Poi } from '@zhijing/contract'
+import type { Poi, PoiType } from '@zhijing/contract'
 import { uuidv7 } from '@zhijing/core'
 import {
   type CreatePayload,
   createPayloadOf,
   type ImportContext,
   type ImportRow,
+  typeKey,
   type UpdatePayload,
   updatePayloadOf,
 } from './import-model.ts'
+
+/** 分类的增删查（只在表里有新分类时才用得到） */
+export interface ImportTypeDeps {
+  create: (name: string, idempotencyKey: string) => Promise<PoiType>
+  list: () => Promise<readonly PoiType[]>
+  remove: (id: string, expectedVersion: number, idempotencyKey: string) => Promise<unknown>
+}
 
 export interface ImportWriteDeps {
   create: (payload: CreatePayload, idempotencyKey: string) => Promise<Poi>
   update: (payload: UpdatePayload, idempotencyKey: string) => Promise<Poi>
   remove: (id: string, expectedVersion: number, idempotencyKey: string) => Promise<unknown>
   get: (id: string) => Promise<Poi>
+  types?: ImportTypeDeps
 }
 
 export interface AppliedUpdate {
@@ -36,11 +46,15 @@ export interface ImportResult {
   updated: AppliedUpdate[]
   /** 预览里标为「没有变化」「待放」或用户没勾的行 */
   skipped: { rowId: string; line: number; reason: 'unchanged' | 'draft' | 'excluded' | 'blocked' }[]
+  /** 这次随批新建的分类 */
+  createdTypes: { id: string; name: string }[]
 }
 
 export interface UndoResult {
   removed: number
   restored: number
+  /** 删掉的新分类数（本次新建、撤销后已没有点位的） */
+  removedTypes: number
   /** 导入后又被改过、保持原样的点位 */
   kept: { id: string; name: string }[]
 }
@@ -95,11 +109,41 @@ async function writeOne(
   return null
 }
 
-/** 把已写入的退回：新建的删掉，更新的按快照还原 */
+/** 删掉本次新建、现在已经没有点位的分类；返回删掉几个 */
+async function dropEmptyTypes(
+  createdTypes: readonly { id: string; name: string }[],
+  deps: ImportWriteDeps,
+): Promise<number> {
+  if (!createdTypes.length || !deps.types) return 0
+  const now = await deps.types.list()
+  let removed = 0
+  for (const item of createdTypes) {
+    const type = now.find((t) => t.id === item.id)
+    if (!type || type.poiCount > 0) continue
+    await deps.types.remove(type.id, type.version, uuidv7())
+    removed += 1
+  }
+  return removed
+}
+
+/** 表里要新建的分类：同名只建一个，按表里第一次出现的写法 */
+function newTypesOf(rows: readonly ImportRow[]): Map<string, string> {
+  const names = new Map<string, string>()
+  for (const row of rows) {
+    if (!row.included || !row.newType) continue
+    if (row.action !== 'create' && row.action !== 'update') continue
+    const key = typeKey(row.newType)
+    if (!names.has(key)) names.set(key, row.newType)
+  }
+  return names
+}
+
+/** 把已写入的退回：新建的删掉，更新的按快照还原，新分类删掉 */
 async function rollback(
   created: { poi: Poi }[],
   updated: AppliedUpdate[],
   deps: ImportWriteDeps,
+  createdTypes: readonly { id: string; name: string }[] = [],
 ): Promise<string[]> {
   const problems: string[] = []
   for (const item of [...updated].reverse()) {
@@ -122,6 +166,11 @@ async function rollback(
       problems.push(`「${item.poi.name.zh}」没删掉：${(error as Error).message}`)
     }
   }
+  try {
+    await dropEmptyTypes(createdTypes, deps)
+  } catch (error) {
+    problems.push(`新分类没删掉：${(error as Error).message}`)
+  }
   return problems
 }
 
@@ -130,8 +179,32 @@ export async function applyImport(
   ctx: ImportContext,
   deps: ImportWriteDeps,
 ): Promise<ImportResult> {
-  const result: ImportResult = { created: [], updated: [], skipped: [] }
-  for (const row of rows) {
+  const result: ImportResult = { created: [], updated: [], skipped: [], createdTypes: [] }
+  // 先把新分类建好，行里再带上分类 id
+  const typeIds = new Map<string, string>()
+  const wanted = newTypesOf(rows)
+  if (wanted.size) {
+    if (!deps.types) throw new ImportWriteError('建不了新分类', null, [])
+    for (const [key, name] of wanted) {
+      try {
+        const type = await deps.types.create(name, uuidv7())
+        typeIds.set(key, type.id)
+        result.createdTypes.push({ id: type.id, name: type.name.zh })
+      } catch (error) {
+        const problems = await rollback([], [], deps, result.createdTypes)
+        throw new ImportWriteError(
+          `分类「${name}」没建成：${(error as Error).message}`,
+          null,
+          problems,
+          error,
+        )
+      }
+    }
+  }
+  const withType = (row: ImportRow): ImportRow =>
+    row.newType ? { ...row, typeId: typeIds.get(typeKey(row.newType)) ?? null } : row
+  for (const original of rows) {
+    const row = withType(original)
     if (!row.included) {
       result.skipped.push({ rowId: row.id, line: row.line, reason: 'excluded' })
       continue
@@ -164,7 +237,7 @@ export async function applyImport(
           after: done.after,
         })
     } catch (error) {
-      const problems = await rollback(result.created, result.updated, deps)
+      const problems = await rollback(result.created, result.updated, deps, result.createdTypes)
       const name = row.name.trim() || '这一行'
       throw new ImportWriteError(
         `第 ${row.line} 行「${name}」没写进去：${(error as Error).message}`,
@@ -209,5 +282,6 @@ export async function undoImport(result: ImportResult, deps: ImportWriteDeps): P
     )
     restored += 1
   }
-  return { removed, restored, kept }
+  const removedTypes = await dropEmptyTypes(result.createdTypes ?? [], deps)
+  return { removed, restored, removedTypes, kept }
 }

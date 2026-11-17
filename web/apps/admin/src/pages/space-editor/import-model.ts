@@ -6,7 +6,9 @@
  * - 没坐标的行：同名已有点位只有一个时更新它；没有同名就排成待放草稿牌。
  * - 幂等按「名称 + 坐标」：同名的已有点位里坐标相同（≤2 像素）的那一个才更新，
  *   坐标不同的同名点位另建，不会把「卫生间」都并成一个。
- * - 表内重名、类型不存在、坐标越界、缺名称、楼层对不上都是阻塞项；可单行改了再入。
+ * - 表内重名、坐标越界、缺名称、楼层对不上都是阻塞项；可单行改了再入。
+ * - 表里的类型在项目里没有：默认按表里的名字随批新建这个分类（不拦），下拉里可改选已有分类。
+ * - 已匹配到已有点位的行没有位置时沿用原位，不算「待放」。
  */
 import type { I18nText, Poi, PoiType } from '@zhijing/contract'
 import type { BasemapFrame, GeorefTransform } from '@zhijing/core'
@@ -14,7 +16,7 @@ import { georefGeoToPixel } from '@zhijing/core'
 
 export type IssueCode =
   | 'missing_name'
-  | 'type_unknown'
+  | 'type_new'
   | 'coord_partial'
   | 'coord_invalid'
   | 'coord_range'
@@ -32,6 +34,8 @@ export interface RowIssue {
   /** 就地短语，不写教程 */
   text: string
   blocking: boolean
+  /** 细节（越界的底图尺寸等），界面放在悬停提示里 */
+  detail?: string
 }
 
 export type RowAction = 'create' | 'update' | 'unchanged' | 'draft' | 'blocked'
@@ -61,7 +65,12 @@ export interface RowInput {
 
 export interface ImportRow extends RowInput {
   pixel: { x: number; y: number } | null
+  /** 选中的已有分类；表里类型留空时显示已有点位的原分类 */
   typeId: string | null
+  /** 表里的类型在项目里没有：写入时按这个名字新建分类 */
+  newType: string | null
+  /** 匹配到的已有点位当前位置（行里没给位置时沿用它） */
+  targetPixel: { x: number; y: number } | null
   /** 同名候选（UI 让用户选） */
   matches: { id: string; name: string }[]
   action: RowAction
@@ -181,9 +190,18 @@ export function rowInputsOf(
   })
 }
 
-function issue(code: IssueCode, field: IssueField, text: string, blocking = true): RowIssue {
-  return { code, field, text, blocking }
+function issue(
+  code: IssueCode,
+  field: IssueField,
+  text: string,
+  blocking = true,
+  detail?: string,
+): RowIssue {
+  return detail ? { code, field, text, blocking, detail } : { code, field, text, blocking }
 }
+
+/** 同一个分类名的比较口径（去空白、不分大小写）：写入时同名的新分类只建一个 */
+export const typeKey = (name: string) => norm(name)
 
 function typeIdOf(name: string, types: readonly PoiType[]): string | null {
   const key = norm(name)
@@ -248,7 +266,13 @@ function positionOf(
     }
     if (x < 0 || y < 0 || x > ctx.frame.width || y > ctx.frame.height) {
       issues.push(
-        issue('coord_range', 'coord', `坐标越界（底图 ${ctx.frame.width}×${ctx.frame.height}）`),
+        issue(
+          'coord_range',
+          'coord',
+          '坐标越界',
+          true,
+          `底图 ${ctx.frame.width}×${ctx.frame.height}`,
+        ),
       )
       return { pixel: null, issues }
     }
@@ -278,7 +302,13 @@ function positionOf(
     }
     if (pixel.x < 0 || pixel.y < 0 || pixel.x > ctx.frame.width || pixel.y > ctx.frame.height) {
       issues.push(
-        issue('coord_range', 'coord', `坐标越界（底图 ${ctx.frame.width}×${ctx.frame.height}）`),
+        issue(
+          'coord_range',
+          'coord',
+          '坐标越界',
+          true,
+          `底图 ${ctx.frame.width}×${ctx.frame.height}`,
+        ),
       )
       return { pixel: null, issues }
     }
@@ -315,7 +345,9 @@ function payloadChanged(
   typeId: string | null,
   pixel: { x: number; y: number } | null,
   existing: Poi,
+  newType: string | null,
 ) {
+  if (newType) return true
   if (!row.name.trim() || row.name.trim() !== existing.name.zh) return true
   if (row.enName.trim() && row.enName.trim() !== (existing.name.en ?? '')) return true
   if (row.typeName.trim() && typeId !== existing.typeId) return true
@@ -350,10 +382,13 @@ export function evaluateRows(inputs: readonly RowInput[], ctx: ImportContext): I
     }
 
     let typeId: string | null = null
+    let newType: string | null = null
     if (input.typeName.trim()) {
       typeId = typeIdOf(input.typeName, ctx.types)
-      if (!typeId)
-        issues.push(issue('type_unknown', 'type', `类型不存在「${input.typeName.trim()}」`))
+      if (!typeId) {
+        newType = input.typeName.trim()
+        issues.push(issue('type_new', 'type', '新分类', false, newType))
+      }
     }
 
     if (input.floorText.trim()) {
@@ -363,9 +398,13 @@ export function evaluateRows(inputs: readonly RowInput[], ctx: ImportContext): I
     }
 
     const position = positionOf(input, ctx)
-    issues.push(...position.issues)
     const pixel = position.pixel
     const { target, matches } = targetOf(input, pixel, ctx)
+    // 已有点位按名称对上了：没配准只是不挪位置，沿用原位，不要再叫人拖
+    issues.push(
+      ...(target ? position.issues.filter((item) => item.code !== 'no_georef') : position.issues),
+    )
+    if (!input.typeName.trim() && target) typeId = target.typeId
 
     if (!pixel && !target && matches.length > 1)
       issues.push(issue('ambiguous_name', 'row', `同名点位有 ${matches.length} 个`))
@@ -376,7 +415,7 @@ export function evaluateRows(inputs: readonly RowInput[], ctx: ImportContext): I
     let action: RowAction = 'blocked'
     if (!blocking) {
       if (target) {
-        action = payloadChanged(input, typeId, pixel, target) ? 'update' : 'unchanged'
+        action = payloadChanged(input, typeId, pixel, target, newType) ? 'update' : 'unchanged'
       } else if (pixel) action = 'create'
       else action = 'draft'
     }
@@ -385,6 +424,8 @@ export function evaluateRows(inputs: readonly RowInput[], ctx: ImportContext): I
       ...input,
       pixel,
       typeId,
+      newType,
+      targetPixel: target ? { x: target.pixel.x, y: target.pixel.y } : null,
       matches: matches.map((poi) => ({ id: poi.id, name: poi.name.zh })),
       action,
       targetId: target?.id ?? null,
@@ -478,16 +519,26 @@ export function writeCount(rows: readonly ImportRow[]): number {
     .length
 }
 
+/** 这一行最该露出的问题：阻塞项优先；勾掉的行不再报错 */
+export function leadIssue(row: ImportRow): RowIssue | null {
+  if (!row.included) return null
+  return (
+    row.issues.find((item) => item.blocking) ??
+    row.issues.find((item) => item.code === 'same_name_elsewhere') ??
+    null
+  )
+}
+
 export function statusText(row: ImportRow): string {
-  const first = row.issues.find((item) => item.blocking)
-  if (first) return first.text
-  const note = row.issues.find((item) => !item.blocking)
-  if (note && row.action !== 'draft') return note.text
+  if (!row.included) return '不入'
+  const lead = leadIssue(row)
+  if (lead) return lead.text
+  const typeNote = row.newType ? ' · 新分类' : ''
   switch (row.action) {
     case 'create':
-      return '新建'
+      return `新建${typeNote}`
     case 'update':
-      return '更新已有'
+      return `更新已有${typeNote}`
     case 'unchanged':
       return '没有变化'
     case 'draft':

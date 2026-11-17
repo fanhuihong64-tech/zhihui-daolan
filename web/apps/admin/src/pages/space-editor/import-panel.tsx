@@ -23,36 +23,33 @@ import {
   Layers,
   MapPin,
   MapPinOff,
+  Minus,
   Plus,
   RefreshCw,
   Tag,
   Undo2,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api } from '../../api/client.ts'
 import { keys } from '../../api/queries.ts'
 import { Grip, ObjButton, Slot } from '../../objects/components.tsx'
 import type { EditorMapApi } from './editor-map.tsx'
+import { importDeps, rememberImport, useImportUndo, useLastImport } from './import-history.tsx'
 import { screenToPixel } from './import-map.ts'
 import {
   evaluateRows,
   type ImportContext,
   type ImportRow,
+  leadIssue,
   type RowInput,
   rowInputsOf,
   statusText,
+  typeKey,
   writeCount,
 } from './import-model.ts'
 import { type ColumnMap, mapHeaders, readSheetFile, type SheetTable } from './import-sheet.ts'
-import {
-  applyImport,
-  type ImportResult,
-  type ImportWriteDeps,
-  ImportWriteError,
-  undoImport,
-} from './import-write.ts'
+import { applyImport, type ImportResult, ImportWriteError } from './import-write.ts'
 
 type Phase = 'closed' | 'parsing' | 'review' | 'writing' | 'done'
 
@@ -62,6 +59,8 @@ interface Placed {
 }
 
 const MAX_BYTES = 20 * 1024 * 1024
+/** 下拉里「按表里的名字新建分类」那一项 */
+const NEW_TYPE = '__new__'
 const MAP_CLASS = '.maplibregl-canvas'
 
 function mapElement(): HTMLElement | null {
@@ -87,9 +86,13 @@ function columnsOf(sheet: SheetTable): { columns: ColumnMap; note: string | null
   return { columns: { ...columns, name: 0 }, note: '名称按第一列' }
 }
 
-function IconFor({ code }: { code: ImportRow['issues'][number]['code'] | ImportRow['action'] }) {
+type Mark = ImportRow['issues'][number]['code'] | ImportRow['action'] | 'excluded'
+
+function IconFor({ code }: { code: Mark }) {
   switch (code) {
-    case 'type_unknown':
+    case 'excluded':
+      return <Minus {...icon} aria-hidden />
+    case 'type_new':
       return <Tag {...icon} aria-hidden />
     case 'coord_partial':
     case 'coord_invalid':
@@ -117,20 +120,21 @@ function IconFor({ code }: { code: ImportRow['issues'][number]['code'] | ImportR
   }
 }
 
+/** 勾掉的行不算错：不再标红 */
+const isError = (row: ImportRow) => row.included && row.issues.some((item) => item.blocking)
+
 function toneOf(row: ImportRow): string {
-  if (row.issues.some((item) => item.blocking)) return 'text-status-danger'
-  if (row.action === 'draft' || row.issues.some((item) => item.code === 'no_georef'))
-    return 'text-text-secondary'
-  if (row.issues.some((item) => item.code === 'same_name_elsewhere')) return 'text-status-warning'
+  if (!row.included) return 'text-text-muted'
+  const lead = leadIssue(row)
+  if (lead?.blocking) return 'text-status-danger'
+  if (lead?.code === 'same_name_elsewhere') return 'text-status-warning'
   return 'text-text-secondary'
 }
 
-function markOf(row: ImportRow): ImportRow['action'] | ImportRow['issues'][number]['code'] {
-  const blocking = row.issues.find((item) => item.blocking)
-  if (blocking) return blocking.code
-  if (row.action === 'draft' || row.issues.some((item) => item.code === 'no_georef')) return 'draft'
-  const note = row.issues.find((item) => !item.blocking)
-  if (note) return note.code
+function markOf(row: ImportRow): Mark {
+  if (!row.included) return 'excluded'
+  const lead = leadIssue(row)
+  if (lead) return lead.code
   return row.action
 }
 
@@ -141,6 +145,15 @@ export interface PoiSheetImportProps {
   types: readonly PoiType[]
   mapApi: { current: EditorMapApi | null }
   onOpenChange?: (open: boolean) => void
+  /** 不摆自带的「导入表格」按钮（起步区用自己的凹槽触发） */
+  hideTrigger?: boolean
+  /** 外面要触发「挑文件」或直接读一个文件时用 */
+  controlRef?: { current: PoiSheetImportControl | null }
+}
+
+export interface PoiSheetImportControl {
+  pick: () => void
+  open: (file: File) => void
 }
 
 export function PoiSheetImport({
@@ -150,6 +163,8 @@ export function PoiSheetImport({
   types,
   mapApi,
   onOpenChange,
+  hideTrigger,
+  controlRef,
 }: PoiSheetImportProps) {
   const toast = useToast()
   const qc = useQueryClient()
@@ -161,8 +176,7 @@ export function PoiSheetImport({
   const [placed, setPlaced] = useState<Record<string, Placed>>({})
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
-  const [undone, setUndone] = useState(false)
-  const [undoBusy, setUndoBusy] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [fileOver, setFileOver] = useState(false)
   const [dragRow, setDragRow] = useState<string | null>(null)
   const [selectedRow, setSelectedRow] = useState<string | null>(null)
@@ -173,6 +187,13 @@ export function PoiSheetImport({
   const dragRowRef = useRef<string | null>(null)
   const pressFrom = useRef<{ x: number; y: number } | null>(null)
   const trayIds = useRef<Set<string>>(new Set())
+  const sheetTypes = useRef<Record<string, string>>({})
+  const commitToast = useRef<number | null>(null)
+  const handleFrom = useRef<number | null>(null)
+  const last = useLastImport(space.id)
+  const { undo: undoLast, busy: undoBusy } = useImportUndo(space.id)
+  // 这块面板里写的那一批撤过了（不管是在面板、提示条还是操作记录里撤的）
+  const undone = Boolean(result && last?.result === result && last.undone)
   const notext = useMemo(
     () => new URLSearchParams(window.location.search).get('notext') === '1',
     [],
@@ -241,7 +262,7 @@ export function PoiSheetImport({
     setPlaced({})
     setError(null)
     setResult(null)
-    setUndone(false)
+    setExpanded(false)
     setFileName('')
     setSheetName('')
     setColumnNote(null)
@@ -273,7 +294,6 @@ export function PoiSheetImport({
     setPhase('parsing')
     setError(null)
     setResult(null)
-    setUndone(false)
     setPlaced({})
     setInputs([])
     setSheetName('')
@@ -286,7 +306,9 @@ export function PoiSheetImport({
       const { columns, note } = columnsOf(sheet)
       setSheetName(sheet.sheetName)
       setColumnNote(note)
-      setInputs(rowInputsOf(sheet, columns, sheet.headerRow))
+      const next = rowInputsOf(sheet, columns, sheet.headerRow)
+      sheetTypes.current = Object.fromEntries(next.map((row) => [row.id, row.typeName.trim()]))
+      setInputs(next)
       setPhase('review')
     } catch (reason) {
       setInputs([])
@@ -295,12 +317,25 @@ export function PoiSheetImport({
     }
   }, [])
 
+  useEffect(() => {
+    if (!controlRef) return
+    controlRef.current = { pick: () => fileInput.current?.click(), open: (f) => void openFile(f) }
+    return () => {
+      controlRef.current = null
+    }
+  }, [controlRef, openFile])
+
   // 文件拖进空间页：整页虚线投放面；不拦普通文字拖放
   useEffect(() => {
     const hasFiles = (event: DragEvent) =>
       Array.from(event.dataTransfer?.types ?? []).includes('Files')
+    // 拖的全是图片（往图标库里放）就不摆「松手读这张表」
+    const onlyImages = (event: DragEvent) => {
+      const items = Array.from(event.dataTransfer?.items ?? [])
+      return items.length > 0 && items.every((i) => /^image\/|zip/.test(i.type))
+    }
     const enter = (event: DragEvent) => {
-      if (!hasFiles(event)) return
+      if (!hasFiles(event) || onlyImages(event)) return
       event.preventDefault()
       dragDepth.current += 1
       setFileOver(true)
@@ -505,18 +540,22 @@ export function PoiSheetImport({
     [types],
   )
 
-  const deps = useMemo<ImportWriteDeps>(
-    () => ({
-      create: (payload, key) =>
-        api.poi.create(payload as never, { context: { idempotencyKey: key } }),
-      update: (payload, key) =>
-        api.poi.update(payload as never, { context: { idempotencyKey: key } }),
-      remove: (id, expectedVersion, key) =>
-        api.poi.delete({ id, expectedVersion }, { context: { idempotencyKey: key } }),
-      get: (id) => api.poi.get({ id }),
-    }),
-    [],
-  )
+  /** 每行的分类下拉：表里写了项目里没有的分类，就多一项「新建「X」」，改选已有后还能选回来 */
+  const typeOptionsOf = (row: ImportRow) => {
+    const fromSheet = sheetTypes.current[row.id] ?? ''
+    const known = fromSheet && types.some((type) => typeKey(type.name.zh) === typeKey(fromSheet))
+    if (!fromSheet || known) return typeOptions
+    return [...typeOptions, { value: NEW_TYPE, label: `新建「${fromSheet}」` }]
+  }
+
+  const deps = useMemo(() => importDeps(projectId), [projectId])
+
+  // 提示条上的「撤销」只能用一次：撤过（任何入口）就把提示条收起来
+  useEffect(() => {
+    if (!undone || commitToast.current === null) return
+    toast.dismiss(commitToast.current)
+    commitToast.current = null
+  }, [undone, toast])
 
   const refresh = useCallback(async () => {
     await Promise.all([
@@ -526,35 +565,13 @@ export function PoiSheetImport({
     ])
   }, [qc, projectId])
 
-  const undoNow = useCallback(
-    async (written: ImportResult) => {
-      setUndoBusy(true)
-      try {
-        const undoneResult = await undoImport(written, deps)
-        setUndone(true)
-        await refresh()
-        toast.toast({
-          title: `已撤销：删掉 ${undoneResult.removed} 个，还原 ${undoneResult.restored} 个`,
-          description: undoneResult.kept.length
-            ? `${undoneResult.kept.length} 个导入后被人改过，保留不动`
-            : undefined,
-          tone: 'neutral',
-        })
-      } catch (reason) {
-        toast.toast({ title: '撤销没完成', description: (reason as Error).message, tone: 'danger' })
-      } finally {
-        setUndoBusy(false)
-      }
-    },
-    [deps, refresh, toast],
-  )
-
   const commit = async () => {
     if (!count) return
     setPhase('writing')
     setError(null)
     try {
       const written = await applyImport(rows, context, deps)
+      rememberImport({ spaceId: space.id, projectId, fileName, result: written })
       setResult(written)
       setPhase('done')
       setPlaced({})
@@ -562,13 +579,21 @@ export function PoiSheetImport({
       await refresh()
       const added = written.created.length
       const changed = written.updated.length
-      toast.toast({
+      const typesAdded = written.createdTypes.length
+      commitToast.current = toast.toast({
         title: `已放上 ${added + changed} 个点位`,
-        description: [added ? `新建 ${added} 个` : null, changed ? `更新 ${changed} 个` : null]
+        description: [
+          added ? `新建 ${added} 个` : null,
+          changed ? `更新 ${changed} 个` : null,
+          typesAdded ? `新分类 ${typesAdded} 个` : null,
+        ]
           .filter(Boolean)
           .join(' · '),
         tone: 'success',
-        onUndo: () => void undoNow(written),
+        onUndo: () => {
+          commitToast.current = null
+          void undoLast()
+        },
       })
     } catch (reason) {
       setPhase('review')
@@ -594,7 +619,7 @@ export function PoiSheetImport({
           if (file) void openFile(file)
         }}
       />
-      <span className="hidden tablet:inline-flex">
+      <span className={hideTrigger ? 'hidden' : 'hidden tablet:inline-flex'}>
         <ObjButton
           variant="secondary"
           ariaLabel="导入表格"
@@ -608,6 +633,7 @@ export function PoiSheetImport({
         </ObjButton>
       </span>
       {phase === 'closed' &&
+        !hideTrigger &&
         createPortal(
           <span className="fixed right-4 bottom-(--zj-layout-bottom-nav) z-(--zj-z-nav) tablet:hidden">
             <ObjButton
@@ -749,22 +775,42 @@ export function PoiSheetImport({
   const statusCell = (row: ImportRow, compact = false) => {
     const mark = markOf(row)
     const tone = toneOf(row)
-    const fix = rowFix(row)
+    const fix = row.included ? rowFix(row) : null
+    const detail = leadIssue(row)?.detail ?? (row.newType ? row.newType : undefined)
     if (compact)
       return (
-        <span className={cx('flex items-center gap-1 text-small', tone)}>
+        <span className={cx('flex items-center gap-1 text-small', tone)} title={detail}>
           <IconFor code={mark} />
-          {!notext && <span>{statusText(row)}</span>}
+          {!notext && <span className="whitespace-nowrap">{statusText(row)}</span>}
         </span>
       )
     return (
-      <span className={cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-small', tone)}>
-        <IconFor code={mark} />
-        {!notext && <span>{statusText(row)}</span>}
+      <span
+        className={cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-small', tone)}
+        title={detail}
+      >
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <IconFor code={mark} />
+          {!notext && <span>{statusText(row)}</span>}
+        </span>
         {fix}
       </span>
     )
   }
+
+  const positionText = (row: ImportRow) => {
+    if (row.pixel) return <span>{`${row.pixel.x}, ${row.pixel.y}`}</span>
+    // 已有点位没给新位置：沿用原位
+    if (row.targetPixel)
+      return <span className="text-text-muted">{`${row.targetPixel.x}, ${row.targetPixel.y}`}</span>
+    return <span className="text-text-muted">{row.geo ? '需落位' : '待放'}</span>
+  }
+
+  // csv 只有一张表，表名就是文件名，不再重复
+  const sheetLabel =
+    sheetName && !/\.csv$/i.test(fileName) && sheetName !== fileName.replace(/\.[^.]+$/, '')
+      ? sheetName
+      : ''
 
   const panel =
     phase === 'closed'
@@ -773,14 +819,54 @@ export function PoiSheetImport({
           <section
             aria-label="点位表导入"
             data-testid="zj-poi-import-panel"
-            className="fixed inset-x-4 bottom-4 z-(--zj-z-overlay) mx-auto flex max-h-(--zj-layout-sheet) w-auto max-w-(--zj-layout-content) flex-col overflow-hidden rounded-panel border border-line-hairline bg-surface-card shadow-lg tablet:top-(--zj-layout-topbar) tablet:right-4 tablet:left-auto tablet:bottom-4 tablet:mx-0 tablet:max-h-none tablet:w-(--zj-layout-sheet) desktop:w-(--zj-layout-dialog-wide)"
+            data-expanded={expanded ? '' : undefined}
+            className={cx(
+              // 手机：停在底部导航上方；抓手上拉铺到顶栏下
+              'fixed inset-x-4 bottom-(--zj-layout-bottom-nav) z-(--zj-z-overlay) mx-auto mb-2 flex w-auto max-w-(--zj-layout-content) flex-col overflow-hidden rounded-panel border border-line-hairline bg-surface-card shadow-lg',
+              expanded ? 'top-(--zj-layout-topbar) mt-2' : 'max-h-(--zj-layout-sheet)',
+              'tablet:top-(--zj-layout-topbar) tablet:right-4 tablet:left-auto tablet:bottom-4 tablet:mx-0 tablet:mt-0 tablet:mb-0 tablet:max-h-none tablet:w-(--zj-layout-sheet) desktop:w-(--zj-layout-dialog-wide)',
+            )}
           >
-            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line-hairline px-4 py-3">
+            <button
+              type="button"
+              aria-label={expanded ? '收起点位表' : '展开点位表'}
+              aria-expanded={expanded}
+              data-testid="zj-poi-import-handle"
+              className={cx(
+                focusRing,
+                'flex h-(--zj-touch-admin) w-full shrink-0 touch-none items-center justify-center tablet:hidden',
+              )}
+              onPointerDown={(event) => {
+                handleFrom.current = event.clientY
+                // 上拉时手指会离开抓手：抓住指针，松手仍算在抓手上
+                event.currentTarget.setPointerCapture?.(event.pointerId)
+              }}
+              onPointerCancel={() => {
+                handleFrom.current = null
+              }}
+              onPointerUp={(event) => {
+                const from = handleFrom.current
+                handleFrom.current = null
+                if (from === null) return
+                const dy = event.clientY - from
+                if (dy < -16) setExpanded(true)
+                else if (dy > 16) setExpanded(false)
+                else setExpanded((open) => !open)
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                setExpanded((open) => !open)
+              }}
+            >
+              <span aria-hidden className="h-1 w-12 rounded-round bg-line-strong" />
+            </button>
+            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line-hairline px-4 pb-3 tablet:pt-3">
               <div className="flex min-w-0 flex-col gap-0">
                 <h2 className="text-body-large text-text-primary">点位表</h2>
                 <p className="truncate text-caption text-text-muted">
                   <span className="font-mono">{fileName || '—'}</span>
-                  {sheetName && <span> · {sheetName}</span>}
+                  {sheetLabel && <span> · {sheetLabel}</span>}
                   {columnNote && !notext && <span> · {columnNote}</span>}
                 </p>
               </div>
@@ -794,7 +880,7 @@ export function PoiSheetImport({
                     ariaLabel="撤销这次导入"
                     className="min-h-(--zj-touch-admin) tablet:min-h-0"
                     loading={undoBusy}
-                    onPress={() => void undoNow(result)}
+                    onPress={() => void undoLast()}
                     data-testid="zj-poi-import-undo"
                   >
                     <Undo2 className="size-4" aria-hidden />
@@ -830,17 +916,29 @@ export function PoiSheetImport({
               {phase === 'parsing' ? (
                 <p className="px-4 py-6 text-body text-text-secondary">正在读表</p>
               ) : phase === 'done' && result ? (
-                <div className="flex flex-col gap-2 px-4 py-6">
-                  <p className="text-body-large text-text-primary">
-                    已放上{' '}
-                    <span className="font-mono">
-                      {result.created.length + result.updated.length}
-                    </span>{' '}
-                    个点位
-                  </p>
+                <div className="flex flex-col gap-2 px-4 py-6" data-testid="zj-poi-import-done">
+                  {undone ? (
+                    <p className="flex items-center gap-2 text-body-large text-text-primary">
+                      <Undo2 {...icon} aria-hidden /> 已撤销
+                    </p>
+                  ) : (
+                    <p className="text-body-large text-text-primary">
+                      已放上{' '}
+                      <span className="font-mono">
+                        {result.created.length + result.updated.length}
+                      </span>{' '}
+                      个点位
+                    </p>
+                  )}
                   <p className="text-small text-text-muted">
                     新建 <span className="font-mono">{result.created.length}</span> 个 · 更新{' '}
                     <span className="font-mono">{result.updated.length}</span> 个
+                    {result.createdTypes.length > 0 && (
+                      <>
+                        {' '}
+                        · 新分类 <span className="font-mono">{result.createdTypes.length}</span> 个
+                      </>
+                    )}
                     {result.skipped.length > 0 && (
                       <>
                         {' '}
@@ -848,7 +946,12 @@ export function PoiSheetImport({
                       </>
                     )}
                   </p>
-                  <ul className="mt-2 flex max-h-(--zj-layout-sheet) flex-col divide-y divide-line-hairline overflow-auto rounded-card border border-line-hairline">
+                  <ul
+                    className={cx(
+                      'mt-2 flex max-h-(--zj-layout-sheet) flex-col divide-y divide-line-hairline overflow-auto rounded-card border border-line-hairline',
+                      undone && 'opacity-50',
+                    )}
+                  >
                     {result.created.map((item) => (
                       <li
                         key={item.rowId}
@@ -894,7 +997,16 @@ export function PoiSheetImport({
                       <CircleAlert {...icon} aria-hidden /> {error}
                     </p>
                   )}
-                  <table className="w-full table-fixed border-collapse text-left">
+                  <table
+                    className="w-full table-fixed border-collapse text-left"
+                    // 列宽按间距阶梯拼：类型 96+48，状态 96+64（短语一行放下）
+                    style={
+                      {
+                        '--zj-import-type-col': 'calc(var(--zj-space-24) + var(--zj-space-12))',
+                        '--zj-import-status-col': 'calc(var(--zj-space-24) + var(--zj-space-16))',
+                      } as CSSProperties
+                    }
+                  >
                     <thead className="sticky top-0 z-(--zj-z-raised) bg-surface-card">
                       <tr className="border-b border-line-hairline text-caption text-text-muted">
                         <th className="w-8 px-2 py-2 font-normal">
@@ -902,28 +1014,33 @@ export function PoiSheetImport({
                         </th>
                         <th className="hidden w-8 px-2 py-2 font-normal desktop:table-cell">行</th>
                         <th className="px-2 py-2 font-normal">名称</th>
-                        <th className="w-(--zj-layout-menu) px-2 py-2 font-normal">类型</th>
+                        <th className="w-24 px-2 py-2 font-normal tablet:w-(--zj-import-type-col)">
+                          类型
+                        </th>
                         <th className="hidden w-24 px-2 py-2 font-normal desktop:table-cell">
                           位置
                         </th>
-                        <th className="hidden w-24 px-2 py-2 font-normal desktop:table-cell">
+                        <th className="hidden w-(--zj-import-status-col) px-2 py-2 font-normal desktop:table-cell">
                           状态
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map((row) => {
-                        const blocking = row.issues.some((item) => item.blocking)
+                        const blocking = isError(row)
                         return (
                           <tr
                             key={row.id}
                             data-testid="zj-poi-import-row"
                             data-line={row.line}
-                            data-state={blocking ? 'error' : row.action}
+                            data-state={
+                              !row.included ? 'excluded' : blocking ? 'error' : row.action
+                            }
                             className={cx(
                               'border-b border-line-hairline align-top last:border-0',
                               blocking && 'bg-(--zj-status-danger-subtle)',
-                              !blocking &&
+                              row.included &&
+                                !blocking &&
                                 row.issues.some((item) => item.code === 'same_name_elsewhere') &&
                                 'bg-(--zj-status-warning-subtle)',
                               !row.included && 'opacity-50',
@@ -945,9 +1062,10 @@ export function PoiSheetImport({
                               <Input
                                 className="min-h-(--zj-touch-admin) tablet:min-h-0"
                                 aria-label={`第 ${row.line} 行名称`}
-                                aria-invalid={row.issues.some(
-                                  (item) => item.code === 'missing_name',
-                                )}
+                                aria-invalid={
+                                  row.included &&
+                                  row.issues.some((item) => item.code === 'missing_name')
+                                }
                                 value={row.name}
                                 onChange={(event) => patch(row.id, { name: event.target.value })}
                               />
@@ -958,38 +1076,29 @@ export function PoiSheetImport({
                               )}
                               <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-small desktop:hidden">
                                 <span className="font-mono text-caption text-text-muted">
-                                  {row.pixel
-                                    ? `${row.pixel.x}, ${row.pixel.y}`
-                                    : row.geo
-                                      ? '需落位'
-                                      : '待放'}
+                                  {positionText(row)}
                                 </span>
                                 {statusCell(row, true)}
                               </span>
                             </td>
-                            <td className="w-(--zj-layout-menu) px-2 py-2">
+                            <td className="px-2 py-2">
                               <Select
                                 className="min-h-(--zj-touch-admin) tablet:min-h-0"
                                 aria-label={`第 ${row.line} 行类型`}
-                                aria-invalid={row.issues.some(
-                                  (item) => item.code === 'type_unknown',
-                                )}
-                                options={typeOptions}
-                                value={row.typeId ?? ''}
+                                options={typeOptionsOf(row)}
+                                value={row.newType ? NEW_TYPE : (row.typeId ?? '')}
                                 onValueChange={(value) => {
+                                  if (value === NEW_TYPE) {
+                                    patch(row.id, { typeName: sheetTypes.current[row.id] ?? '' })
+                                    return
+                                  }
                                   const type = types.find((item) => item.id === value)
                                   patch(row.id, { typeName: type?.name.zh ?? '' })
                                 }}
                               />
                             </td>
                             <td className="hidden px-2 py-2 font-mono text-caption text-text-secondary desktop:table-cell">
-                              {row.pixel ? (
-                                `${row.pixel.x}, ${row.pixel.y}`
-                              ) : (
-                                <span className="text-text-muted">
-                                  {row.geo ? '需落位' : '待放'}
-                                </span>
-                              )}
+                              {positionText(row)}
                             </td>
                             <td className="hidden px-2 py-2 desktop:table-cell">
                               {statusCell(row)}

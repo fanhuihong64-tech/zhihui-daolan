@@ -1,3 +1,3 @@
--- 回退 0050：去掉图标库显示名、恢复不了被合并的简介/讲解稿（合并是单向的），删多对多表。
+-- 回退 0050：去掉图标库显示名、删点位多分类链接表（pois.type_id 仍是第一个分类，旧接口照常）。
 ALTER TABLE project_poi_icons DROP COLUMN IF EXISTS name;
 DROP TABLE IF EXISTS poi_type_links;

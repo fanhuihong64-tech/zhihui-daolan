@@ -40,6 +40,13 @@ import {
 } from './operations.pg.js'
 import { toPoi } from './repository.pg.js'
 
+/** 编号是不是按这个名称自动生成的：名称首字母（可带同名去重的数字尾巴） */
+export function isAutoPoiCode(code: string, name: string): boolean {
+  const base = poiCodeBase(name)
+  if (!code.toUpperCase().startsWith(base.toUpperCase())) return false
+  return /^\d*$/.test(code.slice(base.length))
+}
+
 type PoiPatch = {
   typeId?: string | null | undefined
   /** 分类多选：传了就整组替换链接；typeId 同步成第一个 */
@@ -88,6 +95,10 @@ export class PoiEditor {
           tx
             .select({ poiId: poiTypeLinks.poiId, typeId: poiTypeLinks.typeId })
             .from(poiTypeLinks)
+            .innerJoin(
+              poiTypes,
+              and(eq(poiTypes.id, poiTypeLinks.typeId), isNull(poiTypes.deletedAt)),
+            )
             .where(
               inArray(
                 poiTypeLinks.poiId,
@@ -409,6 +420,17 @@ export class PoiEditor {
     try {
       const row = await withTenant(this.#db, actor.tenantId, async (tx) => {
         const [beforeRow] = await tx.select().from(pois).where(eq(pois.id, input.id))
+        // 改名且编号是按旧名称自动生成的（没人手改过）：编号跟着新名称重新生成，同空间内仍唯一
+        if (
+          input.code === undefined &&
+          input.name &&
+          input.name.zh.trim() !== current.name.zh.trim() &&
+          current.code &&
+          isAutoPoiCode(current.code, current.name.zh)
+        ) {
+          const taken = (await this.#takenCodes(tx, space.id)).filter((c) => c !== current.code)
+          patch.code = uniquePoiCode(poiCodeBase(input.name.zh), taken)
+        }
         const [updated] = await tx
           .update(pois)
           .set({ ...patch, version: sql`${pois.version} + 1` })
@@ -428,7 +450,24 @@ export class PoiEditor {
             updatedBy: null,
           })
         }
-        if (input.typeIds !== undefined) await this.#writeTypeLinks(tx, actor, updated as PoiRow, input.typeIds)
+        if (input.typeIds !== undefined)
+          await this.#writeTypeLinks(tx, actor, updated as PoiRow, input.typeIds)
+        else if (input.typeId !== undefined && input.typeId !== current.typeId) {
+          // 旧写法只改 typeId（导入、类型合并）：它就是新的第一个分类，原第一个分类换掉，其余分类保留
+          const others = (
+            await tx
+              .select({ typeId: poiTypeLinks.typeId })
+              .from(poiTypeLinks)
+              .where(eq(poiTypeLinks.poiId, current.id))
+              .orderBy(poiTypeLinks.sort, poiTypeLinks.createdAt)
+          )
+            .map((l) => l.typeId)
+            .filter((id) => id !== current.typeId && id !== input.typeId)
+          await this.#writeTypeLinks(tx, actor, updated as PoiRow, [
+            ...(input.typeId ? [input.typeId] : []),
+            ...others,
+          ])
+        }
         await this.#audit(tx, actor, 'poi.updated', updated, {
           before: { name: current.name, pixel: current.pixel, iconKey: current.iconKey },
           after: { ...patch, location: undefined },
