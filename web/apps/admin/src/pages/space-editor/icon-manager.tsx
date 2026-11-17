@@ -153,7 +153,7 @@ export function IconManager({
 
   const options = [
     { value: SKIP, label: '不导入' },
-    ...POI_ICON_KEYS.map((k) => ({ value: k, label: POI_ICON_LABELS[k] })),
+    ...POI_ICON_KEYS.map((k) => ({ value: k, label: POI_ICON_LABELS[k] ?? k })),
   ]
 
   return (

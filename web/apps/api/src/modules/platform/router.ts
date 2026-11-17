@@ -45,6 +45,9 @@ export function createPlatformRouters(
       createCustomerProject: guarded.platform.createCustomerProject.handler(({ input, context }) =>
         need(service).createCustomerProject(actorOf(context), input),
       ),
+      attachCustomerProject: guarded.platform.attachCustomerProject.handler(({ input, context }) =>
+        need(service).attachCustomerProject(actorOf(context), input),
+      ),
       createCustomerAdmin: guarded.platform.createCustomerAdmin.handler(({ input, context }) =>
         need(service).createCustomerAdmin(actorOf(context), input),
       ),

@@ -448,6 +448,32 @@ export const platform = {
     )
     .output(platformProjectCreatedSchema),
 
+  attachCustomerProject: base
+    .meta({ permission: 'platform.tenant.manage', idempotent: true })
+    .route({
+      method: 'POST',
+      path: `${API_PREFIX}/platform/customers/{id}/attached-projects`,
+      summary: '给客户挂上一个已有项目（平台）',
+      description:
+        '把一个已有项目的空间、点位、类型、媒体、讲解与路网整份复制到这个客户名下（源项目保持不动，设备与发布包不跟过来）。源项目可以是任意客户的；名称、短码在同客户内不重复。',
+      tags,
+    })
+    .errors(errorsFor('PLATFORM_ONLY', 'NOT_FOUND', 'PROJECT_NOT_FOUND', 'NAME_TAKEN'))
+    .input(
+      z.object({
+        id: idSchema.meta({ description: '目标客户（租户）ID' }),
+        sourceProjectId: idSchema.meta({ description: '要挂过来的源项目 ID' }),
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .optional()
+          .meta({ description: '不传时沿用源项目名称' }),
+      }),
+    )
+    .output(platformProjectCreatedSchema),
+
   createCustomerAdmin: base
     .meta({ permission: 'platform.tenant.manage', idempotent: true })
     .route({

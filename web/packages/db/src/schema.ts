@@ -292,6 +292,36 @@ export const poiTypes = pgTable(
   ],
 )
 
+/**
+ * 点位与分类的多对多（迁移 0050）：一个点位可以属于多个分类（游客既能按「景点」也能按「亲子」找到它）。
+ * pois.type_id 保留为第一个分类（终端内容包与旧接口读它，向下兼容）。
+ */
+export const poiTypeLinks = pgTable(
+  'poi_type_links',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    poiId: uuid('poi_id')
+      .notNull()
+      .references(() => pois.id, { onDelete: 'cascade' }),
+    typeId: uuid('type_id')
+      .notNull()
+      .references(() => poiTypes.id, { onDelete: 'cascade' }),
+    sort: integer('sort').notNull().default(0),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('poi_type_links_key').on(t.poiId, t.typeId),
+    index('poi_type_links_type_idx').on(t.tenantId, t.typeId),
+    index('poi_type_links_project_idx').on(t.tenantId, t.projectId),
+  ],
+)
+
 /** 点位（POI）：底图像素坐标必有；WGS-84 位置可实测或按配准推算（geo_source）。 */
 export const pois = pgTable(
   'pois',

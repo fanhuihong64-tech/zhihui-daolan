@@ -2,14 +2,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import type { PlatformCustomerMember, PlatformProject } from '@zhijing/contract'
 import { toUserFacingError } from '@zhijing/sdk'
-import { Field, Input, Sheet, useToast } from '@zhijing/ui'
-import { ChevronRight, Plus, UserPlus } from 'lucide-react'
+import { Field, Input, Notice, Sheet, Skeleton, useToast } from '@zhijing/ui'
+import { ChevronRight, Plus, Search, UserPlus } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '../../api/client.ts'
-import { platformKeys } from '../../api/queries.ts'
+import { platformKeys, usePlatformProjects } from '../../api/queries.ts'
 import { platformOnly } from '../../auth/apply-session.ts'
 import { can, useSession } from '../../auth/session.tsx'
-import { Card, ObjButton, Surface } from '../../objects/components.tsx'
+import { Card, ObjButton, Slot, Surface } from '../../objects/components.tsx'
 import { useEnterUnit } from '../../shell/unit-bar.tsx'
 import { formatMoment } from '../format.ts'
 import { Page } from '../page.tsx'
@@ -29,6 +29,7 @@ export function PlatformCustomerPage() {
   const { enter } = useEnterUnit()
   const canManage = can(session, 'platform.tenant.manage')
   const [projectOpen, setProjectOpen] = useState(false)
+  const [attachOpen, setAttachOpen] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
   const detail = useQuery({
     queryKey: ['platform', 'customer', id] as const,
@@ -75,19 +76,6 @@ export function PlatformCustomerPage() {
           <span>开通于 {formatMoment(customer.createdAt)}</span>
         </span>
       }
-      actions={
-        canManage && projects.length > 0 ? (
-          <ObjButton
-            variant="primary"
-            size="sm"
-            onPress={() => setProjectOpen(true)}
-            data-testid="zj-new-project"
-          >
-            <Plus {...icon} aria-hidden />
-            新建项目
-          </ObjButton>
-        ) : undefined
-      }
     >
       <div className="flex flex-col gap-8">
         <section aria-label="项目" className="flex flex-col gap-3">
@@ -97,48 +85,53 @@ export function PlatformCustomerPage() {
               {projects.length}
             </span>
           </h2>
-          {projects.length === 0 ? (
-            <div className="py-4">
-              <Surface className="flex flex-col items-start gap-4">
-                <div className="flex flex-col gap-1">
-                  <p className="text-body text-text-primary">这个客户还没有项目</p>
-                  <p className="text-small text-text-secondary">建一个就能传底图、落点位。</p>
-                </div>
-                {canManage && (
-                  <ObjButton
-                    variant="primary"
-                    onPress={() => setProjectOpen(true)}
-                    data-testid="zj-new-project"
-                  >
-                    <Plus {...icon} aria-hidden />
-                    新建项目
-                  </ObjButton>
-                )}
-              </Surface>
-            </div>
-          ) : (
-            <ul className="flex flex-col gap-2" aria-label={`${customer.name}的项目`}>
-              {projects.map((p) => (
-                <li key={p.id}>
-                  <Card className="zj-obj-card--row" onClick={() => void openProject(p)}>
-                    <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="flex min-w-0 items-baseline gap-2">
-                        <span className="truncate text-body text-text-primary">{p.name}</span>
-                        <span className="shrink-0 font-mono text-small text-text-muted">
-                          {p.code}
+          <Slot id="customer-projects" filled={projects.length > 0}>
+            <span className="zj-obj-slot__name">这个客户的项目</span>
+            {projects.length === 0 ? (
+              <span className="zj-obj-slot__body">这个客户还没有项目</span>
+            ) : (
+              <ul className="flex flex-col gap-2" aria-label={`${customer.name}的项目`}>
+                {projects.map((p) => (
+                  <li key={p.id}>
+                    <Card className="zj-obj-card--row" onClick={() => void openProject(p)}>
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex min-w-0 items-baseline gap-2">
+                          <span className="truncate text-body text-text-primary">{p.name}</span>
+                          <span className="shrink-0 font-mono text-small text-text-muted">
+                            {p.code}
+                          </span>
+                        </span>
+                        <span className="truncate text-small text-text-secondary">
+                          简称 {p.shortName ?? p.code} · 点位 {p.pois} · 设备 {p.devicesOnline}/
+                          {p.devices}
                         </span>
                       </span>
-                      <span className="truncate text-small text-text-secondary">
-                        简称 {p.shortName ?? p.code} · 点位 {p.pois} · 设备 {p.devicesOnline}/
-                        {p.devices}
-                      </span>
-                    </span>
-                    <ChevronRight {...icon} aria-hidden className="shrink-0 text-text-muted" />
-                  </Card>
-                </li>
-              ))}
-            </ul>
-          )}
+                      <ChevronRight {...icon} aria-hidden className="shrink-0 text-text-muted" />
+                    </Card>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canManage && (
+              <span className="mt-2 flex flex-wrap items-center gap-2">
+                <ObjButton
+                  variant="primary"
+                  onPress={() => setAttachOpen(true)}
+                  data-testid="zj-attach-project"
+                >
+                  挂上已有项目
+                </ObjButton>
+                <ObjButton
+                  variant="secondary"
+                  onPress={() => setProjectOpen(true)}
+                  data-testid="zj-new-project"
+                >
+                  <Plus {...icon} aria-hidden />
+                  新建项目
+                </ObjButton>
+              </span>
+            )}
+          </Slot>
         </section>
 
         <section aria-label="管理员" className="flex flex-col gap-3">
@@ -204,6 +197,21 @@ export function PlatformCustomerPage() {
               invalidate()
               setProjectOpen(false)
               await enter(customer.id, { projectId })
+            }}
+          />
+          <AttachProjectsSheet
+            open={attachOpen}
+            onOpenChange={setAttachOpen}
+            customerId={customer.id}
+            customerName={customer.name}
+            ownProjectIds={projects.map((p) => p.id)}
+            onAttached={(n) => {
+              invalidate()
+              setAttachOpen(false)
+              toast({
+                title: n === 1 ? '项目已挂到这个客户名下' : `已挂上 ${n} 个项目`,
+                tone: 'success',
+              })
             }}
           />
           <AddAdminSheet
@@ -464,6 +472,176 @@ function AddAdminSheet({
           </Field>
         </form>
       )}
+    </Sheet>
+  )
+}
+
+/**
+ * 挂上已有项目：平台上的项目（别的客户、样板项目都可以）可搜索、可多选，
+ * 选中后整份复制到这个客户名下，源项目不动。
+ */
+function AttachProjectsSheet({
+  open,
+  onOpenChange,
+  customerId,
+  customerName,
+  ownProjectIds,
+  onAttached,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  customerId: string
+  customerName: string
+  ownProjectIds: readonly string[]
+  onAttached: (count: number) => void
+}) {
+  const { toast } = useToast()
+  const projects = usePlatformProjects()
+  const [query, setQuery] = useState('')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (open) {
+      setQuery('')
+      setPicked(new Set())
+      setError('')
+    }
+  }, [open])
+
+  const own = new Set(ownProjectIds)
+  const candidates = (projects.data?.items ?? []).filter((p) => !own.has(p.id))
+  const q = query.trim().toLowerCase()
+  const listed = candidates.filter(
+    (p) =>
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.code.toLowerCase().includes(q) ||
+      p.tenantName.toLowerCase().includes(q),
+  )
+
+  const toggle = (id: string) => {
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const submit = async () => {
+    if (!picked.size) return
+    setBusy(true)
+    setError('')
+    let done = 0
+    try {
+      for (const sourceProjectId of picked) {
+        await api.platform.attachCustomerProject(
+          { id: customerId, sourceProjectId },
+          { context: { idempotencyKey: crypto.randomUUID() } },
+        )
+        done += 1
+      }
+      onAttached(done)
+    } catch (err) {
+      const e = toUserFacingError(err)
+      // 已经挂上的保留（复制是一个个项目做的），这里说清成功几个、卡在哪个
+      setError(`已挂上 ${done} 个，后面这个没挂成：${e.reason}。${e.action}`)
+      if (done > 0) onAttached(done)
+      else toast({ title: '没有挂上', description: `${e.reason}。${e.action}`, tone: 'danger' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="挂上已有项目"
+      description={`把平台上的项目整份复制到「${customerName}」名下，原来的项目不动。`}
+      footer={
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-caption text-text-muted">
+            {picked.size ? `选了 ${picked.size} 个` : '点项目选进来'}
+          </span>
+          <span className="flex items-center gap-2">
+            <ObjButton variant="secondary" onPress={() => onOpenChange(false)}>
+              取消
+            </ObjButton>
+            <ObjButton
+              variant="primary"
+              disabled={!picked.size}
+              loading={busy}
+              onPress={() => void submit()}
+            >
+              {picked.size > 1 ? `挂上 ${picked.size} 个项目` : '挂上这个项目'}
+            </ObjButton>
+          </span>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Input
+          aria-label="搜索项目"
+          placeholder="项目名、短码或客户名"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          leading={<Search {...icon} aria-hidden />}
+        />
+        {error && <Notice tone="danger">{error}</Notice>}
+        {projects.isPending ? (
+          <div className="flex flex-col gap-2" aria-busy>
+            <Skeleton className="h-16" />
+            <Skeleton className="h-16" />
+            <Skeleton className="h-16" />
+          </div>
+        ) : listed.length === 0 ? (
+          <Surface className="flex flex-col gap-1">
+            <p className="text-body text-text-primary">
+              {candidates.length ? '没有匹配的项目' : '平台上还没有别的项目'}
+            </p>
+            <p className="text-small text-text-secondary">
+              {candidates.length ? '换个词试试，或清空搜索' : '可以先用「新建项目」建一个'}
+            </p>
+          </Surface>
+        ) : (
+          <ul className="flex flex-col gap-2" aria-label="可挂的项目">
+            {listed.map((p) => (
+              <li key={p.id}>
+                <Card
+                  selected={picked.has(p.id)}
+                  onClick={() => toggle(p.id)}
+                  className="zj-obj-card--row"
+                  data-testid={`zj-attach-source-${p.id}`}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate text-body text-text-primary">{p.name}</span>
+                      <span className="shrink-0 font-mono text-small text-text-muted">
+                        {p.code}
+                      </span>
+                    </span>
+                    <span className="truncate text-small text-text-secondary">
+                      {p.tenantName} · 点位 {p.pois} · 设备 {p.devices}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden
+                    data-picked={picked.has(p.id) ? '' : undefined}
+                    className={
+                      picked.has(p.id)
+                        ? 'size-4 shrink-0 rounded-round bg-accent-fill'
+                        : 'size-4 shrink-0 rounded-round border border-line-strong'
+                    }
+                  />
+                </Card>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </Sheet>
   )
 }

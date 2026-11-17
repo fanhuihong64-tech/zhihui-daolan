@@ -154,6 +154,8 @@ describe.skipIf(!hasTestDatabase())('B3-5 下发即通知（PostgreSQL）', () =
       downloads,
       signingKey: key,
       enqueueBuild: (job) => service.build(job.tenantId, job.releaseId),
+      // 测试不等 20 秒：tick 一到就把「送达后没回执」的目标当作超时
+      staleDeliveryMs: 0,
     })
     const release = await service.create(ACTOR, { projectId: ids.project, notes: '首版' })
     expect(release.status).toBe('ready')
@@ -213,6 +215,52 @@ describe.skipIf(!hasTestDatabase())('B3-5 下发即通知（PostgreSQL）', () =
     bus.sent.length = 0
     await service.advance(TENANT, rollout.id)
     expect(bus.sent.filter((s) => s.message.op === 'command')).toHaveLength(0)
+  })
+
+  it('指令送达后没有回执：tick 重投同一条指令，不需要重新发布', async () => {
+    bus.online = new Set([devices.a])
+    bus.sent.length = 0
+    const rollout = await service.createRollout(ACTOR, {
+      releaseId,
+      targetKind: 'device',
+      targetDeviceId: devices.a,
+      strategy: 'immediate',
+      failureThreshold: 20,
+      switchWhen: 'immediate',
+    })
+    const commands = () =>
+      bus
+        .envelopes(devices.a, 'command')
+        .map(
+          (e) => e.payload as { commandId: string; kind: string; params: Record<string, unknown> },
+        )
+        .filter((p) => p.kind === 'updateContent')
+    expect(commands()).toHaveLength(1)
+
+    // 模拟「帧在网关这一跳丢了」：终端没收到、也没回执；tick 后应重投同一条指令
+    await service.tick([TENANT])
+    const retried = commands()
+    expect(retried.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(retried.map((c) => c.commandId)).size).toBe(1)
+
+    // 终端按重投的指令装完并回执：下发直接完成，不需要再发一版
+    const t = await target(rollout.id, devices.a)
+    const params = retried[0]?.params as { contentHash: string; releaseSeq: number }
+    await service.onCommandAck(TENANT, devices.a, {
+      commandId: t.command_id as string,
+      phase: 'received',
+      error: null,
+      result: null,
+    })
+    await service.onCommandAck(TENANT, devices.a, {
+      commandId: t.command_id as string,
+      phase: 'succeeded',
+      error: null,
+      result: { contentHash: params.contentHash, releaseSeq: params.releaseSeq, via: 'full' },
+    })
+    const done = await service.getRollout(ACTOR, rollout.id)
+    expect(done.status).toBe('completed')
+    expect(done.targets.every((x) => x.status === 'active')).toBe(true)
   })
 
   it('回执与「提示已显示」分别记成已通知、已显示', async () => {

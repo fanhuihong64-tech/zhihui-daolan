@@ -157,9 +157,9 @@ export async function buildSprites(
     const custom = overrides[key]
     const glyph: CanvasImageSource = custom
       ? await silhouette(custom, colors.ring).catch(() =>
-          loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring)),
+          loadSvg(tintSvg(POI_ICON_SVG[key] ?? '', colors.ring)),
         )
-      : await loadSvg(tintSvg(POI_ICON_SVG[key], colors.ring))
+      : await loadSvg(tintSvg(POI_ICON_SVG[key] ?? '', colors.ring))
     for (const selected of [false, true]) {
       // 底板 28（选中 32）+ 白描边 2；选中外加藤黄光圈
       const plate = selected ? 32 : 28

@@ -505,3 +505,60 @@ export function nextRotation(from: string | null, days: number): Date | null {
   if (!from) return null
   return new Date(Date.parse(from) + days * 86_400_000)
 }
+
+/**
+ * 设备列表「下发」一行（t3h）：最近一次下发里这台设备走到哪了。
+ * 终端收到后自动装、装完回执；失败的服务端按 5/10/20/40/60 秒退避自动重发，满 5 次才判失败。
+ * 返回 null = 这次下发不涉及本机。
+ */
+export function syncLabel(
+  t:
+    | {
+        status: string
+        retryCount?: number | undefined
+        errorCode: string | null
+        errorMessage: string | null
+        deliveredAt?: string | null | undefined
+      }
+    | undefined,
+): { text: string; tone: 'progress' | 'success' | 'danger' | 'muted' } | null {
+  if (!t) return null
+  const retries = t.retryCount ?? 0
+  switch (t.status) {
+    case 'active':
+      return { text: '已更新', tone: 'success' }
+    case 'failed':
+      return {
+        text: retries > 0 ? `下发失败（已自动重试 ${retries} 次）` : '下发失败',
+        tone: 'danger',
+      }
+    case 'pending':
+      return t.errorCode === 'AUTO_RESEND'
+        ? { text: `失败，等待第 ${retries + 1} 次重试`, tone: 'danger' }
+        : { text: '排队下发', tone: 'muted' }
+    case 'cancelled':
+    case 'superseded':
+      return null
+    case 'queued':
+      // 还没送进网关（多为离线）：上线后自动补发，和发布页「待送达」同一口径
+      if (!t.deliveredAt) return { text: '待送达，上线后自动更新', tone: 'muted' }
+      return { text: retries > 0 ? `重试中（第 ${retries} 次）` : '更新中', tone: 'progress' }
+    default:
+      return { text: retries > 0 ? `重试中（第 ${retries} 次）` : '更新中', tone: 'progress' }
+  }
+}
+
+/**
+ * 当前页签要列哪些行（t3h）：「已退役」页签只看退役；其余页签不列退役；
+ * 「全部」把退役的排在最后一起看。
+ */
+export function visibleFleetRows(
+  active: readonly FleetRow[],
+  retired: readonly FleetRow[],
+  filter: FleetFilter,
+  match: (r: FleetRow) => boolean,
+): FleetRow[] {
+  if (filter === 'retired') return retired.filter(match)
+  const rows = active.filter((r) => matchesFilter(r, filter) && match(r))
+  return filter === 'all' ? [...rows, ...retired.filter(match)] : rows
+}

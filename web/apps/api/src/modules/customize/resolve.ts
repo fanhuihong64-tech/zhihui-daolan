@@ -1,3 +1,4 @@
+import type { PackageCategory } from '@zhijing/contract'
 import {
   type CustomizePatch,
   customizeLayers,
@@ -5,6 +6,7 @@ import {
   resolveCustomization,
   templateById,
   toPackageTerminal,
+  typeCategoryKey,
 } from '@zhijing/contract'
 import { DEFAULT_CATEGORIES, normalizeLang, type Queryable } from '@zhijing/pack'
 
@@ -40,6 +42,57 @@ async function templatePatchOf(db: Queryable, templateId: string | null) {
 }
 
 /** 项目语种：与内容包收集同一规则（project_languages 已启用的，默认在前；没有时用 projects.languages） */
+/** 终端分类格子的兜底图标（分类自己没设图标、也没有点位用图标时） */
+const FALLBACK_CATEGORY_ICON = 'ic_poi_scenic'
+const ICON_KEY = /^ic_poi_[a-z_]+$/
+
+/**
+ * 项目分类 → 首页分类（跟随项目分类，t3g）：键 typeCategoryKey(id)，名称取分类的各语种名，
+ * 图标取分类的图标键（没有就用这个分类下点位最常用的图标），poiIconKeys 是这个分类下点位用到的图标
+ * （旧终端只认它来筛），poiTypeIds 是分类 id 本身（新终端按点位分类筛）。
+ */
+export async function projectCategoriesOf(
+  db: Queryable,
+  projectId: string,
+): Promise<Map<string, PackageCategory>> {
+  const rows = (
+    await db.query<{
+      id: string
+      name: Record<string, string | null>
+      icon_key: string | null
+      icons: string[] | null
+    }>(
+      `select t.id, t.name, t.icon_key,
+              (select array_agg(k.icon_key order by k.n desc, k.icon_key) from (
+                 select p.icon_key, count(*) as n from pois p
+                  where p.deleted_at is null and p.icon_key is not null
+                    and (p.type_id = t.id or exists (
+                      select 1 from poi_type_links l where l.poi_id = p.id and l.type_id = t.id))
+                  group by p.icon_key) k) as icons
+         from poi_types t
+        where t.project_id = $1 and t.deleted_at is null
+        order by t.sort, t.id`,
+      [projectId],
+    )
+  ).rows
+  const out = new Map<string, PackageCategory>()
+  for (const r of rows) {
+    const icons = (r.icons ?? []).filter((k) => ICON_KEY.test(k))
+    const names = Object.entries(r.name)
+      .filter(([, text]) => typeof text === 'string' && text.trim())
+      .map(([lang, text]) => ({ lang: normalizeLang(lang), text: (text as string).trim() }))
+    out.set(r.id, {
+      key: typeCategoryKey(r.id),
+      iconKey:
+        r.icon_key && ICON_KEY.test(r.icon_key) ? r.icon_key : (icons[0] ?? FALLBACK_CATEGORY_ICON),
+      names,
+      poiIconKeys: icons,
+      poiTypeIds: [r.id],
+    })
+  }
+  return out
+}
+
 export async function projectLanguagesOf(db: Queryable, projectId: string) {
   const rows = (
     await db.query<{ lang: string }>(
@@ -108,7 +161,11 @@ export async function loadTerminal(
       [projectId],
     )
   ).rows
-  const ctx = { categories: DEFAULT_CATEGORIES, ...(await projectLanguagesOf(db, projectId)) }
+  const ctx = {
+    categories: DEFAULT_CATEGORIES,
+    projectCategories: await projectCategoriesOf(db, projectId),
+    ...(await projectLanguagesOf(db, projectId)),
+  }
   const project = schemes.find((s) => s.scope_kind === 'project')
   const groupPatch = new Map(
     schemes.filter((s) => s.scope_kind === 'group').map((s) => [s.scope_group_id, s.published]),

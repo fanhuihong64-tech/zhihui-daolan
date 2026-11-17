@@ -128,9 +128,11 @@ describe('一套撤销与重做', () => {
     expect(redos).toBe(0)
   })
 
-  it('页面上只有这一处撤销 / 重做，旧的「撤回上一次」与工具栏图标对都拆掉了', () => {
+  it('页面上只有一对撤销 / 重做，旧的「撤回上一次」已拆掉', () => {
     const source = readFileSync(resolve('src/pages/space.tsx'), 'utf8')
-    expect((source.match(/<UndoRedoButtons/g) ?? []).length).toBe(1)
+    // 空间页重做（t3g）后撤销 / 重做是顶部工具条上的一对图标按钮
+    expect((source.match(/testId="zj-undo"/g) ?? []).length).toBe(1)
+    expect((source.match(/testId="zj-redo"/g) ?? []).length).toBe(1)
     expect(source).not.toContain('UndoLatestButton')
     expect(source).not.toContain('撤回上一次')
     expect(source).not.toContain("keys={['mod', 'Z']}")

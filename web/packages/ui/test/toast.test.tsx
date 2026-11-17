@@ -27,6 +27,21 @@ function Twice() {
   )
 }
 
+function Three() {
+  const { toast } = useToast()
+  return (
+    <Button
+      onClick={() => {
+        toast({ title: '已放上 100 个点位' })
+        toast({ title: '已删除「临时分类」' })
+        toast({ title: '已删除「医务室」' })
+      }}
+    >
+      连删
+    </Button>
+  )
+}
+
 describe('Toast', () => {
   it('以 status 播报，点"撤销"执行回调并关闭', async () => {
     const onUndo = vi.fn()
@@ -64,7 +79,14 @@ describe('Toast', () => {
     expect(screen.getByRole('status')).toHaveTextContent('已移动 5 台，已下发终端')
   })
 
-  it('过了去重窗口，同文案可以再弹一条', async () => {
+  it('同时只留一条：新通知顶掉旧的', async () => {
+    renderUi(<Three />)
+    await userEvent.click(screen.getByRole('button', { name: '连删' }))
+    await waitFor(() => expect(screen.getAllByRole('status')).toHaveLength(1))
+    expect(screen.getByRole('status')).toHaveTextContent('已删除「医务室」')
+  })
+
+  it('过了去重窗口，同文案可以再弹一条（顶掉上一条）', async () => {
     vi.useFakeTimers()
     renderUi(<Twice />)
     act(() => screen.getByRole('button', { name: '移动' }).click())
@@ -73,7 +95,10 @@ describe('Toast', () => {
       vi.advanceTimersByTime(1600)
     })
     act(() => screen.getByRole('button', { name: '移动' }).click())
-    expect(screen.getAllByRole('status')).toHaveLength(2)
+    await act(async () => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.getAllByRole('status')).toHaveLength(1)
     vi.useRealTimers()
   })
 })

@@ -145,6 +145,15 @@ export interface PoiSheetImportProps {
   types: readonly PoiType[]
   mapApi: { current: EditorMapApi | null }
   onOpenChange?: (open: boolean) => void
+  /** 不摆自带的「导入表格」按钮（起步区用自己的凹槽触发） */
+  hideTrigger?: boolean
+  /** 外面要触发「挑文件」或直接读一个文件时用 */
+  controlRef?: { current: PoiSheetImportControl | null }
+}
+
+export interface PoiSheetImportControl {
+  pick: () => void
+  open: (file: File) => void
 }
 
 export function PoiSheetImport({
@@ -154,6 +163,8 @@ export function PoiSheetImport({
   types,
   mapApi,
   onOpenChange,
+  hideTrigger,
+  controlRef,
 }: PoiSheetImportProps) {
   const toast = useToast()
   const qc = useQueryClient()
@@ -306,12 +317,25 @@ export function PoiSheetImport({
     }
   }, [])
 
+  useEffect(() => {
+    if (!controlRef) return
+    controlRef.current = { pick: () => fileInput.current?.click(), open: (f) => void openFile(f) }
+    return () => {
+      controlRef.current = null
+    }
+  }, [controlRef, openFile])
+
   // 文件拖进空间页：整页虚线投放面；不拦普通文字拖放
   useEffect(() => {
     const hasFiles = (event: DragEvent) =>
       Array.from(event.dataTransfer?.types ?? []).includes('Files')
+    // 拖的全是图片（往图标库里放）就不摆「松手读这张表」
+    const onlyImages = (event: DragEvent) => {
+      const items = Array.from(event.dataTransfer?.items ?? [])
+      return items.length > 0 && items.every((i) => /^image\/|zip/.test(i.type))
+    }
     const enter = (event: DragEvent) => {
-      if (!hasFiles(event)) return
+      if (!hasFiles(event) || onlyImages(event)) return
       event.preventDefault()
       dragDepth.current += 1
       setFileOver(true)
@@ -595,7 +619,7 @@ export function PoiSheetImport({
           if (file) void openFile(file)
         }}
       />
-      <span className="hidden tablet:inline-flex">
+      <span className={hideTrigger ? 'hidden' : 'hidden tablet:inline-flex'}>
         <ObjButton
           variant="secondary"
           ariaLabel="导入表格"
@@ -609,6 +633,7 @@ export function PoiSheetImport({
         </ObjButton>
       </span>
       {phase === 'closed' &&
+        !hideTrigger &&
         createPortal(
           <span className="fixed right-4 bottom-(--zj-layout-bottom-nav) z-(--zj-z-nav) tablet:hidden">
             <ObjButton

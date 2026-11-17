@@ -338,6 +338,8 @@ export class PgDeviceRepository implements DeviceRepository {
         eq(devices.tenantId, tenantId),
         eq(devices.projectId, projectId),
         isNull(devices.deletedAt),
+        // 已退役的不算在役设备：不计入总数和在线数（t3h）
+        eq(devices.lifecycle, 'active'),
       )
       const [all] = await tx.select({ n: count() }).from(devices).where(base)
       const [online] = await tx

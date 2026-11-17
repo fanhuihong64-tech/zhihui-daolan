@@ -5,7 +5,6 @@ import {
   Building2,
   ChartLine,
   Cpu,
-  FileText,
   Languages,
   LayoutDashboard,
   LayoutGrid,
@@ -27,6 +26,8 @@ export type ModuleId =
   | 'home'
   | 'project'
   | 'space'
+  | 'poi-types'
+  | 'poi-icons'
   | 'content'
   | 'knowledge'
   | 'translate'
@@ -47,6 +48,8 @@ export type AppPath =
   | '/'
   | '/projects'
   | '/space'
+  | '/poi-types'
+  | '/poi-icons'
   | '/content'
   | '/knowledge'
   | '/translate/phrases'
@@ -106,21 +109,14 @@ export const NAV: readonly NavDef[] = [
     to: '/space',
     anyOf: ['space.space.read'],
   },
-  {
-    id: 'content',
-    label: '内容与讲解',
-    short: '内容',
-    icon: FileText,
-    to: '/content',
-    anyOf: ['content.asset.read', 'content.translation.read'],
-  },
+  // 「内容与讲解」已并入空间与点位（点位的介绍、图片、讲解都在右侧栏直接改）；
+  // 知识库与实时翻译提为一级入口
   {
     id: 'knowledge',
     label: '知识库',
     icon: BookOpenText,
     to: '/knowledge',
     anyOf: ['content.knowledge.read'],
-    parent: 'content',
   },
   {
     id: 'translate',
@@ -130,7 +126,6 @@ export const NAV: readonly NavDef[] = [
     to: '/translate/phrases',
     feature: 'voice',
     anyOf: ['ai.livetranslate.use'],
-    parent: 'content',
   },
   { id: 'device', label: '设备', icon: Cpu, to: '/devices', anyOf: ['device.unit.read'] },
   // 现场求助（feat/assist-call）：求助记录与项目求助设置；告警弹窗在外壳里，任何页面都会弹
@@ -311,6 +306,8 @@ export const NAV_INTENTS: Record<
   home: ['home.open', 'home'],
   project: ['project.list', 'project'],
   space: ['space.open', 'space'],
+  'poi-types': ['space.open', 'space'],
+  'poi-icons': ['space.open', 'space'],
   content: ['content.open', 'content'],
   knowledge: ['knowledge.open', 'knowledge'],
   translate: ['phrasebook.open', 'phrasebook'],
@@ -326,7 +323,7 @@ export const NAV_INTENTS: Record<
 }
 
 /** 手机底部常用入口名单（底栏最多露 4 个，其余进"更多"，见 splitMobileNav） */
-export const MOBILE_PRIMARY: readonly ModuleId[] = ['home', 'space', 'content', 'device', 'release']
+export const MOBILE_PRIMARY: readonly ModuleId[] = ['home', 'space', 'device', 'release']
 
 /** 底栏格数上限 5（含「更多」一格），故常用入口最多露出的个数 */
 export const MOBILE_PRIMARY_MAX = 4

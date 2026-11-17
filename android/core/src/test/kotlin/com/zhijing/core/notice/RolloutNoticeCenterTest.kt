@@ -137,11 +137,12 @@ class RolloutNoticeCenterTest {
     }
 
     @Test
-    fun failureLeavesGuestAndExplainsOnMaintenancePage() {
+    fun failureShowsGuestRetryAndExplainsOnMaintenancePage() {
         center.onUpdateContent(params.copy(notice = notice()))
         center.onProgress(progress(ContentSyncPhase.DOWNLOADING, bytes = 1_000, total = 10_000))
         center.onProgress(progress(ContentSyncPhase.FAILED, errorKey = "DOWNLOAD_FAILED"))
-        assertNull(center.guest.value)
+        // t3h：失败不再静悄悄消失，游客条显示「更新没有完成…正在自动重试」
+        assertTrue(center.guest.value is RolloutNoticeView.Failed)
         val m = center.maintenance.value
         assertTrue(m is RolloutNoticeView.Failed)
         assertEquals("DOWNLOAD_FAILED", (m as RolloutNoticeView.Failed).errorKey)

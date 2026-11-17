@@ -45,7 +45,7 @@ export function IconGlyph({
       aria-hidden
       className={cx('inline-flex size-6 shrink-0 [&>svg]:size-full', className)}
       // 图标集 SVG 来自仓库（docs/assets/terminal-icons 同源），不是用户输入
-      dangerouslySetInnerHTML={{ __html: tintSvg(POI_ICON_SVG[name], 'currentColor') }}
+      dangerouslySetInnerHTML={{ __html: tintSvg(POI_ICON_SVG[name] ?? '', 'currentColor') }}
     />
   )
 }

@@ -47,6 +47,7 @@ import type { ProjectScope } from '../../context.js'
 import { buildEvent } from '../../events.js'
 import { projectScopeCondition } from '../project/repository.pg.js'
 import { seedPresetPoiTypes } from '../space/poi-type-presets.js'
+import { attachProjectToCustomer } from './attach.pg.js'
 import { CERT_ALERT_DAYS, type CertificateMonitor } from './certificate.js'
 import {
   projectCodeFromName,
@@ -550,6 +551,48 @@ export class PlatformService {
       }
     }
     throw contractError('INTERNAL_ERROR')
+  }
+
+  /**
+   * 平台给已有客户挂一个已有项目：整份复制到客户名下（源项目不动，设备与发布包不跟过来）。
+   * 客户与源项目都在平台事务里校验；复制细节见 attach.pg.ts。
+   */
+  async attachCustomerProject(
+    actor: PlatformActor,
+    input: { id: string; sourceProjectId: string; name?: string | undefined },
+  ): Promise<PlatformProjectCreated> {
+    return this.#asPlatform(actor, async (tx) => {
+      const customer = (
+        await tx.execute<Row>(sql`select id from app_platform_customers() where id = ${input.id}`)
+      ).rows[0]
+      if (!customer) throw contractError('NOT_FOUND')
+      const result = await attachProjectToCustomer(tx, actor, {
+        customerId: input.id,
+        sourceProjectId: input.sourceProjectId,
+        ...(input.name ? { name: input.name } : {}),
+      })
+      // 复制结束后事务上下文停在客户租户，审计写回平台租户
+      await tx.execute(sql`select set_config('app.tenant_id', ${actor.tenantId}, true)`)
+      await appendAudit(tx, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'platform.project.attached',
+        targetType: 'project',
+        targetId: result.projectId,
+        targetLabel: result.name,
+        before: { sourceProjectId: input.sourceProjectId },
+        after: { tenantId: input.id, code: result.code, counts: result.counts },
+        ...(actor.ip ? { ip: actor.ip } : {}),
+        userAgent: actor.userAgent,
+        ...(actor.traceId ? { traceId: actor.traceId } : {}),
+      })
+      return {
+        projectId: result.projectId,
+        name: result.name,
+        code: result.code,
+        shortName: result.shortName,
+      }
+    })
   }
 
   /** 平台给已有客户加管理员：已有账号只加成员资格、不改密码 */

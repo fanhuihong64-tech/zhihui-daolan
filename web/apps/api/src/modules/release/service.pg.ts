@@ -132,6 +132,11 @@ export interface ReleaseServiceOptions {
    * 部署时 ZJ_ROLLOUT_NOTICE=0 可只保留 updateContent.notice（旧通道）不发新消息。
    */
   rolloutNotice?: boolean | undefined
+  /**
+   * 指令已送进网关但迟迟没有回执时，隔多久重投一次同一条指令（默认 20 秒；测试可设 0）。
+   * 终端按指令 ID 去重，重投不会重复执行；离线未送达的目标不在这里重投，由上线对账补发。
+   */
+  staleDeliveryMs?: number | undefined
   log?: { warn(obj: object, msg?: string): void; info(obj: object, msg?: string): void }
   now?: () => Date
 }
@@ -203,6 +208,8 @@ const OVERLAY_RETAIN_MS = 30 * 60 * 1000
 const MAX_RESENDS = 5
 /** 自动重发标记：目标 error_code 记它 + updated_at 记上次失败时刻，退避到点前 advance 不派发 */
 const AUTO_RESEND_CODE = 'AUTO_RESEND'
+/** 指令送进网关后始终没有回执的重投上限；超过后判失败，后台能看到「一直没送到」而不是永远转圈 */
+const MAX_DELIVERY_ATTEMPTS = 30
 /** 自动重发退避：5s 起、翻倍、封顶 60s（按本次失败链已重发次数算） */
 const resendBackoffMs = (retryCount: number) =>
   Math.min(5_000 * 2 ** Math.max(0, retryCount - 1), 60_000)
@@ -233,6 +240,7 @@ export class ReleaseService {
   readonly #log: NonNullable<ReleaseServiceOptions['log']>
   readonly #now: () => Date
   readonly #rolloutNotice: boolean
+  readonly #staleDeliveryMs: number
   /** 覆盖重建串行化（H6）：同租户同项目一把锁，改位刷新与下发时补建不交错写同一批对象 */
   readonly #overlayLocks = new Map<string, Promise<unknown>>()
   /** 现算设备层短缓存：一次下发批量派发共用一份；改位刷新回填最新，3 秒过期。按版本分开（B3-3：各版本用自己已发布的路网） */
@@ -280,6 +288,7 @@ export class ReleaseService {
     this.#log = options.log ?? { warn() {}, info() {} }
     this.#now = options.now ?? (() => new Date())
     this.#rolloutNotice = options.rolloutNotice ?? true
+    this.#staleDeliveryMs = options.staleDeliveryMs ?? 20_000
   }
 
   // ── 下发即通知（B3-5）──────────────────────────────────────
@@ -1514,6 +1523,84 @@ export class ReleaseService {
     })
     for (const item of toDispatch)
       await this.#dispatch(tenantId, item.rollout, item.targetId, item.deviceId)
+  }
+
+  /**
+   * 已派出的目标迟迟没有回执 → 重投同一条指令。
+   *
+   * 网关/长连接这一跳是「尽力送达」：api 把指令 publish 到节点频道就算成功，帧没送到终端时
+   * 后台不会收到任何回执，旧实现只等终端自己重连对账，设备一直在线就会永远停在「有新内容正在更新」。
+   * 这里按状态间隔重投（终端按指令 ID 去重，重投不会重复执行）：
+   * - queued：已送进网关却迟迟没收到 received 回执，隔 staleDeliveryMs 再发；
+   * - downloading / verifying / switching：进度长时间不动，隔 90–120 秒再发；
+   * - waiting_idle：终端在等空闲，5 分钟没变化才重发；
+   * - 离线未送达（deliveredAt 为空）不在这里重投，上线对账会补发，避免对离线设备空转。
+   */
+  async #redeliverStale(tenantId: string, now: Date): Promise<void> {
+    const base = this.#staleDeliveryMs
+    const staleMs = (status: string) =>
+      status === 'waiting_idle'
+        ? 300_000
+        : status === 'downloading'
+          ? 90_000
+          : status === 'verifying' || status === 'switching'
+            ? 120_000
+            : base
+    const rows = await withTenant(this.#db, tenantId, (tx) =>
+      tx
+        .select({ target: rolloutTargets, command: deviceCommands })
+        .from(rolloutTargets)
+        .innerJoin(rollouts, eq(rollouts.id, rolloutTargets.rolloutId))
+        .innerJoin(deviceCommands, eq(deviceCommands.id, rolloutTargets.commandId))
+        .where(
+          and(
+            eq(rollouts.status, 'running'),
+            inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT]),
+            lt(rolloutTargets.updatedAt, new Date(now.getTime() - base)),
+          ),
+        )
+        .limit(100),
+    )
+    for (const { target, command } of rows) {
+      const status = target.status as RolloutTargetStatus
+      if (now.getTime() - target.updatedAt.getTime() < staleMs(status)) continue
+      if (command.expiresAt <= now) {
+        await this.#finishTarget(tenantId, target.id, 'failed', {
+          errorCode: 'EXPIRED',
+          errorMessage: '设备长时间没有响应，指令已过期',
+        })
+        continue
+      }
+      // 离线未送达：上线对账会补发，不在这里空转
+      if (status === 'queued' && !target.deliveredAt) continue
+      if (status === 'queued' && !target.notifiedAt && target.attempts >= MAX_DELIVERY_ATTEMPTS) {
+        await this.#finishTarget(tenantId, target.id, 'failed', {
+          errorCode: 'NOT_DELIVERED',
+          errorMessage: `指令送进网关 ${target.attempts} 次都没有收到终端回执，请检查终端网络后重试`,
+        })
+        continue
+      }
+      await this.#fleet.dispatch(tenantId, command).catch(() => null)
+      await withTenant(this.#db, tenantId, (tx) =>
+        tx
+          .update(rolloutTargets)
+          .set({
+            deliveredAt: sql`coalesce(${rolloutTargets.deliveredAt}, ${now})`,
+            updatedAt: now,
+            ...(status === 'queued' ? { attempts: sql`${rolloutTargets.attempts} + 1` } : {}),
+          })
+          .where(
+            and(
+              eq(rolloutTargets.id, target.id),
+              inArray(rolloutTargets.status, [...ROLLOUT_IN_FLIGHT]),
+            ),
+          ),
+      )
+      this.#log.info(
+        { rolloutId: target.rolloutId, targetId: target.id, status, commandId: command.id },
+        '指令长时间没有回执，已重投',
+      )
+    }
   }
 
   /** 按某次下发给某台设备生成 updateContent 参数（签名下载地址绑定这台设备）；缺完整包时为 null */
@@ -3914,6 +4001,8 @@ export class ReleaseService {
         return [...ids]
       })
       for (const id of dueRolloutIds) await this.advance(tenantId, id)
+      // 派出去却一直没有回执的目标：重投同一条指令，别让终端一直停在「有新内容正在更新」
+      await this.#redeliverStale(tenantId, now)
       const duePublishes = await withTenant(this.#db, tenantId, (tx) =>
         tx
           .select({ id: scheduledPublishes.id })

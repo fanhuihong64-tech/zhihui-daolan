@@ -72,8 +72,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     seq.current += 1
     const id = seq.current
     recent.current.set(key, { id, at: now })
-    // 最多同时 3 条，新的在下
-    setItems((list) => [...list.slice(-2), { ...input, id }])
+    // 同时只留一条：新的顶掉旧的，不叠成一摞盖住页面
+    setItems([{ ...input, id }])
     return id
   }, [])
   const api = useMemo(() => ({ toast, dismiss }), [toast, dismiss])
@@ -86,8 +86,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * 通知位置：手机档默认在底部导航之上；桌面档在右下。抽屉打开期间一律移到顶部/左上，
- * 任何提示条都不会压住抽屉底栏按钮。
+ * 通知位置：同时只有一条。手机档默认在底部导航之上；桌面档在右下。抽屉（或编辑栏）打开期间
+ * 一律移到顶部居中——不压住抽屉底栏按钮，也不压住左侧导航。
  */
 function ToastViewport({
   items,
@@ -103,7 +103,7 @@ function ToastViewport({
       className={cx(
         'pointer-events-none fixed right-0 left-0 z-(--zj-z-toast) flex flex-col items-center gap-2 p-4',
         sheetOpen
-          ? 'top-0 tablet:right-auto tablet:items-start'
+          ? 'top-0'
           : 'bottom-(--zj-layout-bottom-nav) tablet:right-0 tablet:bottom-0 tablet:left-auto tablet:items-end tablet:p-6',
       )}
     >

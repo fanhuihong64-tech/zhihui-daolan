@@ -884,7 +884,7 @@ export function EditorMap(props: EditorMapProps) {
       if (!latest.current.snap || alt) return { p, snapped: false }
       const k = imagePerScreen()
       const hit = snapToGraph(latest.current.network, p, { node: 0, edge: SNAP_EDGE * k })
-      if (!hit || hit.kind !== 'edge') return { p, snapped: false }
+      if (hit?.kind !== 'edge') return { p, snapped: false }
       return { p: { x: Math.round(hit.point.x), y: Math.round(hit.point.y) }, snapped: true }
     }
 
@@ -1292,7 +1292,9 @@ export function EditorMap(props: EditorMapProps) {
           return
         }
       }
-      if (s.mode === 'place' && !s.readOnly) {
+      // 点位页签：点空白就是落点（不用先按「落点」）。选中着东西时先取消选中（防误触），
+      // 画路时不落点。落点后名称框聚焦、侧栏打开，5 秒内可撤销。
+      if ((s.mode === 'select' || s.mode === 'place') && !s.readOnly && !s.roadsActive) {
         const p = toPixel(e.lngLat.lng, e.lngLat.lat)
         if (p.x >= 0 && p.y >= 0 && p.x <= frame.width && p.y <= frame.height)
           s.onPlace({ x: Math.round(p.x), y: Math.round(p.y) })
@@ -1326,6 +1328,14 @@ export function EditorMap(props: EditorMapProps) {
     })
 
     // ── 触屏：平板长按 300ms 进入拖动；手机 readOnly，不接 ──
+    type PoiTouchDrag = {
+      kind: 'poi-drag'
+      ids: string[]
+      origin: Map<string, Pixel>
+      startPix: Pixel
+      start: { x: number; y: number }
+      moved: boolean
+    }
     let touch:
       | {
           kind: 'pending'
@@ -1335,11 +1345,19 @@ export function EditorMap(props: EditorMapProps) {
           start: { x: number; y: number }
           timer: ReturnType<typeof setTimeout>
         }
+      | {
+          kind: 'pending-poi'
+          id: string
+          origin: Pixel
+          start: { x: number; y: number }
+          timer: ReturnType<typeof setTimeout>
+        }
       | ({ kind: 'drag' } & SlotDrag)
+      | PoiTouchDrag
       | null = null
 
     const endTouch = () => {
-      if (touch?.kind === 'pending') clearTimeout(touch.timer)
+      if (touch?.kind === 'pending' || touch?.kind === 'pending-poi') clearTimeout(touch.timer)
       touch = null
       map.dragPan.enable()
       setHover(null)
@@ -1347,7 +1365,6 @@ export function EditorMap(props: EditorMapProps) {
 
     map.on('touchstart', (e) => {
       const s = latest.current
-      lastTouchAt = Date.now()
       if (s.readOnly || !s.touchEdit || s.mode === 'draw') return
       if (e.points.length !== 1) {
         endTouch()
@@ -1356,6 +1373,34 @@ export function EditorMap(props: EditorMapProps) {
       const point = e.points[0] as { x: number; y: number }
       const hit = slotAt(point)
       if (!hit) {
+        // 触屏：长按点位 300ms 后拖动（轻点仍是选中 / 点空白落点）
+        const poi = poiAt(e)
+        if (poi && !s.roadsActive) {
+          const id = String(poi.properties?.id)
+          const row = s.pois.find((x) => x.id === id)
+          if (!row) {
+            endTouch()
+            return
+          }
+          const start = { x: point.x, y: point.y }
+          const origin = { ...row.pixel }
+          const timer = setTimeout(() => {
+            if (touch?.kind !== 'pending-poi') return
+            touch = {
+              kind: 'poi-drag',
+              ids: [id],
+              origin: new Map([[id, origin]]),
+              startPix: toPixel(e.lngLats[0]?.lng ?? 0, e.lngLats[0]?.lat ?? 0),
+              start,
+              moved: false,
+            }
+            map.dragPan.disable()
+            navigator.vibrate?.(10)
+            setHover({ x: start.x, y: start.y, name: row.name.zh })
+          }, SLOT_LONG_PRESS)
+          touch = { kind: 'pending-poi', id, origin, start, timer }
+          return
+        }
         endTouch()
         return
       }
@@ -1385,6 +1430,30 @@ export function EditorMap(props: EditorMapProps) {
       if (!d) return
       const point = e.points[0] as { x: number; y: number } | undefined
       if (!point) return
+      if (d.kind === 'pending-poi') {
+        if (Math.hypot(point.x - d.start.x, point.y - d.start.y) > SLOT_LONG_PRESS_CANCEL) {
+          clearTimeout(d.timer)
+          touch = null
+          setHover(null)
+        }
+        return
+      }
+      if (d.kind === 'poi-drag') {
+        const lngLat = e.lngLats[0]
+        if (!lngLat) return
+        d.moved = true
+        const here = toPixel(lngLat.lng, lngLat.lat)
+        const from = d.origin.get(d.ids[0] as string) as Pixel
+        const dx = here.x - d.startPix.x
+        const dy = here.y - d.startPix.y
+        const next = { x: Math.round(from.x + dx), y: Math.round(from.y + dy) }
+        const s = latest.current
+        const ghost = s.pois.map((p) => (p.id === d.ids[0] ? { ...p, pixel: next } : p))
+        renderPois(map, { ...s, pois: ghost })
+        d.origin.set(d.ids[0] as string, from)
+        ;(d as PoiTouchDrag & { next?: Pixel }).next = next
+        return
+      }
       if (d.kind === 'pending') {
         // 还没到 300ms 就移动了：这是要平移地图，取消长按
         if (Math.hypot(point.x - d.start.x, point.y - d.start.y) > SLOT_LONG_PRESS_CANCEL) {
@@ -1419,9 +1488,21 @@ export function EditorMap(props: EditorMapProps) {
     })
 
     map.on('touchend', (e) => {
-      lastTouchAt = Date.now()
       const d = touch
+      // 只在这次触摸自己处理了（点中点位 / 设备位、长按拖动）时吞掉随后补的 click；
+      // 轻点空白要留给 click 去落点（t3g：触屏点一下就放点位）
+      lastTouchAt = d ? Date.now() : 0
       endTouch()
+      if (d?.kind === 'poi-drag') {
+        const next = (d as PoiTouchDrag & { next?: Pixel }).next
+        if (d.moved && next) {
+          latest.current.onMovePois([
+            { id: d.ids[0] as string, from: d.origin.get(d.ids[0] as string) as Pixel, to: next },
+          ])
+        }
+        renderPois(map, latest.current)
+        return
+      }
       if (d?.kind === 'drag') {
         if (d.moved && d.last) {
           latest.current.onMoveSlots(
@@ -1438,6 +1519,10 @@ export function EditorMap(props: EditorMapProps) {
       }
       if (d?.kind === 'pending') {
         latest.current.onSelectSlot(d.id)
+        return
+      }
+      if (d?.kind === 'pending-poi') {
+        latest.current.onSelect([d.id], false)
         return
       }
       // 轻点：设备位优先，其次点位（手机只读时也能看）
@@ -1768,7 +1853,7 @@ export function EditorMap(props: EditorMapProps) {
 
   function renderSlots(map: MapLibreMap, s: EditorMapProps, moving?: Map<string, Pixel>) {
     // 拖动中：指针事件可能一帧来好几次，合并到下一帧画一次
-    if (moving && moving.size) {
+    if (moving?.size) {
       pendingDrag.current = { map, props: s, moving }
       if (!dragFrame.current)
         dragFrame.current = requestAnimationFrame(() => {
@@ -1794,7 +1879,7 @@ export function EditorMap(props: EditorMapProps) {
     const source = map.getSource('slots') as GeoJSONSource | undefined
     if (!source) return
     const dragSource = map.getSource('slots-drag') as GeoJSONSource | undefined
-    if (!moving || !moving.size) {
+    if (!moving?.size) {
       const features = s.slots
         .map((slot) => slotFeature(s, slot, slot.position?.pixel))
         .filter((f) => f !== null)

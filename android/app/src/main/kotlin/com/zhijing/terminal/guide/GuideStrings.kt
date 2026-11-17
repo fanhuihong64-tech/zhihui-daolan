@@ -46,6 +46,8 @@ class GuideStrings(
     val rolloutDone: (String) -> String,
     /** 切换完成但后台没给版本号（极少数）：只说「内容已更新」 */
     val rolloutDonePlain: String,
+    /** 更新失败：错误原因 → 「更新没有完成：…，正在自动重试」 */
+    val rolloutFailed: (String?) -> String,
     val missingLang: (String) -> String,
     val position: (String) -> String,
     val directions: List<String>,
@@ -111,6 +113,7 @@ class GuideStrings(
             rolloutReady = "新内容已就绪，空闲时自动切换",
             rolloutDone = { "已更新到 $it" },
             rolloutDonePlain = "内容已更新",
+            rolloutFailed = { key -> "更新没有完成：${syncErrorZh(key)}，正在自动重试" },
             missingLang = { "本条暂无$it" },
             position = { "在地图上位于「您在这里」的$it" },
             directions = listOf("上方", "右上方", "右侧", "右下方", "下方", "左下方", "左侧", "左上方"),
@@ -209,6 +212,7 @@ class GuideStrings(
             rolloutReady = "New content is ready, it switches when idle",
             rolloutDone = { "Updated to $it" },
             rolloutDonePlain = "Content updated",
+            rolloutFailed = { "Update did not finish, retrying automatically" },
             missingLang = { "No $it version yet" },
             position = { "On the map: $it of You are here" },
             directions = listOf("above", "upper right", "right", "lower right", "below", "lower left", "left", "upper left"),
@@ -307,6 +311,7 @@ class GuideStrings(
             rolloutReady = "新しいコンテンツの準備ができました。空いているときに切り替わります",
             rolloutDone = { "$it に更新しました" },
             rolloutDonePlain = "コンテンツを更新しました",
+            rolloutFailed = { "更新が完了しませんでした。自動で再試行します" },
             missingLang = { "${it}の情報はまだありません" },
             position = { "地図上で現在地の$it" },
             directions = listOf("上", "右上", "右", "右下", "下", "左下", "左", "左上"),
@@ -405,6 +410,7 @@ class GuideStrings(
             rolloutReady = "새 콘텐츠가 준비되었습니다. 사용하지 않을 때 전환됩니다",
             rolloutDone = { "$it(으)로 업데이트됨" },
             rolloutDonePlain = "콘텐츠가 업데이트되었습니다",
+            rolloutFailed = { "업데이트가 완료되지 않았습니다. 자동으로 다시 시도합니다" },
             missingLang = { "$it 정보가 아직 없습니다" },
             position = { "지도에서 현재 위치의 $it" },
             directions = listOf("위쪽", "오른쪽 위", "오른쪽", "오른쪽 아래", "아래쪽", "왼쪽 아래", "왼쪽", "왼쪽 위"),
@@ -549,3 +555,14 @@ class PhraseStrings(
     val noAudio: (String) -> String,
     val close: String,
 )
+
+/** 同步失败错误键 → 游客能看懂的原因（更新提示条用；维护页仍显示更细的文案） */
+private fun syncErrorZh(key: String?): String = when (key) {
+    "DOWNLOAD_FAILED" -> "网络下载失败"
+    "DISK_FULL" -> "存储空间不足"
+    "HASH_MISMATCH", "FILE_MISSING", "PACKAGE_INVALID", "PACKAGE_UNREADABLE" -> "下载的文件校验不通过"
+    "SWITCH_FAILED" -> "切换新内容失败"
+    "KEY_UNKNOWN", "SIGNATURE_INVALID" -> "内容包签名不受信任"
+    "reconcile_failed" -> "连不上服务器"
+    else -> key ?: "未知原因"
+}

@@ -45,6 +45,8 @@ export type PoiPatch = Partial<{
   status: Poi['status']
   labelVisible: boolean
   typeId: string | null
+  /** 分类多选；传了就整组替换（服务端把第一个同步进 typeId） */
+  typeIds: string[]
   tags: string[]
   closedReason: I18nText | null
   openHours: Poi['openHours']
@@ -337,7 +339,7 @@ export function useEditorActions(
               const restore = applied.flatMap((it) => {
                 const m = moves.find((x) => x.id === it.id)
                 const s = back.find((x) => x.id === it.id)
-                return m && m.from && s
+                return m?.from && s
                   ? [
                       {
                         id: it.id,
