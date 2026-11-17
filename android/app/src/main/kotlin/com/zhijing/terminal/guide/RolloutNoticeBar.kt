@@ -172,5 +172,5 @@ internal fun noticeText(view: RolloutNoticeView, strings: GuideStrings): String 
     is RolloutNoticeView.Downloading -> strings.rolloutUpdating(view.versionLabel)
     is RolloutNoticeView.Ready -> strings.rolloutReady
     is RolloutNoticeView.Done -> view.versionLabel?.let(strings.rolloutDone) ?: strings.rolloutDonePlain
-    is RolloutNoticeView.Failed -> strings.rolloutUpdating(view.versionLabel)
+    is RolloutNoticeView.Failed -> strings.rolloutFailed(view.errorKey)
 }

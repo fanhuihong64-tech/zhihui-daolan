@@ -17,6 +17,8 @@ import {
   nextRotation,
   parseDeviceCodeInput,
   refreshResultText,
+  syncLabel,
+  visibleFleetRows,
 } from '../src/pages/devices/fleet.ts'
 import { buildXlsx, crc32, zipStore } from '../src/pages/devices/xlsx.ts'
 
@@ -298,5 +300,45 @@ describe('内容版本对账状态', () => {
       '2026-12-01T00:00:00.000Z',
     )
     expect(nextRotation(null, 30)).toBeNull()
+  })
+})
+
+describe('设备列表下发状态与退役排序（t3h）', () => {
+  const t = (
+    status: string,
+    extra: { retryCount?: number; errorCode?: string | null; deliveredAt?: string } = {},
+  ) => ({
+    status,
+    errorCode: null,
+    errorMessage: null,
+    ...extra,
+  })
+  it('已更新 / 更新中 / 等待重试 / 失败', () => {
+    expect(syncLabel(t('active'))).toEqual({ text: '已更新', tone: 'success' })
+    expect(syncLabel(t('downloading'))?.text).toBe('更新中')
+    expect(syncLabel(t('queued', { retryCount: 2, deliveredAt: 'x' }))?.text).toBe(
+      '重试中（第 2 次）',
+    )
+    expect(syncLabel(t('queued'))?.text).toBe('待送达，上线后自动更新')
+    expect(syncLabel(t('pending', { retryCount: 1, errorCode: 'AUTO_RESEND' }))).toEqual({
+      text: '失败，等待第 2 次重试',
+      tone: 'danger',
+    })
+    expect(syncLabel(t('failed', { retryCount: 5 }))?.text).toBe('下发失败（已自动重试 5 次）')
+    expect(syncLabel(t('superseded'))).toBeNull()
+    expect(syncLabel(undefined)).toBeNull()
+  })
+
+  it('「全部」里退役排最后，其他页签不列退役', () => {
+    const row = (id: string, state: 'online' | 'offline') =>
+      ({ id, name: id, state, slot: null, device: null }) as unknown as Parameters<
+        typeof visibleFleetRows
+      >[0][number]
+    const active = [row('a', 'online'), row('b', 'offline')]
+    const retired = [row('r', 'offline')]
+    const yes = () => true
+    expect(visibleFleetRows(active, retired, 'all', yes).map((r) => r.id)).toEqual(['a', 'b', 'r'])
+    expect(visibleFleetRows(active, retired, 'offline', yes).map((r) => r.id)).toEqual(['b'])
+    expect(visibleFleetRows(active, retired, 'retired', yes).map((r) => r.id)).toEqual(['r'])
   })
 })

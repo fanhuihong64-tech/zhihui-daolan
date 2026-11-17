@@ -16,7 +16,7 @@ import {
 } from '@zhijing/ui'
 import { Camera, KeyRound, Link2, Plus, RefreshCw, RotateCw, Search, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { useDeviceSlots, useDevices, useSpaces } from '../api/queries.ts'
+import { useDeviceSlots, useDevices, useRollout, useRollouts, useSpaces } from '../api/queries.ts'
 import { can, useSession } from '../auth/session.tsx'
 import {
   Choice,
@@ -52,11 +52,12 @@ import {
   type FleetFilter,
   type FleetRow,
   filterFromStatus,
-  matchesFilter,
   matchesQuery,
   mergeFleet,
   type RowState,
   rowState,
+  syncLabel,
+  visibleFleetRows,
 } from './devices/fleet.ts'
 import { SlotPositionDialog } from './devices/slot-position.tsx'
 import { DISPLAY_TIME_ZONE, formatMoment, shortAppVersion, splitContentVersion } from './format.ts'
@@ -85,7 +86,31 @@ function search(): URLSearchParams {
 }
 const clean = (v: string | null) => (v ? v.replace(/^"|"$/g, '') : null)
 
-function RowStatus({ row, now }: { row: FleetRow; now: Date }) {
+type SyncOf = (deviceId: string) => ReturnType<typeof syncLabel>
+
+const SYNC_TONE = {
+  progress: 'text-status-info',
+  success: 'text-status-success',
+  danger: 'text-status-danger',
+  muted: 'text-text-muted',
+} as const
+
+function RowStatus({ row, now, syncOf }: { row: FleetRow; now: Date; syncOf: SyncOf }) {
+  const d = row.device
+  const sync = d && d.lifecycle === 'active' ? syncOf(d.id) : null
+  if (!sync) return <RowStatusMark row={row} now={now} />
+  // 最近一次下发在这台上的进度：已更新 / 更新中 / 重试中 / 下发失败（t3h）
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <RowStatusMark row={row} now={now} />
+      <span className={cx('truncate text-caption', SYNC_TONE[sync.tone])} title={sync.text}>
+        {sync.text}
+      </span>
+    </span>
+  )
+}
+
+function RowStatusMark({ row, now }: { row: FleetRow; now: Date }) {
   const d = row.device
   if (d && d.lifecycle !== 'active') return <StatusMark kind="retired" label="已退役" />
   if (row.state === 'pending' || !d) return <StatusMark kind="pending" label="待安装" />
@@ -110,6 +135,7 @@ function makeColumns(
   now: Date,
   spaceName: (id: string | null) => string,
   withSpace: boolean,
+  syncOf: SyncOf,
   /** 平板（820 左右）：表格放不下六列，次要列先让位，别把字压成竖排 */
   compact = false,
 ): Column<FleetRow>[] {
@@ -172,7 +198,7 @@ function makeColumns(
       // R7 返工：「离线 · 11月9日 08:36」整串放得下，不再溢出压到求助列
       minWidth: narrow ? '128px' : '152px',
       mobile: 'trailing',
-      cell: (r) => <RowStatus row={r} now={now} />,
+      cell: (r) => <RowStatus row={r} now={now} syncOf={syncOf} />,
     },
     {
       key: 'health',
@@ -273,6 +299,14 @@ function Devices() {
   const devices = useDevices(projectId)
   const slots = useDeviceSlots(projectId, canSlots)
   const spaces = useSpaces(projectId)
+  // 最近一次下发：设备列表上直接看每台「已更新 / 重试中 / 下发失败」（t3h）
+  const canRelease = session.features.includes('release') && can(session, 'release.version.read')
+  const rollouts = useRollouts(canRelease ? projectId : undefined)
+  const latestRollout = useRollout(rollouts.data?.[0]?.id)
+  const syncOf = useMemo<SyncOf>(() => {
+    const byDevice = new Map((latestRollout.data?.targets ?? []).map((t) => [t.deviceId, t]))
+    return (id) => syncLabel(byDevice.get(id))
+  }, [latestRollout.data])
 
   const [filter, setFilter] = useState<FleetFilter>(() => filterFromStatus(search().get('status')))
   // 待办条「有屏离线」跳过来（R02/R03）：从路由 search 读，同页跳转也要生效
@@ -324,7 +358,8 @@ function Devices() {
     () => mergeFleet(slots.data ?? [], devices.data ?? []),
     [slots.data, devices.data],
   )
-  // R2 返工：已退役设备单独成行（主表 mergeFleet 不列），「已退役」页签里能找到并删掉
+  // 已退役设备单独成行（主表 mergeFleet 不列）：不计入在役数量，默认不在其他页签出现，
+  // 「全部」里排在最后、「已退役」页签里能找到并删掉
   const retiredRows = useMemo<FleetRow[]>(
     () =>
       (devices.data ?? [])
@@ -347,19 +382,14 @@ function Devices() {
     [spaces.data],
   )
   const spaceName = (id: string | null) => (id ? (spaceById.get(id)?.name.zh ?? '—') : '—')
-  const rows = useMemo(
-    () =>
-      filter === 'retired'
-        ? retiredRows.filter((r) => matchesQuery(r, query))
-        : all.filter(
-            (r) =>
-              matchesFilter(r, filter) &&
-              deviceStateMatchesTodo(r.state, todo) &&
-              matchesQuery(r, query) &&
-              (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter),
-          ),
-    [all, retiredRows, filter, query, typeFilter, todo],
-  )
+  const rows = useMemo(() => {
+    const match = (r: FleetRow) =>
+      deviceStateMatchesTodo(r.state, todo) &&
+      matchesQuery(r, query) &&
+      (typeFilter === 'all' || r.slot?.deviceType.id === typeFilter)
+    // 「已退役」页签只看退役；其余页签默认不列退役，只有「全部」把它们排到最后一起看
+    return visibleFleetRows(all, retiredRows, filter, match)
+  }, [all, retiredRows, filter, query, typeFilter, todo])
 
   // 打开的行：按行 ID，或按设备 ID（⌘K、通知带来的是设备 ID）
   const effectiveOpenId = openId === undefined ? (desktop ? (rows[0]?.id ?? null) : null) : openId
@@ -376,6 +406,7 @@ function Devices() {
     now,
     spaceName,
     desktop && (spaces.data?.length ?? 0) > 1,
+    syncOf,
     bp === 'tablet',
   )
   useRegisterSelection(

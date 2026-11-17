@@ -1,13 +1,15 @@
 import { Link } from '@tanstack/react-router'
-import type { Device, Poi, Release, Space } from '@zhijing/contract'
+import type { Device, Poi, PoiIconKey, Release, Space } from '@zhijing/contract'
 import { icon, usePresets } from '@zhijing/ui'
 import { ArrowRight, Cpu, MapPinned, Send } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import { thumbUrl } from '../../api/client.ts'
 import {
   useDevices,
+  usePoiIcons,
   usePois,
+  usePoiTypes,
   useProjectDetail,
   useProjectProgress,
   useReleases,
@@ -31,10 +33,13 @@ import {
   statusLabel,
 } from '../format.ts'
 import { HealthPanel } from '../health/health-card.tsx'
+import { IconOverridesContext } from '../space-editor/icon-glyph.tsx'
+import { iconOverridesOf } from '../space-editor/icon-manager.tsx'
 import { LoadError, RowsSkeleton } from '../states.tsx'
 import { Thumb } from '../thumb.tsx'
 import { TodoBar } from '../todo-bar.tsx'
-import { MapMarkers } from './map-markers.tsx'
+import { fleetStats, sortForOverview } from './fleet-stats.ts'
+import { MapMarkers, overviewPoints } from './map-markers.tsx'
 import { NextStep } from './next-step.tsx'
 import { TenantHealthBar } from './tenant-health.tsx'
 import { terminalAction, terminalPanel } from './terminal-panel.ts'
@@ -58,16 +63,18 @@ function MoreLink({
   )
 }
 
-// ── 底图大缩略：真实底图 + 点位墨点 + 设备方块，点进去是空间与点位 ──
+// ── 底图大缩略：真实底图 + 这个空间里的点位图标，点进去是空间与点位 ──
 
 function SpaceThumb({
   space,
   pois,
-  devices,
+  typeIcon,
+  iconOverrides,
 }: {
   space: Space
   pois: readonly Poi[]
-  devices: readonly Device[]
+  typeIcon: ReadonlyMap<string, PoiIconKey | null>
+  iconOverrides: Partial<Record<PoiIconKey, string>>
 }) {
   const basemap = space.basemap
   if (!basemap)
@@ -93,12 +100,13 @@ function SpaceThumb({
         label="底图缩略图"
         imgClassName="saturate-50"
       >
-        <MapMarkers
-          spaceWidth={basemap.width}
-          spaceHeight={basemap.height}
-          pois={pois}
-          devices={devices}
-        />
+        <IconOverridesContext.Provider value={iconOverrides}>
+          <MapMarkers
+            spaceWidth={basemap.width}
+            spaceHeight={basemap.height}
+            points={overviewPoints(pois, space.id, typeIcon)}
+          />
+        </IconOverridesContext.Provider>
       </Thumb>
     </Link>
   )
@@ -166,13 +174,7 @@ function DeviceList({
       </div>
     )
   }
-  const sorted = [...devices]
-    .sort(
-      (a, b) =>
-        Number(a.status === 'online') - Number(b.status === 'online') ||
-        a.name.localeCompare(b.name, 'zh-CN'),
-    )
-    .slice(0, DEVICE_ROWS)
+  const sorted = sortForOverview(devices).slice(0, DEVICE_ROWS)
   return (
     <motion.ul variants={p.list} initial="hidden" animate="visible" className="zj-device-list">
       <AnimatePresence initial={false}>
@@ -286,6 +288,12 @@ export function OverviewPage() {
   const spaces = useSpaces(projectId)
   const pois = usePois(projectId)
   const devices = useDevices(projectId)
+  const poiTypes = usePoiTypes(projectId)
+  const poiIcons = usePoiIcons(projectId)
+  const typeIcon = useMemo(
+    () => new Map((poiTypes.data ?? []).map((t) => [t.id, t.iconKey ?? null] as const)),
+    [poiTypes.data],
+  )
   const canRelease = session.features.includes('release') && can(session, 'release.version.read')
   const releases = useReleases(canRelease ? projectId : undefined)
   const space = spaces.data?.find((s) => s.basemap) ?? spaces.data?.[0]
@@ -302,8 +310,8 @@ export function OverviewPage() {
     void devices.refetch()
   }
   const list = devices.data ?? []
-  const online = list.filter((d) => d.status === 'online').length
-  const offline = list.filter((d) => d.status !== 'online' && d.lifecycle === 'active').length
+  // 已退役的不计入在线 / 总数 / 离线（列表里排在最后）
+  const { total, online, offline } = fleetStats(list)
   const pr = progress.data
   const updatedAt = Math.max(detail.dataUpdatedAt, devices.dataUpdatedAt)
   const changes = deriveChanges(pois.data ?? [], releases.data ?? [], list)
@@ -351,7 +359,12 @@ export function OverviewPage() {
               <div className="zj-panel-pad">
                 {spaces.data ? (
                   space ? (
-                    <SpaceThumb space={space} pois={pois.data ?? []} devices={list} />
+                    <SpaceThumb
+                      space={space}
+                      pois={pois.data ?? []}
+                      typeIcon={typeIcon}
+                      iconOverrides={iconOverridesOf(poiIcons.data)}
+                    />
                   ) : (
                     <EmptySlot title="空间">
                       <Link
@@ -378,7 +391,7 @@ export function OverviewPage() {
                 <KeyFigure
                   label="在线"
                   value={devices.data ? online : undefined}
-                  of={devices.data ? list.length : undefined}
+                  of={devices.data ? total : undefined}
                 />
                 <KeyFigure label="离线" value={devices.data ? offline : undefined} tone="alert" />
               </dl>
@@ -393,8 +406,8 @@ export function OverviewPage() {
                 list.length === 0
                   ? undefined
                   : list.length > DEVICE_ROWS
-                    ? `离线的排在前面，这里只列 ${DEVICE_ROWS} 台，共 ${list.length} 台`
-                    : '离线的排在前面，点一台看完整配置'
+                    ? `离线的排在前面、退役的排最后，这里只列 ${DEVICE_ROWS} 台，共 ${list.length} 台`
+                    : '离线的排在前面、退役的排最后，点一台看完整配置'
               }
               action={<MoreLink to="/devices">全部设备</MoreLink>}
             >
