@@ -2,7 +2,8 @@
  * 「径」主标（按 ref/logo-c2.png 复刻，不改 @zhijing/icons）：
  * 左「彳」两撇一竖用墨黑，右半是连续的「圣」字形圆头粗笔（朱砂→赭金渐变），
  * 右下角是「终点圆点 + 细环」。栅格 528 × 461，笔画一律圆头、等粗。
- * 颜色全部取 --zj-obj-* 变量（写在 style 上，便于单独导出截图）。
+ * 颜色全部取 --zj-obj-* 变量（写在 style 上，便于单独导出截图）；物件 token 还没加载时
+ * （启动骨架）退回共享包的墨色与朱砂。
  */
 export function LogoMark({ className }: { className?: string }) {
   return (
@@ -22,8 +23,11 @@ export function LogoMark({ className }: { className?: string }) {
           x2="520"
           y2="420"
         >
-          <stop offset="0" style={{ stopColor: 'var(--zj-obj-accent)' }} />
-          <stop offset="1" style={{ stopColor: 'var(--zj-obj-gold)' }} />
+          <stop
+            offset="0"
+            style={{ stopColor: 'var(--zj-obj-accent, var(--zj-accent-primary))' }}
+          />
+          <stop offset="1" style={{ stopColor: 'var(--zj-obj-gold, var(--zj-accent-primary))' }} />
         </linearGradient>
       </defs>
       <g
@@ -31,7 +35,7 @@ export function LogoMark({ className }: { className?: string }) {
         strokeWidth="52"
         strokeLinecap="round"
         strokeLinejoin="round"
-        style={{ stroke: 'var(--zj-obj-ink)' }}
+        style={{ stroke: 'var(--zj-obj-ink, var(--zj-text-primary))' }}
       >
         <path d="M132 30 26 146" />
         <path d="M14 288 152 110" />
@@ -53,16 +57,21 @@ export function LogoMark({ className }: { className?: string }) {
         fill="none"
         strokeWidth="46"
         strokeLinecap="round"
-        style={{ stroke: 'var(--zj-obj-ink)' }}
+        style={{ stroke: 'var(--zj-obj-ink, var(--zj-text-primary))' }}
       />
-      <circle cx="491" cy="414" r="12" style={{ fill: 'var(--zj-obj-accent)' }} />
+      <circle
+        cx="491"
+        cy="414"
+        r="12"
+        style={{ fill: 'var(--zj-obj-accent, var(--zj-accent-primary))' }}
+      />
       <circle
         cx="491"
         cy="414"
         r="27"
         fill="none"
         strokeWidth="6"
-        style={{ stroke: 'var(--zj-obj-accent)' }}
+        style={{ stroke: 'var(--zj-obj-accent, var(--zj-accent-primary))' }}
       />
     </svg>
   )

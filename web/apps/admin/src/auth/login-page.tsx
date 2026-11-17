@@ -2,14 +2,15 @@ import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Session } from '@zhijing/contract'
 import { AUTH_POLICY, checkPasswordStrength } from '@zhijing/contract/auth'
-import { Logo } from '@zhijing/icons'
-import { Button, cx, Field, Input, textLink as uiTextLink } from '@zhijing/ui'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { authApi, toFacingError } from '../api/auth-client.ts'
 import { queryClient } from '../api/query-client.ts'
+import { Field, objButtonAttrs } from '../objects/components.tsx'
+import { LogoMark } from '../objects/logo-mark.tsx'
 import { loginTarget } from './access.ts'
 import { applySession } from './apply-session.ts'
 import { warmRouteChunks } from './route-warm.ts'
+import './auth.css'
 
 /** 只允许站内相对路径作为登录后的去处，防止被拿来做开放重定向 */
 function safeNext(next: string | undefined): string {
@@ -38,19 +39,45 @@ function describe(error: unknown): string {
   return `${e.reason}。${e.action}`
 }
 
-/** 认证页的版式：左上品牌，表单居中偏上，左下一行说明。三档响应式都只有一列。 */
+/**
+ * 认证页的版式（登录 / 动态验证码 / 找回 / 重设共用）：
+ * 电脑档左右分栏——左边深色品牌区（新「径」主标、一句话、一条走到终点圆环的路），右边表单；
+ * 平板与手机收成一列，品牌区退成表单上方的一行主标。手机上表单贴着顶部，键盘弹起不遮主按钮。
+ * 同一个 LogoMark 在各档都在 DOM 里（只是换位置），渐变定义不会落进 display:none 的 SVG。
+ */
 function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-surface-page">
-      <header className="flex shrink-0 items-center px-6 pt-6 desktop:px-8 desktop:pt-8">
-        <Logo variant="lockup" title="知径 Zhijing" className="h-12 w-auto" />
-      </header>
-      <main className="flex flex-1 justify-center px-6 pt-12 pb-16 tablet:pt-24">
-        <div className="flex w-full max-w-(--zj-layout-dialog) flex-col gap-8">{children}</div>
+    <div className="zj-auth">
+      <aside className="zj-auth__brand">
+        <svg
+          className="zj-auth__route"
+          viewBox="0 0 600 800"
+          preserveAspectRatio="xMidYMin slice"
+          aria-hidden="true"
+          focusable="false"
+        >
+          {/* 电脑档：路沿深色区右侧爬上来；手机 / 平板：从左下绕上来，铺在表单下方的空处 */}
+          <path
+            className="zj-auth__route-line zj-auth__route-line--wide"
+            d="M560 830C600 700 470 640 520 520 570 400 600 330 520 230 460 150 450 110 470 64"
+          />
+          <path
+            className="zj-auth__route-line zj-auth__route-line--narrow"
+            d="M-20 800C100 700 260 760 300 620 330 520 260 420 400 330 520 250 500 160 470 64"
+          />
+          <circle className="zj-auth__route-ring" cx="470" cy="64" r="15" />
+          <circle className="zj-auth__route-dot" cx="470" cy="64" r="6" />
+        </svg>
+        <div className="zj-auth__mark">
+          <LogoMark className="zj-auth__logo" />
+          <span className="zj-auth__name">知径</span>
+        </div>
+        <p className="zj-auth__line">把导览地图、讲解内容和每一块导览屏，管在一处</p>
+        <p className="zj-auth__foot">知径 Zhijing · 导览系统后台</p>
+      </aside>
+      <main className="zj-auth__main">
+        <div className="zj-auth__panel">{children}</div>
       </main>
-      <footer className="px-6 pb-6 text-caption text-text-muted desktop:px-8">
-        知径 Zhijing · 导览系统后台
-      </footer>
     </div>
   )
 }
@@ -58,23 +85,47 @@ function AuthLayout({ children }: { children: ReactNode }) {
 function FormError({ message }: { message: string | null }) {
   if (!message) return null
   return (
-    <p role="alert" className="text-small text-status-danger">
+    <p role="alert" className="zj-auth__error">
       {message}
     </p>
   )
 }
 
-function Heading({ title, description }: { title: string; description: string }) {
+function Heading({ title, description }: { title: string; description?: string }) {
   return (
-    <div className="flex flex-col gap-2">
-      <h1 className="text-headline text-text-primary">{title}</h1>
-      <p className="text-body text-text-secondary">{description}</p>
+    <div className="zj-auth__heading">
+      <h1 className="zj-auth__title">{title}</h1>
+      {description && <p className="zj-auth__desc">{description}</p>}
     </div>
   )
 }
 
-/** 文字链接：石青（组件层 link.*），正文里的跳转 */
-const textLink = cx(uiTextLink, 'text-small')
+/** 一屏唯一的主按钮：晨光渐变胶囊（同空间页「保存这个点位」），原生 submit 才能回车提交 */
+function SubmitButton({
+  busy,
+  disabled,
+  children,
+}: {
+  busy: boolean
+  disabled?: boolean
+  children: ReactNode
+}) {
+  const off = busy || disabled
+  return (
+    <button
+      type="submit"
+      {...objButtonAttrs('primary', 'zj-auth__submit')}
+      data-state={off ? 'disabled' : undefined}
+      disabled={off}
+      aria-busy={busy || undefined}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** 次要跳转：墨色细字，不抢主按钮 */
+const textLink = 'zj-auth__link'
 
 function Login({ next }: { next: string | undefined }) {
   const client = useQueryClient()
@@ -86,6 +137,8 @@ function Login({ next }: { next: string | undefined }) {
   const [recovery, setRecovery] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** 本页连续输错几次（只用来就地提示「最多还能试几次」；锁定以服务端为准） */
+  const [misses, setMisses] = useState(0)
 
   // Q2-2 返工三：用户一开始输入账号（或提交的那一刻），就把登录成功后要去的
   // 路由分包并行下起来，分包下载与打字/登录请求往返重叠。此前只有登录页的
@@ -127,7 +180,10 @@ function Login({ next }: { next: string | undefined }) {
         setStep('code')
       }
     } catch (e) {
-      setError(describe(e))
+      const wrong = toFacingError(e).key === 'INVALID_CREDENTIALS'
+      const count = wrong ? misses + 1 : 0
+      setMisses(count)
+      setError(wrong ? missMessage(count) : describe(e))
     } finally {
       setBusy(false)
     }
@@ -154,33 +210,25 @@ function Login({ next }: { next: string | undefined }) {
     return (
       <AuthLayout>
         <Heading
-          title="输入动态验证码"
-          description={
-            recovery
-              ? '输入一个未用过的恢复码，用后即作废'
-              : '打开验证器 App，输入知径账号当前的 6 位数字'
-          }
+          title={recovery ? '输入恢复码' : '输入动态验证码'}
+          description={recovery ? '恢复码用一次就作废' : '验证器 App 里知径账号的 6 位数字'}
         />
-        <form onSubmit={submitCode} className="flex flex-col gap-6" noValidate>
-          <Field label={recovery ? '恢复码' : '动态验证码'}>
-            <Input
-              size="lg"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              inputMode={recovery ? 'text' : 'numeric'}
-              autoComplete="one-time-code"
-              maxLength={recovery ? 11 : 6}
-              placeholder={recovery ? 'xxxxx-xxxxx' : '6 位数字'}
-              className="font-mono tabular-nums"
-              autoFocus
-            />
-          </Field>
+        <form onSubmit={submitCode} className="zj-auth__form" noValidate>
+          <Field
+            label={recovery ? '恢复码' : '动态验证码'}
+            className="zj-auth__field zj-auth__field--code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            inputMode={recovery ? 'text' : 'numeric'}
+            autoComplete="one-time-code"
+            maxLength={recovery ? 11 : 6}
+            placeholder={recovery ? 'xxxxx-xxxxx' : '6 位数字'}
+            autoFocus
+          />
           <FormError message={error} />
-          <Button type="submit" variant="primary" size="lg" loading={busy}>
-            验证并登录
-          </Button>
+          <SubmitButton busy={busy}>{busy ? '正在验证' : '验证并登录'}</SubmitButton>
         </form>
-        <div className="flex items-center justify-between gap-4">
+        <div className="zj-auth__links">
           <button
             type="button"
             className={textLink}
@@ -210,46 +258,47 @@ function Login({ next }: { next: string | undefined }) {
 
   return (
     <AuthLayout>
-      <Heading title="登录知径后台" description="账号由所在单位的管理员开通" />
-      <form onSubmit={submitPassword} className="flex flex-col gap-6" noValidate>
-        <div className="flex flex-col gap-4">
-          <Field label="手机号或邮箱">
-            <Input
-              size="lg"
-              value={identifier}
-              onChange={(e) => {
-                warmTarget()
-                setIdentifier(e.target.value)
-              }}
-              autoComplete="username"
-              autoFocus
-            />
-          </Field>
-          <Field label="密码">
-            <Input
-              size="lg"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-            />
-          </Field>
-        </div>
+      <Heading title="登录知径后台" />
+      <form onSubmit={submitPassword} className="zj-auth__form" noValidate>
+        <Field
+          label="手机号或邮箱"
+          placeholder="手机号或邮箱"
+          className="zj-auth__field"
+          value={identifier}
+          onChange={(e) => {
+            warmTarget()
+            setIdentifier(e.target.value)
+          }}
+          autoComplete="username"
+          autoFocus
+        />
+        <Field
+          label="密码"
+          placeholder="密码"
+          className="zj-auth__field"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+        />
         <FormError message={error} />
-        <Button type="submit" variant="primary" size="lg" loading={busy}>
-          登录
-        </Button>
+        <SubmitButton busy={busy}>{busy ? '正在登录' : '登录'}</SubmitButton>
       </form>
-      <div className="flex items-center justify-between gap-4">
+      <div className="zj-auth__links">
         <a href="/reset-password" className={textLink}>
           忘记密码
         </a>
-        <span className="text-small text-text-muted">
-          连续输错 {AUTH_POLICY.maxFailedAttempts} 次将锁定 {AUTH_POLICY.lockSeconds / 60} 分钟
-        </span>
       </div>
     </AuthLayout>
   )
+}
+
+/** 输错后就地说清还剩几次：服务端可能另记了别处的失败，所以说「最多」 */
+function missMessage(count: number): string {
+  const left = AUTH_POLICY.maxFailedAttempts - count
+  const lock = `锁定 ${AUTH_POLICY.lockSeconds / 60} 分钟`
+  if (left <= 0) return `账号或密码不正确，再错一次可能会${lock}`
+  return `账号或密码不正确，最多还能试 ${left} 次，之后${lock}`
 }
 
 function ResetPassword({ token }: { token: string | undefined }) {
@@ -288,66 +337,68 @@ function ResetPassword({ token }: { token: string | undefined }) {
           title={state === 'sent' ? '请查收重设链接' : '密码已更新'}
           description={
             state === 'sent'
-              ? '如果这个账号存在，重设链接已经发出，30 分钟内有效'
-              : '所有设备上的登录都已退出，用新密码重新登录'
+              ? '账号存在的话，链接已发出，30 分钟内有效'
+              : '各设备上的登录已退出，用新密码重新登录'
           }
         />
-        <a href="/login" className={textLink}>
+        <a href="/login" {...objButtonAttrs('primary', 'zj-auth__submit')}>
           返回登录
         </a>
       </AuthLayout>
     )
   }
 
+  // 新密码的规则只在输入时就地出现（还差哪几类），不常驻一段说明
+  const ruleHint =
+    token && password ? (rules.length ? `还需要：${rules.join('、')}` : '强度足够') : null
+
   return (
     <AuthLayout>
-      <Heading
-        title={token ? '设置新密码' : '找回密码'}
-        description={
-          token
-            ? `至少 ${AUTH_POLICY.passwordMinLength} 位，包含大写字母、小写字母、数字、符号中的三类`
-            : '输入登录用的手机号或邮箱，我们会发送一次性重设链接'
-        }
-      />
-      <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
+      <Heading title={token ? '设置新密码' : '找回密码'} />
+      <form onSubmit={submit} className="zj-auth__form" noValidate>
         {token ? (
-          <Field
-            label="新密码"
-            hint={rules.length ? `还需要：${rules.join('、')}` : password ? '强度足够' : undefined}
-          >
-            <Input
-              size="lg"
+          <>
+            <Field
+              label="新密码"
+              placeholder={`新密码，至少 ${AUTH_POLICY.passwordMinLength} 位`}
+              className="zj-auth__field"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
               autoFocus
             />
-          </Field>
+            {ruleHint && (
+              <p
+                className="zj-auth__hint"
+                data-ok={rules.length ? undefined : ''}
+                aria-live="polite"
+              >
+                {ruleHint}
+              </p>
+            )}
+          </>
         ) : (
-          <Field label="手机号或邮箱">
-            <Input
-              size="lg"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              autoComplete="username"
-              autoFocus
-            />
-          </Field>
+          <Field
+            label="手机号或邮箱"
+            placeholder="登录用的手机号或邮箱"
+            className="zj-auth__field"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            autoComplete="username"
+            autoFocus
+          />
         )}
         <FormError message={error} />
-        <Button
-          type="submit"
-          size="lg"
-          loading={busy}
-          disabled={token ? rules.length > 0 || !password : !identifier}
-        >
+        <SubmitButton busy={busy} disabled={token ? rules.length > 0 || !password : !identifier}>
           {token ? '保存新密码' : '发送重设链接'}
-        </Button>
+        </SubmitButton>
       </form>
-      <a href="/login" className={textLink}>
-        返回登录
-      </a>
+      <div className="zj-auth__links">
+        <a href="/login" className={textLink}>
+          返回登录
+        </a>
+      </div>
     </AuthLayout>
   )
 }

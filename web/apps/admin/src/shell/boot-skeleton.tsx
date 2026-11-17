@@ -1,4 +1,4 @@
-import { LogoMark } from '@zhijing/icons'
+import { LogoMark } from '../objects/logo-mark.tsx'
 
 /**
  * 启动骨架（R3 返工四）：React 已挂载、但根布局/页面分包还在路上时，由路由
@@ -12,7 +12,7 @@ import { LogoMark } from '@zhijing/icons'
 export function BootSkeleton() {
   return (
     <div aria-busy className="flex h-dvh flex-col gap-3 p-6 desktop:p-8">
-      <LogoMark aria-hidden className="h-12 w-12 shrink-0" />
+      <LogoMark className="h-12 w-12 shrink-0" />
       {/* P1/T1 返工五：这句文字与 index.html 静态骨架一样用系统字体。
           用站点字体时，骨架一渲染就会提前触发 635KB 的中文 Web 字体
           下载（实测请求时点从表单渲染的约 1.6s 提前到约 1.3s），和登录
