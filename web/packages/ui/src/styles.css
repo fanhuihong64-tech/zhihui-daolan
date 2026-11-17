@@ -100,3 +100,61 @@
   max-height: 85dvh;
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/*
+ * 按钮的松手回弹（三·②）：按下 120ms 立即响应，松手 200ms 沿同一条曲线回到原位，
+ * 落点收得住、不弹跳。duration 写在组件的类上（active:duration-…），这里只补「保存落定」：
+ * 忙的时候按钮微微沉下 1px、缩 0.4%，完成后松开——不弹窗、不加字，形状自己说办完了。
+ */
+.zj-btn[aria-busy="true"] {
+  transform: translateY(1px) scale(0.996);
+}
+
+/*
+ * 列表增删（三·②，DataTable 的行）：
+ * - 新出现的一行淡入 + 从上方 2px 轻落（@starting-style，不需要 JS）；
+ * - 位置变了（删掉一行、筛选后重排）的行用 transform 过渡滑到位，不跳；
+ * - 删掉的一行变成残影（DataTable 多留 200ms），用 zj-row-out 收起。
+ * 只动 transform / translate / opacity。
+ */
+.zj-table__row {
+  transition:
+    transform var(--zj-duration-base) var(--zj-ease-standard),
+    translate var(--zj-duration-base) var(--zj-ease-standard),
+    opacity var(--zj-duration-base) var(--zj-ease-standard);
+}
+@starting-style {
+  .zj-table__row {
+    opacity: 0;
+    translate: 0 -2px;
+  }
+}
+@keyframes zj-row-out {
+  to {
+    opacity: 0;
+    translate: 0 -2px;
+  }
+}
+.zj-table__row--out {
+  z-index: var(--zj-z-base);
+  pointer-events: none;
+  animation: zj-row-out var(--zj-duration-exit) var(--zj-ease-standard) forwards;
+}
+
+/* 减弱动效：全部直接切换（按压缩放、回弹、落定、行进出都不用过渡） */
+[data-motion="reduce"] .zj-btn,
+[data-motion="reduce"] .zj-table__row {
+  transition: none;
+}
+[data-motion="reduce"] .zj-table__row--out {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .zj-btn,
+  :root:not([data-motion="full"]) .zj-table__row {
+    transition: none;
+  }
+  :root:not([data-motion="full"]) .zj-table__row--out {
+    display: none;
+  }
+}

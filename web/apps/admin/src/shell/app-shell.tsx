@@ -24,8 +24,18 @@ import {
   useCommandPaletteHotkey,
   useToast,
 } from '@zhijing/ui'
-import { ChevronRight, Ellipsis, Leaf, LogOut, Moon, Search, Sun } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useState } from 'react'
+import {
+  ChevronRight,
+  CloudOff,
+  CloudSun,
+  Ellipsis,
+  Leaf,
+  LogOut,
+  Moon,
+  Search,
+  Sun,
+} from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client.ts'
 import { queryClient } from '../api/query-client.ts'
 import { deniedSystemRoute, levelTarget } from '../auth/access.ts'
@@ -46,6 +56,7 @@ import {
   useSettings,
 } from '../settings.ts'
 import { UploadProvider } from '../upload/UploadTray.tsx'
+import { useAmbientBackground } from './ambient.ts'
 import { AssistAlert } from './assist-alert.tsx'
 import { BUILD, buildLabel } from './build-info.ts'
 import { NoProjectLanding, NoSystemAccess } from './layer-states.tsx'
@@ -350,6 +361,27 @@ function ThemeSwitch() {
   )
 }
 
+/**
+ * 时段底色的开关：一粒和主题切换件同款的图标按钮。
+ * 形状即用法——云日＝纸面跟着一天变，云上斜线＝不跟；只写 aria，不在界面上加说明文字。
+ */
+function AmbientSwitch() {
+  const settings = useSettings()
+  const on = settings.ambient
+  return (
+    <IconButton
+      label={on ? '纸面随时间变：开，点按关掉' : '纸面随时间变：关，点按打开'}
+      size="sm"
+      aria-pressed={on}
+      data-testid="zj-ambient-switch"
+      data-ambient={on ? 'on' : 'off'}
+      onClick={() => updateSettings({ ambient: !on })}
+    >
+      {on ? <CloudSun {...icon} aria-hidden /> : <CloudOff {...icon} aria-hidden />}
+    </IconButton>
+  )
+}
+
 function MoreSheet({
   open,
   onOpenChange,
@@ -558,6 +590,14 @@ function Shell() {
   const current = useCurrentProject(scope)
   const switchProject = useSwitchProject(scope)
   const markRead = useMarkRead()
+  // 工作台纸面随时段极淡换色（三·③）：每分钟取一次色，关掉或减弱动效时退回静态纸面
+  const settings = useSettings()
+  const shellRef = useRef<HTMLDivElement>(null)
+  useAmbientBackground(shellRef, {
+    enabled: settings.ambient,
+    theme: resolvedTheme(settings),
+    motion: resolvedMotion(settings),
+  })
   const path = useRouterState({ select: (s) => s.location.pathname })
   const [palette, setPalette] = useState(false)
   const [drawer, setDrawer] = useState(false)
@@ -746,7 +786,7 @@ function Shell() {
   if (access && access.landing === null) return <NoProjectLanding />
 
   return (
-    <div data-testid="zj-shell" className="zj-objects zj-shell">
+    <div ref={shellRef} data-testid="zj-shell" className="zj-objects zj-shell">
       {!mobile && <Sidebar module={module} rail={bp === 'tablet'} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="zj-topbar">
@@ -781,6 +821,7 @@ function Shell() {
                 <Kbd keys={['mod', 'K']} />
               </button>
             )}
+            <AmbientSwitch />
             <ThemeSwitch />
             <NotificationBell onOpen={() => setDrawer(true)} />
             <AccountMenu />

@@ -1,9 +1,10 @@
 /**
- * 外观设置：主题（浅色 / 深色 / 护眼 / 跟随系统）与动效（跟随系统 / 减弱 / 完整），存在 localStorage。
+ * 外观设置：主题（浅色 / 深色 / 护眼 / 跟随系统）、动效（跟随系统 / 减弱 / 完整）与工作台时段底色（开/关），存在 localStorage。
  * - 主题解析成明确的一种，写到 <html data-theme="light|dark|sepia">：
  *   跟随系统时按 prefers-color-scheme 解析成浅色或深色，系统变化时重新解析。
  *   不写「无属性」状态，避免共享 token 包的系统深色媒体查询在护眼模式下抢先生效。
  * - 动效写到 <html data-motion="reduce|full">（跟随系统时按 prefers-reduced-motion 解析）
+ * - 时段底色写到 <html data-ambient="on|off">；真正的取色在 shell/ambient.ts（每分钟一次）
  * - index.html 的内联脚本在首帧前做同样的事，避免闪白。
  */
 import { MOTION_ATTRIBUTE } from '@zhijing/tokens'
@@ -17,9 +18,12 @@ export type ThemePreference = Theme | 'system'
 export interface Settings {
   theme: ThemePreference
   motion: MotionPreference
+  /** 工作台纸面是否随一天极淡换色（主题设置里的图标开关；默认开） */
+  ambient: boolean
 }
 
-const KEYS = { theme: 'zj.theme', motion: 'zj.motion' } as const
+const KEYS = { theme: 'zj.theme', motion: 'zj.motion', ambient: 'zj.ambient' } as const
+export const AMBIENT_ATTRIBUTE = 'data-ambient'
 const THEMES: readonly ThemePreference[] = ['light', 'dark', 'sepia', 'system']
 const MOTIONS: readonly MotionPreference[] = ['system', 'reduce', 'full']
 
@@ -43,11 +47,12 @@ function read(): Settings {
   return {
     theme: theme && THEMES.includes(theme) ? theme : 'system',
     motion: motion && MOTIONS.includes(motion) ? motion : 'system',
+    ambient: get(KEYS.ambient) !== 'off',
   }
 }
 
 let current: Settings =
-  typeof window === 'undefined' ? { theme: 'system', motion: 'system' } : read()
+  typeof window === 'undefined' ? { theme: 'system', motion: 'system', ambient: true } : read()
 const listeners = new Set<() => void>()
 
 const systemReduce = () =>
@@ -89,6 +94,7 @@ export function applySettings(s: Settings = current, animate = false): void {
   const theme = resolvedTheme(s)
   if (root.getAttribute('data-theme') !== theme) root.setAttribute('data-theme', theme)
   root.setAttribute(MOTION_ATTRIBUTE, resolvedMotion(s))
+  root.setAttribute(AMBIENT_ATTRIBUTE, s.ambient ? 'on' : 'off')
   // 地址栏颜色跟页面底一致（首帧脚本也做同一件事）
   const chrome = document.querySelector('meta[name="theme-color"]')
   if (chrome) chrome.setAttribute('content', THEME_CHROME[theme])
@@ -101,6 +107,7 @@ export function updateSettings(patch: Partial<Settings>): void {
   try {
     localStorage.setItem(KEYS.theme, current.theme)
     localStorage.setItem(KEYS.motion, current.motion)
+    localStorage.setItem(KEYS.ambient, current.ambient ? 'on' : 'off')
   } catch {}
   applySettings(current, themeChanged)
   for (const l of listeners) l()

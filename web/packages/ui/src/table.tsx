@@ -5,6 +5,7 @@ import {
   type MouseEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -12,6 +13,7 @@ import {
 } from 'react'
 import { Checkbox } from './checkbox.tsx'
 import { cx } from './lib/cx.ts'
+import { useReduceMotion } from './lib/motion.tsx'
 import { useBreakpoint } from './lib/use-media.ts'
 
 export interface Column<T> {
@@ -50,6 +52,15 @@ export interface DataTableProps<T> {
 
 const ROW_HEIGHT = 44
 const CARD_HEIGHT = 76
+/** 删除行在列表里多留一会儿（只为了 CSS 收起动画；与 styles.css 的 zj-row-out 时长对齐） */
+const ROW_EXIT_MS = 200
+
+interface GhostRow<T> {
+  key: string
+  id: string
+  row: T
+  top: number
+}
 
 /**
  * 数据表：只渲染可见行（@tanstack/react-virtual），整个表一个 Tab 停靠点，
@@ -86,6 +97,50 @@ export function DataTable<T>({
     [selected, onSelectedChange],
   )
   const ids = useMemo(() => rows.map(getRowId), [rows, getRowId])
+
+  /**
+   * 增删过渡（三·②）：列表在真实页面上会整批换数据（刷新、筛选、删除后重取）。
+   * - 新出现的一行：CSS 的 @starting-style 给淡入 + 轻落，见 styles.css 的 .zj-table__row；
+   * - 删掉的一行：在这里多留 200ms 当残影（zj-table__row--out 收起），其余行靠 transform 过渡滑到位，
+   *   不会瞬间跳上去。减弱动效时不做残影，行与数据同时更新。
+   */
+  const reduceMotion = useReduceMotion()
+  const [ghosts, setGhosts] = useState<GhostRow<T>[]>([])
+  const ghostTimers = useRef<number[]>([])
+  const prevRows = useRef<{ ids: string[]; rows: readonly T[]; cards: boolean } | null>(null)
+  const ghostSeq = useRef(0)
+  useEffect(() => {
+    const prev = prevRows.current
+    const now = new Set(ids)
+    if (prev && !reduceMotion) {
+      const gone = prev.ids
+        .map((id, i) => ({
+          id,
+          row: prev.rows[i],
+          top: i * (prev.cards ? CARD_HEIGHT : ROW_HEIGHT),
+        }))
+        .filter(
+          (g): g is { id: string; row: T; top: number } => g.row !== undefined && !now.has(g.id),
+        )
+        .slice(-3)
+      if (gone.length > 0) {
+        ghostSeq.current += 1
+        const batch = gone.map((g) => ({ ...g, key: `${g.id}-${ghostSeq.current}` }))
+        setGhosts((cur) => [...cur, ...batch].slice(-3))
+        const timer = window.setTimeout(() => {
+          setGhosts((cur) => cur.filter((g) => !batch.some((b) => b.key === g.key)))
+        }, ROW_EXIT_MS)
+        ghostTimers.current.push(timer)
+      }
+    }
+    prevRows.current = { ids, rows, cards }
+  }, [ids, rows, cards, reduceMotion])
+  useEffect(
+    () => () => {
+      for (const timer of ghostTimers.current) window.clearTimeout(timer)
+    },
+    [],
+  )
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -294,7 +349,7 @@ export function DataTable<T>({
                 data-index={v.index}
                 ref={virtualizer.measureElement}
                 style={positioned}
-                className="absolute inset-x-0 top-0 p-2"
+                className="zj-table__row absolute inset-x-0 top-0 p-2"
               >
                 <div
                   className={cx(
@@ -328,7 +383,7 @@ export function DataTable<T>({
               {...common}
               style={{ ...positioned, ...gridStyle, height: ROW_HEIGHT }}
               className={cx(
-                'absolute inset-x-0 top-0 grid cursor-default items-center border-b border-line-hairline px-2 text-body transition-colors',
+                'zj-table__row absolute inset-x-0 top-0 grid cursor-default items-center border-b border-line-hairline px-2 text-body transition-colors',
                 isSelected ? 'bg-surface-raised' : 'hover:bg-surface-hover',
                 ring,
               )}
@@ -360,9 +415,50 @@ export function DataTable<T>({
             </div>
           )
         })}
+        {ghosts.map((g) => (
+          <div
+            key={g.key}
+            aria-hidden
+            style={{
+              ...(cards ? {} : { ...gridStyle, height: ROW_HEIGHT }),
+              ...positioned(g.top),
+            }}
+            className={cx(
+              'zj-table__row zj-table__row--out absolute inset-x-0 top-0',
+              cards ? 'p-2' : 'grid items-center border-b border-line-hairline px-2 text-body',
+            )}
+          >
+            {cards ? (
+              <div className="flex items-start gap-3 rounded-control border border-line-hairline bg-surface-card p-3">
+                <CardBody row={g.row} columns={columns} />
+              </div>
+            ) : (
+              <>
+                {selectable && <div />}
+                {columns.map((c) => (
+                  <div
+                    key={c.key}
+                    className={cx(
+                      'flex min-w-0 items-center px-2',
+                      c.align === 'end' && 'justify-end',
+                      c.mono && 'font-mono text-small',
+                    )}
+                  >
+                    {cellContent(c.cell(g.row))}
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   )
+}
+
+/** 残影行只做定位：和真实行一样用 translateY 落在原来的位置 */
+function positioned(top: number): CSSProperties {
+  return { transform: `translateY(${top}px)` }
 }
 
 function CardBody<T>({ row, columns }: { row: T; columns: readonly Column<T>[] }) {

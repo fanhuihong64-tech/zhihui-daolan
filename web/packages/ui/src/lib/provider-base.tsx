@@ -1,6 +1,8 @@
-import { type MotionPresets, presets } from '@zhijing/motion'
+import { ease, type MotionPresets, presets } from '@zhijing/motion'
+import { motion as tokens } from '@zhijing/tokens'
+import type { Transition, Variants } from 'motion'
 import { Tooltip } from 'radix-ui'
-import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react'
+import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react'
 
 /** 应用内动效设置：system 跟随系统，reduce 强制减弱，full 强制完整 */
 export type MotionPreference = 'system' | 'reduce' | 'full'
@@ -37,7 +39,35 @@ export function useReduceMotion(): boolean {
 
 /** 按当前动效设置取预设：presets(是否减弱) */
 export function usePresets(): MotionPresets {
-  return presets(useReduceMotion())
+  const reduce = useReduceMotion()
+  return useMemo(() => {
+    const p = presets(reduce)
+    // 减弱动效时保持预设里的短淡入淡出（160ms），不再叠时长
+    if (reduce) return p
+    return {
+      ...p,
+      // 抽屉原来是弹簧（阻尼比约 0.97），后台只要求「到位」：换成与其余动效同一条曲线的 200ms，
+      // 开合都落在 150–240ms 这一档（三·②）
+      sheetRight: retime(p.sheetRight),
+      sheetBottom: retime(p.sheetBottom),
+      dialog: retime(p.dialog),
+    }
+  }, [reduce])
+}
+
+const panelTransition: Transition = {
+  type: 'tween',
+  duration: tokens.duration.base / 1000,
+  ease,
+}
+
+/** 只换过渡，不动位移与缩放：抽屉/弹窗的开合统一走同一条曲线 */
+function retime(variants: Variants): Variants {
+  const out: Variants = {}
+  for (const [name, variant] of Object.entries(variants)) {
+    out[name] = typeof variant === 'object' ? { ...variant, transition: panelTransition } : variant
+  }
+  return out
 }
 
 export interface ZjLightProviderProps {

@@ -44,6 +44,18 @@
   --zj-obj-cursor-disabled: not-allowed;
 
   --zj-obj-dur: 150ms;
+  /* 动效档位：按下立即响应 150，松手用 220 回弹到位（同一条曲线，只是把时长拉开）；
+     保存成功的「落定」与列表行进场也是 220 / 200，退场 180。全部只动 transform / opacity / box-shadow。 */
+  --zj-obj-dur-press: 150ms;
+  --zj-obj-dur-release: 220ms;
+  --zj-obj-dur-settle: 220ms;
+  --zj-obj-dur-row: 200ms;
+  --zj-obj-dur-row-out: 180ms;
+  --zj-obj-settle-press: 1px;
+  --zj-obj-settle-scale: 0.996;
+  --zj-obj-row-lift: 2px;
+  /* 时段底色的顶部提亮：纸面从顶到底极淡地亮一点点（0–1，见 shell/ambient.ts） */
+  --zj-ambient-lift: 0.02;
   --zj-obj-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --zj-obj-card-lift: -1px;
   --zj-obj-grip-height: 48px;
@@ -78,6 +90,12 @@ html:root[data-theme="light"],
 
   --zj-surface-sidebar: #f2ede3; /* check-styles-ignore 浅色：侧栏面 */
   --zj-surface-page: #f7f4ee; /* check-styles-ignore 浅色：页面底 */
+  /* 时段底色：清晨偏暖、正午近中性、黄昏转暖、夜里收一点亮；四锚点之间随分钟插值，
+     每个锚点与页面底的色差 ≤ 4（ΔE 76），不抢内容（单测见 test/ambient-background.test.ts） */
+  --zj-ambient-dawn: #faf3e6; /* check-styles-ignore 浅色：清晨纸面 */
+  --zj-ambient-noon: #f9f7f1; /* check-styles-ignore 浅色：正午纸面 */
+  --zj-ambient-dusk: #f9f1e4; /* check-styles-ignore 浅色：黄昏纸面 */
+  --zj-ambient-night: #f5f2ec; /* check-styles-ignore 浅色：夜里纸面 */
   --zj-surface-card: #fdfbf7; /* check-styles-ignore 浅色：卡片 */
   --zj-surface-raised: #efe9df; /* check-styles-ignore 浅色：抬起 / 凹槽 */
   --zj-surface-sunken: #e8e0d2; /* check-styles-ignore 浅色：下沉面（地图画布） */
@@ -227,6 +245,11 @@ html:root[data-theme="dark"],
 
   --zj-surface-sidebar: #0e0d0c; /* check-styles-ignore 深色：侧栏面 */
   --zj-surface-page: #12110f; /* check-styles-ignore 深色：页面底 */
+  /* 时段底色（深色）：夜里最暗，白天略暖；全部压在很低的亮度上，不刺眼 */
+  --zj-ambient-dawn: #171310; /* check-styles-ignore 深色：清晨纸面 */
+  --zj-ambient-noon: #151310; /* check-styles-ignore 深色：正午纸面 */
+  --zj-ambient-dusk: #181310; /* check-styles-ignore 深色：黄昏纸面 */
+  --zj-ambient-night: #0f0f0f; /* check-styles-ignore 深色：夜里纸面 */
   --zj-surface-card: #161513; /* check-styles-ignore 深色：卡片 */
   --zj-surface-raised: #1c1a18; /* check-styles-ignore 深色：抬起 / 凹槽 */
   --zj-surface-sunken: #0b0a09; /* check-styles-ignore 深色：下沉面（地图画布） */
@@ -350,6 +373,11 @@ html:root[data-theme="sepia"],
 
   --zj-surface-sidebar: #eae1cc; /* check-styles-ignore 护眼：侧栏面 */
   --zj-surface-page: #f0e8d6; /* check-styles-ignore 护眼：页面底（羊皮纸） */
+  /* 时段底色（护眼）：四锚点都留在羊皮纸的暖黄里，夜里压暗一档，不泛蓝 */
+  --zj-ambient-dawn: #f2e7cf; /* check-styles-ignore 护眼：清晨纸面 */
+  --zj-ambient-noon: #f1eadb; /* check-styles-ignore 护眼：正午纸面 */
+  --zj-ambient-dusk: #f2e7ce; /* check-styles-ignore 护眼：黄昏纸面 */
+  --zj-ambient-night: #eee6d4; /* check-styles-ignore 护眼：夜里纸面 */
   --zj-surface-card: #f8f2e4; /* check-styles-ignore 护眼：卡片 */
   --zj-surface-raised: #e6dac1; /* check-styles-ignore 护眼：抬起 / 凹槽 */
   --zj-surface-sunken: #dccfb4; /* check-styles-ignore 护眼：下沉面（地图画布） */

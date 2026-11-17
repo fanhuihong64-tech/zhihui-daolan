@@ -12,11 +12,25 @@
 }
 
 /* ── 外壳 ─────────────────────────────────────────────────────── */
+/* 工作台底：纸面底色随时段极淡变化（三·③）。侧栏与顶栏各自有实心纸面，只有内容区露出这一层。
+   顶部比底部亮 --zj-ambient-lift（2%），是纸面自带的一层柔光，不是装饰渐变；色值由
+   shell/ambient.ts 每分钟写一次，减弱动效或用户在主题设置里关掉时退回纯纸面。 */
 .zj-shell {
   display: flex;
   height: 100dvh;
   overflow: hidden;
-  background: var(--zj-obj-page);
+  background-color: var(--zj-ambient-page, var(--zj-obj-page));
+  /* 时段纸面：一层从上到下不到 2% 的提亮 */
+  /* biome-ignore format: 样式检查的忽略注释必须与渐变同一行 */
+  background-image: linear-gradient(180deg, var(--zj-ambient-top, var(--zj-obj-page)) 0%, var(--zj-ambient-page, var(--zj-obj-page)) 100%); /* check-styles-ignore */
+}
+html[data-motion="reduce"] .zj-shell {
+  background-image: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .zj-shell {
+    background-image: none;
+  }
 }
 
 .zj-sidebar {
@@ -694,6 +708,17 @@ html[data-motion="reduce"] .zj-theme-switch__glyph--turn {
   margin: 0;
   padding: 8px 0;
   list-style: none;
+}
+/* 概览的设备行新增/删除：motion 的 layout="position" 已把其余行滑到位，
+   这里只给新进来的一行轻落 2px（opacity 交给 motion，CSS 不再插手）；
+   减弱动效时由 components.css 的 reduce 块收掉。 */
+.zj-device-list > li {
+  transition: translate var(--zj-obj-dur-row) var(--zj-obj-ease);
+}
+@starting-style {
+  .zj-device-list > li {
+    translate: 0 calc(var(--zj-obj-row-lift) * -1);
+  }
 }
 .zj-device-list__main {
   display: flex;

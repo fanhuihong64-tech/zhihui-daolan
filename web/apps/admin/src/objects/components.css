@@ -96,6 +96,20 @@
   transform: none;
 }
 
+/* 新增的纸面行：淡入 + 从上方 2px 轻落到位（只动 opacity 与 translate，不动布局）；
+   首帧由 @starting-style 给，不需要 JS；减弱动效时上面的块已把过渡收成 none。 */
+.zj-obj-card--row {
+  transition:
+    opacity var(--zj-obj-dur-row) var(--zj-obj-ease),
+    translate var(--zj-obj-dur-row) var(--zj-obj-ease);
+}
+@starting-style {
+  .zj-obj-card--row {
+    opacity: 0;
+    translate: 0 calc(var(--zj-obj-row-lift) * -1);
+  }
+}
+
 /* ── 纸面面板：只能看的成组内容，靠一条上线与留白分组，不浮起 ───────── */
 .zj-obj-panel {
   display: flex;
@@ -359,10 +373,11 @@
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  /* 松手用 220ms 回弹到位（同一条曲线，只把时长拉开）；按下时收短到 150，响应更跟手 */
   transition:
-    transform var(--zj-obj-dur) var(--zj-obj-ease),
-    box-shadow var(--zj-obj-dur) var(--zj-obj-ease),
-    opacity var(--zj-obj-dur) var(--zj-obj-ease);
+    transform var(--zj-obj-dur-release) var(--zj-obj-ease),
+    box-shadow var(--zj-obj-dur-release) var(--zj-obj-ease),
+    opacity var(--zj-obj-dur-release) var(--zj-obj-ease);
 }
 
 /* 悬停的提亮：一层白纱（次按钮是浅底，改用底面提一阶） */
@@ -450,6 +465,34 @@ a.zj-obj-btn:active {
 .zj-obj-btn[data-state="disabled"]::after,
 .zj-obj-btn:disabled::after {
   opacity: 0;
+}
+
+/* 按下只走 150ms：进入按压态要跟手；松手回到常态走上面的 220ms，落点收得住 */
+.zj-obj-btn[data-state="active"],
+.zj-obj-btn:active:not([data-state="disabled"]):not(:disabled),
+a.zj-obj-btn:active {
+  transition-duration: var(--zj-obj-dur-press);
+}
+
+/* 保存成功有「落定感」：忙的时候按钮微微沉下去（1px、缩 0.4%），完成后沿 220ms 回到常态——
+   不弹窗、不加字，形状自己说「办完了」。忙态一定是禁用的，所以这条写在禁用之后。 */
+.zj-obj-btn[aria-busy="true"] {
+  transform: translateY(var(--zj-obj-settle-press)) scale(var(--zj-obj-settle-scale));
+}
+/* 减弱动效：按下、松手、落定都直接切换 */
+html[data-motion="reduce"] .zj-obj-btn,
+html[data-motion="reduce"] .zj-obj-card--row,
+html[data-motion="reduce"] .zj-device-list > li {
+  transition: none;
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .zj-obj-btn,
+  :root:not([data-motion="full"]) .zj-obj-card--row,
+  :root:not([data-motion="full"]) .zj-device-list > li {
+    transition: none;
+    animation: none;
+  }
 }
 
 /* 危险按钮：按住时沿胶囊底部走一条进度，松手退回。
